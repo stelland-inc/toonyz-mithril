@@ -361,9 +361,10 @@ def base_of(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any
 def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None, *,
                 built: dict[str, Any] | None, refused: Any, sources: dict[str, Any] | None,
                 keyframe_fixes: bool, state_sheets: list[dict[str, Any]] | None = None,
-                rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                rooms: dict[str, dict[str, Any]] | None = None, visual_facts: bool = False) -> dict[str, Any]:
     """Step 6 (06, the clip plan): every shot of the storyboard as its keyframe's gate checks it, and its keyframe (its
-    current picture passed the gate, from facts still current). Never raises: a failure holds every shot."""
+    current picture passed the gate, from facts still current; with ``visual_facts``, Slice 5 review 5: it also passed
+    its hard fact checks or the owner accepted it, as the clip requires). Never raises: a failure holds every shot."""
     board = {f.get("shot_id"): f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
              if isinstance(f, dict)}
     docs = {f.get("shotId"): f for f in frames or [] if isinstance(f, dict)}
@@ -382,6 +383,10 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
                 results[shot_id] = gate.with_findings(
                     result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id, gate.state_checker(
                         direction_doc, state_sheets, rc3_step3_approvers.configured()), rooms=rooms))
+                if visual_facts:
+                    from app.core import rc4_visual_facts as vf
+
+                    results[shot_id] = gate.with_findings(results[shot_id], vf.clip_findings(docs.get(shot_id), shot_id))
         return gate.episode(results)
     except Exception:  # noqa: BLE001 - a failed gate holds every shot
         logger.warning("[RC4-FACT-GATE] the Step 6 gate failed; every shot is held", exc_info=True)

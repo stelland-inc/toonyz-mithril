@@ -84,13 +84,18 @@ HAIR_LENGTH_OPTIONS = ("long", "medium", "short", UNSURE)
 FINISH_OPTIONS = ("plain", "wallpaper", "tiles", "wood_panels", "brick", "stone", "other", UNSURE)
 STRUCTURAL = ("tiles", "wood_panels", "brick", "stone")  # finishes that are architecture, judged (L5-3)
 COUNT_FIELDS = ("doors", "windows", "archways")
+# Review 2: the facts this slice exists for. One of these left unverified (unsure, unanswered, or an escalation that
+# could not answer) never passes: the owner decides. The hinge, a leaf and the finish stay listed only.
+MUST_VERIFY = ("fact_door_swing", "fact_angle", "fact_openings", "fact_hair_colour", "fact_hair_length")
 CHOICES = tuple(dict.fromkeys((*ANGLE_OPTIONS, *SWING_OPTIONS, *SIDE_OPTIONS, *YES_NO, *HAIR_COLOUR_OPTIONS,
                                *HAIR_LENGTH_OPTIONS, *FINISH_OPTIONS)))
 
 _LENGTHS = {
     "long": ("long", "waist", "긴", "장발"),
-    "medium": ("shoulder", "medium", "mid", "chin", "어깨", "중간"),
-    "short": ("short", "cropped", "pixie", "buzz", "짧은"),
+    "medium": ("shoulder", "medium", "어깨", "중간"),
+    # review 6: a bob or chin-length hair may be drawn short (rc3_visual_qa reads a bob as short); "mid" is not a
+    # length (mid-back is long)
+    "short": ("short", "cropped", "pixie", "buzz", "bob", "chin", "짧은", "단발"),
 }
 _FINISH_WORDS = {
     "tiles": ("tile", "tiles", "tiled", "타일"),
@@ -407,18 +412,25 @@ def judge(items: list[dict[str, Any]], reply: dict[str, Any] | None) -> dict[str
     return {"findings": findings, "unverified": unverified, "asked": len(items), "passed": passed}
 
 
+def unconfirmed(unverified: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Review 2: the unverified questions of a ``MUST_VERIFY`` kind (not those the escalation model answered as
+    planned: ``overruledBy``)."""
+    return [u for u in unverified or [] if u.get("kind") in MUST_VERIFY and not u.get("overruledBy")]
+
+
 def decide(findings: list[dict[str, Any]], *, error: str | None, acting: set[str], attempt: int,
-           max_redraws: int, answered: int | None = None) -> str:
+           max_redraws: int, answered: int | None = None, unverified: list[dict[str, Any]] | None = None) -> str:
     """S5-5: the frame's status. An error, or a reply that verified no question at all (``answered`` 0: every answer
-    unsure, missing or off the options), is ``unchecked``: never a pass. No hard finding passes (each unverified
-    question stays listed). A hard finding redraws when one of the failed kinds is calibrated to act (``acting``) and
-    fewer than ``max_redraws`` automatic redraws were drawn (``attempt``: this draw's number among them, 0 for a draw
-    the owner asked for); otherwise the owner decides."""
+    unsure, missing or off the options), is ``unchecked``: never a pass. A hard finding redraws when one of the failed
+    kinds is calibrated to act (``acting``) and fewer than ``max_redraws`` automatic redraws were drawn (``attempt``:
+    this draw's number among them, 0 for a draw the owner asked for); otherwise the owner decides. With no hard
+    finding, a ``MUST_VERIFY`` question left unverified also waits for the owner (review 2: never a silent pass; no
+    redraw, nothing failed); other unverified questions stay listed."""
     if error or answered == 0:
         return UNCHECKED
     hard = [f for f in findings if f.get("severity") == vq.HARD]
     if not hard:
-        return PASSED
+        return OWNER_REVIEW if unconfirmed(unverified) else PASSED
     if attempt < max(0, int(max_redraws)) and any(f.get("kind") in acting for f in hard):
         return REDRAW
     return OWNER_REVIEW
@@ -429,13 +441,19 @@ def corrections(findings: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(f["correction"] for f in findings if f.get("severity") == vq.HARD))
 
 
-def attempt_of(before: dict[str, Any] | None, redraw_of: Any) -> int:
-    """This draw's number among the automatic redraws: one more than the picture it redraws when that picture's check
-    queued it (``redraw_of`` is the job that drew it), else 0 (a draw the owner asked for starts again)."""
+def attempt_of(before: dict[str, Any] | None, automatic: bool) -> int:
+    """This draw's number among the automatic redraws: one more than the picture it replaces, when this draw is
+    automatic (queued by this check or by Batch 6's plan check: review 3, one count across both, so two checks that
+    fail in turn cannot redraw without end) and that picture's record is its own; else 0 (a draw the owner asked for
+    starts again). An unreadable count reads as the limit reached (fails closed)."""
     record = (before or {}).get("visualFacts")
-    if not redraw_of or not isinstance(record, dict) or record.get("jobId") != redraw_of:
+    if not automatic or not isinstance(record, dict) or not record.get("imageKey") or record.get(
+            "imageKey") != (before or {}).get("imageKey"):
         return 0
-    return int(record.get("attempt") or 0) + 1
+    try:
+        return int(record.get("attempt") or 0) + 1
+    except (TypeError, ValueError):
+        return 1_000
 
 
 def record(*, contract: dict[str, Any] | None, image_key: str, job_id: str, attempt: int, items: list[dict[str, Any]],
@@ -502,13 +520,15 @@ def clip_findings(frame: dict[str, Any] | None, shot_id: str) -> list[dict[str, 
         return [gate._finding(KEYFRAME_UNCHECKED, "step5", shot_id,
                               f"The keyframe of {shot_id} was not checked against its approved facts ({why}). Draw it "
                               "again; nothing was rendered.")]
-    what = "; ".join(sorted({str(f.get("kind")) for f in record_.get("findings") or []})) or "a hard check"
+    failed = sorted({str(f.get("kind")) for f in record_.get("findings") or []})
+    open_ = sorted({str(u.get("kind")) for u in unconfirmed(record_.get("unverified"))})
     pending = record_.get("status") == REDRAW
+    what = (f"contradicts its approved facts ({'; '.join(failed)})" if failed else
+            f"could not be confirmed against its approved facts ({'; '.join(open_) or 'a hard check'})")
     return [gate._finding(KEYFRAME_FAILED, "step5", shot_id,
-                          f"The keyframe of {shot_id} contradicts its approved facts ({what}); "
+                          f"The keyframe of {shot_id} {what}; "
                           + ("it is being drawn again" if pending else "it waits for your decision: redraw it, or "
-                             "accept it as it is") + ". Nothing was rendered.", kinds=sorted(
-                              {str(f.get("kind")) for f in record_.get("findings") or []}))]
+                             "accept it as it is") + ". Nothing was rendered.", kinds=failed or open_)]
 
 
 class AcceptRefused(ValueError):  # noqa: N818 - named like Rc3ReviewRefused
@@ -520,13 +540,14 @@ class AcceptRefused(ValueError):  # noqa: N818 - named like Rc3ReviewRefused
 
 
 def acceptance(frame: dict[str, Any] | None, *, image_key: str, reason: str, by: str, at: str) -> dict[str, Any]:
-    """The ``ownerAccepted`` entry for a keyframe waiting for the owner: tied to its picture and contract, with the
-    failed kinds and the owner's reason. Refuses a picture that is not the current one, one not waiting for the owner,
-    or an empty reason."""
+    """The ``ownerAccepted`` entry for the shot's current keyframe that did not pass: tied to its picture and
+    contract, with the failed (or unconfirmed) kinds and the owner's reason. A picture waiting for the owner, one whose
+    check could not run, and one whose automatic redraw never came (review 7: a failed redraw job) may be accepted.
+    Refuses a picture that is not the current one, one that passed, or an empty reason."""
     record_ = _record(frame)
     if not frame or not frame.get("imageKey") or frame.get("imageKey") != image_key:
         raise AcceptRefused("picture_changed", "This is no longer the shot's current picture")
-    if record_ is None or record_.get("status") != OWNER_REVIEW:
+    if record_ is None or record_.get("status") not in (OWNER_REVIEW, UNCHECKED, REDRAW):
         raise AcceptRefused("not_waiting", "This picture is not waiting for your decision")
     if record_.get("contractId") != (frame.get("renderContract") or {}).get("contractId"):
         raise AcceptRefused("picture_changed", "This picture was checked against another render contract")
@@ -534,7 +555,9 @@ def acceptance(frame: dict[str, Any] | None, *, image_key: str, reason: str, by:
     if not text:
         raise AcceptRefused("reason_required", "Say why this picture is accepted as it is")
     return {"imageKey": image_key, "contractId": record_.get("contractId"), "reason": text[:500], "by": by, "at": at,
-            "kinds": sorted({str(f.get("kind")) for f in record_.get("findings") or []})}
+            "kinds": sorted({str(f.get("kind")) for f in record_.get("findings") or []}
+                            | {str(u.get("kind")) for u in unconfirmed(record_.get("unverified"))}),
+            "status": record_.get("status")}
 
 
 # --- calibration (the owner labels; ``rc3_visual_qa.score_rows`` scores) ---------------------------------------------

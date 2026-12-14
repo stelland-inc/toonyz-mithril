@@ -190,7 +190,7 @@ async def accept_rc3_frame_facts(request: Rc3FrameFactsAcceptRequest, user: Auth
     service = get_rc3_run_service()
     if not get_settings().rc4_visual_facts_enabled:
         raise _accept_error("not_found", "Fact checks of pictures are not enabled here")
-    by = f"owner:{user.uid}"
+    by = f"user:{user.uid}"  # the owner or an admin (review 8: not labelled owner)
     at = datetime.now(UTC).isoformat()
 
     def decide(frame: dict | None) -> dict:

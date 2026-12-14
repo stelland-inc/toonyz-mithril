@@ -92,8 +92,10 @@ async def _ask(recorder: Any, model: str, items: list[dict[str, Any]], labels: l
 
 async def _escalate(recorder: Any, verdict: dict[str, Any], items: list[dict[str, Any]], labels: list[str],
                     media: list[tuple[bytes, str]], file_name: str, calls: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """A hard finding stands only if the escalation model sees it too: one it does not confirm moves to
-    ``unverified`` (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings (fail closed)."""
+    """A hard finding is overruled only when the escalation model answers that question as planned (within the
+    allowed set or the count): it then moves to ``unverified`` (``overruledBy``). One it confirms, or answers unsure,
+    off its options or not at all, stands (review 1: an escalation that cannot see is never a pass). Changes
+    ``verdict`` in place. An error keeps the findings (fail closed)."""
     model = settings.rc3_visual_qa_escalation_model
     hard = [f for f in verdict["findings"] if f.get("severity") == rc3_visual_qa.HARD]
     if not hard or not model or model == settings.rc3_visual_qa_model:
@@ -105,19 +107,21 @@ async def _escalate(recorder: Any, verdict: dict[str, Any], items: list[dict[str
         reply = await _ask(recorder, model, asked, labels, media, f"{stem}_escalated{dot}{ext}")
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"[RC4-VF] escalation failed; the findings stand: {exc}")
-        return {"model": model, "asked": sorted(ids), "confirmed": None,
+        return {"model": model, "asked": sorted(ids), "confirmed": None, "overruled": [], "answers": [],
                 "error": (str(exc) or type(exc).__name__)[:300], **_call_fields(calls, model)}
     again = vf.judge(asked, reply)
     confirmed = {f["id"] for f in again["findings"]}
+    overruled = ids - confirmed - {u.get("id") for u in again["unverified"]}
     kept = []
     for f in verdict["findings"]:
-        if f["id"] in ids and f["id"] not in confirmed:
+        if f["id"] in overruled:
             verdict["unverified"].append({k: f.get(k) for k in ("id", "kind", "subject", "question", "seen")}
                                          | {"overruledBy": model})
         else:
             kept.append(f)
     verdict["findings"] = kept
-    return {"model": model, "asked": sorted(ids), "confirmed": sorted(confirmed), "error": None,
+    return {"model": model, "asked": sorted(ids), "confirmed": sorted(confirmed), "overruled": sorted(overruled),
+            "error": None,
             "answers": reply.get("answers") or [], **_call_fields(calls, model)}
 
 
@@ -138,20 +142,34 @@ async def _queue_redraw(job: Any, ids: tuple, corrections: list[str]) -> str:
     return str(next_job.id)
 
 
+async def write_current(runs: Any, ids: tuple, image_key: str, write_frame: Any, fields: dict[str, Any]) -> bool:
+    """Merge ``fields`` onto the frame only while ``image_key`` is its picture, in one transaction (review 4). A store
+    without transactions (the test stores) reads, compares and writes. True when written."""
+    transact = getattr(runs, "transact_frame", None)
+    if transact is None:
+        frame = await runs.get_frame(*ids) or {}
+        if frame.get("imageKey") != image_key:
+            return False
+        await write_frame(fields)
+        return True
+    written = await transact(*ids, lambda frame: fields if (frame or {}).get("imageKey") == image_key else None)
+    return bool(written)
+
+
 async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, Any], image_key: str, image_bytes: bytes,
                       references: list[dict[str, Any]], images: list[bytes], write_frame: Any,
                       before: dict[str, Any] | None) -> bool:
     """Check the keyframe just drawn; write ``visualFacts``; True when an automatic redraw was queued. Never raises."""
     shot_id = ids[-1]
-    attempt = vf.attempt_of(before, getattr(job, "rc3_auto_redraw_of", None))
+    attempt = vf.attempt_of(before, bool(getattr(job, "rc3_auto_redraw_of", None)))
     max_redraws = int(settings.rc4_visual_facts_max_redraws)
     base = {**stamp(), "checkedAt": datetime.now(UTC).isoformat()}
     items: list[dict[str, Any]] = []
 
     async def write(status: str, *, error: str | None = None, answers: Any = None, verdict: Any = None,
                     acting: set[str] | None = None, calls_fields: Any = None, escalation: Any = None,
-                    redraw_job: str | None = None) -> None:
-        await write_frame({"visualFacts": vf.record(
+                    redraw_job: str | None = None) -> bool:
+        return await write_current(runs, ids, image_key, write_frame, {"visualFacts": vf.record(
             contract=contract, image_key=image_key, job_id=job.id, attempt=attempt, items=items, answers=answers,
             verdict=verdict, status=status, error=error, acting=acting or set(), max_redraws=max_redraws, stamp=base,
             calls=calls_fields, escalation=escalation, redraw_job=redraw_job)})
@@ -195,18 +213,25 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         acting = await acting_kinds(runs)
         answered = verdict["passed"] + len(verdict["findings"])
         status = vf.decide(verdict["findings"], error=None, acting=acting, attempt=attempt, max_redraws=max_redraws,
-                           answered=answered)
-        redraw_job = None
-        if status == vf.REDRAW:
-            try:
-                redraw_job = await _queue_redraw(job, ids, vf.corrections(verdict["findings"]))
-            except Exception:  # noqa: BLE001 - no redraw could be queued: the owner decides
-                logger.warning(f"[RC4-VF] {shot_id}: the redraw could not be queued", exc_info=True)
-                status = vf.OWNER_REVIEW
-        await write(status, error="the check verified no question (every answer unsure or missing)" if not answered
+                           answered=answered, unverified=verdict["unverified"])
+        done = dict(error="the check verified no question (every answer unsure or missing)" if not answered
                     else None, answers=reply.get("answers") or [], verdict=verdict, acting=acting,
-                    calls_fields=calls_fields, escalation=escalation, redraw_job=redraw_job)
-        return status == vf.REDRAW
+                    calls_fields=calls_fields, escalation=escalation)
+        # Review 4: the record is written only while this picture is still the frame's (an owner's draw may have
+        # landed while the check ran); the redraw is queued only after that write, so it never replaces a newer one.
+        if not await write(status, **done):
+            logger.info(f"[RC4-VF] {shot_id}: the picture changed while it was checked; nothing written or queued")
+            return False
+        if status != vf.REDRAW:
+            return False
+        try:
+            redraw_job = await _queue_redraw(job, ids, vf.corrections(verdict["findings"]))
+        except Exception:  # noqa: BLE001 - no redraw could be queued: the owner decides
+            logger.warning(f"[RC4-VF] {shot_id}: the redraw could not be queued", exc_info=True)
+            await write(vf.OWNER_REVIEW, **done)
+            return False
+        await write(vf.REDRAW, redraw_job=redraw_job, **done)
+        return True
     except Exception as exc:  # noqa: BLE001 - never stops the draw; recorded as unchecked
         logger.warning(f"[RC4-VF] {shot_id}: the fact check crashed", exc_info=True)
         try:

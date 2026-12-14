@@ -825,7 +825,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "c89c14b7a01e3054d80a64554117326517c07c54551fe7206d5f4754b625d68a",
+    "video_request.silent_draft.outcome": "c5c20056666475111122a0abbfc719a69122104eba8fccf4d79f8d13af508c51",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -836,7 +836,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "c89c14b7a01e3054d80a64554117326517c07c54551fe7206d5f4754b625d68a"
+    "video_request.voiced.outcome": "c5c20056666475111122a0abbfc719a69122104eba8fccf4d79f8d13af508c51"
    },
    "interaction": [
     "clip.silent_draft.SH001.call00.firestore_refused",
@@ -4807,7 +4807,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -4818,7 +4818,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call04.video",
@@ -7115,7 +7115,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -7126,7 +7126,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call05.llm",
@@ -10480,7 +10480,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -10491,7 +10491,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call04.video",
@@ -13498,7 +13498,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -13509,7 +13509,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call04.video",
@@ -14074,7 +14074,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -14085,7 +14085,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call05.llm",
@@ -19574,7 +19574,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -19585,7 +19585,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call00.firestore_refused",
@@ -20432,7 +20432,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -20443,7 +20443,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [],
    "refused": null,
@@ -24382,7 +24382,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -24393,7 +24393,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call00.firestore_refused",
@@ -27874,7 +27874,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -27885,7 +27885,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call00.firestore_refused",
@@ -29487,7 +29487,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -29498,7 +29498,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "frame.draw.SH001.call06.image",
@@ -30422,7 +30422,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -30433,7 +30433,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.voiced.SH002.call02.s3",
@@ -31853,7 +31853,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -31864,7 +31864,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call00.firestore_refused",
@@ -32981,7 +32981,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -32992,7 +32992,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "clip.silent_draft.SH001.call04.video",
@@ -33520,7 +33520,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -33531,7 +33531,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "interaction": [
     "video_request.silent_draft.call00.llm"
@@ -38600,7 +38600,7 @@
     "frame.redraw.SH012.outcome": "8d3b523c308b324ad87267d06afacadb7af6540ee3576fc1fbbb0ff0c2df26c7",
     "video_request.silent_draft.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.silent_draft.call00.llm": null,
-    "video_request.silent_draft.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c",
+    "video_request.silent_draft.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9",
     "video_request.voiced.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "video_request.voiced.call00.s3": null,
     "video_request.voiced.call01.tts": null,
@@ -38611,7 +38611,7 @@
     "video_request.voiced.call06.s3": null,
     "video_request.voiced.call07.tts": null,
     "video_request.voiced.call08.s3": null,
-    "video_request.voiced.outcome": "ea80876d776b8df40ec2cdbdea5e332d60382a1250e4d214cde022082935aa9c"
+    "video_request.voiced.outcome": "c3573b3f77ec7b08111f828298345da0993841fb71a1f5b94cda74cd3dd459d9"
    },
    "refused": null,
    "set": {

@@ -13,6 +13,7 @@ on the frame doc. Booking is fail-open and record-only.
 """
 
 import asyncio
+import copy
 import logging
 import time
 from datetime import datetime, timezone
@@ -602,8 +603,12 @@ async def process_rc3_frame(job_id: str) -> dict:
                 {"autoRedraws": 1} if getattr(job, "rc3_auto_redraw_of", None) else {"autoRedraws": 0, "qaCorrection": None}
             )
         if vf_on and getattr(job, "rc3_auto_redraw_of", None):
-            # Slice 5 (S5-5): the fact check's redraw carries its corrections on its job, whatever the calibration switch.
+            # Slice 5 (S5-5): an automatic redraw (either check's) carries its corrections on its job, whatever the
+            # calibration switch, and never resets Batch 6's once-only count (review 3: two checks failing in turn
+            # never redraw without end).
             corrections = list(getattr(job, "rc3_qa_correction", None) or [])
+            if redraw_fields.get("autoRedraws") == 0:
+                redraw_fields.pop("autoRedraws")
         # RC4 E3-3 (shadow only, T-1..T-7): what the camera core would send, recorded; any failure stays in the record
         # (rc3_camera_shadow). Only its solved wall is read back, by W-1's placed SET block (rc3_room_rules_enabled).
         camera_shadow = (
@@ -1125,6 +1130,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             # S2-A A3: each carried description read without its momentary state (a record, never an error).
             cd109_trace["transient"] = rc3_step5_request_fixes.dropped()
         previous = await runs.get_frame(*ids) or {}
+        # Slice 5: the picture this draw replaces and its check, as read now (a store may hand back a live dict).
+        replaced = ({"imageKey": previous.get("imageKey"), "visualFacts": copy.deepcopy(previous.get("visualFacts"))}
+                    if vf_on else None)
         history = list(previous.get("history") or [])
         if previous.get("imageKey") and previous["imageKey"] != image_key:
             history.append(rc3_storyboard.history_entry(rc3_storyboard.with_cast_evidence(previous, earlier_cast), cast=True)
@@ -1199,7 +1207,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             fact_redrawn = await rc4_visual_facts_check.check_frame(
                 runs=runs, job=job, ids=ids, contract={**render_contract, "imageKey": image_key}, image_key=image_key,
                 image_bytes=image_bytes, references=references, images=images, write_frame=write_frame,
-                before=previous)
+                before=replaced)
             outcome["auto_redrawn"] = fact_redrawn
         if not fact_redrawn and settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
             await progress.mark(job, "checking", write_frame)
@@ -1485,6 +1493,14 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
         return False
     corrections = [f["correction"] for f in blocking]
     auto_redraw = None
+    if rc4_visual_facts_check.enabled():
+        # Slice 5 (review 3): one count of automatic redraws across both checks. Batch 6 redraws only below the fact
+        # check's limit, and its job is marked automatic so the fact check counts it.
+        runs = get_rc3_run_service()
+        frame = await runs.get_frame(*ids) or {}
+        if rc4_visual_facts.attempt_of(frame, True) > int(settings.rc4_visual_facts_max_redraws):
+            return False
+        auto_redraw = {"of": job.id, "corrections": corrections}
     if settings.rc3_qa_calibration_enabled:
         # Audit P2.3 (PERF-13): one automatic redraw per draw the PD asked for, decided by the job.
         if getattr(job, "rc3_auto_redraw_of", None):

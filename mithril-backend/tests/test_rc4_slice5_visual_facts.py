@@ -149,7 +149,10 @@ def test_s5_2_the_solver_leaves_a_shallow_camera_alone():
 
 
 @pytest.mark.parametrize("words, colours, lengths", [
-    ("dark brown, shoulder-length bob", ["black", "brown"], ["medium"]),
+    ("dark brown, shoulder-length bob", ["black", "brown"], ["medium", "short"]),
+    ("a neat chin-length bob", [], ["short"]),  # review 6: a bob or chin length may be drawn short
+    ("단발", [], ["short"]),
+    ("mid-back waves", [], []),  # review 6: "mid" is not medium (mid-back is long): no question, never a wrong one
     ("light brown, long waves", ["blonde", "brown"], ["long"]),
     ("silver-grey, short and neat", ["light"], ["short"]),
     ("black pixie cut", ["black"], ["short"]),
@@ -176,7 +179,7 @@ def test_s5_3_the_basis_holds_only_approved_hair_sent_to_this_draw_of_people_in_
     assert qa["schema"] == vf.BASIS_SCHEMA and qa["angle"] == "high" and qa["finishes"] == ["tiles"]
     (mina,) = qa["people"]
     assert mina == {"entityId": "C_MINA", "name": "Mina", "hair": "dark brown, shoulder-length bob",
-                    "colours": ["black", "brown"], "lengths": ["medium"],
+                    "colours": ["black", "brown"], "lengths": ["medium", "short"],
                     "source": {"recordKey": "characters/C_MINA", "stateKey": "default", "version": 3, "digest": "d3"}}
 
 
@@ -320,12 +323,32 @@ def test_corrections_once_each_in_question_order():
     assert vf.corrections(findings) == ["b", "a"]
 
 
-@pytest.mark.parametrize("before, redraw_of, want", [
-    (None, "j1", 0), ({"visualFacts": {"jobId": "j1", "attempt": 0}}, None, 0),
-    ({"visualFacts": {"jobId": "j1", "attempt": 0}}, "j1", 1), ({"visualFacts": {"jobId": "j1", "attempt": 1}}, "j1", 2),
-    ({"visualFacts": {"jobId": "j0", "attempt": 1}}, "j1", 0), ({"visualFacts": "x"}, "j1", 0)])
-def test_attempt_counts_only_the_chain_the_check_queued(before, redraw_of, want):
-    assert vf.attempt_of(before, redraw_of) == want
+def _drawn(attempt, key="img-1", record_key="img-1"):
+    return {"imageKey": key, "visualFacts": {"jobId": "j1", "attempt": attempt, "imageKey": record_key}}
+
+
+@pytest.mark.parametrize("before, automatic, want", [
+    (None, True, 0), (_drawn(0), False, 0), (_drawn(0), True, 1), (_drawn(1), True, 2),
+    (_drawn(1, record_key="img-0"), True, 0),  # the record is another picture's
+    (_drawn(1, key=None, record_key=None), True, 0), ({"imageKey": "img-1", "visualFacts": "x"}, True, 0),
+    (_drawn("two"), True, 1_000),  # review 8: an unreadable count is the limit reached, never a crash
+])
+def test_attempt_counts_every_automatic_redraw_and_restarts_on_the_owner_s_draw(before, automatic, want):
+    assert vf.attempt_of(before, automatic) == want
+
+
+def test_a_must_verify_question_left_unverified_waits_for_the_owner():
+    # review 2: no failure, but the door swing went unverified: never a silent pass, never a redraw
+    swing = [{"id": "q1", "kind": vf.DOOR_SWING}]
+    assert vf.decide([], error=None, acting={vf.DOOR_SWING}, attempt=0, max_redraws=2, answered=3,
+                     unverified=swing) == vf.OWNER_REVIEW
+    overruled = [{"id": "q1", "kind": vf.DOOR_SWING, "overruledBy": "m2"}]  # the escalation saw it as planned
+    assert vf.decide([], error=None, acting=set(), attempt=0, max_redraws=2, answered=3,
+                     unverified=overruled) == vf.PASSED
+    hinge = [{"id": "q2", "kind": vf.DOOR_HINGE}, {"id": "q3", "kind": vf.FINISH}]  # listed only
+    assert vf.decide([], error=None, acting=set(), attempt=0, max_redraws=2, answered=3,
+                     unverified=hinge) == vf.PASSED
+    assert set(vf.MUST_VERIFY) == {vf.DOOR_SWING, vf.ANGLE, vf.OPENINGS, vf.HAIR_COLOUR, vf.HAIR_LENGTH}
 
 
 # --- downstream: passed, accepted, the clip -----------------------------------------------------------------------
@@ -389,7 +412,7 @@ def test_the_owner_accepts_that_very_picture_with_a_reason():
     frame = _frame(vf.OWNER_REVIEW)
     owner = vf.acceptance(frame, image_key="img-1", reason="  the door is fine as drawn  ", by="owner:u1", at="t")
     assert owner == {"imageKey": "img-1", "contractId": "c-1", "reason": "the door is fine as drawn", "by": "owner:u1",
-                     "at": "t", "kinds": [vf.DOOR_SWING]}
+                     "at": "t", "kinds": [vf.DOOR_SWING], "status": vf.OWNER_REVIEW}
     frame["visualFacts"]["ownerAccepted"] = owner
     assert vf.passed(frame) and vf.accepted(frame) and vf.clip_findings(frame, "SH") == []
     redrawn = {**frame, "imageKey": "img-2"}  # a later picture is never covered
@@ -401,7 +424,6 @@ def test_the_owner_accepts_that_very_picture_with_a_reason():
 @pytest.mark.parametrize("frame, key, reason, code", [
     (_frame(vf.OWNER_REVIEW), "img-0", "ok", "picture_changed"),
     (_frame(vf.PASSED, findings=[]), "img-1", "ok", "not_waiting"),
-    (_frame(vf.REDRAW), "img-1", "ok", "not_waiting"),
     (_frame(vf.OWNER_REVIEW, record_image="img-0"), "img-1", "ok", "not_waiting"),
     (_frame(vf.OWNER_REVIEW, contract="c-2"), "img-1", "ok", "picture_changed"),
     (_frame(vf.OWNER_REVIEW), "img-1", "   ", "reason_required"),
@@ -538,6 +560,8 @@ async def test_the_redraw_carries_the_corrections_and_counts_its_attempts(monkey
         state.job.rc3_auto_redraw_of = "frame-0"
         state.job.rc3_qa_correction = list(corrections)
         state.runs.frame["visualFacts"] = {"jobId": "frame-0", "attempt": 1, "imageKey": "old"}
+        state.runs.frame["imageKey"] = "old"
+        state.runs.frame["autoRedraws"] = 1  # Batch 6's once-only count: an automatic draw never resets it
 
     state, _a, result, _r, _p = await _keyframe(monkeypatch, vision, prepare)
     assert result["status"] == "completed", state.queue.failures
@@ -545,6 +569,7 @@ async def test_the_redraw_carries_the_corrections_and_counts_its_attempts(monkey
     assert vq.correction_block(corrections) in request.prompt
     record = state.runs.frame["visualFacts"]
     assert record["attempt"] == 2 and record["status"] == vf.OWNER_REVIEW and vision.queued == []
+    assert state.runs.frame["autoRedraws"] == 1  # review 3
     assert len(vision.calls[0]["items"]) == len(record["items"]) == len(vf.checklist(state.runs.frame["renderContract"]))
 
 
@@ -600,7 +625,8 @@ async def test_check_frame_records_unchecked_and_never_raises(monkeypatch, why):
         written.append(fields)
 
     job = SimpleNamespace(id="j1", user_id="u1", rc3_auto_redraw_of=None)
-    redrawn = await check.check_frame(runs=None, job=job, ids=("p", "r", "d", "s", "SH"), contract=contract,
+    runs = SimpleNamespace(get_frame=_current("img-1"))
+    redrawn = await check.check_frame(runs=runs, job=job, ids=("p", "r", "d", "s", "SH"), contract=contract,
                                       image_key="img-1", image_bytes=b"\x89PNG....", references=[], images=[],
                                       write_frame=write, before=None)
     assert redrawn is False and vision.calls == []
@@ -823,7 +849,7 @@ async def test_the_route_records_the_owner_s_acceptance(monkeypatch, accept_rout
     out = await route.accept_rc3_frame_facts(_accept_request(), SimpleNamespace(uid="u1"))
     assert ("p", "u1") in owners and frames.calls == [("p", "r", "d", "s", "SH")]
     owner = frames.frame["visualFacts"]["ownerAccepted"]
-    assert out["ownerAccepted"] == owner and owner["by"] == "owner:u1" and owner["reason"] == "the door is right"
+    assert out["ownerAccepted"] == owner and owner["by"] == "user:u1" and owner["reason"] == "the door is right"
     assert vf.passed(frames.frame)
 
 
@@ -911,3 +937,218 @@ def test_the_script_saves_the_fact_calibration_to_its_own_record(tmp_path, monke
     assert script.score(str(path), save=True, check="facts") == 0
     assert set(saved) == {"facts"} and saved["facts"]["kinds"][vf.DOOR_SWING]["ready"] is True
     assert saved["facts"]["stamp"] == {"model": "m", "promptId": "rc4_visual_facts", "promptVersion": "1"}
+
+
+# --- review fixes (2026-12-14) -----------------------------------------------------------------------------------------
+
+
+def _current(key):
+    async def get_frame(*ids):
+        return {"imageKey": key}
+
+    return get_frame
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("escalation", ["unsure", "off_option", "no_answer"])
+async def test_an_escalation_that_cannot_see_never_overrules_a_finding(monkeypatch, registered, escalation):  # noqa: F811
+    # review 1: the escalation model answering unsure, off its options or not at all leaves the finding standing
+    from app.config import get_settings
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    vision = Vision(monkeypatch, wrong={"fact_angle": "top_down"},
+                    escalated_wrong={"fact_angle": {"unsure": "unsure", "off_option": "sideways"}.get(escalation,
+                                                                                                    "unsure")})
+    if escalation == "no_answer":
+        asked = check._ask
+
+        async def ask(recorder, model, items, labels, media, file_name):
+            if model == get_settings().rc3_visual_qa_escalation_model:
+                vision.calls.append({"model": model, "items": items})
+                return {"answers": []}
+            return await asked(recorder, model, items, labels, media, file_name)
+
+        monkeypatch.setattr(check, "_ask", ask)
+    state, *_ = await _keyframe(monkeypatch, vision)
+    record = state.runs.frame["visualFacts"]
+    assert len(vision.calls) == 2, "the escalation was asked"
+    (finding,) = record["findings"]
+    assert finding["kind"] == vf.ANGLE and record["status"] == vf.OWNER_REVIEW
+    assert record["escalation"]["overruled"] == [] and not vf.passed(state.runs.frame)
+
+
+@pytest.mark.asyncio
+async def test_an_unverified_door_swing_is_never_a_silent_pass(monkeypatch, registered):  # noqa: F811
+    # review 2, through the job: every answer as planned except one MUST_VERIFY question left unsure
+    vision = Vision(monkeypatch, wrong={"fact_angle": "unsure"})
+    state, *_ = await _keyframe(monkeypatch, vision)
+    record = state.runs.frame["visualFacts"]
+    assert record["findings"] == [] and record["status"] == vf.OWNER_REVIEW and vision.queued == []
+    (finding,) = vf.clip_findings(state.runs.frame, "S02_SH01")
+    assert finding["code"] == vf.KEYFRAME_FAILED and "could not be confirmed" in finding["message"]
+    assert vf.ANGLE in finding["message"]
+    owner = vf.acceptance(state.runs.frame, image_key=state.runs.frame["imageKey"], reason="the angle is fine",
+                          by="user:u1", at="t")
+    assert owner["kinds"] == [vf.ANGLE]
+
+
+@pytest.mark.asyncio
+async def test_a_record_is_never_written_over_a_newer_picture(monkeypatch, registered):  # noqa: F811
+    # review 4: the owner's draw lands while the check runs: nothing is written and no redraw replaces it
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    vision = Vision(monkeypatch, wrong={"fact_angle": "top_down"}, calibrated=[vf.ANGLE])
+    asked, held = check._ask, {}
+
+    def prepare(state):
+        held["state"] = state
+
+    async def ask(*a, **k):
+        reply = await asked(*a, **k)
+        held["state"].runs.frame["imageKey"] = "the-owner-s-newer-picture"
+        return reply
+
+    monkeypatch.setattr(check, "_ask", ask)
+    state, _a, result, *_ = await _keyframe(monkeypatch, vision, prepare)
+    assert result["status"] == "completed"
+    assert "visualFacts" not in state.runs.frame and vision.queued == []
+
+
+@pytest.mark.asyncio
+async def test_write_current_writes_in_one_transaction_only_over_the_same_picture():
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    frames = _Frames({"imageKey": "img-2"})
+    fields = {"visualFacts": {"imageKey": "img-1", "status": vf.PASSED}}
+    assert await check.write_current(frames, ("p", "r", "d", "s", "SH"), "img-1", None, fields) is False
+    assert "visualFacts" not in frames.frame and frames.calls == [("p", "r", "d", "s", "SH")]
+    frames.frame["imageKey"] = "img-1"
+    assert await check.write_current(frames, ("p", "r", "d", "s", "SH"), "img-1", None, fields) is True
+    assert frames.frame["visualFacts"]["status"] == vf.PASSED
+    written = []
+
+    async def write(f):
+        written.append(f)
+
+    plain = SimpleNamespace(get_frame=_current("img-2"))  # a store without transactions: read, compare, write
+    assert await check.write_current(plain, ("p",), "img-1", write, fields) is False and written == []
+    plain = SimpleNamespace(get_frame=_current("img-1"))
+    assert await check.write_current(plain, ("p",), "img-1", write, fields) is True and written == [fields]
+
+
+@pytest.mark.asyncio
+async def test_the_redraw_is_queued_after_its_record_and_named_in_it(monkeypatch):
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    vision = Vision(monkeypatch, wrong={"fact_angle": "top_down"}, calibrated=[vf.ANGLE])
+    monkeypatch.setattr(check.settings, "gemini_api_key", "k")
+    order = []
+
+    async def calibration():
+        return copy.deepcopy(vision.calibration)
+
+    async def queue(job, ids, corrections):
+        order.append(("queued", corrections))
+        return "redraw-job"
+
+    monkeypatch.setattr(check, "_queue_redraw", queue)
+    frames = _Frames({"imageKey": "img-1"})
+    frames.get_visual_facts_calibration = calibration
+    real = frames.transact_frame
+
+    async def transact(*args):
+        out = await real(*args)
+        order.append(("written", frames.frame["visualFacts"]["status"], frames.frame["visualFacts"]["redrawJob"]))
+        return out
+
+    frames.transact_frame = transact
+    job = SimpleNamespace(id="j1", user_id="u1", rc3_auto_redraw_of=None)
+    redrawn = await check.check_frame(runs=frames, job=job, ids=("p", "r", "d", "s", "SH"), contract=_contract(),
+                                      image_key="img-1", image_bytes=b"\x89PNG....", references=[], images=[],
+                                      write_frame=None, before=None)
+    assert redrawn is True
+    assert [o[0] for o in order] == ["written", "queued", "written"]
+    assert order[0][1:] == (vf.REDRAW, None) and order[2][1:] == (vf.REDRAW, "redraw-job")
+
+
+@pytest.mark.parametrize("status, ok", [(vf.UNCHECKED, True), (vf.REDRAW, True), (vf.OWNER_REVIEW, True),
+                                        (vf.PASSED, False)])
+def test_a_picture_that_did_not_pass_may_be_accepted_one_that_passed_need_not_be(status, ok):
+    # review 7: an unchecked picture, or one whose automatic redraw never came, is not stuck
+    frame = _frame(status, findings=[] if status in (vf.UNCHECKED, vf.PASSED) else None)
+    if not ok:
+        with pytest.raises(vf.AcceptRefused):
+            vf.acceptance(frame, image_key="img-1", reason="ok", by="user:u1", at="t")
+        return
+    owner = vf.acceptance(frame, image_key="img-1", reason="ok", by="user:u1", at="t")
+    frame["visualFacts"]["ownerAccepted"] = owner
+    assert owner["status"] == status and vf.passed(frame)
+
+
+@pytest.mark.parametrize("visual_facts, record, held", [
+    (True, vf.OWNER_REVIEW, True), (True, vf.PASSED, False), (False, vf.OWNER_REVIEW, False), (True, None, True)])
+def test_the_06_plan_refuses_a_keyframe_that_did_not_pass_its_fact_checks(monkeypatch, visual_facts, record, held):
+    # review 5: Step 6 (06) holds as the clip does
+    from app.core import rc4_fact_gate as gate
+    from app.services import rc4_fact_gate as service
+
+    def shot(direction_doc, shot_id, **k):
+        return {"shotId": shot_id, "status": gate.PASS, "findings": [], "versions": {}, "tasks": []}
+
+    monkeypatch.setattr(service, "shot", shot)
+    monkeypatch.setattr(gate, "keyframe_findings", lambda *a, **k: [])
+    frame = {**_frame(record or vf.PASSED, findings=[] if record == vf.PASSED else None), "shotId": "SH"}
+    if record is None:
+        frame.pop("visualFacts")
+    storyboard = {"storyboard": {"frames": [{"shot_id": "SH"}]}}
+    out = service.step6_shots({"direction": {"shots": []}}, storyboard, [frame], built=None, refused=None,
+                              sources=None, keyframe_fixes=False, visual_facts=visual_facts)
+    codes = [f["code"] for f in out["shots"]["SH"]["findings"]] if "shots" in out else out
+    assert (out["status"] == gate.HELD) is held, codes
+    if held:
+        assert codes == [vf.KEYFRAME_FAILED if record else vf.KEYFRAME_UNCHECKED]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attempt, calibrated, queued", [(0, False, True), (1, False, True), (2, False, False),
+                                                        (0, True, True), (2, True, False)])
+async def test_batch6_redraws_count_with_the_fact_check_s(monkeypatch, attempt, calibrated, queued):
+    # review 3: with the fact check on, Batch 6 redraws only below its limit, and its job is marked automatic
+    from app.config import get_settings
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    settings = get_settings()
+    for name in ("rc4_visual_facts_enabled", "rc4_fact_gate_enabled", "rc4_render_contract_enabled"):
+        monkeypatch.setattr(settings, name, True)
+    monkeypatch.setattr(settings, "rc3_qa_calibration_enabled", calibrated)
+    monkeypatch.setattr(settings, "rc4_visual_facts_max_redraws", 2)
+    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds: [{"correction": "fix"}])
+
+    async def kinds():
+        return {"k"}
+
+    monkeypatch.setattr(handler.rc3_visual_qa_check, "acting_kinds", kinds)
+    frame = {"imageKey": "img-1", "visualFacts": {"imageKey": "img-1", "attempt": attempt}}
+
+    async def get_frame(*ids):
+        return frame
+
+    monkeypatch.setattr(handler, "get_rc3_run_service", lambda: SimpleNamespace(get_frame=get_frame))
+    created, writes = [], []
+
+    async def create(request, user_id, auto_redraw=None):
+        created.append(auto_redraw)
+        return SimpleNamespace(id="j2")
+
+    async def enqueue(job_id):
+        return None
+
+    async def write(fields):
+        writes.append(fields)
+
+    monkeypatch.setattr(handler, "get_job_queue_service", lambda: SimpleNamespace(create_rc3_frame_job=create))
+    monkeypatch.setattr(handler, "enqueue_frame", enqueue)
+    job = SimpleNamespace(id="j1", user_id="u1", rc3_auto_redraw_of=None)
+    out = await handler._auto_redraw(job, ("p", "r", "d", "s", "SH"), {}, write)
+    assert out is queued
+    assert created == ([{"of": "j1", "corrections": ["fix"]}] if queued else [])
