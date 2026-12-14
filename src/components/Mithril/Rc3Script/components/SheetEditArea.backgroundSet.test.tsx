@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- test fixtures: the PD's Korean description and the stored Korean line, not UI strings */
 /** #1121 R13: a background card says what the picture is drawn from, under the description, read-only. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
