@@ -105,8 +105,8 @@ async def test_every_mode_combination_sends_a_request_the_provider_accepts(monke
     if first:
         assert (clip["frameMode"], clip["frameModeReason"]) == (
             ("omni_reference", "reference_audio") if refs else ("first_frame", None))
-    # No voice reference is made (no TTS paid) for a first-frame voiced clip.
-    assert bool(ref_calls) is not after
+    # No voice reference is made (no TTS paid) for a clip in first-frame mode: none could be sent.
+    assert bool(ref_calls) is not request.bind_frames
     assert request.generate_audio is True  # Seedance still speaks the line, so the mouths move with it
     if not after:
         assert "voiceAfter" not in clip

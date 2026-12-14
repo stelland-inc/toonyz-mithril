@@ -567,15 +567,15 @@ async def _run_script(runs: Any, project_id: str, run_id: str) -> dict[str, Any]
         return None
 
 
-async def _planned_voice(runs: Any, project_id: str, run_id: str, plan_doc: dict[str, Any], plan_job: dict[str, Any],
-                         direction_doc: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+def _planned_voice(plan_doc: dict[str, Any], plan_job: dict[str, Any], direction_doc: dict[str, Any],
+                   script: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
     """CC-13 (first-frame mode only): the shot's native lines, and whether the clip will send voice references, which
-    ``frame_mode`` must see (first-frame mode cannot carry reference audio). Known before anything is paid; a silent
-    draft speaks nothing."""
+    ``frame_mode`` must see (first-frame mode cannot carry reference audio). From the script the clip already read
+    (no read of its own); known before anything is paid. A silent draft speaks nothing. A script that could not be read
+    plans nothing here; the clip then makes no voice reference in first-frame mode either (``_generate_in``)."""
     if plan_doc.get("audioMode") == provider_readiness.SILENT_DRAFT:
         return [], False
-    script = (await runs.get_run(project_id, run_id) or {}).get("script") or {}
-    lines = rc3_dialogue.shot_lines(plan_job, direction_doc.get("direction") or {}, script)["lines"]
+    lines = rc3_dialogue.shot_lines(plan_job, direction_doc.get("direction") or {}, script or {})["lines"]
     return lines, rc4_first_frame_voice.reference_audio_planned(
         lines, settings.elevenlabs_api_key, voice_after=rc4_first_frame_voice.enabled(settings))
 
@@ -980,9 +980,10 @@ async def _generate_in(
     # R0.2 / R0.3: the shot's staging and its background binding, recorded always; each stops the clip (before anything
     # is paid) only with its guard on.
     staging_status = rc3_scene_graph.staging_status(direction_doc, shot_id, settings.rc3_scene_graph_enabled)
+    run_script = await _run_script(runs, project_id, run_id)
     binding = rc3_background_binding.frame_binding(
         {"shot_id": shot_id, "asset_ids": plan_job.get("reference_ids") or []}, direction_doc.get("direction"),
-        (await _run_script(runs, project_id, run_id)), direction_doc.get("assets"),
+        run_script, direction_doc.get("assets"),
     )
     if (settings.rc3_staging_guard_enabled and staging_status["reason"] == rc3_scene_graph.STALE_GRAPH
             and not rc3_staging_status.staging_overridden(direction_doc)):
@@ -1002,7 +1003,7 @@ async def _generate_in(
     voiced_lines: list[dict[str, Any]] = []
     planned_audio = False
     if settings.rc3_first_frame_mode_enabled:
-        voiced_lines, planned_audio = await _planned_voice(runs, project_id, run_id, plan_doc, plan_job, direction_doc)
+        voiced_lines, planned_audio = _planned_voice(plan_doc, plan_job, direction_doc, run_script)
     # Fact authority, Step 6 (rc4_fact_gate_enabled): the shot's facts as the keyframe's gate checks them, the keyframe
     # itself (its current picture passed the gate, from facts still current) and every picture that may be sent, before
     # the first paid call below (the identity crops, the line's voice, Seedance). A hold stops this clip only; the chain
@@ -1024,7 +1025,7 @@ async def _generate_in(
         fact_gate, fact_gate_approved = await _fact_gate(
             runs, ids, run_id, direction_doc, storyboard_doc, shot_id, frame, sources, live_sources,
             list(clip_job.get("reference_ids") or []), request, **({"keep": gate_kept} if gate_kept is not None else {}),
-            voice_refs=planned_audio)
+            **({"voice_refs": True} if planned_audio else {}))
         if clip_contract is not None:
             fact_gate = rc4_fact_gate.with_findings(fact_gate, clip_contract["findings"])
             if clip_contract.get("ok"):
@@ -1404,8 +1405,9 @@ async def _generate_in(
             # versions and a digest of those facts, read before any voice is made (a paid call).
             voice_cast = await rc4_cast_context_service.for_voices(runs, project_id, run_id, native_found["lines"])
         try:
-            # CC-13: a first-frame voiced clip makes no voice reference (none could be sent; no TTS is paid for one).
-            native_refs = [] if voice_after is not None else await rc3_native.prepare_references(
+            # CC-13: a clip in first-frame mode makes no voice reference: none could be sent (the provider refuses it), so
+            # no TTS is paid for one. Without CC-13 a clip with references planned is not in first-frame mode here.
+            native_refs = [] if first_frame else await rc3_native.prepare_references(
                 project_id=project_id,
                 found=native_found,
                 labels=native_labels,
