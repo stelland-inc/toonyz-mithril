@@ -3836,6 +3836,27 @@ export interface Rc3FrameApproval {
   approvedAt: Timestamp;
 }
 
+/** #1120: one reason the server gives for keeping a frame from the video plan until it is redrawn or accepted. */
+export interface Rc3FrameReason {
+  code: string;
+  /** The raw text behind the reason, in English; shown only under "Details". */
+  detail: string;
+  source: string;
+  /** A visual-check finding's kind (`crowd`, ...). */
+  kind?: string;
+}
+
+/** #1120: what keeps one shot's frame from the video plan, as `/rc3-approvals/frames/reasons` reads it. */
+export interface Rc3ShotReasons {
+  shotId: string;
+  /** The picture the reasons are about. */
+  imageKey: string | null;
+  status: 'passed' | 'review' | 'failed';
+  /** The facts that block, then the review reasons the current approval has not accepted. */
+  reasons: Rc3FrameReason[];
+  acknowledged: string[];
+}
+
 /**
  * One shot's first frame: `.../storyboards/{storyboardId}/frames/{shotId}`. Written by the
  * backend except `approval`, which only the page writes.
