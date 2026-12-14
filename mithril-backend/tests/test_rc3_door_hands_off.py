@@ -448,3 +448,28 @@ async def test_the_video_instruction_job(monkeypatch, registered, intent, takes)
         assert ho.in_facts(sent[True]["payload"]["shot_facts"])
     else:
         assert sent[True] == sent[False]
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_the_fact_gate_reads_the_facts_as_the_keyframe_does(monkeypatch, switch):
+    """Its three reads (before 05, the Direction's check, Step 6) run inside S2-A's context with this switch's flag."""
+    from contextlib import contextmanager
+
+    import app.config as config
+    from app.services import rc4_fact_gate as service
+
+    seen = []
+    real = fx.applied
+
+    @contextmanager
+    def spy(on, *, hands_off=False):
+        seen.append((on, hands_off))
+        with real(on, hands_off=hands_off) as record:
+            yield record
+
+    monkeypatch.setattr(fx, "applied", spy)
+    monkeypatch.setattr(config, "get_settings", lambda: _settings(**{ho.SWITCH: switch}))
+    service.storyboard_shots({}, built=None, refused=None, sources=None, frames=None, keyframe_fixes=False)
+    service.direction_facts({}, built=None, refused=None, rooms=None, keyframe_fixes=False)
+    service.step6_shots({}, {}, None, built=None, refused=None, sources=None, keyframe_fixes=False)
+    assert seen == [(True, switch)] * 3
