@@ -23,7 +23,7 @@ from app.core import rc3_scene_graph as sg
 from app.core import rc3_staging
 from app.core import rc3_state_v2 as v2
 from app.prompts import rc3_staging as sp
-from app.prompts.registry import ALL_PROMPT_TEMPLATES
+from app.prompts.registry import ALL_PROMPT_TEMPLATES, ENGLISH_TEMPLATES
 from tests import rc4_e1_support as s
 from tests.test_rc3_staging_schema_budget import FULL
 
@@ -165,8 +165,10 @@ CD110_FRAMING_TEMPLATES = {f"rc3_storyboard{room}{step3}_facts_framing" for room
 # S2-A fix pass M-4: the eight 05 facts templates (with and without framing) and the four 06 facts templates with the
 # door-block block; only with rc3_step5_request_fixes_enabled (off).
 S2A_BLOCKING_TEMPLATES = {f"{t}_doorblock" for t in CD106_FACTS_TEMPLATES | CD110_FRAMING_TEMPLATES}
+# #1122: the English sibling of each template with a language block, sent only for a project that writes in English.
+ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()}
 LATER_TEMPLATES = (
-    W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
+    ENGLISH_1122_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
     | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES

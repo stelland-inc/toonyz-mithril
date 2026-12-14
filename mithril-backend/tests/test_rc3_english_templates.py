@@ -1,10 +1,12 @@
 """#1122 D3: the English language block is a twin of the Korean one, and the Korean one did not move."""
 
+import inspect
 import re
 
 import pytest
 
 from app.prompts import rc3_language as lang
+from app.prompts.registry import _BASE_TEMPLATES, ALL_PROMPT_TEMPLATES, ENGLISH_TEMPLATES
 
 # The text of RC3_LANGUAGE_RULES before #1122.
 KOREAN_BEFORE = {
@@ -78,3 +80,43 @@ def test_stage_of_block_refuses_two_blocks():
         lang.stage_of_block(story + story)
     with pytest.raises(ValueError):
         lang.stage_of_block(story + lang.language_lines(lang.DIRECTION))
+
+
+def _has_korean_block(template) -> bool:
+    if inspect.signature(template._render).parameters:
+        return False
+    return any(block in template.render() for block in lang.RC3_LANGUAGE_RULES.values())
+
+
+def test_every_template_with_a_korean_block_has_an_english_sibling():
+    """R4: walks the registry, so a new RC3 template with the block gets a sibling or fails here."""
+    carrying = {t.id for t in _BASE_TEMPLATES if _has_korean_block(t)}
+    assert carrying == set(ENGLISH_TEMPLATES)
+    assert len(carrying) == 61
+    registered = {t.id for t in ALL_PROMPT_TEMPLATES}
+    assert {f"{base}_en" for base in carrying} <= registered
+
+
+def test_no_template_with_arguments_carries_the_block():
+    """The siblings skip templates that render from arguments, so none of them may hold the block in its source."""
+    for template in _BASE_TEMPLATES:
+        if inspect.signature(template._render).parameters:
+            assert "language_lines" not in inspect.getsource(template._render), template.id
+
+
+@pytest.mark.parametrize("base_id", ENGLISH_TEMPLATES)
+def test_sibling_is_the_base_with_the_english_block_last(base_id):
+    """R5."""
+    base = next(t for t in _BASE_TEMPLATES if t.id == base_id)
+    sibling = ENGLISH_TEMPLATES[base_id]
+    stage = lang.stage_of_block(base.render())
+    english_block = lang.language_lines_en(stage)
+    rendered = sibling.render()
+
+    assert (sibling.id, sibling.version, sibling.model) == (f"{base.id}_en", f"{base.version}-en", base.model)
+    assert rendered == base.render().replace("\n\n" + lang.language_lines(stage), "") + "\n\n" + english_block
+    assert rendered.count(english_block) == 1
+    body = rendered.removesuffix(english_block)
+    for block in lang.RC3_LANGUAGE_RULES.values():
+        for line in block.split("\n"):
+            assert line not in body
