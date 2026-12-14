@@ -783,3 +783,16 @@ def test_a_scene_the_engine_did_not_walk_gets_nothing(registered, monkeypatch):
         fx.prime(doc)
         monkeypatch.setattr(v2, "_rewalk", lambda g: ([], None, None, reader))
         assert v2._hands_off_how(graph, reader, _index(doc, "S03_SH07"), FRONT, "C_JUN", "ajar") is None
+
+
+def test_the_ko_rule_text_and_version_are_pinned():
+    """Mutation (rc3_shot_facts): the KO block's exact text and version (the lockfile test cannot run on the tool's
+    unparsed copy). A deliberate change of the text updates this digest and bumps HANDS_OFF_VERSION."""
+    import hashlib
+
+    from app.prompts import rc3_shot_facts as prompts
+
+    assert prompts.HANDS_OFF_VERSION == "handsoff-v1"
+    assert hashlib.sha256(prompts.RC3_FACTS_HANDS_OFF_RULES.encode()).hexdigest() == (
+        "23bb3519670c4c414caca61dccc315df6ffdc7fbc5253cce680d889e3c713749")
+    assert prompts.RC3_FACTS_HANDS_OFF_RULES.startswith("## 발이나 몸으로 문을 막는 인물 (shot_facts의 blocked_with)\n- ")
