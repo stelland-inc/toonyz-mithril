@@ -172,6 +172,8 @@ def test_mutation_two_oldest_ages_of_one_stage_leave_a_younger_age_with_no_base(
 def test_mutation_eye_colour_stays_shared_whatever_an_age_says():
     e = entry(facts={"states.st_child.eyes": both("파란 눈", "blue eyes"), "states.st_adult.eyes": both("갈색 눈", "brown")})
     assert "eyes" in A.shared_anchors(e, "st_child", "st_adult")
+    blond = entry(facts={"states.st_child.hairColour": both("금발", "blond"), "states.st_adult.hairColour": both("흑발", "black")})
+    assert A.shared_anchors(blond, "st_child", "st_adult") == ["eyes", "skin", "face"]  # only the hair colour is dropped
 
 
 def test_mutation_the_finding_codes_are_the_pages():
@@ -539,7 +541,7 @@ async def test_mutation_a_pin_is_read_from_its_own_document(monkeypatch):
             self.exists, self._data = data is not None, data
 
         def to_dict(self):
-            return self._data
+            return self._data if self.exists else {"a": "deleted document"}
 
     class Db:
         def __init__(self, data):
@@ -560,6 +562,9 @@ async def test_mutation_a_pin_is_read_from_its_own_document(monkeypatch):
     assert paths == [f"projects/proj1/{P.COLLECTION}/{P.doc_id('chr_eunho', 'st_adult')}"]
     monkeypatch.setattr("app.services.firestore.get_db", lambda: Db(None))
     assert await S.read_pin("proj1", "chr_eunho", "st_adult") is None
+    monkeypatch.setattr("app.services.firestore.get_db", lambda: Db(a_pin()))
+    paths.clear()
+    assert await S.read_pin("proj1", "bad key", "st_adult") is None and paths == []  # no key: no document is read
 
 
 @pytest.mark.asyncio
