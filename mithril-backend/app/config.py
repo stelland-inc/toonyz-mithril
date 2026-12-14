@@ -1298,6 +1298,11 @@ class Settings(BaseSettings):
     # refusal names shots and sentences. Acts only with the CD-109 gate on (rc3_step45_consistency_enabled,
     # rc3_handoff_carry_enabled, rc3_scene_graph_enabled). Off: byte-identical (tests/test_cd109_off_baseline.py).
     rc3_keyframe_gate_warn_enabled: bool = False
+    # #1121: a background's English copy is a set-only rewrite (place, fixed objects, materials, light; no people,
+    # names, actions or story) made by POST /api/rc3-background-set on the page, so the picture is not drawn from story
+    # text. Read by the page through /rc3-approvals/config (backgroundSetText); no backend request reads it. Off: rows
+    # with no mode are as before and a set copy is no longer drawn from.
+    rc3_background_set_text_enabled: bool = False
     # S2-A (output-first step 2, slice A, 2026-12-09; docs/audit/s2a-request-fixes-2026-12-09): three keyframe request
     # fixes the $0 replay of the 12-09 demo still showed with CD-109 on, acting only with rc3_step45_consistency_enabled,
     # rc3_handoff_carry_enabled and the scene graph also on (rc3_step5_request_fixes.enabled): A1 a camera inside the

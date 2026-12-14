@@ -532,6 +532,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # #1120: with the CD-109 gate on, a judgement is a review reason the director accepts, not a block. Sent only
         # while on: off, the answer is as before.
         **({"keyframeWarn": True} if rc3_video._warn_gate() else {}),
+        # #1121: a background's English copy is a set-only rewrite, not a literal translation of its story text.
+        "backgroundSetText": settings.rc3_background_set_text_enabled,
     }
 
 
