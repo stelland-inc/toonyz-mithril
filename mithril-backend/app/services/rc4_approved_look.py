@@ -26,7 +26,7 @@ from typing import Any
 
 from app.core import rc3_identity, rc3_scene_graph
 from app.core import rc4_approved_look as looks_core
-from app.services import rc4_render_pins
+from app.services import rc4_identity_records, rc4_render_pins
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ async def looks_for_shot(runs: Any, project_id: str, run_id: str, direction_doc:
     if built is None:
         return {}, looks_core.record(job_id=job_id, refused=refused)
     try:
-        hidden = rc3_identity.face_hidden_ids(await runs.list_identity_records(project_id))
+        hidden = rc3_identity.face_hidden_ids(await rc4_identity_records.read(runs, project_id))
     except Exception:  # noqa: BLE001 - who hides a face is not known: no approved look is used
         logger.warning(f"[RC4-LOOK] the identity records of shot {shot_id} could not be read", exc_info=True)
         return {}, looks_core.record(job_id=job_id, refused=looks_core.IDENTITY_UNREADABLE)

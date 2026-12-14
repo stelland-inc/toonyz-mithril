@@ -39,6 +39,8 @@ import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
 import { cropStatus, pinStatus, type CropKind, type CropStatus } from '@/lib/rc4/picturePins';
 import { pinTarget, type UsePicturePins } from '../hooks/usePicturePins';
+import { anyEffect, NO_EFFECTS, type Step3DirectionState, type Step3Effects, type Step3Impact } from '@/lib/rc4/step3Impact';
+import { Step3DownstreamPanel, Step3PersonImpactLine } from './Step3Downstream';
 
 /**
  * Stream G wave 1 (S3-201): the character page on the Step 3 records. One card per person; inside it, one tab per
@@ -687,6 +689,7 @@ function PersonCard({
   failure,
   pins,
   pictureOf,
+  impact,
 }: {
   person: PersonView;
   records: UseRc3Step3Records;
@@ -694,6 +697,8 @@ function PersonCard({
   failure: Step3Failure | null;
   pins?: UsePicturePins;
   pictureOf?: (cardId: string) => string | null;
+  /** CC-14: CC-3's verdict on the direction in use, only while CC-3's switch is on (absent: nothing is said). */
+  impact?: Step3Impact | null;
 }) {
   const { t, language } = useLanguage();
   const { record } = person;
@@ -737,6 +742,7 @@ function PersonCard({
 
       <div className="space-y-4 px-5 py-4">
         {!record.changeable && <p className="text-xs text-ink-muted">{t('rc3_s3rec_read_only')}</p>}
+        {impact !== undefined && <Step3PersonImpactLine impact={impact} person={person} />}
         {failure && (
           <p role="alert" className="text-sm text-status-failed">
             {t(FAILURE_KEYS[failure])}
@@ -991,6 +997,9 @@ export function Step3CharacterRecords({
   cast,
   pins,
   pictureOf,
+  effects = NO_EFFECTS,
+  impact = null,
+  direction = 'none',
 }: {
   records: UseRc3Step3Records;
   cast?: ReactNode;
@@ -998,8 +1007,14 @@ export function Step3CharacterRecords({
   pins?: UsePicturePins;
   /** CC-1: the picture a sheet card shows now, by its document ID. */
   pictureOf?: (cardId: string) => string | null;
+  /** CC-14: the character-identity effects that run (`step3EffectsOf`); none by default, and the page is as before. */
+  effects?: Step3Effects;
+  /** CC-14: CC-3's verdict on the direction in use (with `effects.staleness`). */
+  impact?: Step3Impact | null;
+  /** CC-14: what the page knows about the direction later steps use now (review M-1). */
+  direction?: Step3DirectionState;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { list } = records;
   const people = list ? personViews(list.records) : [];
   const unreadable = list ? list.records.filter((r) => !r.readable).length : 0;
@@ -1017,7 +1032,11 @@ export function Step3CharacterRecords({
         <h3 id="step3-records-title" className="text-sm font-semibold text-ink">
           {t('rc3_s3rec_title')}
         </h3>
-        <p className="max-w-4xl text-sm text-ink-muted">{t('rc3_s3rec_intro')}</p>
+        {/* CC-14: with a character-identity switch on, what is approved here does reach later steps, so the old
+            "does not change what is sent yet" is not said. */}
+        <p className="max-w-4xl text-sm text-ink-muted" data-testid="step3-records-intro">
+          {t(anyEffect(effects) ? 'rc3_s3fx_intro' : 'rc3_s3rec_intro')}
+        </p>
       </div>
       {!list && records.loading && <p className="px-1 text-sm text-ink-muted">{t('rc3_s3rec_loading')}</p>}
       {records.readFailure && (
@@ -1053,6 +1072,26 @@ export function Step3CharacterRecords({
             <p className="px-1 text-xs text-ink-muted">{interpolate(t('rc3_s3rec_unreadable'), { count: unreadable })}</p>
           )}
           {list.more && <p className="px-1 text-xs text-ink-muted">{t('rc3_s3rec_more')}</p>}
+          {people.length > 0 && (
+            <Step3DownstreamPanel
+              effects={effects}
+              impact={impact}
+              direction={direction}
+              people={people}
+              pins={effects.pins && pins ? pins.pins : null}
+              pictureOf={pictureOf}
+              nameOf={(recordKey) => {
+                // Any record of the list (a person or an item); one the page cannot read is not named.
+                const record = list.records.find((r) => r.recordKey === recordKey && r.readable);
+                return record ? personName(record, language) || t('rc3_s3rec_unnamed') : '';
+              }}
+              lookName={(person, view) => {
+                const name = personName(person.record, language) || t('rc3_s3rec_unnamed');
+                const names = numberedNames(person.versions.map((v) => versionName(v, language, t)));
+                return person.versions.length > 1 ? `${name} (${names[person.versions.indexOf(view)]})` : name;
+              }}
+            />
+          )}
           {people.length > 0 && cast}
           <div className="space-y-4">
             {people.map((person) => (
@@ -1064,6 +1103,7 @@ export function Step3CharacterRecords({
                 failure={failureFor(person.record.recordKey)}
                 pins={pins}
                 pictureOf={pictureOf}
+                impact={effects.staleness && direction === 'inUse' ? impact : undefined}
               />
             ))}
           </div>

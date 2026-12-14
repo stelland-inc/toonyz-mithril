@@ -14,7 +14,7 @@ from typing import Any
 from app.core import rc3_identity
 from app.core import rc4_sheet_from_record as sheet
 from app.core import rc4_video_plan_look as core
-from app.services import rc4_render_pins
+from app.services import rc4_identity_records, rc4_render_pins
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ async def plan_looks_for(runs: Any, project_id: str, run_id: str, scene_ids: lis
         if built is None:
             return sheet.answer(refused=refused)
         try:
-            hidden = rc3_identity.face_hidden_ids(await runs.list_identity_records(project_id))
+            hidden = rc3_identity.face_hidden_ids(await rc4_identity_records.read(runs, project_id))
         except Exception:  # noqa: BLE001 - who hides a face is not known: no look is used
             logger.warning(f"[RC4-PLAN-LOOK] the identity records of run {run_id} could not be read", exc_info=True)
             return sheet.answer(refused=sheet.IDENTITY_UNREADABLE)

@@ -28,6 +28,7 @@ from app.api.routes import (
     rc4_picture_pins,
     rc4_room_records,
     rc4_sheet_looks,
+    rc4_step3_impact,
 )
 
 RC3_ROUTERS = (
@@ -55,6 +56,7 @@ RC3_ROUTERS = (
     rc3_semantic_review_jobs.router,
     rc4_sheet_looks.router,
     rc4_picture_pins.router,
+    rc4_step3_impact.router,
 )
 
 
