@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import logging
 
 import pytest
 
@@ -102,6 +103,28 @@ def test_l3_review_finding_1_the_life_stage_not_the_state_is_compared():
     assert D._person({"record": {**A_CHILD, "ageCategory": None}}) == ("chr_a", ("state", "st_child"))
     assert D._person({"record": {**A_CHILD, "ageCategory": ""}}) == ("chr_a", ("state", "st_child"))
     assert D._person({"record": AGED_CHILD}) == ("chr_a", ("age", "pre_teen"))
+
+
+def test_l3_junk_beside_the_voices_is_not_read_when_none_is_the_speakers():
+    out = _issues(_line("C_A", AGED_CHILD), ["junk", {"speaker": "C_B", "voiceId": "v"}, 3])
+    assert out == [{"lineId": "L1", "code": D.VOICE_NOT_FOUND,
+                    "message": "L1 is C_A's; the clip recorded no voice for them (it voiced C_B)"}]
+
+
+def test_l3_the_attribution_around_the_change_still_says_what_it_said():
+    """The rest of ``attribution`` (unchanged lines in the changed function): a lip-sync map of another speaker, an
+    unvoiced line, and the laid lines."""
+    assert _issues(_line("C_A"), {"speaker": "C_B", "voiceId": "v"}) == [{
+        "lineId": "L1", "code": D.VOICE_SPEAKER_MISMATCH, "message": "L1 is C_A's, the clip voiced C_B"}]
+    assert _issues(_line("C_A", role=D.UNVOICED), {"speaker": "C_B"}) == []
+    laid = {"shotId": "SH1", "status": "done", "dialogueLayers": {"placed": [
+        {"lineId": "L1", "speaker": "C_B", "profile": {"k": 1}}, {"lineId": "L2", "speaker": "C_A", "profile": None}]}}
+    record = {"lines": [{**_line("C_A", role=D.LAYER)}, {**_line("C_A", role=D.LAYER), "lineId": "L2"},
+                        {**_line("C_A", role=D.LAYER), "lineId": "L3"}]}
+    assert D.attribution(record, [laid], bible=True) == [
+        {"lineId": "L1", "code": D.VOICE_SPEAKER_MISMATCH, "message": "L1 is C_A's, the clip voiced C_B"},
+        {"lineId": "L2", "code": D.NO_BIBLE_VOICE, "message": "L2 has no Voice Bible voice"},
+        {"lineId": "L3", "code": D.LINE_NOT_VOICED, "message": "L3 was not voiced"}]
 
 
 def test_l3_the_codes_are_these_words():
@@ -266,21 +289,24 @@ async def test_l5_the_voice_context_records_the_stage_that_speaks_beside_the_rec
 
 
 @pytest.mark.asyncio
-async def test_l5_no_facts_no_glossary_read_and_a_glossary_fault_leaves_only_the_stages_unknown(monkeypatch, voice_package):
+async def test_l5_no_facts_no_glossary_read_and_a_glossary_fault_leaves_only_the_stages_unknown(monkeypatch, caplog,
+                                                                                               voice_package):
     async def never(project_id):
         raise AssertionError("no glossary read without facts")
 
     monkeypatch.setattr(rc3_voices, "_glossary", never)
     with rc4_record_voice.use({}):
         out = await cast_svc.for_voices(None, "p1", "r", [{"speaker": "C_HANA_CHILD"}])
-    assert out["stages"] == {} and "refused" not in out
+    assert out["stages"] == {} and "refused" not in out and "stagesRefused" not in out
 
     async def down(project_id):
         raise RuntimeError("down")
 
     monkeypatch.setattr(rc3_voices, "_glossary", down)
     with rc4_record_voice.use({"C_HANA_CHILD": {**_facts("teenager"), "gender": "female"}}):
-        out = await cast_svc.for_voices(None, "p1", "r", [{"speaker": "C_HANA_CHILD"}])
+        with caplog.at_level(logging.WARNING, logger=cast_svc.logger.name):
+            out = await cast_svc.for_voices(None, "p1", "r", [{"speaker": "C_HANA_CHILD"}])
+    assert "[RC4-CAST] the voice stages of run r could not be read" in caplog.text and caplog.records[-1].exc_info
     # Fix-pass review, finding 4: the people, versions and digest are still recorded; only the stages are unknown.
     assert out == {**cast_core.of_sent(voice_package, "voice", ["C_HANA_CHILD"], {
         "C_HANA_CHILD": {"gender": "female", "ageCategory": "teenager"}}), "stages": {},
