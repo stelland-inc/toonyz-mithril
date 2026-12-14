@@ -307,3 +307,69 @@ describe('the cast side by side (S3-207, G-03), on the same switch', () => {
     await waitFor(() => expect(castReads()).toHaveLength(2));
   });
 });
+
+describe('CC-14: what an approval in Step 3 changes later', () => {
+  const MIRA = {
+    recordKey: 'chr_mira', readable: true, changeable: true, approvedVersion: 1, pendingVersion: null, decisions: 2,
+    waiting: [], approvedParts: ['record', 'state_st_now'],
+    content: {
+      recordKey: 'chr_mira', kind: 'person', names: { display: { ko: '미라', en: 'Mira' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'adult', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+  const impactReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc4-step3-impact'));
+
+  function showWith(config: Record<string, unknown> | null, direction: { id: string } | null) {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
+      const address = String(url);
+      if (address.startsWith('/api/rc4-step3-impact')) {
+        return new Response(JSON.stringify({ status: 'current', changed: [], used: { chr_mira: 1 } }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      if (address.includes('rc3-step3-records')) {
+        return new Response(
+          JSON.stringify({ records: [MIRA], more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const shown = show(config);
+    page.upstream = { ...page.upstream, directions: direction ? [direction] : [], direction };
+    shown.rerender(
+      <LanguageProvider>
+        <Rc3SheetsStep />
+      </LanguageProvider>
+    );
+    return shown;
+  }
+
+  it.each([
+    ['records on, no CC switch', serverConfig(false, true)],
+    ['every boolean switch on, but no step3Effects', serverConfig(true, true)],
+    ['CC-3 said, records off', { ...serverConfig(false, false), step3Effects: { staleness: true } }],
+  ])('%s: CC-3 is never asked and no direction line is drawn', async (_name, config) => {
+    showWith(config, { id: 'dir1' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(impactReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(screen.queryByTestId('step3-person-impact')).toBeNull();
+  });
+
+  it('with CC-3 on and a direction in use: its verdict is asked for this run and direction, and said', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    const line = await screen.findByTestId('step3-fx-direction');
+    await waitFor(() => expect(line.dataset.state).toBe('current'));
+    expect(impactReads().map(([url]) => String(url))).toContain('/api/rc4-step3-impact?projectId=proj1&runId=run00001&directionId=dir1');
+    expect(screen.getByTestId('step3-person-impact').dataset.impact).toBe('used');
+  });
+
+  it('with CC-3 on and no direction yet: nothing is asked, and the page says no direction is in use', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null);
+    expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('none');
+    expect(impactReads()).toEqual([]);
+  });
+});
