@@ -118,9 +118,11 @@ def test_l3_the_attribution_around_the_change_still_says_what_it_said():
         "lineId": "L1", "code": D.VOICE_SPEAKER_MISMATCH, "message": "L1 is C_A's, the clip voiced C_B"}]
     assert _issues(_line("C_A", role=D.UNVOICED), {"speaker": "C_B"}) == []
     laid = {"shotId": "SH1", "status": "done", "dialogueLayers": {"placed": [
-        {"lineId": "L1", "speaker": "C_B", "profile": {"k": 1}}, {"lineId": "L2", "speaker": "C_A", "profile": None}]}}
+        {"lineId": "L1", "speaker": "C_B", "profile": {"k": 1}}, {"lineId": "L2", "speaker": "C_A", "profile": None},
+        {"lineId": "L4", "speaker": "C_A", "profile": {"k": 1}}]}}  # L4: its own voice, a Bible one: nothing to say
     record = {"lines": [{**_line("C_A", role=D.LAYER)}, {**_line("C_A", role=D.LAYER), "lineId": "L2"},
-                        {**_line("C_A", role=D.LAYER), "lineId": "L3"}]}
+                        {**_line("C_A", role=D.LAYER), "lineId": "L3"},
+                        {**_line("C_A", role=D.LAYER), "lineId": "L4"}]}
     assert D.attribution(record, [laid], bible=True) == [
         {"lineId": "L1", "code": D.VOICE_SPEAKER_MISMATCH, "message": "L1 is C_A's, the clip voiced C_B"},
         {"lineId": "L2", "code": D.NO_BIBLE_VOICE, "message": "L2 has no Voice Bible voice"},
@@ -156,7 +158,8 @@ def test_l3_no_record_on_either_side_compares_speakers_as_before():
 
 def test_l3_a_dropped_reference_still_says_dropped():
     voice = [{"speaker": "C_A", "voiceId": "v", "referencesDropped": True}]
-    assert _issues(_line("C_A", A_CHILD), voice, bible=True)[0]["code"] == D.NO_BIBLE_VOICE
+    assert _issues(_line("C_A", A_CHILD), voice, bible=True) == [{
+        "lineId": "L1", "code": D.NO_BIBLE_VOICE, "message": "L1 has no Voice Bible voice (the voice references were dropped)"}]
 
 
 def test_l3_person_needs_both_keys():
