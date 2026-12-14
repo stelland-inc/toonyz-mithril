@@ -144,6 +144,43 @@ def test_a_broken_entry_has_no_base():
     assert A.base_state(entry(), 7) is None
 
 
+
+def test_mutation_malformed_input_has_no_variant_and_never_raises():
+    e = entry()
+    assert A.age_of(["junk"], "st_child") is None and A.age_of(e, ["st_child"]) is None
+    junk = entry()
+    junk["states"]["st_junk"] = "not a state"
+    assert A.base_state(junk, "st_child") == "st_adult"
+    of_outfit = entry()
+    of_outfit["states"]["out_over"] = {**of_outfit["states"]["out_coat"], "modifies": "out_coat"}
+    assert A.age_of(of_outfit, "out_over") is None  # an outfit of an outfit has no age
+    p = package()
+    assert A.variant_of(["junk"], "C_EUNHO_CHILD") is None and A.variants(["junk"]) == {}
+    assert A.variant_of(p, ["C_EUNHO_CHILD"]) is None
+    p["lookup"]["C_LIST"] = {"recordKey": ["chr_eunho"], "stateKey": "st_child", "approved": True}
+    assert A.variant_of(p, "C_LIST") is None
+    assert A.base_face(a_pin(), ["junk"], A.variant_of(package(), "C_EUNHO_CHILD")) is None
+
+
+def test_mutation_two_oldest_ages_of_one_stage_leave_a_younger_age_with_no_base():
+    e = entry()
+    e["states"]["st_adult_b"] = {**e["states"]["st_adult"], "sheet": {"cardId": "card_b"}}
+    e["parts"].append("state_st_adult_b")
+    assert A.base_state(e, "st_child") is None and A.base_state(e, "out_coat") is None
+
+
+def test_mutation_eye_colour_stays_shared_whatever_an_age_says():
+    e = entry(facts={"states.st_child.eyes": both("파란 눈", "blue eyes"), "states.st_adult.eyes": both("갈색 눈", "brown")})
+    assert "eyes" in A.shared_anchors(e, "st_child", "st_adult")
+
+
+def test_mutation_the_finding_codes_are_the_pages():
+    from app.core import rc3_identity
+    assert (A.VARIANT_HAIR, A.VARIANT_EYES) == (rc3_identity.VARIANT_HAIR, rc3_identity.VARIANT_EYES)
+    assert (A.VARIANT_HAIR, A.VARIANT_EYES) == ("VARIANT_HAIR_COLOUR", "VARIANT_EYE_COLOUR")  # the page's type
+    assert A.SCHEMA == "rc4.age_variants.v1"
+
+
 # --- the shared anchors (D-CC-2) -------------------------------------------------------------------------------------
 
 
@@ -320,6 +357,9 @@ def test_no_base_face_without_a_pin_a_card_or_a_face_crop():
     pin = a_pin()
     pin["crops"]["sha256"] = {"face": 7, "body": "b" * 64}
     assert A.base_face(pin, p, variant) is None
+    no_card_id = package(entry())
+    no_card_id["entries"]["chr_eunho"]["states"]["st_adult"]["sheet"] = {}
+    assert A.base_face(a_pin(cardId=None), no_card_id, variant) is None  # no card on either side is no card
 
 
 def test_the_anchor_reference_is_labelled_without_an_id():
@@ -487,6 +527,66 @@ async def test_a_pin_that_cannot_be_read_is_none(monkeypatch):
     monkeypatch.setattr("app.services.firestore.get_db", lambda: Broken())
     assert await S.read_pin("proj1", "chr_eunho", "st_adult") is None
     assert await S.read_pin("proj1", "bad key", "st_adult") is None
+
+
+
+@pytest.mark.asyncio
+async def test_mutation_a_pin_is_read_from_its_own_document(monkeypatch):
+    paths: list = []
+
+    class Snap:
+        def __init__(self, data):
+            self.exists, self._data = data is not None, data
+
+        def to_dict(self):
+            return self._data
+
+    class Db:
+        def __init__(self, data):
+            self.data = data
+
+        def document(self, path):
+            paths.append(path)
+            data = self.data
+
+            class Doc:
+                async def get(self):
+                    return Snap(data)
+
+            return Doc()
+
+    monkeypatch.setattr("app.services.firestore.get_db", lambda: Db(a_pin()))
+    assert await S.read_pin("proj1", "chr_eunho", "st_adult") == a_pin()
+    assert paths == [f"projects/proj1/{P.COLLECTION}/{P.doc_id('chr_eunho', 'st_adult')}"]
+    monkeypatch.setattr("app.services.firestore.get_db", lambda: Db(None))
+    assert await S.read_pin("proj1", "chr_eunho", "st_adult") is None
+
+
+@pytest.mark.asyncio
+async def test_mutation_the_page_reads_the_face_at_its_own_address(monkeypatch):
+    faces_env(monkeypatch)
+    asked: list = []
+
+    async def only_the_face(url):
+        asked.append(url)
+        if url != FACE:
+            raise OSError("not the face")
+        return b"face-bytes"
+
+    bases = await S.list_bases("proj1", package(), download=only_the_face)
+    assert {v["faceUrl"] for v in bases.values()} == {FACE} and set(asked) == {FACE}
+
+
+@pytest.mark.asyncio
+async def test_mutation_ids_that_are_no_ids_are_left_out(monkeypatch):
+    faces_env(monkeypatch)
+
+    async def download(url):
+        return b"face-bytes"
+
+    out = await S.base_faces("proj1", package(), ["C_EUNHO_CHILD", 7, "", None], pins=None, names=None, room=2,
+                             download=download)
+    assert [t["scriptId"] for t in out["trace"]] == ["C_EUNHO_CHILD"]
 
 
 # --- the keyframe, end to end (the CC-2 handler harness, offline) -----------------------------------------------------
