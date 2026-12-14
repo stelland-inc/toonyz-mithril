@@ -39,7 +39,7 @@ import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
 import { usePicturePins } from '../hooks/usePicturePins';
 import { useStep3Impact } from '../hooks/useStep3Impact';
 import { newerApprovedVersion } from '../utils/step3Downstream';
-import { step3EffectsOf } from '@/lib/rc4/step3Impact';
+import { step3EffectsOf, type Step3DirectionState } from '@/lib/rc4/step3Impact';
 import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
@@ -99,6 +99,16 @@ export default function Rc3SheetsStep() {
   // CC-14: what an approval here changes later, only for the character-identity switches the server says run; with
   // CC-3's switch on, its verdict on the direction later steps use, read again after each approval or answer.
   const step3Effects = useMemo(() => step3EffectsOf(config), [config]);
+  // CC-14 review M-1: "no direction yet" only once the directions are read, and an approved direction the later
+  // steps leave out (the script or a design sheet changed after it) is said as such.
+  const step3Direction: Step3DirectionState =
+    up.direction !== null
+      ? 'inUse'
+      : up.directionsLoaded === false
+        ? 'reading'
+        : (up.unavailableDirections ?? []).length > 0
+          ? 'dropped'
+          : 'none';
   const step3Impact = useStep3Impact(
     step.enabled ? step.projectId : null,
     up.run?.id ?? null,
@@ -425,7 +435,7 @@ export default function Rc3SheetsStep() {
                   }
                   effects={step3Effects}
                   impact={step3Impact}
-                  hasDirection={up.direction !== null}
+                  direction={step3Direction}
                 />
               )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">

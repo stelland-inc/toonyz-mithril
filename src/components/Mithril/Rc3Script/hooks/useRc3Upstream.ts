@@ -73,6 +73,11 @@ export interface Rc3Upstream {
   droppedDirectionId?: string | null;
   /** Frames of `storyboard`; empty until one is selected. */
   frames: Rc3Frame[];
+  /**
+   * CC-14 review M-1: whether the directions of `run` have been read at least once (so an empty `directions` means
+   * none, not "not read yet"). Optional so a step's tests may leave it out.
+   */
+  directionsLoaded?: boolean;
 }
 
 export function useRc3Upstream(
@@ -87,6 +92,7 @@ export function useRc3Upstream(
 ): Rc3Upstream {
   const [allRuns, setAllRuns] = useState<Rc3Run[]>([]);
   const [allDirections, setAllDirections] = useState<Rc3Direction[]>([]);
+  const [directionsFor, setDirectionsFor] = useState<string | null>(null);
   const [allStoryboards, setAllStoryboards] = useState<Rc3Storyboard[]>([]);
   const [framesById, setFramesById] = useState<Record<string, Rc3Frame[]>>({});
 
@@ -122,8 +128,12 @@ export function useRc3Upstream(
 
   useEffect(() => {
     setAllDirections([]);
+    setDirectionsFor(null);
     if (!live || depth < 2 || !runId) return;
-    return subscribeToRc3Directions(projectId, runId, setAllDirections);
+    return subscribeToRc3Directions(projectId, runId, (read) => {
+      setAllDirections(read);
+      setDirectionsFor(runId);
+    });
   }, [live, depth, projectId, runId]);
 
   const { options: directions, selected: direction } = useMemo(
@@ -222,5 +232,6 @@ export function useRc3Upstream(
     unavailableDirections,
     droppedDirectionId,
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],
+    directionsLoaded: runId !== null && directionsFor === runId,
   };
 }

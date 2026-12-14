@@ -4,7 +4,13 @@ import { CircleCheck, ChevronDown, Info, TriangleAlert, Waypoints } from 'lucide
 
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
-import { anyEffect, personImpact, type Step3Effects, type Step3Impact } from '@/lib/rc4/step3Impact';
+import {
+  anyEffect,
+  personImpact,
+  type Step3DirectionState,
+  type Step3Effects,
+  type Step3Impact,
+} from '@/lib/rc4/step3Impact';
 import type { PicturePin } from '@/lib/rc4/picturePins';
 import { cn } from '@/ui';
 import { approvalWaits, approvedLookCount, lookTodos } from '../utils/step3Downstream';
@@ -37,19 +43,21 @@ const TONES = {
 
 function DirectionLine({
   impact,
-  hasDirection,
+  direction,
   nameOf,
 }: {
   impact: Step3Impact | null;
-  hasDirection: boolean;
+  direction: Step3DirectionState;
   nameOf: (recordKey: string) => string;
 }) {
   const { t } = useLanguage();
-  if (!hasDirection) {
+  // Review M-1: while the directions are read, nothing is said (never "no direction yet" on a guess).
+  if (direction === 'reading') return null;
+  if (direction === 'none' || direction === 'dropped') {
     return (
-      <p role="status" data-testid="step3-fx-direction" data-state="none" className={cn(NOTE, TONES.quiet)}>
+      <p role="status" data-testid="step3-fx-direction" data-state={direction} className={cn(NOTE, TONES.quiet)}>
         <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-        {t('rc3_s3fx_direction_none')}
+        {t(direction === 'none' ? 'rc3_s3fx_direction_none' : 'rc3_s3fx_direction_dropped')}
       </p>
     );
   }
@@ -64,7 +72,11 @@ function DirectionLine({
     );
   }
   if (impact.status === 'changed') {
-    const names = impact.changed.map(nameOf).filter(Boolean);
+    const named = impact.changed.map(nameOf);
+    // One person may hold several records (one per version): each name is said once.
+    const names = [...new Set(named.filter(Boolean))];
+    // Review L-1: a changed record the page cannot name (not readable here) is said as "and others".
+    const more = named.some((name) => !name);
     return (
       <div role="alert" data-testid="step3-fx-direction" data-state="changed" className={cn(NOTE, TONES.warn)}>
         <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-status-draft" />
@@ -72,7 +84,9 @@ function DirectionLine({
           <p className="font-semibold text-status-draft">{t('rc3_s3fx_direction_changed_title')}</p>
           <p data-testid="step3-fx-direction-names">
             {names.length > 0
-              ? interpolate(t('rc3_s3fx_direction_changed_names'), { names: names.join(', ') })
+              ? interpolate(t(more ? 'rc3_s3fx_direction_changed_names_more' : 'rc3_s3fx_direction_changed_names'), {
+                  names: names.join(', '),
+                })
               : t('rc3_s3fx_direction_changed_someone')}
           </p>
           <p>{t('rc3_s3fx_direction_changed_action')}</p>
@@ -140,7 +154,7 @@ function LooksLine({
 export function Step3DownstreamPanel({
   effects,
   impact,
-  hasDirection,
+  direction,
   people,
   pins,
   pictureOf,
@@ -149,8 +163,8 @@ export function Step3DownstreamPanel({
 }: {
   effects: Step3Effects;
   impact: Step3Impact | null;
-  /** Whether later steps use a direction of this episode now (`useRc3Upstream`'s picked direction). */
-  hasDirection: boolean;
+  /** What the page knows about the direction later steps use now (`useRc3Upstream`'s picked direction). */
+  direction: Step3DirectionState;
   people: PersonView[];
   /** CC-1: the project's pins, or null while the pins are off. */
   pins: PicturePin[] | null;
@@ -171,7 +185,7 @@ export function Step3DownstreamPanel({
         <Waypoints aria-hidden className="size-4 text-brand-strong" />
         {t('rc3_s3fx_title')}
       </h4>
-      {effects.staleness && <DirectionLine impact={impact} hasDirection={hasDirection} nameOf={nameOf} />}
+      {effects.staleness && <DirectionLine impact={impact} direction={direction} nameOf={nameOf} />}
       {effects.pins && pins && (
         <LooksLine people={people} pins={pins} pictureOf={pictureOf} cropsOn={effects.crops} lookName={lookName} />
       )}

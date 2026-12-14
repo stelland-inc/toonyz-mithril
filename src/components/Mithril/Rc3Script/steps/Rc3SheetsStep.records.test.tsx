@@ -320,7 +320,11 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
   };
   const impactReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc4-step3-impact'));
 
-  function showWith(config: Record<string, unknown> | null, direction: { id: string } | null) {
+  function showWith(
+    config: Record<string, unknown> | null,
+    direction: { id: string } | null,
+    more: Partial<typeof page.upstream> = {}
+  ) {
     fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
       const address = String(url);
       if (address.startsWith('/api/rc4-step3-impact')) {
@@ -336,7 +340,7 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
       return new Response('{}', { status: 200 });
     });
     const shown = show(config);
-    page.upstream = { ...page.upstream, directions: direction ? [direction] : [], direction };
+    page.upstream = { ...page.upstream, directions: direction ? [direction] : [], direction, ...more };
     shown.rerender(
       <LanguageProvider>
         <Rc3SheetsStep />
@@ -370,6 +374,22 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
   it('with CC-3 on and no direction yet: nothing is asked, and the page says no direction is in use', async () => {
     showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null);
     expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('none');
+    expect(impactReads()).toEqual([]);
+  });
+
+  it('review M-1: while the directions are not read yet, nothing is said about a direction', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null, { directionsLoaded: false });
+    expect(await screen.findByTestId('step3-downstream')).toBeTruthy();
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(impactReads()).toEqual([]);
+  });
+
+  it('review M-1: an approved direction left out by later steps is said as dropped, and nothing is asked', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null, {
+      directionsLoaded: true,
+      unavailableDirections: [{ direction: { id: 'dir_old' } as never, scriptChanged: true, changedSheets: [] }],
+    });
+    expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('dropped');
     expect(impactReads()).toEqual([]);
   });
 });

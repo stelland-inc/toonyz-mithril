@@ -15,7 +15,10 @@ export function useStep3Impact(
   refresh: unknown
 ): Step3Impact | null {
   const [impact, setImpact] = useState<{ key: string; value: Step3Impact } | null>(null);
-  const key = enabled && projectId && runId && directionId ? `${projectId}/${runId}/${directionId}` : null;
+  const target = enabled && projectId && runId && directionId ? `${projectId}/${runId}/${directionId}` : null;
+  // Review H-1: the answer belongs to one direction and one refresh. After an approval (a new `refresh`) the earlier
+  // answer is not shown while the new one is read: right after an approval it may be wrong.
+  const key = target ? `${target}#${String(refresh)}` : null;
 
   useEffect(() => {
     if (!key || !projectId || !runId || !directionId) return;
@@ -30,8 +33,8 @@ export function useStep3Impact(
     return () => {
       live = false;
     };
-  }, [key, projectId, runId, directionId, refresh]);
+  }, [key, projectId, runId, directionId]);
 
-  // An answer for another direction (or from before the switch went off) is never shown.
+  // An answer for another direction or an earlier refresh (or from before the switch went off) is never shown.
   return key && impact?.key === key ? impact.value : null;
 }

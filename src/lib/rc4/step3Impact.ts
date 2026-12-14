@@ -39,6 +39,13 @@ export interface Step3Effects {
   castIntegrity: boolean;
 }
 
+/**
+ * CC-14 review M-1: what the page knows about the Step 4 direction later steps use. `reading`: the directions are
+ * not read yet (nothing is said); `dropped`: an approved direction exists but later steps leave it out (the script
+ * or a design sheet changed after it was made); `none`: no approved direction.
+ */
+export type Step3DirectionState = 'inUse' | 'none' | 'dropped' | 'reading';
+
 export const NO_EFFECTS: Step3Effects = {
   pins: false, crops: false, staleness: false, voices: false, videoPlanLook: false, labels: false, castIntegrity: false,
 };

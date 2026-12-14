@@ -62,7 +62,8 @@ export function newerApprovedVersion(
   records: Array<{ recordKey: string; readable: boolean; approvedVersion: number | null }>,
   source: { recordKey: string; version: number | null } | null | undefined
 ): number | null {
-  if (!source || typeof source.version !== 'number') return null;
+  // Review L-5: only a whole version number is compared.
+  if (!source || !Number.isInteger(source.version)) return null;
   const now = records.find((r) => r.readable && r.recordKey === source.recordKey)?.approvedVersion ?? null;
-  return now !== null && now > source.version ? now : null;
+  return now !== null && Number.isInteger(now) && now > (source.version as number) ? now : null;
 }

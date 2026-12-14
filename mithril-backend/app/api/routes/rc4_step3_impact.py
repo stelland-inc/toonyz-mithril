@@ -5,13 +5,16 @@ steps are made from, behind CC-3's switch (``rc4_step3_staleness_enabled``, else
 
 - ``status``: CC-3's own verdict (``current``, ``changed`` or ``unknown``), the one every later step refuses on, built
   fresh (no kept verdict), so the page sees an approval it has just made;
-- ``changed``: the record keys whose approved version is not the one the Direction was made from (only with ``changed``);
+- ``changed``: the record keys CC-3 counts as changed since the Direction was made (a new approval, a record that starts or
+  stops counting, or a changed link; only with ``changed``);
 - ``used``: each record key the Direction was made from, with the approved version it used (from the package the
   Direction stored, E-03), so the page can warn before an approval that would make the Direction out of date.
 
 **Gate, in this order, before anything is read:** ``rc3_enabled`` (the RC3 router gate), CC-3's switch, then Step 3's own
 read rule (``rc3_step3_records._allowed`` with ``write=False``: the records switch, the opt-in list, project access). A
-read only: it writes nothing, calls no model and costs nothing but store reads. Never a second opinion: ``status`` and
+read only: it writes nothing and calls no model. It is not free: each call builds the episode's Step 3 package afresh
+(record reads and the source text read from storage), as a job's own CC-3 check does, and reads the stored package once
+more for its versions. The page asks on load and after each approval or answer. Never a second opinion: ``status`` and
 ``changed`` are exactly ``rc4_step3_staleness.direction_status``'s.
 """
 

@@ -39,7 +39,7 @@ import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
 import { cropStatus, pinStatus, type CropKind, type CropStatus } from '@/lib/rc4/picturePins';
 import { pinTarget, type UsePicturePins } from '../hooks/usePicturePins';
-import { anyEffect, NO_EFFECTS, type Step3Effects, type Step3Impact } from '@/lib/rc4/step3Impact';
+import { anyEffect, NO_EFFECTS, type Step3DirectionState, type Step3Effects, type Step3Impact } from '@/lib/rc4/step3Impact';
 import { Step3DownstreamPanel, Step3PersonImpactLine } from './Step3Downstream';
 
 /**
@@ -999,7 +999,7 @@ export function Step3CharacterRecords({
   pictureOf,
   effects = NO_EFFECTS,
   impact = null,
-  hasDirection = false,
+  direction = 'none',
 }: {
   records: UseRc3Step3Records;
   cast?: ReactNode;
@@ -1011,8 +1011,8 @@ export function Step3CharacterRecords({
   effects?: Step3Effects;
   /** CC-14: CC-3's verdict on the direction in use (with `effects.staleness`). */
   impact?: Step3Impact | null;
-  /** CC-14: whether later steps use a direction of this episode now. */
-  hasDirection?: boolean;
+  /** CC-14: what the page knows about the direction later steps use now (review M-1). */
+  direction?: Step3DirectionState;
 }) {
   const { t, language } = useLanguage();
   const { list } = records;
@@ -1076,7 +1076,7 @@ export function Step3CharacterRecords({
             <Step3DownstreamPanel
               effects={effects}
               impact={impact}
-              hasDirection={hasDirection}
+              direction={direction}
               people={people}
               pins={effects.pins && pins ? pins.pins : null}
               pictureOf={pictureOf}
@@ -1103,7 +1103,7 @@ export function Step3CharacterRecords({
                 failure={failureFor(person.record.recordKey)}
                 pins={pins}
                 pictureOf={pictureOf}
-                impact={effects.staleness && hasDirection ? impact : undefined}
+                impact={effects.staleness && direction === 'inUse' ? impact : undefined}
               />
             ))}
           </div>

@@ -116,4 +116,10 @@ describe('newerApprovedVersion', () => {
     expect(newerApprovedVersion(records, null)).toBeNull();
     expect(newerApprovedVersion(records, undefined)).toBeNull();
   });
+
+  it('review L-5: a version that is not a whole number is never compared', () => {
+    expect(newerApprovedVersion(records, from('chr_a', 1.5))).toBeNull();
+    expect(newerApprovedVersion(records, from('chr_a', Number.NaN))).toBeNull();
+    expect(newerApprovedVersion([{ recordKey: 'chr_a', readable: true, approvedVersion: 2.5 }], from('chr_a', 1))).toBeNull();
+  });
 });

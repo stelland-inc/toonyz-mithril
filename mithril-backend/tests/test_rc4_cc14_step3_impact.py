@@ -191,7 +191,7 @@ def test_ids_are_path_safe():
 
 def _records(monkeypatch, on=True):
     s = get_settings()
-    for name in ("rc3_step3_foundation_enabled", "rc3_step3_records_enabled"):
+    for name in ("rc3_step3_foundation_enabled", "rc3_step3_records_enabled", "rc3_shot_spec_enabled"):
         monkeypatch.setattr(s, name, on)
     for switch in EFFECT_SWITCHES.values():
         monkeypatch.setattr(s, switch, False)
@@ -227,4 +227,15 @@ async def test_without_the_records_page_nothing_is_said(monkeypatch, off):
     for switch in EFFECT_SWITCHES.values():
         monkeypatch.setattr(s, switch, True)
     monkeypatch.setattr(s, off, False)
+    assert "step3Effects" not in await rc3_approvals.rc3_config(USER)
+
+
+@pytest.mark.asyncio
+async def test_review_m3_cast_integrity_is_said_only_with_the_shot_spec(monkeypatch):
+    s = _records(monkeypatch)
+    monkeypatch.setattr(s, "rc4_cast_integrity_enabled", True)
+    monkeypatch.setattr(s, "rc4_record_voices_enabled", True)
+    monkeypatch.setattr(s, "rc3_shot_spec_enabled", False)
+    assert (await rc3_approvals.rc3_config(USER))["step3Effects"] == {"voices": True}
+    monkeypatch.setattr(s, "rc4_record_voices_enabled", False)
     assert "step3Effects" not in await rc3_approvals.rc3_config(USER)

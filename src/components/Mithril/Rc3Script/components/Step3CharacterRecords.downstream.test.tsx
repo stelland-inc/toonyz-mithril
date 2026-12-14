@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import type { PicturePin } from '@/lib/rc4/picturePins';
-import { NO_EFFECTS, type Step3Effects } from '@/lib/rc4/step3Impact';
+import { NO_EFFECTS, type Step3DirectionState, type Step3Effects } from '@/lib/rc4/step3Impact';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { usePicturePins } from '../hooks/usePicturePins';
 import { useStep3Impact } from '../hooks/useStep3Impact';
@@ -32,7 +32,15 @@ let pins: PicturePin[];
 let impactStatus: number;
 let used: Record<string, number>;
 
-function Harness({ effects, direction }: { effects: Step3Effects; direction: string | null }) {
+function Harness({
+  effects,
+  direction,
+  state,
+}: {
+  effects: Step3Effects;
+  direction: string | null;
+  state?: Step3DirectionState;
+}) {
   const records = useRc3Step3Records('proj1', true);
   const picturePins = usePicturePins('proj1', effects.pins, effects.crops);
   const impact = useStep3Impact('proj1', 'run1', direction, effects.staleness, records.decided);
@@ -43,16 +51,23 @@ function Harness({ effects, direction }: { effects: Step3Effects; direction: str
       pictureOf={effects.pins ? (cardId) => (cardId === 'card_mira' ? 'https://cdn/mira.png' : null) : undefined}
       effects={effects}
       impact={impact}
-      hasDirection={direction !== null}
+      direction={state ?? (direction !== null ? 'inUse' : 'none')}
     />
   );
 }
 
-function show(effects: Step3Effects, { lang = 'en', direction = 'dir1' }: { lang?: Lang; direction?: string | null } = {}) {
+function show(
+  effects: Step3Effects,
+  {
+    lang = 'en',
+    direction = 'dir1',
+    state,
+  }: { lang?: Lang; direction?: string | null; state?: Step3DirectionState } = {}
+) {
   window.localStorage.setItem('language_override', lang);
   return render(
     <LanguageProvider>
-      <Harness effects={effects} direction={direction} />
+      <Harness effects={effects} direction={direction} state={state} />
     </LanguageProvider>
   );
 }
@@ -167,6 +182,33 @@ describe('CC-14: the direction later steps use (CC-3 on)', () => {
     const line = await screen.findByTestId('step3-fx-direction');
     await waitFor(() => expect(line.dataset.state).toBe('changed'));
     expect(within(line).getByTestId('step3-fx-direction-names').textContent).toBe(t('rc3_s3fx_direction_changed_someone'));
+  });
+
+  it('review L-1: named people and a record the page cannot name are said as the names "and others"', async () => {
+    used = { chr_dogyeom: 0, obj_lamp: 1 };
+    show(staleness);
+    const line = await screen.findByTestId('step3-fx-direction');
+    await waitFor(() => expect(line.dataset.state).toBe('changed'));
+    expect(within(line).getByTestId('step3-fx-direction-names').textContent).toBe(
+      interpolate(t('rc3_s3fx_direction_changed_names_more'), { names: 'Dogyeom' })
+    );
+  });
+
+  it('review M-1: while the directions are read, nothing is said about them and nothing is asked', async () => {
+    show(staleness, { direction: null, state: 'reading' });
+    await cardOf('Mira');
+    expect(screen.getByTestId('step3-downstream')).toBeTruthy();
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(screen.queryByTestId('step3-person-impact')).toBeNull();
+    expect(fetched().some((u) => u.startsWith('/api/rc4-step3-impact'))).toBe(false);
+  });
+
+  it('review M-1: an approved direction the later steps leave out is said as such, not as "no direction"', async () => {
+    show(staleness, { direction: null, state: 'dropped' });
+    const line = await screen.findByTestId('step3-fx-direction');
+    expect(line.dataset.state).toBe('dropped');
+    expect(line.textContent).toBe(t('rc3_s3fx_direction_dropped'));
+    expect(screen.queryByTestId('step3-person-impact')).toBeNull();
   });
 
   it('with no direction in use yet, the page says so and asks nothing', async () => {
