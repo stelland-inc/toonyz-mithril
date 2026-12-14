@@ -323,6 +323,13 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
       "(C-12's words) in place of the Korean sheet description; asset IDs unchanged",
       needs=("rc4_step3_staleness_enabled",)),
+    S("rc4_trait_classes_enabled", "CC", "CC-5: with C-06's approved look text, each character's LOOK line is said in two "
+      "lines by trait class (identity: anchors then state anchors; what they wear); the same words",
+      # It acts only where C-06 found an approved look, so it needs C-06 and what C-06 needs.
+      needs=("rc4_approved_look_text_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
+    S("rc4_step3_outfit_states_enabled", "CC", "CC-5 (D-CC-1): the Step 3 page may add outfits to an age (each approved on "
+      "its own) and the server refuses to approve a version that lacks a field a drawing needs",
+      needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
 )
 
 
@@ -455,4 +462,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     # storyboard names only people staging places in each shot, so no sheet is dropped and no request changes. On:
     # tests/test_rc4_cc8_cast_integrity.py and tests/test_rc4_cc8_strict_cast.py.
     "rc4_cast_integrity_enabled",
+    # CC-5: reached where a keyframe or clip builds a LOOK block with C-06's approved looks, but those read only through
+    # the Step 3 package's gate, which the matrix's local set keeps closed, so no look is found and no line changes. On:
+    # tests/test_rc4_cc5_trait_classes.py (the keyframe and clip on C-06's real package).
+    "rc4_trait_classes_enabled",
+    # CC-5: read only by the Step 3 record routes and the config (the page), which the matrix does not drive. On and off:
+    # tests/test_rc4_cc5_trait_classes.py and Step3CharacterRecords.outfits.test.tsx.
+    "rc4_step3_outfit_states_enabled",
 })

@@ -12,6 +12,7 @@ import { stageKey } from '@/lib/rc3/voiceStages';
 import { REASONS, START, type Step3Failure, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
 import {
   acceptAllOps,
+  addOutfitOp,
   approvalNames,
   genderChoice,
   numberedNames,
@@ -55,6 +56,7 @@ export const ORIGIN_KEYS: Record<RowKind, TranslationKey> = {
   suggestion: 'rc3_s3rec_origin_suggestion',
   notStated: 'rc3_s3rec_origin_not_stated',
   shared: 'rc3_s3rec_origin_shared',
+  fromAge: 'rc3_s3rec_origin_from_age',
   differs: 'rc3_s3rec_origin_differs',
   conflict: 'rc3_s3rec_origin_conflict',
 };
@@ -101,6 +103,7 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   busy: 'rc3_s3rec_fail_busy',
   unreadable: 'rc3_s3rec_read_failed',
   seriesNotYet: 'rc3_s3rec_fail_series',
+  notReady: 'rc3_s3rec_fail_not_ready',
   failed: 'rc3_s3rec_fail_failed',
 };
 
@@ -110,6 +113,7 @@ export const ORIGIN_TONE: Record<RowKind, string> = {
   suggestion: 'border-status-draft/40 text-status-draft',
   notStated: 'border-line-strong text-ink-subtle',
   shared: 'border-line-strong text-ink-muted',
+  fromAge: 'border-line-strong text-ink-muted',
   differs: 'border-status-failed/30 text-status-failed',
   conflict: 'border-status-failed/40 text-status-failed',
 };
@@ -484,7 +488,70 @@ function ListAdder({
 
 export function versionName(view: VersionView, language: string, t: (key: TranslationKey) => string): string {
   const { state } = view;
-  return state.ageCategory ? t(stageKey(state.ageCategory)) : textIn(state.label, language) || t('rc3_s3rec_version_unnamed');
+  const own = state.ageCategory ? t(stageKey(state.ageCategory)) : textIn(state.label, language) || t('rc3_s3rec_version_unnamed');
+  // CC-5 (outfit switch): an outfit is named with its age ("Adult · School uniform").
+  if (!view.age) return own;
+  const age = view.age.ageCategory ? t(stageKey(view.age.ageCategory)) : textIn(view.age.label, language);
+  return age ? interpolate(t('rc3_s3rec_outfit_version'), { age, outfit: own }) : own;
+}
+
+/**
+ * CC-5 (D-CC-1): add one more outfit to an age: its name and, if the owner wants, what is worn. It keeps everything
+ * else of that age and is used only once the owner approves it, like any version.
+ */
+function OutfitAdder({ age, disabled, onOps }: { age: VersionView; disabled: boolean; onOps: (ops: Step3Op[]) => void }) {
+  const { t, language } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [wearing, setWearing] = useState('');
+  if (!open) {
+    return (
+      <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setOpen(true)} data-testid="step3-outfit-add">
+        {t('rc3_s3rec_outfit_add')}
+      </Button>
+    );
+  }
+  const label = typedText(name, language);
+  return (
+    <form
+      data-testid="step3-outfit-form"
+      className="w-full space-y-2 rounded-2xl border border-line p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!label) return;
+        setOpen(false);
+        setName('');
+        setWearing('');
+        onOps([addOutfitOp(age.state, label, typedText(wearing, language))]);
+      }}
+    >
+      <p className="text-xs text-ink-muted">{t('rc3_s3rec_outfit_hint')}</p>
+      <label className="flex flex-col gap-1 text-xs text-ink-muted">
+        {t('rc3_s3rec_outfit_name')}
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className="rounded-lg border border-line bg-surface px-2 py-1 text-sm text-ink"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-ink-muted">
+        {t('rc3_s3rec_outfit_wearing')}
+        <input
+          value={wearing}
+          onChange={(event) => setWearing(event.target.value)}
+          className="rounded-lg border border-line bg-surface px-2 py-1 text-sm text-ink"
+        />
+      </label>
+      <div className="flex gap-2">
+        <Button size="sm" type="submit" disabled={disabled || !label}>
+          {t('rc3_s3rec_save')}
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(false)}>
+          {t('rc3_s3rec_cancel')}
+        </Button>
+      </div>
+    </form>
+  );
 }
 
 export function approvalText(view: VersionView, record: Step3PageRecord, t: (key: TranslationKey) => string): string {
@@ -690,6 +757,7 @@ function PersonCard({
   pins,
   pictureOf,
   impact,
+  outfits = false,
 }: {
   person: PersonView;
   records: UseRc3Step3Records;
@@ -699,6 +767,8 @@ function PersonCard({
   pictureOf?: (cardId: string) => string | null;
   /** CC-14: CC-3's verdict on the direction in use, only while CC-3's switch is on (absent: nothing is said). */
   impact?: Step3Impact | null;
+  /** CC-5: the outfit switch (outfits may be added to an age; a version that needs information cannot be approved). */
+  outfits?: boolean;
 }) {
   const { t, language } = useLanguage();
   const { record } = person;
@@ -842,6 +912,7 @@ function PersonCard({
             </ul>
             {record.changeable && (
               <div className="flex flex-wrap gap-2">
+                {outfits && view.state.kind === 'age' && <OutfitAdder age={view} disabled={off} onOps={onOps} />}
                 {LOOK_LISTS.map((field) => (
                   <ListAdder
                     key={field}
@@ -864,13 +935,18 @@ function PersonCard({
               {view.canApprove && (
                 <Button
                   size="sm"
-                  disabled={off}
+                  disabled={off || (outfits && view.readiness === 'needsInformation')}
                   onClick={() => void records.approve(record, approvalNames(view, record).named)}
                 >
                   {t('rc3_s3rec_approve_version')}
                 </Button>
               )}
             </div>
+            {outfits && view.canApprove && view.readiness === 'needsInformation' && (
+              <p className="text-xs text-ink-muted" data-testid="step3-approve-needs-information">
+                {t('rc3_s3rec_approve_needs_information')}
+              </p>
+            )}
             {view.canApprove && approvalNames(view, record).withPerson && (
               <p className="text-xs text-ink-muted" data-testid="step3-approve-with-person">
                 {t('rc3_s3rec_approve_with_person')}
@@ -1000,6 +1076,7 @@ export function Step3CharacterRecords({
   effects = NO_EFFECTS,
   impact = null,
   direction = 'none',
+  outfits = false,
 }: {
   records: UseRc3Step3Records;
   cast?: ReactNode;
@@ -1013,10 +1090,12 @@ export function Step3CharacterRecords({
   impact?: Step3Impact | null;
   /** CC-14: what the page knows about the direction later steps use now (review M-1). */
   direction?: Step3DirectionState;
+  /** CC-5: the outfit switch (`outfitStates` in the config); off by default, and the page is as before. */
+  outfits?: boolean;
 }) {
   const { t, language } = useLanguage();
   const { list } = records;
-  const people = list ? personViews(list.records) : [];
+  const people = list ? personViews(list.records, { outfits }) : [];
   const unreadable = list ? list.records.filter((r) => !r.readable).length : 0;
   const failureFor = (target: string) => (records.failure?.target === target ? records.failure.why : null);
   const questionFailure =
@@ -1104,6 +1183,7 @@ export function Step3CharacterRecords({
                 pins={pins}
                 pictureOf={pictureOf}
                 impact={effects.staleness && direction === 'inUse' ? impact : undefined}
+                outfits={outfits}
               />
             ))}
           </div>

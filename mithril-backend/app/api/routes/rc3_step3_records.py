@@ -57,6 +57,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
@@ -68,7 +69,10 @@ from app.api.rc3_session_ref import SessionReference, references_can_be_made
 from app.config import get_settings
 from app.core import rc3_script_characters as script_characters
 from app.core import rc3_step3_access as access
+from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_package
+from app.core import rc3_step3_readiness as readiness
+from app.core import rc3_step3_records as records
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
 from app.services import rc3_step3_first_records as first_records
@@ -81,6 +85,13 @@ router = APIRouter(prefix="/rc3-step3-records", tags=["rc3-step3-records"])
 # The operations the PD makes on the page: their own decisions. A suggestion, a story statement, a state, a rule or an
 # alias is never sent from the page (the proposal step and the import make those).
 PAGE_OPERATIONS = frozenset({"design", "accept", "reject", "override", "choose"})
+# CC-5 (D-CC-1, ``rc4_step3_outfit_states_enabled``): with the switch on the page may also add an outfit to an age, and
+# only that: ``{"op": "addState", "kind": "outfit", "modifies": <age stateKey>, "label": {ko|en}, "outfit"?: {ko|en}}``.
+# The server makes the state (its key, no fact, no card, applied by ID: ``rc3_step3_readiness.outfit_state``) and, with
+# ``outfit``, the owner's design of what it wears; one outfit per change. Approving it is the owner's, like any version.
+OUTFIT_OPERATION = "addState"
+_OUTFIT_FIELDS = frozenset({"op", "kind", "modifies", "label"})
+_OUTFIT_TEXT = "outfit"
 # Where a record's documents of persons live (the planner's ``record_path`` for a key that is not a prop's).
 CHARACTERS = "rc3Characters"
 MOST_RECORDS = 200  # a page lists at most this many records; more is said, never cut silently
@@ -364,14 +375,50 @@ class Step3ChangeRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+def outfit_states_on() -> bool:
+    """CC-5: whether the page may add outfits and approval asks for the required fields."""
+    return get_settings().rc4_step3_outfit_states_enabled is True
+
+
+def new_outfit_key() -> str:
+    """CC-5: a fresh key for an outfit the page adds (the Store refuses a key that was ever used: ``KEY_USED``)."""
+    return f"{readiness.OUTFIT_PREFIX}{secrets.token_hex(6)}"
+
+
+def outfit_ops(op: dict[str, Any]) -> list[dict[str, Any]]:
+    """CC-5: the Store's operations for one outfit the page adds: the state, then (with ``outfit``) its outfit as the
+    owner's design. Anything else in it is refused, as is an outfit that is not one (422)."""
+    if not _OUTFIT_FIELDS <= set(op) <= _OUTFIT_FIELDS | {_OUTFIT_TEXT} or op["kind"] != records.OUTFIT or not (
+            isinstance(op["modifies"], str) and re.fullmatch(_RECORD_KEY, op["modifies"])) or not facts.is_text(
+            op["label"]) or (_OUTFIT_TEXT in op and not facts.is_text(op[_OUTFIT_TEXT])):
+        raise _refused("operation", "The page can only add an outfit to an age, with its name", 422)
+    key = new_outfit_key()
+    made = [{"op": OUTFIT_OPERATION, **readiness.outfit_state(key, op["modifies"], op["label"])}]
+    if _OUTFIT_TEXT in op:
+        made.append({"op": "design", "where": f"states.{key}.{_OUTFIT_TEXT}", "text": op[_OUTFIT_TEXT]})
+    return made
+
+
 def change_request(body: Step3ChangeRequest) -> bytes:
-    """The Store's ``change`` request, as bytes. Only the PD's own operations; who asks and when are never in it."""
+    """The Store's ``change`` request, as bytes. Only the PD's own operations; who asks and when are never in it. CC-5:
+    with the outfit switch, one outfit added to an age (``outfit_ops``)."""
+    outfits = outfit_states_on()
+    ops: list[dict[str, Any]] = []
+    added = 0
     for op in body.ops:
-        if not isinstance(op, dict) or op.get("op") not in PAGE_OPERATIONS:
+        name = op.get("op") if isinstance(op, dict) else None
+        if outfits and name == OUTFIT_OPERATION:
+            added += 1
+            if added > 1:
+                raise _refused("operation", "Add one outfit at a time", 422)
+            ops += outfit_ops(op)
+            continue
+        if name not in PAGE_OPERATIONS:
             raise _refused("operation", "The page can only type, accept, reject or settle a value",
                            422)
+        ops.append(op)
     request = {"requestId": body.request_id, "kind": "change", "recordKey": body.record_key,
-               "reason": body.reason, "decisions": body.decisions, "ops": body.ops}
+               "reason": body.reason, "decisions": body.decisions, "ops": ops}
     return json.dumps(request, ensure_ascii=False).encode("utf-8")
 
 
@@ -509,11 +556,35 @@ async def run_and_report(root: str, project_id: str,
     return (resolver.entries(glossary, added), None) if added else (entries, alone)
 
 
+async def require_ready(root: str, body: Step3ApproveRequest) -> None:
+    """CC-5 (G-17): refuse to approve a version of a person that still lacks a field a drawing needs
+    (``rc3_step3_readiness.missing_for_approval``: the page's list), read from the record as the request saw it. Nothing is
+    refused here when the record has changed since (the Store answers ``stale``) or cannot be read (the Store answers)."""
+    read = await read_for_page(root, body.record_key)
+    if read.history is None or read.stored_errors or read.seal_errors:
+        return
+    if read.history["head"]["decisions"] != body.decisions:
+        return
+    content = versions.current(read.history)
+    lacking = {}
+    for part in body.named:
+        if isinstance(part, str) and part.startswith("state_"):
+            missing = readiness.missing_for_approval(content, part[len("state_"):])
+            if missing:
+                lacking[part] = missing
+    if lacking:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={
+            "code": "not_ready", "message": "This version still needs information before it can be approved",
+            "missing": lacking})
+
+
 @router.post("/approve")
 async def approve_record(body: Step3ApproveRequest, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
     root = await _allowed(body.project_id, user, write=True)
     by = writer(user)
     decided_in = _decided_in(session_ref)
+    if outfit_states_on():
+        await require_ready(root, body)
     return answered(await get_store().submit(approve_request(body), root=root, by=by, session_ref=decided_in))
 
 

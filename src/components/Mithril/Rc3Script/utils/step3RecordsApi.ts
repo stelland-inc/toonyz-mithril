@@ -124,7 +124,9 @@ export type Step3Op =
   | { op: 'accept'; where: string; text?: Step3Text }
   | { op: 'reject'; where: string; reason?: string }
   | { op: 'override'; where: string; text: Step3Text; reason: string }
-  | { op: 'choose'; where: string; text: Step3Text; reason?: string };
+  | { op: 'choose'; where: string; text: Step3Text; reason?: string }
+  /** CC-5 (outfit switch): one more outfit for an age; the server makes the state. */
+  | { op: 'addState'; kind: 'outfit'; modifies: string; label: Step3Text; outfit?: Step3Text };
 
 export type Step3Reply =
   | { answer: 'same'; recordKey: string; states: Record<string, string | null> }

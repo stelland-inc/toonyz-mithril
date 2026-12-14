@@ -445,3 +445,47 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
     expect(impactReads()).toEqual([]);
   });
 });
+
+describe('CC-5: the outfit switch (outfitStates) reaches the character page', () => {
+  const RECORD = {
+    recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,
+    waiting: ['record', 'state_st_now'], approvedParts: [],
+    content: {
+      recordKey: 'chr_hayun', kind: 'person', names: { display: { ko: '하윤', en: 'Hayun' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'teenager', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+
+  it.each([
+    ['on', true],
+    ['off', false],
+    ['missing', undefined],
+  ])('outfitStates %s', async (_name, outfitStates) => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
+      String(url).includes('rc3-step3-records/cast')
+        ? new Response(JSON.stringify({ scenes: [] }), { status: 200 })
+        : String(url).includes('rc3-step3-records')
+          ? new Response(JSON.stringify({ records: [RECORD], more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }), { status: 200 })
+          : new Response('{}', { status: 200 })
+    );
+    const config = serverConfig(false, true);
+    if (outfitStates === undefined) delete config.outfitStates;
+    else config.outfitStates = outfitStates;
+    show(config);
+    const card = (await screen.findAllByTestId('step3-person'))[0];
+    expect(Boolean(within(card).queryByTestId('step3-outfit-add'))).toBe(outfitStates === true);
+    // the version lacks every required field: on, it cannot be approved yet, and the page says why
+    expect(Boolean(within(card).queryByTestId('step3-approve-needs-information'))).toBe(outfitStates === true);
+  });
+
+  it('with the records page off, outfitStates alone draws nothing', async () => {
+    const config = serverConfig(false, false);
+    config.outfitStates = true;
+    show(config);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('step3-outfit-add')).toBeNull();
+  });
+});

@@ -58,6 +58,8 @@ export interface Rc3ServerConfig {
   picturePins?: boolean;
   /** CC-2: the owner cuts and approves the crops of pinned pictures (Step 3). */
   approvedCrops?: boolean;
+  /** CC-5 (D-CC-1): the owner may add outfits to an age, and approval asks for every field a drawing needs (Step 3). */
+  outfitStates?: boolean;
   /**
    * CC-14: the character-identity switches that run, with the Step 3 records page on, so that page can say what an
    * approval there changes later (`step3Impact.ts`). Each name is sent only while its switch is on; the whole field only

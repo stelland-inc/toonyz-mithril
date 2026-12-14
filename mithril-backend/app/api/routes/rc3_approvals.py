@@ -471,6 +471,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # approval there changes later. Only where the Step 3 records page shows, and only the switches that are on; sent
         # only while one is: off, the answer is as before.
         **({"step3Effects": effects} if (effects := _step3_effects(settings)) else {}),
+        # CC-5 (D-CC-1): the owner may add outfits to an age on the Step 3 page, and approval asks for the fields a drawing
+        # needs. Only where the Step 3 records page shows; sent only while on: off, the answer is as before.
+        **({"outfitStates": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                      and settings.rc4_step3_outfit_states_enabled) else {}),
         # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
         **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
            else {}),

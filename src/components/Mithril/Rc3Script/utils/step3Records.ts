@@ -12,20 +12,17 @@
  * - Nothing here builds or changes a request for a picture.
  */
 
+import required from '../../../../../mithril-backend/app/core/rc3_step3_required_fields.json';
 import type { Step3Fact, Step3Op, Step3PageRecord, Step3Question, Step3State, Step3Text } from './step3RecordsApi';
 
 /** Section 5.5: the look fields of a version, in the order the page shows them. */
 export const LOOK_FIELDS = ['apparentAge', 'hairColour', 'hairStyle', 'eyes', 'build', 'outfit', 'face', 'skin'] as const;
 export type LookField = (typeof LOOK_FIELDS)[number];
-/** Needed before a sheet may be drawn (5.5). */
-export const REQUIRED_FIELDS: ReadonlySet<LookField> = new Set([
-  'apparentAge',
-  'hairColour',
-  'hairStyle',
-  'eyes',
-  'build',
-  'outfit',
-]);
+/**
+ * Needed before a sheet may be drawn (5.5). CC-5: one list with the server (`rc3_step3_required_fields.json`), which,
+ * with the outfit switch on, refuses to approve a version that lacks one of them.
+ */
+export const REQUIRED_FIELDS: ReadonlySet<LookField> = new Set(required.required as LookField[]);
 /** Lists of facts: each item has its own origin. */
 export const LOOK_LISTS = ['marks', 'accessories'] as const;
 export type LookList = (typeof LOOK_LISTS)[number];
@@ -67,10 +64,11 @@ export const GENDER_CHOICES: readonly Step3Text[] = [
 
 /**
  * How a row reads. `stated`: from the story. `design`: the PD's. `suggestion`: waiting for the PD. `notStated`: nothing
- * known. `shared`: the version takes the person's shared trait. `differs`: the PD's design over a story fact.
+ * known. `shared`: the version takes the person's shared trait. `fromAge` (CC-5): an outfit takes its age's value.
+ * `differs`: the PD's design over a story fact.
  * `conflict`: story statements disagree and nobody chose yet.
  */
-export type RowKind = 'stated' | 'design' | 'suggestion' | 'notStated' | 'shared' | 'differs' | 'conflict';
+export type RowKind = 'stated' | 'design' | 'suggestion' | 'notStated' | 'shared' | 'fromAge' | 'differs' | 'conflict';
 
 export interface FactRow {
   field: LookField | LookList | GenderField | HeightField;
@@ -106,6 +104,8 @@ export interface VersionView {
   approval: Approval;
   /** Whether an approval can name this version now (it waits, and a pending version is there). */
   canApprove: boolean;
+  /** CC-5 (outfit switch only): the age an outfit belongs to; null otherwise. */
+  age: Step3State | null;
 }
 
 export interface PersonView {
@@ -156,6 +156,24 @@ export function factRow(
   return { ...row, kind: 'stated', value: own.text, quote, counts: true };
 }
 
+/**
+ * CC-5: the row of an outfit's field it does not say itself: its age's own value when the age has one that counts
+ * (`fromAge`), else the person's shared trait, as the server reads it (`rc3_step3_readiness.field_counts`).
+ */
+function inheritedRow(
+  field: FactRow['field'],
+  where: string,
+  base: Step3State,
+  shared: Step3Fact | undefined
+): FactRow {
+  const under = base.appearance?.[field];
+  if (isFact(under) && under.origin !== 'unknown') {
+    const row = factRow(field, where, undefined, under);
+    return row.counts ? { ...row, kind: 'fromAge' } : row;
+  }
+  return factRow(field, where, undefined, shared);
+}
+
 function listRows(field: LookList, base: string, items: unknown): FactRow[] {
   const facts = Array.isArray(items) ? items : [];
   return facts.map((fact, n) => factRow(field, `${base}.${field}[${n}]`, isFact(fact) ? fact : undefined));
@@ -177,14 +195,30 @@ export function approvalOf(part: string, record: Pick<Step3PageRecord, 'approved
   return record.waiting.includes(part) ? 'changedSinceApproval' : 'approved';
 }
 
-export function versionView(state: Step3State, record: Step3PageRecord): VersionView {
+/** CC-5: what the page reads by the outfit switch (none by default: the page as before). */
+export interface VersionOptions {
+  /** An outfit takes what it does not say from its age, then from the shared traits. */
+  outfits?: boolean;
+}
+
+/** CC-5: the age a version modifies (an outfit of that age), or null. */
+export function ageOf(state: Step3State, record: Pick<Step3PageRecord, 'content'>): Step3State | null {
+  if (state.kind === 'age' || !state.modifies) return null;
+  return record.content?.states?.find((s) => s.stateKey === state.modifies && s.kind === 'age') ?? null;
+}
+
+export function versionView(state: Step3State, record: Step3PageRecord, options: VersionOptions = {}): VersionView {
   const content = record.content;
   const shared = content?.shared ?? {};
   const base = `states.${state.stateKey}`;
   const appearance = state.appearance ?? {};
+  const age = options.outfits ? ageOf(state, record) : null;
   const rows = LOOK_FIELDS.map((field) => {
     const own = appearance[field];
     const trait = shared[field];
+    if (age && !(isFact(own) && own.origin !== 'unknown')) {
+      return inheritedRow(field, `${base}.${field}`, age, isFact(trait) ? trait : undefined);
+    }
     return factRow(field, `${base}.${field}`, isFact(own) ? own : undefined, isFact(trait) ? trait : undefined);
   });
   const ownGender = appearance[GENDER_FIELD];
@@ -209,6 +243,7 @@ export function versionView(state: Step3State, record: Step3PageRecord): Version
     missing,
     approval: approvalOf(part, record),
     canApprove: record.pendingVersion !== null && record.waiting.includes(part),
+    age,
   };
 }
 
@@ -249,11 +284,11 @@ export function genderChoice(text: Step3Text | null | undefined): Step3Text | nu
 const RANK: Record<Readiness, number> = { needsInformation: 0, toReview: 1, ready: 2 };
 
 /** A card per person: the persons the page draws (people, creatures, unnamed persons), each with its versions. */
-export function personViews(records: Step3PageRecord[]): PersonView[] {
+export function personViews(records: Step3PageRecord[], options: VersionOptions = {}): PersonView[] {
   return records
     .filter((r) => r.readable && r.content && ['person', 'creature', 'placeholder'].includes(r.content.kind))
     .map((record) => {
-      const versions = (record.content?.states ?? []).map((state) => versionView(state, record));
+      const versions = (record.content?.states ?? []).map((state) => versionView(state, record, options));
       // The card reads as its least ready version; a person with no version needs information.
       const readiness = versions.reduce<Readiness>(
         (worst, v) => (RANK[v.readiness] < RANK[worst] ? v.readiness : worst),
@@ -302,6 +337,14 @@ export const rowOps = {
   add: (field: LookList, base: string, text: Step3Text): Step3Op => ({ op: 'design', where: `${base}.${field}[+]`, text }),
 };
 
+/**
+ * CC-5 (D-CC-1): one more outfit for an age, with its name and, when given, what is worn. The server makes the outfit
+ * (its key, no picture) and the owner's design of what it wears; it is approved like any version, never by itself.
+ */
+export function addOutfitOp(age: Step3State, label: Step3Text, outfit: Step3Text | null): Step3Op {
+  return { op: 'addState', kind: 'outfit', modifies: age.stateKey, label, ...(outfit ? { outfit } : {}) };
+}
+
 /** Which buttons a row offers. A story fact is never edited in place: a different design is stored beside it. */
 export function rowActions(row: FactRow): Array<'accept' | 'edit' | 'reject' | 'decide' | 'change' | 'differ' | 'choose'> {
   switch (row.kind) {
@@ -310,6 +353,7 @@ export function rowActions(row: FactRow): Array<'accept' | 'edit' | 'reject' | '
     case 'notStated':
       return ['decide'];
     case 'shared':
+    case 'fromAge':
       return ['decide'];
     case 'design':
       return ['change'];

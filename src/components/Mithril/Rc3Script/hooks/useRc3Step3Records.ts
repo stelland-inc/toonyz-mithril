@@ -32,6 +32,8 @@ export type Step3Failure =
   | 'busy'
   | 'unreadable'
   | 'seriesNotYet'
+  /** CC-5: the server would not approve a version that still lacks a field a drawing needs. */
+  | 'notReady'
   | 'failed';
 
 export function failureOf(error: unknown): Step3Failure {
@@ -40,6 +42,7 @@ export function failureOf(error: unknown): Step3Failure {
   if (error.code === 'stale') return 'changedSince';
   // First records (CD-79): a project in a series has no records yet (the Store's series gate is closed).
   if (error.code === 'series_gate_closed') return 'seriesNotYet';
+  if (error.code === 'not_ready') return 'notReady';
   // The route's writers list, or the Store's approver allowlist (Store A, phase 5): either way the person is not listed.
   if (error.code === 'not_a_writer' || error.code === 'not_approver') return 'notAWriter';
   if (error.status === 403 || error.status === 401) return 'notAllowed';
