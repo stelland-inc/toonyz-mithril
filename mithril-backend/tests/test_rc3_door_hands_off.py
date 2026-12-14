@@ -96,6 +96,10 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
     (["구두 앞코를 문틈에 넣는다"], ho.FOOT),
     (["오른발을 문틈에 끼운다"], ho.FOOT),
     (["발을 문틈에 밀어 넣는다"], ho.FOOT),
+    (["발로 문틈을 막는다"], ho.FOOT),
+    (["foot in the gap"], ho.FOOT),
+    (["his shoe jammed in the gap"], ho.FOOT),
+    (["Eunho는 발을 문틈에 끼운다"], ho.FOOT),
     (["어깨를 문틈에 넣어 막는다"], ho.BODY),
     (["몸을 문 사이에 끼운다"], ho.BODY),
     # a hand anywhere: nothing (a hand may be part of the block; review H-1)
@@ -122,6 +126,30 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
     (["문을 잡고 발을 문틈에 끼운다"], None),
     (["문을 붙잡고 구두를 문틈에 끼운다"], None),
     (["문을 밀며 발을 문틈에 끼운다"], None),
+    # re-review H-a: joined verb forms and more hand words
+    (["문을 쥔 채 발을 문틈에 끼운다"], None),
+    (["문을 꽉 움켜쥔 채 발을 문틈에 끼운다"], None),
+    (["문을 당긴 채 발을 문틈에 끼운다"], None),
+    (["문을 누른 채 발을 문틈에 끼운다"], None),
+    (["문을 민 채 발을 문틈에 끼운다"], None),
+    (["문을 붙든 채 발을 문틈에 끼운다"], None),
+    (["주먹으로 문을 막고 발을 문틈에 끼운다"], None),
+    (["엄지로 문을 받치고 발을 문틈에 끼운다"], None),
+    (["핸들을 쥐고 발을 문틈에 끼운다"], None),
+    (["레버 위에 두고 발을 문틈에 끼운다"], None),
+    (["shoves the door back, foot in the gap"], None),
+    (["yanks the door, foot in the gap"], None),
+    (["tugs it, foot in the gap"], None),
+    (["touches the door, foot in the gap"], None),
+    (["knocks, foot in the gap"], None),
+    (["clasps it, foot in the gap"], None),
+    (["clamps it, foot in the gap"], None),
+    (["braces the door, foot in the gap"], None),
+    (["props the door, foot in the gap"], None),
+    (["gloved, foot in the gap"], None),
+    (["a paw on it, foot in the gap"], None),
+    (["the doorlever, foot in the gap"], None),
+    (["Eunho의hand on the door, foot in the gap"], None),  # re-review L-a: English glued to Korean
     # a foot or body word with no gap in its clause: nothing (review H-2)
     (["keeps the door from closing"], None),
     (["stops it"], None),
@@ -137,6 +165,18 @@ def _on_read(doc: dict, hands_off: bool = True, **kw) -> dict:
     (["다리를 건너 문틈으로 들어간다"], None),
     (["몸이 굳은 채 문을 막는다"], None),
     (["몸을 떨며 문을 막는다"], None),
+    # re-review H-b: a foot or body named near a gap is not one in it
+    (["taps his foot while watching the gap"], None),
+    (["turns his body toward the gap"], None),
+    (["body rigid as he stares at the narrowing gap"], None),
+    (["kicks off his shoes in the doorway"], None),
+    (["steps over the threshold with one foot"], None),
+    (["발을 동동 구르며 문틈을 지켜본다"], None),
+    (["몸을 떨며 문틈을 막는다"], None),
+    (["몸을 돌려 문틈을 본다"], None),
+    (["구두로 경고하며 문틈을 막는다"], None),
+    (["문틈 쪽으로 한 발 다가선다"], None),
+    (["두 사람 사이에서 몸이 굳은 채 문을 막는다"], None),
     ([None, "", "   "], None),
     ([], None),
     ([{"foot": "gap"}, ["shoe in the gap"], 7], None),  # only text is evidence
@@ -214,10 +254,21 @@ def test_any_other_verb_of_the_blocker_on_the_door_ends_the_run():
         assert ho.instrument({"shots": shots}, 1, "o_1", "C_A") == ho.FOOT, verb
         assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None, verb
         assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") is None, verb
-    # someone else's verb on the door, or the blocker's on another door, does not
-    shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]),
-             _shot("2", [_block("open", actor="C_B"), _block("close", target="o_2")]), _shot("3")]
+    # the blocker's verb on another door does not
+    shots = [_shot("1", [_block()], [_perf("wedges a foot in the gap")]), _shot("2", [_block("close", target="o_2")]),
+             _shot("3")]
     assert ho.instrument({"shots": shots}, 3, "o_1", "C_A") == ho.FOOT
+
+
+@pytest.mark.parametrize("event", [_block("block", actor="C_B"), _block("unblock", actor="C_B"),
+                                   _block("open", actor="C_B"), _block("close", actor=None)])
+def test_anyone_elses_event_on_the_door_ends_the_run(event):
+    # re-review M-a: C_A's foot in shot 1, someone else's event on the door in shot 2, C_A blocks again in shot 3 with
+    # no instrument: the state at shot 4 comes from shot 3's block, whose instrument is unknown
+    shots = [_shot("1", [_block()], [_perf("wedges his foot in the gap")]), _shot("2", [event]),
+             _shot("3", [_block()], [_perf("stays calm")]), _shot("4")]
+    assert ho.instrument({"shots": shots}, 4, "o_1", "C_A") is None
+    assert ho.instrument({"shots": shots}, 2, "o_1", "C_A") is None
 
 
 def test_applied_and_resolve():

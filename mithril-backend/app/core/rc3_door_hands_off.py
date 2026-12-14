@@ -47,28 +47,57 @@ MARKER = "hands off the door"  # in every clause
 STAGING_WINS_DOOR = ("Where any other text in this request disagrees with STAGING about who stands where, whether a door "
                      "is open, how a door is blocked or what touches it, STAGING wins.")
 
-# Review 2026-12-14 (H-1, H-2): the hand veto is greedy (a false veto only drops the line), and a foot or body counts
-# only in a clause that also names the gap, the doorway or wedging it in (a tapped foot or "shoulders down" is no block).
-_FOOT_EN = re.compile(r"\b(?:foot|feet|toes?|shoes?|boots?|heels?|soles?|sneakers?|loafers?)\b", re.IGNORECASE)
-_BODY_EN = re.compile(r"\b(?:body|shoulders?|hips?|torso|knees?|legs?)\b", re.IGNORECASE)
-_TIE_EN = re.compile(r"\b(?:gap|crack|doorway|threshold|jamb|wedg\w*|jam(?:s|med|ming)?)\b", re.IGNORECASE)
-_HAND_EN = re.compile(r"\b(?:hand(?!some|rail)\w*|two-handed|palms?|fingers?|fingertips?|fists?|arms?|thumbs?|"
-                      r"knuckles?|wrists?|forearms?|elbows?|grip\w*|grab\w*|grasp\w*|hold\w*|held|catch\w*|caught|"
-                      r"push\w*|pull\w*|press\w*|clutch\w*|seiz\w*|latch\w*|knobs?|levers?|doorknobs?)",
+# Review 2026-12-14 (H-1, H-2; re-review H-a, H-b). The hand veto is greedy: a hand word, a holding or pushing verb or
+# the door's handle anywhere in the evidence drops the line (a false veto costs only the line). A foot or body counts
+# only where it is what goes in the gap: wedged or jammed in, or "in the gap" itself (``_FOOT_IN`` / ``_BODY_IN``), never
+# for being named near a gap ("taps his foot while watching the gap", "몸을 떨며 문틈을 막는다").
+_EN = r"(?<![A-Za-z])"  # not \b: Python counts Hangul as word characters (re-review L-a)
+_DET = r"(?:(?:the|a|an|his|her|their|its|one|both|whole|own|left|right|door's|door)\s+){0,3}"
+_WEDGE = r"(?:wedg\w*|jam(?:s|med|ming)?|plant\w*|stick(?:s|ing)?|stuck|lodg\w*)"
+_INTO = r"(?:in|into|inside|against|at)"
+_GAP = r"(?:gap|crack|jamb)"
+_PLACE = r"(?:gap|crack|jamb|doorway|threshold|opening)"
+
+
+def _en_in(noun: str) -> re.Pattern[str]:
+    """``noun`` wedged into the gap or the doorway, or in the gap itself (English)."""
+    return re.compile(
+        rf"{_EN}{_WEDGE}\s+{_DET}{noun}\s+{_INTO}\s+{_DET}{_PLACE}(?![A-Za-z])"
+        rf"|{_EN}{noun}\s+{_WEDGE}\s+{_INTO}\s+{_DET}{_PLACE}(?![A-Za-z])"
+        rf"|{_EN}{noun}\s+{_INTO}\s+{_DET}{_GAP}(?![A-Za-z])", re.IGNORECASE)
+
+
+_FOOT_N_EN = r"(?:foot|feet|toes?|shoes?|boots?|heels?|soles?|sneakers?|loafers?)"
+_BODY_N_EN = r"(?:body|shoulders?|hips?|torso|knees?)"
+_HAND_EN = re.compile(_EN + r"(?:hand(?!some|rail)\w*|two-handed|palms?|fingers?|fingertips?|fists?|arms?|thumbs?|"
+                      r"knuckles?|wrists?|forearms?|elbows?|paws?|glov\w*|grip\w*|grab\w*|grasp\w*|hold\w*|held|"
+                      r"catch\w*|caught|push\w*|pull\w*|press\w*|shov\w*|yank\w*|tug\w*|touch\w*|knock\w*|clasp\w*|"
+                      r"clamp\w*|clutch\w*|brac\w*|prop\w*|seiz\w*|latch\w*|\w*knobs?|\w*levers?|\w*handles?)",
                       re.IGNORECASE)
-# Korean. A foot or body noun stands on its own (a side word such as 오른/왼 may lead, a particle may follow), so 발견,
-# 출발, 발소리 or 몸짓 never match (다리 is left out: a bridge as often as a leg); the hand veto matches 손 and 팔 anywhere but in a few unrelated words, and the
-# hand verbs (잡, 쥐, 밀, 당기, 누르, 짚) as well.
-_KO_LEAD = r"(?<![가-힣])(?:오른|왼|한|양|두|맨)?"
-_KO_TAIL = r"(?:을|를|로|으로|이|가|은|는|만|도|과|와|에|의|끝|끝을|끝으로|까지)?(?![가-힣])"
-_FOOT_KO = re.compile(_KO_LEAD + r"(?:발|구두|신발|운동화|발끝|앞코)" + _KO_TAIL)
-_BODY_KO = re.compile(_KO_LEAD + r"(?:몸|어깨|무릎|엉덩이)" + _KO_TAIL)
-_TIE_KO = re.compile(r"(?:문틈|틈|사이|문턱|문지방|끼우|끼워|끼운|끼어|넣)")
-_HAND_KO = re.compile(r"(?:손(?!님|해|질|실|상|자|녀)|팔(?!십|월|백|천|자|아|고|다|았|린|리)|문고리|"
-                      r"잡|쥐|당기|당겨|누르|눌러|짚|밀(?!어\s*넣))")
-_CLAUSES = re.compile(r"[.;!?,\n]+")
-# ``clause``'s own words, for ``wins_line`` (review L-3: never any "hands off the door" elsewhere in the request).
-_CLAUSE_MARK = re.compile(rf": (?:{"|".join(map(re.escape, _IN_GAP.values()))}), {re.escape(MARKER)} \(while ")
+# Korean: the noun stands on its own (a side word such as 오른/왼 may lead; 한 발 is a step, not a foot), takes 을/를 and
+# goes into the gap (끼우다, 넣다), or the gap comes first; or "발로 문틈을 막는다".
+_KO_GAP = r"(?:문\s?틈|틈|문\s?사이)"
+_KO_AT = r"(?:\s?사이)?(?:에|으로|로|에다)"
+_KO_PUT = r"(?:끼우|끼워|끼운|끼웠|끼어|넣)"
+
+
+def _ko_in(noun: str) -> re.Pattern[str]:
+    """``noun`` put into the gap, or blocking the gap with it (Korean)."""
+    lead = r"(?<![가-힣])(?:(?:오른|왼|양|맨)\s?)?"
+    return re.compile(rf"{lead}{noun}(?:을|를)\s*{_KO_GAP}{_KO_AT}\s*(?:\S+\s*)?{_KO_PUT}"
+                      rf"|{_KO_GAP}{_KO_AT}?\s*{lead}{noun}(?:을|를)\s*(?:\S+\s*)?{_KO_PUT}"
+                      rf"|{lead}{noun}(?:으로|로)\s*{_KO_GAP}(?:을|를)\s*막")
+
+
+_FOOT_N_KO = r"(?:발끝|발|구두\s?앞코|구두|신발|운동화|앞코)"
+_BODY_N_KO = r"(?:몸|어깨|무릎|엉덩이)"
+_HAND_KO = re.compile(r"(?:손(?!님|해|질|실|상|자|녀)|팔(?!십|월|백|천|자|아|고|다|았|린|리)|문고리|핸들|레버|주먹|엄지|"
+                      r"잡|쥐|쥔|움켜|당기|당긴|당겨|누르|누른|눌러|짚|붙들|붙든|받치|받쳐|받친|밀(?!어\s?넣)|민\s?채)")
+_FOOT_IN = (_en_in(_FOOT_N_EN), _ko_in(_FOOT_N_KO))
+_BODY_IN = (_en_in(_BODY_N_EN), _ko_in(_BODY_N_KO))
+# ``clause``'s own words, for ``wins_line`` (review L-3: never any "hands off the door" elsewhere in the request). Built
+# without a quote inside an f-string: production runs Python 3.11 (re-review B-1).
+_CLAUSE_MARK = re.compile(": (?:" + "|".join(map(re.escape, _IN_GAP.values())) + "), " + re.escape(MARKER) + r" \(while ")
 
 
 def enabled(settings: Any) -> bool:
@@ -87,15 +116,14 @@ def active() -> bool:
 
 
 def classify(texts: list[Any]) -> str | None:
-    """``FOOT`` or ``BODY`` from ``texts`` (the evidence), or None: a hand word in any of them, or no foot or body word
-    in a clause that also names the gap, the doorway or wedging it in."""
+    """``FOOT`` or ``BODY`` from ``texts`` (the evidence), or None: a hand word in any of them, or no foot or body that
+    goes in the gap (``_FOOT_IN``, ``_BODY_IN``)."""
     joined = " \n ".join(str(t) for t in texts if isinstance(t, str) and t.strip())
     if _HAND_EN.search(joined) or _HAND_KO.search(joined):
         return None
-    tied = [c for c in _CLAUSES.split(joined) if _TIE_EN.search(c) or _TIE_KO.search(c)]
-    if any(_FOOT_EN.search(c) or _FOOT_KO.search(c) for c in tied):
+    if any(p.search(joined) for p in _FOOT_IN):
         return FOOT
-    if any(_BODY_EN.search(c) or _BODY_KO.search(c) for c in tied):
+    if any(p.search(joined) for p in _BODY_IN):
         return BODY
     return None
 
@@ -116,8 +144,8 @@ def instrument(scene: dict[str, Any] | None, index: int, opening_id: Any, actor_
     """How ``actor_id`` blocks ``opening_id`` at the start of shot ``index`` of ``scene``: ``FOOT``, ``BODY`` or None.
 
     The run of that person's ``block`` events on that door, in the shots before it, that the state at the start of the
-    shot comes from: since their last ``unblock`` of it or any other verb of theirs on it (an open or a close: then the
-    state is not simply the block's). Their evidence together is classified by ``classify`` (a hand in any block of the
+    shot comes from: since the last other event on that door (their own ``unblock``, open or close, or anyone else's
+    event on it: then the state is not simply their block's). Their evidence together is classified by ``classify`` (a hand in any block of the
     run: None). ``applied(shot)``, when given, is the shot's events the walk applied (review M-1: a rejected or pending
     event is no fact); ``resolve(target)`` the opening a target names (an ID or the door's name). A block the scene
     inherits from its entry has no event here: None."""
@@ -128,15 +156,15 @@ def instrument(scene: dict[str, Any] | None, index: int, opening_id: Any, actor_
         if not isinstance(shot, dict):
             continue
         for event in (applied(shot) if applied is not None else shot.get("events") or []):
-            if not isinstance(event, dict) or event.get("actor") != actor_id:
+            if not isinstance(event, dict):
                 continue
             target = resolve(event.get("target")) if resolve is not None else event.get("target")
             if target != opening_id:
                 continue
-            if event.get("verb") == "block":
+            if event.get("verb") == "block" and event.get("actor") == actor_id:
                 run.append((shot, event))
             else:
-                run = []
+                run = []  # anyone else's event on the door (re-review M-a), or another verb of theirs
     if not run:
         return None
     return classify([text for shot, event in run for text in _evidence(shot, event, actor_id)])
