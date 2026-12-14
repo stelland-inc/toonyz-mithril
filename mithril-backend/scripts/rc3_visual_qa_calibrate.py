@@ -15,13 +15,17 @@ No provider calls, no spend. Two steps:
           rows (columns check_model, prompt_id, prompt_version). --save refuses rows that mix
           versions or do not say, and the worker uses a record only for the same model and prompt.
 
+Fact authority, Slice 5: with ``--check facts`` the same two steps read and store the hard fact checks of the
+keyframes (``visualFacts``, ``rc4_visual_facts``) and their own record (``rc3Calibration/visualFacts``): a fact kind
+redraws automatically only once that record marks it ready for the fact check's model and prompt.
+
 Export with --append to add another storyboard's rows to the same sheet (about 50 frames per
 kind). The `image` column links the frame or clip the PD labels.
 
 Usage:
     python scripts/rc3_visual_qa_calibrate.py export --env-file sandbox/.env \\
-        --project P --run R --direction D --storyboard S [--plan V] --out labels.csv [--append]
-    python scripts/rc3_visual_qa_calibrate.py score labels.csv [--save --env-file sandbox/.env]
+        --project P --run R --direction D --storyboard S [--plan V] --out labels.csv [--append] [--check facts]
+    python scripts/rc3_visual_qa_calibrate.py score labels.csv [--save --env-file sandbox/.env] [--check facts]
 """
 
 import argparse
@@ -41,8 +45,19 @@ COLUMNS = ["media", "shot_id", "id", "kind", "question", "expected", "answer", "
 REFUSED = 2
 
 
-def rows_from(frames: list[dict[str, Any]], clips: list[dict[str, Any]]) -> list[dict[str, str]]:
+def rows_from(frames: list[dict[str, Any]], clips: list[dict[str, Any]], check: str = "qa") -> list[dict[str, str]]:
     out = []
+    if check == "facts":
+        from app.core import rc4_visual_facts
+
+        for frame in frames:
+            # only the check of the picture the frame shows (the one the owner labels)
+            record = frame.get("visualFacts")
+            if not isinstance(record, dict) or record.get("imageKey") != frame.get("imageKey"):
+                continue
+            rows = rc4_visual_facts.calibration_rows(frame.get("shotId", ""), record)
+            out.extend({**row, "image": frame.get("imageUrl") or ""} for row in rows)
+        return out
     for frame in frames:
         rows = rc3_visual_qa.calibration_rows("keyframe", frame.get("shotId", ""), frame.get("visualQa"))
         out.extend({**row, "image": frame.get("imageUrl") or ""} for row in rows)
@@ -81,7 +96,7 @@ async def export(args: argparse.Namespace) -> int:
     ids = (args.project, args.run, args.direction, args.storyboard)
     frames = await runs.list_frames(*ids)
     clips = await runs.list_clips(*ids, args.plan) if args.plan else []
-    rows = rows_from(frames, clips)
+    rows = rows_from(frames, clips, getattr(args, "check", "qa"))
     append = bool(getattr(args, "append", False)) and Path(args.out).exists()
     with open(args.out, "a" if append else "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=COLUMNS)
@@ -92,7 +107,7 @@ async def export(args: argparse.Namespace) -> int:
     return 0
 
 
-def score(path: str, save: bool = False) -> int:
+def score(path: str, save: bool = False, check: str = "qa") -> int:
     with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     scores = rc3_visual_qa.score_rows(rows)
@@ -108,8 +123,13 @@ def score(path: str, save: bool = False) -> int:
             return REFUSED
         from app.services.firestore import get_rc3_run_service
 
-        asyncio.run(get_rc3_run_service().set_qa_calibration(calibration_doc(scores, Path(path).name, stamp)))
-        print("saved: rc3Calibration/visualQa")
+        doc = calibration_doc(scores, Path(path).name, stamp)
+        if check == "facts":
+            asyncio.run(get_rc3_run_service().set_visual_facts_calibration(doc))
+            print("saved: rc3Calibration/visualFacts")
+        else:
+            asyncio.run(get_rc3_run_service().set_qa_calibration(doc))
+            print("saved: rc3Calibration/visualQa")
     return 0
 
 
@@ -123,20 +143,22 @@ def main() -> int:
     ex.add_argument("--plan")
     ex.add_argument("--out", required=True)
     ex.add_argument("--append", action="store_true")
+    ex.add_argument("--check", choices=("qa", "facts"), default="qa")
     sc = sub.add_parser("score")
     sc.add_argument("csv")
     sc.add_argument("--save", action="store_true")
     sc.add_argument("--env-file")
+    sc.add_argument("--check", choices=("qa", "facts"), default="qa")
     args = parser.parse_args()
     if args.command == "score" and not args.save:
-        return score(args.csv)
+        return score(args.csv, check=args.check)
     if args.env_file:
         from dotenv import load_dotenv
 
         if not load_dotenv(args.env_file, override=True):
             parser.error(f"--env-file {args.env_file}: not found or empty")
     if args.command == "score":
-        return score(args.csv, save=True)
+        return score(args.csv, save=True, check=args.check)
     return asyncio.run(export(args))
 
 

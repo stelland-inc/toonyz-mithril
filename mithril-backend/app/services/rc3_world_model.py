@@ -47,7 +47,22 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
     inputs = wm.shot_inputs(direction_doc, shot_id, handoff)
     if inputs is None:
         return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
-    return wm.shot_plan(record, inputs, aspect, previous)
+    limit = pitch_limit(inputs)
+    return wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}))
+
+
+def pitch_limit(inputs: dict[str, Any]) -> float | None:
+    """Fact authority Slice 5 (S5-2, ``rc4_visual_facts_enabled`` with the fact gate and the render contract): the
+    steepest downward pitch the solver may use for this shot (``rc4_visual_facts.max_down``), or None with the switches
+    off. Every plan goes through ``_plan_shot`` (the keyframe, the gate, the clip), so they all solve the same camera."""
+    from app.config import get_settings  # noqa: PLC0415
+    from app.core import rc4_visual_facts  # noqa: PLC0415
+
+    settings = get_settings()
+    if not (settings.rc4_visual_facts_enabled and settings.rc4_fact_gate_enabled
+            and settings.rc4_render_contract_enabled):
+        return None
+    return rc4_visual_facts.max_down((inputs.get("camera") or {}).get("angle"))
 
 
 def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any], handoff: dict[str, Any] | None,

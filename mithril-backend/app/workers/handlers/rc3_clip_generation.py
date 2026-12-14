@@ -1004,6 +1004,11 @@ async def _generate_in(
             list(clip_job.get("reference_ids") or []), request, **({"keep": gate_kept} if gate_kept is not None else {}))
         if clip_contract is not None:
             fact_gate = rc4_fact_gate.with_findings(fact_gate, clip_contract["findings"])
+            if settings.rc4_visual_facts_enabled:
+                # Slice 5 (S5-5): the keyframe passed its hard fact checks, or the owner accepted that very picture.
+                from app.core import rc4_visual_facts  # noqa: PLC0415
+
+                fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_visual_facts.clip_findings(frame, shot_id))
             if clip_contract.get("ok"):
                 await update_clip({"renderContract": {
                     "factsDigest": clip_contract["factsDigest"], "sourcesDigest": clip_contract["sources"],

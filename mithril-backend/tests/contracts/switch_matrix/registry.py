@@ -306,6 +306,21 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
                  "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_request_record_enabled",
                  "rc4_video_request_keyframes_enabled")),
+    S("rc4_visual_facts_enabled", "C", "Fact authority Slice 5 (with CC-9's hair anchors): each keyframe drawn through "
+      "the render contract is checked against it (door swing and hinge, camera angle, approved hair, invented doors, "
+      "windows, archways, leaves and wall finishes) and redrawn with corrections when a calibrated kind fails, then "
+      "left to the owner; the solver keeps a camera within 40° down; a clip starts only from a keyframe that passed",
+      needs=("rc4_fact_gate_enabled", "rc4_render_contract_enabled"),
+      # Like Slice 4 it acts only inside the fact gate and the contract, so it meets every switch they meet. In the
+      # local set the gate holds every shot, so this flip and its pairs equal the gate's footprint (its needs turn the
+      # gate on) and reach no on-path of its own; the on-paths are tested in
+      # tests/test_rc4_slice5_visual_facts.py, the off paths in tests/test_rc4_slice5_visual_facts_off_baseline.py. Its
+      # hair questions read C-06's approved looks; its redraw is Batch 6's redraw job, next to Batch 6's own check.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc3_visual_qa_enabled", "rc3_qa_calibration_enabled", "rc4_approved_crops_enabled",
+                 "rc4_approved_look_text_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
     S("rc4_cast_context_enabled", "CC", "CC-4: keyframes, storyboards (05), video plans (06), clips, their visual QA "
       "checks and the clip's voices store a cast context (profile, digest, versions) of what each was sent; the job's "
       "one-package memo opens with it or with CC-6, CC-7 or CC-11 (Phase B review M-3)",

@@ -5,6 +5,7 @@ Additive test lane. The result is the frame doc
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -15,11 +16,13 @@ from app.api.rc3_access import (
     require_series_of_project_access,
 )
 from app.api.rc3_spend import enforce_spend
+from app.config import get_settings
 from app.core.rc3_storyboard import Rc3FrameRestoreError
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3FrameFactsAcceptRequest,
     Rc3FrameJobStatusResponse,
     Rc3FrameJobSubmitRequest,
     Rc3FrameRestoreRequest,
@@ -162,6 +165,47 @@ async def restore_rc3_frame(
     except Rc3FrameRestoreError as refused:
         raise _restore_error(refused.code, str(refused)) from refused
     return Rc3FrameRestoreResponse(image_key=image_key)
+
+
+_ACCEPT_STATUS = {"not_found": status.HTTP_404_NOT_FOUND, "picture_changed": status.HTTP_409_CONFLICT,
+                  "not_waiting": status.HTTP_409_CONFLICT, "reason_required": 422}
+
+
+def _accept_error(code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=_ACCEPT_STATUS.get(code, 422),
+                         detail={"code": code, "message": message, "errors": []})
+
+
+@router.post("/accept-facts")
+async def accept_rc3_frame_facts(request: Rc3FrameFactsAcceptRequest, user: AuthenticatedUser) -> dict:
+    """Fact authority, Slice 5 (S5-5): the owner accepts, with a reason, a keyframe that failed its hard fact checks
+    after the redraws allowed (or of a kind not yet calibrated), as it is. Recorded on that very picture and its render
+    contract (``visualFacts.ownerAccepted``, with who and why): the clip may then start from it, and a later picture of
+    the shot is never covered. The project's owner or an admin (``require_project_access``, as Slice 3's camera side);
+    only with ``rc4_visual_facts_enabled`` (404 otherwise). No model call, no cost.
+    """
+    await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+    from app.core import rc4_visual_facts as vf
+
+    service = get_rc3_run_service()
+    if not get_settings().rc4_visual_facts_enabled:
+        raise _accept_error("not_found", "Fact checks of pictures are not enabled here")
+    by = f"owner:{user.uid}"
+    at = datetime.now(UTC).isoformat()
+
+    def decide(frame: dict | None) -> dict:
+        if not frame:
+            raise vf.AcceptRefused("not_found", f"Shot {request.shot_id} has no picture")
+        return {"visualFacts": {"ownerAccepted": vf.acceptance(frame, image_key=request.image_key,
+                                                               reason=request.reason, by=by, at=at)}}
+
+    try:
+        written = await service.transact_frame(
+            request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.shot_id, decide)
+    except vf.AcceptRefused as refused:
+        raise _accept_error(refused.code, str(refused)) from refused
+    logger.info(f"[RC3-FRAME-API] {request.shot_id}: picture accepted against its fact checks by {user.uid}")
+    return {"ownerAccepted": (written or {}).get("visualFacts", {}).get("ownerAccepted")}
 
 
 @router.get("/{job_id}/status", response_model=Rc3FrameJobStatusResponse)

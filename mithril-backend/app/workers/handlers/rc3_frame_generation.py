@@ -42,6 +42,7 @@ from app.core import (
     rc3_world_model,
     rc4_fact_gate,
     rc4_render_contract,
+    rc4_visual_facts,
     story_abilities,
 )
 from app.core.image_size_qa import repair_image_to_aspect_ratio
@@ -76,7 +77,7 @@ from app.services.firestore import (
     live_asset_sources,
 )
 from app.services.s3 import download_image, upload_image
-from app.workers.handlers import rc3_visual_qa_check
+from app.workers.handlers import rc3_visual_qa_check, rc4_visual_facts_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
@@ -285,6 +286,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         # the gate planned (``app.core.rc4_render_contract``); off, or with no planned layout, nothing below changes.
         contract_on = bool(settings.rc4_render_contract_enabled and fact_gate is not None and world_early is not None
                            and world_early.get("ok") and world_record is not None)
+        # Slice 5 (rc4_visual_facts_enabled): each picture drawn through the contract is checked against it, hard.
+        vf_on = contract_on and rc4_visual_facts_check.enabled()
         contract_removed: list[dict[str, Any]] = []
         contract_dropped: list[str] = []
         design_sent: dict[str, dict[str, Any]] = {}
@@ -307,7 +310,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             they are now."""
             return (rc4_fact_gate.frame_passed(doc) and _fresh(doc, other_shot)
                     # Slice 4 (S4-5): and compiled from the instructions its shot has now
-                    and (not contract_on or rc4_render_contract.current(doc, _contract_sources(other_shot))))
+                    and (not contract_on or rc4_render_contract.current(doc, _contract_sources(other_shot)))
+                    # Slice 5 (S5-5): and it passed its hard fact checks (or the owner accepted it)
+                    and (not vf_on or rc4_visual_facts.passed(doc)))
 
         def _continuity_clip_ok(doc: dict[str, Any], other_shot: str) -> bool:
             return rc4_fact_gate.clip_passed(doc) and _fresh(doc, other_shot)
@@ -596,6 +601,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             redraw_fields = (
                 {"autoRedraws": 1} if getattr(job, "rc3_auto_redraw_of", None) else {"autoRedraws": 0, "qaCorrection": None}
             )
+        if vf_on and getattr(job, "rc3_auto_redraw_of", None):
+            # Slice 5 (S5-5): the fact check's redraw carries its corrections on its job, whatever the calibration switch.
+            corrections = list(getattr(job, "rc3_qa_correction", None) or [])
         # RC4 E3-3 (shadow only, T-1..T-7): what the camera core would send, recorded; any failure stays in the record
         # (rc3_camera_shadow). Only its solved wall is read back, by W-1's placed SET block (rc3_room_rules_enabled).
         camera_shadow = (
@@ -952,6 +960,11 @@ async def process_rc3_frame(job_id: str) -> dict:
                 world_record, world["plan"], aspect_f, sent={str(r.get("assetId")) for r in references}))
             tail = [rc3_visual_qa.correction_block(corrections) if corrections else None,
                     neighbours_sent["text"] if neighbours_sent and neighbours_sent["text"] else None]
+            if vf_on:
+                # Slice 5 (S5-2): the solved camera's angle, said in degrees, so the picture is not drawn from above.
+                cam = (world.get("plan") or {}).get("camera") or {}
+                framing = "\n".join(x for x in (framing, rc4_visual_facts.angle_line(
+                    cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))) if x) or framing
             sent_prompt = rc4_render_contract.keyframe_text(
                 constraints=constraints, look=look_text, world=world["text"],
                 extras=world_extras,
@@ -1029,6 +1042,15 @@ async def process_rc3_frame(job_id: str) -> dict:
                     a: {**e, "viewId": e.get("viewId")} for a, e in design_sent.items()}),
                 removed=contract_removed, sources=_contract_sources(shot_id), dropped=contract_dropped)
             render_contract["worldExtras"] = world_extras  # the clip's FACTS repeat it word for word
+            if vf_on:
+                # Slice 5: what the hard checks may ask beyond the facts, from approved records, kept with the picture.
+                render_contract["qa"] = rc4_visual_facts.basis(
+                    facts=render_contract["facts"], looks=looks, sent=(approved_look or {}).get("sent"),
+                    sources=(approved_look or {}).get("looks"), names=None,
+                    finishes=rc4_render_contract.finish_words(world_record, fact_gate_rooms),
+                    rooms={str(r.get("roomId")): str(r.get("label") or r.get("roomId"))
+                           for r in world_record.get("rooms") or []},
+                    angle=_shot_angle(direction_doc, shot_id))
         if fact_gate is not None:
             # Fact authority: the list as sent traces to the pictures checked before anything was paid (a crop by its
             # sheet); a picture that does not holds the frame here, with no image call.
@@ -1170,7 +1192,16 @@ async def process_rc3_frame(job_id: str) -> dict:
                 ), cd109_trace, carry, swing_text),
             }
         )
-        if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
+        fact_redrawn = False
+        if vf_on and render_contract is not None:
+            # Slice 5: the hard fact checks of this picture against its contract; a calibrated failure redraws it.
+            await progress.mark(job, "checking", write_frame)
+            fact_redrawn = await rc4_visual_facts_check.check_frame(
+                runs=runs, job=job, ids=ids, contract={**render_contract, "imageKey": image_key}, image_key=image_key,
+                image_bytes=image_bytes, references=references, images=images, write_frame=write_frame,
+                before=previous)
+            outcome["auto_redrawn"] = fact_redrawn
+        if not fact_redrawn and settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
             await progress.mark(job, "checking", write_frame)
             outcome["auto_redrawn"] = await _check_frame(
                 job, ids, direction_doc, image_bytes, references, images, write_frame,
@@ -1343,6 +1374,15 @@ def _outside_picture(references: list[dict[str, Any]], carry: dict[str, Any] | N
              rc3_handoff_carry.BEHIND_DOOR)
     return [{**r, rc3_reference_budget.BEHIND_DOOR_MARK: True, "name": label} if r is background else r
             for r in references], record
+
+
+def _shot_angle(direction_doc: dict[str, Any], shot_id: str) -> str | None:
+    """Slice 5: the Direction's camera angle of the shot (staging's), as the world model reads it; None when unread."""
+    try:
+        inputs = rc3_world_model.shot_inputs(direction_doc, shot_id)
+    except Exception:  # noqa: BLE001 - a stamped read that fails was already met by the draw; no angle is no limit word
+        return None
+    return ((inputs or {}).get("camera") or {}).get("angle")
 
 
 def _anchorable(prior: dict[str, Any]) -> bool:

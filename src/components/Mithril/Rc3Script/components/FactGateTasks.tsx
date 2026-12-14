@@ -52,6 +52,9 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   RC_PROSE_FINISH: "rc3_contract_prose_removed",
   RC_PROSE_LOOK: "rc3_contract_prose_removed",
   RC_UNAPPROVED_BLOCK: "rc3_contract_unapproved_block",
+  // Slice 5: a clip waits for a keyframe that passed its hard fact checks
+  VF_KEYFRAME_FAILED: "rc3_facts_keyframe_failed",
+  VF_KEYFRAME_UNCHECKED: "rc3_facts_keyframe_unchecked",
 };
 
 /** Slice 4: a held frame whose own storyboard text (05) contradicts the corrected Direction or the approved facts can be

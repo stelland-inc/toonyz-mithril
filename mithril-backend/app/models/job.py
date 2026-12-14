@@ -2194,6 +2194,20 @@ class Rc3FrameRestoreRequest(BaseModel):
     base_image_key: str
 
 
+class Rc3FrameFactsAcceptRequest(BaseModel):
+    """Fact authority, Slice 5: the owner accepts a keyframe that failed its hard fact checks and waits for them
+    (``visualFacts.status`` ``owner_review``), as it is, with a reason. ``image_key`` is the picture as the page saw it
+    (the optimistic lock): a picture drawn since is never accepted by this."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str = Field(min_length=1, max_length=128)
+    image_key: str = Field(min_length=1, max_length=1024)
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class Rc3FrameRestoreResponse(BaseModel):
     """The restored frame's image key (#1019)."""
 
