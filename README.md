@@ -9,3 +9,6 @@ API answers come from the page's own fake (synthetic cast: Mira, Dogyeom). No ba
 - en-2: a change accepted for Dogyeom: the card warns that approving it may mean a new direction.
 - en-3 / ko-3: after approving: the direction must be made again, Dogyeom named; their look now needs its picture again.
 - en-4: everything approved: both lines ready.
+- en-5 / ko-5 (after review M-1): an approved direction exists but later steps leave it out (script or sheet changed).
+
+en-1, ko-1, en-3, ko-3 were retaken after the review fixes (commit 9e285a1ad) with the reworded copy.
