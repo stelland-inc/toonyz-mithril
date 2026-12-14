@@ -753,3 +753,27 @@ def test_the_stamped_reader_asks_only_of_an_ajar_door_and_the_walks_applied_even
         monkeypatch.setattr(v2, "_applied_in", applied)
         assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") is None
         assert "S03_SH06" in seen
+
+
+def test_the_check_item_is_a_soft_opening_question_answered_yes(registered):
+    """Mutation (state-v2 L4754): the hands-off item's kind, severity and expected answer."""
+    doc = _doc()
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        items = vq.keyframe_checklist(doc, "S03_SH07", conditions=True, sheet_look=True, keyframe_fixes=True)
+    item = next(i for i in items if i["question"].startswith("Are Jun's hands off "))
+    assert (item["kind"], item["severity"], item["expect"]) == ("opening", vq.SOFT, "yes")
+    assert item["correction"].startswith("redraw with Jun's foot in the gap and both hands off ")
+
+
+def test_a_scene_the_engine_did_not_walk_gets_nothing(registered, monkeypatch):
+    """Mutation (state-v2 L3053): no walk context (a passthrough scene): None, never a crash."""
+    from app.core import rc3_state_v2 as v2
+
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = v2.reader_context(graph)
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        monkeypatch.setattr(v2, "_rewalk", lambda g: ([], None, None, reader))
+        assert v2._hands_off_how(graph, reader, _index(doc, "S03_SH07"), FRONT, "C_JUN", "ajar") is None
