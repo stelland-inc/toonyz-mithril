@@ -339,10 +339,23 @@ SWITCHES: tuple[S, ...] = (
       # switch they meet, they and the render contract included; in the local set the gate holds every shot, so the flip
       # and its pairs equal their footprint and reach no on-path (byte-identical off only). The on-paths are tested in
       # tests/test_rc4_cc12_age_variants.py.
+      # CC-13's flip turns first-frame mode on, so with this flip both change every silent clip draw (no shared code).
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_first_frame_voiced_enabled",
+                 "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_first_frame_voiced_enabled", "CC", "CC-13 (D-CC-3): in first-frame mode a voiced shot also opens on its "
+      "approved keyframe, sent with no reference audio; the approved voice is laid afterwards by a queued re-voice, and "
+      "the cut refuses the render until then",
+      needs=("rc3_first_frame_mode_enabled", "rc3_revoice_enabled"),
+      # It decides the voiced clips' mode and voices with CC-7 (the voice gate and the record recorded on the mark). Its
+      # flip turns first-frame mode on (``needs``), so it changes every clip submit, as the switches below do; on this
+      # episode's local set its own part (no voice reference in first-frame mode) is reached only where a voice
+      # reference would be made. The on-paths are tested in tests/test_rc4_cc13_first_frame_voice.py, the off path
+      # against the base in tests/test_rc4_cc13_off_baseline.py.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
-                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
-                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+                 "rc4_record_voices_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled")),
 )
 
 
