@@ -51,8 +51,12 @@ def test_used_versions_keeps_only_whole_positive_versions_by_key():
 
 
 def test_used_versions_is_capped():
+    assert route.MOST_RECORDS == 500
     stored = {"versions": {f"k{n:04d}": 1 for n in range(route.MOST_RECORDS + 5)}}
     assert len(route.used_versions(stored)) == route.MOST_RECORDS
+    assert list(route.used_versions(stored))[-1] == "k0499"
+    many = {"status": "changed", "changed": [f"k{n:04d}" for n in range(route.MOST_RECORDS + 5)]}
+    assert route.answer(many, None)["changed"] == [f"k{n:04d}" for n in range(500)]
 
 
 @pytest.mark.parametrize("record, expected", [
@@ -152,9 +156,48 @@ async def test_a_missing_direction_is_404(world):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_package_read_keeps_the_verdict_without_versions(world):
+async def test_a_failed_package_read_keeps_the_verdict_without_versions(world, caplog):
     world.stored_fails = True
-    assert await route.step3_impact(USER, "p1", "r1", "d1") == {"status": "changed", "changed": ["chr_narin"], "used": {}}
+    with caplog.at_level("WARNING", logger=route.__name__):
+        assert await route.step3_impact(USER, "p1", "r1", "d1") == {
+            "status": "changed", "changed": ["chr_narin"], "used": {}}
+    [entry] = [r for r in caplog.records if r.name == route.__name__]
+    assert entry.levelname == "WARNING" and entry.exc_info is not None
+    assert entry.getMessage() == "[RC4-IMPACT] the stored package of direction d1 could not be read"
+
+
+def _http(monkeypatch):
+    """The router as mounted: its path, its query rules and its refusal body, over HTTP (no Firestore)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.deps import get_current_user
+
+    app = FastAPI()
+    app.include_router(route.router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: USER
+    return TestClient(app)
+
+
+def test_over_http_the_path_the_query_rules_and_the_refusal_body(world, monkeypatch):
+    client = _http(monkeypatch)
+    ok = client.get("/api/v1/rc4-step3-impact", params={"project_id": "p1", "run_id": "r1", "direction_id": "d1"})
+    assert ok.status_code == 200 and ok.json()["status"] == "changed"
+    assert client.get("/api/v1/rc4-step3-impact/x", params={"project_id": "p1", "run_id": "r1",
+                                                            "direction_id": "d1"}).status_code == 404
+    for project_id in ("", "p" * 129):
+        bad = client.get("/api/v1/rc4-step3-impact", params={"project_id": project_id, "run_id": "r1", "direction_id": "d1"})
+        assert bad.status_code == 422
+    assert client.get("/api/v1/rc4-step3-impact", params={"project_id": "p" * 128, "run_id": "r1",
+                                                          "direction_id": "d1"}).status_code == 200
+    world.direction = None
+    missing = client.get("/api/v1/rc4-step3-impact", params={"project_id": "p1", "run_id": "r1", "direction_id": "d1"})
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == {"code": "direction_not_found", "message": "No such direction"}
+    monkeypatch.setattr(get_settings(), SWITCH, False)
+    off = client.get("/api/v1/rc4-step3-impact", params={"project_id": "p1", "run_id": "r1", "direction_id": "d1"})
+    assert off.json()["detail"] == {"code": "step3_staleness_disabled",
+                                    "message": "Step 3 staleness is off for this deployment"}
 
 
 @pytest.mark.asyncio
@@ -228,6 +271,15 @@ async def test_without_the_records_page_nothing_is_said(monkeypatch, off):
         monkeypatch.setattr(s, switch, True)
     monkeypatch.setattr(s, off, False)
     assert "step3Effects" not in await rc3_approvals.rc3_config(USER)
+
+
+def test_the_effects_helper_answers_an_empty_dict_with_the_records_page_off(monkeypatch):
+    s = _records(monkeypatch, on=False)
+    for switch in EFFECT_SWITCHES.values():
+        monkeypatch.setattr(s, switch, True)
+    assert rc3_approvals._step3_effects(s) == {}
+    s = _records(monkeypatch)
+    assert rc3_approvals._step3_effects(s) == {}
 
 
 @pytest.mark.asyncio

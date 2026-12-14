@@ -413,11 +413,11 @@ def _step3_effects(settings: Any) -> dict[str, bool]:
         "labels": "rc4_record_names_enabled",  # CC-11: an age word in the picture labels of one person at two ages
         "castIntegrity": "rc4_cast_integrity_enabled",  # CC-8: only the people placed in a shot are drawn in it
     }
-    on = {name: True for name, switch in switches.items() if bool(getattr(settings, switch, False))}
+    on = {name: True for name, switch in switches.items() if getattr(settings, switch) is True}
     # Review M-3: CC-8 leaves people out of a shot only with the shot spec on (``rc3_frame_generation``); without it the
     # page would say what does not happen.
-    if not getattr(settings, "rc3_shot_spec_enabled", False):
-        on.pop("castIntegrity", None)
+    if settings.rc3_shot_spec_enabled is not True:
+        return {name: True for name in on if name != "castIntegrity"}
     return on
 
 
