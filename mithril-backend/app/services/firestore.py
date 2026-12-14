@@ -11,7 +11,7 @@ import math
 import random
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -7948,6 +7948,20 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._people_checks(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    async def people_checks_by_image(self, project_id: str, refs: Iterable[str]) -> dict[str, list[dict]]:
+        """#1120 D16: every cached people check of each image in ``refs``, 30 images a query (Firestore's ``in``
+        limit). An image with no check is absent."""
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        wanted = list(dict.fromkeys(refs))
+        out: dict[str, list[dict]] = {}
+        for start in range(0, len(wanted), 30):
+            query = self._people_checks(project_id).where(filter=FieldFilter("imageRef", "in", wanted[start:start + 30]))
+            for snapshot in await query.get():
+                check = snapshot.to_dict() or {}
+                out.setdefault(check.get("imageRef"), []).append(check)
+        return out
 
     def _qa_calibration_ref(self) -> DocumentReference:
         return self.db.collection("rc3Calibration").document("visualQa")

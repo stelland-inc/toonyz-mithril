@@ -9,6 +9,7 @@ record or no check leaves the frame as the word-matched view would draw it.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 from app.core import rc3_places, rc3_video, rc3_visual_qa, rc3_zone_views
@@ -75,6 +76,33 @@ async def people_check(
     except Exception:
         logger.warning(f"[RC3-PLACES] could not cache a people check of {project_id}", exc_info=True)
     return result
+
+
+async def doubles_only_images(runs: Any, project_id: str, frames: Iterable[Any]) -> frozenset[str]:
+    """#1120 D16: of the background images these frames were sent with a failed people check, those whose cached checks
+    all found no people (they failed on doubled items alone). An image with no check, or any check with people, is
+    left out, and so is everything when the checks cannot be read: missing evidence keeps the reason. No read while the
+    warn gate is off or nothing failed."""
+    if not rc3_video._warn_gate():
+        return frozenset()
+    refs: dict[str, None] = {}
+    for frame in frames:
+        trace = frame.get("envTrace") if isinstance(frame, dict) else None
+        for background in (trace.get("backgrounds") or []) if isinstance(trace, dict) else []:
+            picture = background.get("picture") if isinstance(background, dict) else None
+            if isinstance(picture, dict) and picture.get("peopleCheck") == rc3_places.FAIL and picture.get("imageRef"):
+                refs[str(picture["imageRef"])] = None
+    if not refs:
+        return frozenset()
+    try:
+        checks = await runs.people_checks_by_image(project_id, list(refs))
+    except Exception:
+        logger.warning(f"[RC3-PLACES] could not read the people checks of {project_id}", exc_info=True)
+        return frozenset()
+    return frozenset(
+        ref for ref in refs
+        if checks.get(ref) and all(check.get("people") == 0 for check in checks[ref])
+    )
 
 
 async def read_record(runs: Any, job: Any, project_id: str, background: dict[str, Any]) -> dict[str, Any] | None:
