@@ -51,6 +51,9 @@ export async function GET(request: NextRequest) {
     const gate = await requireRc3Session();
     if ("response" in gate) return gate.response;
     const query = new URLSearchParams({ project_id: request.nextUrl.searchParams.get("projectId") || "" });
+    // CC-12: the run whose approved records name each variant's base (only the page with the age switch sends it)
+    const runId = request.nextUrl.searchParams.get("runId");
+    if (runId) query.set("run_id", runId);
     return relay(await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-identity?${query}`, { headers: headers(gate.session) }));
   } catch (error) {
     Sentry.captureException(error);

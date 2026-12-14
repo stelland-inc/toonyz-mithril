@@ -61,6 +61,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.core import rc4_record_names
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
+from app.services import rc4_age_variants as rc4_age_variants_service
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_record_names as rc4_record_names_service
@@ -536,6 +537,26 @@ async def process_rc3_frame(job_id: str) -> dict:
 
         async def fetch(url: str) -> bytes:
             return world_bytes[url] if url in world_bytes else await download_image(url)
+
+        if (settings.rc4_age_variants_enabled and identity_on and fact_gate is not None and fact_gate_pins is not None
+                and settings.rc4_approved_crops_enabled):
+            # CC-12: a variant (one person at another age than the record's base) gets the base state's approved face
+            # crop, labelled as the same person at another age, only in the room left once every other picture, the
+            # style anchor, the text cards and the continuity pictures this draw may add have theirs; optional, and the
+            # first left out (``rc3_reference_budget.AGE_ANCHOR``). Sent with the bytes the owner approved.
+            reserve = 2 if settings.rc3_neighbour_redraw_enabled else 1 if settings.rc3_sequential_keyframes_enabled else 0
+            aged = await rc4_age_variants_service.base_faces(
+                project_id, built, rc4_cast_context_service.ids_of(references), pins=fact_gate_pins,
+                names=rc3_scene_graph.names_for_shot(direction_doc, shot_id), download=download_image,
+                room=_provider_max() - (1 if style_image else 0) - len(references)
+                - len(request_parts.get("sceneTextRefs") or []) - reserve)
+            references = references + aged["refs"]
+            world_bytes.update(aged["bytes"])
+            # the pinned base picture each face was cut from (what ``final_findings`` traces a crop to)
+            fact_gate_approved = {**fact_gate_approved,
+                                  **{r["sheetImageRef"]: rc4_fact_gate.STEP3_PIN for r in aged["refs"]}}
+            if aged["trace"]:
+                await write_frame({"ageAnchors": aged["trace"]})
 
         # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
         # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,

@@ -1344,6 +1344,28 @@ class Settings(BaseSettings):
     # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
     # sheet request is byte-identical.
     rc4_sheet_from_record_enabled: bool = False
+    # CC-5 (character consistency audit 2026-12-11, G-07; app/core/rc4_approved_look.py TRAIT_CLASSES): with C-06's
+    # approved look text, each character's LOOK line for keyframes and clips is said in two lines: who the person is
+    # (anchors: gender, hair colour, eyes, face, skin, build, marks; then this age's state anchors: apparent age,
+    # hairstyle) and what they wear (outfit, accessories, what they carry). The same words, only ordered by class and
+    # split. Needs rc4_approved_look_text_enabled to act. Off: every LOOK line byte-identical. In no profile.
+    rc4_trait_classes_enabled: bool = False
+    # CC-5 (G-16, G-17; owner decision D-CC-1, 2026-12-14): on the Step 3 character page the owner may add outfits to an
+    # age (several per age; each an outfit state of its own, approved on its own like any version, never automatically),
+    # and the server refuses to approve a version that still lacks a field a drawing needs (the required fields of
+    # app/core/rc3_step3_required_fields.json, the page's list too; an outfit takes what it does not say from its age,
+    # then from the shared traits). Acts only where the Step 3 records page does (rc3_step3_records_enabled with the
+    # foundation switch). Off: the page offers no outfit, the change route refuses it, and approval is as before. In no
+    # profile.
+    rc4_step3_outfit_states_enabled: bool = False
+    # CC-12 (character consistency audit 2026-12-11, G-12; owner decision D-CC-2, 2026-12-14): one person at two ages is
+    # one identity, read from the approved Step 3 record (``app/core/rc4_age_variants.py``): the oldest approved age is
+    # the base; a variant shares eye colour, skin, face shape, the shared marks and the hair colour unless its age says
+    # otherwise. With it, the cast context's draw and qa people carry the base state and the shared anchors; a variant's
+    # sheet on the character page is anchored on the base state's approved face crop instead of ``inheritsFrom``; the
+    # identity findings compare colours by record; and a keyframe of a variant adds the base face, labelled, when the
+    # budget allows (fact gate, pins and approved crops on). Off: everything as before. In no profile.
+    rc4_age_variants_enabled: bool = False
     # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
     # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
     # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and

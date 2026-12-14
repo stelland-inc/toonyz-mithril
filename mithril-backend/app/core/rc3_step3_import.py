@@ -61,6 +61,8 @@ HELD, ATTACHED, NEW, SHEET_LINK = "held", "attached", "new", "sheet_link"
 NOT_IN_GLOSSARY = "NOT_IN_GLOSSARY"
 # Why a hint is offered with a question. Only shown: M1-4's candidates are not changed.
 BY_SHEET_LINK, BY_IDENTITY_BASE = "sheet_link", "identity_base"
+# CC-12: the owner answer an identity base suggests (``rc3_step3_resolver.answer``'s reply form); never given by the plan.
+SUGGESTED = "suggested"
 
 # Notes: what the owner may want to know, where nothing was done.
 CARD_TWICE = "CARD_TWICE"  # several cards for one state or prop
@@ -279,7 +281,8 @@ def _read_taken(taken: Any) -> set[str]:
 
 
 def plan(project_id: Any, *, glossary: Any, previous: Any = None, cards: Any = None, backgrounds: Any = None,
-         identity: Any = None, known: Any = (), answers: Any = (), taken: Any = ()) -> dict[str, Any]:
+         identity: Any = None, known: Any = (), answers: Any = (), taken: Any = (),
+         age_variants: bool = False) -> dict[str, Any]:
     """What the Store would write to bring what ``project_id`` has into Step 3 records. See the module's text.
 
     Every argument is a copy, as it is stored:
@@ -291,7 +294,10 @@ def plan(project_id: Any, *, glossary: Any, previous: Any = None, cards: Any = N
     - ``known``: Step 3's records as they stand now (``rc3_step3_versions.current``), each with its link
       (``[{record, link}]``, as M1-4 takes them);
     - ``answers``: the owner's answer log;
-    - ``taken``: every record key ever used.
+    - ``taken``: every record key ever used;
+    - ``age_variants`` (CC-12, ``rc4_age_variants_enabled``): a base hint (``inheritsFrom``) also carries its suggested
+      owner answer (``SUGGESTED``): the ID is a new age of the base's record. Only a suggestion: nothing is linked or
+      approved by it.
 
     Refused, with nothing planned (``ImportRefused``): a project ID that is not one, the frozen evidence project, and a
     record or link of Step 3, an answer log or a list of keys that is not one."""
@@ -301,15 +307,17 @@ def plan(project_id: Any, *, glossary: Any, previous: Any = None, cards: Any = N
         raise ImportRefused("FROZEN", "the frozen evidence project is never imported")
     try:
         return _Import(project_id, glossary=glossary, previous=previous, cards=cards, backgrounds=backgrounds,
-                       identity=identity, known=known, answers=answers, taken=taken).result()
+                       identity=identity, known=known, answers=answers, taken=taken,
+                       age_variants=age_variants is True).result()
     except RecordError as err:
         raise ImportRefused(err.code, str(err)) from err
 
 
 class _Import:
     def __init__(self, project_id: str, *, glossary: Any, previous: Any, cards: Any, backgrounds: Any, identity: Any,
-                 known: Any, answers: Any, taken: Any):
+                 known: Any, answers: Any, taken: Any, age_variants: bool = False):
         self.project = project_id
+        self.age_variants = age_variants
         self.read = {name: digest(value) for name, value in zip(
             INPUTS, (glossary, previous, cards, backgrounds, identity, known, answers), strict=True)}
         self.unread: list[dict[str, str]] = [{"source": name, "at": "", "why": "NOT_JSON"}
@@ -611,8 +619,11 @@ class _Import:
                 if key and base_key and base_key != key:
                     self._note(IDENTITY_SPLIT, id=entity, base=said["base"], recordKeys=sorted({key, base_key}))
                 if key is None and base_key:
-                    self.hints.setdefault(entity, []).append(
-                        {"recordKey": base_key, "stateKey": base_state, "why": BY_IDENTITY_BASE})
+                    hint = {"recordKey": base_key, "stateKey": base_state, "why": BY_IDENTITY_BASE}
+                    if self.age_variants:
+                        # CC-12: the answer the link suggests, for the owner to give or not: a new age of that person
+                        hint[SUGGESTED] = {"answer": "same", "recordKey": base_key, "states": {entity: None}}
+                    self.hints.setdefault(entity, []).append(hint)
             if not said["ageNote"]:
                 continue
             if key is None or state is None:

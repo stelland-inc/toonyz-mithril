@@ -110,7 +110,13 @@ function withStored(list: Rc3IdentityList, entityId: string, stored: Rc3Identity
  * unless the backend runs identity assets. `refreshKey` re-reads when sheets change (in the background since fix
  * pass 6: the last list stays until the new one arrives; see `Rc3IdentityListState`).
  */
-export function useRc3Identity(projectId: string | null, enabled: boolean, refreshKey = ''): UseRc3Identity {
+export function useRc3Identity(
+  projectId: string | null,
+  enabled: boolean,
+  refreshKey = '',
+  /** CC-12 (the server's age switch): the run whose approved records name each variant's base; null: none asked. */
+  runId: string | null = null
+): UseRc3Identity {
   const [list, setList] = useState<Rc3IdentityList | null>(null);
   const [listState, setListStateValue] = useState<Rc3IdentityListState>('loading');
   // S3-005 final pass: the state as last set, for `forDraw`, which reads it after awaiting (not from a render).
@@ -162,7 +168,7 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
     setListState(hasList() ? 'reloading' : 'loading');
     const read = (async () => {
       try {
-        const next = await fetchRc3Identity(projectId);
+        const next = await fetchRc3Identity(projectId, runId);
         if (mine !== asked.current) return;
         shown.current = { ...shown.current, scope: projectId, list: next };
         setList(next);
@@ -179,7 +185,7 @@ export function useRc3Identity(projectId: string | null, enabled: boolean, refre
       if (reading.current === read) reading.current = null;
     });
     return read;
-  }, [projectId, enabled, setListState]);
+  }, [projectId, enabled, runId, setListState]);
 
   // Fix pass 7: an action that finishes later reads the list through the load of the project and identity-assets state
   // current THEN, never the one it captured when it started (that one may be another project's, or run while off).
