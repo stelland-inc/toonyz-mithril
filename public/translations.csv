@@ -5868,3 +5868,29 @@ rc3_image_approve_to_use,이 이미지를 승인해야 스토리보드에 쓸 �
 rc3_frame_history_approved,승인됨,,Approved
 rc3_version_list_approved_earlier,v{approved} 승인 후 수정됨 (지금 v{current}),,"v{approved} approved, edited since (now v{current})"
 rc3_version_list_approved_earlier_plain,이전 버전이 승인됨,,An earlier version was approved
+rc3_frame_reason_crowd,계획보다 사람이 많이 그려졌습니다.,,More people are drawn than the shot has.
+rc3_frame_reason_qa_hard,그림이 계획과 다른 곳이 있습니다.,,Part of the picture doesn't match the plan.
+rc3_frame_reason_qa_unanswered,그림 검사가 일부 질문에 답하지 못했습니다.,,The picture check couldn't answer every question.
+rc3_frame_reason_person_added,스토리보드에 없는 인물이 그림에 있습니다.,,Someone is in the picture whom the storyboard doesn't name.
+rc3_frame_reason_sheet_missing,그림 속 인물 중 캐릭터 시트 없이 그려진 인물이 있습니다.,,A person in the picture was drawn without their character sheet.
+rc3_frame_reason_background_people,"배경 그림에 사람이 있어, 추가 인물로 보일 수 있습니다.",,The background picture has people in it; they may show up as extra people.
+rc3_frame_reason_qa_soft,그림 검사가 작은 문제를 발견했습니다.,,The picture check noticed something small.
+rc3_frame_reason_qa_unsure,그림 검사가 일부를 확신하지 못했습니다.,,The picture check wasn't sure about part of the picture.
+rc3_frame_reason_qa_overruled,두 검사의 판단이 다릅니다.,,Two checks disagree about this picture.
+rc3_frame_reason_qa_not_recorded,그림 검사가 아직 없습니다.,,This picture hasn't been checked yet.
+rc3_frame_reason_qa_error,그림 검사를 실행하지 못했습니다.,,The picture check couldn't run.
+rc3_frame_reason_korean_text,요청 문장이 대부분 한국어라 글자가 그려질 수 있습니다.,,"The drawing request was mostly Korean, so lettering may appear."
+rc3_frame_reason_door_swing,문이 열리는 방향을 알 수 없습니다.,,Which way the door opens isn't known.
+rc3_frame_reason_partner,클로즈업 상대 인물 없이 그려졌습니다.,,The close-up was drawn without the other person.
+rc3_frame_reason_record,그리기 기록 일부를 읽지 못했습니다.,,Part of the drawing record couldn't be read.
+rc3_frame_approve_anyway,그래도 승인,,Approve anyway
+rc3_frame_reasons_changed,검사에서 새 항목이 나왔습니다. 다시 확인해 주세요.,,The check found something new. Look again.
+rc3_frame_reasons_cost,이 프레임으로 만든 영상에 위 문제가 보일 수 있습니다.,,Video from this frame may show these problems.
+rc3_frame_needs_look,"승인됨, 확인 필요",,"Approved, needs a look"
+rc3_frame_reasons_details,자세히,,Details
+rc3_frames_need_look_banner,승인된 프레임 {n}개를 영상 전에 확인해야 합니다.,,{n} approved frames need a look before video.
+rc3_frames_use_anyway,이 프레임들을 그대로 사용,,Use these frames anyway
+rc3_video_frames_need_look,영상 전에 프레임 {n}개를 확인해야 합니다.,,{n} frames need a look before video.
+rc3_place_people_none,사람 없음,,No people
+rc3_place_people_found,사람이 있음: 키프레임에 쓰지 않습니다,,People in the picture: not used for keyframes
+rc3_place_doubled_note,장소 기록보다 많이 그려짐: {items},,Drawn more often than the place record: {items}
