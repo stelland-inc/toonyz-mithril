@@ -155,7 +155,11 @@ function identityOf(
     const anchor = variantAnchorDetails(entityId, list, ctx.baseNames);
     if (anchor) return { anchor, link: { status: 'used' } };
     const record: unknown = list.records[entityId];
-    const baseId = isRecordMap(record) ? record.inheritsFrom : null;
+    // CC-12: with the server's age switch the base is the record's (`variantBases`), never `inheritsFrom`
+    const variant: unknown = isRecordMap(list.variantBases) ? list.variantBases[entityId] : undefined;
+    const baseId = list.variantBases !== undefined
+      ? (isRecordMap(variant) ? variant.baseId : null)
+      : isRecordMap(record) ? record.inheritsFrom : null;
     if (baseId === null || baseId === undefined || baseId === '') return { anchor: null, link: NONE };
     if (typeof baseId !== 'string') return UNREADABLE;
     const base = list.rows.find((r) => r?.entityId === baseId);

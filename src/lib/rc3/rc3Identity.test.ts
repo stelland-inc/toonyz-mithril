@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildCharacterIdentitySheetPrompt } from '@/components/Mithril/PropDesigner/types';
-import { isFaceHidden, variantAnchor, type Rc3IdentityList } from './rc3Identity';
+import {
+  fetchRc3Identity, isFaceHidden, variantAnchor, variantAnchorDetails, withoutVariantSentence,
+  type Rc3IdentityList,
+} from './rc3Identity';
 
 const list = (usable: boolean, ageNote = ''): Rc3IdentityList => ({
   rows: [
@@ -60,5 +63,53 @@ describe('text-free sheet prompt (audit P1.3, VIS-04)', () => {
   it('is unchanged without the switch', () => {
     const prompt = buildCharacterIdentitySheetPrompt(args);
     expect(prompt).toContain('Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE');
+  });
+});
+
+describe('CC-12: a variant anchored on its approved record (the server age switch)', () => {
+  const base = (sharedAnchors: string[], faceUrl: string | null = 'https://cdn/eunho-adult-face.png') => ({
+    baseId: 'C_EUNHO', recordKey: 'chr_eunho', stateKey: 'st_child', baseState: 'st_adult', sharedAnchors, faceUrl,
+  });
+  const withBases = (variantBases: Rc3IdentityList['variantBases'], records: Rc3IdentityList['records'] = {}) =>
+    ({ ...list(true), records, variantBases }) as Rc3IdentityList;
+
+  it("anchors on the base state's approved face crop, never inheritsFrom", () => {
+    const records = { C_EUNHO_CHILD: { inheritsFrom: 'C_NARIN', ageNote: 'aged about 8', constraints: [] } };
+    const anchor = variantAnchorDetails('C_EUNHO_CHILD',
+      withBases({ C_EUNHO_CHILD: base(['eyes', 'skin', 'face', 'hairColour']) }, records), { C_EUNHO: 'Eunho' });
+    expect(anchor).toEqual({
+      baseId: 'C_EUNHO', baseName: 'Eunho', imageUrl: 'https://cdn/eunho-adult-face.png', source: 'face',
+      sentence: "This is the same person as Eunho, aged about 8. Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.",
+    });
+  });
+
+  it('keeps no hair colour when the record says the age changes it', () => {
+    const anchor = variantAnchor('C_EUNHO_CHILD', withBases({ C_EUNHO_CHILD: base(['eyes', 'skin', 'face']) }), {});
+    expect(anchor?.sentence).toBe(
+      "This is the same person as C_EUNHO at another age. Keep the identity anchor's eye colour and face shape; change only what the age changes."
+    );
+    expect(withoutVariantSentence(`A PROMPT. ${anchor?.sentence}`)).toBe('A PROMPT.');
+  });
+
+  it('has no anchor for an ID that is not a variant, or a base with no approved face, even when inheritsFrom says so', () => {
+    const linked = { C_NARIN_CHILD: { inheritsFrom: 'C_NARIN', ageNote: '', constraints: [] } };
+    expect(variantAnchor('C_NARIN_CHILD', withBases({}, linked), {})).toBeNull();
+    expect(variantAnchor('C_EUNHO_CHILD', withBases({ C_EUNHO_CHILD: base(['eyes'], null) }), {})).toBeNull();
+  });
+
+  it('asks for the run only when one is given', async () => {
+    const seen: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      seen.push(url);
+      return new Response(JSON.stringify({ rows: [], records: {}, findings: [] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      await fetchRc3Identity('p 1');
+      await fetchRc3Identity('p 1', 'run 7');
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(seen.map((u) => u.slice(u.indexOf('?')))).toEqual(['?projectId=p%201', '?projectId=p%201&runId=run%207']);
   });
 });

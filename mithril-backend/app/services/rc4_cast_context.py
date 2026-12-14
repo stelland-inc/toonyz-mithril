@@ -95,7 +95,8 @@ async def for_references(runs: Any, project_id: str, run_id: str, direction_doc:
             return {"schema": core.SCHEMA, "profile": profile, "refused": why, **(extra or {})}
         context = core.project(built, ids_of(references), looks.scene_of(direction_doc, shot_id), profile,
                                face_hidden=face_hidden, pins=pins, sent=sent_of(references),
-                               labels=labels, looked=looked, heights=heights)
+                               labels=labels, looked=looked, heights=heights,
+                               ages=get_settings().rc4_age_variants_enabled is True)
         return {**core.record(context), "left": [x.get("id") for x in context["left"]], **(extra or {})}
     except core.UnknownProfileError:
         raise

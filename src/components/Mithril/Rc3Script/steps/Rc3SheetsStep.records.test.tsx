@@ -37,6 +37,7 @@ const page = vi.hoisted(() => ({
   glossary: null as unknown,
   config: null as Record<string, unknown> | null,
   identityList: null as unknown,
+  identityArgs: [] as unknown[][],
   upstream: {} as Record<string, unknown>,
   voiceBible: false,
   voiceProfiles: [] as unknown[],
@@ -46,7 +47,7 @@ vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   return { ...actual, useRc3Config: () => page.config };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
-  useRc3Identity: () => ({
+  useRc3Identity: (...args: unknown[]) => (page.identityArgs.push(args), {
     list: page.identityList,
     busy: [],
     error: null,
@@ -487,5 +488,24 @@ describe('CC-5: the outfit switch (outfitStates) reaches the character page', ()
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(screen.queryByTestId('step3-outfit-add')).toBeNull();
+  });
+});
+
+describe('CC-12: the age switch (ageVariants) asks the identity list for the page run', () => {
+  it.each([
+    ['on', true, 'run00001'],
+    ['off', false, null],
+    ['missing', undefined, null],
+  ])('ageVariants %s', async (_name, ageVariants, runId) => {
+    const config = serverConfig(false, true);
+    if (ageVariants === undefined) delete config.ageVariants;
+    else config.ageVariants = ageVariants;
+    page.identityArgs = [];
+    show(config);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const last = page.identityArgs[page.identityArgs.length - 1];
+    expect(last[3]).toBe(runId);
   });
 });

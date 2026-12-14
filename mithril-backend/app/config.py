@@ -1346,6 +1346,14 @@ class Settings(BaseSettings):
     # foundation switch). Off: the page offers no outfit, the change route refuses it, and approval is as before. In no
     # profile.
     rc4_step3_outfit_states_enabled: bool = False
+    # CC-12 (character consistency audit 2026-12-11, G-12; owner decision D-CC-2, 2026-12-14): one person at two ages is
+    # one identity, read from the approved Step 3 record (``app/core/rc4_age_variants.py``): the oldest approved age is
+    # the base; a variant shares eye colour, skin, face shape, the shared marks and the hair colour unless its age says
+    # otherwise. With it, the cast context's draw and qa people carry the base state and the shared anchors; a variant's
+    # sheet on the character page is anchored on the base state's approved face crop instead of ``inheritsFrom``; the
+    # identity findings compare colours by record; and a keyframe of a variant adds the base face, labelled, when the
+    # budget allows (fact gate, pins and approved crops on). Off: everything as before. In no profile.
+    rc4_age_variants_enabled: bool = False
     # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
     # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
     # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and

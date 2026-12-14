@@ -330,6 +330,19 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_step3_outfit_states_enabled", "CC", "CC-5 (D-CC-1): the Step 3 page may add outfits to an age (each approved on "
       "its own) and the server refuses to approve a version that lacks a field a drawing needs",
       needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
+    S("rc4_age_variants_enabled", "CC", "CC-12 (D-CC-2): one person at two ages is one identity from the approved record: "
+      "the cast context carries each variant's base and shared anchors, its sheet is anchored on the base state's "
+      "approved face crop, findings compare by record, and its keyframe adds the base face when the budget allows",
+      needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled", "rc3_identity_assets_enabled",
+             "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_approved_crops_enabled"),
+      # Like CC-1 and CC-2 its keyframe path acts only inside the fact gate with pins and approved crops, so it meets every
+      # switch they meet, they and the render contract included; in the local set the gate holds every shot, so the flip
+      # and its pairs equal their footprint and reach no on-path (byte-identical off only). The on-paths are tested in
+      # tests/test_rc4_cc12_age_variants.py.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
 )
 
 

@@ -475,6 +475,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # needs. Only where the Step 3 records page shows; sent only while on: off, the answer is as before.
         **({"outfitStates": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                                       and settings.rc4_step3_outfit_states_enabled) else {}),
+        # CC-12 (D-CC-2): a variant's sheet is anchored on its record's base, read with the page's run; only where the
+        # Step 3 records can be read (the package); sent only while on.
+        **({"ageVariants": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                     and settings.rc4_age_variants_enabled) else {}),
         # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
         **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
            else {}),

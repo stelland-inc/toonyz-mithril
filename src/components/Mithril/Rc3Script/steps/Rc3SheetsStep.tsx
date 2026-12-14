@@ -124,7 +124,9 @@ export default function Rc3SheetsStep() {
   const identity = useRc3Identity(
     step.enabled ? step.projectId : null,
     identityOn,
-    characters.map((row) => row.imageRef ?? '').join('|')
+    characters.map((row) => row.imageRef ?? '').join('|'),
+    // CC-12: with the age switch, each variant's sheet is anchored on its record's base, read for the page's run
+    config?.ageVariants === true ? (up.run?.id ?? null) : null
   );
   // Audit P2.5: sheets other episodes of the series drew, re-read when this project's sheets change.
   const series = useRc3SeriesAssets(

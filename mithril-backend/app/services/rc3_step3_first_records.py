@@ -114,12 +114,20 @@ async def read_inputs(store: store_module.Rc3Step3Store, root: str, project_id: 
     return {**await read_sources(project_id), **step3}
 
 
+def _age_variants() -> bool:
+    """CC-12: an identity base hint carries its suggested owner answer (``rc4_age_variants_enabled``)."""
+    from app.config import get_settings
+
+    return get_settings().rc4_age_variants_enabled is True
+
+
 def plan_of(project_id: str, inputs: dict[str, Any]) -> dict[str, Any]:
     """M1-5's plan of what was read. Backgrounds are not given (D-2). Refused: ``not_importable``."""
     try:
         return imp.plan(project_id, glossary=inputs["glossary"], previous=inputs["previous"], cards=inputs["cards"],
                         backgrounds=None, identity=inputs["identity"], known=inputs["known"],
-                        answers=inputs["answers"], taken=inputs["taken"])
+                        answers=inputs["answers"], taken=inputs["taken"],
+                        age_variants=_age_variants())
     except imp.ImportRefused as err:
         raise StartRefused(NOT_IMPORTABLE, f"import {err.code}") from err
 
@@ -335,7 +343,7 @@ def fills_for(project_id: str, inputs: dict[str, Any], now: dict[str, Any],
     try:
         phantom = imp.plan(project_id, glossary=inputs["glossary"], previous=inputs["previous"], cards=inputs["cards"],
                            backgrounds=None, identity=inputs["identity"], known=(), answers=(),
-                           taken=[key for key in now["taken"] if key not in keys])
+                           taken=[key for key in now["taken"] if key not in keys], age_variants=_age_variants())
     except imp.ImportRefused as err:
         logger.warning("[STEP3-START] projects/%s: no fill planned: %s", project_id, err.code)
         return [], 0
