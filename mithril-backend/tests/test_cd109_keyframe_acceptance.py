@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 
 from app.config import get_settings
 from app.core import rc3_keyframe_acceptance as ka
@@ -653,3 +654,59 @@ def test_a_doubles_only_background_drops_the_people_reason(pictures, doubles_onl
 def test_doubles_only_is_ignored_without_warn():
     frame = _people_frame(("a", "fail"))
     assert ka.evaluate(frame, doubles_only=frozenset({"a"})) == ka.evaluate(frame)
+
+
+# --- #1120: the refusal with warn on (R11) --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def warn_gate(gate, monkeypatch):
+    gate(True)
+    monkeypatch.setattr(get_settings(), "rc3_keyframe_gate_warn_enabled", True)
+
+
+async def _refusal(monkeypatch, runs, submit):
+    """The HTTP detail a route answers when the creator refuses these frames."""
+    service, _ = route_tests._service(monkeypatch, runs)
+    for module in (route_tests.route, route_tests.clip_route):
+        monkeypatch.setattr(module, "get_job_queue_service", lambda: service)
+        monkeypatch.setattr(module, "enforce_spend", AsyncMock())
+    with pytest.raises(HTTPException) as exc:
+        await submit()
+    assert exc.value.status_code == 409
+    return exc.value.detail
+
+
+def _submit_video():
+    return route_tests.route.submit_rc3_video_request_job(route_tests.REQUEST, route_tests.USER)
+
+
+def _submit_clip():
+    return route_tests.clip_route.submit_rc3_clip_job(route_tests.CLIP_REQUEST, route_tests.USER)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("runs_class, submit", [("_FakeRuns", _submit_video), ("_ClipRuns", _submit_clip)],
+                         ids=["video", "clip"])
+async def test_the_refusal_counts_the_frames_and_lists_them_without_codes(warn_gate, monkeypatch,
+                                                                         rc3_project_access_allowed, runs_class, submit):
+    runs = getattr(route_tests, runs_class)(frames=[_route_frame(**FAILED_FRAME)])
+    detail = await _refusal(monkeypatch, runs, submit)
+    assert (detail["code"], detail["message"]) == ("storyboard_not_approved", "1 frame needs a look before video")
+    assert [s["shotId"] for s in detail["notReady"]] == ["SH1"]
+    assert [r["code"] for r in detail["notReady"][0]["reasons"]] == [ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+    assert [r["code"] for r in detail["review"][0]["reasons"]] == [ka.BACKGROUND_PEOPLE_CHECK_FAILED]
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_is_todays_with_warn_off(gate, monkeypatch, rc3_project_access_allowed):
+    gate(True)
+    message = ("Every frame must be approved before a video plan. Not ready: SH1 (failed: "
+               "BACKGROUND_PEOPLE_CHECK_FAILED)")
+    runs = route_tests._FakeRuns(frames=[_route_frame(**FAILED_FRAME)])
+    detail = await _refusal(monkeypatch, runs, _submit_video)
+    assert detail == {"code": "storyboard_not_approved", "message": message}
+    runs = route_tests._ClipRuns(frames=[_route_frame(**FAILED_FRAME)])
+    detail = await _refusal(monkeypatch, runs, _submit_clip)
+    assert detail == ("Every frame must be approved, and the plan current. Not ready: SH1 (failed: "
+                      "BACKGROUND_PEOPLE_CHECK_FAILED)")

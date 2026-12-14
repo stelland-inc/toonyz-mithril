@@ -93,10 +93,14 @@ def refusal_detail(
     The auto-start codes and the waiting codes (#1025) also carry the existing job, and ``extra``
     (e.g. the ``missing`` lists of ``sheets_missing``) is merged in under its own keys and never
     overrides ``code``, ``message`` or ``jobId``.
+
+    ``storyboard_not_approved`` carries ``extra`` too when the route passes it (#1120: ``notReady`` and ``review``).
     """
     if reason in AUTO_START_CODES or reason in WAITING_CODES:
         detail: dict[str, Any] = {"code": reason, "message": message, "jobId": job_id}
         for key, value in (extra or {}).items():
             detail.setdefault(key, value)
         return detail
+    if reason == "storyboard_not_approved" and extra:
+        return {**extra, "code": reason, "message": message}
     return {"code": reason, "message": message}

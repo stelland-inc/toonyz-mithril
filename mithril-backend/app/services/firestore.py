@@ -389,7 +389,10 @@ def _storyboard_not_approved(
     """The ``storyboard_not_approved`` refusal. CD-109 (3), with the acceptance gate on
     (``rc3_video._acceptance_gate``): the message also names each blocking shot and its codes, then the shots with
     review reasons (not blocking); ``not_ready`` and ``review`` carry them with their reasons
-    (``rc3_video.storyboard_not_ready``, ``storyboard_review_summary``). Off: the message alone, as before."""
+    (``rc3_video.storyboard_not_ready``, ``storyboard_review_summary``). Off: the message alone, as before.
+
+    #1120, with the warn gate on and a shot blocking: the message only counts the frames, with no codes; the page words
+    each shot's reasons from ``not_ready``."""
     from app.core import rc3_video
 
     on, qa_expected = rc3_video._acceptance_gate()
@@ -398,6 +401,10 @@ def _storyboard_not_approved(
     not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources, doubles_only=doubles_only)
     review = rc3_video.storyboard_review_summary(
         storyboard, frames, qa_expected=qa_expected, doubles_only=doubles_only)
+    if not_ready and rc3_video._warn_gate():
+        count = len(not_ready)
+        message = f"{count} {'frame needs' if count == 1 else 'frames need'} a look before video"
+        return Rc3StoryboardRefused("storyboard_not_approved", message, not_ready=not_ready, review=review)
     if not_ready:
         message = f"{message}. Not ready: {rc3_video.not_ready_summary(not_ready)}"
     if review:
