@@ -162,7 +162,7 @@ async def test_a_failed_package_read_keeps_the_verdict_without_versions(world, c
         assert await route.step3_impact(USER, "p1", "r1", "d1") == {
             "status": "changed", "changed": ["chr_narin"], "used": {}}
     [entry] = [r for r in caplog.records if r.name == route.__name__]
-    assert entry.levelname == "WARNING" and entry.exc_info is not None
+    assert entry.levelname == "WARNING" and entry.exc_info and entry.exc_info[0] is RuntimeError
     assert entry.getMessage() == "[RC4-IMPACT] the stored package of direction d1 could not be read"
 
 
@@ -185,6 +185,8 @@ def test_over_http_the_path_the_query_rules_and_the_refusal_body(world, monkeypa
     assert ok.status_code == 200 and ok.json()["status"] == "changed"
     assert client.get("/api/v1/rc4-step3-impact/x", params={"project_id": "p1", "run_id": "r1",
                                                             "direction_id": "d1"}).status_code == 404
+    assert client.get("/api/v1/rc4-step3-impact", params={"project_id": "p", "run_id": "r1",
+                                                          "direction_id": "d1"}).status_code == 200
     for project_id in ("", "p" * 129):
         bad = client.get("/api/v1/rc4-step3-impact", params={"project_id": project_id, "run_id": "r1", "direction_id": "d1"})
         assert bad.status_code == 422
