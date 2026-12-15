@@ -23,6 +23,9 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT,
 )
 from app.prompts.id_converter_span import ACTIVE_ID_CONVERTER_SPAN_PROMPT
 from app.prompts.image import ACTIVE_IMAGE_PROMPT, ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT
@@ -72,6 +75,7 @@ from app.prompts.rc3_scene_text import ACTIVE_RC3_SCENE_TEXT_READ_PROMPT
 from app.prompts.rc3_music import ACTIVE_RC3_MUSIC_BRIEF_PROMPT
 from app.prompts.hard_scene import ACTIVE_HARD_SCENE_TAGGING_PROMPT
 from app.prompts.rc3_candidates import CANDIDATE_PROMPTS, REVIEW_CANDIDATE_PROMPTS
+from app.prompts.rc3_english import english_siblings
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
@@ -132,7 +136,7 @@ from app.prompts.rc3_staging import (
     WORLD_STAGING_PROMPTS,
 )
 
-ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
+_BASE_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_CHARACTER_LABELING_PROMPT,
     ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT,
     ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT,
@@ -146,6 +150,10 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT,
+    # #1122 D7: the glossary siblings for a project that writes in English.
+    ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT,
     ACTIVE_ID_CONVERTER_SPAN_PROMPT,
     ACTIVE_IMAGE_PROMPT,
     ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT,
@@ -250,6 +258,12 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_OPT_MERGE_PROMPT,
     ACTIVE_RC3_OPT_CONFLICT_PROMPT,
 ]
+
+# #1122 D4: the English sibling of every RC3 template with a language block, keyed by the base ID. ``call_stage``
+# sends one only for a project whose outputLanguage is "en".
+ENGLISH_TEMPLATES: dict[str, PromptTemplate] = english_siblings(_BASE_TEMPLATES)
+
+ALL_PROMPT_TEMPLATES: list[PromptTemplate] = _BASE_TEMPLATES + list(ENGLISH_TEMPLATES.values())
 
 _ids = [t.id for t in ALL_PROMPT_TEMPLATES]
 assert len(_ids) == len(set(_ids)), f"Duplicate PromptTemplate id in registry: {_ids}"

@@ -24,7 +24,7 @@ type SheetActions = Pick<
   | 'addReferences'
   | 'removeReference'
 > &
-  Partial<Pick<UseRc3Sheets, 'styleText' | 'backgroundSetText'>>;
+  Partial<Pick<UseRc3Sheets, 'styleText' | 'backgroundSetText' | 'outputLanguage'>>;
 
 interface Props {
   row: Rc3SheetRow;
@@ -124,9 +124,11 @@ export function SheetEditArea({
   // #1121 D8: what a background is drawn from, said once its copy is current for the description. No copy yet, or an
   // outdated one, says nothing; so does the switch off.
   const copyCurrent = Boolean(row.descriptionEn?.trim()) && row.descriptionEnBasis?.trim() === row.description.trim();
+  // #1122 D9: a project that writes in English reads the set text the picture is drawn from, not its Korean rendering.
+  const setText = actions.outputLanguage === 'en' ? row.descriptionEn : row.descriptionSetKo;
   const setLine =
-    row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'set:v1' && row.descriptionSetKo
-      ? row.descriptionSetKo
+    row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'set:v1' && setText
+      ? setText
       : null;
   const setFallback = row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'literal';
   const refCount = row.referenceImageRefs.length;

@@ -19,11 +19,12 @@ const row = (extra: Partial<Rc3SheetRow> = {}): Rc3SheetRow =>
     currentDraw: null, history: [], ...extra,
   }) as unknown as Rc3SheetRow;
 
-function card(r: Rc3SheetRow, setText: boolean | undefined) {
+function card(r: Rc3SheetRow, setText: boolean | undefined, outputLanguage?: 'ko' | 'en') {
   const actions = {
     defaultPrompt: () => 'prompt', nextDrawing: () => null, saveDescription: vi.fn(), descriptionUnchanged: vi.fn(),
     rebuildPrompt: vi.fn(), unsavedPrompt: () => null, addReferences: vi.fn(), removeReference: vi.fn(),
     ...(setText === undefined ? {} : { backgroundSetText: setText }),
+    ...(outputLanguage ? { outputLanguage } : {}),
   };
   render(<LanguageProvider><SheetEditArea row={r} actions={actions as never} /></LanguageProvider>);
   fireEvent.click(screen.getByRole('button', { name: new RegExp(translate('rc3_sheets_edit', 'ko')) }));
@@ -36,6 +37,12 @@ describe('background set line (#1121 D8)', () => {
     expect(line.textContent).toContain(translate('rc3_sheets_bg_set_line', 'ko').replace('{text}', '빈 카페, 담쟁이'));
     expect(line.textContent).toContain(translate('rc3_sheets_bg_set_hint', 'ko'));
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  });
+
+  it('shows the English set text on a project that writes in English (#1122 R11)', async () => {
+    card(row({ descriptionSetKo: null }), true, 'en');
+    const line = await screen.findByTestId('sheet-bg-set-L_CAFE');
+    expect(line.textContent).toContain(translate('rc3_sheets_bg_set_line', 'ko').replace('{text}', 'An empty cafe'));
   });
 
   it('says the fallback for a current literal copy', async () => {

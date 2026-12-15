@@ -5882,6 +5882,12 @@ export const TRANSLATIONS = {
   rc3_place_people_found: { ko: "사람이 있음: 키프레임에 쓰지 않습니다", en: "People in the picture: not used for keyframes" },
   rc3_place_doubled_note: { ko: "장소 기록보다 많이 그려짐: {items}", en: "Drawn more often than the place record: {items}" },
   rc3_step_go_storyboard: { ko: "스토리보드 단계로 가기", en: "Go to Storyboard" },
+  mithril_project_output_language: { ko: "생성 언어", en: "Content language" },
+  mithril_project_output_language_hint: { ko: "AI가 작성하는 글의 언어입니다. 이미 만든 결과는 바뀌지 않습니다.", en: "The language the AI writes in. Results already made don't change." },
+  mithril_output_language_ask_title: { ko: "결과를 영어로 작성할까요?", en: "Write the results in English?" },
+  mithril_output_language_ask_body: { ko: "영어 원고로 보입니다. 작성 언어는 프로젝트 설정에서 바꿀 수 있습니다.", en: "This story looks English. You can change the language in the project settings." },
+  mithril_output_language_ask_ko: { ko: "한국어로 작성", en: "Write in Korean" },
+  mithril_output_language_ask_en: { ko: "영어로 작성", en: "Write in English" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

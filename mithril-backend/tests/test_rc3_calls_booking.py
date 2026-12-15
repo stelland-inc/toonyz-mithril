@@ -24,6 +24,7 @@ class FakeCredits:
 
 
 class Template:
+    id = "test_template"
     version = "v1"
 
     def render(self):

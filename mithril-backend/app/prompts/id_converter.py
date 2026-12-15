@@ -291,6 +291,101 @@ ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT = PromptTemplate(
 )
 
 
+# #1122 D7: the English siblings. Built by swapping, so the Korean constants above, and their hashes, do not move.
+_EXAMPLES = (
+    """  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")""",
+    """  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30, just before her execution, full of regret")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20, after her regression, determined")""",
+)
+
+_SOURCE_FACTS_EXAMPLES = (
+    """  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30세, 처형 직전 시점, 짧게 자른 흑발, 수수한 죄수복", gender: "female", genderEvidence: "그녀는")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20세, 회귀 후, 긴 흑발, 귀족 영애의 드레스", gender: "female", genderEvidence: "그녀는")""",
+    """  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30, just before her execution, short-cropped black hair, plain prison uniform", gender: "female", genderEvidence: "she")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20, after her regression, long black hair, noble lady's dress", gender: "female", genderEvidence: "she")""",
+)
+
+_ENGLISH_GENDER_CUES = (
+    " In an English text: she / her → `female`; he / him / his → `male`; she outranks he. "
+    "Ms, Mrs, Miss, Lady, Princess, Queen → `female`; Mr, Lord, Prince, King → `male`."
+)
+
+
+def _english_glossary(text: str, examples: tuple[str, str]) -> str:
+    """``text`` asking for English descriptions, with the template's own example block in English."""
+    for old, new in (
+        ("MUST be written in KOREAN (Hangul).", "MUST be written in ENGLISH. Names stay as written in the source."),
+        ("Keep the Korean description concise and summarized.", "Keep the English description concise and summarized."),
+        examples,
+        ('description: "마검, 기본 형태"', 'description: "demon sword, base form"'),
+        ('description: "제국 수도, 현재"', 'description: "imperial capital, present day"'),
+    ):
+        text = _swap(text, old, new)
+    return text
+
+
+def _english_source_facts(text: str) -> str:
+    """The source-facts siblings also name the English gender cues: without them an English story is all unknown."""
+    text = _swap(text, "그녀 outranks 그.", "그녀 outranks 그." + _ENGLISH_GENDER_CUES)
+    text = _swap(text, "(그녀, 그는, 그가, 아가씨, 오빠 ...)", "(그녀, 그는, 그가, 아가씨, 오빠, she, he, Mr, Lady ...)")
+    return _english_glossary(text, _SOURCE_FACTS_EXAMPLES)
+
+
+GLOSSARY_SYSTEM_PROMPT_EN = _english_glossary(GLOSSARY_SYSTEM_PROMPT, _EXAMPLES)
+GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT_EN = _english_source_facts(GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT)
+GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT_EN = _english_source_facts(GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT)
+
+
+def _render_glossary_en_prompt(text: str, file_uri: str | None) -> str:
+    """Same shape as `_render_glossary_prompt`, with the English system prompt."""
+    if file_uri:
+        return GLOSSARY_SYSTEM_PROMPT_EN
+    truncated_text = text[:800000] if len(text) > 800000 else text
+    return f"{GLOSSARY_SYSTEM_PROMPT_EN}\nTEXT CONTENT:\n{truncated_text}"
+
+
+def _render_glossary_source_facts_en_prompt(text: str, file_uri: str | None) -> str:
+    """Same shape as `_render_glossary_source_facts_prompt`, with the English system prompt."""
+    if file_uri:
+        return GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT_EN
+    truncated_text = text[:800000] if len(text) > 800000 else text
+    return f"{GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT_EN}\nTEXT CONTENT:\n{truncated_text}"
+
+
+def _render_glossary_source_facts_places_en_prompt(text: str, file_uri: str | None) -> str:
+    """Same shape as `_render_glossary_source_facts_places_prompt`, with the English system prompt."""
+    if file_uri:
+        return GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT_EN
+    truncated_text = text[:800000] if len(text) > 800000 else text
+    return f"{GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT_EN}\nTEXT CONTENT:\n{truncated_text}"
+
+
+ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT = PromptTemplate(
+    id="id_converter_glossary_en",
+    version=f"{ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT.version}-en",
+    model="",  # model is chosen at runtime via settings.id_converter_llm_model
+    _render=_render_glossary_en_prompt,
+    _hash_extra=(GLOSSARY_SYSTEM_PROMPT_EN,),
+)
+
+ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT = PromptTemplate(
+    id="id_converter_glossary_source_facts_en",
+    version=f"{ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT.version}-en",
+    model="",
+    _render=_render_glossary_source_facts_en_prompt,
+    _hash_extra=(GLOSSARY_SOURCE_FACTS_SYSTEM_PROMPT_EN,),
+)
+
+ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT = PromptTemplate(
+    id="id_converter_glossary_source_facts_places_en",
+    version=f"{ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT.version}-en",
+    model="",
+    _render=_render_glossary_source_facts_places_en_prompt,
+    _hash_extra=(GLOSSARY_SOURCE_FACTS_PLACES_SYSTEM_PROMPT_EN,),
+)
+
+
 def _render_chunk_prompt(chunk_text: str, glossary: list[dict], previous_context: str) -> str:
     """Build the per-chunk conversion prompt from the glossary and preceding context."""
     glossary_parts = []

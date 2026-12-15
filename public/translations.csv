@@ -5898,3 +5898,9 @@ rc3_place_people_none,사람 없음,,No people
 rc3_place_people_found,사람이 있음: 키프레임에 쓰지 않습니다,,People in the picture: not used for keyframes
 rc3_place_doubled_note,장소 기록보다 많이 그려짐: {items},,Drawn more often than the place record: {items}
 rc3_step_go_storyboard,스토리보드 단계로 가기,,Go to Storyboard
+mithril_project_output_language,생성 언어,,Content language
+mithril_project_output_language_hint,AI가 작성하는 글의 언어입니다. 이미 만든 결과는 바뀌지 않습니다.,,The language the AI writes in. Results already made don't change.
+mithril_output_language_ask_title,결과를 영어로 작성할까요?,,Write the results in English?
+mithril_output_language_ask_body,영어 원고로 보입니다. 작성 언어는 프로젝트 설정에서 바꿀 수 있습니다.,,This story looks English. You can change the language in the project settings.
+mithril_output_language_ask_ko,한국어로 작성,,Write in Korean
+mithril_output_language_ask_en,영어로 작성,,Write in English

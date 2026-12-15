@@ -17,6 +17,10 @@ the D5 threshold (`FLAG_SHARE`) can be confirmed or moved, and a count of values
 Results are split by the `promptVersion` recorded on the stage's own call (v1 = before the
 language block, v2 = after). Docs with no recorded call count as "unknown".
 
+A project with ``outputLanguage: "en"`` (#1122) is counted apart, in a second table: the share of Hangul letters in
+every field, glossary descriptions included, and how many values are above ``FLAG_SHARE``. Names and quoted source
+text are expected there; anything else flagged is a stage that drifted to Korean.
+
 Usage:
     python scripts/audit_rc3_language.py --env-file sandbox/.env
     python scripts/audit_rc3_language.py --env-file sandbox/.env --verbose
@@ -130,8 +134,17 @@ def collect_issues(label: str, issues: Any) -> dict[str, list[str]]:
     return out
 
 
+def collect_glossary(glossary: Any) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = defaultdict(list)
+    for entity in glossary or []:
+        for variant in entity.get("variants") or []:
+            out["glossary.variants.description"] += strings(variant.get("description"))
+    return out
+
+
 class Tally:
-    def __init__(self) -> None:
+    def __init__(self, every_field: bool = False) -> None:
+        self.every_field = every_field  # #1122: an English project's shares are kept for every field
         # (version, field) -> Counter(kind) ; shares only kept for provider-bound fields
         self.kinds: dict[tuple[str, str], Counter] = defaultdict(Counter)
         self.shares: dict[tuple[str, str], list[float]] = defaultdict(list)
@@ -147,7 +160,7 @@ class Tally:
                 share = hangul_share(text)
                 key = (version, field)
                 self.kinds[key][classify(share, has_letters)] += 1
-                if leaf in PROVIDER_BOUND and has_letters:
+                if (self.every_field or leaf in PROVIDER_BOUND) and has_letters:
                     self.shares[key].append(share)
                     if verbose and share > LATIN_MAX and len(self.examples[key]) < 3:
                         self.examples[key].append(text[:100])
@@ -160,16 +173,26 @@ def pct(sorted_vals: list[float], p: float) -> float:
 
 
 async def audit(verbose: bool) -> None:
+    from google.cloud.firestore_v1.base_query import FieldFilter
+
     from app.core.rc3_language import FLAG_SHARE
     from app.services.firestore import get_db
 
     db = get_db()
-    tally = Tally()
+    korean, english = Tally(), Tally(every_field=True)
     counts: Counter = Counter()
+
+    projects = db.collection("projects")
+    english_ids: set[str] = set()
+    async for project_snap in projects.where(filter=FieldFilter("outputLanguage", "==", "en")).stream():
+        english_ids.add(project_snap.id)
+        data = await projects.document(project_snap.id).collection("idConverter").document("data").get()
+        english.add("glossary", collect_glossary((data.to_dict() or {}).get("glossary")), verbose)
 
     async for run_snap in db.collection_group("rc3Runs").stream():
         run = run_snap.to_dict() or {}
         counts["runs"] += 1
+        tally = english if run_snap.reference.parent.parent.id in english_ids else korean
         v = version_of(run, "story")
         tally.add(v, collect_story(run.get("storyPack") or {}), verbose)
         tally.add(version_of(run, "adaptation"), collect_adaptation(run.get("script") or {}), verbose)
@@ -203,7 +226,9 @@ async def audit(verbose: bool) -> None:
 
     print(f"runs: {counts['runs']}  directions: {counts['directions']}  "
           f"storyboards: {counts['storyboards']}  videoPlans: {counts['videoPlans']}")
+    print(f"English projects: {len(english_ids)}")
     print(f"flag threshold FLAG_SHARE = {FLAG_SHARE}\n")
+    tally = korean
     print(f"{'version':<9}{'field':<42}{'hangul':>8}{'latin':>8}{'mixed':>8}{'empty':>7}")
     for (version, field), kinds in sorted(tally.kinds.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         print(
@@ -212,12 +237,17 @@ async def audit(verbose: bool) -> None:
         )
 
     print("\nProvider-bound fields: share of Hangul letters (quotes removed)")
+    print_shares(tally, FLAG_SHARE)
+    if english_ids:
+        print("\nEnglish projects: share of Hangul letters in every field (quotes removed)")
+        print_shares(english, FLAG_SHARE)
+
+
+def print_shares(tally: Tally, flag_share: float) -> None:
     print(f"{'version':<9}{'field':<42}{'n':>6}{'>thr':>6}{'p50':>7}{'p90':>7}{'max':>7}")
-    any_korean_runs = 0
     for (version, field), shares in sorted(tally.shares.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         s = sorted(shares)
-        over = sum(1 for x in s if x > FLAG_SHARE)
-        any_korean_runs += 1 if over else 0
+        over = sum(1 for x in s if x > flag_share)
         print(
             f"{version:<9}{field:<42}{len(s):>6}{over:>6}{pct(s, .5):>7.2f}{pct(s, .9):>7.2f}{s[-1]:>7.2f}"
         )

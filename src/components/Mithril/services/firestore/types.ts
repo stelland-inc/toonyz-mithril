@@ -34,6 +34,8 @@ export interface ProjectMetadata {
   projectType: ProjectType;
   /** User-assigned IP/series scope for shared character master data (#444). */
   seriesId?: string;
+  /** The language the AI writes this RC3 project's content in (#1122). Missing = not chosen: Korean. */
+  outputLanguage?: 'ko' | 'en';
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
   /**
@@ -86,6 +88,8 @@ export interface CreateProjectInput {
   seriesId?: string;
   /** Explicit style. Creation takes no predecessor, so none is inherited (#986). */
   styleId?: string;
+  /** See `ProjectMetadata.outputLanguage`. */
+  outputLanguage?: 'ko' | 'en';
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;
 }
@@ -98,6 +102,7 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
+  outputLanguage?: 'ko' | 'en';
   // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
