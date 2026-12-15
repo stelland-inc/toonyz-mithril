@@ -49,18 +49,20 @@ async def plan(project_id: str, plan_job: dict[str, Any], direction_doc: dict[st
     gender = await rc3_lipsync.speaker_gender(project_id, speaker)
     ack = {"acknowledged": plan_doc.get("voiceAcknowledged")} if voice_identity else {}
     voice_id, profile = await rc3_lipsync.choose_voice(project_id, speaker, gender, listed, **ack)
+    mark = core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
     # Review M-1: the re-voice voices nothing without a key or with the key refused earlier in the run (its own
-    # ``_prepare_rc4`` tests, in the same order); the mark says so now instead of queueing a re-voice that must fail.
+    # ``_prepare_rc4`` tests, in the same order), so none is queued to fail. The voice is owed all the same: the clip is
+    # held from the cut (owner Q4, review M-2) until a re-voice works once the service is back.
     if not settings.elevenlabs_api_key:
-        return core.unavailable(rc3_lipsync.REASON_NO_KEY, [speaker])
+        return core.held_at_plan(mark, rc3_lipsync.REASON_NO_KEY)
     if settings.rc3_provider_readiness_enabled:
         from app.services import provider_readiness
 
         refused = await provider_readiness.is_refused("elevenlabs")
         if refused:
             why = rc3_lipsync.REASON_QUOTA if refused.get("status") == "quota" else rc3_lipsync.REASON_AUTH_FAILED
-            return core.unavailable(why, [speaker])
-    return core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
+            return core.held_at_plan(mark, why)
+    return mark
 
 
 async def _unvoiced(project_id: str, plan_doc: dict[str, Any], spoken: list[dict[str, Any]],
@@ -113,9 +115,10 @@ async def queue(job: Any, ids: tuple, plan_id: str, shot_id: str, mark: dict[str
             logger.warning(f"[RC3-CLIP] {job.id}: the re-voice mark of {shot_id} could not be written", exc_info=True)
 
 
-async def failed(ids: tuple, plan_id: str, shot_id: str, code: str, message: str) -> dict[str, Any]:
+async def failed(ids: tuple, plan_id: str, shot_id: str, code: str, message: str, job_id: str) -> dict[str, Any]:
     """The fields that mark a failed automatic re-voice on its clip (``core.failed``), or none: only a clip whose mark
-    still waits for its voice on the stored raw render. Fail-open: a clip that cannot be read is left as it is."""
+    still waits for its voice on the stored raw render, from this very re-voice (review L-1: a re-voice queued for an
+    older draw does not hold a newer one). Fail-open: a clip that cannot be read is left as it is."""
     from app.workers.handlers import (
         rc3_clip_generation as clips,  # the clip handler's own run service seam
     )
@@ -127,7 +130,8 @@ async def failed(ids: tuple, plan_id: str, shot_id: str, code: str, message: str
         logger.warning(f"[RC3-CLIP] the clip of {shot_id} could not be read to mark its failed re-voice", exc_info=True)
         return {}
     mark = clip.get("voiceAfter") or {}
-    if mark.get("status") != core.NEEDED or mark.get("videoKey") != clip.get("rawVideoKey"):
+    if (mark.get("status") != core.NEEDED or mark.get("videoKey") != clip.get("rawVideoKey")
+            or mark.get("jobId") != job_id):
         return {}
     return {"voiceAfter": core.failed(mark, code, message)}
 
@@ -151,8 +155,10 @@ async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_
     try:
         if await media.audio_stream(raw_path) is None:
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render has no soundtrack")
-        duration = float(previous.get("durationSec") or 0.0) or None
-        windows = core.duck_windows(timing, _own_timing(previous, raw_key), duration=duration)
+        duration = float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path)
+        windows = core.bed_windows(timing, _own_timing(previous, raw_key), duration)
+        if not windows:  # review M-1: never a bed at full level under the voice
+            return voiced_path, core.bed(mark, core.BED_NONE, error="the render's length is unknown")
         out = os.path.join(tmpdir, "voiced_bed.mp4")
         await media.run_ffmpeg(dialogue_mux.build_bed_args(voiced_path, raw_path, out, core.duck_expression(windows)),
                                "rc3 bed")

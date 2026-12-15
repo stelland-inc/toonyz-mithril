@@ -322,14 +322,16 @@ interface ShotRowProps {
 /**
  * CC-13 (owner, 2026-12-15): the label of a clip whose voice comes after its first frame, about the clip's current
  * video only: waiting for its voice, held after a failed re-voice (Re-voice tries again), or needing a listen (it keeps
- * the voice made with the video). None once voiced, or for any other clip.
+ * the voice made with the video). None once voiced, or for any other clip. The final cut uses the current video unless
+ * the person picked another draw; the cut refuses a held or waiting draw on its own (`voice_after_pending`).
  */
 export function voiceAfterLabel(clip: Rc3Clip | undefined): TranslationKey | null {
   const mark = clip?.voiceAfter;
   if (!mark || !clip?.videoKey || mark.videoKey !== clip.videoKey) return null;
   if (mark.status === "failed") return "rc3_video_voice_held";
   if (mark.status === "unavailable") return "rc3_video_voice_listen";
-  if (mark.status === "needed") return "rc3_video_voice_waiting";
+  // The re-voice could not be started: the person starts it (review L-3).
+  if (mark.status === "needed") return mark.queued === false ? "rc3_video_voice_waiting_retry" : "rc3_video_voice_waiting";
   return null;
 }
 

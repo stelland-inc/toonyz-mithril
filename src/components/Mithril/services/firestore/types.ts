@@ -4432,6 +4432,8 @@ export interface Rc3Clip {
   voiceAfter?: {
     status: 'needed' | 'failed' | 'unavailable' | 'done';
     videoKey?: string;
+    /** False when the re-voice could not be started: the person starts it with Re-voice. */
+    queued?: boolean;
     why?: string;
     error?: { code: string; message: string } | null;
   } | null;

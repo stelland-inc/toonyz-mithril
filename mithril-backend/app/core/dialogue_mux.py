@@ -294,6 +294,9 @@ def build_mux_args(video_path: str, audio_path: str, output_path: str, delay_sec
     ]
 
 
+BED_RATE = 48000
+
+
 def build_bed_args(voiced_path: str, raw_path: str, output_path: str, bed_volume: str) -> list[str]:
     """CC-13 (owner, 2026-12-15, Q2): ffmpeg args that put the render's own soundtrack (``raw_path``'s audio, Seedance's
     effects and ambience) back under a re-voiced clip (``voiced_path``), at ``bed_volume`` (a ``volume`` expression of
@@ -304,8 +307,10 @@ def build_bed_args(voiced_path: str, raw_path: str, output_path: str, bed_volume
         "-i", voiced_path,
         "-i", raw_path,
         "-filter_complex",
-        f"[1:a:0]volume='{bed_volume}':eval=frame[bed];"
-        "[0:a:0][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
+        # Both tracks in one format first (review L-2): Seedance's track is 48 kHz stereo, a laid voice may be mono.
+        f"[0:a:0]aformat=sample_rates={BED_RATE}:channel_layouts=stereo[voice];"
+        f"[1:a:0]aformat=sample_rates={BED_RATE}:channel_layouts=stereo,volume='{bed_volume}':eval=frame[bed];"
+        "[voice][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
         "-map", "0:v:0", "-map", "[a]",
         "-c:v", "copy", "-c:a", "aac",
         "-shortest",

@@ -33,10 +33,12 @@ def _ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-y", "-v", "error", *args], check=True)
 
 
-def _clip(path: str, audio: str | None) -> None:
+def _clip(path: str, audio: str | None, *, rate: int = RATE, stereo: bool = False) -> None:
     """A 4 s clip: a grey picture and, when given, the ``aevalsrc`` expression as its soundtrack."""
     video = ["-f", "lavfi", "-i", f"color=c=gray:s=64x64:r=24:d={LENGTH}"]
-    sound = ["-f", "lavfi", "-i", f"aevalsrc='{audio}':s={RATE}:d={LENGTH}"] if audio else []
+    expression = f"{audio}|{audio}" if stereo else audio
+    layout = ":c=stereo" if stereo else ""
+    sound = ["-f", "lavfi", "-i", f"aevalsrc='{expression}':s={rate}{layout}:d={LENGTH}"] if audio else []
     codecs = ["-c:v", "mpeg4"] + (["-c:a", "aac", "-b:a", "192k", "-shortest"] if audio else [])
     _ffmpeg(*video, *sound, *codecs, path)
 
@@ -131,3 +133,22 @@ def test_a_render_without_a_soundtrack_ships_the_voice_alone(clips):
     _clip(silent, None)
     out, mark = _lay(tmp_path, silent, voiced, [{"startSec": 1.0, "endSec": 2.0}])
     assert out == voiced and mark["bed"] == {"kind": core.BED_NONE, "error": "the render has no soundtrack"}
+
+
+def test_a_48k_stereo_render_under_a_mono_voice_from_the_first_moment(tmp_path):
+    """Review M-3: Seedance's track is 48 kHz stereo, the laid voice mono at another rate, and a line may start at once
+    (the fade then begins before 0 s)."""
+    raw, voiced = str(tmp_path / "raw48.mp4"), str(tmp_path / "voiced.mp4")
+    _clip(raw, f"0.3*sin(2*PI*{BED_HZ}*t)", rate=48000, stereo=True)
+    _clip(voiced, f"0.3*sin(2*PI*{VOICE_HZ}*t)*between(t,0.05,1.0)", rate=22050)
+    out, mark = _lay(tmp_path, raw, voiced, [{"startSec": 0.05, "endSec": 1.0}])
+    assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [[0.05, 1.0]]
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                            "stream=sample_rate,channels", "-of", "csv=p=0", out], check=True, capture_output=True,
+                           text=True).stdout.strip()
+    assert probe == "48000,2"  # the render's own format is kept
+    before, after = _samples(raw), _samples(out)
+    ducked = _db(_level(after, BED_HZ, 0.2, 0.9) / _level(before, BED_HZ, 0.2, 0.9))
+    assert abs(ducked - _db(core.DUCK_GAIN)) < 1.5, ducked
+    assert abs(_db(_level(after, BED_HZ, 1.5, 3.5) / _level(before, BED_HZ, 1.5, 3.5))) < 1.0
+    assert _level(after, VOICE_HZ, 0.2, 0.9) > 0.5 * _level(_samples(voiced), VOICE_HZ, 0.2, 0.9)

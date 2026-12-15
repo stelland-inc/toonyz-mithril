@@ -42,9 +42,9 @@ REVOICE_OFF = "revoice_off"
 QUEUE_FAILED = "queue_failed"
 # The cut's error code for a render that still waits for its voice, or whose re-voice failed (held).
 CUT_PENDING = "voice_after_pending"
-# The bed under the new voice (owner Q2): Seedance's own track, at DUCK_GAIN while a voice speaks (about -20 dB), back at
-# full level DUCK_FADE_SEC after it stops, ramping over DUCK_FADE_SEC.
-DUCK_GAIN = 0.1
+# The bed under the new voice (owner Q2): Seedance's own track, at DUCK_GAIN while a voice speaks (about -26 dB: its own,
+# unapproved voice is in that track too), back at full level DUCK_FADE_SEC after it stops, ramping over DUCK_FADE_SEC.
+DUCK_GAIN = 0.05
 DUCK_FADE_SEC = 0.15
 BED_DUCKED = "ducked"
 BED_NONE = "none"
@@ -111,6 +111,14 @@ def revoiced(mark: dict[str, Any], video_key: str) -> dict[str, Any]:
     return {**mark, "status": DONE, "voicedKey": video_key}
 
 
+def held_at_plan(mark: dict[str, Any], why: str) -> dict[str, Any]:
+    """Review M-2: the voice service cannot voice the line now (no key, quota, refused key): the clip is rendered and
+    held from the cut (owner Q4) at once, with no re-voice queued to fail; the clip's Re-voice voices it once the
+    service is back."""
+    return failed(mark, why, "The voice service could not be used for this line, so the clip is held until it is "
+                  "re-voiced")
+
+
 def failed(mark: dict[str, Any], code: str, message: str) -> dict[str, Any]:
     """The automatic re-voice failed: the render keeps Seedance's voice, so it stays held from the cut (owner, Q4); the
     mark says why, and a later re-voice (the clip's Re-voice button) still voices it."""
@@ -129,6 +137,16 @@ def waiting(clip: dict[str, Any] | None, video_key: str | None) -> bool:
     if mark.get("videoKey") == video_key and mark.get("status") in (NEEDED, FAILED, DONE):
         return True
     return any(h.get("videoKey") == video_key and h.get("voicePending") for h in clip.get("history") or [])
+
+
+def held_render(clip: dict[str, Any] | None, video_key: str | None) -> bool:
+    """``video_key`` is a render of the clip held after a failed re-voice: the current one, or an older draw whose
+    history entry says so (``voiceHeld``)."""
+    if not video_key:
+        return False
+    if held(clip) and (clip or {}).get("videoKey") == video_key:
+        return True
+    return any(h.get("videoKey") == video_key and h.get("voiceHeld") for h in (clip or {}).get("history") or [])
 
 
 def held(clip: dict[str, Any] | None) -> bool:
@@ -155,8 +173,7 @@ def cut_refusal(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[s
         clip = clips_by_shot.get(item["shot_id"])
         if not waiting(clip, item.get("video_key")):
             continue
-        (held_shots if held(clip) and (clip or {}).get("videoKey") == item.get("video_key")
-         else waiting_shots).append(item["shot_id"])
+        (held_shots if held_render(clip, item.get("video_key")) else waiting_shots).append(item["shot_id"])
     if not waiting_shots and not held_shots:
         return None
     parts = []
@@ -164,9 +181,18 @@ def cut_refusal(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[s
         parts.append(f"the clip of {', '.join(waiting_shots)} opens on its keyframe and its line has not been voiced yet "
                      "(re-voice it, or wait for the queued re-voice)")
     if held_shots:
-        parts.append(f"the clip of {', '.join(held_shots)} is held: its new voice could not be laid, so it would play "
+        parts.append(f"the clip of {', '.join(held_shots)} is held: its new voice could not be added, so it would play "
                      "with a voice that is not approved (re-voice it to try again, or make the clip again)")
     return f"{CUT_PENDING}: {'; '.join(parts)}; the cut was not made"
+
+
+def bed_windows(new: list[dict[str, Any]] | None, own: list[dict[str, Any]] | None,
+                duration: float | None) -> list[tuple[float, float]]:
+    """Review M-1: where the bed is ducked under a re-voice. Without the render's own timing (its speech could not be
+    timed) Seedance's voice could be anywhere, so the whole clip is ducked; otherwise every line of both voices."""
+    if not duck_windows(own):
+        return [(0.0, float(duration))] if duration else []
+    return duck_windows(new, own, duration=duration)
 
 
 def duck_windows(*timings: list[dict[str, Any]] | None, duration: float | None = None) -> list[tuple[float, float]]:

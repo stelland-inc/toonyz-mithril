@@ -2189,6 +2189,7 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         **{k: previous[k] for k in ("envTrace", "runConfig") if previous.get(k) is not None},
         # CC-13: a first-frame render still waiting for its voice stays out of the cut from history too.
         **({"voicePending": True} if rc4_first_frame_voice.waiting(previous, previous.get("videoKey")) else {}),
+        **({"voiceHeld": True} if rc4_first_frame_voice.held(previous) else {}),
     }
 
 
@@ -2365,9 +2366,9 @@ async def _revoice_job(job: Any, ids: tuple, plan_id: str, shot_id: str, update_
         await update_clip(
             {"revoice": {"status": "failed", "jobId": job.id, "reason": reason,
                          "error": {"code": code, "message": message}},
-             # CC-13 (review M-1): the automatic re-voice of a first-frame clip failed; its mark says so and the cut
-             # no longer waits for it (a page re-voice can still voice it).
-             **(await rc4_voice_after.failed(ids, plan_id, shot_id, code, message)
+             # CC-13 (review M-1, owner Q4): the automatic re-voice of a first-frame clip failed; its mark says so and
+             # the clip stays held from the cut until a page re-voice voices it.
+             **(await rc4_voice_after.failed(ids, plan_id, shot_id, code, message, job.id)
                 if reason == rc4_first_frame_voice.REASON_FIRST_FRAME else {})}
         )
         await job_queue_service.fail_job(job.id, _job_error_code(code), message, retryable=False)

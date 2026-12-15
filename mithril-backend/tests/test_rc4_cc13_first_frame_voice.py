@@ -120,8 +120,10 @@ async def test_every_mode_combination_sends_a_request_the_provider_accepts(monke
         assert state.queue.created == []
         return
     if not key:
-        # Review M-1: without a key the re-voice could voice nothing, so none is queued; the mark says why.
-        assert (mark["status"], mark["why"], mark["speakers"]) == (core.UNAVAILABLE, "no_key", ["C_A"])
+        # Review M-1: without a key the re-voice could voice nothing, so none is queued; review M-2 / owner Q4: the
+        # voice is still owed, so the clip is held from the cut with why, and its Re-voice voices it later.
+        assert (mark["status"], mark["error"]["code"], mark["speaker"]) == (core.FAILED, "no_key", "C_A")
+        assert core.held(clip) and core.waiting(clip, clip["videoKey"])
         assert state.queue.created == []
         return
     assert mark["status"] == core.NEEDED and mark["speaker"] == "C_A"
@@ -476,7 +478,8 @@ def test_waiting_reads_history_flags():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status,why", [("quota", "quota_exceeded"), ("auth", "auth_failed")])
 async def test_a_key_refused_earlier_in_the_run_promises_no_re_voice(monkeypatch, status, why):
-    """Review M-1: the breaker the re-voice itself would hit; the mark says so, nothing is queued later."""
+    """Review M-1: the breaker the re-voice itself would hit; nothing is queued to fail. Review M-2 / owner Q4: the clip
+    is held (not left to the cut with Seedance's voice), and the mark says why."""
     from app.services import provider_readiness
 
     monkeypatch.setattr(handler.settings, "elevenlabs_api_key", "el")
@@ -492,7 +495,8 @@ async def test_a_key_refused_earlier_in_the_run_promises_no_re_voice(monkeypatch
     monkeypatch.setattr(handler.rc3_lipsync, "find_line", lambda *a: (
         {"text": "t", "speaker": "C_A", "beats": []}, {"lines": [{"speaker": "C_A"}], "layers": []}))
     mark = await rc4_voice_after.plan("p", {}, {}, {}, {}, [{"speaker": "C_A"}], voice_identity=False)
-    assert (mark["status"], mark["why"], mark["speakers"], asked) == (core.UNAVAILABLE, why, ["C_A"], ["elevenlabs"])
+    assert mark == core.held_at_plan(core.needed("C_A", "voice-a-bible", PROFILE, None), why)
+    assert (mark["status"], mark["error"]["code"], asked) == (core.FAILED, why, ["elevenlabs"])
 
     async def not_refused(provider):
         return None
@@ -561,7 +565,8 @@ async def test_a_failed_automatic_re_voice_is_marked_and_holds_the_clip(monkeypa
 
     state = lt.lip.__wrapped__(ct.env.__wrapped__(monkeypatch), monkeypatch)
     monkeypatch.setattr(handler.settings, "rc3_revoice_enabled", True)
-    mark = core.queued(core.shipped(core.needed("C_A", "v", None, None), "ff.mp4", "k-SH1"), "rv-1")
+    # The re-voice job that fails below is the one the mark queued.
+    mark = core.queued(core.shipped(core.needed("C_A", "v", None, None), "ff.mp4", "k-SH1"), "clip-SH1")
 
     async def broken(*a, **k):
         raise handler.ClipStopped("revoice_unavailable", "The line cannot be voiced (x)")
@@ -579,7 +584,7 @@ async def test_a_failed_automatic_re_voice_is_marked_and_holds_the_clip(monkeypa
         else:  # a page re-voice that fails leaves the mark waiting: the PD can try again
             assert clip["voiceAfter"] == mark and core.waiting(clip, "ff.mp4")
     # Only a mark still waiting on the stored raw render is marked failed.
-    for other in ({**mark, "status": core.DONE}, {**mark, "videoKey": "older.mp4"}, None):
+    for other in ({**mark, "status": core.DONE}, {**mark, "videoKey": "older.mp4"}, {**mark, "jobId": "rv-older"}, None):
         v5.revoice_env(state, monkeypatch, v5.done_clip(videoKey="ff.mp4", rawVideoKey="ff.mp4", voiceAfter=other))
         state.job.rc3_revoice_reason = "first_frame"
         await handler.process_rc3_clip("clip-SH1")
@@ -593,7 +598,7 @@ async def test_failed_reads_the_clip_fail_open(monkeypatch):
             raise RuntimeError("down")
 
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: Runs())
-    assert await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH1", "c", "m") == {}
+    assert await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH1", "c", "m", "rv-1") == {}
 
 
 @pytest.mark.asyncio
@@ -804,7 +809,7 @@ async def test_the_re_voice_is_queued_for_this_clip_exactly(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_failed_marks_only_this_shots_clip(monkeypatch):
-    waiting_mark = {"status": core.NEEDED, "videoKey": "x.mp4"}
+    waiting_mark = {"status": core.NEEDED, "videoKey": "x.mp4", "jobId": "rv-1"}
     asked = []
 
     class Runs:
@@ -814,9 +819,11 @@ async def test_failed_marks_only_this_shots_clip(monkeypatch):
                     {"shotId": "SH1", "rawVideoKey": "x.mp4", "voiceAfter": waiting_mark}]
 
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: Runs())
-    out = await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH1", "c", "m")
+    out = await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH1", "c", "m", "rv-1")
     assert out == {"voiceAfter": core.failed(waiting_mark, "c", "m")} and asked == [("p", "r", "d", "s", "pl")]
-    assert await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH9", "c", "m") == {}
+    assert await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH9", "c", "m", "rv-1") == {}
+    # Review L-1: a re-voice queued for an older draw does not hold the newer draw's mark.
+    assert await rc4_voice_after.failed(("p", "r", "d", "s"), "pl", "SH1", "c", "m", "rv-old") == {}
 
 
 @pytest.mark.asyncio
@@ -874,7 +881,7 @@ def test_the_cut_names_the_waiting_and_the_held_shots_apart():
     req = [{"shot_id": s, "video_key": "a"} for s in ("S1", "S2", "S3", "S4")]
     assert core.cut_refusal(req, clips) == (
         "voice_after_pending: the clip of S1 opens on its keyframe and its line has not been voiced yet (re-voice it, or "
-        "wait for the queued re-voice); the clip of S2, S3 is held: its new voice could not be laid, so it would play "
+        "wait for the queued re-voice); the clip of S2, S3 is held: its new voice could not be added, so it would play "
         "with a voice that is not approved (re-voice it to try again, or make the clip again); the cut was not made")
     only_held = core.cut_refusal(req[1:2], clips)
     assert only_held.startswith("voice_after_pending: the clip of S2 is held") and "S1" not in only_held
@@ -926,7 +933,7 @@ def test_the_bed_record():
         **mark, "bed": {"kind": "ducked", "gain": core.DUCK_GAIN, "fadeSec": core.DUCK_FADE_SEC, "windows": [[1.0, 2.0]]}}
     assert core.bed(mark, core.BED_NONE, error="x" * 400) == {**mark, "bed": {"kind": "none", "error": "x" * 300}}
     assert core.bed(mark, core.BED_NONE) == {**mark, "bed": {"kind": "none"}}
-    assert (core.BED_DUCKED, core.BED_NONE, core.DUCK_GAIN, core.DUCK_FADE_SEC) == ("ducked", "none", 0.1, 0.15)
+    assert (core.BED_DUCKED, core.BED_NONE, core.DUCK_GAIN, core.DUCK_FADE_SEC) == ("ducked", "none", 0.05, 0.15)
 
 
 def test_the_bed_command_keeps_the_voice_and_lays_the_render_s_own_track_under_it():
@@ -934,8 +941,9 @@ def test_the_bed_command_keeps_the_voice_and_lays_the_render_s_own_track_under_i
 
     assert dialogue_mux.build_bed_args("v.mp4", "raw.mp4", "out.mp4", "EXPR") == [
         "-y", "-v", "error", "-i", "v.mp4", "-i", "raw.mp4", "-filter_complex",
-        "[1:a:0]volume='EXPR':eval=frame[bed];"
-        "[0:a:0][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
+        "[0:a:0]aformat=sample_rates=48000:channel_layouts=stereo[voice];"
+        "[1:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume='EXPR':eval=frame[bed];"
+        "[voice][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
         "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart",
         "out.mp4"]
 
@@ -1034,3 +1042,54 @@ async def test_the_re_voice_lays_the_bed_only_with_cc13_on(monkeypatch, cc13):
     else:
         assert beds == [] and "bed" not in voiced["voiceAfter"]
         assert state.videos[voiced["videoKey"]] != b"BED"
+
+
+def test_without_the_render_s_own_timing_the_whole_clip_is_ducked():
+    """Review M-1: Seedance's voice could be anywhere when its speech was not timed."""
+    new = [{"startSec": 1.0, "endSec": 2.0}]
+    assert core.bed_windows(new, None, 5.0) == [(0.0, 5.0)]
+    assert core.bed_windows(new, [{"startSec": None, "endSec": None}], 5.0) == [(0.0, 5.0)]
+    assert core.bed_windows(new, [{"startSec": 0.5, "endSec": 1.2}], 5.0) == [(0.5, 2.0)]
+    assert core.bed_windows([], [{"startSec": 0.5, "endSec": 1.2}], 5.0) == [(0.5, 1.2)]
+    assert core.bed_windows(new, None, None) == [] and core.bed_windows(new, None, 0.0) == []
+
+
+def test_a_held_render_picked_from_history_is_named_held():
+    """Review L-4: a redraw keeps the held draw in history (``voiceHeld``); the cut names it held, not waiting."""
+    base = {"status": core.FAILED, "videoKey": "old"}
+    clip = {"videoKey": "new", "voiceAfter": None,
+            "history": [{"videoKey": "old", "voicePending": True, "voiceHeld": True}, {"videoKey": "x"}]}
+    assert core.held_render(clip, "old") and not core.held_render(clip, "x") and not core.held_render(clip, None)
+    assert core.held_render({"videoKey": "old", "voiceAfter": base}, "old")
+    assert not core.held_render({"videoKey": "new", "voiceAfter": {**base, "videoKey": "new"}}, "old")
+    assert "S1 is held" in core.cut_refusal([{"shot_id": "S1", "video_key": "old"}], {"S1": clip})
+    # The draw's history entry carries it.
+    held_clip = {"videoKey": "old", "voiceAfter": base}
+    assert handler._draw_entry(held_clip)["voiceHeld"] is True and handler._draw_entry(held_clip)["voicePending"]
+    waiting_clip = {"videoKey": "old", "voiceAfter": {**base, "status": core.NEEDED}}
+    assert "voiceHeld" not in handler._draw_entry(waiting_clip) and handler._draw_entry(waiting_clip)["voicePending"]
+    assert "voiceHeld" not in handler._draw_entry({"videoKey": "v"})
+
+
+@pytest.mark.asyncio
+async def test_lay_bed_without_the_render_s_own_timing_or_its_length(tmp_path):
+    mark = {"status": core.NEEDED, "videoKey": "raw.mp4"}
+    new = [{"startSec": 0.7, "endSec": 1.6}]
+    previous = {"videoKey": "raw.mp4", "dialogueTiming": [], "voiceAfter": mark}
+
+    class Probe(BedMedia):
+        def __init__(self, length):
+            super().__init__()
+            self.length = length
+
+        async def video_duration(self, path):
+            self.calls.append(("length", path))
+            return self.length
+
+    media = Probe(4.2)
+    _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new)
+    assert out["bed"]["windows"] == [[0.0, 4.2]] and ("length", "/r/raw.mp4") in media.calls
+    media = Probe(0.0)
+    assert await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new) == (
+        "/r/v.mp4", core.bed(mark, core.BED_NONE, error="the render's length is unknown"))
+    assert not any(label == "rc3 bed" for label, *_ in media.calls)
