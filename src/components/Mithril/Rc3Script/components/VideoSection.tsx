@@ -65,7 +65,16 @@ import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
-import { isRc3PlanPromptEditable, LINE_DOES_NOT_FIT, lipsyncBadge, promptDiffersFromModel, rc3ClipErrorText, VOICE_PREPARE_FAILED } from "../utils/video";
+import {
+  AUDIO_COPYRIGHT_REFUSED,
+  isRc3PlanPromptEditable,
+  LINE_DOES_NOT_FIT,
+  lipsyncBadge,
+  promptDiffersFromModel,
+  rc3ClipErrorText,
+  rc3ClipRequestId,
+  VOICE_PREPARE_FAILED,
+} from "../utils/video";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
 import { formatUsd, makeAgainEstimate, revoiceEstimate } from "../utils/clipCost";
 import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
@@ -336,6 +345,27 @@ function clipErrorLine(clip: Rc3Clip | undefined, t: (key: TranslationKey) => st
   return rc3ClipErrorText(clip, t);
 }
 
+/**
+ * 2026-12-15 (owner): Seedance's copyright filter refused the audio it made. Usually a one-off (the filter checks the
+ * output, which differs each render), so: try again, in amber, not red; a hint if it repeats; the request id for support.
+ */
+function ClipTryAgainNotice({ clip, testId, t }: { clip: Rc3Clip | undefined; testId: string; t: (key: TranslationKey) => string }) {
+  const requestId = rc3ClipRequestId(clip);
+  return (
+    <div className="space-y-1 text-status-draft" data-testid={testId}>
+      <p className="text-sm">
+        <strong>{t("rc3_video_error_try_again")}</strong> {t("rc3_video_error_audio_copyright")}
+      </p>
+      <p className="text-xs text-ink-muted">{t("rc3_video_error_audio_copyright_hint")}</p>
+      {requestId && (
+        <p className="select-all font-mono text-[11px] text-ink-subtle" data-testid={`${testId}-request-id`}>
+          {interpolate(t("rc3_video_error_request_id"), { id: requestId })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Owner decision R3: what an older voice means for this clip, and what brings it to the current one. */
 function VoiceChangeNote({
   change,
@@ -424,6 +454,7 @@ function ShotRow({
     clip?.videoUrl && speakerVoices && !rc3ClipVoicesCurrent(clip, speakerVoices.voices, speakerVoices.picks)
   );
   const error = clipErrorLine(clip, t);
+  const tryAgain = status === "failed" && typeof clip?.error === "object" && clip.error?.code === AUDIO_COPYRIGHT_REFUSED;
   const skipped = clip?.skipped ?? [];
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
   // Audit P1.6 (VOX-12): a clip that shipped silent is its own render, with voice identity on.
@@ -546,7 +577,13 @@ function ShotRow({
             <video src={clip.videoUrl} controls preload="metadata" className="aspect-video w-full rounded-2xl border border-line bg-black" />
           ) : (
             <div className="flex aspect-video items-center justify-center rounded-2xl border border-dashed border-line-strong bg-black/40 px-4 text-center text-sm text-ink-muted">
-              {status === "failed" && error ? <span className="text-status-failed">{error}</span> : t(CLIP_STATUS_KEYS[status])}
+              {tryAgain ? (
+                <ClipTryAgainNotice clip={clip} testId={`clip-try-again-${shotId}`} t={t} />
+              ) : status === "failed" && error ? (
+                <span className="text-status-failed">{error}</span>
+              ) : (
+                t(CLIP_STATUS_KEYS[status])
+              )}
             </div>
           )}
           <AudioQaLine qa={clip?.audioQa} testId={`clip-audio-qa-${shotId}`} />
@@ -614,7 +651,8 @@ function ShotRow({
           {voiceChange && (
             <VoiceChangeNote change={voiceChange} revoiceShown={revoiceShown} testId={`clip-old-voice-note-${shotId}`} />
           )}
-          {clip?.videoUrl && status === "failed" && error && <div className="text-sm text-status-failed">{error}</div>}
+          {clip?.videoUrl && tryAgain && <ClipTryAgainNotice clip={clip} testId={`clip-try-again-${shotId}`} t={t} />}
+          {clip?.videoUrl && status === "failed" && error && !tryAgain && <div className="text-sm text-status-failed">{error}</div>}
           {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
           {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
           {clip?.status === "done" && <RoomWarningsLine trace={clip.envTrace} testId={`clip-room-${shotId}`} />}

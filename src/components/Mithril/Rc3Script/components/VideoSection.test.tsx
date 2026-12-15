@@ -1568,6 +1568,27 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     );
   });
 
+  it('2026-12-15: a copyright refusal asks to try again, in amber not red, with a hint and the request id', () => {
+    const refused = {
+      code: 'AUDIO_COPYRIGHT_REFUSED',
+      message:
+        'Native audio produced no clip (The request failed because the output audio may be related to copyright ' +
+        'restrictions. Request id: 02179731798487200000000000000000000ffffc0a8b429b1fe08)',
+    };
+    show([plan()], [clip('SH1', { status: 'failed', videoKey: null, videoUrl: null, error: refused })]);
+    renderSection();
+    const notice = screen.getByTestId('clip-try-again-SH1');
+    expect(notice.textContent).toContain(`${t('rc3_video_error_try_again')} ${t('rc3_video_error_audio_copyright')}`);
+    expect(notice.textContent).toContain(t('rc3_video_error_audio_copyright_hint'));
+    expect(notice.className).toContain('text-status-draft');
+    expect(screen.getByTestId('clip-SH1').querySelector('.text-status-failed')).toBeNull();
+    expect(screen.getByTestId('clip-try-again-SH1-request-id').textContent).toBe(
+      interpolate(t('rc3_video_error_request_id'), { id: '02179731798487200000000000000000000ffffc0a8b429b1fe08' })
+    );
+    // The provider's sentence itself is not shown.
+    expect(screen.getByTestId('clip-SH1').textContent).not.toContain('may be related to copyright restrictions');
+  });
+
   it('L-2: a line too long for its shot says how long it is, what the shot can carry, and what to do', () => {
     const stopped = { code: 'LINE_DOES_NOT_FIT', message: 'The line takes 4.0 s, but this 4-second shot …' };
     show(

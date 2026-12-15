@@ -31,6 +31,19 @@ export const VOICE_PREPARE_FAILED = 'VOICE_PREPARE_FAILED';
 export const LINE_DOES_NOT_FIT = 'LINE_DOES_NOT_FIT';
 
 /**
+ * 2026-12-15 (owner): Seedance's copyright filter refused the audio it made. The filter checks the output, which differs
+ * each render, so the page asks to try again, in amber, not red. Mirrors `rc3_clip_generation`.
+ */
+export const AUDIO_COPYRIGHT_REFUSED = 'AUDIO_COPYRIGHT_REFUSED';
+
+/** The provider's request id in the clip's error message, for support; null when it has none. */
+export function rc3ClipRequestId(clip: Rc3Clip | undefined): string | null {
+  const error = clip?.error;
+  const message = typeof error === 'string' ? error : error?.message;
+  return message?.match(/request id:\s*([A-Za-z0-9-]+)/i)?.[1] ?? null;
+}
+
+/**
  * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:
  * a ready plan with a plan and a generation, current against the storyboard, the direction and
  * the script, and no clip queued, submitting or generating.

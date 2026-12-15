@@ -151,6 +151,10 @@ VOICE_PREPARE_FAILED_MESSAGE = (
 # and its speaker is on screen. A take laid over the render would not match the mouth, so nothing is rendered. The
 # chain goes on: the next line may fit.
 LINE_DOES_NOT_FIT = "LINE_DOES_NOT_FIT"
+# 2026-12-15 (owner): Seedance's copyright filter refused the audio it made, after the native fallback. The filter
+# checks the output, so the same shot often passes on another render: the page says "try again". The message keeps
+# the provider's text and request id for support.
+AUDIO_COPYRIGHT_REFUSED = "AUDIO_COPYRIGHT_REFUSED"
 LINE_DOES_NOT_FIT_MESSAGE = (
     "The line is longer than this shot can lip-sync, so nothing was rendered for it: the voice would not match the "
     "mouth. Plan the shot longer, or shorten the line."
@@ -233,7 +237,7 @@ async def process_rc3_clip(job_id: str) -> dict:
     except ClipStopped as stop:
         chain_on = chain_on and stop.chain
         message = str(stop)
-        await update_clip({"status": "failed", "error": {"code": stop.code, "message": message}, **stop.fields})
+        await update_clip({"status": "failed", "error": {"code": _stop_code(stop), "message": message}, **stop.fields})
         await job_queue_service.fail_job(job_id, _job_error_code(stop.code), message, retryable=False)
         result = {"job_id": job_id, "status": "failed", "error": message}
         # Only the chain owns the queued shots; a redo that hits the cap leaves them alone.
@@ -700,11 +704,21 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-_MODERATION_WORDS = ("moderation", "sensitive", "content policy", "safety")
+# "copyright": Seedance's audio filter refuses an output that "may be related to copyright restrictions", so the
+# native-audio fallback (#1041) re-renders without the voice references.
+_MODERATION_WORDS = ("moderation", "sensitive", "content policy", "safety", "copyright")
 
 
 def _is_moderation(message: str) -> bool:
     return any(word in message.lower() for word in _MODERATION_WORDS)
+
+
+def _stop_code(stop: ClipStopped) -> str:
+    """The code a failed clip records: a provider failure that is Seedance's copyright filter gets its own, so the page
+    can say "try again" (the filter checks the audio it made, which differs each render)."""
+    if stop.code == "provider_error" and "copyright" in str(stop).lower():
+        return AUDIO_COPYRIGHT_REFUSED
+    return stop.code
 
 
 async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> Any:
