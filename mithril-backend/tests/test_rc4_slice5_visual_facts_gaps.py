@@ -82,6 +82,16 @@ def test_korean_finish_words_match_longest_first(words, families):
     assert vf.finish_families(words) == families
 
 
+@pytest.mark.parametrize("table", [
+    {"a_much_longer_key": ("돌",), "b": ("벽돌",)},  # the shorter mark's family first, and with the longer key
+    {"b": ("벽돌",), "a_much_longer_key": ("돌",)},
+])
+def test_longest_first_does_not_depend_on_the_table_s_order_or_key_names(table):
+    assert vf._marks("벽돌", table) == {"b"}
+    assert vf._marks("돌벽", table) == {"a_much_longer_key"}
+    assert vf._marks("벽돌과 돌", table) == {"a_much_longer_key", "b"}
+
+
 def _korean_tables():
     return [("colours", vq._HAIR_COLOURS), ("lengths", vf._LENGTHS), ("finishes", vf._FINISH_WORDS)]
 
