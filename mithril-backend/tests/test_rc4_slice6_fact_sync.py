@@ -221,6 +221,12 @@ def test_native_voice_references_count_too_and_each_voice_is_named_once():
     laid = {"dialogueLayers": {"placed": [{"lineId": "l1", "speaker": "Mina", "voiceId": "x", "profile": mina["profile"]},
                                           {"lineId": "l2", "profile": jun["profile"]}, "junk"], "overflow": []}}
     assert _kinds(fs.voice_causes(laid, now)) == [(fs.VOICE, "mina")]
+    assert fs.voice_causes(laid, now)[0]["laid"] is True
+    # spot-check S-2: a laid line's voice is made again with the clip, never re-voiced (that lays the main line only)
+    item = fs.clip_item("S1", _clip(**laid), **_take_args(voices_now=now))
+    assert item["offers"] == [{"action": fs.REDRAW_CLIP, "paid": True}]
+    main = fs.clip_item("S1", _clip(lipsyncVoice=mina), **_take_args(voices_now=now))
+    assert main["offers"] == [{"action": fs.REVOICE_CLIP, "paid": True}] and "laid" not in main["causes"][0]
     assert fs.voice_causes({"dialogueLayers": {"placed": "x"}}, now) == []
     assert fs.voice_causes({"dialogueLayers": "x"}, now) == []
 
@@ -521,3 +527,22 @@ def test_the_report_counts_and_takes_the_worst_status():
                                  "byLayer": {"direction": 0, "frame": 0, "keyframe": 0, "clip": 1, "cut": 0}}
     assert fs.report(direction=direction, frames=[], keyframes=[unknown], clips=[], cuts=[])["status"] == fs.UNKNOWN
     assert fs.report(direction=direction, frames=[], keyframes=[], clips=[], cuts=[])["status"] == fs.CURRENT
+
+
+@pytest.mark.parametrize("field, before, after", [
+    ("display", {"ko": "미나"}, {"ko": "민아"}),
+    ("visibility", {"scar": {"shown": "hidden"}}, {"scar": {"shown": "shown"}}),
+    ("kind", "person", "creature"),
+    ("parts", ["base"], ["base", "face"]),
+])
+def test_a_redrawn_sheet_never_hides_another_change(field, before, after):
+    """Spot-check S-1: with the sheet redrawn, a change in any other field of the entry is the record's own kind (never
+    a picture alone, which the free update clears); the approval's own bookkeeping is no change."""
+    a = {"recordKey": "rec-mina", "kind": "person", "version": 1, "digest": "a", "facts": {}, "states": {},
+         "sheet": "s1", field: before}
+    b = {**a, "version": 2, "digest": "b", "sheet": "s2", field: after}
+    kinds = fs.fact_classes(a, b)
+    assert fs.PICTURE in kinds and len(kinds) == 2
+    assert fs.resync_blockers([fs.cause(k, "rec-mina") for k in kinds], contract_on=True)
+    assert fs.fact_classes({**a, field: before}, {**a, "version": 2, "digest": "b", "sheet": "s2", field: before}) == [
+        fs.PICTURE]

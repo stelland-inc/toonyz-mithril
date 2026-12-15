@@ -81,6 +81,10 @@ RESYNC_COVERED = frozenset({"picture"})
 RESYNC_UNCHECKED_CHANGE = "FACT_SYNC_REWRITE_NEEDED"
 
 _PERSON_KINDS = frozenset({"person", "creature", "placeholder", "narrator", "group"})
+# The package entry fields ``fact_classes`` reads finer (``facts``, ``states``, ``sheet``) or that only say which approval
+# it is (``recordKey``, ``version``, ``digest``). Spot-check S-1: any other field that differs (the names, the visibility
+# rules, the kind, the approved parts, the identities, the omitted facts) is the record's own kind, never a picture alone.
+_ENTRY_READ = frozenset({"recordKey", "version", "digest", "facts", "states", "sheet"})
 _SCALE_FIELDS = frozenset({"height", "size", "sizeClass", "build"})
 _STATE_KIND_CAUSE = {"outfit": OUTFIT, "age": AGE}
 
@@ -141,6 +145,8 @@ def fact_classes(earlier: dict[str, Any] | None, newer: dict[str, Any] | None) -
             out.add(_STATE_KIND_CAUSE.get(kinds.get(key), LOOK if base == CHARACTER else OBJECT))
     if earlier.get("sheet") != newer.get("sheet"):
         out.add(PICTURE)
+    if any(earlier.get(k) != newer.get(k) for k in {*earlier, *newer} - _ENTRY_READ):
+        out.add(base)
     return sorted(out, key=KINDS.index) or [base]
 
 
@@ -251,24 +257,24 @@ def _spoken(take: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
     or native clip), for a native clip ``referenceAudio`` (each with its ``profile``, CC-7), and for lines the dialogue
     director laid ``dialogueLayers.placed`` (each with its ``profile``)."""
     take = take or {}
-    entries: list[Any] = []
-    for field in ("lipsyncVoice", "referenceAudio"):
-        value = take.get(field)
-        entries.extend(value if isinstance(value, list) else [value])
-    # Re-review N-2: the lines the dialogue director laid, each with the profile that voiced it.
+    # Re-review N-2: the lines the dialogue director laid, each with the profile that voiced it; first, so a voice
+    # that spoke a laid line is named as laid (spot-check S-2: only a new clip lays them again).
     layers = take.get("dialogueLayers")
     placed = layers.get("placed") if isinstance(layers, dict) else None
-    entries.extend(placed if isinstance(placed, list) else [])
+    entries: list[tuple[Any, bool]] = [(e, True) for e in (placed if isinstance(placed, list) else [])]
+    for field in ("lipsyncVoice", "referenceAudio"):
+        value = take.get(field)
+        entries.extend((e, False) for e in (value if isinstance(value, list) else [value]))
     spoken: list[dict[str, Any]] = []
     dropped = False
-    for entry in entries:
+    for entry, laid in entries:
         if not isinstance(entry, dict):
             continue
         if entry.get("referencesDropped"):
             dropped = True
         profile = entry.get("profile")
         if isinstance(profile, dict) and (profile.get("docId") or profile.get("key")):
-            spoken.append(profile)
+            spoken.append({**profile, **({"_laid": True} if laid else {})})
     return spoken, dropped
 
 
@@ -290,7 +296,7 @@ def voice_causes(take: dict[str, Any] | None, voices_now: dict[str, dict[str, An
             now = by_key.get(profile.get("key"))
         if now is None or now.get("version") != profile.get("version"):
             out.append(cause(VOICE, profile.get("key") or profile.get("docId"), was=profile.get("version"),
-                             now=(now or {}).get("version")))
+                             now=(now or {}).get("version"), laid=True if profile.get("_laid") else None))
     return _unique(out)
 
 
@@ -452,7 +458,9 @@ def take_causes(take: dict[str, Any], *, frame: dict[str, Any] | None, now: dict
 def take_offers(causes: list[dict[str, Any]]) -> list[str]:
     """Voice alone: voice it again (no new picture). Anything else: make the clip again."""
     own = {c["kind"] for c in causes} - {UNCHECKED}
-    return [REVOICE_CLIP] if own == {VOICE} else [REDRAW_CLIP]
+    # Spot-check S-2: a re-voice lays the main line only; a laid line's voice needs the clip made again.
+    laid = any(c["kind"] == VOICE and c.get("laid") for c in causes)
+    return [REVOICE_CLIP] if own == {VOICE} and not laid else [REDRAW_CLIP]
 
 
 def clip_item(shot_id: str, clip: dict[str, Any], **take_args: Any) -> dict[str, Any]:
