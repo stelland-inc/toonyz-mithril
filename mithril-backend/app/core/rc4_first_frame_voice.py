@@ -13,7 +13,8 @@ first-frame mode was sent its keyframe as first frame *and* its voice references
 - the clip's ``voiceAfter`` mark: a first-frame voiced clip is shipped with Seedance's own voice and marked; a re-voice
   (Audio V5) lays the line in its approved voice, and ``cut_refusal`` keeps the unvoiced render out of the final cut
   until then. A shot the re-voice cannot voice is marked ``unavailable`` with the reason; it keeps Seedance's voice and
-  is shown as needing a listen (owner, 2026-12-15, Q1). A re-voice that failed is marked ``failed`` and the clip stays
+  is shown as needing a listen (owner, 2026-12-15, Q1); the cut refuses it until the project's owner (or an admin)
+  listened and marked its voice checked (``check_voice``, owner 2026-12-16; never set by the backend itself). A re-voice that failed is marked ``failed`` and the clip stays
   held from the cut until a re-voice succeeds or the clip is drawn again (owner, Q4).
 
 The bed (owner, 2026-12-15, Q2): the re-voice keeps Seedance's own track under the new voice, ducked while either
@@ -40,7 +41,8 @@ CHAINED = "chain"
 # Why a needed re-voice was not queued automatically.
 REVOICE_OFF = "revoice_off"
 QUEUE_FAILED = "queue_failed"
-# The cut's error code for a render that still waits for its voice, or whose re-voice failed (held).
+# The cut's error code for a render that still waits for its voice, whose re-voice failed (held), or that needs a listen
+# nobody has checked yet.
 CUT_PENDING = "voice_after_pending"
 # The bed under the new voice (owner Q2): Seedance's own track, at DUCK_GAIN while a voice speaks (about -26 dB: its own,
 # unapproved voice is in that track too), back at full level DUCK_FADE_SEC after it stops, ramping over DUCK_FADE_SEC.
@@ -48,6 +50,8 @@ DUCK_GAIN = 0.05
 DUCK_FADE_SEC = 0.15
 BED_DUCKED = "ducked"
 BED_NONE = "none"
+# Owner 2026-12-16: the clip field that records who listened to a "needs a listen" render and when (``check_voice``).
+CHECKED = "voiceChecked"
 
 
 def enabled(settings: Any) -> bool:
@@ -164,17 +168,69 @@ def needs_listen(clip: dict[str, Any] | None) -> bool:
         "videoKey")
 
 
+def voice_checked(clip: dict[str, Any] | None) -> bool:
+    """The owner (or an admin) listened to the clip's current render and marked its voice checked (owner 2026-12-16).
+    A check is about the render it names: a re-voice or a new draw is a new render, and clears it."""
+    clip = clip or {}
+    return bool(clip.get("videoKey")) and (clip.get(CHECKED) or {}).get("videoKey") == clip.get("videoKey")
+
+
+def unchecked(clip: dict[str, Any] | None) -> bool:
+    """The clip's current render needs a listen (owner Q1) and nobody has marked its voice checked yet."""
+    return needs_listen(clip) and not voice_checked(clip)
+
+
+def unchecked_render(clip: dict[str, Any] | None, video_key: str | None) -> bool:
+    """``video_key`` is a render of the clip that needs a listen and was not checked: the current one, or an older draw
+    whose history entry says so (``voiceUnchecked``)."""
+    if not video_key:
+        return False
+    clip = clip or {}
+    if clip.get("videoKey") == video_key and unchecked(clip):
+        return True
+    return any(h.get("videoKey") == video_key and h.get("voiceUnchecked") for h in clip.get("history") or [])
+
+
+class VoiceCheckRefusedError(Exception):
+    """Why the voice of a clip cannot be marked checked: ``code``, a plain message and the HTTP status."""
+
+    def __init__(self, code: str, message: str, status: int = 409) -> None:
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
+
+def check_voice(clip: dict[str, Any] | None, video_key: str, checker: dict[str, Any], at: Any) -> dict[str, Any]:
+    """Owner 2026-12-16: the clip fields that record that ``checker`` listened to ``video_key`` and found its voice right,
+    at ``at``. Only a render that needs a listen, only the one the person listened to (the clip's current render), and
+    once: a re-voice or a new draw clears it. Raises ``VoiceCheckRefusedError``."""
+    if clip is None:
+        raise VoiceCheckRefusedError("not_found", "The clip is gone", 404)
+    if not video_key or clip.get("videoKey") != video_key:
+        raise VoiceCheckRefusedError("clip_changed", "The clip changed after you listened to it: listen to the current clip "
+                                "first")
+    if not needs_listen(clip):
+        raise VoiceCheckRefusedError("not_needed", "This clip does not need a listen")
+    if voice_checked(clip):
+        raise VoiceCheckRefusedError("already_checked", "This clip's voice was already marked checked")
+    return {CHECKED: {"videoKey": video_key, "by": checker, "at": at}}
+
+
 def cut_refusal(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]]) -> str | None:
-    """The cut's refusal when a requested video is a render still waiting for its voice or held after a failed re-voice,
-    else None. The message names each group's shots."""
+    """The cut's refusal when a requested video is a render still waiting for its voice, held after a failed re-voice,
+    or needing a listen that nobody has checked yet (owner 2026-12-16), else None. The message names each group's
+    shots."""
     waiting_shots: list[str] = []
     held_shots: list[str] = []
+    listen_shots: list[str] = []
     for item in requested:
         clip = clips_by_shot.get(item["shot_id"])
+        if unchecked_render(clip, item.get("video_key")):
+            listen_shots.append(item["shot_id"])
+            continue
         if not waiting(clip, item.get("video_key")):
             continue
         (held_shots if held_render(clip, item.get("video_key")) else waiting_shots).append(item["shot_id"])
-    if not waiting_shots and not held_shots:
+    if not waiting_shots and not held_shots and not listen_shots:
         return None
     parts = []
     if waiting_shots:
@@ -183,6 +239,10 @@ def cut_refusal(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[s
     if held_shots:
         parts.append(f"the clip of {', '.join(held_shots)} is held: its new voice could not be added, so it would play "
                      "with a voice that is not approved (re-voice it to try again, or make the clip again)")
+    if listen_shots:
+        parts.append(f"the clip of {', '.join(listen_shots)} keeps the voice made with the video and nobody has checked "
+                     "it yet (listen to it, then mark the voice as checked; an older draw cannot be checked, so use the "
+                     "clip's current one)")
     return f"{CUT_PENDING}: {'; '.join(parts)}; the cut was not made"
 
 

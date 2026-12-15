@@ -29,6 +29,7 @@ from app.core import rc3_continuity_calibration as cal
 from app.core import rc3_derived, rc3_ledger, rc3_script, rc3_state_review, rc3_workflow
 from app.core import rc3_source_version as sv
 from app.core import rc4_direction_facts as dfacts
+from app.core import rc4_first_frame_voice as first_frame_voice
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.services import firestore as firestore_service
 from app.services import rc3_derived_inputs
@@ -72,6 +73,20 @@ class Rc3StateReviewAnswerRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
     # The item's latest answer as loaded (None for its first): a later answer supersedes it, never another (D-4).
     supersedes: str | None = None
+
+
+class Rc3ClipVoiceCheckRequest(BaseModel):
+    """CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video and found it
+    right. Who and when come from the server, never from this body; ``video_key`` is the render that was listened to."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    shot_id: str
+    video_key: str
+    approver_name: str = Field(default="", max_length=200)
 
 
 def _json(approval: dict[str, Any]) -> dict[str, Any]:
@@ -128,6 +143,25 @@ async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: Authentica
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] script of run {request.run_id} approved by {user.uid}")
     return {"approval": _json(approval)}
+
+
+@router.post("/clip-voice-check")
+async def check_rc3_clip_voice(request: Rc3ClipVoiceCheckRequest, user: AuthenticatedUser) -> dict:
+    """CC-13 (owner 2026-12-16): mark the voice of a clip that needs a listen as checked, so the cut may use it. The
+    project's owner or an admin only, as every approval; the backend never marks it by itself."""
+    await require_project_decider(request.project_id, user)
+    checker = {"id": user.uid, "name": request.approver_name}
+    try:
+        fields = await get_rc3_run_service().write_clip_voice_check(
+            request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id,
+            request.shot_id,
+            lambda clip: first_frame_voice.check_voice(clip, request.video_key, checker, datetime.now(UTC)),
+        )
+    except first_frame_voice.VoiceCheckRefusedError as refused:
+        raise HTTPException(status_code=refused.status,
+                            detail={"code": refused.code, "message": refused.message}) from refused
+    logger.info(f"[RC3-APPROVAL] voice of clip {request.shot_id} (plan {request.plan_id}) checked by {user.uid}")
+    return {"voiceChecked": _json(fields[first_frame_voice.CHECKED])}
 
 
 async def _changed_sheets_for_approval(

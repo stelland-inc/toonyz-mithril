@@ -75,6 +75,7 @@ export default function Rc3VideoStep() {
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
           seriesId={step.seriesId ?? null}
+          approver={step.approver}
           speakerVoices={speakerVoices}
           onChangeVoice={(variantId) => {
             // #1033 D12: the Sheets step scrolls to this character's voice picker, then clears the focus.
