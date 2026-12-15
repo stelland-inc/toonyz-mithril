@@ -50,21 +50,67 @@ FINISH_WORDS = [
     ("목재", "wood_panels"),
     ("brick", "brick"), ("bricks", "brick"), ("벽돌", "brick"),
     ("stone", "stone"), ("marble", "stone"), ("concrete", "stone"), ("granite", "stone"), ("돌", "stone"),
-    ("대리석", "stone"), ("콘크리트", "stone"),
+    ("석재", "stone"), ("대리석", "stone"), ("콘크리트", "stone"),
 ]
 
 
 @pytest.mark.parametrize("word, family", FINISH_WORDS)
 def test_each_wall_finish_word_names_its_structural_family(word, family):
-    families = vf.finish_families(f"{word} walls")
-    assert family in families and set(families) <= set(vf.STRUCTURAL)
-    if word != "벽돌":  # 벽돌 (brick) holds 돌 (stone): Korean marks match as parts, so it also reads stone
-        assert families == [family]
+    assert vf.finish_families(f"{word} walls") == [family]
 
 
 def test_the_finish_table_is_exactly_the_tested_words():
     assert {(w, k) for k, words in vf._FINISH_WORDS.items() for w in words} == set(FINISH_WORDS)
     assert sorted(vf._FINISH_WORDS) == sorted(vf.STRUCTURAL)
+
+
+# --- Korean marks: a shorter mark inside a longer one never matches on its own (coordinator, 2026-12-15) ------------
+
+
+@pytest.mark.parametrize("words, families", [
+    ("벽돌", ["brick"]),  # 벽돌 (brick) holds 돌 (stone): an approved brick wall never allows a stone answer
+    ("붉은 벽돌 벽", ["brick"]),
+    ("벽돌로 쌓은 벽", ["brick"]),  # a particle attached
+    ("돌", ["stone"]),
+    ("돌벽", ["stone"]),  # a compound: 돌 is still found
+    ("석재 마감", ["stone"]),
+    ("벽돌과 돌", ["brick", "stone"]),  # both named: both allowed
+    ("벽돌 위에 대리석", ["brick", "stone"]),
+    ("나무 패널과 벽돌", ["brick", "wood_panels"]),
+])
+def test_korean_finish_words_match_longest_first(words, families):
+    assert vf.finish_families(words) == families
+
+
+@pytest.mark.parametrize("table", [
+    {"a_much_longer_key": ("돌",), "b": ("벽돌",)},  # the shorter mark's family first, and with the longer key
+    {"b": ("벽돌",), "a_much_longer_key": ("돌",)},
+])
+def test_longest_first_does_not_depend_on_the_table_s_order_or_key_names(table):
+    assert vf._marks("벽돌", table) == {"b"}
+    assert vf._marks("돌벽", table) == {"a_much_longer_key"}
+    assert vf._marks("벽돌과 돌", table) == {"a_much_longer_key", "b"}
+
+
+def _korean_tables():
+    return [("colours", vq._HAIR_COLOURS), ("lengths", vf._LENGTHS), ("finishes", vf._FINISH_WORDS)]
+
+
+@pytest.mark.parametrize("name, table", _korean_tables())
+def test_each_korean_mark_alone_names_only_its_own_family(name, table):
+    for key, marks in table.items():
+        for mark in marks:
+            if not mark.isascii():
+                assert vf._marks(mark, table) == {key}, (name, mark)
+
+
+def test_the_only_korean_mark_inside_another_is_stone_in_brick():
+    # the audit of every Korean list this module reads (hair colours, hair lengths, finishes; the overhead words are
+    # ASCII): one mark held inside another, 돌 in 벽돌, which longest-first matching resolves
+    marks = [(m, name) for name, table in _korean_tables() for ms in table.values() for m in ms if not m.isascii()]
+    inside = sorted((a, b) for (a, _), (b, _) in ((x, y) for x in marks for y in marks) if a != b and a in b)
+    assert inside == [("돌", "벽돌")]
+    assert all(w.isascii() for w in vf.OVERHEAD)
 
 
 @pytest.mark.parametrize("angle", ["overhead", "birds_eye", "Birds eye", "birds-eye", "bird's_eye", "Bird's-eye",
