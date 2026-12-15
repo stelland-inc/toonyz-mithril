@@ -2189,7 +2189,17 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         **{k: previous[k] for k in ("envTrace", "runConfig") if previous.get(k) is not None},
         # CC-13: a first-frame render still waiting for its voice stays out of the cut from history too.
         **({"voicePending": True} if rc4_first_frame_voice.waiting(previous, previous.get("videoKey")) else {}),
+        # Slice 6 (rc4_fact_sync_enabled): what this draw was made from, so a cut that picks it later can be judged
+        # (an older entry without them is unchecked and is not cut in). Off: as before.
+        **({k: previous[k] for k in ("factGate", "renderContract") if previous.get(k) is not None}
+           if _fact_sync_on() else {}),
     }
+
+
+def _fact_sync_on() -> bool:
+    from app.services import rc4_fact_sync  # noqa: PLC0415
+
+    return rc4_fact_sync.enabled()
 
 
 def _line_key(lipsync: Any) -> list[Any]:

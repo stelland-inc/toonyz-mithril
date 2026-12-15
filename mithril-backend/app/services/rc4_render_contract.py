@@ -124,44 +124,58 @@ def aspect_of(aspect_ratio: Any) -> float:
     return world_service._aspect(aspect_ratio)
 
 
-async def for_clip(runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any],
-                   storyboard_doc: dict[str, Any], frame: dict[str, Any], shot_id: str, *,
-                   keyframe_fixes: bool) -> dict[str, Any]:
-    """S4-4: the clip's contract, from the same readers as its keyframe's. ``{ok, facts, factsDigest, sources, world,
-    extras, record, plan, rooms, findings}``. ``findings``: the clip holds when its keyframe has no contract, or one of
-    other facts or instructions. Never raises: a read that fails holds the clip (nothing is assumed)."""
+def compile_now(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frame: dict[str, Any], shot_id: str, *,
+                built: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None,
+                keyframe_fixes: bool) -> dict[str, Any]:
+    """S4-4: the contract ``shot_id`` is compiled from now, from reads already made (the Step 3 package ``built`` and the
+    approved places ``rooms``): ``{facts, factsDigest, sources, world, extras, record, plan, rooms}``. No read, nothing
+    made. Raises when the shot has no approved layout or cannot be planned (Slice 6 reads it for every shot of an
+    episode with one package read; ``for_clip`` for one clip)."""
     from app.core import rc3_direction, rc3_handoff_carry
     from app.core import rc3_world_model as wm
     from app.core import rc4_fact_gate as gate
     from app.services import rc3_world_model as world_service
     from app.services import rc4_fact_gate as gate_service
 
+    frame05 = next((f for f in ((storyboard_doc or {}).get("storyboard") or {}).get("frames") or []
+                    if f.get("shot_id") == shot_id), {}) or {}
+    place_ids = gate._place_ids(direction_doc, shot_id, frame05)
+    record = gate_service.place_world(rooms, place_ids, gate_service.shot_heights(built, direction_doc, shot_id))
+    if record is None:
+        raise ValueError("the shot has no approved layout")
+    handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
+    planned = world_service.plan_only(direction_doc, shot_id, record, handoff, frame.get("aspectRatio"))
+    if not planned.get("ok"):
+        raise ValueError(f"the shot cannot be planned ({(planned.get('trace') or {}).get('reason')})")
+    plan = planned["plan"]
+    world = wm.world_block(record, plan)
+    aspect = world_service._aspect(frame.get("aspectRatio"))
+    extras = contract.extras_line(contract.picture_extras(record, plan, aspect))
+    stand = ((direction_doc.get("viewpoints") or {}).get(shot_id) or {}).get("stand")
+    snapshot = contract.facts(record, plan, rooms, world_text=world, stand=stand)
+    sources = contract.sources_digest(frame05, rc3_direction.shot_text(direction_doc.get("direction") or {}, shot_id),
+                                      (direction_doc.get("viewpoints") or {}).get(shot_id))
+    return {"facts": snapshot, "factsDigest": contract.digest(snapshot), "sources": sources, "world": world,
+            "extras": extras, "record": record, "plan": plan, "rooms": rooms}
+
+
+async def for_clip(runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any],
+                   storyboard_doc: dict[str, Any], frame: dict[str, Any], shot_id: str, *,
+                   keyframe_fixes: bool) -> dict[str, Any]:
+    """S4-4: the clip's contract, from the same readers as its keyframe's. ``{ok, facts, factsDigest, sources, world,
+    extras, record, plan, rooms, findings}``. ``findings``: the clip holds when its keyframe has no contract, or one of
+    other facts or instructions. Never raises: a read that fails holds the clip (nothing is assumed)."""
+    from app.services import rc4_fact_gate as gate_service
+
     try:
         built, _refused = await gate_service.package(runs, project_id, run_id)
+        built, _refused = await gate_service.package(runs, project_id, run_id)
         rooms = await gate_service.approved_places(project_id)
-        frame05 = next((f for f in ((storyboard_doc or {}).get("storyboard") or {}).get("frames") or []
-                        if f.get("shot_id") == shot_id), {}) or {}
-        place_ids = gate._place_ids(direction_doc, shot_id, frame05)
-        record = gate_service.place_world(rooms, place_ids, gate_service.shot_heights(built, direction_doc, shot_id))
-        if record is None:
-            raise ValueError("the shot has no approved layout")
-        handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
-        planned = world_service.plan_only(direction_doc, shot_id, record, handoff, frame.get("aspectRatio"))
-        if not planned.get("ok"):
-            raise ValueError(f"the shot cannot be planned ({(planned.get('trace') or {}).get('reason')})")
-        plan = planned["plan"]
-        world = wm.world_block(record, plan)
-        aspect = world_service._aspect(frame.get("aspectRatio"))
-        extras = contract.extras_line(contract.picture_extras(record, plan, aspect))
-        stand = ((direction_doc.get("viewpoints") or {}).get(shot_id) or {}).get("stand")
-        snapshot = contract.facts(record, plan, rooms, world_text=world, stand=stand)
-        sources = contract.sources_digest(frame05, rc3_direction.shot_text(direction_doc.get("direction") or {},
-                                                                            shot_id),
-                                          (direction_doc.get("viewpoints") or {}).get(shot_id))
-        facts_digest = contract.digest(snapshot)
-        findings = contract.keyframe_findings(frame, facts_digest=facts_digest, sources=sources, shot_id=shot_id)
-        return {"ok": True, "facts": snapshot, "factsDigest": facts_digest, "sources": sources, "world": world,
-                "extras": extras, "record": record, "plan": plan, "rooms": rooms, "findings": findings}
+        compiled = compile_now(direction_doc, storyboard_doc, frame, shot_id, built=built, rooms=rooms,
+                               keyframe_fixes=keyframe_fixes)
+        findings = contract.keyframe_findings(frame, facts_digest=compiled["factsDigest"], sources=compiled["sources"],
+                                              shot_id=shot_id)
+        return {"ok": True, **compiled, "findings": findings}
     except Exception as exc:  # noqa: BLE001 - fail closed: the clip holds, nothing is rendered
         from app.core import rc3_scene_graph as sg
 
