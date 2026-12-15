@@ -101,7 +101,7 @@ _FINISH_WORDS = {
     "tiles": ("tile", "tiles", "tiled", "타일"),
     "wood_panels": ("wood", "wooden", "panel", "panels", "panelled", "paneled", "timber", "나무", "목재"),
     "brick": ("brick", "bricks", "벽돌"),
-    "stone": ("stone", "marble", "concrete", "granite", "돌", "대리석", "콘크리트"),
+    "stone": ("stone", "marble", "concrete", "granite", "돌", "석재", "대리석", "콘크리트"),
 }
 
 
@@ -135,8 +135,17 @@ def _words(text: Any) -> tuple[str, set[str]]:
 
 
 def _marks(text: Any, table: dict[str, tuple[str, ...]]) -> set[str]:
+    """The keys of ``table`` whose marks ``text`` holds: an ASCII mark as a whole word; a Korean one as a part of the
+    text (particles and compounds attach to it: 돌벽), longest first, each match masked, so a shorter mark inside a
+    longer one never matches on its own (벽돌, brick, holds 돌, stone)."""
     low, words = _words(text)
-    return {k for k, marks in table.items() if any((m in words) if m.isascii() else (m in low) for m in marks)}
+    found = {k for k, marks in table.items() if any(m in words for m in marks if m.isascii())}
+    korean = sorted(((m, k) for k, marks in table.items() for m in marks if not m.isascii()), key=lambda p: -len(p[0]))
+    for mark, key in korean:
+        if mark in low:
+            found.add(key)
+            low = low.replace(mark, " ")
+    return found
 
 
 def hair_colours(words: Any) -> list[str]:
