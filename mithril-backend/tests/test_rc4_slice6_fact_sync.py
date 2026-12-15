@@ -217,6 +217,12 @@ def test_native_voice_references_count_too_and_each_voice_is_named_once():
     assert _kinds(fs.voice_causes(dropped, None)) == [(fs.UNCHECKED, "voices")]
     assert _kinds(fs.voice_causes(native, None)) == [(fs.UNCHECKED, "voices")]
     assert fs.clip_item("S1", _clip(**native), **_take_args(voices_now=now))["status"] == fs.STALE
+    # re-review N-2: the lines the dialogue director laid
+    laid = {"dialogueLayers": {"placed": [{"lineId": "l1", "speaker": "Mina", "voiceId": "x", "profile": mina["profile"]},
+                                          {"lineId": "l2", "profile": jun["profile"]}, "junk"], "overflow": []}}
+    assert _kinds(fs.voice_causes(laid, now)) == [(fs.VOICE, "mina")]
+    assert fs.voice_causes({"dialogueLayers": {"placed": "x"}}, now) == []
+    assert fs.voice_causes({"dialogueLayers": "x"}, now) == []
 
 
 # --- items -----------------------------------------------------------------------------------------------------------------
@@ -269,7 +275,13 @@ def test_a_05_frame_is_stale_by_its_own_records_or_its_direction_shot_and_upstre
     outfit = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN2}), direction_changed=False,
                            direction=None, entries=entries, stored=stored)
     assert _kinds(outfit["causes"]) == [(fs.OUTFIT, "rec-mina")]
-    assert [o["action"] for o in outfit["offers"]] == [fs.RECOMPILE_FRAME, fs.REWRITE_STORYBOARD]
+    # re-review: the outfit check reads garment families only, so an outfit change needs the rewrite too
+    assert [o["action"] for o in outfit["offers"]] == [fs.REWRITE_STORYBOARD]
+    sheet = {"rec-mina": {**stored["rec-mina"], "version": 2, "sheet": "s2"}}
+    redrawn = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN2}), direction_changed=False,
+                            direction=None, entries=sheet, stored={"rec-mina": {**stored["rec-mina"], "sheet": "s1"}})
+    assert _kinds(redrawn["causes"]) == [(fs.PICTURE, "rec-mina")]
+    assert [o["action"] for o in redrawn["offers"]] == [fs.RECOMPILE_FRAME, fs.REWRITE_STORYBOARD]
     gender = {"rec-mina": {**entries["rec-mina"], "facts": {"shared.gender": "male"}}}
     was = {"rec-mina": {**stored["rec-mina"], "facts": {"shared.gender": "female"}}}
     assert [o["action"] for o in fs.frame_item(
@@ -290,6 +302,9 @@ def test_a_05_frame_is_stale_by_its_own_records_or_its_direction_shot_and_upstre
     assert [o["action"] for o in fs.frame_item(
         "S1", earlier=earlier, now=_versions(records={"rec-mina": PIN1}), direction_changed=True, direction=None,
         contract_on=True)["offers"]] == [fs.RECOMPILE_FRAME, fs.REWRITE_STORYBOARD]
+    # re-review N-3: with no earlier stamp the free update cannot succeed, so it is not offered
+    assert [o["action"] for o in fs.frame_item("S1", earlier=None, now={}, direction_changed=True, direction=None,
+                                               contract_on=True)["offers"]] == [fs.REWRITE_STORYBOARD]
     upstream = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN1}),
                              direction_changed=False, direction={"status": fs.STALE})
     assert upstream["status"] == fs.STALE and upstream["offers"] == []  # fix the Direction first
@@ -444,8 +459,10 @@ def test_the_cut_refuses_stale_and_unchecked_takes_and_names_them():
 
 def test_a_resync_clears_only_what_a_text_check_or_the_contract_covers():
     c = fs.cause
-    assert fs.resync_blockers([c(fs.OUTFIT, "a"), c(fs.OBJECT, "b"), c(fs.PICTURE, "a"), c(fs.UPSTREAM, "d"),
-                               c(fs.UNCHECKED, "x")], contract_on=False) == []
+    assert fs.resync_blockers([c(fs.PICTURE, "a"), c(fs.UPSTREAM, "d"), c(fs.UNCHECKED, "x")],
+                              contract_on=False) == []
+    # re-review: no text check fully covers an outfit or a prop
+    assert fs.resync_blockers([c(fs.OUTFIT, "a"), c(fs.OBJECT, "b")], contract_on=True) == [fs.OUTFIT, fs.OBJECT]
     assert fs.resync_blockers([c(fs.GENDER, "a"), c(fs.AGE, "a"), c(fs.GENDER, "b"), c(fs.LOOK, "a"),
                                c(fs.SCALE, "a"), c(fs.CHARACTER, "z")], contract_on=True) == [
         fs.GENDER, fs.AGE, fs.LOOK, fs.SCALE, fs.CHARACTER]

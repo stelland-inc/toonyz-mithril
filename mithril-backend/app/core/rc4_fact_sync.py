@@ -73,11 +73,11 @@ _GATE_KEYFRAME_STALE = "FACT_KEYFRAME_STALE"
 TEXT_HOLDS = frozenset({"FACT_DOOR_CONFLICT", "FACT_OUTFIT_CONFLICT", "FACT_FIRST_MOMENT", "FACT_OBJECT_CONFLICT",
                         "FACT_VIEWPOINT_CONFLICT"})
 
-# Review R-1: the record changes whose contradiction in 05's words the gate's own text checks find (``TEXT_HOLDS``: an
-# outfit, an object's design or material) or that no words describe (a redrawn sheet). Any other change (a gender, an
-# age, a look, a size, a record not known finer) is not checked against the words by anything, so a free update cannot
-# show the words fit it: the storyboard needs the model again.
-RESYNC_COVERED = frozenset({"outfit", "object", "picture"})
+# Review R-1 (and its re-review): the only record change a free 05 update clears is one no words describe (a redrawn
+# sheet). Every other change (a gender, an age, a look, a size, an outfit, a prop, a record not known finer) is not
+# fully checked against the words by anything (the outfit check reads garment families only; no check reads a Step 3
+# prop record), so a free update cannot show the words fit it: the storyboard needs the model again.
+RESYNC_COVERED = frozenset({"picture"})
 RESYNC_UNCHECKED_CHANGE = "FACT_SYNC_REWRITE_NEEDED"
 
 _PERSON_KINDS = frozenset({"person", "creature", "placeholder", "narrator", "group"})
@@ -248,12 +248,17 @@ def _unique(causes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _spoken(take: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
     """The Voice Bible profiles a take spoke, and whether a native render went out with its voice references dropped
     (review R-3). The voices are recorded as ``lipsyncVoice`` (one dict for a lip-synced or laid line, a list for a muxed
-    or native clip) and, for a native clip, ``referenceAudio`` (each with its ``profile``, CC-7)."""
+    or native clip), for a native clip ``referenceAudio`` (each with its ``profile``, CC-7), and for lines the dialogue
+    director laid ``dialogueLayers.placed`` (each with its ``profile``)."""
     take = take or {}
     entries: list[Any] = []
     for field in ("lipsyncVoice", "referenceAudio"):
         value = take.get(field)
         entries.extend(value if isinstance(value, list) else [value])
+    # Re-review N-2: the lines the dialogue director laid, each with the profile that voiced it.
+    layers = take.get("dialogueLayers")
+    placed = layers.get("placed") if isinstance(layers, dict) else None
+    entries.extend(placed if isinstance(placed, list) else [])
     spoken: list[dict[str, Any]] = []
     dropped = False
     for entry in entries:
@@ -361,7 +366,8 @@ def frame_item(shot_id: str, *, earlier: Any, now: dict[str, Any] | None, direct
     own = [c for c in causes if c["kind"] not in (UPSTREAM, UNCHECKED)]
     if not own:
         return item("frame", shot_id, causes, [])
-    free = not resync_blockers(own, contract_on=contract_on)
+    # Re-review N-3: a frame with no earlier stamp cannot be shown to fit for free (the update refuses it).
+    free = isinstance(versions, dict) and not resync_blockers(own, contract_on=contract_on)
     return item("frame", shot_id, causes, [RECOMPILE_FRAME, REWRITE_STORYBOARD] if free else [REWRITE_STORYBOARD])
 
 

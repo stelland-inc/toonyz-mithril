@@ -277,6 +277,28 @@ async def test_a_failed_read_is_never_judged_as_a_change(monkeypatch, readers, b
 
 
 @pytest.mark.asyncio
+async def test_no_contract_is_compiled_from_failed_reads(monkeypatch, readers):
+    """Re-review N-1: with the facts unreadable, the contract is not compiled (it would miss every height and name a
+    size change); the keyframe and the clip are unknown, with no invented reason."""
+    _switches(monkeypatch)
+    from app.services import rc4_render_contract as contract_service
+
+    compiled = []
+
+    def compile_now(direction_doc, storyboard_doc, frame, shot_id, **kwargs):
+        compiled.append(shot_id)
+        return {"facts": {"people": []}, "factsDigest": "F-missing-heights", "sources": "SRC"}
+
+    monkeypatch.setattr(contract_service, "compile_now", compile_now)
+    readers.built, readers.refused = None, "READ_FAILED"
+    report = await _report(_Runs())
+    assert compiled == []
+    for item in (*report["keyframes"], *report["clips"]):
+        assert item["status"] == fs.UNKNOWN
+        assert {c["kind"] for c in item["causes"]} == {fs.UNCHECKED}, item
+
+
+@pytest.mark.asyncio
 async def test_a_shot_whose_facts_cannot_be_read_is_unknown_alone(monkeypatch, readers):
     from app.services import rc4_fact_gate as gate_service
 
@@ -420,12 +442,11 @@ def resync_reads(monkeypatch, readers):
 async def test_the_05_update_checks_the_new_words_against_the_records_now(monkeypatch, resync_reads, readers):
     _switches(monkeypatch)
     runs = _Runs()
-    # The record moved from version 1 to 2 by its outfit alone, a change the outfit check covers.
-    outfit = {"kind": "outfit"}
+    # The record moved from version 1 to 2 by its redrawn sheet alone, which no words describe.
     readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
-        "kind": "person", "version": 1, "facts": {"states.s1.outfit": "apron"}, "states": {"s1": outfit}}}})}
-    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {"states.s1.outfit": "coat"},
-                                              "states": {"s1": outfit}}}}
+        "kind": "person", "version": 1, "facts": {}, "states": {}, "sheet": "s1"}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {}, "states": {},
+                                              "sheet": "s2"}}}
     checked = await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1",
                                          {"shot_id": "S1", "start_state": "new words"}, direction_id="d")
     assert checked["holds"] == [] and checked["stamp"]["versions"]["records"] == {"rec-mina": PIN2}
@@ -449,6 +470,22 @@ async def test_the_05_update_refuses_a_change_no_text_check_covers(monkeypatch, 
     check = lambda board: service.resync_check(runs, "p", "r", runs.direction, board, "S1", {"shot_id": "S1"},  # noqa
                                                direction_id="d")
     assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:gender"]
+    # re-review: an outfit change and a prop change are not fully checked against the words either
+    outfit = {"kind": "outfit"}
+    readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
+        "kind": "person", "version": 1, "facts": {"states.s1.outfit": "red hoodie"}, "states": {"s1": outfit}}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {
+        "states.s1.outfit": "blue hoodie"}, "states": {"s1": outfit}}}}
+    assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:outfit"]
+    readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
+        "kind": "prop", "version": 1, "facts": {"shared.colour": "silver"}, "states": {}}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "prop", "version": 2, "facts": {"shared.colour": "gold"},
+                                              "states": {}}}}
+    assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:object"]
+    readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
+        "kind": "person", "version": 1, "facts": {"shared.gender": "female"}, "states": {}}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {"shared.gender": "male"},
+                                              "states": {}}}}
     readers.stored = None  # the finer reason is not known: the record's own kind
     assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:character"]
     no_stamp = {**runs.storyboard, "factGate": {"shots": {}}}
@@ -672,14 +709,20 @@ async def test_the_accept_route_refuses_a_stale_cut_and_writes_nothing(monkeypat
 def test_a_history_entry_keeps_what_the_draw_was_made_from_only_while_on(monkeypatch):
     from app.workers.handlers import rc3_clip_generation as clip
 
-    previous = {"videoKey": "v1", "factGate": {"status": "pass"}, "renderContract": {"factsDigest": "F1"}}
+    laid = {"placed": [{"lineId": "l1", "profile": {"docId": "v-mina", "version": 2}}]}
+    refs = [{"speaker": "Mina", "profile": {"docId": "v-mina", "version": 2}}]
+    previous = {"videoKey": "v1", "factGate": {"status": "pass"}, "renderContract": {"factsDigest": "F1"},
+                "dialogueLayers": laid, "referenceAudio": refs}
     _switches(monkeypatch, sync=False)
     off = clip._draw_entry(previous)
-    assert "factGate" not in off and "renderContract" not in off
+    assert not {"factGate", "renderContract", "dialogueLayers", "referenceAudio"} & set(off)
     _switches(monkeypatch)
     on = clip._draw_entry(previous)
     assert on["factGate"] == {"status": "pass"} and on["renderContract"] == {"factsDigest": "F1"}
-    assert {k: v for k, v in on.items() if k not in ("factGate", "renderContract")} == off
+    # re-review N-2: the voices an older draw spoke stay with it
+    assert on["dialogueLayers"] == laid and on["referenceAudio"] == refs
+    added = ("factGate", "renderContract", "dialogueLayers", "referenceAudio")
+    assert {k: v for k, v in on.items() if k not in added} == off
     assert "factGate" not in clip._draw_entry({"videoKey": "v1"})
     _switches(monkeypatch, gate=False)
     assert "factGate" not in clip._draw_entry(previous)

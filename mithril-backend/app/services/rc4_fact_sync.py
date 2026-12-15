@@ -118,6 +118,10 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
             frame = by_shot.get(shot_id)
             if not frame or not frame.get("imageKey"):
                 continue
+            if shot_id in unreadable:
+                # Re-review N-1: compiled from failed reads (no heights, no places) it would name invented changes.
+                contract_now[shot_id] = None
+                continue
             try:
                 compiled = contract_service.compile_now(
                     direction_doc, storyboard_doc, frame, shot_id, built=built, rooms=rooms,
