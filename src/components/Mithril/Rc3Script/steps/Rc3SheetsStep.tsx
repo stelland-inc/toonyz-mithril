@@ -614,9 +614,13 @@ export default function Rc3SheetsStep() {
                                   <li key={sentence}>{sentence}</li>
                                 ))}
                               </ul>
-                              <Button variant="outline" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
-                                {t('rc3_sheets_person_remove_draw')}
-                              </Button>
+                              {state.personNothingLeft ? (
+                                <div data-testid={`sheet-person-nothing-left-${row.id}`}>{t('rc3_sheets_person_nothing_left')}</div>
+                              ) : (
+                                <Button variant="outline" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
+                                  {t('rc3_sheets_person_remove_draw')}
+                                </Button>
+                              )}
                             </div>
                           )}
                           {(() => {

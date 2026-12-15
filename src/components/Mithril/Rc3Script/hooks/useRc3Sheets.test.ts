@@ -1443,6 +1443,34 @@ describe('useRc3Sheets drawing (#1000)', () => {
       expect(hook.result.current.states['background:L_CAFE'].error).toBe('blocked');
     });
 
+    it('retries a refused default prompt without the person sentence while the description keeps another', async () => {
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A small cafe. A man sits at the counter.' })]);
+      fetchMock.mockResolvedValueOnce(fail(400, 'person')).mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+      const hook = await mount();
+      await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const retried = JSON.parse(fetchMock.mock.calls[1][1].body).prompt as string;
+      expect(retried).toContain('A small cafe.');
+      expect(retried).not.toContain('A man sits');
+      expect(m.uploadBackgroundImage).toHaveBeenCalled();
+    });
+
+    it('refuses, never sending the template alone, when every sentence of the description mentions a person', async () => {
+      // A refused prompt whose description is one sentence with a person word: stripping it would leave only the
+      // template ("no characters", style, "wide shot"), which draws a character on a blank set.
+      m.getBackgrounds.mockResolvedValue([bg({ description: 'A single-story building, a man sits by the basin.' })]);
+      fetchMock.mockResolvedValueOnce(fail(400, 'person'));
+      const hook = await mount();
+      await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(m.uploadBackgroundImage).not.toHaveBeenCalled();
+      const state = hook.result.current.states['background:L_CAFE'];
+      expect(state.status).toBe('failed');
+      expect(state.error).toContain('"man"');
+      expect(state.personSentences).toEqual(['A single-story building, a man sits by the basin.']);
+      expect(state.personNothingLeft).toBe(true);
+    });
+
     it('removeAndDraw saves the stripped text as the edit, then draws it', async () => {
       m.getBackgrounds.mockResolvedValue([editedBg('A cafe. A man sits at the counter.')]);
       fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
