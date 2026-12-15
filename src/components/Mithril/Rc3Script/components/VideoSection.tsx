@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Rc3Progress } from "./Rc3Progress";
 import { variantWord } from "./variantWord";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { FactSyncPanel } from "./FactSyncPanel";
 import { entityLabels, spellId, type StoryEntity } from "../utils/entityLabels";
 import { DurationPlanPanel } from "./DurationPlanPanel";
 import { VoiceGatePanel } from "./VoiceGatePanel";
@@ -923,6 +924,9 @@ function ShotRow({
   );
 }
 
+/** Slice 6: the outputs the video plan lists. */
+const PLAN_SYNC_LAYERS = ["clip", "cut"] as const;
+
 interface PlanDetailProps {
   projectId: string;
   run: Rc3Run;
@@ -952,7 +956,10 @@ function PlanDetail({
 }: PlanDetailProps) {
   const { t } = useLanguage();
   // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
-  const voiceDelivery = Boolean(useRc3Config()?.voiceDelivery);
+  const planConfig = useRc3Config();
+  const voiceDelivery = Boolean(planConfig?.voiceDelivery);
+  // Slice 6: fact synchronisation runs (the server says so only while its switch is on).
+  const factSync = Boolean(planConfig?.factSync);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   // Owner decision R3: the Voice Bible as it is now, read only when a clip carries a Voice Bible record.
   const voiceProfiles = useRc3VoiceProfiles(projectId, seriesId, clips.some((clip) => singleClipVoice(clip.lipsyncVoice)?.profile));
@@ -1168,6 +1175,18 @@ function PlanDetail({
 
   return (
     <div className="space-y-5" data-testid="video-plan-detail">
+      {/* Slice 6: clips and finished videos made from approved details that changed since; only while the switch is on. */}
+      <FactSyncPanel
+        enabled={factSync}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        planId={plan.id}
+        layers={PLAN_SYNC_LAYERS}
+        refresh={clips.map((clip) => `${clip.shotId}:${clip.videoKey ?? ""}:${clip.chosenVideoKey ?? ""}`).join(",")}
+        testId="plan-fact-sync"
+      />
       {/* Where the plan stands, what it costs, and the main actions */}
       <section className="space-y-4 rounded-3xl border border-line bg-surface-raised/30 p-5 shadow-card">
         <div className="flex flex-wrap items-center gap-2.5">

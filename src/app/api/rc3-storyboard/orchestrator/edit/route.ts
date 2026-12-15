@@ -24,8 +24,9 @@ interface Rc3StoryboardEditBody {
   sourceKo?: Record<string, string | null>;
   reason?: string;
   /** `keep`: keep this frame as it is and clear its "direction changed" note (#1027). `recompile` (Slice 4): write
-   * it again from the current Direction and the approved facts. */
-  reset?: "shot" | "all" | "keep" | "recompile";
+   * it again from the current Direction and the approved facts. `resync` (Slice 6): check its words again against the
+   * approved facts now and, when they still hold, mark it made from them. */
+  reset?: "shot" | "all" | "keep" | "recompile" | "resync";
 }
 
 export async function POST(request: NextRequest) {

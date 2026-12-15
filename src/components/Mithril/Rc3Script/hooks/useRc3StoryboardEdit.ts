@@ -132,5 +132,9 @@ export function useRc3StoryboardEdit({
    * removed; nothing appended). One `recompile` record. */
   const recompile = useCallback((shotId: string) => send(shotId, { reset: 'recompile' }), [send]);
 
-  return { save, reset, keep, recompile, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
+  /** Slice 6: check one frame's words again against the approved facts now (rewritten first with the contract on) and,
+   * when no sentence contradicts them, mark it made from them. Free: no model is called. One `resync` record. */
+  const resync = useCallback((shotId: string) => send(shotId, { reset: 'resync' }), [send]);
+
+  return { save, reset, keep, recompile, resync, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
 }
