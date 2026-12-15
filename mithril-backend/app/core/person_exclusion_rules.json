@@ -7,5 +7,5 @@
   ],
   "personNoun": "(?:characters?|people|persons?|humans?|figures?|silhouettes?|bodies|body|faces?|hands?|feet|foot|footprints?|crowds?|men|man|women|woman|children|child)",
   "negation": "\\b(?:no|without|free of|devoid of)\\s+{noun}(?:\\s*(?:,\\s*(?:or|nor)?|or|nor)\\s*(?:no\\s+)?{noun})*\\b",
-  "benign": "\\b(?:bod(?:y|ies) of (?:water|land|work)|square[- ](?:foot|feet)|man-made)\\b"
+  "benign": "\\b(?:bod(?:y|ies) of (?:water|land|work)|bod(?:y|ies)[- ]washing|square[- ](?:foot|feet)|man-made)\\b"
 }

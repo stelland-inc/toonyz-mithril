@@ -3301,6 +3301,7 @@ rc3_sheets_references_remove,삭제,,Remove
 rc3_sheets_references_remove_n,참고 이미지 {n} 삭제,,Remove reference image {n},,,,,,
 rc3_sheets_person_found,사람이 언급된 문장:,,Sentences that mention a person:
 rc3_sheets_person_remove_draw,제거하고 그리기,,Remove and draw
+rc3_sheets_person_nothing_left,이 문장들을 빼면 그릴 장면이 남지 않습니다. 설명을 고친 뒤 다시 그려 주세요.,,Removing these sentences leaves nothing to draw. Edit the description, then draw again.
 rc3_script_edit_tab,대사·장면 수정,,Edit lines,,,,,,
 rc3_script_edit_intro,"줄 단위로 문장과 화자를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 연출·콘티는 낡은 것으로 표시됩니다.",,"Fix a beat's text or speaker line by line. An edit clears the approval, and earlier directions and storyboards are marked stale."
 rc3_script_edit_scene,장면 {n},,Scene {n}

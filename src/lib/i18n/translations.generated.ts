@@ -3293,6 +3293,7 @@ export const TRANSLATIONS = {
   rc3_sheets_references_remove_n: { ko: "참고 이미지 {n} 삭제", en: "Remove reference image {n}" },
   rc3_sheets_person_found: { ko: "사람이 언급된 문장:", en: "Sentences that mention a person:" },
   rc3_sheets_person_remove_draw: { ko: "제거하고 그리기", en: "Remove and draw" },
+  rc3_sheets_person_nothing_left: { ko: "이 문장들을 빼면 그릴 장면이 남지 않습니다. 설명을 고친 뒤 다시 그려 주세요.", en: "Removing these sentences leaves nothing to draw. Edit the description", "zh-TW": " then draw again." },
   rc3_script_edit_tab: { ko: "대사·장면 수정", en: "Edit lines" },
   rc3_script_edit_intro: { ko: "줄 단위로 문장과 화자를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 연출·콘티는 낡은 것으로 표시됩니다.", en: "Fix a beat's text or speaker line by line. An edit clears the approval, and earlier directions and storyboards are marked stale." },
   rc3_script_edit_scene: { ko: "장면 {n}", en: "Scene {n}" },

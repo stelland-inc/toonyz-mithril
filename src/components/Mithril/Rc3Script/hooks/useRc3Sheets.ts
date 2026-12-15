@@ -115,6 +115,8 @@ export interface Rc3SheetState {
   styleDrift?: boolean;
   /** Background prompt sentences that mention a person (D11); the row offers "Remove and draw". */
   personSentences?: string[];
+  /** Every sentence of the description mentions a person: the row asks for a new description, not "Remove and draw". */
+  personNothingLeft?: boolean;
 }
 
 /** Why a restore failed (#1020 S7), or `generic` for anything else (network, rules). */
@@ -304,7 +306,9 @@ const readAtPress: Rc3DrawIdentity = async (pid) => {
 class PersonGuardError extends Error {
   constructor(
     message: string,
-    readonly sentences: string[]
+    readonly sentences: string[],
+    /** Every sentence of the description mentions a person: removing them leaves nothing to draw. */
+    readonly nothingLeft = false
   ) {
     super(message);
   }
@@ -1108,7 +1112,14 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           personAssocSentences(original)
         );
       }
-      // The person-exclusion guard 400s on any mention of a person: drop those sentences, retry once.
+      // The person-exclusion guard 400s on any mention of a person: drop those sentences, retry once. When every
+      // sentence of the description has one, dropping them would send the template alone (style, "no characters",
+      // "wide shot"), and the model draws a character on a blank set: refuse instead, and show the sentences.
+      const description = promptDescription(row, { setText: Boolean(configRef.current?.backgroundSetText) }) || row.label;
+      const hit = findPersonAssoc(description);
+      if (hit && stripPersonAssoc(description) === description) {
+        throw new PersonGuardError(personAssocMessage(hit), personAssocSentences(description), true);
+      }
       const stripped = stripPersonAssoc(original);
       if (stripped !== original && findPersonAssoc(original) !== null) {
         used = stripped;
@@ -1264,6 +1275,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           status: 'failed',
           error: message(err, 'Sheet generation failed.'),
           ...(err instanceof PersonGuardError && err.sentences.length > 0 && { personSentences: err.sentences }),
+          ...(err instanceof PersonGuardError && err.nothingLeft && { personNothingLeft: true }),
         });
       } finally {
         drawingRef.current.delete(key);
