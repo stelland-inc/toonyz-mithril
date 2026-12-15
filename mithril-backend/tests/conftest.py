@@ -36,8 +36,14 @@ os.environ["CLOUDSDK_CONFIG"] = os.path.join(tempfile.gettempdir(), f"mithril-te
 @pytest.fixture(autouse=True)
 def rc3_project_language(monkeypatch):
     """#1122: ``call_stage`` reads the project's ``outputLanguage``. Here every project is Korean unless a test
-    replaces ``rc3_calls.get_rc3_run_service`` itself."""
-    from app.workers.handlers import rc3_calls
+    replaces ``rc3_calls.get_rc3_run_service`` itself.
+
+    CI's prompt-guard job installs only pytest, pydantic and jsonschema (``.github/workflows/ci.yml``), so
+    ``rc3_calls`` cannot be imported there; no test that job runs calls a stage, so there is nothing to patch."""
+    try:
+        from app.workers.handlers import rc3_calls
+    except ModuleNotFoundError:
+        return
 
     class Projects:
         async def get_project(self, project_id):
