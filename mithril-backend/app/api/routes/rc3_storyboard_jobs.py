@@ -251,12 +251,12 @@ async def edit_rc3_storyboard(
             try:
                 checked = await fact_sync_service.resync_check(
                     service, request.project_id, request.run_id, direction, doc, request.shot_id,
-                    rc3_storyboard._find_frame(new_storyboard, request.shot_id))
+                    rc3_storyboard._find_frame(new_storyboard, request.shot_id), direction_id=request.direction_id)
             except fact_sync_service.ResyncUnavailableError as exc:
                 raise _edit_error("resync_unavailable", f"The approved facts could not be read: {exc}")
             if checked["holds"]:
-                raise _edit_error("resync_needs_rewrite", "This frame's words still contradict an approved fact; "
-                                  "write the storyboard again for it", checked["holds"])
+                raise _edit_error("resync_needs_rewrite", "This frame's words contradict an approved fact, or changed "
+                                  "since in a way no check covers; write the storyboard again for it", checked["holds"])
             fact_stamps = {request.shot_id: checked["stamp"]}
         elif request.reset == "shot":
             if not request.shot_id:

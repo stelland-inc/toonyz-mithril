@@ -73,6 +73,13 @@ _GATE_KEYFRAME_STALE = "FACT_KEYFRAME_STALE"
 TEXT_HOLDS = frozenset({"FACT_DOOR_CONFLICT", "FACT_OUTFIT_CONFLICT", "FACT_FIRST_MOMENT", "FACT_OBJECT_CONFLICT",
                         "FACT_VIEWPOINT_CONFLICT"})
 
+# Review R-1: the record changes whose contradiction in 05's words the gate's own text checks find (``TEXT_HOLDS``: an
+# outfit, an object's design or material) or that no words describe (a redrawn sheet). Any other change (a gender, an
+# age, a look, a size, a record not known finer) is not checked against the words by anything, so a free update cannot
+# show the words fit it: the storyboard needs the model again.
+RESYNC_COVERED = frozenset({"outfit", "object", "picture"})
+RESYNC_UNCHECKED_CHANGE = "FACT_SYNC_REWRITE_NEEDED"
+
 _PERSON_KINDS = frozenset({"person", "creature", "placeholder", "narrator", "group"})
 _SCALE_FIELDS = frozenset({"height", "size", "sizeClass", "build"})
 _STATE_KIND_CAUSE = {"outfit": OUTFIT, "age": AGE}
@@ -238,21 +245,40 @@ def _unique(causes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def voice_causes(take: dict[str, Any] | None, voices_now: dict[str, dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """S6-1: each Voice Bible profile a take spoke (``lipsyncVoice.profile`` and, CC-7, ``voices[].profile``) whose
-    version is no longer the profile's version now: a ``voice`` reason. ``voices_now`` (``{docId: profile}``) None: the
-    Bible could not be read, so a take that spoke a profile is ``unchecked``. A profile gone from the Bible: ``voice``."""
+def _spoken(take: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
+    """The Voice Bible profiles a take spoke, and whether a native render went out with its voice references dropped
+    (review R-3). The voices are recorded as ``lipsyncVoice`` (one dict for a lip-synced or laid line, a list for a muxed
+    or native clip) and, for a native clip, ``referenceAudio`` (each with its ``profile``, CC-7)."""
+    take = take or {}
+    entries: list[Any] = []
+    for field in ("lipsyncVoice", "referenceAudio"):
+        value = take.get(field)
+        entries.extend(value if isinstance(value, list) else [value])
     spoken: list[dict[str, Any]] = []
-    for entry in [(take or {}).get("lipsyncVoice"), *((take or {}).get("voices") or [])]:
-        profile = (entry or {}).get("profile") if isinstance(entry, dict) else None
+    dropped = False
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("referencesDropped"):
+            dropped = True
+        profile = entry.get("profile")
         if isinstance(profile, dict) and (profile.get("docId") or profile.get("key")):
             spoken.append(profile)
+    return spoken, dropped
+
+
+def voice_causes(take: dict[str, Any] | None, voices_now: dict[str, dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """S6-1: each Voice Bible profile a take spoke (``_spoken``) whose version is no longer the profile's version now: a
+    ``voice`` reason. A native render whose voice references were dropped spoke no approved voice: ``unchecked``.
+    ``voices_now`` (``{docId: profile}``) None: the Bible could not be read, so a take that spoke a profile is
+    ``unchecked``. A profile gone from the Bible: ``voice``."""
+    spoken, dropped = _spoken(take)
+    out: list[dict[str, Any]] = [cause(UNCHECKED, "voices")] if dropped else []
     if not spoken:
-        return []
+        return out
     if voices_now is None:
-        return [cause(UNCHECKED, "voices")]
+        return _unique([*out, cause(UNCHECKED, "voices")])
     by_key = {p.get("characterKey"): p for p in voices_now.values() if isinstance(p, dict)}
-    out: list[dict[str, Any]] = []
     for profile in spoken:
         now = voices_now.get(profile.get("docId")) if profile.get("docId") else None
         if now is None:
@@ -261,9 +287,6 @@ def voice_causes(take: dict[str, Any] | None, voices_now: dict[str, dict[str, An
             out.append(cause(VOICE, profile.get("key") or profile.get("docId"), was=profile.get("version"),
                              now=(now or {}).get("version")))
     return _unique(out)
-
-
-# --- items -----------------------------------------------------------------------------------------------------------
 
 
 def offer(action: str) -> dict[str, Any]:
@@ -302,23 +325,44 @@ def direction_item(record: dict[str, Any] | None, *, entries: dict[str, Any] | N
     return item("direction", "direction", causes or [cause(CHARACTER, "records")], [REMAKE_DIRECTION])
 
 
+def resync_blockers(causes: list[dict[str, Any]], *, contract_on: bool) -> list[str]:
+    """Review R-1, R-2: the reasons a free 05 update cannot clear, by kind, once each: a record change no text check
+    covers (``RESYNC_COVERED``), and a changed Direction shot without the render contract (nothing rewrites the words
+    from it then). Empty: the update may check the words and record them as current."""
+    out: list[str] = []
+    for c in causes:
+        kind = c["kind"]
+        if kind in (UPSTREAM, UNCHECKED) or kind in RESYNC_COVERED or (kind == INSTRUCTIONS and contract_on):
+            continue
+        if kind not in out:
+            out.append(kind)
+    return out
+
+
 def frame_item(shot_id: str, *, earlier: Any, now: dict[str, Any] | None, direction_changed: bool,
-               direction: dict[str, Any] | None, **record_args: Any) -> dict[str, Any]:
+               direction: dict[str, Any] | None, contract_on: bool = False, **record_args: Any) -> dict[str, Any]:
     """A 05 frame: a record its words were written from has a new version since (``rc4_fact_gate.stale``'s rule; a
     redrawn picture is no reason, the keyframe uses the new one), its Direction shot changed since (#1027), or its
-    Direction is stale. A storyboard made with the gate off recorded nothing: ``unchecked``."""
+    Direction is stale. A storyboard made with the gate off recorded nothing: ``unchecked``; ``now`` None (the facts
+    now could not be read, review R-4): ``unchecked``. The free update is offered only when it can clear every reason
+    (``resync_blockers``); else only the rewrite."""
     causes: list[dict[str, Any]] = []
     versions = (earlier or {}).get("versions") if isinstance(earlier, dict) else None
     if not isinstance(versions, dict):
         causes.append(cause(UNCHECKED, shot_id))
+    elif now is None:
+        causes.append(cause(UNCHECKED, "reads"))
     else:
-        causes.extend(record_causes(versions.get("records"), (now or {}).get("records"), **record_args))
+        causes.extend(record_causes(versions.get("records"), now.get("records"), **record_args))
     if direction_changed:
         causes.append(cause(INSTRUCTIONS, shot_id))
     if (direction or {}).get("status") == STALE:
         causes.append(cause(UPSTREAM, "direction"))
     own = [c for c in causes if c["kind"] not in (UPSTREAM, UNCHECKED)]
-    return item("frame", shot_id, causes, [RECOMPILE_FRAME, REWRITE_STORYBOARD] if own else [])
+    if not own:
+        return item("frame", shot_id, causes, [])
+    free = not resync_blockers(own, contract_on=contract_on)
+    return item("frame", shot_id, causes, [RECOMPILE_FRAME, REWRITE_STORYBOARD] if free else [REWRITE_STORYBOARD])
 
 
 def keyframe_item(shot_id: str, frame: dict[str, Any], *, now: dict[str, Any] | None, gate_stale: bool,
@@ -335,6 +379,8 @@ def keyframe_item(shot_id: str, frame: dict[str, Any], *, now: dict[str, Any] | 
         "imageKey") and isinstance(record.get("snapshot"), dict))
     if not passed:
         causes.append(cause(UNCHECKED, shot_id))
+    elif now is None:
+        causes.append(cause(UNCHECKED, "reads"))
     else:
         drawn = record.get("versions") or {}
         if drawn.get("base") != (now or {}).get("base"):
@@ -367,6 +413,8 @@ def take_causes(take: dict[str, Any], *, frame: dict[str, Any] | None, now: dict
     record = take.get("factGate") if isinstance(take.get("factGate"), dict) else None
     if record is None or record.get("status") != _GATE_PASS or record.get("videoKey") != take.get("videoKey"):
         causes.append(cause(UNCHECKED, "take"))
+    elif now is None:
+        causes.append(cause(UNCHECKED, "reads"))
     else:
         drawn = record.get("versions") or {}
         if drawn.get("base") != (now or {}).get("base"):
@@ -485,12 +533,20 @@ def cut_refusal(takes: list[dict[str, Any]]) -> str | None:
 
 
 def accept_refusal(cut: dict[str, Any] | None) -> str | None:
-    """S6-2: a cut made from a take that is stale now cannot be accepted as the final video."""
-    if (cut or {}).get("status") != STALE:
+    """S6-2: a cut made from a take that is stale now cannot be accepted as the final video; nor one whose takes show
+    nothing of what they were made from (review R-5: unknown is never current; the cut is free to make again)."""
+    status = (cut or {}).get("status")
+    if status == CURRENT:
         return None
-    shots = [c["subject"] for c in cut.get("causes") or [] if c.get("kind") == UPSTREAM]
-    return ("This cut uses clips made before an approved fact changed"
-            + (f" ({_named(shots)})" if shots else "") + "; make them and the cut again before it can be the final video")
+    if status == STALE:
+        shots = [c["subject"] for c in cut.get("causes") or [] if c.get("kind") == UPSTREAM]
+        return ("This cut uses clips made before an approved fact changed"
+                + (f" ({_named(shots)})" if shots else "")
+                + "; make them and the cut again before it can be the final video")
+    shots = [c["subject"] for c in (cut or {}).get("causes") or [] if c.get("kind") == UNCHECKED]
+    return ("Nothing shows what some clips of this cut were made from"
+            + (f" ({_named(shots)})" if shots else "")
+            + "; make the cut again from their newest takes before it can be the final video")
 
 
 def text_holds(result: dict[str, Any] | None) -> list[str]:

@@ -6227,7 +6227,7 @@ export const TRANSLATIONS = {
   rc4_fs_paid: { ko: "유료 · 해당 단계에서 직접 시작", en: "paid · start it from its own step" },
   rc4_fs_final_video: { ko: "지금 프로젝트의 완성 영상입니다", en: "This is the project's finished video now" },
   rc4_fs_resync_done: { ko: "장면 설명이 지금 승인된 내용과 맞습니다.", en: "The words match the details approved now." },
-  rc4_fs_resync_needs_rewrite: { ko: "장면 설명이 지금 승인된 내용과 맞지 않습니다. 스토리보드를 다시 써야 합니다(유료).", en: "The words contradict the details approved now. The storyboard needs writing again (paid)." },
+  rc4_fs_resync_needs_rewrite: { ko: "이 장면 설명은 무료로 다시 확인할 수 없거나 지금 승인된 내용과 맞지 않습니다. 스토리보드를 다시 써야 합니다(유료).", en: "These words contradict the details approved now, or changed in a way no free check covers. The storyboard needs writing again (paid)." },
   rc4_fs_resync_failed: { ko: "장면 설명을 다시 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", en: "Could not check the words again. Try again in a moment." },
   rc4_fs_more: { ko: "그 밖에 {n}개", en: "and {n} more" },
 } as const;

@@ -56,6 +56,7 @@ class _Runs:
                      {"cutId": "c0", "status": "failed"}]
         self.voices = [{"docId": "v-mina", "characterKey": "mina", "version": 3}]
         self.project = {"finalVideoUrl": "https://cdn/cut.mp4"}
+        self.sheets = []
         self.direction = {"direction": {"shots": []}}
         self.storyboard = {"storyboard": {"frames": [{"shot_id": "S1"}]},
                            "factGate": {"shots": {"S1": {"status": "pass", "versions": V1}}}}
@@ -77,6 +78,11 @@ class _Runs:
         if self.voices is None:
             raise RuntimeError("bible down")
         return copy.deepcopy(self.voices)
+
+    async def list_state_sheets(self, project_id):
+        if self.sheets is None:
+            raise RuntimeError("sheets down")
+        return copy.deepcopy(self.sheets)
 
     async def get_project(self, project_id):
         return self.project
@@ -100,13 +106,17 @@ def readers(monkeypatch):
     state = SimpleNamespace(now=V1, findings=[], built={"entries": {}}, refused=None, cc3={"status": "current"},
                             compiled={"facts": FACTS, "factsDigest": "F1", "sources": "SRC"}, compile_error=None,
                             stored=None, takes={"c1": [{"shot_id": "S1", "video_key": "v1"}]}, job_error=None,
-                            shots=["S1"], gate_kwargs=None, package_calls=0, changed=[])
+                            shots=["S1"], gate_kwargs=None, package_calls=0, changed=[],
+                            places_error=None, places_strict=None)
 
     async def package(runs, project_id, run_id):
         state.package_calls += 1
         return state.built, state.refused
 
     async def approved_places(project_id, strict=False):
+        state.places_strict = strict
+        if state.places_error:
+            raise state.places_error
         return {}
 
     async def state_sheets_for(runs, project_id, candidates, always=False):
@@ -243,6 +253,73 @@ async def test_what_cannot_be_read_is_unknown_never_current(monkeypatch, readers
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("break_it, note", [("places", "places:not_read"), ("sheets", "state_sheets:not_read"),
+                                            ("package", "step3_package:READ_FAILED")])
+async def test_a_failed_read_is_never_judged_as_a_change(monkeypatch, readers, break_it, note):
+    """Review R-4: with the facts unreadable, nothing made from them is stale with an invented reason: every frame,
+    keyframe and clip is unknown (and still refused in a cut). The places are read strictly."""
+    _switches(monkeypatch)
+    readers.now = V2  # what an empty read would compare as a change
+    runs = _Runs()
+    if break_it == "places":
+        readers.places_error = RuntimeError("down")
+    elif break_it == "sheets":
+        runs.sheets = None
+    else:
+        readers.built, readers.refused = None, "READ_FAILED"
+    report = await _report(runs)
+    assert readers.places_strict is True
+    for item in (*report["frames"], *report["keyframes"], *report["clips"]):
+        assert item["status"] == fs.UNKNOWN, item
+        assert ("unchecked", "reads") in {(c["kind"], c["subject"]) for c in item["causes"]}
+    assert report["cuts"][0]["status"] == fs.UNKNOWN and note in report["notes"]
+    assert report["summary"]["stale"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_shot_whose_facts_cannot_be_read_is_unknown_alone(monkeypatch, readers):
+    from app.services import rc4_fact_gate as gate_service
+
+    _switches(monkeypatch)
+    readers.now = V2
+    readers.shots = ["S1", "S2"]
+    real = gate_service.step6_shots
+
+    def step6(*a, **k):
+        out = real(*a, **k)
+        out["shots"]["S2"]["findings"] = [{"code": "FACT_SOURCE_UNAVAILABLE", "level": "hold"}]
+        return out
+
+    monkeypatch.setattr(gate_service, "step6_shots", step6)
+    runs = _Runs()
+    runs.storyboard = {**runs.storyboard, "factGate": {"shots": {s: {"status": "pass", "versions": V1}
+                                                                 for s in ("S1", "S2")}}}
+    report = await _report(runs, plan_id=None)
+    assert {f["id"]: f["status"] for f in report["frames"]} == {"S1": fs.STALE, "S2": fs.UNKNOWN}
+
+
+@pytest.mark.asyncio
+async def test_the_newest_cuts_are_read_and_the_final_video_always(monkeypatch, readers):
+    """Review R-8: newest first by when they were made, the project's final video first of all, the rest noted."""
+    from datetime import datetime, timezone
+
+    _switches(monkeypatch)
+    monkeypatch.setattr(service, "MOST_CUTS", 2)
+    at = lambda day: datetime(2026, 12, day, tzinfo=timezone.utc)  # noqa: E731
+    runs = _Runs()
+    runs.cuts = [{"cutId": "a-old-final", "status": "completed", "videoUrl": "https://cdn/cut.mp4", "createdAt": at(1)},
+                 {"cutId": "b", "status": "completed", "videoUrl": "u-b", "createdAt": at(3)},
+                 {"cutId": "c", "status": "completed", "videoUrl": "u-c", "createdAt": at(5)},
+                 {"cutId": "d-no-time", "status": "completed", "videoUrl": "u-d"},
+                 {"cutId": "e", "status": "failed", "createdAt": at(9)}]
+    report = await _report(runs)
+    assert [c["id"] for c in report["cuts"]] == ["a-old-final", "c"]
+    assert report["cuts"][0]["finalVideo"] is True
+    assert "cuts:2_older_not_read" in report["notes"]
+    assert [c["cutId"] for c in service._newest_cuts(runs.cuts[:4], None)] == ["c", "b", "a-old-final", "d-no-time"]
+
+
+@pytest.mark.asyncio
 async def test_without_a_plan_no_clip_cut_or_voice_is_read(monkeypatch, readers):
     _switches(monkeypatch)
     runs = _Runs()
@@ -302,21 +379,24 @@ async def test_a_failed_read_refuses_the_cut(monkeypatch, readers):
 
 
 @pytest.mark.asyncio
-async def test_acceptance_is_refused_only_for_a_stale_cut(monkeypatch, readers):
+async def test_acceptance_is_refused_for_a_stale_or_unknown_cut_and_when_it_cannot_be_checked(monkeypatch, readers):
     _switches(monkeypatch)
     runs = _Runs()
     assert await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0]) is None
     readers.now = V2
-    assert "final video" in await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0])
-    readers.takes = {}  # the job keeps no takes: not known, nothing refused here (checked when cut)
-    assert await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0]) is None
+    assert "made before an approved fact changed" in await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0])
+    readers.now = V1
+    readers.takes = {"c1": [{"shot_id": "S1", "video_key": "v-old"}]}  # a take with no record: unknown
+    assert "Nothing shows what" in await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0])
+    readers.takes = {}  # the job keeps no takes: the check cannot run (review R-5)
+    assert await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0]) == service.CHECK_FAILED
 
     async def broken(*ids):
         raise RuntimeError("down")
 
     runs.get_direction = broken
     readers.takes = {"c1": [{"shot_id": "S1", "video_key": "v1"}]}
-    assert await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0]) is None
+    assert await service.accept_refusal(runs, IDS, "v", "c1", runs.cuts[0]) == service.CHECK_FAILED
 
 
 # --- the 05 update ------------------------------------------------------------------------------------------------------
@@ -330,7 +410,7 @@ def resync_reads(monkeypatch, readers):
 
     def shot(direction_doc, shot_id, **kwargs):
         seen.update(kwargs, shot_id=shot_id)
-        return {"findings": list(seen.get("findings_out", [])), "versions": V2}
+        return {"findings": list(seen.get("findings_out", [])), "versions": seen.get("versions_out", V2)}
 
     monkeypatch.setattr(gate_service, "shot", shot)
     return seen
@@ -340,13 +420,46 @@ def resync_reads(monkeypatch, readers):
 async def test_the_05_update_checks_the_new_words_against_the_records_now(monkeypatch, resync_reads, readers):
     _switches(monkeypatch)
     runs = _Runs()
+    # The record moved from version 1 to 2 by its outfit alone, a change the outfit check covers.
+    outfit = {"kind": "outfit"}
+    readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
+        "kind": "person", "version": 1, "facts": {"states.s1.outfit": "apron"}, "states": {"s1": outfit}}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {"states.s1.outfit": "coat"},
+                                              "states": {"s1": outfit}}}}
     checked = await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1",
-                                         {"shot_id": "S1", "start_state": "new words"})
+                                         {"shot_id": "S1", "start_state": "new words"}, direction_id="d")
     assert checked["holds"] == [] and checked["stamp"]["versions"]["records"] == {"rec-mina": PIN2}
     assert resync_reads["frame"]["start_state"] == "new words" and resync_reads["shot_id"] == "S1"
     resync_reads["findings_out"] = [{"level": "hold", "code": "FACT_OUTFIT_CONFLICT"}]
-    checked = await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"})
+    checked = await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                         direction_id="d")
     assert checked["holds"] == ["FACT_OUTFIT_CONFLICT"]
+
+
+@pytest.mark.asyncio
+async def test_the_05_update_refuses_a_change_no_text_check_covers(monkeypatch, resync_reads, readers):
+    """Review R-1, R-2: a gender change (or one not known finer, or no earlier stamp, or a changed Direction shot
+    without the contract) is never cleared for free, whatever the text checks say."""
+    _switches(monkeypatch, contract=False)
+    runs = _Runs()
+    readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
+        "kind": "person", "version": 1, "facts": {"shared.gender": "female"}, "states": {}}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {"shared.gender": "male"},
+                                              "states": {}}}}
+    check = lambda board: service.resync_check(runs, "p", "r", runs.direction, board, "S1", {"shot_id": "S1"},  # noqa
+                                               direction_id="d")
+    assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:gender"]
+    readers.stored = None  # the finer reason is not known: the record's own kind
+    assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:character"]
+    no_stamp = {**runs.storyboard, "factGate": {"shots": {}}}
+    assert (await check(no_stamp))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:character"]
+    readers.built = {"entries": {}}
+    readers.now = V1
+    resync_reads["versions_out"] = V1
+    readers.changed = ["S1"]
+    assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:instructions"]
+    _switches(monkeypatch, contract=True)
+    assert (await check(runs.storyboard))["holds"] == []
 
 
 @pytest.mark.asyncio
@@ -355,11 +468,13 @@ async def test_the_05_update_never_stamps_on_a_failed_read(monkeypatch, resync_r
     runs = _Runs()
     readers.built = None
     with pytest.raises(service.ResyncUnavailableError):
-        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"})
+        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                   direction_id="d")
     readers.built = {"entries": {}}
     resync_reads["findings_out"] = [{"level": "hold", "code": "FACT_SOURCE_UNAVAILABLE", "message": "not approved"}]
     with pytest.raises(service.ResyncUnavailableError, match="not approved"):
-        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"})
+        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                   direction_id="d")
     from app.services import rc4_fact_gate as gate_service
 
     async def down(project_id, strict=False):
@@ -367,7 +482,8 @@ async def test_the_05_update_never_stamps_on_a_failed_read(monkeypatch, resync_r
 
     monkeypatch.setattr(gate_service, "approved_places", down)
     with pytest.raises(service.ResyncUnavailableError):
-        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"})
+        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                   direction_id="d")
 
 
 @pytest.fixture
@@ -384,8 +500,8 @@ def _resync(monkeypatch, *, holds=(), error=None, fields=None):
 
     calls = []
 
-    async def resync_check(runs, project_id, run_id, direction, doc, shot_id, frame05):
-        calls.append((shot_id, copy.deepcopy(frame05)))
+    async def resync_check(runs, project_id, run_id, direction, doc, shot_id, frame05, *, direction_id):
+        calls.append((shot_id, copy.deepcopy(frame05), direction_id))
         if error:
             raise service.ResyncUnavailableError(error)
         return {"holds": list(holds), "stamp": {"versions": {"records": {"rec-mina": PIN2}, "pictures": {}}}}

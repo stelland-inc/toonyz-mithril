@@ -90,10 +90,14 @@ async def test_for_clip_answers_as_before_the_split(monkeypatch):
     from app.services import rc4_fact_gate as gate_service
     from app.services import rc4_render_contract as contract_service
 
+    reads = []
+
     async def package(runs, project_id, run_id):
+        reads.append("package")
         return {"entries": {}}, None
 
     async def places(project_id, strict=False):
+        reads.append("places")
         return {}
 
     monkeypatch.setattr(gate_service, "package", package)
@@ -105,6 +109,8 @@ async def test_for_clip_answers_as_before_the_split(monkeypatch):
     assert list(out) == ["ok", "facts", "factsDigest", "sources", "world", "extras", "record", "plan", "rooms",
                          "findings"]
     assert out["findings"][0]["code"] == "RC_KEYFRAME_UNCOMPILED"
+    # review R-6: one read of each, as before the split
+    assert reads == ["package", "places"]
 
     def fail(*a, **k):
         raise ValueError("the shot has no approved layout")

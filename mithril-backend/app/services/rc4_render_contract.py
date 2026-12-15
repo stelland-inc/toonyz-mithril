@@ -169,7 +169,6 @@ async def for_clip(runs: Any, project_id: str, run_id: str, direction_doc: dict[
 
     try:
         built, _refused = await gate_service.package(runs, project_id, run_id)
-        built, _refused = await gate_service.package(runs, project_id, run_id)
         rooms = await gate_service.approved_places(project_id)
         compiled = compile_now(direction_doc, storyboard_doc, frame, shot_id, built=built, rooms=rooms,
                                keyframe_fixes=keyframe_fixes)

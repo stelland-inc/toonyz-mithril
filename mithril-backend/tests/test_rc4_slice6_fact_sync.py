@@ -198,11 +198,25 @@ def test_a_voice_spoken_at_another_version_than_now_is_a_voice_reason():
     assert fs.voice_causes(None, now) == []
 
 
-def test_cc7_voice_references_count_too_and_each_voice_is_named_once():
-    now = {"v-mina": {"characterKey": "mina", "version": 3}}
-    take = {"voices": [{"profile": {"key": "mina", "docId": "v-mina", "version": 2}},
-                       {"profile": {"key": "mina", "docId": "v-mina", "version": 2}}, "junk", {"profile": "x"}]}
-    assert _kinds(fs.voice_causes(take, now)) == [(fs.VOICE, "mina")]
+def test_native_voice_references_count_too_and_each_voice_is_named_once():
+    """Review R-3: the shapes the clip worker writes. A native clip: ``lipsyncVoice`` and ``referenceAudio`` lists, each
+    entry with the CC-7 profile; a muxed clip: a ``lipsyncVoice`` list without one."""
+    now = {"v-mina": {"characterKey": "mina", "version": 3}, "v-jun": {"characterKey": "jun", "version": 1}}
+    mina = {"speaker": "Mina", "voiceId": "x", "profile": {"key": "mina", "docId": "v-mina", "version": 2}}
+    jun = {"speaker": "Jun", "voiceId": "y", "profile": {"key": "jun", "docId": "v-jun", "version": 1}}
+    native = {"lipsyncVoice": [mina, jun, "junk", {"profile": "x"}], "referenceAudio": [{**mina, "url": "u"}]}
+    assert _kinds(fs.voice_causes(native, now)) == [(fs.VOICE, "mina")]
+    # the references alone (a native clip with no line to sync keeps only them)
+    assert _kinds(fs.voice_causes({"referenceAudio": [mina]}, now)) == [(fs.VOICE, "mina")]
+    assert fs.voice_causes({"lipsyncVoice": [jun], "referenceAudio": [jun]}, now) == []
+    # a muxed clip records no profile: nothing to compare
+    assert fs.voice_causes({"lipsyncVoice": [{"speaker": "Mina", "voiceId": "x"}]}, now) == []
+    # a native render whose references were dropped spoke no approved voice
+    dropped = {"lipsyncVoice": [{"speaker": "Mina", "voiceId": "x", "referencesDropped": True}]}
+    assert _kinds(fs.voice_causes(dropped, now)) == [(fs.UNCHECKED, "voices")]
+    assert _kinds(fs.voice_causes(dropped, None)) == [(fs.UNCHECKED, "voices")]
+    assert _kinds(fs.voice_causes(native, None)) == [(fs.UNCHECKED, "voices")]
+    assert fs.clip_item("S1", _clip(**native), **_take_args(voices_now=now))["status"] == fs.STALE
 
 
 # --- items -----------------------------------------------------------------------------------------------------------------
@@ -246,14 +260,36 @@ def test_a_05_frame_is_stale_by_its_own_records_or_its_direction_shot_and_upstre
     stale = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN2}), direction_changed=False,
                           direction=None)
     assert _kinds(stale["causes"]) == [(fs.CHARACTER, "rec-mina")]
-    assert [o["action"] for o in stale["offers"]] == [fs.RECOMPILE_FRAME, fs.REWRITE_STORYBOARD]
+    # review R-1: a change no text check covers is offered the rewrite only
+    assert [o["action"] for o in stale["offers"]] == [fs.REWRITE_STORYBOARD]
+    entries = {"rec-mina": {"kind": "person", "version": 2, "facts": {"states.s1.outfit": "raincoat"},
+                            "states": {"s1": {"kind": "outfit"}}}}
+    stored = {"rec-mina": {"kind": "person", "version": 1, "facts": {"states.s1.outfit": "apron"},
+                           "states": {"s1": {"kind": "outfit"}}}}
+    outfit = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN2}), direction_changed=False,
+                           direction=None, entries=entries, stored=stored)
+    assert _kinds(outfit["causes"]) == [(fs.OUTFIT, "rec-mina")]
+    assert [o["action"] for o in outfit["offers"]] == [fs.RECOMPILE_FRAME, fs.REWRITE_STORYBOARD]
+    gender = {"rec-mina": {**entries["rec-mina"], "facts": {"shared.gender": "male"}}}
+    was = {"rec-mina": {**stored["rec-mina"], "facts": {"shared.gender": "female"}}}
+    assert [o["action"] for o in fs.frame_item(
+        "S1", earlier=earlier, now=_versions(records={"rec-mina": PIN2}), direction_changed=False, direction=None,
+        entries=gender, stored=was)["offers"]] == [fs.REWRITE_STORYBOARD]
+    # review R-4: the facts now could not be read
+    unread = fs.frame_item("S1", earlier=earlier, now=None, direction_changed=False, direction=None)
+    assert unread["status"] == fs.UNKNOWN and _kinds(unread["causes"]) == [(fs.UNCHECKED, "reads")]
     # a redrawn picture is no reason for 05 (the keyframe uses the new one)
     moved = fs.frame_item("S1", earlier={"versions": _versions(pictures={"CHAR:m": "u1"})},
                           now=_versions(pictures={"CHAR:m": "u2"}), direction_changed=False, direction=None)
     assert moved["status"] == fs.CURRENT
     marked = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN1}), direction_changed=True,
                            direction=None)
-    assert _kinds(marked["causes"]) == [(fs.INSTRUCTIONS, "S1")] and marked["offers"]
+    assert _kinds(marked["causes"]) == [(fs.INSTRUCTIONS, "S1")]
+    # review R-2: without the contract nothing rewrites the words from the Direction, so only the rewrite is offered
+    assert [o["action"] for o in marked["offers"]] == [fs.REWRITE_STORYBOARD]
+    assert [o["action"] for o in fs.frame_item(
+        "S1", earlier=earlier, now=_versions(records={"rec-mina": PIN1}), direction_changed=True, direction=None,
+        contract_on=True)["offers"]] == [fs.RECOMPILE_FRAME, fs.REWRITE_STORYBOARD]
     upstream = fs.frame_item("S1", earlier=earlier, now=_versions(records={"rec-mina": PIN1}),
                              direction_changed=False, direction={"status": fs.STALE})
     assert upstream["status"] == fs.STALE and upstream["offers"] == []  # fix the Direction first
@@ -406,10 +442,32 @@ def test_the_cut_refuses_stale_and_unchecked_takes_and_names_them():
     assert "and" not in fs._named(["a", "b"]).replace("a, b", "")
 
 
-def test_a_stale_cut_cannot_be_accepted():
-    assert fs.accept_refusal(None) is None
+def test_a_resync_clears_only_what_a_text_check_or_the_contract_covers():
+    c = fs.cause
+    assert fs.resync_blockers([c(fs.OUTFIT, "a"), c(fs.OBJECT, "b"), c(fs.PICTURE, "a"), c(fs.UPSTREAM, "d"),
+                               c(fs.UNCHECKED, "x")], contract_on=False) == []
+    assert fs.resync_blockers([c(fs.GENDER, "a"), c(fs.AGE, "a"), c(fs.GENDER, "b"), c(fs.LOOK, "a"),
+                               c(fs.SCALE, "a"), c(fs.CHARACTER, "z")], contract_on=True) == [
+        fs.GENDER, fs.AGE, fs.LOOK, fs.SCALE, fs.CHARACTER]
+    assert fs.resync_blockers([c(fs.INSTRUCTIONS, "S1")], contract_on=False) == [fs.INSTRUCTIONS]
+    assert fs.resync_blockers([c(fs.INSTRUCTIONS, "S1")], contract_on=True) == []
+
+
+def test_facts_that_cannot_be_read_leave_keyframes_and_takes_unknown():
+    kf = fs.keyframe_item("S1", _keyframe(), now=None, gate_stale=True, contract_now=None, contract_on=False,
+                          frame05=None)
+    assert kf["status"] == fs.UNKNOWN and _kinds(kf["causes"]) == [(fs.UNCHECKED, "reads")]
+    clip = fs.clip_item("S1", _clip(), **_take_args(now=None))
+    assert clip["status"] == fs.UNKNOWN and (fs.UNCHECKED, "reads") in _kinds(clip["causes"])
+
+
+def test_a_stale_or_unknown_cut_cannot_be_accepted():
     assert fs.accept_refusal({"status": fs.CURRENT}) is None
-    assert fs.accept_refusal({"status": fs.UNKNOWN}) is None
+    # review R-5: unknown is never current
+    assert "Nothing shows what" in fs.accept_refusal(None)
+    unknown = fs.cut_item("c", {}, [{"shotId": "S3", "status": fs.UNKNOWN}], final_url=None)
+    assert "(S3)" in fs.accept_refusal(unknown) and "final video" in fs.accept_refusal(unknown)
+    assert "(" not in fs.accept_refusal({"status": fs.UNKNOWN, "causes": []})
     text = fs.accept_refusal(fs.cut_item("c", {}, [{"shotId": "S2", "status": fs.STALE}], final_url=None))
     assert "(S2)" in text and "final video" in text
     assert "(" not in fs.accept_refusal({"status": fs.STALE, "causes": []})
