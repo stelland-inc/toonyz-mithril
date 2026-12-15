@@ -1809,3 +1809,55 @@ describe('overall progress (#1069)', () => {
     expect(cost.querySelector('[style]')).toBeNull();
   });
 });
+
+describe('CC-13 voice after the first frame (owner decisions 2026-12-15)', () => {
+  const mark = (status: 'needed' | 'failed' | 'unavailable' | 'done', videoKey = 'v-SH1') => ({ status, videoKey });
+
+  it('labels the current render: waiting, held after a failed re-voice, or needing a listen', () => {
+    for (const [status, key] of [
+      ['needed', 'rc3_video_voice_waiting'],
+      ['failed', 'rc3_video_voice_held'],
+      ['unavailable', 'rc3_video_voice_listen'],
+    ] as const) {
+      show([plan()], [clip('SH1', { voiceAfter: mark(status) })]);
+      renderSection();
+      expect(screen.getByTestId('clip-voice-after-SH1').textContent).toBe(t(key));
+      cleanup();
+    }
+  });
+
+  it('asks the person to start the re-voice when it could not be started', () => {
+    show([plan()], [clip('SH1', { voiceAfter: { ...mark('needed'), queued: false } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-voice-after-SH1').textContent).toBe(t('rc3_video_voice_waiting_retry'));
+  });
+
+  it('shows no label once voiced, for an older render, or for any other clip', () => {
+    show([plan()], [
+      clip('SH1', { voiceAfter: mark('done') }),
+      clip('SH2', { voiceAfter: mark('failed', 'older-SH2') }),
+    ]);
+    renderSection();
+    expect(screen.queryByTestId('clip-voice-after-SH1')).toBeNull();
+    expect(screen.queryByTestId('clip-voice-after-SH2')).toBeNull();
+  });
+
+  it('offers Re-voice on a held clip, to try again', () => {
+    revoiceFlag.on = true;
+    show([plan()], [clip('SH1', { rawVideoKey: 'v-SH1', voiceAfter: mark('failed') })]);
+    renderSection();
+    expect(screen.getByTestId('clip-voice-after-SH1').className).toContain('text-status-failed');
+    expect(screen.getByTestId('clip-revoice-SH1')).toBeTruthy();
+    revoiceFlag.on = false;
+  });
+
+  it('says it in Korean and English', () => {
+    for (const key of ['rc3_video_voice_waiting', 'rc3_video_voice_waiting_retry', 'rc3_video_voice_held', 'rc3_video_voice_listen'] as const) {
+      expect(translate(key, 'ko')).not.toBe(translate(key, 'en'));
+      expect(translate(key, 'ko').length).toBeGreaterThan(10);
+      expect(translate(key, 'en').length).toBeGreaterThan(10);
+    }
+    expect(translate('rc3_video_voice_listen', 'en')).toMatch(/^Needs a listen/);
+    expect(translate('rc3_video_voice_held', 'en')).toMatch(/^Held/);
+  });
+});

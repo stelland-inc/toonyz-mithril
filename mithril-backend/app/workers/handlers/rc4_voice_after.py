@@ -9,18 +9,21 @@ would have held it (review M-2): its speakers' voices are gated, and a refused o
 
 ``queue`` starts that re-voice once the clip is done, through the same job queue the page's Re-voice button uses.
 Fail-open: a re-voice that cannot be queued is recorded on the mark, and the cut still refuses the unvoiced render.
-``failed`` marks the mark when the automatic re-voice itself fails (``_revoice_job``).
+``failed`` marks the mark when the automatic re-voice itself fails (``_revoice_job``); the clip then stays held from the
+cut (owner, 2026-12-15, Q4). ``lay_bed`` puts Seedance's own track back under the new voice, ducked while a voice speaks
+(owner, Q2).
 """
 
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from app.config import get_settings
+from app.core import dialogue_mux, rc4_record_voice
 from app.core import rc3_native_audio as native_core
 from app.core import rc4_first_frame_voice as core
-from app.core import rc4_record_voice
 from app.services import rc4_record_voice as record_voice_service
 from app.workers.handlers import rc3_lipsync
 
@@ -46,18 +49,20 @@ async def plan(project_id: str, plan_job: dict[str, Any], direction_doc: dict[st
     gender = await rc3_lipsync.speaker_gender(project_id, speaker)
     ack = {"acknowledged": plan_doc.get("voiceAcknowledged")} if voice_identity else {}
     voice_id, profile = await rc3_lipsync.choose_voice(project_id, speaker, gender, listed, **ack)
+    mark = core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
     # Review M-1: the re-voice voices nothing without a key or with the key refused earlier in the run (its own
-    # ``_prepare_rc4`` tests, in the same order); the mark says so now instead of queueing a re-voice that must fail.
+    # ``_prepare_rc4`` tests, in the same order), so none is queued to fail. The voice is owed all the same: the clip is
+    # held from the cut (owner Q4, review M-2) until a re-voice works once the service is back.
     if not settings.elevenlabs_api_key:
-        return core.unavailable(rc3_lipsync.REASON_NO_KEY, [speaker])
+        return core.held_at_plan(mark, rc3_lipsync.REASON_NO_KEY)
     if settings.rc3_provider_readiness_enabled:
         from app.services import provider_readiness
 
         refused = await provider_readiness.is_refused("elevenlabs")
         if refused:
             why = rc3_lipsync.REASON_QUOTA if refused.get("status") == "quota" else rc3_lipsync.REASON_AUTH_FAILED
-            return core.unavailable(why, [speaker])
-    return core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
+            return core.held_at_plan(mark, why)
+    return mark
 
 
 async def _unvoiced(project_id: str, plan_doc: dict[str, Any], spoken: list[dict[str, Any]],
@@ -110,9 +115,10 @@ async def queue(job: Any, ids: tuple, plan_id: str, shot_id: str, mark: dict[str
             logger.warning(f"[RC3-CLIP] {job.id}: the re-voice mark of {shot_id} could not be written", exc_info=True)
 
 
-async def failed(ids: tuple, plan_id: str, shot_id: str, code: str, message: str) -> dict[str, Any]:
+async def failed(ids: tuple, plan_id: str, shot_id: str, code: str, message: str, job_id: str) -> dict[str, Any]:
     """The fields that mark a failed automatic re-voice on its clip (``core.failed``), or none: only a clip whose mark
-    still waits for its voice on the stored raw render. Fail-open: a clip that cannot be read is left as it is."""
+    still waits for its voice on the stored raw render, from this very re-voice (review L-1: a re-voice queued for an
+    older draw does not hold a newer one). Fail-open: a clip that cannot be read is left as it is."""
     from app.workers.handlers import (
         rc3_clip_generation as clips,  # the clip handler's own run service seam
     )
@@ -124,6 +130,42 @@ async def failed(ids: tuple, plan_id: str, shot_id: str, code: str, message: str
         logger.warning(f"[RC3-CLIP] the clip of {shot_id} could not be read to mark its failed re-voice", exc_info=True)
         return {}
     mark = clip.get("voiceAfter") or {}
-    if mark.get("status") != core.NEEDED or mark.get("videoKey") != clip.get("rawVideoKey"):
+    if (mark.get("status") != core.NEEDED or mark.get("videoKey") != clip.get("rawVideoKey")
+            or mark.get("jobId") != job_id):
         return {}
     return {"voiceAfter": core.failed(mark, code, message)}
+
+
+def _own_timing(previous: dict[str, Any], raw_key: str) -> list[dict[str, Any]] | None:
+    """When Seedance's own voice speaks in the render ``raw_key``: the timing of the draw that shipped it (the current
+    one, or its history entry once it has been re-voiced)."""
+    if previous.get("videoKey") == raw_key:
+        return previous.get("dialogueTiming")
+    return next((h.get("dialogueTiming") for h in reversed(previous.get("history") or [])
+                 if h.get("videoKey") == raw_key), None)
+
+
+async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_path: str, tmpdir: str, media: Any,
+                  timing: list[dict[str, Any]] | None) -> tuple[str, dict[str, Any]]:
+    """Owner Q2: the re-voiced clip with the render's own track under the new voice, ducked while either voice speaks
+    (``timing``: the new voice's; the render's own from its draw) and restored between lines. Returns the path to ship
+    and the clip's mark with its ``bed``. Never raises: a render with no soundtrack, or a mix that fails, ships the
+    voiced clip as it is (the voice alone), and the mark says so."""
+    mark = previous.get("voiceAfter") or {}
+    try:
+        own_track = await media.audio_stream(raw_path)
+        if own_track is None:
+            return voiced_path, core.bed(mark, core.BED_NONE, error="the render has no soundtrack")
+        duration = float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path)
+        windows = core.bed_windows(timing, _own_timing(previous, raw_key), duration)
+        if not windows:  # review M-1: never a bed at full level under the voice
+            return voiced_path, core.bed(mark, core.BED_NONE, error="the render's length is unknown")
+        voice = await media.audio_stream(voiced_path) or {}
+        out = os.path.join(tmpdir, "voiced_bed.mp4")
+        await media.run_ffmpeg(dialogue_mux.build_bed_args(
+            voiced_path, raw_path, out, core.duck_expression(windows),
+            voice_channels=voice.get("channels"), bed_channels=own_track.get("channels")), "rc3 bed")
+        return out, core.bed(mark, core.BED_DUCKED, windows)
+    except Exception as exc:  # noqa: BLE001 - the voice is laid; the bed is a refinement
+        logger.warning("[RC3-CLIP] the render's own track could not be laid under the new voice", exc_info=True)
+        return voiced_path, core.bed(mark, core.BED_NONE, error=f"{type(exc).__name__}: {exc}")
