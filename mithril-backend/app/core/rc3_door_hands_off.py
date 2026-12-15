@@ -175,12 +175,19 @@ def _aliases(name: str) -> list[str]:
 
 def people(names: dict[Any, Any] | None) -> list[tuple[Any, re.Pattern[str], re.Pattern[str], re.Pattern[str]]]:
     """``(entity_id, mention, subject, possessive)`` for each named character in ``names`` (entity ID to name: the
-    verified entry's). ``subject`` matches at the start of a clause; names match case-sensitively, whole."""
+    verified entry's). ``subject`` matches at the start of a clause; names match case-sensitively, whole. A short form
+    that two characters share (a family name: "Kang Eunho", "Kang Mina") names neither: only their own forms do."""
+    aliases = {e: _aliases(n) for e, n in (names or {}).items() if isinstance(n, str) and n.strip()}
+    count: dict[str, int] = {}
+    for forms in aliases.values():
+        for form in forms:
+            count[form] = count.get(form, 0) + 1
     out = []
-    for entity_id, name in (names or {}).items():
-        if not isinstance(name, str) or not name.strip():
+    for entity_id, forms in aliases.items():
+        own = [f for f in forms if count[f] == 1]
+        if not own:
             continue
-        alt = "(?:" + "|".join(map(re.escape, _aliases(name))) + ")"
+        alt = "(?:" + "|".join(map(re.escape, own)) + ")"
         out.append((entity_id,
                     re.compile(r"(?<![A-Za-z가-힣])" + alt + r"(?:'s|’s)?" + _KO_ANY + _NOT_A_LETTER),
                     re.compile(alt + r"(?:'s|’s)?" + _KO_SUBJECT + _NOT_A_LETTER),

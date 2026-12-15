@@ -1011,3 +1011,77 @@ def test_the_cache_lives_in_the_hands_off_record_only():
         assert fx.hands_off_cache() == {} and "k" not in fx.hands_off_cache()
         assert record is not None
     assert fx.hands_off_cache() is None
+
+
+def test_a_name_part_two_characters_share_names_neither():
+    cast = ho.people({"C_A": "Kang Eunho", "C_B": "Kang Mina", "C_C": "Jo Wu"})
+    assert not ho.names_another("Kang wedges a foot into the gap", "C_X", cast)
+    assert ho.names_another("Mina waits", "C_A", cast) and ho.names_another("Eunho waits", "C_B", cast)
+    assert ho.names_another("Jo waits", "C_X", cast)  # a two-letter part is a name
+    assert ho.attribute("Kang wedges a foot into the gap", "C_A", cast) == [("C_A", "Kang wedges a foot into the gap")]
+    assert [e for e, *_ in ho.people({"C_A": "Twin", "C_B": "Twin"})] == []  # the same name twice: neither
+
+
+def test_only_a_three_syllable_korean_name_loses_its_family_name():
+    assert not ho.names_another("ina waits", "C_X", ho.people({"C_N": "Mina"}))
+    assert ho.names_another("은호가 기다린다", "C_X", ho.people({"C_N": "강은호"}))
+    assert ho.names_another("은호가 기다린다", "C_X", ho.people({"C_N": "강 은호"}))  # spaced: its parts
+    assert not ho.names_another("강이 기다린다", "C_X", ho.people({"C_N": "강 은호"}))  # a one-letter part is not
+
+
+def test_an_unknown_clause_still_vetoes_the_blockers_own_foot():
+    """D-6: a hand whose owner cannot be told may be the blocker's: no line."""
+    scene = {"shots": [_shot("1", [_block(detail="grabs the handle as Mina watches")],
+                             [_perf("wedges his shoe into the gap")]), _shot("2")]}
+    assert _instrument(scene, 1, "o_1", "C_A", names={"C_A": "Eunho", "C_B": "Mina"}) is None
+    scene["shots"][0]["events"][0]["detail"] = "Mina grabs the handle"  # Mina's own hand: hers
+    assert _instrument(scene, 1, "o_1", "C_A", names={"C_A": "Eunho", "C_B": "Mina"}) == ho.FOOT
+
+
+def test_many_asks_in_a_job_walk_once_and_each_answer_is_worked_out_once(registered, monkeypatch):
+    """D-7: the walk is kept for every shot, door and blocker of the scene, and each answer for its own ask."""
+    from app.core import rc3_state_v2 as v2
+
+    walks = _count_hands_off_walks(monkeypatch)
+    worked = []
+    real = ho.instrument
+    monkeypatch.setattr(ho, "instrument", lambda *a, **k: worked.append(a[1:4]) or real(*a, **k))
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = v2.reader_context(graph)
+    asks = [(i, FRONT, who, "ajar") for i in range(len(_scene(doc)["shots"]) + 1) for who in ("C_JUN", "C_MINA")]
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        first = [v2._hands_off_how(graph, reader, *ask) for ask in asks]
+        again = [v2._hands_off_how(graph, reader, *ask) for ask in asks]
+    assert first == again and ho.FOOT in first
+    assert len(walks) == 1
+    assert len(worked) == len(asks)  # the second round came from the cache
+
+
+def test_a_malformed_name_fails_closed_and_says_which_reader(registered):
+    from app.core import rc3_state_v2 as v2
+
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = copy.deepcopy(v2.reader_context(graph))
+    reader["entry"]["characters"]["C_JUN"]["name"] = 7
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        with pytest.raises(v2.StampedGraphError, match=r"^hands off the door: the name of 'C_JUN' is not text: 7$"):
+            v2._hands_off_how(graph, reader, _index(doc, "S03_SH07"), FRONT, "C_JUN", "ajar")
+
+
+@pytest.mark.parametrize("characters, message", [
+    (None, "x: the verified entry's characters are malformed"),
+    ({"C_A": "Jun"}, "x: character 'C_A' is malformed"),
+    ({"C_A": {"name": ["Jun"]}}, "x: the name of 'C_A' is not text: ['Jun']"),
+])
+def test_entry_names_messages(characters, message):
+    from app.core import rc3_state_v2 as v2
+
+    with pytest.raises(v2.StampedGraphError) as err:
+        v2._entry_names({"entry": {"characters": characters}}, "x")
+    assert str(err.value) == message
+    assert v2._entry_names({"entry": {"characters": {"C_A": {"name": "Jun"}, "C_B": {"name": ""}, "C_C": {}}}},
+                           "x") == {"C_A": "Jun"}
