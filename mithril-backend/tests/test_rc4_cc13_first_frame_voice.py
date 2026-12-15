@@ -1485,3 +1485,36 @@ async def test_the_voice_check_is_written_in_one_transaction_on_the_clip_as_it_i
     assert seen == [("p", "r", "d", "s", "pl", "S3")] and fields == {core.CHECKED: "rec"}
     assert seen_clip == [_listen_clip() if exists else None]
     assert updates == [(txn, ref, {core.CHECKED: "rec"})]
+
+
+def test_the_voice_check_refusals_say_why_in_plain_words():
+    """Mutation follow-up: the exact words the page shows, and the cut's list of shots."""
+    cases = [
+        (None, "v1", "The clip is gone"),
+        (_listen_clip(), "v0", "The clip changed after you listened to it: listen to the current clip first"),
+        ({"videoKey": "v1"}, "v1", "This clip does not need a listen"),
+        (_listen_clip(voiceChecked={"videoKey": "v1"}), "v1", "This clip's voice was already marked checked"),
+    ]
+    for clip, key, message in cases:
+        with pytest.raises(core.VoiceCheckRefusedError) as refused:
+            core.check_voice(clip, key, CHECKER, "T")
+        assert refused.value.message == message
+    assert core.unchecked_render(_listen_clip(), None) is False
+    two = core.cut_refusal([{"shot_id": "S3", "video_key": "v1"}, {"shot_id": "S4", "video_key": "v1"}],
+                           {"S3": _listen_clip(), "S4": _listen_clip()})
+    assert "the clip of S3, S4 keeps the voice made with the video" in two
+
+
+def test_the_voice_check_route_is_where_the_page_posts_and_its_name_is_bounded():
+    from pydantic import ValidationError
+
+    from app.api.routes import rc3_approvals as route
+
+    paths = {r.path for r in route.router.routes}
+    assert "/rc3-approvals/clip-voice-check" in paths
+    request = route.Rc3ClipVoiceCheckRequest(project_id="p", run_id="r", direction_id="d", storyboard_id="s",
+                                             plan_id="pl", shot_id="S3", video_key="v1")
+    assert request.approver_name == ""
+    route.Rc3ClipVoiceCheckRequest(**{**request.model_dump(), "approver_name": "x" * 200})
+    with pytest.raises(ValidationError):
+        route.Rc3ClipVoiceCheckRequest(**{**request.model_dump(), "approver_name": "x" * 201})
