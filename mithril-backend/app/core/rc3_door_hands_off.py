@@ -25,6 +25,15 @@ counts only where it goes in the gap ("wedge his shoe into the gap", "foot in th
 evidence: nothing is added (a hand is not ruled out). Never an assumption written as a fact: the line follows what
 staging itself wrote.
 
+Whose words (D-6, owner 2026-12-15): each text is read clause by clause (``attribute``), with the scene's character
+names (the verified entry's, as ``names_for_shot_v2`` gives them). A clause belongs to the person named as its subject
+("Mina wedges her foot into the gap while Eunho watches": the foot is Mina's), or to the subject before it, or else to
+the text's own person: the performer for a performance, the block's actor for its detail. One exception: a detail that
+names someone else anywhere gives its subjectless clauses no owner. A clause that also names another person's body part
+("Eunho wedges Mina's foot into the gap") belongs to no one we can tell. Only the blocker's own clauses can show a foot or
+body; theirs and the unknown ones can still veto (a hand, a denied or tried act); another person's clauses do neither
+(Mina's hand on the handle is Mina's, not the blocker's).
+
 Activation rides on S2-A's context (``rc3_step5_request_fixes.applied(on, hands_off=...)``), so the same jobs that word
 blocking without hands (keyframe, clip, 05, 06, the fact gate's reads) carry it, and nothing else. Off: not one character
 of any request changes. Pure: no I/O.
@@ -124,11 +133,13 @@ def active() -> bool:
     return fixes.hands_off_active()
 
 
-def classify(texts: list[Any]) -> str | None:
-    """``FOOT`` or ``BODY`` from ``texts`` (the evidence), or None: a hand word, a denied, failed or tried act or a slip
-    through in any of them, or no foot or body that goes in the gap (``_FOOT_IN``, ``_BODY_IN``)."""
+def classify(texts: list[Any], unknown: list[Any] | None = None) -> str | None:
+    """``FOOT`` or ``BODY`` from ``texts`` (the blocker's own evidence), or None: a hand word, a denied, failed or tried
+    act or a slip through in any of them or of ``unknown`` (clauses whose owner cannot be told: D-6), or no foot or body
+    that goes in the gap (``_FOOT_IN``, ``_BODY_IN``) in ``texts``."""
     joined = " \n ".join(str(t) for t in texts if isinstance(t, str) and t.strip())
-    if _HAND_EN.search(joined) or _HAND_KO.search(joined) or _NOT_EN.search(joined) or _NOT_KO.search(joined):
+    vetoed = " \n ".join([joined, *(str(t) for t in unknown or [] if isinstance(t, str) and t.strip())])
+    if _HAND_EN.search(vetoed) or _HAND_KO.search(vetoed) or _NOT_EN.search(vetoed) or _NOT_KO.search(vetoed):
         return None
     if any(p.search(joined) for p in _FOOT_IN):
         return FOOT
@@ -137,19 +148,91 @@ def classify(texts: list[Any]) -> str | None:
     return None
 
 
-def _evidence(shot: dict[str, Any], event: dict[str, Any], actor_id: Any) -> list[Any]:
-    """The block event's ``detail`` and the blocker's own performance intent and cues in that shot."""
-    texts: list[Any] = [event.get("detail")]
+# D-6: whose words. Clauses end at sentence marks, commas, an English joining word or a Korean clause ending.
+UNKNOWN = "\x00unknown"  # the owner of a clause that cannot be told (never an entity ID)
+_JOIN_EN = r"(?:and|but|while|as|whereas|then|when|so|until|before|after|because|meanwhile|though|although)"
+_BOUNDARY = re.compile(r"[.;!?…。\n]+|,|\s(?=" + _JOIN_EN + r"\s)|(?<=[고며])\s|(?<=면서)\s|(?<=지만)\s|(?<=는데)\s"
+                       r"|(?<=동안)\s")
+_LEAD = re.compile(r"^[\s,.;:!?…。]*(?:" + _JOIN_EN + r"\s+)*")
+_NOT_A_LETTER = r"(?![A-Za-z가-힣])"
+_KO_SUBJECT = r"(?:께서|이가|이는|이|가|은|는|도|의)?"
+_KO_ANY = r"(?:께서|에게|한테|이가|이는|이|가|은|는|도|의|를|을|와|과|랑|하고)?"
+_POSSESSIVE = r"(?:'s|’s|의)"
+
+
+def _aliases(name: str) -> list[str]:
+    """How a text may name a character: the full name, each part of a spaced name ("Kang Eunho": "Eunho"), and a
+    three-syllable Korean name without its family name ("강은호": "은호"). Longest first."""
+    name = name.strip()
+    out = {name}
+    parts = name.split()
+    if len(parts) > 1:
+        out.update(part for part in parts if len(part) >= 2)
+    if re.fullmatch(r"[가-힣]{3}", name):
+        out.add(name[1:])
+    return sorted((a for a in out if a), key=len, reverse=True)
+
+
+def people(names: dict[Any, Any] | None) -> list[tuple[Any, re.Pattern[str], re.Pattern[str], re.Pattern[str]]]:
+    """``(entity_id, mention, subject, possessive)`` for each named character in ``names`` (entity ID to name: the
+    verified entry's). ``subject`` matches at the start of a clause; names match case-sensitively, whole."""
+    out = []
+    for entity_id, name in (names or {}).items():
+        if not isinstance(name, str) or not name.strip():
+            continue
+        alt = "(?:" + "|".join(map(re.escape, _aliases(name))) + ")"
+        out.append((entity_id,
+                    re.compile(r"(?<![A-Za-z가-힣])" + alt + r"(?:'s|’s)?" + _KO_ANY + _NOT_A_LETTER),
+                    re.compile(alt + r"(?:'s|’s)?" + _KO_SUBJECT + _NOT_A_LETTER),
+                    re.compile(r"(?<![A-Za-z가-힣])" + alt + _POSSESSIVE + _NOT_A_LETTER)))
+    return out
+
+
+def names_another(text: Any, who: Any, cast: list[tuple[Any, Any, Any, Any]]) -> bool:
+    """Whether ``text`` names anyone in ``cast`` other than ``who``."""
+    return isinstance(text, str) and any(e != who and mention.search(text) for e, mention, _s, _p in cast)
+
+
+def attribute(text: Any, default: Any, cast: list[tuple[Any, Any, Any, Any]]) -> list[tuple[Any, str]]:
+    """``text`` as ``(owner, clause)`` runs, in order (consecutive clauses of one owner joined as written). A clause's
+    owner is the person ``cast`` names as its subject, else the owner before it, else ``default``. A clause that names
+    another person's body part (``"Mina's"``, ``"미나의"``) is ``UNKNOWN``."""
+    if not isinstance(text, str) or not text.strip():
+        return []
+    cuts = sorted({0, len(text), *(m.start() for m in _BOUNDARY.finditer(text))})
+    runs: list[tuple[Any, str]] = []
+    owner = default
+    for a, b in zip(cuts, cuts[1:]):
+        segment = text[a:b]
+        body = segment[_LEAD.match(segment).end():]
+        subject = next((e for e, _m, at_start, _p in cast if at_start.match(body)), None)
+        if subject is not None:
+            owner = subject
+        whose = UNKNOWN if any(e != owner and poss.search(segment) for e, _m, _s, poss in cast) else owner
+        if runs and runs[-1][0] == whose:
+            runs[-1] = (whose, runs[-1][1] + segment)
+        else:
+            runs.append((whose, segment))
+    return runs
+
+
+def _evidence(shot: dict[str, Any], event: dict[str, Any], actor_id: Any,
+              cast: list[tuple[Any, Any, Any, Any]]) -> list[tuple[Any, Any]]:
+    """``(text, default owner)``: the block event's ``detail`` (its actor's, unless it names someone else: then a
+    clause without a subject is no one's we can tell) and the blocker's own performance intent and cues in that shot."""
+    detail = event.get("detail")
+    texts: list[tuple[Any, Any]] = [(detail, UNKNOWN if names_another(detail, actor_id, cast) else actor_id)]
     for p in shot.get("performances") or []:
         if isinstance(p, dict) and p.get("entity_id") == actor_id:
-            texts.append(p.get("intent"))
-            texts.extend(step.get("cue") for step in p.get("nuance_path") or [] if isinstance(step, dict))
+            texts.append((p.get("intent"), actor_id))
+            texts.extend((step.get("cue"), actor_id) for step in p.get("nuance_path") or [] if isinstance(step, dict))
     return texts
 
 
 def instrument(scene: dict[str, Any] | None, index: int, opening_id: Any, actor_id: Any, *,
                applied: Callable[[dict[str, Any]], list[Any]],
-               resolve: Callable[[Any], Any] | None = None) -> str | None:
+               resolve: Callable[[Any], Any] | None = None,
+               names: dict[Any, Any] | None = None) -> str | None:
     """How ``actor_id`` blocks ``opening_id`` at the start of shot ``index`` of ``scene``: ``FOOT``, ``BODY`` or None.
 
     The run of that person's ``block`` events on that door, in the shots before it, that the state at the start of the
@@ -157,7 +240,9 @@ def instrument(scene: dict[str, Any] | None, index: int, opening_id: Any, actor_
     event on it: then the state is not simply their block's). Their evidence together is classified by ``classify`` (a
     hand in any block of the run: None). ``applied(shot)`` is the shot's events the verified walk applied (review M-1: a
     rejected or pending event is no fact; never the raw events, P4-F closure); ``resolve(target)`` the opening a target
-    names (an ID or the door's name). A block the scene inherits from its entry has no event here: None."""
+    names (an ID or the door's name). A block the scene inherits from its entry has no event here: None. ``names``
+    (entity ID to name, the verified entry's) tells whose words each clause is (D-6, ``attribute``); without it every
+    clause is its text's own person's."""
     if not actor_id or not opening_id or not isinstance(scene, dict):
         return None
     run: list[tuple[dict[str, Any], dict[str, Any]]] = []
@@ -176,7 +261,17 @@ def instrument(scene: dict[str, Any] | None, index: int, opening_id: Any, actor_
                 run = []  # anyone else's event on the door (re-review M-a), or another verb of theirs
     if not run:
         return None
-    return classify([text for shot, event in run for text in _evidence(shot, event, actor_id)])
+    cast = people(names)
+    own: list[str] = []
+    unknown: list[str] = []
+    for shot, event in run:
+        for text, default in _evidence(shot, event, actor_id, cast):
+            for owner, words in attribute(text, default, cast):
+                if owner == actor_id:
+                    own.append(words)
+                elif owner == UNKNOWN:
+                    unknown.append(words)
+    return classify(own, unknown)
 
 
 def clause(name: str, how: str) -> str:

@@ -757,6 +757,7 @@ def test_the_stamped_reader_asks_only_of_an_ajar_door_and_the_walks_applied_even
             return [] if shot.get("shot_id") == "S03_SH06" else real(ctx, rdr, shot)  # SH06's block not applied
 
         monkeypatch.setattr(v2, "_applied_in", applied)
+        fx.prime(doc)  # D-7: the answer above is kept for the job; priming again starts a fresh walk
         assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") is None
         assert "S03_SH06" in seen
 
@@ -796,3 +797,217 @@ def test_the_ko_rule_text_and_version_are_pinned():
     assert hashlib.sha256(prompts.RC3_FACTS_HANDS_OFF_RULES.encode()).hexdigest() == (
         "23bb3519670c4c414caca61dccc315df6ffdc7fbc5253cce680d889e3c713749")
     assert prompts.RC3_FACTS_HANDS_OFF_RULES.startswith("## 발이나 몸으로 문을 막는 인물 (shot_facts의 blocked_with)\n- ")
+
+
+# --- D-6 (owner 2026-12-15): whose words -------------------------------------------------------------------------------
+
+CAST = {"C_A": "Eunho", "C_B": "Mina", "C_K": "강은호", "C_L": "미나"}
+
+
+@pytest.mark.parametrize("detail, actor, want", [
+    # the owner's case: the foot is Mina's, so nothing is said of Eunho's
+    ("Mina wedges her foot into the gap while Eunho watches", "C_A", None),
+    ("Eunho wedges his foot into the gap while Mina watches", "C_A", ho.FOOT),
+    ("Mina wedges her foot into the gap while Eunho watches", "C_B", ho.FOOT),  # the same words, Mina blocking
+    # another person's hand or failed act is theirs: it no longer vetoes the blocker's own words
+    ("Mina grabs the handle while Eunho wedges his foot into the gap", "C_A", ho.FOOT),
+    ("Mina tries to shut the door while Eunho wedges his foot into the gap", "C_A", ho.FOOT),
+    ("Mina pushes the door, then Eunho jams his shoulder into the gap", "C_A", ho.BODY),
+    # the blocker's own hand still vetoes
+    ("Eunho grabs the handle while Mina wedges her foot into the gap", "C_A", None),
+    # who cannot be told: unknown, never the blocker by default
+    ("wedges a foot into the gap as Mina watches", "C_A", None),  # no subject, someone else named
+    ("Eunho wedges Mina's foot into the gap", "C_A", None),  # another person's body part
+    ("Eunho jams his shoulder into the gap. She tries to shut it", "C_A", None),  # a pronoun: the subject before it
+    # no one else named: the block's own actor, as before
+    ("wedges a shoe into the gap", "C_A", ho.FOOT),
+    # Korean, and a three-syllable name read without its family name (강은호: 은호)
+    ("미나가 발을 문틈에 끼우고 은호는 지켜본다", "C_K", None),
+    ("은호가 발을 문틈에 끼우고 미나는 지켜본다", "C_K", ho.FOOT),
+    ("은호가 미나의 발을 문틈에 끼운다", "C_K", None),
+    ("미나가 문고리를 잡고 은호는 발을 문틈에 끼운다", "C_K", ho.FOOT),
+])
+def test_the_detail_is_credited_clause_by_clause(detail, actor, want):
+    scene = {"shots": [_shot("1", [_block(actor=actor, detail=detail)]), _shot("2")]}
+    assert _instrument(scene, 1, "o_1", actor, names=CAST) == want
+
+
+@pytest.mark.parametrize("intent, want", [
+    ("wedges his shoe into the gap while Mina grabs the handle", ho.FOOT),  # the performer's foot, Mina's hand
+    ("Mina wedges her foot into the gap", None),  # the performer's own text, but Mina's act
+    ("wedges his shoe into the gap beside Mina", ho.FOOT),  # Mina only named, not her body part
+])
+def test_the_blockers_own_performance_is_theirs_unless_it_names_another_subject(intent, want):
+    scene = {"shots": [_shot("1", [_block()], [_perf(intent)]), _shot("2")]}
+    assert _instrument(scene, 1, "o_1", "C_A", names={"C_A": "Eunho", "C_B": "Mina"}) == want
+
+
+def test_without_names_every_clause_is_its_texts_own_person():
+    scene = {"shots": [_shot("1", [_block(detail="Mina wedges her foot into the gap while Eunho watches")]),
+                       _shot("2")]}
+    assert _instrument(scene, 1, "o_1", "C_A") == ho.FOOT
+    assert _instrument(scene, 1, "o_1", "C_A", names={}) == ho.FOOT
+
+
+def test_attribute_keeps_one_persons_clauses_as_written():
+    cast = ho.people(CAST)
+    assert ho.attribute("jams his foot, firmly, into the gap", "C_A", cast) == [
+        ("C_A", "jams his foot, firmly, into the gap")]
+    assert ho.attribute("발을 문틈에 끼우고 있다", "C_K", cast) == [("C_K", "발을 문틈에 끼우고 있다")]
+    assert ho.attribute("Mina waits. Eunho wedges his foot into the gap", "C_A", cast) == [
+        ("C_B", "Mina waits"), ("C_A", ". Eunho wedges his foot into the gap")]
+    assert ho.attribute(None, "C_A", cast) == [] and ho.attribute("  ", "C_A", cast) == []
+
+
+@pytest.mark.parametrize("name, text, named", [
+    ("Kang Eunho", "Eunho wedges his foot", True),
+    ("Kang Eunho", "Kang Eunho wedges his foot", True),
+    ("강은호", "은호가 발을 끼운다", True),
+    ("미나", "세미나에서 발을 끼운다", False),  # a word that contains the name
+    ("Will", "will wedge his foot", False),  # names are whole and case-sensitive
+    ("Will", "Willow wedges a foot", False),
+    ("Mina", "Mina's foot", True),
+])
+def test_a_name_is_read_whole(name, text, named):
+    assert ho.names_another(text, "C_X", ho.people({"C_N": name})) is named
+
+
+def test_people_skips_a_character_without_a_usable_name():
+    assert [e for e, *_ in ho.people({"C_A": "Eunho", "C_B": "", "C_C": None, "C_D": 7, "C_E": "  "})] == ["C_A"]
+    assert ho.people(None) == []
+
+
+def test_the_stamped_reader_credits_words_by_the_verified_entrys_names(registered):
+    """D-6 through ``rc3_state_v2._hands_off_how``: the names are the verified entry's (Jun, Mina)."""
+    from app.core import rc3_state_v2 as v2
+
+    for intent, want in (("Mina wedges her foot into the gap while Jun watches", None),
+                         ("Jun wedges his shoe into the gap while Mina watches", ho.FOOT)):
+        doc = _doc(intent)
+        graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+        with fx.applied(True, hands_off=True):
+            fx.prime(doc)
+            assert v2._hands_off_how(graph, v2.reader_context(graph), _index(doc, "S03_SH07"), FRONT, "C_JUN",
+                                     "ajar") == want, intent
+
+
+# --- D-7 (owner 2026-12-15): one walk per job --------------------------------------------------------------------------
+
+
+def _count_hands_off_walks(monkeypatch) -> list[str]:
+    """Each ``_rewalk`` that ``_hands_off_how`` makes (the readers' own walks are not counted)."""
+    import sys
+
+    from app.core import rc3_state_v2 as v2
+
+    calls: list[str] = []
+    real = v2._rewalk
+
+    def rewalk(graph):
+        if sys._getframe(1).f_code.co_name == "_hands_off_how":
+            calls.append(graph["scene"]["shots"][0]["shot_id"])
+        return real(graph)
+
+    monkeypatch.setattr(v2, "_rewalk", rewalk)
+    return calls
+
+
+def test_a_job_walks_the_scene_once_for_every_reader_and_door(registered, monkeypatch):
+    """STAGING, the keyframe check and the facts' starts and ends of every shot: one walk for the scene, where each
+    blocked ajar door at each call site walked it before."""
+    from app.core import rc3_state_v2 as v2
+
+    walks = _count_hands_off_walks(monkeypatch)
+    asked = []
+    real_how = v2._hands_off_how
+    monkeypatch.setattr(v2, "_hands_off_how", lambda *a: asked.append(a[2:]) or real_how(*a))
+    on = _on_read(_doc())
+    assert len(walks) == 1
+    assert len(asked) > 3  # the cache answered the rest
+    assert ho.MARKER in on["staging"]  # and the answer is the same as without it
+    assert [d.get(ho.FACTS_KEY) for d in on["facts"]["S03_SH07"]["start_frame"]["doors"] if d.get("blocked_by")] == [
+        ho.FOOT]
+    assert any(q.startswith("Are Jun's hands off ") for q in on["questions"])
+
+
+def test_the_cached_answers_equal_fresh_ones(registered):
+    from app.core import rc3_state_v2 as v2
+
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = v2.reader_context(graph)
+    asks = [(i, FRONT, who, "ajar") for i in range(len(_scene(doc)["shots"]) + 1) for who in ("C_JUN", "C_MINA")]
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        fresh = []
+        for ask in asks:
+            fx.prime(doc)  # an empty cache before each
+            fresh.append(v2._hands_off_how(graph, reader, *ask))
+        fx.prime(doc)
+        cached = [v2._hands_off_how(graph, reader, *ask) for ask in asks]
+        again = [v2._hands_off_how(graph, reader, *ask) for ask in asks]
+    assert cached == fresh == again and ho.FOOT in fresh
+
+
+def test_off_or_not_ajar_walks_nothing(registered, monkeypatch):
+    from app.core import rc3_state_v2 as v2
+
+    walks = _count_hands_off_walks(monkeypatch)
+    digests = []
+    monkeypatch.setattr(v2, "_graph_digest", lambda g: digests.append(1) or "k")
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = v2.reader_context(graph)
+    index = _index(doc, "S03_SH07")
+    assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") is None  # no fixes at all
+    with fx.applied(True, hands_off=False):
+        assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") is None  # S2-A without hands-off
+    with fx.applied(True, hands_off=True):
+        for position in ("open", "closed", None):
+            assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", position) is None
+        assert v2._hands_off_how(graph, reader, index, FRONT, None, "ajar") is None
+    assert walks == [] and digests == []
+    _off = _read(_doc())  # the readers off: no hands-off walk either
+    assert walks == [] and digests == []
+
+
+def test_priming_or_a_changed_graph_walks_again(registered, monkeypatch):
+    from app.core import rc3_state_v2 as v2
+
+    walks = _count_hands_off_walks(monkeypatch)
+    doc = _doc()
+    graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
+    reader = v2.reader_context(graph)
+    index = _index(doc, "S03_SH07")
+    with fx.applied(True, hands_off=True):
+        fx.prime(doc)
+        assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") == ho.FOOT
+        assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") == ho.FOOT
+        assert len(walks) == 1
+        fx.prime(doc)  # a new direction: the cache starts empty
+        assert v2._hands_off_how(graph, reader, index, FRONT, "C_JUN", "ajar") == ho.FOOT
+        assert len(walks) == 2
+        with_intent(doc, "Mina wedges her foot into the gap while Jun watches")  # the same graph object, changed
+        assert v2._hands_off_how(graph, v2.reader_context(graph), index, FRONT, "C_JUN", "ajar") is None
+        assert len(walks) == 3  # a changed graph is never answered from a stale walk
+    with fx.applied(True, hands_off=True):  # a new job: a new record, a new cache
+        fx.prime(doc)
+        v2._hands_off_how(graph, v2.reader_context(graph), index, FRONT, "C_JUN", "ajar")
+        assert len(walks) == 4
+
+
+def test_the_cache_lives_in_the_hands_off_record_only():
+    assert fx.hands_off_cache() is None
+    with fx.applied(False, hands_off=True):
+        assert fx.hands_off_cache() is None
+    with fx.applied(True):
+        assert fx.hands_off_cache() is None
+    with fx.applied(True, hands_off=True) as record:
+        cache = fx.hands_off_cache()
+        assert cache == {} and fx.hands_off_cache() is cache
+        cache["k"] = 1
+        assert fx.dropped() == []  # never one of A3's transient records
+        fx.prime({})
+        assert fx.hands_off_cache() == {} and "k" not in fx.hands_off_cache()
+        assert record is not None
+    assert fx.hands_off_cache() is None
