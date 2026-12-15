@@ -246,7 +246,7 @@ afterEach(cleanup);
 
 describe('VideoSection', () => {
   it('lists out-of-date clips and finished videos of the plan only while fact synchronisation is on (Slice 6)', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL) => new Response(JSON.stringify({
       status: 'stale',
       direction: { layer: 'direction', id: 'direction', status: 'current', causes: [], offers: [] },
       clips: [{ layer: 'clip', id: 'SH1', status: 'stale', causes: [{ kind: 'voice' }], offers: [{ action: 'revoice_clip', paid: true }] }],
