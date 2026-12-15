@@ -319,6 +319,20 @@ interface ShotRowProps {
   speakerVoices?: Rc3SpeakerVoices | null;
 }
 
+/**
+ * CC-13 (owner, 2026-12-15): the label of a clip whose voice comes after its first frame, about the clip's current
+ * video only: waiting for its voice, held after a failed re-voice (Re-voice tries again), or needing a listen (it keeps
+ * the voice made with the video). None once voiced, or for any other clip.
+ */
+export function voiceAfterLabel(clip: Rc3Clip | undefined): TranslationKey | null {
+  const mark = clip?.voiceAfter;
+  if (!mark || !clip?.videoKey || mark.videoKey !== clip.videoKey) return null;
+  if (mark.status === "failed") return "rc3_video_voice_held";
+  if (mark.status === "unavailable") return "rc3_video_voice_listen";
+  if (mark.status === "needed") return "rc3_video_voice_waiting";
+  return null;
+}
+
 /** Owner decision R1: the clip's error in plain words where the code is known, else the server's message. */
 function clipErrorLine(clip: Rc3Clip | undefined, t: (key: TranslationKey) => string): string | null {
   const error = clip?.error;
@@ -432,6 +446,7 @@ function ShotRow({
       clip?.status === "done" &&
       (clip.rawVideoKey || (voiceIdentity && clip.dialogueAudio !== "voice" && clip.videoKey))
   );
+  const voiceAfterKey = voiceAfterLabel(clip);
   // Owner decision R3: the line was spoken with an older voice than the Voice Bible has now.
   const voiceChange = clip?.dialogueAudio === "voice" ? rc3VoiceChange(singleClipVoice(clip.lipsyncVoice), voiceProfiles) : null;
   // Owner decision R3: what Make again and Re-voice may cost, from the server's rates.
@@ -508,6 +523,19 @@ function ShotRow({
         {voiceChange && (
           <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-old-voice-${shotId}`}>
             {t("rc3_video_voice_old")}
+          </span>
+        )}
+        {voiceAfterKey && (
+          // CC-13 (owner, 2026-12-15): the clip's voice comes after its first frame.
+          <span
+            className={
+              voiceAfterKey === "rc3_video_voice_held"
+                ? "rounded-full px-2 py-0.5 text-xs font-semibold bg-status-failed/15 text-status-failed"
+                : "rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft"
+            }
+            data-testid={`clip-voice-after-${shotId}`}
+          >
+            {t(voiceAfterKey)}
           </span>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />

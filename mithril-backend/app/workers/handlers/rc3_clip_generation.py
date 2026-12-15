@@ -2506,6 +2506,13 @@ async def _revoice_in(
                 rc3_lipsync.plain_line_path(tmpdir), prepared.beats, onset, timer
             )
 
+    # CC-13 (owner, 2026-12-15, Q2): a first-frame render keeps its own track under the new voice, ducked while a voice
+    # speaks. Off (or another clip): the voice replaces the track, as before.
+    voice_mark = previous.get("voiceAfter") or {}
+    if rc4_first_frame_voice.enabled(settings) and voice_mark.get("videoKey") == raw_key:
+        ship_path, voice_mark = await rc4_voice_after.lay_bed(
+            previous, raw_key, raw_path, ship_path, tmpdir, media,
+            result.dialogue_timing if result.status == "applied" else fallback_timing)
     prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
     report_key = f"{prefix}.lipsync.json"
     try:
@@ -2545,8 +2552,8 @@ async def _revoice_in(
         "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
                     **({"fromShipped": True} if silent_raw else {})},
         # CC-13: the first-frame render this re-voice voiced now carries its approved voice.
-        **({"voiceAfter": rc4_first_frame_voice.revoiced(previous["voiceAfter"], video_key)}
-           if (previous.get("voiceAfter") or {}).get("videoKey") == raw_key else {}),
+        **({"voiceAfter": rc4_first_frame_voice.revoiced(voice_mark, video_key)}
+           if voice_mark.get("videoKey") == raw_key else {}),
         **({"rawVideoKey": raw_key} if silent_raw else {}),
     }
     if settings.rc3_voice_delivery_enabled:

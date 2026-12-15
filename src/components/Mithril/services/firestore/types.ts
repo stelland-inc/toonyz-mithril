@@ -4423,6 +4423,18 @@ export interface Rc3Clip {
     /** Audit P3.1: the new take was the same audio as before (nothing about the voice changed). */
     unchanged?: boolean;
   } | null;
+  /**
+   * CC-13: a clip that opens on its keyframe and gets its approved voice afterwards. `needed`: still waiting for it
+   * (kept out of the final cut); `failed`: the new voice could not be laid (held from the cut until a re-voice works);
+   * `unavailable`: it keeps the voice made with the video (a person should listen before the cut); `done`: voiced.
+   * `videoKey` is the render the mark is about.
+   */
+  voiceAfter?: {
+    status: 'needed' | 'failed' | 'unavailable' | 'done';
+    videoKey?: string;
+    why?: string;
+    error?: { code: string; message: string } | null;
+  } | null;
   /** Audio V4: which fallback shipped when the line could not be synced. */
   lipsyncFallback?: 'talking' | 'closed_mouth' | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */

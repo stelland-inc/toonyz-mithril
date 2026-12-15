@@ -294,6 +294,26 @@ def build_mux_args(video_path: str, audio_path: str, output_path: str, delay_sec
     ]
 
 
+def build_bed_args(voiced_path: str, raw_path: str, output_path: str, bed_volume: str) -> list[str]:
+    """CC-13 (owner, 2026-12-15, Q2): ffmpeg args that put the render's own soundtrack (``raw_path``'s audio, Seedance's
+    effects and ambience) back under a re-voiced clip (``voiced_path``), at ``bed_volume`` (a ``volume`` expression of
+    ``t``, evaluated per frame: ducked while a voice speaks). The voiced clip's picture and its voice track are kept as
+    they are (same timing); the result ends with the video, as ``build_mux_args`` does."""
+    return [
+        "-y", "-v", "error",
+        "-i", voiced_path,
+        "-i", raw_path,
+        "-filter_complex",
+        f"[1:a:0]volume='{bed_volume}':eval=frame[bed];"
+        "[0:a:0][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
+        "-map", "0:v:0", "-map", "[a]",
+        "-c:v", "copy", "-c:a", "aac",
+        "-shortest",
+        "-movflags", "+faststart",
+        output_path,
+    ]
+
+
 def line_starts(line_secs: list[float], gap_s: float) -> list[float]:
     """Start of each line on the (un-sped) dialogue track: back to back, ``gap_s`` apart."""
     starts, t = [], 0.0

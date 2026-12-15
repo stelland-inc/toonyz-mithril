@@ -11,11 +11,13 @@ first-frame mode was sent its keyframe as first frame *and* its voice references
   the reference mode with its references. With CC-13 it is False: the shot stays in first-frame mode and no reference
   audio is made or sent.
 - the clip's ``voiceAfter`` mark: a first-frame voiced clip is shipped with Seedance's own voice and marked; a re-voice
-  (Audio V5) replaces that render's whole soundtrack with the line in its approved voice (Seedance's effects and
-  ambience are not kept: the re-voice muxes the render's picture with the new line), and ``cut_refusal`` keeps the
-  unvoiced render out of the final cut until then. A shot the re-voice cannot voice is marked ``unavailable`` with the
-  reason, and a re-voice that failed is marked ``failed``; either keeps Seedance's voice, which the mark records, never
-  silently.
+  (Audio V5) lays the line in its approved voice, and ``cut_refusal`` keeps the unvoiced render out of the final cut
+  until then. A shot the re-voice cannot voice is marked ``unavailable`` with the reason; it keeps Seedance's voice and
+  is shown as needing a listen (owner, 2026-12-15, Q1). A re-voice that failed is marked ``failed`` and the clip stays
+  held from the cut until a re-voice succeeds or the clip is drawn again (owner, Q4).
+
+The bed (owner, 2026-12-15, Q2): the re-voice keeps Seedance's own track under the new voice, ducked while either
+voice speaks and restored between lines (``duck_windows``, ``duck_expression``); the voice's own timing is unchanged.
 
 Pure: no reads, no clock.
 """
@@ -38,8 +40,14 @@ CHAINED = "chain"
 # Why a needed re-voice was not queued automatically.
 REVOICE_OFF = "revoice_off"
 QUEUE_FAILED = "queue_failed"
-# The cut's error code for a render that still waits for its voice.
+# The cut's error code for a render that still waits for its voice, or whose re-voice failed (held).
 CUT_PENDING = "voice_after_pending"
+# The bed under the new voice (owner Q2): Seedance's own track, at DUCK_GAIN while a voice speaks (about -20 dB), back at
+# full level DUCK_FADE_SEC after it stops, ramping over DUCK_FADE_SEC.
+DUCK_GAIN = 0.1
+DUCK_FADE_SEC = 0.15
+BED_DUCKED = "ducked"
+BED_NONE = "none"
 
 
 def enabled(settings: Any) -> bool:
@@ -104,31 +112,103 @@ def revoiced(mark: dict[str, Any], video_key: str) -> dict[str, Any]:
 
 
 def failed(mark: dict[str, Any], code: str, message: str) -> dict[str, Any]:
-    """The automatic re-voice failed: the render keeps Seedance's voice and is no longer held from the cut (a re-voice
-    that keeps failing must not block the episode); the mark says why, and a later re-voice still voices it."""
+    """The automatic re-voice failed: the render keeps Seedance's voice, so it stays held from the cut (owner, Q4); the
+    mark says why, and a later re-voice (the clip's Re-voice button) still voices it."""
     return {**mark, "status": FAILED, "error": {"code": code, "message": message[:300]}}
 
 
 def waiting(clip: dict[str, Any] | None, video_key: str | None) -> bool:
     """``video_key`` is a clip's unvoiced first-frame render that could be voiced: it must not ship. The current mark
-    names its render while its voice is ``needed`` (or ``done``: the voiced copy ships instead); an older one in history
-    carries ``voicePending``. A render
-    the re-voice cannot voice (``unavailable``) or failed to voice (``failed``) is not held: it ships with Seedance's
-    voice, as its mark says."""
+    names its render while its voice is ``needed``, ``failed`` (held, owner Q4) or ``done`` (the voiced copy ships
+    instead); an older one in history carries ``voicePending``. A render the re-voice cannot voice (``unavailable``) is
+    not held: it ships with Seedance's voice and is shown as needing a listen (``needs_listen``)."""
     if not video_key:
         return False
     clip = clip or {}
     mark = clip.get("voiceAfter") or {}
-    if mark.get("videoKey") == video_key and mark.get("status") in (NEEDED, DONE):
+    if mark.get("videoKey") == video_key and mark.get("status") in (NEEDED, FAILED, DONE):
         return True
     return any(h.get("videoKey") == video_key and h.get("voicePending") for h in clip.get("history") or [])
 
 
+def held(clip: dict[str, Any] | None) -> bool:
+    """The clip's current render is held because its re-voice failed (owner Q4): only a re-voice or a new draw frees it."""
+    mark = (clip or {}).get("voiceAfter") or {}
+    return mark.get("status") == FAILED and bool(mark.get("videoKey")) and mark.get("videoKey") == (clip or {}).get(
+        "videoKey")
+
+
+def needs_listen(clip: dict[str, Any] | None) -> bool:
+    """The clip's current render keeps Seedance's own voice because the re-voice cannot voice it (owner Q1): a person
+    should listen to it before the cut. Not a hold."""
+    mark = (clip or {}).get("voiceAfter") or {}
+    return mark.get("status") == UNAVAILABLE and bool(mark.get("videoKey")) and mark.get("videoKey") == (clip or {}).get(
+        "videoKey")
+
+
 def cut_refusal(requested: list[dict[str, Any]], clips_by_shot: dict[str, dict[str, Any]]) -> str | None:
-    """The cut's refusal when a requested video is a render still waiting for its voice, else None."""
-    shots = [item["shot_id"] for item in requested
-             if waiting(clips_by_shot.get(item["shot_id"]), item.get("video_key"))]
-    if not shots:
+    """The cut's refusal when a requested video is a render still waiting for its voice or held after a failed re-voice,
+    else None. The message names each group's shots."""
+    waiting_shots: list[str] = []
+    held_shots: list[str] = []
+    for item in requested:
+        clip = clips_by_shot.get(item["shot_id"])
+        if not waiting(clip, item.get("video_key")):
+            continue
+        (held_shots if held(clip) and (clip or {}).get("videoKey") == item.get("video_key")
+         else waiting_shots).append(item["shot_id"])
+    if not waiting_shots and not held_shots:
         return None
-    return (f"{CUT_PENDING}: the clip of {', '.join(shots)} opens on its keyframe and its line has not been voiced yet "
-            "(re-voice it, or wait for the queued re-voice); the cut was not made")
+    parts = []
+    if waiting_shots:
+        parts.append(f"the clip of {', '.join(waiting_shots)} opens on its keyframe and its line has not been voiced yet "
+                     "(re-voice it, or wait for the queued re-voice)")
+    if held_shots:
+        parts.append(f"the clip of {', '.join(held_shots)} is held: its new voice could not be laid, so it would play "
+                     "with a voice that is not approved (re-voice it to try again, or make the clip again)")
+    return f"{CUT_PENDING}: {'; '.join(parts)}; the cut was not made"
+
+
+def duck_windows(*timings: list[dict[str, Any]] | None, duration: float | None = None) -> list[tuple[float, float]]:
+    """Where the bed is ducked: every spoken line of the given ``dialogueTiming`` lists (the new voice, and Seedance's own
+    voice in the render), merged where they overlap or lie closer than two fades apart (so the bed is restored only in a
+    real gap between lines). No timing at all ducks the whole clip (``duration``), so Seedance's voice is never heard at
+    full level under an unknown line."""
+    spans = sorted(
+        (float(t["startSec"]), float(t["endSec"]))
+        for timing in timings for t in (timing or [])
+        if t.get("startSec") is not None and t.get("endSec") is not None and float(t["endSec"]) > float(t["startSec"])
+    )
+    if not spans:
+        return [(0.0, float(duration))] if duration else []
+    merged = [spans[0]]
+    for start, end in spans[1:]:
+        if start <= merged[-1][1] + 2 * DUCK_FADE_SEC:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return [(round(s, 3), round(e, 3)) for s, e in merged]
+
+
+def duck_expression(windows: list[tuple[float, float]], gain: float = DUCK_GAIN, fade: float = DUCK_FADE_SEC) -> str:
+    """ffmpeg ``volume`` expression (``eval=frame``): 1 outside the windows, ``gain`` inside, ramping linearly over
+    ``fade`` before each window starts and after it ends."""
+    if not windows:
+        return "1"
+    terms = [f"clip(min((t-{s - fade:.3f})/{fade:.3f},({e + fade:.3f}-t)/{fade:.3f}),0,1)" for s, e in windows]
+    duck = terms[0]
+    for term in terms[1:]:
+        duck = f"max({duck},{term})"
+    return f"1-{1 - gain:.3f}*{duck}"
+
+
+def bed(mark: dict[str, Any], kind: str, windows: list[tuple[float, float]] | None = None,
+        error: str | None = None) -> dict[str, Any]:
+    """The mark with how the re-voice laid Seedance's own track: ``ducked`` under the voice, or ``none`` (the mix failed
+    and the voice replaced the whole track; ``error`` says why)."""
+    record: dict[str, Any] = {"kind": kind}
+    if kind == BED_DUCKED:
+        record.update({"gain": DUCK_GAIN, "fadeSec": DUCK_FADE_SEC, "windows": [list(w) for w in windows or []]})
+    if error:
+        record["error"] = error[:300]
+    return {**mark, "bed": record}

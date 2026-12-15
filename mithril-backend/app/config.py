@@ -1275,11 +1275,12 @@ class Settings(BaseSettings):
     # app/core/rc4_first_frame_voice.py): with rc3_first_frame_mode_enabled, a voiced shot also opens on its approved
     # keyframe as Seedance's real first frame. No reference audio is made or sent (that mode cannot carry it); Seedance
     # speaks the line in its own voice, and the clip is marked ``voiceAfter``: a re-voice (Audio V5; this switch acts only
-    # with rc3_revoice_enabled) is queued that replaces the render's whole soundtrack with the line in the speaker's
-    # approved voice (Seedance's effects and ambience are not kept), and the final cut refuses the unvoiced render until
-    # it is voiced. A shot the re-voice cannot voice (several speakers, layered lines, no voice, no key) is marked
-    # ``unavailable`` and keeps Seedance's voice (its speakers still pass the Voice Bible gate); a failed re-voice is
-    # marked ``failed`` and no longer holds the cut. Without this switch (or without re-voice), first-frame mode sends a
+    # with rc3_revoice_enabled) is queued that lays the line in the speaker's approved voice and keeps the render's own
+    # track (effects, ambience) under it, ducked while a voice speaks (owner, 2026-12-15, Q2), and the final cut refuses
+    # the unvoiced render until it is voiced. A shot the re-voice cannot voice (several speakers, layered lines, no
+    # voice, no key) is marked ``unavailable``, keeps Seedance's voice (its speakers still pass the Voice Bible gate) and
+    # is shown as needing a listen (Q1); a failed re-voice is marked ``failed`` and the clip is held from the cut until a
+    # re-voice works or it is made again (Q4). Without this switch (or without re-voice), first-frame mode sends a
     # voiced shot in the reference mode with its voice references, as it should have before (the conflict fix). Off:
     # every request is as before. In no profile.
     rc4_first_frame_voiced_enabled: bool = False
