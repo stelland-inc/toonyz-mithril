@@ -1,7 +1,8 @@
 """Slice 5 off baseline: with ``rc4_visual_facts_enabled`` off (the default), or with it on and the render contract
 off, every keyframe request, its stored frame and the clip submit are byte-identical to the base cfbdf2455 (Slices 1-4
 and CC-8 slice 2 merged). Golden: ``tests/fixtures/rc4_visual_facts_off_baseline.json``, written by running this file
-on the base with ``RC4_VF_GOLDEN_WRITE=<path>`` (the switch does not exist there; setting it is a no-op).
+on the base with ``RC4_VF_GOLDEN_WRITE=<path>`` (the switch does not exist there; setting it is a no-op). A picture
+is compared by its decoded pixels (``_picture``), so the golden holds on Python 3.11's image as on the 3.12 venv.
 
 Invented data only (P6): the neutral scene's flat.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -27,10 +29,25 @@ SCENARIOS = [("S02_SH01", True, False), ("S02_SH02", True, False), ("S02_SH01", 
              ("S02_SH01", False, True)]
 
 
+def _picture(v: bytes) -> dict:
+    """A picture by what it shows (mode, size, decoded pixels), not by its encoding: the same pixels saved as PNG by
+    another zlib (Python 3.11's image has 1.3.1, the 3.12 venv 1.2.12) compress to other bytes. Bytes that are no
+    picture (the fakes' stand-ins) are digested as they are."""
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(io.BytesIO(v)) as im:
+            im.load()
+            return {"picture": {"mode": im.mode, "size": list(im.size),
+                                "pixels": hashlib.sha256(im.tobytes()).hexdigest()}}
+    except (UnidentifiedImageError, OSError, ValueError):
+        return {"bytes": hashlib.sha256(v).hexdigest()}
+
+
 def _digest(value) -> str:
     def norm(v):
         if isinstance(v, bytes):
-            return {"bytes": hashlib.sha256(v).hexdigest()}
+            return _picture(v)
         if isinstance(v, dict):
             return {k: norm(x) for k, x in v.items()}
         if isinstance(v, list | tuple):
