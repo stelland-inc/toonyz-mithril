@@ -94,6 +94,7 @@ from app.prompts.rc3_templates import (
     DIRECTION_SOURCE_TEMPLATES,
 )
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT, ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
+from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
 from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
@@ -236,6 +237,7 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     *HANDS_OFF_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
+    ACTIVE_RC4_VISUAL_FACTS_PROMPT,
     ACTIVE_RC3_SHEET_CARD_PROMPT,
     ACTIVE_RC3_SHEET_EDIT_PROMPT,
     ACTIVE_RC3_IDENTITY_CROP_PROMPT,

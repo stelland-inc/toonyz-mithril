@@ -1426,6 +1426,18 @@ class Settings(BaseSettings):
     # rc4_fact_gate_enabled to act. Off: byte-identical (tests/test_rc4_render_contract_off_baseline.py).
     rc4_render_contract_enabled: bool = False
 
+    # Fact authority Slice 5 (2026-12-14, with CC-9's hair anchors): after a keyframe is drawn through the render
+    # contract, one vision check asks hard multiple-choice questions computed from that contract alone (an open door's
+    # swing and hinge side, the camera angle against the solved pitch, each person's approved hair colour and length,
+    # invented doors/windows/archways, a leaf in an archway, an invented structural wall finish) and code judges the
+    # answers (app/core/rc4_visual_facts.py). A failure of a calibrated kind is redrawn through the same contract (every
+    # check asked again) up to rc4_visual_facts_max_redraws times; otherwise the frame waits for the owner (redraw, or
+    # accept it explicitly with a reason). A clip whose keyframe did not pass holds. The solver also never looks down
+    # more steeply than 40 degrees unless the Direction asks for overhead. Acts only with rc4_fact_gate_enabled and
+    # rc4_render_contract_enabled. Off: byte-identical (tests/test_rc4_slice5_visual_facts_off_baseline.py).
+    rc4_visual_facts_enabled: bool = False
+    rc4_visual_facts_max_redraws: int = 2
+
     # World model prototype (2026-12-10, owner brief "integrated spatial, scale & story continuity"; SC002-SC003 first):
     # a keyframe whose place has an approved ``rc4.world.v1`` record (projects/{p}/rc3WorldModels/{BG:...}; rooms,
     # doors, furniture and the cast's heights in metres, plus the approved pictures with their camera) is planned from

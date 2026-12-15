@@ -6959,6 +6959,27 @@ class Rc3RunService:
         ).get()
         return snapshot.to_dict() if snapshot.exists else None
 
+    async def transact_frame(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_id: str, decide: Any
+    ) -> dict | None:
+        """Slice 5: ``decide(frame as it is now)`` inside one transaction, and its fields merged there. ``decide``
+        returns the fields to merge (raising refuses); it never writes ``approval``. Returns what was written."""
+        ref = self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            snapshot = await ref.get(transaction=transaction)
+            fields = decide(snapshot.to_dict() if snapshot.exists else None)
+            if not fields:
+                return None
+            if "approval" in fields:
+                raise ValueError("The backend never writes an approval")
+            transaction.set(ref, fields, merge=True)
+            return fields
+
+        return await _txn(transaction)
+
     async def upsert_frame(
         self,
         project_id: str,
@@ -8022,6 +8043,19 @@ class Rc3RunService:
     async def set_qa_calibration(self, doc: dict) -> None:
         """Audit P2.3: written only by ``scripts/rc3_visual_qa_calibrate.py score --save``."""
         await self._qa_calibration_ref().set(doc)
+
+    def _visual_facts_calibration_ref(self) -> DocumentReference:
+        return self.db.collection("rc3Calibration").document("visualFacts")
+
+    async def get_visual_facts_calibration(self) -> dict | None:
+        """Fact authority Slice 5: the calibration of the hard fact check's kinds, stamped with its model and prompt
+        (``rc4_visual_facts_check.acting_kinds``); its own record, apart from the Batch 6 check's."""
+        snapshot = await self._visual_facts_calibration_ref().get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_visual_facts_calibration(self, doc: dict) -> None:
+        """Slice 5: written only by ``scripts/rc3_visual_qa_calibrate.py score --check facts --save``."""
+        await self._visual_facts_calibration_ref().set(doc)
 
     def _continuity_enforcement_ref(self) -> DocumentReference:
         return self.db.collection("rc3Calibration").document("continuityEnforcement")

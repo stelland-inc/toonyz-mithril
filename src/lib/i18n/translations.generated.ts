@@ -6152,6 +6152,8 @@ export const TRANSLATIONS = {
   rc3_storyboard_edit_error_recompile_off: { ko: "Direction 기준으로 다시 쓰기가 이 서버에서 꺼져 있어요.", en: "Rewriting from the Direction is not switched on on this server." },
   rc3_storyboard_edit_error_recompile_unavailable: { ko: "Direction이나 승인된 사실을 읽지 못해서 아무것도 바꾸지 않았어요. 잠시 후 다시 해 보세요.", en: "The Direction or the approved facts could not be read; nothing was changed. Try again shortly." },
   rc3_contract_unavailable: { ko: "이 샷의 사실 기준 요청을 만들 수 없었어요", en: "The facts-first request of this shot could not be compiled" },
+  rc3_facts_keyframe_failed: { ko: "키프레임 그림이 승인된 사실과 다르거나, 맞는지 확인되지 않았어요 (문 방향, 카메라 각도, 머리 모양 등). 다시 그리거나 그대로 승인하세요", en: "The keyframe picture contradicts the approved facts, or could not be confirmed against them (door swing, camera angle, hair and so on). Draw it again or accept it as it is" },
+  rc3_facts_keyframe_unchecked: { ko: "키프레임 그림이 승인된 사실과 맞는지 확인하지 못했어요. 다시 그리거나 그대로 승인하세요", en: "The keyframe picture could not be checked against the approved facts. Draw it again or accept it as it is" },
   rc3_s3fx_title: { ko: "여기서 정한 내용이 다음 단계에 주는 영향", en: "What your choices here change later" },
   rc3_s3fx_direction_none: { ko: "다음 단계에서 쓰는 승인된 연출(4단계)이 아직 없습니다. 연출은 만들 때 여기서 승인된 인물 그대로 만들어집니다.", en: "No approved direction (Step 4) is in use yet. When a direction is made, it is made from the people as they are approved here." },
   rc3_s3fx_direction_current: { ko: "지금 쓰는 연출(4단계)은 여기서 승인된 인물 그대로 만들어졌습니다.", en: "The direction in use (Step 4) was made from the people exactly as they are approved here." },

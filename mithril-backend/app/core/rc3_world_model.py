@@ -65,6 +65,7 @@ MIN_DISTANCE = 0.45
 WALL_MARGIN = 0.15
 EYE_FRACTION = 0.93  # eyes at 93% of standing height
 ANGLE_HEIGHT = {"low": 0.75, "high": 2.15, "overhead": 2.3, "birds_eye": 2.3}
+MIN_CAMERA_Z = 0.3  # Slice 5 (S5-2): a camera lowered to keep its pitch never goes below this
 ANGLE_PITCH = {"low": 9.0, "high": -16.0, "overhead": -45.0, "birds_eye": -45.0, "eye": 0.0}
 SCREEN_BANDS = (0.4, 0.6)  # u below: left, above: right, between: center
 LYING_HEIGHT = 0.25
@@ -497,11 +498,15 @@ _DEPTH_RANK = {"fore": 0, "foreground": 0, "mid": 1, "middle": 1, "back": 2, "ba
 
 def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], camera: dict[str, Any],
                  in_frame: list[dict[str, Any]], doors: dict[str, str], aspect: float, *,
-                 camera_room: str | None = None, previous: dict[str, Any] | None = None) -> dict[str, Any]:
+                 camera_room: str | None = None, previous: dict[str, Any] | None = None,
+                 max_down: float | None = None) -> dict[str, Any]:
     """The camera pose that best keeps what staging says: the shot size at the subject (``camera.toward``), each
     person in frame on the named screen side and in the named depth order, nobody behind a wall, the camera inside a
     room (``camera_room`` when staging puts it on one side of a door), and near the previous shot's side of the action.
-    Tries 72 directions and, where the room is too small, shorter distances with a wider lens. Deterministic."""
+    Tries 72 directions and, where the room is too small, shorter distances with a wider lens. Deterministic.
+
+    ``max_down`` (fact authority Slice 5, S5-2; None: unchanged): the camera never looks down more steeply than this
+    many degrees; where it would, it is lowered (same position, size and subject) until it does not."""
     size = str(camera.get("size") or "MS").upper()
     angle = str(camera.get("angle") or "eye").lower()
     visible_h = SHOT_HEIGHT.get(size, SHOT_HEIGHT["MS"])
@@ -541,10 +546,13 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
             vfov = math.degrees(2 * math.atan((visible_h / 2) / d))
             hfov = min(MAX_HFOV, max(MIN_HFOV, _hfov_for(vfov, aspect)))
             flat = math.hypot(aim[0] - cx, aim[1] - cy) or d
-            pitch = math.degrees(math.atan2(aim_z - z, flat))
+            cz = z
+            if max_down is not None and aim_z - z < -flat * math.tan(math.radians(max_down)):
+                cz = max(MIN_CAMERA_Z, aim_z + flat * math.tan(math.radians(max_down)))
+            pitch = math.degrees(math.atan2(aim_z - cz, flat))
             for turn in AIM_TURNS:  # the subject centred, or a fifth of the lens to either side (composition)
                 yaw = (_yaw_to((cx, cy), aim) + turn * hfov) % 360.0
-                pose = {"x": cx, "y": cy, "z": z, "yaw": yaw, "hfov": hfov, "pitch": pitch}
+                pose = {"x": cx, "y": cy, "z": cz, "yaw": yaw, "hfov": hfov, "pitch": pitch}
                 score, notes = _score(record, pose, placed, in_frame, doors, aspect, target, camera_room, room,
                                       previous, d, d0)
                 key = score + 0.05 * abs(turn) * 5 + 0.001 * step
@@ -1034,12 +1042,13 @@ GUIDE_COLOURS = ("orange", "blue", "green", "purple", "red")
 
 
 def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 / 9,
-              previous: dict[str, Any] | None = None) -> dict[str, Any]:
+              previous: dict[str, Any] | None = None, max_down: float | None = None) -> dict[str, Any]:
     """Everything one keyframe needs from the record. ``shot``: ``camera`` (size, angle, toward), ``inFrame``
     ([{entity_id, screen, depth}]), ``people`` ([{entityId, name, zone, zoneLabel, posture}] at the first frame),
     ``doors`` ({staging opening ID: position}), ``cameraZone`` (a staging zone the camera stands in, when staging
     says), ``props`` (hand-prop IDs held or in view), ``shotId``. ``previous``: the previous shot's plan in the chain.
-    Returns ``{ok: False, reason}`` when the record cannot place the shot (the request then stays as it was)."""
+    Returns ``{ok: False, reason}`` when the record cannot place the shot (the request then stays as it was).
+    ``max_down`` (Slice 5, S5-2): the steepest downward pitch the camera may take (``solve_camera``); None: no limit."""
     problems = validate(record)
     if problems:
         return {"ok": False, "reason": NO_RECORD, "problems": problems}
@@ -1067,7 +1076,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     if previous and previous.get("ok"):
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
     camera = solve_camera(record, placed, shot.get("camera") or {}, in_frame, doors, aspect,
-                          camera_room=camera_room, previous=prev_axis)
+                          camera_room=camera_room, previous=prev_axis,
+                          **({"max_down": max_down} if max_down is not None else {}))
     if not camera.get("solved"):
         return {"ok": False, "reason": camera.get("reason"), "placed": placed}
     pose = {k: camera[k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}

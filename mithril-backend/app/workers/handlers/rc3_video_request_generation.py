@@ -254,7 +254,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 direction_doc, storyboard_doc, frames, built=built, refused=refused, sources=sources,
                 keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
                 state_sheets=await rc4_fact_gate_service.state_sheets_for(runs, project_id, [], always=True),
-                rooms=await rc4_fact_gate_service.approved_places(project_id))
+                rooms=await rc4_fact_gate_service.approved_places(project_id),
+                **({"visual_facts": True} if settings.rc4_visual_facts_enabled and settings.rc4_render_contract_enabled
+                   else {}))
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 first = next((t for t in fact_gate["tasks"] if t["level"] == rc4_fact_gate.HOLD), None)
                 message = (f"{rc4_fact_gate.ERROR}: {', '.join(rc4_fact_gate.error_codes(fact_gate))}. "
