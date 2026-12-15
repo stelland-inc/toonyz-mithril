@@ -235,6 +235,14 @@ async def process_rc3_cut(job_id: str) -> dict:
         pending = rc4_first_frame_voice.cut_refusal(requested, clips_by_shot)
         if pending:
             raise CutFailedError("invalid_request", pending)
+        from app.services import rc4_fact_sync
+
+        if rc4_fact_sync.enabled():
+            # Slice 6 (S6-2): a take made before an approved fact changed (or one whose record of what it was made from
+            # is missing) is not cut in; nothing is read or rendered (the job's message opens with FACT_SYNC_STALE).
+            stale = await rc4_fact_sync.cut_refusal(runs, ids, plan_id, requested, clips_by_shot)
+            if stale:
+                raise CutFailedError("invalid_request", stale)
         dialogue_check: dict[str, Any] | None = None
         if get_settings().rc3_dialogue_director_enabled and plan_doc.get("dialogueRecord"):
             # Audio V6 (test 7): each line of the record against what its clip voiced.

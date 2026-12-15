@@ -25,6 +25,7 @@ from app.api.routes import (
     rc3_video_request_jobs,
     rc3_voice_bible,
     rc3_world,
+    rc4_fact_sync,
     rc4_picture_pins,
     rc4_room_records,
     rc4_sheet_looks,
@@ -57,6 +58,7 @@ RC3_ROUTERS = (
     rc4_sheet_looks.router,
     rc4_picture_pins.router,
     rc4_step3_impact.router,
+    rc4_fact_sync.router,
 )
 
 

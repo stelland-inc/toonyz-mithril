@@ -1439,6 +1439,15 @@ class Settings(BaseSettings):
     rc4_visual_facts_enabled: bool = False
     rc4_visual_facts_max_redraws: int = 2
 
+    # Fact authority Slice 6 (2026-12-15, owner decision packet item 8): fact synchronisation. When an approved fact
+    # changes (a character, gender, voice, outfit, object, place, facing or scale), every storyboard frame, keyframe,
+    # clip and cut made from the older version is listed as stale with its reasons (app/core/rc4_fact_sync.py, read by
+    # GET /rc4-fact-sync), the cut refuses a stale or unchecked take, a stale cut cannot be accepted as the final video,
+    # and a 05 frame can be brought up to date at $0 (reset=resync) when its words still fit the new facts. Redraws are
+    # only offered, never started. It reads what CC-3, Slice 4 and Slice 5 record, never a second fingerprint. Acts only
+    # with rc4_fact_gate_enabled. Off: byte-identical (tests/test_rc4_slice6_fact_sync_off_baseline.py).
+    rc4_fact_sync_enabled: bool = False
+
     # World model prototype (2026-12-10, owner brief "integrated spatial, scale & story continuity"; SC002-SC003 first):
     # a keyframe whose place has an approved ``rc4.world.v1`` record (projects/{p}/rc3WorldModels/{BG:...}; rooms,
     # doors, furniture and the cast's heights in metres, plus the approved pictures with their camera) is planned from

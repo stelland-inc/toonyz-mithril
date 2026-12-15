@@ -488,6 +488,9 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
         **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
            else {}),
+        # Slice 6: fact synchronisation (what was made from an older approved version), only with the fact gate; sent
+        # only while on.
+        **({"factSync": True} if settings.rc4_fact_gate_enabled and settings.rc4_fact_sync_enabled else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

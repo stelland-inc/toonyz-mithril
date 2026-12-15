@@ -245,6 +245,34 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('VideoSection', () => {
+  it('lists out-of-date clips and finished videos of the plan only while fact synchronisation is on (Slice 6)', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL) => new Response(JSON.stringify({
+      status: 'stale',
+      direction: { layer: 'direction', id: 'direction', status: 'current', causes: [], offers: [] },
+      clips: [{ layer: 'clip', id: 'SH1', status: 'stale', causes: [{ kind: 'voice' }], offers: [{ action: 'revoice_clip', paid: true }] }],
+      cuts: [],
+    })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      show([plan()], [clip('SH1'), clip('SH2')]);
+      const off = renderSection();
+      expect(screen.queryByTestId('plan-fact-sync')).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+      off.unmount();
+
+      mockConfig.value = { factSync: true };
+      renderSection();
+      const item = await screen.findByTestId('plan-fact-sync-item');
+      expect(item.dataset.layer).toBe('clip');
+      expect(String(fetchMock.mock.calls[0][0])).toBe(
+        '/api/rc4-fact-sync?projectId=p1&runId=run-1&directionId=dir-1&storyboardId=sb-1&planId=plan-12345678');
+      expect(screen.getByTestId('plan-fact-sync-offer').dataset.paid).toBe('true');
+    } finally {
+      mockConfig.value = null;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('is hidden until every frame is approved, and while no plan exists', () => {
     renderSection([frame('SH1', 0), frame('SH2', 1, false)]);
     expect(screen.queryByTestId('video-section')).toBeNull();
