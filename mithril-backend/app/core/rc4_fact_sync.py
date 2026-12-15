@@ -112,7 +112,7 @@ def record_kind(entry: dict[str, Any] | None) -> str:
 
 
 def fact_classes(earlier: dict[str, Any] | None, newer: dict[str, Any] | None) -> list[str]:
-    """What changed between two package entries of one record (``rc3_step3_package._entry``), as reasons: a gender, a
+    """What changed between two package entries of one record (the Step 3 package's ``_entry``), as reasons: a gender, a
     height or size (``scale``), an outfit or an age (by the state's kind), anything else a person's ``look`` or a prop's
     ``object``; a redrawn sheet is a ``picture``. Nothing finer found, but the entries differ: the record's own kind."""
     if earlier == newer:
