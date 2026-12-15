@@ -261,10 +261,12 @@ def _spoken(take: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
     # that spoke a laid line is named as laid (spot-check S-2: only a new clip lays them again).
     layers = take.get("dialogueLayers")
     placed = layers.get("placed") if isinstance(layers, dict) else None
+    # Spot-check 2: a native clip's reference voices are kept through a re-voice too (it lays the main line only), so
+    # they are named like laid ones: only a new clip speaks them again.
     entries: list[tuple[Any, bool]] = [(e, True) for e in (placed if isinstance(placed, list) else [])]
-    for field in ("lipsyncVoice", "referenceAudio"):
+    for field, laid in (("lipsyncVoice", False), ("referenceAudio", True)):
         value = take.get(field)
-        entries.extend((e, False) for e in (value if isinstance(value, list) else [value]))
+        entries.extend((e, laid) for e in (value if isinstance(value, list) else [value]))
     spoken: list[dict[str, Any]] = []
     dropped = False
     for entry, laid in entries:

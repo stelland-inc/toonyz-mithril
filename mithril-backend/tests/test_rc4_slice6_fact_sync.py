@@ -225,6 +225,10 @@ def test_native_voice_references_count_too_and_each_voice_is_named_once():
     # spot-check S-2: a laid line's voice is made again with the clip, never re-voiced (that lays the main line only)
     item = fs.clip_item("S1", _clip(**laid), **_take_args(voices_now=now))
     assert item["offers"] == [{"action": fs.REDRAW_CLIP, "paid": True}]
+    # a native clip's reference voice is kept through a re-voice as well: the clip is made again
+    ref = fs.clip_item("S1", _clip(referenceAudio=[{"speaker": "Mina", "profile": mina["profile"]}]),
+                       **_take_args(voices_now=now))
+    assert ref["offers"] == [{"action": fs.REDRAW_CLIP, "paid": True}]
     main = fs.clip_item("S1", _clip(lipsyncVoice=mina), **_take_args(voices_now=now))
     assert main["offers"] == [{"action": fs.REVOICE_CLIP, "paid": True}] and "laid" not in main["causes"][0]
     assert fs.voice_causes({"dialogueLayers": {"placed": "x"}}, now) == []
@@ -534,6 +538,8 @@ def test_the_report_counts_and_takes_the_worst_status():
     ("visibility", {"scar": {"shown": "hidden"}}, {"scar": {"shown": "shown"}}),
     ("kind", "person", "creature"),
     ("parts", ["base"], ["base", "face"]),
+    ("omitted", [], ["visibility.scar"]),
+    ("identities", ["unverified"], ["verified"]),
 ])
 def test_a_redrawn_sheet_never_hides_another_change(field, before, after):
     """Spot-check S-1: with the sheet redrawn, a change in any other field of the entry is the record's own kind (never

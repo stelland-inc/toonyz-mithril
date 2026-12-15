@@ -482,6 +482,12 @@ async def test_the_05_update_refuses_a_change_no_text_check_covers(monkeypatch, 
     readers.built = {"entries": {"rec-mina": {"kind": "prop", "version": 2, "facts": {"shared.colour": "gold"},
                                               "states": {}}}}
     assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:object"]
+    # spot-check S-1 / T-1: a redrawn sheet does not hide a renamed person
+    readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
+        "kind": "person", "version": 1, "facts": {}, "states": {}, "sheet": "s1", "display": {"ko": "미나"}}}})}
+    readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {}, "states": {},
+                                              "sheet": "s2", "display": {"ko": "민아"}}}}
+    assert (await check(runs.storyboard))["holds"] == ["FACT_SYNC_REWRITE_NEEDED:character"]
     readers.stored = {"status": "STORED", "packageJson": json.dumps({"entries": {"rec-mina": {
         "kind": "person", "version": 1, "facts": {"shared.gender": "female"}, "states": {}}}})}
     readers.built = {"entries": {"rec-mina": {"kind": "person", "version": 2, "facts": {"shared.gender": "male"},
