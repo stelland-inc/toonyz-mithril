@@ -946,6 +946,16 @@ def test_the_bed_command_keeps_the_voice_and_lays_the_render_s_own_track_under_i
         "[voice][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
         "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart",
         "out.mp4"]
+    # A mono track (the laid voice) is copied to both sides at its own level, never ffmpeg's -3 dB upmix.
+    mono = dialogue_mux.build_bed_args("v.mp4", "raw.mp4", "out.mp4", "EXPR", voice_channels=1, bed_channels=2)
+    assert mono[8] == (
+        "[0:a:0]aformat=sample_rates=48000,pan=stereo|c0=c0|c1=c0[voice];"
+        "[1:a:0]aformat=sample_rates=48000:channel_layouts=stereo,volume='EXPR':eval=frame[bed];"
+        "[voice][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]")
+    assert dialogue_mux.build_bed_args("v.mp4", "raw.mp4", "out.mp4", "EXPR", voice_channels=2,
+                                       bed_channels=1)[8].startswith(
+        "[0:a:0]aformat=sample_rates=48000:channel_layouts=stereo[voice];"
+        "[1:a:0]aformat=sample_rates=48000,pan=stereo|c0=c0|c1=c0,volume=")
 
 
 class BedMedia:
@@ -961,7 +971,8 @@ class BedMedia:
 
     async def audio_stream(self, path):
         self.calls.append(("probe", path))
-        return {"start_time": 0.0, "duration": 5.0} if self.audio else None
+        # The render's own track is stereo; the laid voice mono.
+        return {"start_time": 0.0, "duration": 5.0, "channels": 2 if "raw" in path else 1} if self.audio else None
 
     async def run_ffmpeg(self, args, label):
         self.calls.append((label, args))
@@ -986,8 +997,8 @@ async def test_lay_bed(tmp_path):
                                                    new)
     assert path == str(tmp_path / "voiced_bed.mp4") and open(path, "rb").read() == b"BED"
     assert out_mark == core.bed(mark, core.BED_DUCKED, [(0.5, 1.6)])
-    assert media.calls == [("probe", "/r/raw.mp4"), ("rc3 bed", dialogue_mux.build_bed_args(
-        "/r/v.mp4", "/r/raw.mp4", path, core.duck_expression([(0.5, 1.6)])))]
+    assert media.calls == [("probe", "/r/raw.mp4"), ("probe", "/r/v.mp4"), ("rc3 bed", dialogue_mux.build_bed_args(
+        "/r/v.mp4", "/r/raw.mp4", path, core.duck_expression([(0.5, 1.6)]), voice_channels=1, bed_channels=2))]
     # Once re-voiced, the render's own timing is its history entry's (the current timing is the earlier new voice).
     again = {**previous, "videoKey": "voiced-1.mp4", "dialogueTiming": [{"startSec": 4.0, "endSec": 4.5}],
              "history": [{"videoKey": "older.mp4", "dialogueTiming": [{"startSec": 3.0, "endSec": 3.2}]},
@@ -1093,3 +1104,109 @@ async def test_lay_bed_without_the_render_s_own_timing_or_its_length(tmp_path):
     assert await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new) == (
         "/r/v.mp4", core.bed(mark, core.BED_NONE, error="the render's length is unknown"))
     assert not any(label == "rc3 bed" for label, *_ in media.calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("synced", [True, False])
+async def test_the_bed_is_ducked_where_the_new_voice_was_placed(monkeypatch, synced):
+    """Owner Q2: the bed is ducked under the new voice wherever it was placed: the lip-synced timing when the render
+    passed its check, else the timing of the take laid over the render."""
+    from app.workers.handlers import lipsync_dialogue
+    from tests import test_audio_v5 as v5
+
+    state, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    await handler.process_rc3_clip("clip-SH1")
+    clip = dict(state.runs.clips["SH1"])
+    media = BedMedia()
+    monkeypatch.setattr(handler, "FfmpegMedia", lambda: media)
+    v5.revoice_env(state, monkeypatch, clip)
+    state.job.id = "clip-SH1-revoice"
+    state.queue.jobs[state.job.id] = state.job
+    state.job.rc3_revoice_reason = "first_frame"
+    synced_timing = [{"beatId": "B1", "startSec": 2.2, "endSec": 2.9}]
+
+    async def check_render(params, line, ref_path, raw_path, attempt, report, result, transcribe, media, rng, align):
+        if not synced:
+            return ["wrong_line"]
+        shipped = raw_path.replace("raw.mp4", "shipped.mp4")
+        with open(shipped, "wb") as f:
+            f.write(b"NEW")
+        result.video_path, result.dialogue_timing, result.timing_source = shipped, synced_timing, "stt"
+        return []
+
+    async def plain_mux(*, raw_path, out_path, tmpdir, media, take, delay_sec):
+        with open(out_path, "wb") as f:
+            f.write(b"PLAIN")
+        return True
+
+    laid_timing = [{"beatId": "B1", "startSec": 0.9, "endSec": 1.3}]
+    monkeypatch.setattr(lipsync_dialogue, "check_render", check_render)
+    monkeypatch.setattr(handler.rc3_lipsync, "plain_mux", plain_mux)
+    monkeypatch.setattr(handler.rc3_lipsync, "take_timing", lambda take, beats, onset: laid_timing)
+
+    async def placed(path, beats, onset, timer):
+        return laid_timing
+
+    monkeypatch.setattr(handler.rc3_lipsync, "placed_timing", placed)
+    seen = []
+    real = rc4_voice_after.lay_bed
+
+    async def spy(previous, raw_key, raw_path, voiced_path, tmpdir, media, timing):
+        seen.append(timing)
+        return await real(previous, raw_key, raw_path, voiced_path, tmpdir, media, timing)
+
+    monkeypatch.setattr(rc4_voice_after, "lay_bed", spy)
+    out = await handler.process_rc3_clip(state.job.id)
+    assert out["status"] == "completed", out
+    assert seen == [synced_timing if synced else laid_timing]
+
+
+def test_held_render_never_matches_a_missing_render():
+    """A clip or history entry that names no render is never the held one."""
+    nameless = {"videoKey": None, "voiceAfter": {"status": core.FAILED, "videoKey": None},
+                "history": [{"voiceHeld": True}]}
+    assert core.held_render(nameless, None) is False and core.held_render(nameless, "") is False
+
+
+def test_held_at_plan_says_why_in_plain_words():
+    mark = core.needed("C_A", "v", None, None)
+    held = core.held_at_plan(mark, "no_key")
+    assert held["status"] == core.FAILED and held["error"] == {
+        "code": "no_key",
+        "message": "The voice service could not be used for this line, so the clip is held until it is re-voiced"}
+
+
+def test_duck_windows_and_the_bed_record_defaults():
+    assert core.duck_windows() == [] and core.duck_windows(None, []) == []
+    mark = {"status": core.DONE}
+    assert core.bed(mark, core.BED_DUCKED) == {**mark, "bed": {"kind": core.BED_DUCKED, "gain": core.DUCK_GAIN,
+                                                                "fadeSec": core.DUCK_FADE_SEC, "windows": []}}
+    assert core.bed(mark, core.BED_NONE) == {**mark, "bed": {"kind": core.BED_NONE}}
+
+
+@pytest.mark.asyncio
+async def test_lay_bed_reads_the_render_s_own_timing_from_its_own_draw_and_its_stored_length(tmp_path):
+    """The render's own timing is the draw that shipped it, never another history entry; the stored length is used
+    without probing the file."""
+    mark = {"status": core.NEEDED, "videoKey": "raw.mp4"}
+    new = [{"startSec": 0.7, "endSec": 1.0}]
+
+    class Probe(BedMedia):
+        async def video_duration(self, path):
+            self.calls.append(("length", path))
+            return 9.0
+
+    # Its own draw is listed before another one in history (the newest is read first).
+    previous = {"videoKey": "voiced.mp4", "durationSec": 6.0, "voiceAfter": mark,
+                "history": [{"videoKey": "raw.mp4", "dialogueTiming": [{"startSec": 3.0, "endSec": 3.5}]},
+                            {"videoKey": "other.mp4", "dialogueTiming": [{"startSec": 5.0, "endSec": 5.5}]}]}
+    media = Probe()
+    _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new)
+    assert out["bed"]["windows"] == [[0.7, 1.0], [3.0, 3.5]]
+    assert not any(c[0] == "length" for c in media.calls)
+    # Its own draw is not in history at all: its timing is unknown, so the whole clip (stored length) is ducked.
+    previous = {**previous, "history": [{"videoKey": "other.mp4", "dialogueTiming": [{"startSec": 5.0, "endSec": 5.5}]}]}
+    _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), Probe(), new)
+    assert out["bed"]["windows"] == [[0.0, 6.0]]

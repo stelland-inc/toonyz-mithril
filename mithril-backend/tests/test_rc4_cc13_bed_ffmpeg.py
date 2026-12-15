@@ -3,7 +3,7 @@ voice speaks and restored between lines, with the voice's timing unchanged.
 
 Real ffmpeg on synthetic audio, compared by decoded samples (tone levels per window), never by encoded bytes. The
 "render's own track" is a steady 440 Hz tone (its ambience); the "new voice" is a 1000 Hz tone from 1.0 s to 2.0 s.
-Skipped where ffmpeg is not installed (this Mac); the phase gate's Python 3.11 container has it. $0.
+Skipped where ffmpeg is not installed (this Mac); the API image has it (run there under the heavy-test lock). $0.
 """
 
 from __future__ import annotations
@@ -89,15 +89,17 @@ def clips(tmp_path):
     return tmp_path, raw, voiced
 
 
-def _lay(tmp_path, raw: str, voiced: str, timing: list[dict] | None):
-    previous = {"videoKey": "raw-key", "durationSec": LENGTH, "dialogueTiming": None,
+def _lay(tmp_path, raw: str, voiced: str, timing: list[dict] | None, own: list[dict] | None = None):
+    """``own``: when Seedance's own voice spoke in the render (the draw's timing); None ducks the whole clip."""
+    previous = {"videoKey": "raw-key", "durationSec": LENGTH, "dialogueTiming": own,
                 "voiceAfter": {"status": core.NEEDED, "videoKey": "raw-key"}}
     return asyncio.run(rc4_voice_after.lay_bed(previous, "raw-key", raw, voiced, str(tmp_path), FfmpegMedia(), timing))
 
 
 def test_the_render_s_own_track_is_ducked_under_the_voice_and_restored_between_lines(clips):
     tmp_path, raw, voiced = clips
-    out, mark = _lay(tmp_path, raw, voiced, [{"beatId": "B1", "startSec": VOICE[0], "endSec": VOICE[1]}])
+    line = [{"beatId": "B1", "startSec": VOICE[0], "endSec": VOICE[1]}]
+    out, mark = _lay(tmp_path, raw, voiced, line, own=line)
     assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [list(VOICE)]
     before, after = _samples(raw), _samples(out)
     voice_in = _samples(voiced)
@@ -122,6 +124,7 @@ def test_no_timing_ducks_the_whole_clip(clips):
     out, mark = _lay(tmp_path, raw, voiced, [])
     assert mark["bed"]["windows"] == [[0.0, LENGTH]]
     before, after = _samples(raw), _samples(out)
+    # The mono render's own track is ducked by DUCK_GAIN exactly: no other level change on the way to stereo.
     for start, end in ((0.3, 0.9), (2.5, 3.5)):
         ratio = _db(_level(after, BED_HZ, start, end) / _level(before, BED_HZ, start, end))
         assert abs(ratio - _db(core.DUCK_GAIN)) < 1.5, (start, end, ratio)
@@ -141,7 +144,8 @@ def test_a_48k_stereo_render_under_a_mono_voice_from_the_first_moment(tmp_path):
     raw, voiced = str(tmp_path / "raw48.mp4"), str(tmp_path / "voiced.mp4")
     _clip(raw, f"0.3*sin(2*PI*{BED_HZ}*t)", rate=48000, stereo=True)
     _clip(voiced, f"0.3*sin(2*PI*{VOICE_HZ}*t)*between(t,0.05,1.0)", rate=22050)
-    out, mark = _lay(tmp_path, raw, voiced, [{"startSec": 0.05, "endSec": 1.0}])
+    line = [{"startSec": 0.05, "endSec": 1.0}]
+    out, mark = _lay(tmp_path, raw, voiced, line, own=line)
     assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [[0.05, 1.0]]
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
                             "stream=sample_rate,channels", "-of", "csv=p=0", out], check=True, capture_output=True,
@@ -151,4 +155,5 @@ def test_a_48k_stereo_render_under_a_mono_voice_from_the_first_moment(tmp_path):
     ducked = _db(_level(after, BED_HZ, 0.2, 0.9) / _level(before, BED_HZ, 0.2, 0.9))
     assert abs(ducked - _db(core.DUCK_GAIN)) < 1.5, ducked
     assert abs(_db(_level(after, BED_HZ, 1.5, 3.5) / _level(before, BED_HZ, 1.5, 3.5))) < 1.0
-    assert _level(after, VOICE_HZ, 0.2, 0.9) > 0.5 * _level(_samples(voiced), VOICE_HZ, 0.2, 0.9)
+    # The mono voice keeps its level on both sides (never ffmpeg's -3 dB upmix).
+    assert abs(_db(_level(after, VOICE_HZ, 0.2, 0.9) / _level(_samples(voiced), VOICE_HZ, 0.2, 0.9))) < 1.0

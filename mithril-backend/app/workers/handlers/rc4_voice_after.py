@@ -153,15 +153,18 @@ async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_
     voiced clip as it is (the voice alone), and the mark says so."""
     mark = previous.get("voiceAfter") or {}
     try:
-        if await media.audio_stream(raw_path) is None:
+        own_track = await media.audio_stream(raw_path)
+        if own_track is None:
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render has no soundtrack")
         duration = float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path)
         windows = core.bed_windows(timing, _own_timing(previous, raw_key), duration)
         if not windows:  # review M-1: never a bed at full level under the voice
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render's length is unknown")
+        voice = await media.audio_stream(voiced_path) or {}
         out = os.path.join(tmpdir, "voiced_bed.mp4")
-        await media.run_ffmpeg(dialogue_mux.build_bed_args(voiced_path, raw_path, out, core.duck_expression(windows)),
-                               "rc3 bed")
+        await media.run_ffmpeg(dialogue_mux.build_bed_args(
+            voiced_path, raw_path, out, core.duck_expression(windows),
+            voice_channels=voice.get("channels"), bed_channels=own_track.get("channels")), "rc3 bed")
         return out, core.bed(mark, core.BED_DUCKED, windows)
     except Exception as exc:  # noqa: BLE001 - the voice is laid; the bed is a refinement
         logger.warning("[RC3-CLIP] the render's own track could not be laid under the new voice", exc_info=True)
