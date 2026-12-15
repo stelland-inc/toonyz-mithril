@@ -18,6 +18,9 @@ import type { Rc3PickerNotice, Rc3PickerOption } from './Rc3UpstreamPicker';
  *
  * Text only: the options, the selection, approval and generation are as before. Nothing is left out, so nothing is
  * said, while the sheet docs load.
+ *
+ * Said only when there is something to act on (owner decision of 2026-12-15): nothing is left to pick, or the PD's pick
+ * was left out and another is shown. With a current direction in use as picked, left-out ones are not mentioned.
  */
 export function directionUnavailableNotice(
   up: Pick<Rc3Upstream, 'run' | 'direction' | 'directionSeq' | 'unavailableDirections' | 'droppedDirectionId'>,
@@ -26,6 +29,9 @@ export function directionUnavailableNotice(
 ): Rc3PickerNotice | undefined {
   const unavailable = up.unavailableDirections ?? [];
   if (unavailable.length === 0) return undefined;
+  // A current direction is in use and it is the PD's own pick (or the PD picked none): nothing to act on, so the
+  // left-out ones (typically older directions a newer approval replaced) are not called out.
+  if (up.direction && !up.droppedDirectionId) return undefined;
   const labels = storyLabels(up.run?.storyPack, (token) => variantWord(t, token));
   const numberOf = (id: string) => `#${up.directionSeq?.[id] ?? '?'}`;
 
