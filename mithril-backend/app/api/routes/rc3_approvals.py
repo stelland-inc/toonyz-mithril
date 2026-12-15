@@ -32,10 +32,10 @@ from app.core import (
     rc3_direction,
     rc3_export_check,
     rc3_final_approval,
+    rc3_keyframe_acceptance,
     rc3_ledger,
     rc3_script,
     rc3_state_review,
-    rc3_keyframe_acceptance,
     rc3_video,
     rc3_workflow,
 )
@@ -98,7 +98,7 @@ class Rc3FinalApprovalRequest(BaseModel):
 class Rc3FinalWithdrawRequest(BaseModel):
     project_id: str
     part_index: int = Field(ge=0)
-    
+
 class Rc3FrameReasonsRequest(BaseModel):
     project_id: str
     run_id: str
