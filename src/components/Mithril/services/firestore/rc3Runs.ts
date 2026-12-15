@@ -1260,6 +1260,33 @@ export async function markRc3ClipDraw(
   );
 }
 
+/**
+ * CC-13 (owner 2026-12-16): the person listened to the clip's current render (`videoKey`), which keeps the voice made
+ * with the video, and found the voice right. The server checks the person may decide and records who and when; it
+ * refuses a clip that changed since (`clip_changed`) or does not need a listen.
+ */
+export async function markRc3ClipVoiceChecked(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  shotId: string,
+  videoKey: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await postApproval('/api/rc3-approvals/clip-voice-check', {
+    projectId,
+    runId,
+    directionId,
+    storyboardId,
+    planId,
+    shotId,
+    videoKey,
+    approverName: approver.name,
+  });
+}
+
 /** Newest first, same rule as runs, directions and storyboards. */
 export function sortRc3VideoPlans(plans: Rc3VideoPlan[]): Rc3VideoPlan[] {
   const seconds = (p: Rc3VideoPlan) => p.createdAt?.seconds ?? Number.POSITIVE_INFINITY;

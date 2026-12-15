@@ -4437,6 +4437,11 @@ export interface Rc3Clip {
     why?: string;
     error?: { code: string; message: string } | null;
   } | null;
+  /**
+   * CC-13 (owner 2026-12-16): the project's owner (or an admin) listened to the render named here, which needs a listen,
+   * and marked its voice checked; written by the server only, cleared by a re-voice or a new draw.
+   */
+  voiceChecked?: { videoKey: string; by: { id: string; name: string }; at: string } | null;
   /** Audio V4: which fallback shipped when the line could not be synced. */
   lipsyncFallback?: 'talking' | 'closed_mouth' | null;
   /** Audio V2: how the line was voiced: the tagged text, settings and seed (null with a PD tag). */

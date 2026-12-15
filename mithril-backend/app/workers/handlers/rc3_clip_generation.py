@@ -1561,6 +1561,8 @@ async def _generate_in(
     # CC-13 review H-1: a draw made without a voice mark drops an earlier draw's mark and raw render, so a later re-voice
     # never lays a line over the old render (the old render stays held from the cut through its history entry).
     stale_voice = {"rawVideoKey": None, "voiceAfter": None} if voice_after is None and previous.get("voiceAfter") else {}
+    if previous.get(rc4_first_frame_voice.CHECKED):  # owner 2026-12-16: a new draw clears the voice check
+        stale_voice = {**stale_voice, rc4_first_frame_voice.CHECKED: None}
     reuse_key = None
     # CC-13: a render that waits for its voice is never reused (the reuse would ship it without its mark).
     if settings.rc3_clip_reuse_enabled and job.rc3_chain and voice_after is None:
@@ -2194,6 +2196,11 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         **({k: previous[k] for k in ("factGate", "renderContract", "referenceAudio", "dialogueLayers")
             if previous.get(k) is not None} if _fact_sync_on() else {}),
         **({"voiceHeld": True} if rc4_first_frame_voice.held(previous) else {}),
+        # Owner 2026-12-16: a draw that needs a listen stays out of the cut from history until checked; a checked one
+        # keeps who checked it.
+        **({"voiceUnchecked": True} if rc4_first_frame_voice.unchecked(previous) else {}),
+        **({rc4_first_frame_voice.CHECKED: previous[rc4_first_frame_voice.CHECKED]}
+           if rc4_first_frame_voice.voice_checked(previous) else {}),
     }
 
 
@@ -2566,6 +2573,8 @@ async def _revoice_in(
         **({"voiceAfter": rc4_first_frame_voice.revoiced(voice_mark, video_key)}
            if voice_mark.get("videoKey") == raw_key else {}),
         **({"rawVideoKey": raw_key} if silent_raw else {}),
+        # Owner 2026-12-16: a re-voice is a new voice; the earlier render's check does not carry over.
+        **({rc4_first_frame_voice.CHECKED: None} if previous.get(rc4_first_frame_voice.CHECKED) else {}),
     }
     if settings.rc3_voice_delivery_enabled:
         # Audit P3.1: the re-voice's take; the same take as before means the audio did not change.

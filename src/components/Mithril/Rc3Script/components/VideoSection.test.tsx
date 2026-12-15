@@ -19,6 +19,7 @@ const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
 const mockSaveDelivery = vi.fn();
 const mockMarkDraw = vi.fn();
+const mockVoiceChecked = vi.fn();
 const revoiceFlag = { on: false };
 
 vi.mock('@/lib/rc3/rc3Audio', () => ({ isRc3RevoiceEnabled: () => revoiceFlag.on }));
@@ -74,6 +75,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     subscribeToRc3Clips: (...args: unknown[]) => mockSubscribeClips(...args),
     saveRc3DialogueDelivery: (...args: unknown[]) => mockSaveDelivery(...args),
     markRc3ClipDraw: (...args: unknown[]) => mockMarkDraw(...args),
+    markRc3ClipVoiceChecked: (...args: unknown[]) => mockVoiceChecked(...args),
   };
 });
 vi.mock('../hooks/useRc3VideoRequestOrchestrator', () => ({
@@ -239,6 +241,7 @@ beforeEach(() => {
   mockHookOptions.mockReset();
   mockSaveDelivery.mockReset().mockResolvedValue(undefined);
   mockMarkDraw.mockReset().mockResolvedValue(undefined);
+  mockVoiceChecked.mockReset().mockResolvedValue(undefined);
   currentEditApi = editApi();
   show([]);
 });
@@ -1852,12 +1855,68 @@ describe('CC-13 voice after the first frame (owner decisions 2026-12-15)', () =>
   });
 
   it('says it in Korean and English', () => {
-    for (const key of ['rc3_video_voice_waiting', 'rc3_video_voice_waiting_retry', 'rc3_video_voice_held', 'rc3_video_voice_listen'] as const) {
+    for (const key of ['rc3_video_voice_waiting', 'rc3_video_voice_waiting_retry', 'rc3_video_voice_held', 'rc3_video_voice_listen', 'rc3_video_voice_check', 'rc3_video_voice_checked'] as const) {
       expect(translate(key, 'ko')).not.toBe(translate(key, 'en'));
       expect(translate(key, 'ko').length).toBeGreaterThan(10);
       expect(translate(key, 'en').length).toBeGreaterThan(10);
     }
     expect(translate('rc3_video_voice_listen', 'en')).toMatch(/^Needs a listen/);
     expect(translate('rc3_video_voice_held', 'en')).toMatch(/^Held/);
+    expect(translate('rc3_video_voice_check', 'en')).toBe('Mark voice as checked');
+    expect(translate('rc3_video_voice_checked', 'en')).toBe('Voice checked by {name}');
+    expect(translate('rc3_video_voice_checked', 'ko')).toContain('{name}');
+  });
+
+  // Owner 2026-12-16: a clip that needs a listen waits for its owner to mark the voice checked.
+  const approver = { id: 'owner-1', name: 'Owner Kim' };
+
+  it('lets the owner mark the voice of a clip that needs a listen as checked', async () => {
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    fireEvent.click(screen.getByTestId('clip-voice-check-SH1'));
+    await waitFor(() => expect(mockVoiceChecked).toHaveBeenCalledTimes(1));
+    expect(mockVoiceChecked).toHaveBeenCalledWith('p1', run.id, direction.id, storyboard.id, plan().id, 'SH1', 'v-SH1', approver);
+    expect(screen.getByTestId('clip-voice-check-SH1').textContent).toBe(t('rc3_video_voice_check'));
+  });
+
+  it('shows who checked the voice and offers no second check', () => {
+    show([plan()], [clip('SH1', {
+      voiceAfter: mark('unavailable'),
+      voiceChecked: { videoKey: 'v-SH1', by: approver, at: '2026-12-16T01:00:00Z' },
+    })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    const chip = screen.getByTestId('clip-voice-after-SH1');
+    expect(chip.textContent).toBe(interpolate(t('rc3_video_voice_checked'), { name: 'Owner Kim' }));
+    expect(chip.className).toContain('text-status-completed');
+    expect(screen.queryByTestId('clip-voice-check-SH1')).toBeNull();
+  });
+
+  it('asks for a listen again when the check names an earlier render', () => {
+    show([plan()], [clip('SH1', {
+      voiceAfter: mark('unavailable'),
+      voiceChecked: { videoKey: 'older', by: approver, at: '2026-12-16T01:00:00Z' },
+    })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    expect(screen.getByTestId('clip-voice-after-SH1').textContent).toBe(t('rc3_video_voice_listen'));
+    expect(screen.getByTestId('clip-voice-check-SH1')).toBeTruthy();
+  });
+
+  it('offers no voice check without an approver or on any other clip', () => {
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') }), clip('SH2', { voiceAfter: mark('failed', 'v-SH2') })]);
+    renderSection(approvedFrames, storyboard, { approver: null });
+    expect(screen.queryByTestId('clip-voice-check-SH1')).toBeNull();
+    cleanup();
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') }), clip('SH2', { voiceAfter: mark('failed', 'v-SH2') })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    expect(screen.getByTestId('clip-voice-check-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('clip-voice-check-SH2')).toBeNull();
+  });
+
+  it('shows why the server refused the check', async () => {
+    mockVoiceChecked.mockRejectedValueOnce(new Error('Only the project\'s owner or an admin can make this decision'));
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    fireEvent.click(screen.getByTestId('clip-voice-check-SH1'));
+    await waitFor(() => expect(screen.getByText(/SH1: Only the project's owner or an admin/)).toBeTruthy());
   });
 });

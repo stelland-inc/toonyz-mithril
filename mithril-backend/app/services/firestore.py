@@ -7612,6 +7612,24 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    async def write_clip_voice_check(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str, shot_id: str, decide
+    ) -> dict:
+        """CC-13 (owner 2026-12-16): mark a clip's voice checked in one transaction. ``decide(clip or None) -> fields``
+        applies the rule (``rc4_first_frame_voice.check_voice``) to the clip as it is now, or raises; only the
+        approvals route calls this, never a worker."""
+        ref = self._clip_ref(project_id, run_id, direction_id, storyboard_id, plan_id, shot_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await ref.get(transaction=transaction)
+            fields = decide(snapshot.to_dict() or {} if snapshot.exists else None)
+            transaction.update(ref, fields)
+            return fields
+
+        return await _txn(transaction)
+
     async def answer_state_review(self, project_id: str, run_id: str, direction_id: str, decide) -> tuple[dict, dict]:
         """RC4 SA-P4 P4-D-3 (owner decisions D-2, D-7, D-10): one owner answer to a v4 direction, in one transaction.
 

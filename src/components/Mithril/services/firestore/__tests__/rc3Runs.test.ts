@@ -68,6 +68,7 @@ import {
   toRc3Storyboard,
   toRc3VideoPlan,
   isRc3ScriptApproved,
+  markRc3ClipVoiceChecked,
   markRc3DirectionApproved,
   markRc3ScriptApproved,
   Rc3ApprovalError,
@@ -91,6 +92,34 @@ import type {
 } from '../types';
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
+
+describe('markRc3ClipVoiceChecked (CC-13, owner 2026-12-16: through the server)', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('asks the server to record the check, never writing the clip itself', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ voiceChecked: {} }) });
+    await markRc3ClipVoiceChecked('p1', 'r1', 'd1', 's1', 'pl1', 'SH1', 'v1', { id: 'u1', name: 'Owner' });
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-approvals/clip-voice-check');
+    expect(JSON.parse(init.body)).toEqual({
+      projectId: 'p1', runId: 'r1', directionId: 'd1', storyboardId: 's1', planId: 'pl1', shotId: 'SH1', videoKey: 'v1',
+      approverName: 'Owner',
+    });
+  });
+
+  it('throws the server refusal with its code', async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'not yours', code: 'forbidden' }) });
+    await expect(
+      markRc3ClipVoiceChecked('p1', 'r1', 'd1', 's1', 'pl1', 'SH1', 'v1', { id: 'u1', name: 'Owner' })
+    ).rejects.toMatchObject({ message: 'not yours', code: 'forbidden' });
+  });
+});
 
 describe('markRc3ScriptApproved (audit P0.3: through the server)', () => {
   const fetchMock = vi.fn();

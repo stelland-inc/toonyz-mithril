@@ -345,14 +345,26 @@ async def test_the_cut_refuses_a_render_still_waiting_for_its_voice(monkeypatch)
     code, message = env.queue.failures[0]
     assert code == "invalid_request" and message.startswith(core.CUT_PENDING) and "SH1" in message
 
-    # Once voiced, the voiced draw is cut in; a render the re-voice cannot voice ships with its mark.
-    for mark in (core.revoiced(waiting, "k/SH1-voiced.mp4"), core.shipped(core.unavailable("multi_speaker", ["A"]),
-                                                                          "k/SH1-new.mp4", "k-SH1")):
-        env = cut_tests.env.__wrapped__(monkeypatch)
-        env.runs.clips[0]["voiceAfter"] = mark
-        key = "k/SH1-new.mp4" if mark["status"] == core.UNAVAILABLE else "k/SH1-old.mp4"
-        env.install(cut_tests.make_job([cut_tests.item("SH1", key)]))
-        assert (await cut_handler.process_rc3_cut("cut-1234567890"))["status"] == "completed"
+    # Once voiced, the voiced draw is cut in.
+    env = cut_tests.env.__wrapped__(monkeypatch)
+    env.runs.clips[0]["voiceAfter"] = core.revoiced(waiting, "k/SH1-voiced.mp4")
+    env.install(cut_tests.make_job([cut_tests.item("SH1", "k/SH1-old.mp4")]))
+    assert (await cut_handler.process_rc3_cut("cut-1234567890"))["status"] == "completed"
+    # A render the re-voice cannot voice is refused until its owner listened and marked the voice checked (owner
+    # 2026-12-16), then cut in.
+    listen = core.shipped(core.unavailable("multi_speaker", ["A"]), "k/SH1-new.mp4", "k-SH1")
+    env = cut_tests.env.__wrapped__(monkeypatch)
+    assert env.runs.clips[0]["videoKey"] == "k/SH1-new.mp4"
+    env.runs.clips[0]["voiceAfter"] = listen
+    env.install(cut_tests.make_job([cut_tests.item("SH1", "k/SH1-new.mp4")]))
+    assert (await cut_handler.process_rc3_cut("cut-1234567890"))["status"] == "failed"
+    code, message = env.queue.failures[0]
+    assert code == "invalid_request" and "SH1 keeps the voice made with the video and nobody has checked it" in message
+    env = cut_tests.env.__wrapped__(monkeypatch)
+    env.runs.clips[0]["voiceAfter"] = listen
+    env.runs.clips[0][core.CHECKED] = {"videoKey": "k/SH1-new.mp4", "by": {"id": "owner-1", "name": "O"}, "at": "T"}
+    env.install(cut_tests.make_job([cut_tests.item("SH1", "k/SH1-new.mp4")]))
+    assert (await cut_handler.process_rc3_cut("cut-1234567890"))["status"] == "completed"
 
 
 # --- the pure rules --------------------------------------------------------------------------------------------------
@@ -877,7 +889,8 @@ def test_the_cut_names_the_waiting_and_the_held_shots_apart():
     clips = {"S1": {"videoKey": "a", "voiceAfter": mark(core.NEEDED)},
              "S2": {"videoKey": "a", "voiceAfter": mark(core.FAILED)},
              "S3": {"videoKey": "a", "voiceAfter": mark(core.FAILED)},
-             "S4": {"videoKey": "a", "voiceAfter": mark(core.UNAVAILABLE)}}
+             # Needs a listen and was checked by its owner (2026-12-16): cut in.
+             "S4": {"videoKey": "a", "voiceAfter": mark(core.UNAVAILABLE), core.CHECKED: {"videoKey": "a"}}}
     req = [{"shot_id": s, "video_key": "a"} for s in ("S1", "S2", "S3", "S4")]
     assert core.cut_refusal(req, clips) == (
         "voice_after_pending: the clip of S1 opens on its keyframe and its line has not been voiced yet (re-voice it, or "
@@ -1210,3 +1223,298 @@ async def test_lay_bed_reads_the_render_s_own_timing_from_its_own_draw_and_its_s
     previous = {**previous, "history": [{"videoKey": "other.mp4", "dialogueTiming": [{"startSec": 5.0, "endSec": 5.5}]}]}
     _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), Probe(), new)
     assert out["bed"]["windows"] == [[0.0, 6.0]]
+
+
+# --- owner 2026-12-16: "voice checked" — a clip that needs a listen blocks the cut until its owner marks it ------------
+
+LISTEN = {"status": core.UNAVAILABLE, "videoKey": "v1", "why": core.LAYERED_LINES}
+CHECKER = {"id": "owner-1", "name": "Owner"}
+
+
+def _listen_clip(**extra):
+    return {"shotId": "S3", "videoKey": "v1", "voiceAfter": dict(LISTEN), **extra}
+
+
+def test_a_voice_check_is_about_the_render_it_names():
+    clip = _listen_clip()
+    assert core.unchecked(clip) and not core.voice_checked(clip)
+    checked = {**clip, **core.check_voice(clip, "v1", CHECKER, "T")}
+    assert checked[core.CHECKED] == {"videoKey": "v1", "by": CHECKER, "at": "T"}
+    assert core.voice_checked(checked) and not core.unchecked(checked) and core.needs_listen(checked)
+    # A new render (re-voice or redraw) is not covered by the check of the earlier one.
+    assert not core.voice_checked({**checked, "videoKey": "v2"})
+    assert not core.voice_checked({core.CHECKED: {"videoKey": None}}) and not core.voice_checked(None)
+    # Only a render that needs a listen is ever unchecked.
+    assert not core.unchecked({"videoKey": "v1", "voiceAfter": {**LISTEN, "status": core.FAILED}})
+    assert core.CHECKED == "voiceChecked"
+
+
+@pytest.mark.parametrize("clip, key, code, status", [
+    (None, "v1", "not_found", 404),
+    (_listen_clip(), "v0", "clip_changed", 409),
+    (_listen_clip(), "", "clip_changed", 409),
+    ({"videoKey": "v1", "voiceAfter": {**LISTEN, "status": core.DONE}}, "v1", "not_needed", 409),
+    ({"videoKey": "v1", "voiceAfter": {**LISTEN, "status": core.FAILED}}, "v1", "not_needed", 409),
+    ({"videoKey": "v1"}, "v1", "not_needed", 409),
+    (_listen_clip(voiceChecked={"videoKey": "v1", "by": CHECKER, "at": "T0"}), "v1", "already_checked", 409),
+])
+def test_a_voice_check_is_refused_unless_it_is_owed_and_current(clip, key, code, status):
+    with pytest.raises(core.VoiceCheckRefusedError) as refused:
+        core.check_voice(clip, key, CHECKER, "T")
+    assert (refused.value.code, refused.value.status) == (code, status) and refused.value.message
+    assert str(refused.value) == refused.value.message
+
+
+def test_voice_check_refused_error_defaults_to_conflict():
+    assert core.VoiceCheckRefusedError("x", "m").status == 409
+
+
+def test_the_cut_refuses_a_clip_nobody_has_listened_to_and_names_it_apart():
+    clips = {
+        "S1": {"videoKey": "w", "voiceAfter": {"status": core.NEEDED, "videoKey": "w"}},
+        "S2": {"videoKey": "h", "voiceAfter": {"status": core.FAILED, "videoKey": "h"}},
+        "S3": _listen_clip(),
+    }
+    requested = [{"shot_id": "S1", "video_key": "w"}, {"shot_id": "S2", "video_key": "h"},
+                 {"shot_id": "S3", "video_key": "v1"}]
+    message = core.cut_refusal(requested, clips)
+    assert message == (
+        f"{core.CUT_PENDING}: the clip of S1 opens on its keyframe and its line has not been voiced yet (re-voice it, or "
+        "wait for the queued re-voice); the clip of S2 is held: its new voice could not be added, so it would play with "
+        "a voice that is not approved (re-voice it to try again, or make the clip again); the clip of S3 keeps the voice "
+        "made with the video and nobody has checked it yet (listen to it, then mark the voice as checked; an older draw "
+        "cannot be checked, so use the clip's current one); the cut was not made")
+    assert core.cut_refusal([{"shot_id": "S3", "video_key": "v1"}], {"S3": _listen_clip()}) == (
+        f"{core.CUT_PENDING}: the clip of S3 keeps the voice made with the video and nobody has checked it yet (listen "
+        "to it, then mark the voice as checked; an older draw cannot be checked, so use the clip's current one); the cut "
+        "was not made")
+    # Once its owner marked the voice checked, the clip goes into the cut.
+    checked = {**_listen_clip(), **core.check_voice(_listen_clip(), "v1", CHECKER, "T")}
+    assert core.cut_refusal([{"shot_id": "S3", "video_key": "v1"}], {"S3": checked}) is None
+
+
+def test_an_older_draw_nobody_checked_stays_out_of_the_cut():
+    clip = {"videoKey": "v2", "history": [{"videoKey": "v1", "voiceUnchecked": True}, {"videoKey": "v0"}]}
+    assert core.unchecked_render(clip, "v1") and not core.unchecked_render(clip, "v0")
+    assert not core.unchecked_render(clip, None) and not core.unchecked_render(None, "v1")
+    assert not core.unchecked_render({"videoKey": None, "history": [{"voiceUnchecked": True}]}, None)
+    assert core.unchecked_render(_listen_clip(), "v1") and not core.unchecked_render(_listen_clip(), "v0")
+    assert "S3 keeps the voice" in core.cut_refusal([{"shot_id": "S3", "video_key": "v1"}], {"S3": clip})
+    assert core.cut_refusal([{"shot_id": "S3", "video_key": "v0"}], {"S3": clip}) is None
+
+
+def test_the_draw_entry_keeps_whether_its_voice_was_checked():
+    assert handler._draw_entry(_listen_clip())["voiceUnchecked"] is True
+    assert core.CHECKED not in handler._draw_entry(_listen_clip())
+    record = {"videoKey": "v1", "by": CHECKER, "at": "T"}
+    entry = handler._draw_entry(_listen_clip(voiceChecked=record))
+    assert "voiceUnchecked" not in entry and entry[core.CHECKED] == record
+    # A check of another render is not carried.
+    entry = handler._draw_entry(_listen_clip(voiceChecked={**record, "videoKey": "v0"}))
+    assert entry["voiceUnchecked"] is True and core.CHECKED not in entry
+    assert "voiceUnchecked" not in handler._draw_entry({"videoKey": "v"})
+
+
+@pytest.mark.asyncio
+async def test_a_new_draw_clears_the_voice_check(monkeypatch):
+    state, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    await handler.process_rc3_clip("clip-SH1")
+    first = state.runs.clips["SH1"]["videoKey"]
+    record = {"videoKey": first, "by": CHECKER, "at": "T"}
+    state.runs.clips["SH1"].update({core.CHECKED: record, "status": "queued", "jobId": "clip-SH1-redo"})
+    state.job.id = "clip-SH1-redo"
+    state.queue.jobs[state.job.id] = state.job
+    ct.FakeSeedance.instances = []
+    await handler.process_rc3_clip("clip-SH1-redo")
+    clip = state.runs.clips["SH1"]
+    assert clip["videoKey"] != first and clip[core.CHECKED] is None
+    assert clip["history"][-1][core.CHECKED] == record
+    # A draw on a clip that was never checked writes no check field.
+    state2, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    await handler.process_rc3_clip("clip-SH1")
+    assert core.CHECKED not in state2.runs.clips["SH1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("checked", [True, False])
+async def test_a_re_voice_clears_the_voice_check(monkeypatch, checked):
+    from tests import test_audio_v5 as v5
+
+    state, _ = native_env(monkeypatch, FOUND["single"], key=True)
+    voices(monkeypatch)
+    switches(monkeypatch, first=True, cc13=True)
+    await handler.process_rc3_clip("clip-SH1")
+    clip = dict(state.runs.clips["SH1"])
+    if checked:
+        clip[core.CHECKED] = {"videoKey": clip["videoKey"], "by": CHECKER, "at": "T"}
+    monkeypatch.setattr(handler, "FfmpegMedia", lambda: BedMedia())
+    v5.revoice_env(state, monkeypatch, clip)
+    state.job.id = "clip-SH1-revoice"
+    state.queue.jobs[state.job.id] = state.job
+    state.job.rc3_revoice_reason = "first_frame"
+    out = await handler.process_rc3_clip(state.job.id)
+    assert out["status"] == "completed", out
+    voiced = state.runs.clips["SH1"]
+    if checked:
+        assert voiced[core.CHECKED] is None
+    else:
+        assert core.CHECKED not in voiced
+
+
+# --- the route: the project's owner or an admin only; who and when from the server ------------------------------------
+
+
+class _CheckService:
+    def __init__(self, clip):
+        self.clip, self.calls = clip, []
+
+    async def write_clip_voice_check(self, *args):
+        *ids, decide = args
+        fields = decide(self.clip)
+        self.calls.append((tuple(ids), fields))
+        return fields
+
+
+def _check_request(video_key="v1"):
+    from app.api.routes import rc3_approvals as route
+
+    return route.Rc3ClipVoiceCheckRequest(project_id="p", run_id="r", direction_id="d", storyboard_id="s",
+                                          plan_id="pl", shot_id="S3", video_key=video_key, approver_name="Owner")
+
+
+@pytest.fixture
+def project_owner(monkeypatch):
+    from app.api import rc3_access
+
+    async def get_project(project_id):
+        return {"ownerId": "owner-1"}
+
+    monkeypatch.setattr(rc3_access, "get_rc3_run_service", lambda: SimpleNamespace(get_project=get_project))
+
+
+@pytest.mark.asyncio
+async def test_only_the_owner_or_an_admin_marks_a_voice_checked(monkeypatch, project_owner):
+    from fastapi import HTTPException
+
+    from app.api.routes import rc3_approvals as route
+
+    service = _CheckService(_listen_clip())
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    with pytest.raises(HTTPException) as refused:
+        await route.check_rc3_clip_voice(_check_request(), SimpleNamespace(uid="someone-else", role="user"))
+    assert refused.value.status_code == 403 and service.calls == []
+    out = await route.check_rc3_clip_voice(_check_request(), SimpleNamespace(uid="owner-1", role="user"))
+    ((ids, fields),) = service.calls
+    assert ids == ("p", "r", "d", "s", "pl", "S3")
+    assert fields[core.CHECKED]["by"] == {"id": "owner-1", "name": "Owner"}
+    assert out == {"voiceChecked": {"videoKey": "v1", "by": {"id": "owner-1", "name": "Owner"},
+                                    "at": fields[core.CHECKED]["at"].isoformat()}}
+    admin = _CheckService(_listen_clip())
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: admin)
+    await route.check_rc3_clip_voice(_check_request(), SimpleNamespace(uid="admin-9", role="admin"))
+    assert admin.calls[0][1][core.CHECKED]["by"]["id"] == "admin-9"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("clip, key, status, code", [
+    (None, "v1", 404, "not_found"),
+    (_listen_clip(), "v0", 409, "clip_changed"),
+    ({"videoKey": "v1"}, "v1", 409, "not_needed"),
+])
+async def test_a_refused_voice_check_says_why(monkeypatch, project_owner, clip, key, status, code):
+    from fastapi import HTTPException
+
+    from app.api.routes import rc3_approvals as route
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _CheckService(clip))
+    with pytest.raises(HTTPException) as refused:
+        await route.check_rc3_clip_voice(_check_request(key), SimpleNamespace(uid="owner-1", role="user"))
+    assert refused.value.status_code == status and refused.value.detail["code"] == code
+    assert refused.value.detail["message"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exists", [True, False])
+async def test_the_voice_check_is_written_in_one_transaction_on_the_clip_as_it_is_now(monkeypatch, exists):
+    from app.services import firestore as fs
+
+    updates = []
+
+    class Snapshot:
+        def __init__(self):
+            self.exists = exists
+
+        def to_dict(self):
+            return _listen_clip()
+
+    class Txn:
+        def update(self, ref, fields):
+            updates.append((self, ref, fields))
+
+    txn = Txn()
+
+    class Ref:
+        async def get(self, transaction=None):
+            assert transaction is txn  # read inside the transaction
+            return Snapshot()
+
+    class Db:
+        def transaction(self):
+            return txn
+
+    def transactional(fn):
+        async def run(transaction):
+            return await fn(transaction)
+        return run
+
+    ref = Ref()
+    service = fs.Rc3RunService.__new__(fs.Rc3RunService)
+    service.db = Db()
+    seen = []
+    monkeypatch.setattr(service, "_clip_ref", lambda *ids: seen.append(ids) or ref)
+    monkeypatch.setattr(fs.firestore, "async_transactional", transactional)
+    seen_clip = []
+
+    def decide(clip):
+        seen_clip.append(clip)
+        return {core.CHECKED: "rec"}
+
+    fields = await service.write_clip_voice_check("p", "r", "d", "s", "pl", "S3", decide)
+    assert seen == [("p", "r", "d", "s", "pl", "S3")] and fields == {core.CHECKED: "rec"}
+    assert seen_clip == [_listen_clip() if exists else None]
+    assert updates == [(txn, ref, {core.CHECKED: "rec"})]
+
+
+def test_the_voice_check_refusals_say_why_in_plain_words():
+    """Mutation follow-up: the exact words the page shows, and the cut's list of shots."""
+    cases = [
+        (None, "v1", "The clip is gone"),
+        (_listen_clip(), "v0", "The clip changed after you listened to it: listen to the current clip first"),
+        ({"videoKey": "v1"}, "v1", "This clip does not need a listen"),
+        (_listen_clip(voiceChecked={"videoKey": "v1"}), "v1", "This clip's voice was already marked checked"),
+    ]
+    for clip, key, message in cases:
+        with pytest.raises(core.VoiceCheckRefusedError) as refused:
+            core.check_voice(clip, key, CHECKER, "T")
+        assert refused.value.message == message
+    assert core.unchecked_render(_listen_clip(), None) is False
+    two = core.cut_refusal([{"shot_id": "S3", "video_key": "v1"}, {"shot_id": "S4", "video_key": "v1"}],
+                           {"S3": _listen_clip(), "S4": _listen_clip()})
+    assert "the clip of S3, S4 keeps the voice made with the video" in two
+
+
+def test_the_voice_check_route_is_where_the_page_posts_and_its_name_is_bounded():
+    from pydantic import ValidationError
+
+    from app.api.routes import rc3_approvals as route
+
+    paths = {r.path for r in route.router.routes}
+    assert "/rc3-approvals/clip-voice-check" in paths
+    request = route.Rc3ClipVoiceCheckRequest(project_id="p", run_id="r", direction_id="d", storyboard_id="s",
+                                             plan_id="pl", shot_id="S3", video_key="v1")
+    assert request.approver_name == ""
+    route.Rc3ClipVoiceCheckRequest(**{**request.model_dump(), "approver_name": "x" * 200})
+    with pytest.raises(ValidationError):
+        route.Rc3ClipVoiceCheckRequest(**{**request.model_dump(), "approver_name": "x" * 201})
