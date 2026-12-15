@@ -90,7 +90,10 @@ async def submit_rc3_video_request_job(
             )
             else status.HTTP_404_NOT_FOUND
         )
-        detail = rc3_auto_start.refusal_detail(refused.reason, str(refused), refused.job_id)
+        extra = None
+        if refused.reason == "storyboard_not_approved" and rc3_video._warn_gate():  # #1120
+            extra = {"notReady": refused.not_ready or [], "review": refused.review or []}
+        detail = rc3_auto_start.refusal_detail(refused.reason, str(refused), refused.job_id, extra)
         raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_video_request_job.kiq(job.id)

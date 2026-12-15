@@ -28,6 +28,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.core import rc3_storyboard, rc3_video
+from app.services import rc3_places
 
 logger = logging.getLogger(__name__)
 
@@ -102,8 +103,11 @@ async def current_clip(
         return None
     plan = max(plans, key=_when)
     clip = await runs.get_clip(*ids, plan["id"], shot_id)
-    if clip and clip.get("status") == "done" and rc3_video.clip_is_current(clip, {**frame, "shotId": shot_id},
-                                                                            storyboard_doc, plan):
+    if not clip or clip.get("status") != "done":
+        return None
+    doubles_only = await rc3_places.doubles_only_images(runs, ids[0], [frame])
+    if rc3_video.clip_is_current(clip, {**frame, "shotId": shot_id}, storyboard_doc, plan,
+                                 doubles_only=doubles_only):
         return clip
     return None
 

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_decider
 from app.config import get_settings
-from app.core import rc3_places, rc3_zone_views
+from app.core import rc3_places, rc3_video, rc3_zone_views
 from app.services import rc3_places as places
 from app.services.firestore import get_rc3_run_service
 from app.services.rc3_identity_assets import ledger_job
@@ -71,10 +71,13 @@ async def _view(project_id: str, background: dict[str, Any]) -> dict[str, Any]:
                                   record=await runs.get_place_record(project_id, background["id"]))
         if medium else None
     )
+    warn = rc3_video._warn_gate()
     return {
         "backgroundId": background["id"],
         "mediumImageRef": (medium or {}).get("imageRef") or None,
-        "mediumPeopleCheck": (medium_check or {}).get("status"),
+        "mediumPeopleCheck": rc3_places.people_status(medium_check, warn=warn),
+        # #1120 D14: elements drawn more often than the place record, shown apart from people.
+        **({"mediumDuplicates": (medium_check or {}).get("duplicates") or []} if warn else {}),
         "record": await runs.get_place_record(project_id, background["id"]),
         "plates": rc3_zone_views.pd_views(background),
         "walls": list(rc3_places.WALLS),
@@ -169,9 +172,10 @@ async def post_rc3_place_people(request: Rc3PlacePeopleRequest, user: Authentica
     if check is None:
         raise _refused("check_failed", "The people check could not run", status.HTTP_502_BAD_GATEWAY)
     if request.view_name:
+        found = rc3_places.people_status(check, warn=rc3_video._warn_gate())
         written = await runs.change_background_angles(
             request.project_id, request.background_id,
-            lambda doc: rc3_zone_views.set_view_fields(doc, request.view_name, {"peopleCheck": check["status"]}),
+            lambda doc: rc3_zone_views.set_view_fields(doc, request.view_name, {"peopleCheck": found}),
         )
         background = {**(written or background), "id": request.background_id}
     return {**(await _view(request.project_id, background)), "check": check}

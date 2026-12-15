@@ -95,6 +95,8 @@ async def draw_view(
         raise BackgroundViewError("not_found", "The background was removed while the view was drawn", 404)
     if get_settings().rc3_place_sets_enabled:
         # Audit P1.4 (VIS-02): every plate is checked for people before a frame may use it.
+        from app.core import rc3_places as places_core
+        from app.core import rc3_video
         from app.services import rc3_places as places
         from app.services.rc3_identity_assets import ledger_job
 
@@ -103,9 +105,10 @@ async def draw_view(
         payer = ledger_job(f"people-{background_id}", user_id, project_id, "rc3_place_read")
         check = await places.people_check(runs, payer, project_id, url, image, record=record)
         if check:
+            found = places_core.people_status(check, warn=rc3_video._warn_gate())
             written = await runs.change_background_angles(
                 project_id, background_id,
-                lambda doc: rc3_zone_views.set_view_fields(doc, name, {"peopleCheck": check["status"]}),
+                lambda doc: rc3_zone_views.set_view_fields(doc, name, {"peopleCheck": found}),
             ) or written
     view = next(v for v in rc3_zone_views.pd_views(written) if v["name"] == name)
     return {**view, "costUsd": cost}

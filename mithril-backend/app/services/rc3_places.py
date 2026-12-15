@@ -9,9 +9,10 @@ record or no check leaves the frame as the word-matched view would draw it.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from typing import Any
 
-from app.core import rc3_places, rc3_visual_qa, rc3_zone_views
+from app.core import rc3_places, rc3_video, rc3_visual_qa, rc3_zone_views
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,33 @@ async def people_check(
     return result
 
 
+async def doubles_only_images(runs: Any, project_id: str, frames: Iterable[Any]) -> frozenset[str]:
+    """#1120 D16: of the background images these frames were sent with a failed people check, those whose cached checks
+    all found no people (they failed on doubled items alone). An image with no check, or any check with people, is
+    left out, and so is everything when the checks cannot be read: missing evidence keeps the reason. No read while the
+    warn gate is off or nothing failed."""
+    if not rc3_video._warn_gate():
+        return frozenset()
+    refs: dict[str, None] = {}
+    for frame in frames:
+        trace = frame.get("envTrace") if isinstance(frame, dict) else None
+        for background in (trace.get("backgrounds") or []) if isinstance(trace, dict) else []:
+            picture = background.get("picture") if isinstance(background, dict) else None
+            if isinstance(picture, dict) and picture.get("peopleCheck") == rc3_places.FAIL and picture.get("imageRef"):
+                refs[str(picture["imageRef"])] = None
+    if not refs:
+        return frozenset()
+    try:
+        checks = await runs.people_checks_by_image(project_id, list(refs))
+    except Exception:
+        logger.warning(f"[RC3-PLACES] could not read the people checks of {project_id}", exc_info=True)
+        return frozenset()
+    return frozenset(
+        ref for ref in refs
+        if checks.get(ref) and all(check.get("people") == 0 for check in checks[ref])
+    )
+
+
 async def read_record(runs: Any, job: Any, project_id: str, background: dict[str, Any]) -> dict[str, Any] | None:
     """The place record read from the background's medium image (one paid call), not yet stored."""
     from app.prompts.rc3_place_read import ACTIVE_RC3_PLACE_RECORD_PROMPT
@@ -114,6 +142,7 @@ async def place_sources(
     choice: dict[str, Any] = {}
     records: dict[str, dict[str, Any]] = {}
     wanted = set(asset_ids) if asset_ids is not None else None
+    warn = rc3_video._warn_gate()
     for asset_id, source in sources.items():
         if source.get("sheetType") != "background" or not source.get("docId"):
             continue
@@ -154,7 +183,7 @@ async def place_sources(
             await people_check(runs, job, project_id, out[asset_id]["imageRef"], record=record)
             if out[asset_id].get("imageRef") else None
         )
-        entry["people"] = (check or {}).get("status")
+        entry["people"] = rc3_places.people_status(check, warn=warn)
         medium = rc3_zone_views.medium_angle(background)
         if (integrity and entry["people"] == rc3_places.FAIL and not state_locked and medium
                 and medium["imageRef"] != out[asset_id].get("imageRef")):
@@ -163,7 +192,7 @@ async def place_sources(
             master = await people_check(runs, job, project_id, medium["imageRef"], record=record, check_now=False)
             entry["fallback"] = {"from": entry["view"], "reason": "people_check_failed"}
             out[asset_id] = {**source, "imageRef": medium["imageRef"], "view": rc3_zone_views.MEDIUM}
-            entry.update(view=rc3_zone_views.MEDIUM, reason="people_fallback", people=(master or {}).get("status"))
+            entry.update(view=rc3_zone_views.MEDIUM, reason="people_fallback", people=rc3_places.people_status(master, warn=warn))
         choice[asset_id] = entry
     return out, choice, records
 

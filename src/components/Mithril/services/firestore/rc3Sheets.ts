@@ -321,13 +321,23 @@ export async function restoreBackgroundSheet(
 /**
  * #1097 D1/D5: writes the English copy of a sheet row's description and the exact description it was made from, and
  * nothing else, so the PD's own text is never touched. Both fields in one write.
+ *
+ * #1121: a background's copy also says how it was made (`mode`) and, for a set rewrite, its Korean (`setKo`, removed
+ * otherwise). Without `mode` the write is exactly the two fields (characters and items never pass one).
  */
 export async function writeDescriptionEn(
   projectId: string,
   kind: 'character' | 'background' | 'item',
   docId: string,
-  copy: { text: string; basis: string }
+  copy: { text: string; basis: string; mode?: 'set:v1' | 'literal'; setKo?: string }
 ): Promise<void> {
   const ref = kind === 'background' ? backgroundRef(projectId, docId) : propRef(projectId, docId);
-  await updateDoc(ref, { descriptionEn: copy.text, descriptionEnBasis: copy.basis });
+  await updateDoc(ref, {
+    descriptionEn: copy.text,
+    descriptionEnBasis: copy.basis,
+    ...(copy.mode && {
+      descriptionEnMode: copy.mode,
+      descriptionSetKo: copy.mode === 'set:v1' && copy.setKo ? copy.setKo : deleteField(),
+    }),
+  });
 }

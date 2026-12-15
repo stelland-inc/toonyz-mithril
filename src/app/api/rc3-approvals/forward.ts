@@ -10,12 +10,13 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 /**
  * Audit P0.3: approvals are applied by the server. Forwards `body` (already snake_case) to
  * `/api/v1/rc3-approvals/{kind}` and passes a refusal through as
- * `{error, code, errors, repairs}` (plus `sheets` for a `sheets_changed` refusal) with its status. A success answers `{approval}`, or what
+ * `{error, code, errors, repairs}` (plus `sheets` for a `sheets_changed` refusal, and `frames` for #1120's
+ * `reasons_changed`) with its status. A success answers `{approval}`, or what
  * `respond` makes of the backend's body (RC4 E4a: the state-review answer returns it whole).
  */
 export async function forwardApproval(
   request: NextRequest,
-  kind: "script" | "direction" | "direction/state-review" | "final" | "final/withdraw",
+  kind: "script" | "direction" | "direction/state-review" | "final" | "frames" | "final/withdraw",
   toBackend: (body: Record<string, unknown>) => Record<string, unknown>,
   respond: (data: Record<string, unknown>) => Record<string, unknown> = (data) => ({ approval: data.approval })
 ) {
@@ -59,6 +60,8 @@ export async function forwardApproval(
           ...(Array.isArray(typed?.sheets) ? { sheets: typed.sheets } : {}),
           // #1105: an `inputs_changed` refusal of a final approval names what changed ({kind, id?}).
           ...(Array.isArray(typed?.changes) ? { changes: typed.changes } : {}),
+          // #1120: a frame approval refused because a check finished since the page read it names the reasons now.
+          ...(Array.isArray(typed?.frames) ? { frames: typed.frames } : {}),
         },
         { status: response.status }
       );

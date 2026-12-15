@@ -235,7 +235,8 @@ async def test_pipeline_a_and_untyped_projects_run_exactly_as_before(monkeypatch
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["read", "unavailable", "denied", "service"])
-async def test_a_project_type_that_cannot_be_read_runs_as_before(monkeypatch, failure):
+async def test_a_project_that_cannot_be_read_stops_the_job_before_the_model(monkeypatch, failure):
+    """#1122 D7: the project also says which language to write in, so an unreadable one now stops the job."""
     w = wire(monkeypatch, {"projectType": RC3_TYPES[0]})
     errors = {  # the last two are what a real Firestore raises (review RV-3)
         "read": RuntimeError("firestore down"),
@@ -249,11 +250,13 @@ async def test_a_project_type_that_cannot_be_read_runs_as_before(monkeypatch, fa
             raise RuntimeError("no credentials")
 
         monkeypatch.setattr("app.services.firestore.get_rc3_run_service", broken)
+    handled = AsyncMock(return_value={"job_id": "job1", "status": "failed"})
+    monkeypatch.setattr(h, "_handle_glossary_error", handled)
     result = await h.process_glossary_analysis("job1")
-    assert result["status"] == "completed"
-    assert w.events == ["save", "repair", "chain"]
-    assert ids_of(w.stored[0]) == UNREPAIRED_IDS
-    assert protagonist_item(w)["status"] == "fail"
+    assert result["status"] == "failed"
+    error = handled.await_args.args[1]
+    assert error.message == "output_language_unavailable" and error.retryable
+    assert w.events == [] and w.stored == []
 
 
 @pytest.mark.asyncio
@@ -360,3 +363,16 @@ def test_legacy_the_pipeline_a_check_is_untouched():
     """The old evaluator still reads `isProtagonist` exactly as before (its own tests in test_id_converter_qa.py)."""
     assert qa.evaluate_protagonist_qa([character("A", "main", "C_A", isProtagonist=True)]).status == "pass"
     assert qa.evaluate_protagonist_qa([character("A", "main", "C_A")]).status == "fail"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language,english", [("en", True), ("ko", False), (None, False)])
+async def test_the_job_asks_for_the_projects_language(monkeypatch, language, english):
+    """#1122 R8: one project read picks both the model call's template and the recorded one."""
+    wire(monkeypatch, {"projectType": RC3_TYPES[0], **({"outputLanguage": language} if language else {})})
+    record = AsyncMock()
+    monkeypatch.setattr(h, "record_prompt_call", record)
+    result = await h.process_glossary_analysis("job1")
+    assert result["status"] == "completed"
+    assert h._analyze_glossary_with_gemini.await_args.kwargs["english"] is english
+    assert record.await_args_list[0].args[2].id.endswith("_en") is english

@@ -619,6 +619,21 @@ describe('RC3 stepper steps', () => {
       fireEvent.click(screen.getByText(t('rc3_sheets_person_remove_draw')));
       expect(sheetsMock.removeAndDraw).toHaveBeenCalledWith(expect.objectContaining({ id: 'L_CAFE' }));
     });
+
+    it('asks for a new description, not Remove and draw, when removing the sentences leaves nothing', () => {
+      sheetsMock.states = {
+        'background:L_CAFE': {
+          status: 'failed',
+          error: 'has a person',
+          personSentences: ['A building, a man sits there.'],
+          personNothingLeft: true,
+        },
+      };
+      wrap(<Rc3SheetsStep />);
+      expect(screen.getByText('A building, a man sits there.')).toBeTruthy();
+      expect(screen.getByText(t('rc3_sheets_person_nothing_left'))).toBeTruthy();
+      expect(screen.queryByText(t('rc3_sheets_person_remove_draw'))).toBeNull();
+    });
   });
 
   it('every step shows the disabled note when the kill-switch is off', () => {

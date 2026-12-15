@@ -19,6 +19,8 @@ import { ProjectType, getPipelineStages, isRc3ProjectType, isTextToVideoType, to
 import { useUiMode } from './hooks/useUiMode';
 import { isRc3Enabled } from '@/lib/rc3/rc3Enabled';
 import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
+import OutputLanguageField from './OutputLanguageField';
+import type { OutputLanguage } from '@/lib/rc3/outputLanguage';
 import { ASPECT_RATIOS } from './VideoGenerator/types';
 import type { AspectRatio } from './VideoGenerator/providers/types';
 import { getStyleEntry, ALL_STYLE_IDS } from '@/lib/ai/directing-style';
@@ -197,6 +199,9 @@ function CreateProjectPageContent() {
   const [name, setName] = useState('');
   // Series choice (#986). `standalone` is an explicit "no series"; neither set means not chosen yet.
   const [series, setSeries] = useState<ContinuityValue>({});
+  // Content language (#1122). Null until the control is touched: an untouched default is not stored, so the story
+  // upload still asks about an English story.
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // `loading` alone doesn't stop a rapid double/triple-click: React batches the
@@ -237,6 +242,10 @@ function CreateProjectPageContent() {
   // (ID Converter) instead, same as before this quickstart flow existed.
   const showSeries = Boolean(selectedType && isTextToVideoType(selectedType));
   const seriesChosen = Boolean(series.seriesId || series.standalone);
+  // Only the RC3 stages read it, so only a project that will be RC3 is asked (the mapping `createProject` applies).
+  const showLanguage = Boolean(
+    showSeries && selectedType && isRc3ProjectType(isRc3Enabled() ? toRc3ProjectType(selectedType) : selectedType)
+  );
   const goToQuickstartIngest = selectedCategory === 'webnovel-trailer';
 
   // Each step starts at the top of the page (the type grid is taller than one screen).
@@ -331,6 +340,7 @@ function CreateProjectPageContent() {
           projectType: selectedType,
           ownerId: user.id,
           ...(showSeries && series.seriesId ? { seriesId: series.seriesId } : {}),
+          ...(showLanguage && outputLanguage ? { outputLanguage } : {}),
         },
         { id: user.id, role: user.role }
       );
@@ -643,6 +653,18 @@ function CreateProjectPageContent() {
                         {t('series_required_hint')}
                       </p>
                     )}
+                  </FormSection>
+                )}
+
+                {/* Content language (#1122) */}
+                {showLanguage && (
+                  <FormSection index={nextSection()} title={t('mithril_project_output_language')} hint={t('mithril_project_output_language_hint')}>
+                    <OutputLanguageField
+                      value={outputLanguage ?? 'ko'}
+                      onChange={setOutputLanguage}
+                      disabled={loading}
+                      bare
+                    />
                   </FormSection>
                 )}
 

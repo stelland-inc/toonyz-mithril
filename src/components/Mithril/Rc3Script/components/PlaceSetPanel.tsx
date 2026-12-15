@@ -5,7 +5,8 @@ import { Plus, ScanText, Sofa, Trash2, Users } from "lucide-react";
 import { Button, IconButton, Input, NativeSelect, cn } from "@/ui";
 import { FormActions, StatusPill, UnsavedNote } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
-import type { TranslationKey } from "@/lib/i18n";
+import { interpolate, type TranslationKey } from "@/lib/i18n";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import {
   checkRc3People,
   fetchRc3Place,
@@ -13,6 +14,7 @@ import {
   readRc3Place,
   saveRc3PlaceRecord,
   tagRc3Plate,
+  type Rc3Duplicate,
   type Rc3PlaceElement,
   type Rc3PlaceRecord,
   type Rc3PlaceView,
@@ -29,13 +31,27 @@ const EMPTY: Rc3PlaceRecord = { elements: [], zones: {}, light: "" };
 /** Element | how it looks | wall + remove, on one line from tablet width. */
 const ELEMENT_GRID = "grid gap-2 md:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,14rem)] md:items-center md:gap-3";
 
-function People({ status }: { status: "pass" | "fail" | null | undefined }) {
+/**
+ * One picture's people check. #1120, with `keyframeWarn`: the pill is about people only, and elements drawn more often
+ * than the place record are a quiet note that blocks nothing.
+ */
+function People({ status, duplicates = [] }: { status: "pass" | "fail" | null | undefined; duplicates?: Rc3Duplicate[] }) {
   const { t } = useLanguage();
+  const warn = Boolean(useRc3Config()?.keyframeWarn);
   if (!status) return <StatusPill tone="neutral">{t("rc3_place_people_unchecked")}</StatusPill>;
-  return status === "pass" ? (
-    <StatusPill tone="ready">{t("rc3_place_people_pass")}</StatusPill>
-  ) : (
-    <StatusPill tone="failed">{t("rc3_place_people_fail")}</StatusPill>
+  const pill =
+    status === "pass" ? (
+      <StatusPill tone="ready">{t(warn ? "rc3_place_people_none" : "rc3_place_people_pass")}</StatusPill>
+    ) : (
+      <StatusPill tone="failed">{t(warn ? "rc3_place_people_found" : "rc3_place_people_fail")}</StatusPill>
+    );
+  if (!warn || duplicates.length === 0) return pill;
+  const items = duplicates.map((d) => `${d.element} ${d.count} (${d.expected})`).join(", ");
+  return (
+    <>
+      {pill}
+      <p className="basis-full text-xs text-ink-muted">{interpolate(t("rc3_place_doubled_note"), { items })}</p>
+    </>
   );
 }
 
@@ -54,6 +70,8 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
   const [draft, setDraft] = useState<Rc3PlaceRecord>(EMPTY);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // #1120: a plate's doubled elements are known only from the check just run on it.
+  const [plateDuplicates, setPlateDuplicates] = useState<Record<string, Rc3Duplicate[]>>({});
 
   const show = (next: Rc3PlaceView) => {
     setView(next);
@@ -108,7 +126,7 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-small font-medium text-ink">{t("rc3_place_master")}</span>
-          <People status={view.mediumPeopleCheck} />
+          <People status={view.mediumPeopleCheck} duplicates={view.mediumDuplicates} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void act("people:", () => checkRc3People(projectId, backgroundId, null))}>
@@ -226,13 +244,19 @@ export function PlaceSetPanel({ projectId, backgroundId }: { projectId: string; 
                   ))}
                 </NativeSelect>
               </label>
-              <People status={plate.peopleCheck} />
+              <People status={plate.peopleCheck} duplicates={plateDuplicates[plate.name]} />
               <Button
                 variant="ghost"
                 size="sm"
                 className="ml-auto"
                 disabled={busy !== null || !plate.imageRef}
-                onClick={() => void act(`people:${plate.name}`, () => checkRc3People(projectId, backgroundId, plate.name))}
+                onClick={() =>
+                  void act(`people:${plate.name}`, async () => {
+                    const next = await checkRc3People(projectId, backgroundId, plate.name);
+                    setPlateDuplicates((known) => ({ ...known, [plate.name]: next.check?.duplicates ?? [] }));
+                    return next;
+                  })
+                }
               >
                 <Users aria-hidden />
                 {t("rc3_place_check_people")}

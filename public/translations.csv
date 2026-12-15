@@ -3301,6 +3301,7 @@ rc3_sheets_references_remove,삭제,,Remove
 rc3_sheets_references_remove_n,참고 이미지 {n} 삭제,,Remove reference image {n},,,,,,
 rc3_sheets_person_found,사람이 언급된 문장:,,Sentences that mention a person:
 rc3_sheets_person_remove_draw,제거하고 그리기,,Remove and draw
+rc3_sheets_person_nothing_left,이 문장들을 빼면 그릴 장면이 남지 않습니다. 설명을 고친 뒤 다시 그려 주세요.,,Removing these sentences leaves nothing to draw. Edit the description, then draw again.
 rc3_script_edit_tab,대사·장면 수정,,Edit lines,,,,,,
 rc3_script_edit_intro,"줄 단위로 문장과 화자를 고칠 수 있습니다. 수정하면 승인이 풀리고, 이전 연출·콘티는 낡은 것으로 표시됩니다.",,"Fix a beat's text or speaker line by line. An edit clears the approval, and earlier directions and storyboards are marked stale."
 rc3_script_edit_scene,장면 {n},,Scene {n}
@@ -3612,6 +3613,9 @@ rc3_sheets_history_from_record,승인된 캐릭터 기록(버전 {version})으�
 rc3_sheets_restore_error_sheet_changed,시트가 이미 바뀌었습니다. 다시 불러왔으니 확인한 뒤 다시 시도하세요.,,The sheet has already changed. It was reloaded; check it and try again.
 rc3_sheets_restore_error_entry_not_found,이 시트를 찾을 수 없습니다. 다시 불러왔으니 확인하세요.,,That sheet was not found. It was reloaded; check the list.
 rc3_sheets_restore_error_generic,시트를 바꾸지 못했습니다.,,Could not switch the sheet.
+rc3_sheets_bg_set_line,그림에 쓰는 장면: {text},,Drawn as: {text}
+rc3_sheets_bg_set_hint,장면을 바꾸려면 위 설명을 고치세요.,,"To change the scene, edit the description above."
+rc3_sheets_bg_set_fallback,장면 설명을 만들지 못해 설명을 그대로 번역해 그립니다.,,"The scene text couldn't be made; the description is translated as it is."
 mithril_pricing_billing_period,결제 주기,,Billing period,,,,,,
 mithril_pricing_monthly,월간,,Monthly,,,,,,
 mithril_pricing_yearly,연간,,Yearly,,,,,,

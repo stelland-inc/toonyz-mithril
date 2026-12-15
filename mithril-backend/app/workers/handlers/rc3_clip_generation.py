@@ -85,6 +85,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
 from app.services import rc4_approved_look, rc4_render_pins
+from app.services import rc3_places as rc3_places_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
     get_seedance_token_cost,
@@ -745,12 +746,14 @@ async def _generate_in(
     frames = await runs.list_frames(*ids)
     sources = await live_asset_sources(runs, project_id, direction_doc)  # #1027 S9
     live_sources = sources
+    doubles_only = await rc3_places_service.doubles_only_images(runs, project_id, frames)
     if plan_doc.get("status") != "ready" or not rc3_video.storyboard_approved(
-        storyboard_doc, frames, sources
+        storyboard_doc, frames, sources, doubles_only=doubles_only
     ):
         message = "The storyboard is no longer fully approved, or the plan changed"
         if rc3_video._acceptance_gate()[0]:  # CD-109 (3): say which shots block and why
-            summary = rc3_video.not_ready_summary(rc3_video.storyboard_not_ready(storyboard_doc, frames, sources))
+            summary = rc3_video.not_ready_summary(
+                rc3_video.storyboard_not_ready(storyboard_doc, frames, sources, doubles_only=doubles_only))
             message = f"{message}. Not ready: {summary}" if summary else message
         raise ClipStopped(STORYBOARD_CHANGED, message, chain=False)
     order, plan_job = next(

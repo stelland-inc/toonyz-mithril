@@ -11,7 +11,7 @@ import math
 import random
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -384,18 +384,27 @@ def _storyboard_not_approved(
     storyboard: dict[str, Any],
     frames: list[dict[str, Any]],
     sources: dict[str, dict[str, Any]] | None,
+    doubles_only: frozenset[str] = frozenset(),
 ) -> Rc3StoryboardRefused:
     """The ``storyboard_not_approved`` refusal. CD-109 (3), with the acceptance gate on
     (``rc3_video._acceptance_gate``): the message also names each blocking shot and its codes, then the shots with
     review reasons (not blocking); ``not_ready`` and ``review`` carry them with their reasons
-    (``rc3_video.storyboard_not_ready``, ``storyboard_review_summary``). Off: the message alone, as before."""
+    (``rc3_video.storyboard_not_ready``, ``storyboard_review_summary``). Off: the message alone, as before.
+
+    #1120, with the warn gate on and a shot blocking: the message only counts the frames, with no codes; the page words
+    each shot's reasons from ``not_ready``."""
     from app.core import rc3_video
 
     on, qa_expected = rc3_video._acceptance_gate()
     if not on:
         return Rc3StoryboardRefused("storyboard_not_approved", message)
-    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources)
-    review = rc3_video.storyboard_review_summary(storyboard, frames, qa_expected=qa_expected)
+    not_ready = rc3_video.storyboard_not_ready(storyboard, frames, sources, doubles_only=doubles_only)
+    review = rc3_video.storyboard_review_summary(
+        storyboard, frames, qa_expected=qa_expected, doubles_only=doubles_only)
+    if not_ready and rc3_video._warn_gate():
+        count = len(not_ready)
+        message = f"{count} {'frame needs' if count == 1 else 'frames need'} a look before video"
+        return Rc3StoryboardRefused("storyboard_not_approved", message, not_ready=not_ready, review=review)
     if not_ready:
         message = f"{message}. Not ready: {rc3_video.not_ready_summary(not_ready)}"
     if review:
@@ -3131,6 +3140,7 @@ class JobQueueService:
         aspect (read only) and creates the plan doc ``running``; the job id is the plan id.
         """
         from app.core import rc3_video
+        from app.services import rc3_places
 
         runs = get_rc3_run_service()
         args = (request.project_id, request.run_id, request.direction_id)
@@ -3153,9 +3163,10 @@ class JobQueueService:
             raise Rc3StoryboardRefused("budget_unset", "The cost cap must be a positive number")
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
-        if not rc3_video.storyboard_approved(storyboard, frames, sources):
+        doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
+        if not rc3_video.storyboard_approved(storyboard, frames, sources, doubles_only=doubles_only):
             raise _storyboard_not_approved(
-                "Every frame must be approved before a video plan", storyboard, frames, sources
+                "Every frame must be approved before a video plan", storyboard, frames, sources, doubles_only
             )
 
         aspect = rc3_video.resolve_aspect(
@@ -3244,6 +3255,7 @@ class JobQueueService:
         on that have no clip yet, or a failed one, are queued too (D8).
         """
         from app.core import rc3_video
+        from app.services import rc3_places
 
         runs = get_rc3_run_service()
         args = (request.project_id, request.run_id, request.direction_id)
@@ -3268,11 +3280,12 @@ class JobQueueService:
             raise Rc3StoryboardRefused("plan_not_ready", "The video plan is not ready")
         frames = await runs.list_frames(*args, request.storyboard_id)
         sources = await live_asset_sources(runs, request.project_id, direction)
+        doubles_only = await rc3_places.doubles_only_images(runs, request.project_id, frames)
         if not rc3_video.plan_is_current(plan_doc, storyboard) or not rc3_video.storyboard_approved(
-            storyboard, frames, sources
+            storyboard, frames, sources, doubles_only=doubles_only
         ):
             raise _storyboard_not_approved(
-                "Every frame must be approved, and the plan current", storyboard, frames, sources
+                "Every frame must be approved, and the plan current", storyboard, frames, sources, doubles_only
             )
 
         jobs = plan_doc["plan"]["jobs"]
@@ -6936,8 +6949,9 @@ class Rc3RunService:
     ) -> None:
         """Write a frame copied from an earlier storyboard, approval included (#1027 S14).
 
-        The one place the backend writes a frame ``approval``: the PD approved this exact image
-        for these exact inputs, and ``frame_carry`` has checked that they are identical.
+        The PD approved this exact image for these exact inputs, and ``frame_carry`` has checked
+        that they are identical. The only other backend write of a frame ``approval`` is
+        ``approve_frames``.
         """
         await self._frame_ref(project_id, run_id, direction_id, storyboard_id, shot_id).set(doc)
 
@@ -7524,6 +7538,39 @@ class Rc3RunService:
 
         return await _txn(transaction)
 
+    async def approve_frames(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_ids: list[str], decide
+    ) -> dict[str, dict]:
+        """#1120: write ``approval`` on frames of one storyboard in one transaction, all or none.
+
+        ``decide(storyboard_doc, {shot_id: frame or None}) -> {shot_id: approval}`` applies the rule to the docs as
+        they are now, or raises; each approval replaces the frame's, with ``approvedAt`` set by the server.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        args = (project_id, run_id, direction_id, storyboard_id)
+        storyboard_ref = self._storyboard_ref(*args)
+        refs = {shot_id: self._frame_ref(*args, shot_id) for shot_id in shot_ids}
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict[str, dict]:
+            storyboard = await storyboard_ref.get(transaction=transaction)
+            if not storyboard.exists:
+                from app.core.rc3_workflow import ApprovalRefusedError
+
+                raise ApprovalRefusedError("not_found", "The storyboard is gone")
+            frames: dict[str, dict | None] = {}
+            for shot_id, ref in refs.items():
+                snapshot = await ref.get(transaction=transaction)
+                frames[shot_id] = {**(snapshot.to_dict() or {}), "shotId": shot_id} if snapshot.exists else None
+            approvals = decide(storyboard.to_dict() or {}, frames)
+            for shot_id, approval in approvals.items():
+                transaction.update(refs[shot_id], {"approval": {**approval, "approvedAt": SERVER_TIMESTAMP}})
+            return approvals
+
+        return await _txn(transaction)
+
     async def answer_state_review(self, project_id: str, run_id: str, direction_id: str, decide) -> tuple[dict, dict]:
         """RC4 SA-P4 P4-D-3 (owner decisions D-2, D-7, D-10): one owner answer to a v4 direction, in one transaction.
 
@@ -8066,6 +8113,20 @@ class Rc3RunService:
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
         await self._people_checks(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
+    async def people_checks_by_image(self, project_id: str, refs: Iterable[str]) -> dict[str, list[dict]]:
+        """#1120 D16: every cached people check of each image in ``refs``, 30 images a query (Firestore's ``in``
+        limit). An image with no check is absent."""
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        wanted = list(dict.fromkeys(refs))
+        out: dict[str, list[dict]] = {}
+        for start in range(0, len(wanted), 30):
+            query = self._people_checks(project_id).where(filter=FieldFilter("imageRef", "in", wanted[start:start + 30]))
+            for snapshot in await query.get():
+                check = snapshot.to_dict() or {}
+                out.setdefault(check.get("imageRef"), []).append(check)
+        return out
 
     def _qa_calibration_ref(self) -> DocumentReference:
         return self.db.collection("rc3Calibration").document("visualQa")

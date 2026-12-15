@@ -12,6 +12,7 @@ gender is unknown). Gender: glossary first, then a deterministic cue match on th
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,6 +24,16 @@ _VOICES_PATH = Path(__file__).with_name("rc3_voices.json")
 
 FEMALE_CUES = ("여성", "여자", "소녀", "아가씨", "영애", "공주", "황후", "여왕", "할머니")
 MALE_CUES = ("남성", "남자", "소년", "왕자", "공자", "도련님", "할아버지")
+
+# #1122 D8: English descriptions have no Korean cue, so these are read when the text has no Hangul at all. Whole words,
+# so "man" is not found in "woman" or "manager".
+_HANGUL = re.compile("[가-힣]")
+_FEMALE_WORDS = re.compile(
+    r"\b(?:woman|women|girl|lady|queen|princess|mother|grandmother|wife|daughter|sister|she|her)\b", re.IGNORECASE
+)
+_MALE_WORDS = re.compile(
+    r"\b(?:man|men|boy|gentleman|king|prince|father|grandfather|husband|son|brother|he|him|his)\b", re.IGNORECASE
+)
 
 
 @lru_cache(maxsize=1)
@@ -52,8 +63,12 @@ def character_voices(gender: str | None = None) -> list[dict]:
 def description_gender(text: str | None) -> str | None:
     """``female`` / ``male`` when exactly one side's cue appears in ``text``; else None."""
     body = text or ""
-    female = any(cue in body for cue in FEMALE_CUES)
-    male = any(cue in body for cue in MALE_CUES)
+    if _HANGUL.search(body):
+        female = any(cue in body for cue in FEMALE_CUES)
+        male = any(cue in body for cue in MALE_CUES)
+    else:
+        female = bool(_FEMALE_WORDS.search(body))
+        male = bool(_MALE_WORDS.search(body))
     if female == male:
         return None
     return "female" if female else "male"

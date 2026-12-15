@@ -15,8 +15,10 @@ from typing import Any
 
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
+from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.credits import get_credits_service, get_text_cost
+from app.services.firestore import get_rc3_run_service
 from app.services.s3 import upload_json_object
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,43 @@ def _thinking_budget_for(model: str) -> int | None:
 
 class RunStoppedError(Exception):
     """End the job early; the failure is already recorded on the doc."""
+
+
+class OutputLanguageUnavailableError(Exception):
+    """The project could not be read, so the stage's language is unknown."""
+
+
+OUTPUT_LANGUAGE_UNAVAILABLE = "output_language_unavailable"
+
+
+async def output_language(recorder: "CallRecorder") -> str:
+    """#1122 D5: ``"en"`` when the recorder's project writes in English, else ``"ko"``. Read once per recorder.
+
+    A recorder without a job (probes, bible reads) is Korean. A project that cannot be read raises
+    ``OutputLanguageUnavailableError``: a silent Korean fallback would pay for a run in the wrong language.
+    """
+    if recorder.job is None:
+        return "ko"
+    if recorder.output_language is None:
+        try:
+            project = await get_rc3_run_service().get_project(recorder.job.project_id)
+        except Exception as exc:
+            raise OutputLanguageUnavailableError(f"{type(exc).__name__}: {exc}") from exc
+        if project is None:
+            raise OutputLanguageUnavailableError("the project does not exist")
+        recorder.output_language = "en" if project.get("outputLanguage") == "en" else "ko"
+    return recorder.output_language
+
+
+async def stage_template(recorder: "CallRecorder", template: Any) -> Any:
+    """The template to send: the English sibling for an English project, else ``template`` as it is.
+
+    A template with no sibling (bible, identity, place, sheet card, visual QA) never reads the project.
+    """
+    sibling = ENGLISH_TEMPLATES.get(template.id)
+    if sibling is None or await output_language(recorder) != "en":
+        return template
+    return sibling
 
 
 async def book_rc3_cost(
@@ -107,6 +146,7 @@ class CallRecorder:
         self.update = update
         self.job = job
         self.calls: list[dict[str, Any]] = []
+        self.output_language: str | None = None  # read on first use (``output_language``)
 
     async def record_call(
         self,
@@ -464,7 +504,17 @@ async def call_stage(
     ``schema_name`` is sent and checked, as before. ``media`` (batch 6, Gemini only) attaches images
     or a clip after the user text, as ``(bytes, mime type)``; the recorded request lists their types
     and sizes, not the bytes.
+
+    #1122: a project that writes in English is sent the template's English sibling, and its version is recorded.
     """
+    try:
+        template = await stage_template(recorder, template)
+    except OutputLanguageUnavailableError as exc:
+        logger.warning(f"[RC3] {stage}: could not read the output language: {exc}")
+        await recorder.update(
+            {"status": "failed", "error": {"stage": stage, "message": OUTPUT_LANGUAGE_UNAVAILABLE}}
+        )
+        raise RunStoppedError(OUTPUT_LANGUAGE_UNAVAILABLE) from exc
     result = await ask_stage(
         provider=provider,
         provider_id=provider_id,
@@ -601,6 +651,7 @@ async def carry_frames(
     #1037 D9: with ``scene_texts`` (gate on) a frame also needs the same ``sceneText`` record.
     """
     from app.core import rc3_carry, rc3_storyboard, rc3_video
+    from app.services import rc3_places
 
     settings_doc = storyboard_doc.get("imageSettings") or {}
     aspect = settings_doc.get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT
@@ -624,12 +675,14 @@ async def carry_frames(
             if old["id"] == storyboard_id or not (old.get("storyboard") or {}).get("frames"):
                 continue
             frames = await runs.list_frames(project_id, run_id, direction["id"], old["id"])
+            doubles_only = await rc3_places.doubles_only_images(runs, project_id, frames)
             candidates.append(
                 {
                     "storyboardId": old["id"],
                     "_stamp": _stamp(old),
                     "shotOrder": [f["shot_id"] for f in old["storyboard"]["frames"]],
-                    "frames": [f for f in frames if rc3_video.frame_approved(f, old, None)],
+                    "frames": [f for f in frames
+                               if rc3_video.frame_approved(f, old, None, doubles_only=doubles_only)],
                 }
             )
     candidates.sort(key=lambda c: c["_stamp"], reverse=True)
@@ -669,6 +722,7 @@ async def carry_clips(
     (gate on) a clip also needs the same ``sceneText`` record, old and new.
     """
     from app.core import rc3_carry, rc3_dialogue, rc3_video, rc3_voices
+    from app.services import rc3_places
     from app.workers.handlers import rc3_lipsync
 
     direction = direction_doc.get("direction") or {}
@@ -714,13 +768,14 @@ async def carry_clips(
                 if old_plan["id"] == plan_id or old_plan.get("status") != "ready":
                     continue
                 clips = await runs.list_clips(project_id, run_id, d["id"], sb["id"], old_plan["id"])
+                doubles_only = await rc3_places.doubles_only_images(runs, project_id, old_frames.values())
                 current = [
                     c
                     for c in clips
                     if c.get("shotId") in old_frames
                     and rc3_video.clip_is_current(
                         c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
-                        voices=live_voices(c), picks=picks, scene_texts=scene_texts,
+                        voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})

@@ -34,6 +34,8 @@ export interface ProjectMetadata {
   projectType: ProjectType;
   /** User-assigned IP/series scope for shared character master data (#444). */
   seriesId?: string;
+  /** The language the AI writes this RC3 project's content in (#1122). Missing = not chosen: Korean. */
+  outputLanguage?: 'ko' | 'en';
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
   /**
@@ -86,6 +88,8 @@ export interface CreateProjectInput {
   seriesId?: string;
   /** Explicit style. Creation takes no predecessor, so none is inherited (#986). */
   styleId?: string;
+  /** See `ProjectMetadata.outputLanguage`. */
+  outputLanguage?: 'ko' | 'en';
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;
 }
@@ -98,6 +102,7 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
+  outputLanguage?: 'ko' | 'en';
   // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
@@ -1281,6 +1286,10 @@ export interface BackgroundDocument {
   /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
   descriptionEn?: string;
   descriptionEnBasis?: string;
+  /** #1121: how `descriptionEn` was made: a set-only rewrite (`set:v1`) or today's literal copy. Absent on older docs. */
+  descriptionEnMode?: 'set:v1' | 'literal';
+  /** #1121: Korean rendering of the set rewrite, for the card; written only with `descriptionEnMode: 'set:v1'`. */
+  descriptionSetKo?: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
   referenceImageRef?: string; // S3 URL for reference image
@@ -3834,6 +3843,34 @@ export interface Rc3FrameApproval {
   storyboardDigest: string;
   approvedBy: { id: string; name: string };
   approvedAt: Timestamp;
+}
+
+/** #1120: one reason the server gives for keeping a frame from the video plan until it is redrawn or accepted. */
+export interface Rc3FrameReason {
+  code: string;
+  /** The raw text behind the reason, in English; shown only under "Details". */
+  detail: string;
+  source: string;
+  /** A visual-check finding's kind (`crowd`, ...). */
+  kind?: string;
+}
+
+/** #1120: one shot a video plan or clip was refused for. */
+export interface Rc3NotReadyShot {
+  shotId: string;
+  acceptance: Rc3ShotReasons['status'] | null;
+  reasons: Rc3FrameReason[];
+}
+
+/** #1120: what keeps one shot's frame from the video plan, as `/rc3-approvals/frames/reasons` reads it. */
+export interface Rc3ShotReasons {
+  shotId: string;
+  /** The picture the reasons are about. */
+  imageKey: string | null;
+  status: 'passed' | 'review' | 'failed';
+  /** The facts that block, then the review reasons the current approval has not accepted. */
+  reasons: Rc3FrameReason[];
+  acknowledged: string[];
 }
 
 /**
