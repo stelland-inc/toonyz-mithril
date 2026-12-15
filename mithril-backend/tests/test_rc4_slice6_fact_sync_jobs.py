@@ -687,3 +687,36 @@ async def test_apply_storyboard_edit_merges_the_stamp_into_the_gate_record_in_th
                                      **({"fact_stamps": stamps} if stamps is not None else {}))
     (fields,) = txn.updates
     assert fields.get("factGate") == expected
+
+
+@pytest.mark.asyncio
+async def test_list_cuts_reads_the_plan_s_cuts_each_with_its_id(monkeypatch):
+    from app.services import firestore as fstore
+
+    class _Snap:
+        def __init__(self, doc_id, data):
+            self.id, self._data = doc_id, data
+
+        def to_dict(self):
+            return self._data
+
+    class _Cuts:
+        async def _gen(self):
+            for snap in (_Snap("job1", {"status": "completed", "cutId": "ignored"}), _Snap("job2", None)):
+                yield snap
+
+        def stream(self):
+            return self._gen()
+
+    asked = []
+
+    class _Plan:
+        def collection(self, name):
+            asked.append(name)
+            return _Cuts()
+
+    runs = fstore.Rc3RunService.__new__(fstore.Rc3RunService)
+    monkeypatch.setattr(runs, "_video_plan_ref", lambda *ids: asked.append(ids) or _Plan(), raising=False)
+    assert await runs.list_cuts("p", "r", "d", "s", "plan") == [
+        {"status": "completed", "cutId": "job1"}, {"cutId": "job2"}]
+    assert asked == [("p", "r", "d", "s", "plan"), "cuts"]
