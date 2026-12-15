@@ -45,6 +45,7 @@ import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
 import { FactGateTasks, textHeldAtStep5 } from "./FactGateTasks";
+import { FactSyncPanel } from "./FactSyncPanel";
 import { ContractRemovedLine } from "./ContractRemovedLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
@@ -567,6 +568,9 @@ function FrameCard({
   );
 }
 
+/** Slice 6: the outputs the storyboard page lists (the clips and finished videos are listed with the video plan). */
+const STORYBOARD_SYNC_LAYERS = ["direction", "frame", "keyframe"] as const;
+
 interface StoryboardDetailProps {
   projectId: string;
   run: Rc3Run;
@@ -816,6 +820,19 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
       {/* E-04c (AC-R4): made from other approved character details than its direction; only while the switch is on. */}
       <Step3StoryboardMark step3Planning={storyboard.step3Planning} nameOf={nameOf} />
+
+      {/* Slice 6: what here was made from approved details that changed since; only while the switch is on. */}
+      <FactSyncPanel
+        enabled={Boolean(config?.factSync)}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        layers={STORYBOARD_SYNC_LAYERS}
+        refresh={`${storyboard.storyboardDigest ?? ""}|${frames.map((frame) => `${frame.shotId}:${frame.imageKey ?? ""}`).join(",")}`}
+        onResync={editApi.resync}
+        testId="storyboard-fact-sync"
+      />
 
       {/* Review: problems, notes and the way past a review */}
       {reviewHasContent && (

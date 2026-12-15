@@ -167,6 +167,14 @@ async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: Authen
     )
     if refusal:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
+    from app.services import rc4_fact_sync
+
+    if rc4_fact_sync.enabled():
+        # Slice 6 (S6-2): a cut whose clips were made before an approved fact changed is not the final video.
+        stale = await rc4_fact_sync.accept_refusal(runs, ids[:4], ids[4], job_id, cut)
+        if stale:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail={"code": rc4_fact_sync.sync.ACCEPT_REFUSED, "message": stale})
     override = {
         "by": user.uid,
         "reason": request.reason.strip(),

@@ -71,6 +71,9 @@ export interface Rc3ServerConfig {
   /** Slice 4: the render contract runs (with the fact gate); a frame can be rewritten from the Direction. Sent only
    * while on. */
   renderContract?: boolean;
+  /** Slice 6: fact synchronisation runs (with the fact gate): the episode's out-of-date outputs are listed and a
+   * finished video made from them is refused. Sent only while on. */
+  factSync?: boolean;
   /**
    * E-04c (E04B-D3): the Step 3 planning switch (`rc3_step3_planning_enabled`). The server sends it only while it is
    * on. On, a direction started past the character approval check and a storyboard whose characters changed since its

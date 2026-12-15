@@ -70,6 +70,16 @@ def hands_off_active() -> bool:
     return bool((ACTIVE.get() or {}).get(_HANDS_OFF))
 
 
+def hands_off_cache() -> dict[str, Any] | None:
+    """D-7 (owner 2026-12-15): the active hands-off record's cache, which ``rc3_state_v2._hands_off_how`` uses so a
+    scene is walked once per job, not once per blocked door and call site. None unless ``hands_off_active``. It lives
+    and dies with the record (``applied``), and ``prime`` empties it."""
+    record = ACTIVE.get()
+    if not record or not record.get(_HANDS_OFF):
+        return None
+    return record.setdefault(_HANDS_OFF_CACHE, {})
+
+
 def dropped(record: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """A3's record: ``[{sceneId, prop, from, to, dropped}]``, one per scene and prop, by scene and prop (``record``:
     a record ``applied`` gave; None: the active one)."""
@@ -86,6 +96,7 @@ def prime(direction_doc: dict[str, Any] | None) -> None:
         return
     record[_DIRECTION] = direction_doc
     record.pop(_CARRY, None)
+    record.pop(_HANDS_OFF_CACHE, None)  # D-7: a walk read before priming is not reused after it
 
 
 def carry_map(record: dict[str, Any], reader: Any) -> dict[str, dict[str, str]]:
@@ -206,6 +217,7 @@ def clip_blocking_items(door: str, now: str | None, then: str | None) -> list[tu
 
 _CARRY = "_carry"  # the active record's key for the carry map (``carry_map``)
 _HANDS_OFF = "_hands_off"  # the active record's key: ``rc3_door_hands_off`` applies too (``applied``)
+_HANDS_OFF_CACHE = "_hands_off_cache"  # D-7: the walks ``_hands_off_how`` read in this record (``hands_off_cache``)
 _DIRECTION = "_direction"  # the active record's key for the primed direction (``prime``)
 
 # English. A state word on its own; one that is a state only right after a part of the thing (a screen glowing); two-word

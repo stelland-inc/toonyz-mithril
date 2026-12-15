@@ -15,6 +15,7 @@ const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
 const mockEditKeep = vi.fn();
 const mockEditRecompile = vi.fn();
+const mockEditResync = vi.fn();
 const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
@@ -79,6 +80,7 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
     reset: mockEditReset,
     keep: mockEditKeep,
     recompile: mockEditRecompile,
+    resync: mockEditResync,
     pending: false,
     errorCodes: mockEditErrors.codes,
     errorShotId: mockEditErrors.shotId,
@@ -1139,6 +1141,37 @@ describe('per-shot notes (#1027)', () => {
     fireEvent.click(screen.getByTestId('frame-recompile-SH1'));
     expect(mockEditRecompile).toHaveBeenCalledWith('SH1');
     expect(screen.getByTestId('frame-recompile-SH1').textContent).toBe(t('rc3_storyboard_recompile'));
+  });
+
+  it('lists nothing and reads nothing about out-of-date parts while fact synchronisation is off (Slice 6)', async () => {
+    mockConfig.value = { renderContract: true };
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('storyboard-fact-sync')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc4-fact-sync'))).toBe(false);
+  });
+
+  it('with fact synchronisation on, lists an out-of-date frame and checks its words again for free (Slice 6)', async () => {
+    mockConfig.value = { factSync: true };
+    const report = {
+      status: 'stale',
+      direction: { layer: 'direction', id: 'direction', status: 'current', causes: [], offers: [] },
+      frames: [{ layer: 'frame', id: 'SH1', status: 'stale', causes: [{ kind: 'outfit', subject: 'chr_a' }],
+        offers: [{ action: 'recompile_frame', paid: false }, { action: 'rewrite_storyboard', paid: true }] }],
+      keyframes: [], clips: [], cuts: [],
+    };
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc4-fact-sync')
+        ? { ok: true, status: 200, json: async () => report }
+        : { ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
+    mockEditResync.mockResolvedValue({ success: true, storyboardDigest: 'x' });
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    const button = await screen.findByTestId('storyboard-fact-sync-resync-SH1');
+    const asked = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/api/rc4-fact-sync'));
+    expect(String(asked?.[0])).toBe('/api/rc4-fact-sync?projectId=p1&runId=run-1&directionId=dir-1&storyboardId=sb-12345678');
+    fireEvent.click(button);
+    await waitFor(() => expect(mockEditResync).toHaveBeenCalledWith('SH1'));
   });
 
   it('offers no rewrite without the render contract, even with the fact check', () => {

@@ -236,6 +236,16 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/api/routes/rc3_storyboard_jobs.py::_recompile": (CONSUMER, None, "the service's recompile_plan"),
     "app/api/routes/rc3_storyboard_jobs.py::edit_rc3_storyboard": (CONSUMER, None, "_recompile (recompile and keep)"),
     "app/workers/handlers/rc3_clip_generation.py::_base_of": (CONSUMER, None, "the service's base_of (a chained clip)"),
+    # Slice 6 (rc4_fact_sync_enabled): fact synchronisation reads the shots through Slice 1's step6_shots / shot and
+    # Slice 4's compile_now (for_clip's compile, split out so the report compiles the contract as the clip does)
+    "app/services/rc4_render_contract.py::compile_now": (CONSUMER, None, "facts_for_shot and plan_only, as for_clip"),
+    "app/services/rc4_fact_sync.py::_context": (CONSUMER, None, "step6_shots and compile_now, per shot of the storyboard"),
+    "app/services/rc4_fact_sync.py::episode_report": (CONSUMER, None, "_context"),
+    "app/services/rc4_fact_sync.py::cut_refusal": (CONSUMER, None, "_context (the cut's takes)"),
+    "app/services/rc4_fact_sync.py::accept_refusal": (CONSUMER, None, "cut_refusal's _context (the final video)"),
+    "app/services/rc4_fact_sync.py::resync_check": (CONSUMER, None, "the gate service's shot (05's free update)"),
+    "app/api/routes/rc4_fact_sync.py::fact_sync": (CONSUMER, None, "the service's episode_report"),
+    "app/api/routes/rc3_cut_jobs.py::accept_rc3_cut": (CONSUMER, None, "the service's accept_refusal"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.

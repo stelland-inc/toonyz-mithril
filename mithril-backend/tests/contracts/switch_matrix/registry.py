@@ -339,6 +339,22 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled",
                  "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
                  "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_fact_sync_enabled", "C", "Fact authority Slice 6: what was made from an older approved version is listed as "
+      "stale with its reasons (05 frames, keyframes, clips with their voices, cuts); the cut refuses a stale or "
+      "unchecked take, a stale cut cannot be accepted as the final video, a 05 frame can be brought up to date at $0; "
+      "redraws are only offered",
+      needs=("rc4_fact_gate_enabled",),
+      # It changes no request: it reads what the gate, the contract, CC-3 and the Voice Bible record, refuses at the cut
+      # (not driven here) and copies a draw's gate record into its history entry. Its flip turns the gate on (``needs``),
+      # so the flip and its pairs equal the gate's footprint. The on-paths are tested in
+      # tests/test_rc4_slice6_fact_sync.py and tests/test_rc4_slice6_fact_sync_jobs.py, the off paths in
+      # tests/test_rc4_slice6_fact_sync_off_baseline.py. Through the gate it meets every switch the gate meets, as Slices
+      # 4 and 5 do (declared below so each pair is recorded).
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled",
+                 "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled", "rc4_approved_crops_enabled",
+                 "rc4_fact_gate_enabled", "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
     S("rc4_cast_context_enabled", "CC", "CC-4: keyframes, storyboards (05), video plans (06), clips, their visual QA "
       "checks and the clip's voices store a cast context (profile, digest, versions) of what each was sent; the job's "
       "one-package memo opens with it or with CC-6, CC-7 or CC-11 (Phase B review M-3)",

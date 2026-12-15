@@ -7038,6 +7038,7 @@ class Rc3RunService:
         source_ko_change: dict | None = None,
         binding: dict | None = None,
         shot_directions: dict[str, str] | None = None,
+        fact_stamps: dict[str, dict] | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
 
@@ -7048,6 +7049,10 @@ class Rc3RunService:
         merged into the storyboard's ``shotDirections`` in the same write, clearing those frames'
         notes. A storyboard with no ``shotDirections`` (old storyboard) is left alone. A ``keep``
         record (every record is one) writes the pins and the record only.
+
+        ``fact_stamps`` (Slice 6, ``reset=resync``): shot IDs to the fact gate entry 05's words were
+        checked against now (``rc4_fact_sync.restamped``), merged into ``factGate.shots`` in the
+        same write. None: ``factGate`` is left alone.
 
         ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
         the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
@@ -7140,6 +7145,10 @@ class Rc3RunService:
                     fields["modelStoryboard"] = doc.get("storyboard")
             if shot_directions and isinstance(doc.get("shotDirections"), dict):
                 fields["shotDirections"] = {**doc["shotDirections"], **shot_directions}
+            if fact_stamps:
+                gate_record = doc.get("factGate") if isinstance(doc.get("factGate"), dict) else {}
+                shots = gate_record.get("shots") if isinstance(gate_record.get("shots"), dict) else {}
+                fields["factGate"] = {**gate_record, "shots": {**shots, **fact_stamps}}
             if source_ko_change is not None:
                 from app.core import rc3_language
 
@@ -7574,6 +7583,13 @@ class Rc3RunService:
     ) -> dict | None:
         snapshot = await self._cut_ref(project_id, run_id, direction_id, storyboard_id, plan_id, job_id).get()
         return snapshot.to_dict() if snapshot.exists else None
+
+    async def list_cuts(
+        self, project_id: str, run_id: str, direction_id: str, storyboard_id: str, plan_id: str
+    ) -> list[dict]:
+        """Slice 6: every cut doc of a plan, each with its ``cutId`` (the job id). Read only."""
+        ref = self._video_plan_ref(project_id, run_id, direction_id, storyboard_id, plan_id).collection("cuts")
+        return [{**(doc.to_dict() or {}), "cutId": doc.id} async for doc in ref.stream()]
 
     async def write_approval(self, ref: DocumentReference, decide) -> dict:
         """Audit P0.3: write ``approval`` on a run or direction in one transaction.

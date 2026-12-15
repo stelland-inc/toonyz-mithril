@@ -2609,18 +2609,24 @@ def names_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str) -> dic
     graph, _index = _stamped_graph_for(direction_doc, shot_id, "names_for_shot")
     reader = reader_context(graph)
     _require_walked(reader, "names_for_shot")
+    return _entry_names(reader, "names_for_shot")
+
+
+def _entry_names(reader: dict[str, Any], what: str) -> dict[str, str]:
+    """Entity ID to name for every character of the stamp's **verified entry** (``names_for_shot_v2``; also the hands-off
+    door's cast, D-6). An empty or missing name is skipped; fails closed for a malformed mapping, character or name."""
     characters = reader["entry"].get("characters") if isinstance(reader["entry"], dict) else None
     if not isinstance(characters, dict):
-        raise StampedGraphError("names_for_shot: the verified entry's characters are malformed")
+        raise StampedGraphError(f"{what}: the verified entry's characters are malformed")
     names: dict[str, str] = {}
     for cid, c in characters.items():
         if not isinstance(c, dict):
-            raise StampedGraphError(f"names_for_shot: character {cid!r} is malformed")
+            raise StampedGraphError(f"{what}: character {cid!r} is malformed")
         name = c.get("name")
         if name is None or name == "":
             continue
         if not isinstance(name, str):
-            raise StampedGraphError(f"names_for_shot: the name of {cid!r} is not text: {name!r}")
+            raise StampedGraphError(f"{what}: the name of {cid!r} is not text: {name!r}")
         names[cid] = name
     return names
 
@@ -3046,16 +3052,42 @@ def _hands_off_how(graph: dict[str, Any], reader: dict[str, Any], index: int, op
                    position: Any) -> str | None:
     """Hands off the door (``rc3_door_hands_off``, active only): how ``blocker`` blocks ``opening_id`` at the start of
     shot ``index`` (``FOOT``, ``BODY`` or None), from the events the verified walk applied (review M-1: a rejected or
-    pending event is no fact), their targets resolved; None unless the door is ajar there, or the scene was not walked."""
+    pending event is no fact), their targets resolved, each clause credited to whoever the verified entry's names say
+    does it (D-6); None unless the door is ajar there, or the scene was not walked. Off, or not ajar: no walk at all.
+
+    D-7 (owner 2026-12-15): the walk, the names and each answer are kept in the active hands-off record
+    (``rc3_step5_request_fixes.hands_off_cache``) under the graph's content digest, so a scene is walked once per job,
+    not once per blocked door at each of the four call sites (STAGING, the keyframe check, the facts' start and end)."""
     if not _hands_off.active() or position != "ajar" or not blocker:
         return None
-    _states, _exit, ctx, _reader = _rewalk(graph)
+    cache = _fixes.hands_off_cache()
+    key = _graph_digest(graph)
+    answer_key = ("how", key, index, opening_id, blocker)
+    if cache is not None and answer_key in cache:
+        return cache[answer_key]
+    walked = cache.get(("walk", key)) if cache is not None else None
+    if walked is None:
+        _states, _exit, ctx, _reader = _rewalk(graph)
+        walked = (ctx, _entry_names(reader, "hands off the door") if ctx is not None else {})
+        if cache is not None:
+            cache[("walk", key)] = walked
+    ctx, names = walked
     if ctx is None:
-        return None
-    geo = reader["geo"]
-    return _hands_off.instrument(sg._scene(graph), index, opening_id, blocker,
-                                 applied=lambda shot: [e for _j, e in _applied_in(ctx, reader, shot)],
-                                 resolve=lambda target: resolve_opening(geo, target)[0])
+        how = None
+    else:
+        geo = reader["geo"]
+        how = _hands_off.instrument(sg._scene(graph), index, opening_id, blocker,
+                                    applied=lambda shot: [e for _j, e in _applied_in(ctx, reader, shot)],
+                                    resolve=lambda target: resolve_opening(geo, target)[0], names=names)
+    if cache is not None:
+        cache[answer_key] = how
+    return how
+
+
+def _graph_digest(graph: dict[str, Any]) -> str:
+    """The graph's content, as a key (D-7): the same scene read twice in a job is walked once; a changed graph, never
+    a stale walk."""
+    return hashlib.sha256(json.dumps(graph, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
 
 
 _OBJECT_OR_PLACE = {"damage": "is damaged", "destroy": "is destroyed", "repair": "is repaired", "burn": "catches fire",

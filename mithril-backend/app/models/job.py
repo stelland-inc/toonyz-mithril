@@ -2033,7 +2033,9 @@ class Rc3StoryboardEditRequest(BaseModel):
     # The PD's Korean original per edited field, kept as a reading copy (#1010 D6). Optional.
     source_ko: dict[str, str | None] | None = None
     reason: str | None = None
-    reset: Literal["shot", "all", "keep", "recompile"] | None = None
+    # Slice 6: "resync" checks one frame's words again against the approved records now (after the recompile, with the
+    # render contract on) and, when they still fit, records the versions it was checked against.
+    reset: Literal["shot", "all", "keep", "recompile", "resync"] | None = None
     editor: Rc3Editor
 
 
