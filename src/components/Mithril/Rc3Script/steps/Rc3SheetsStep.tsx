@@ -94,6 +94,8 @@ export default function Rc3SheetsStep() {
   const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn, up.run?.id ?? null);
   // CC-1: the owner's picture pins for approved looks, only with the picture pins switch (the server ANDs the records).
   const picturePinsOn = recordsOn && Boolean(config?.picturePins);
+  // CC-5 (D-CC-1): outfits for an age, and approval only once a version holds what a drawing needs.
+  const outfitStatesOn = recordsOn && config?.outfitStates === true;
   // CC-2: the crops of pinned pictures, only with the approved crops switch (the server ANDs the pins and identity crops).
   const picturePins = usePicturePins(step.enabled ? step.projectId : null, picturePinsOn, Boolean(config?.approvedCrops));
   // CC-14: what an approval here changes later, only for the character-identity switches the server says run; with
@@ -122,7 +124,9 @@ export default function Rc3SheetsStep() {
   const identity = useRc3Identity(
     step.enabled ? step.projectId : null,
     identityOn,
-    characters.map((row) => row.imageRef ?? '').join('|')
+    characters.map((row) => row.imageRef ?? '').join('|'),
+    // CC-12: with the age switch, each variant's sheet is anchored on its record's base, read for the page's run
+    config?.ageVariants === true ? (up.run?.id ?? null) : null
   );
   // Audit P2.5: sheets other episodes of the series drew, re-read when this project's sheets change.
   const series = useRc3SeriesAssets(
@@ -437,6 +441,7 @@ export default function Rc3SheetsStep() {
                   effects={step3Effects}
                   impact={step3Impact}
                   direction={step3Direction}
+                  outfits={outfitStatesOn}
                 />
               )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">

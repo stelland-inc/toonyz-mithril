@@ -53,6 +53,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from app.core import rc3_step3_records as records
+from app.core import rc4_age_variants as age_variants
 from app.core import rc4_approved_look as looks
 from app.core import rc4_picture_pins as pins_core
 from app.core import rc4_record_names as names
@@ -75,6 +76,7 @@ PROFILES: dict[str, tuple[tuple[str, ...], bool]] = {
     "qa": (("scriptId", "recordKey", "stateKey", "name", "anchors", "costume", "faceHidden"), True),
     "voice": (("scriptId", "recordKey", "stateKey", "gender", "ageCategory"), False),
 }
+AGE_PROFILES = ("draw", "qa")  # CC-12: the profiles whose people carry ``ageBase`` (the Identity Pack's base and anchors)
 NOT_OFFERED = "planning"  # CD-61: Direction, the editor pass and staging keep rc3_step3_planning
 
 # Why an ID has no context (the others are ``rc4_approved_look``'s reasons).
@@ -135,14 +137,18 @@ _OWN = object()  # person(): no label given, the projection names the person its
 
 def person(package: dict[str, Any] | None, script_id: str, scene_id: str | None, profile: str, *,
            face_hidden: bool = False, pin: Any = None, sent: Any = None, label: Any = _OWN,
-           looked: bool = True, height: bool = True) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+           looked: bool = True, height: bool = True, ages: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """``(the ID's projection for ``profile``, its source)`` or ``(None, {id, reason})``. Only the profile's fields
     (and, for a picture profile, ``pictures``: the pictures of this person ``sent``, see ``_pictures``).
 
     Phase B review M-1 (what a draw or clip was actually sent): ``label``, the name its labels used (CC-11's aged name
     when that was sent; None: no name was sent); ``looked`` False: C-06 did not send this person's look, so no look words are recorded;
     ``height`` False: no height was sent for this person (``project``'s ``heights``: the IDs whose height SCALE stated;
-    None: every height, as before)."""
+    None: every height, as before).
+
+    CC-12 (``ages``, ``rc4_age_variants_enabled``): a ``draw`` or ``qa`` person who is a variant (one person at another
+    age than the record's base, ``rc4_age_variants.variant_of``) also carries ``ageBase``: the base state and the
+    anchors it shares with it (D-CC-2). Without it, or for anyone else, the projection is as before."""
     if profile not in PROFILES:
         raise UnknownProfileError(profile)
     fields, with_pictures = PROFILES[profile]
@@ -180,6 +186,10 @@ def person(package: dict[str, Any] | None, script_id: str, scene_id: str | None,
             return None, {"id": script_id, "reason": NO_PERSON}
         found.update(gender=facts["gender"], ageCategory=facts["ageCategory"])
     out = {k: found.get(k) for k in fields}
+    if ages and profile in AGE_PROFILES:
+        variant = age_variants.variant_of(package, script_id)
+        if variant is not None:
+            out["ageBase"] = {"baseState": variant["baseState"], "sharedAnchors": variant["sharedAnchors"]}
     if with_pictures:
         out["pictures"] = _pictures(pin, sent, crops_only=profile == "qa")
     source = {"id": script_id, "recordKey": item["recordKey"], "stateKey": state_key,
@@ -189,7 +199,8 @@ def person(package: dict[str, Any] | None, script_id: str, scene_id: str | None,
 
 def project(package: dict[str, Any] | None, script_ids: Any, scene_id: str | None, profile: str, *,
             face_hidden: Any = (), pins: dict[str, Any] | None = None, sent: dict[str, Any] | None = None,
-            labels: dict[str, str] | None = None, looked: Any = None, heights: Any = None) -> dict[str, Any]:
+            labels: dict[str, str] | None = None, looked: Any = None, heights: Any = None,
+            ages: bool = False) -> dict[str, Any]:
     """The cast context of ``script_ids`` for ``profile``: ``{schema, profile, sceneId, people, left, versions,
     digest}``. ``people``: ID -> projection; ``left``: why each other ID has none; ``versions``: record key ->
     ``{version, digest}``. ``pins``: CC-1's pins by asset ID (``CHAR:<id>``); ``sent``: ID -> the references the request
@@ -209,7 +220,7 @@ def project(package: dict[str, Any] | None, script_ids: Any, scene_id: str | Non
                                     pin=(pins or {}).get(f"CHAR:{script_id}"), sent=(sent or {}).get(script_id),
                                     label=labels.get(script_id) if labels is not None else _OWN,
                                     looked=looked is None or script_id in looked,
-                                    height=heights is None or script_id in heights)
+                                    height=heights is None or script_id in heights, ages=ages)
         if projection is None:
             left.append(source)
             continue

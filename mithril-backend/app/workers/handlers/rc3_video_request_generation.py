@@ -29,6 +29,7 @@ from app.core import (
     lipsync_warp,
     rc3_dialogue,
     rc3_dialogue_record,
+    rc3_door_hands_off,
     rc3_duration,
     rc3_env_config,
     rc3_handoff_carry,
@@ -551,7 +552,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # shot's door by its place set's own name.
             skipped: list[dict[str, Any]] = []
             # S2-A A2/A3 (rc3_step5_request_fixes_enabled, with CD-109 on): as the storyboard job's facts.
-            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)) as fixes:
+            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
+                                                 hands_off=rc3_door_hands_off.enabled(settings)) as fixes:
                 rc3_step5_request_fixes.prime(direction_doc)  # fix pass H-1: what each scene carries
                 facts = rc3_handoff_carry.shot_facts(
                     direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
@@ -563,6 +565,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             template = facts_prompts.video_request(template)
             if fixes is not None:
                 template = facts_prompts.door_block(template)  # S2-A fix pass M-4
+                if rc3_door_hands_off.in_facts(facts):
+                    template = facts_prompts.hands_off(template)  # hands off the door: what blocked_with means
         look_assets: dict[str, Any] = {}
         if settings.rc4_video_plan_look_enabled:
             # CC-6: each character described by its approved Step 3 look (C-12's words), not its Korean sheet line;

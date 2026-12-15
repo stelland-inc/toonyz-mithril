@@ -205,3 +205,46 @@ DOOR_BLOCK_PROMPTS: dict[str, PromptTemplate] = {
 def door_block(template: PromptTemplate) -> PromptTemplate:
     """A 05 or 06 facts template with the door-block block (KeyError for another template)."""
     return DOOR_BLOCK_PROMPTS[template.id]
+
+
+# Hands off the door (2026-12-14, ``rc3_door_hands_off_enabled``, with S2-A): a door's blocker who blocks it with a foot
+# or their body, by staging's own words, gets ``blocked_with`` (``foot`` / ``body``) in the facts; this block says what it
+# means, as STAGING's EN door line does ("foot in the gap, hands off the door"). Appended after the door-block block,
+# only to a request whose facts carry ``blocked_with``; its own ID, version and hash. No other template's text changes.
+HANDS_OFF_VERSION = "handsoff-v1"
+
+RC3_FACTS_HANDS_OFF_RULES = "\n".join((
+    "## 발이나 몸으로 문을 막는 인물 (shot_facts의 blocked_with)",
+    "- shot_facts의 doors에 blocked_with가 있으면 그것은 blocked_by의 인물이 그 문을 막는 방법이다. foot은 문틈에 발을 "
+    "끼워 막는 것이고, body는 문틈에 몸을 넣어 막는 것이다. 이 문에는 위의 '문을 막는 몸의 부분이나 방법(손, 발, "
+    "어깨)을 새로 정하지 않는다' 대신 이것을 따른다.",
+    "- 그 인물이 그 문을 막고 있는 동안에는 그 인물의 손이 문, 문의 모서리, 손잡이 어디에도 닿지 않는다. 'foot in the "
+    "gap, hands off the door'(body이면 'body in the gap, hands off the door')처럼 쓴다. 'held ajar', 'holds the door', "
+    "'hand on the door', 'grips the handle'처럼 손으로 잡는다고 쓰지 않는다.",
+    "- during_shot_after_start_frame에서 그 인물이 막기를 멈춘('… stops blocking …') 뒤의 일은 그 문장대로 쓴다. "
+    "blocked_with가 없는 문은 위의 규칙 그대로다.",
+))
+
+
+def _hands_off_variant(base: PromptTemplate) -> PromptTemplate:
+    """``base`` (a door-block template) with the hands-off block appended last; its own ID, version and hash."""
+
+    def render() -> str:
+        return base.render() + "\n\n" + RC3_FACTS_HANDS_OFF_RULES
+
+    return PromptTemplate(
+        id=f"{base.id}_handsoff",
+        version=f"{base.version}.{HANDS_OFF_VERSION}",
+        model=base.model,
+        _render=render,
+        _hash_extra=(base.content_hash, RC3_FACTS_HANDS_OFF_RULES),
+    )
+
+
+HANDS_OFF_PROMPTS: dict[str, PromptTemplate] = {
+    base.id: _hands_off_variant(base) for base in DOOR_BLOCK_PROMPTS.values()}
+
+
+def hands_off(template: PromptTemplate) -> PromptTemplate:
+    """A door-block template (from ``door_block``) with the hands-off block (KeyError for another template)."""
+    return HANDS_OFF_PROMPTS[template.id]

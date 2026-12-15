@@ -43,6 +43,13 @@ prop's ID) stays only while the person holds that prop in every given state; oth
 names one prop that one other person with a look holds in every given state, that person is given it (``HELD``). No
 model is called. The design is ``docs/audit/pv12-f1-2026-12-06/01-design.md``.
 
+**Traits by class (CC-5, G-07/G-16/G-17).** ``TRAIT_CLASSES`` sorts the look fields: ``ANCHOR`` (who the person is at
+every age: gender, eyes, face, skin, hair colour, build, marks, height), ``STATE_ANCHOR`` (what one age fixes: apparent
+age, hairstyle), ``COSTUME`` (what a state wears) and ``SHOT`` (what a shot chooses; never a record's). A look marked
+``classed`` (the service marks it only with ``rc4_trait_classes_enabled``) is said in two lines: the identity line
+(anchors and state anchors) and the wearing line (``"wearing …"``, the costume and carried things), so the line form
+becomes two lines per character. An unmarked look is said exactly as before, byte for byte.
+
 Pure: no I/O, no clock, no settings. The reads are ``app.services.rc4_approved_look``.
 """
 
@@ -83,6 +90,27 @@ FIELDS = (*records.APPEARANCE, *(f for f in records.IDENTITY if f != records.HEI
 LISTS = records.APPEARANCE_LISTS  # marks, accessories
 FACE = ("eyes", "face", "marks")
 COSTUME = ("outfit", "accessories")
+# CC-5 (character consistency audit 2026-12-11, section 6.1, G-07): every look fact in one trait class, a constant table
+# and no data migration. ANCHOR: who the person is, the same in every shot (a height is a world fact: never said in a
+# look, read by ``height_of``). STATE_ANCHOR: fixed within one age state, may differ at another age. COSTUME (above):
+# what the person wears, which an outfit state changes. SHOT: what each shot decides and a record never holds.
+ANCHOR = (records.GENDER, "eyes", "face", "skin", "hairColour", "build", "marks", records.HEIGHT)
+STATE_ANCHOR = ("apparentAge", "hairStyle")
+SHOT = ("expression", "pose", "gaze", "camera", "lighting", "position")
+TRAIT_CLASSES = {"anchor": ANCHOR, "stateAnchor": STATE_ANCHOR, "costume": COSTUME, "shot": SHOT}
+# CC-5: a look marked so (``classed``, with ``rc4_trait_classes_enabled``) is said in two lines, its identity (anchors,
+# then state anchors) and what it wears (``body``). An unmarked look is said exactly as before.
+CLASSED = "classed"
+
+
+def trait_class(field: str) -> str | None:
+    """CC-5: the class of one look field (``TRAIT_CLASSES``' name), or None for a field of no class."""
+    return next((name for name, fields in TRAIT_CLASSES.items() if field in fields), None)
+
+
+def classed(look: dict[str, Any]) -> dict[str, Any]:
+    """CC-5: the look marked to be said in two lines by class (a new map; the given look is not changed)."""
+    return {**look, CLASSED: True}
 # PV12-F1: a carried clause given by ``follow_staging`` to the person who holds it now; never a record's field. Said
 # with the costume, left out with it.
 HELD = "held"
@@ -282,6 +310,8 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
     if not costume:
         for field in (*COSTUME, HELD):
             parts.pop(field, None)
+    if look.get(CLASSED):
+        return "\n".join(line_ for line_ in (_identity(parts), "; ".join(_wearing(parts))) if line_)
     hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
     # C4: the gender word first, next to the age ("female; age early 20s"); never a face word, so a hidden face keeps it.
     out = [parts[records.GENDER]] if parts.get(records.GENDER) else []
@@ -290,14 +320,32 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
     out += [f"{label} {parts[f]}" for f, label in (("eyes", "eyes"), ("face", "face"), ("skin", "skin"),
                                                    ("build", "build")) if parts.get(f)]
     out += [parts["marks"]] if parts.get("marks") else []  # PV12-F3: a phrase, never "marks …"
-    out += [f"wearing {parts['outfit']}"] if parts.get("outfit") else []
+    return "; ".join(out + _wearing(parts))
+
+
+def _wearing(parts: dict[str, Any]) -> list[str]:
+    """The costume clauses of a look's parts, in the card line's order: the outfit, the other accessories, each carried
+    accessory, then a carried thing staging gave (PV12-F1)."""
+    out = [f"wearing {parts['outfit']}"] if parts.get("outfit") else []
     # PV12-F1: a carried accessory is its own clause, after the others ("accessories a ring; carries a silver sword").
     held = carried(parts.get("accessories"))
     rest = without(parts["accessories"], held) if held else parts.get("accessories")
     out += [f"accessories {rest}"] if rest else []
     out += held
     out += [parts[HELD]] if parts.get(HELD) else []
-    return "; ".join(out)
+    return out
+
+
+# CC-5: the identity line's clauses, anchors first (``ANCHOR``'s order, the height left out), then the state anchors.
+_IDENTITY_WORDS = ((records.GENDER, "{}"), ("hairColour", "hair colour {}"), ("eyes", "eyes {}"), ("face", "face {}"),
+                   ("skin", "skin {}"), ("build", "build {}"), ("marks", "{}"), ("apparentAge", "age {}"),
+                   ("hairStyle", "hairstyle {}"))
+
+
+def _identity(parts: dict[str, Any]) -> str:
+    """CC-5: a classed look's identity line: who the person is in every shot (anchors), then what holds for this age
+    (state anchors). A mark is said as a phrase (PV12-F3); a hidden face's words are already gone."""
+    return "; ".join(words.format(parts[field]) for field, words in _IDENTITY_WORDS if parts.get(field))
 
 
 def line(name: str, look: dict[str, Any], costume: bool = True) -> str:

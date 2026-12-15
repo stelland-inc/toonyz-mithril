@@ -24,6 +24,7 @@ from app.core import (
     provider_text,
     rc3_approved_room_text,
     rc3_background_binding,
+    rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
     rc3_handoff_carry,
@@ -62,6 +63,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.core import rc4_record_names
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
+from app.services import rc4_age_variants as rc4_age_variants_service
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_record_names as rc4_record_names_service
@@ -542,6 +544,26 @@ async def process_rc3_frame(job_id: str) -> dict:
         async def fetch(url: str) -> bytes:
             return world_bytes[url] if url in world_bytes else await download_image(url)
 
+        if (settings.rc4_age_variants_enabled and identity_on and fact_gate is not None and fact_gate_pins is not None
+                and settings.rc4_approved_crops_enabled):
+            # CC-12: a variant (one person at another age than the record's base) gets the base state's approved face
+            # crop, labelled as the same person at another age, only in the room left once every other picture, the
+            # style anchor, the text cards and the continuity pictures this draw may add have theirs; optional, and the
+            # first left out (``rc3_reference_budget.AGE_ANCHOR``). Sent with the bytes the owner approved.
+            reserve = 2 if settings.rc3_neighbour_redraw_enabled else 1 if settings.rc3_sequential_keyframes_enabled else 0
+            aged = await rc4_age_variants_service.base_faces(
+                project_id, built, rc4_cast_context_service.ids_of(references), pins=fact_gate_pins,
+                names=rc3_scene_graph.names_for_shot(direction_doc, shot_id), download=download_image,
+                room=_provider_max() - (1 if style_image else 0) - len(references)
+                - len(request_parts.get("sceneTextRefs") or []) - reserve)
+            references = references + aged["refs"]
+            world_bytes.update(aged["bytes"])
+            # the pinned base picture each face was cut from (what ``final_findings`` traces a crop to)
+            fact_gate_approved = {**fact_gate_approved,
+                                  **{r["sheetImageRef"]: rc4_fact_gate.STEP3_PIN for r in aged["refs"]}}
+            if aged["trace"]:
+                await write_frame({"ageAnchors": aged["trace"]})
+
         # R0.4: the references fitted to the image model's maximum (style anchors counted, decision D9). With reference
         # integrity on, optional ones are left out by priority and a draw whose mandatory ones do not fit fails here,
         # before anything is paid; off, the plan is only measured and recorded.
@@ -808,7 +830,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 staging = f"{staging}\n\n{performance}"
         if staging and handoff:
             # CD-105 F-2: the storyboard text above was written without STAGING; STAGING wins where they disagree.
-            staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
+            # Hands off the door: the line also covers how a door is blocked, when STAGING says so (switch on).
+            staging = f"{staging}\n{rc3_door_hands_off.wins_line(staging, rc3_handoff_carry.STAGING_WINS)}"
         head = ""
         approved_look: dict[str, Any] | None = None
         looks: dict[str, dict[str, Any]] = {}
@@ -975,7 +998,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 extras=world_extras,
                 staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
                 performance=performance_text, abilities=ability_text,
-                rules=[rc3_handoff_carry.STAGING_WINS if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
+                rules=[rc3_door_hands_off.wins_line(staging_core, rc3_handoff_carry.STAGING_WINS)
+                       if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
                        NO_LETTERING if settings.rc3_no_lettering_enabled else ""])
             sent_prompt = "\n\n".join([sent_prompt, *(t for t in tail if t)])
         else:
@@ -1226,7 +1250,8 @@ async def process_rc3_frame(job_id: str) -> dict:
     state_unavailable = False
     try:
         # S2-A: A2 and A3 apply to every stamped read of this job (the request and its check) with the switch on.
-        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
+                                             hands_off=rc3_door_hands_off.enabled(settings)):
             # CC-11 (rc4_record_names_enabled): the age words of one person's pictures at two ages. Off: no read.
             record_names = (await rc4_record_names_service.words_for_run(runs, project_id, run_id)
                             if rc4_record_names_service.enabled(settings) else None)

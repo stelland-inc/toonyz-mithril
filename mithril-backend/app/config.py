@@ -1344,6 +1344,28 @@ class Settings(BaseSettings):
     # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
     # sheet request is byte-identical.
     rc4_sheet_from_record_enabled: bool = False
+    # CC-5 (character consistency audit 2026-12-11, G-07; app/core/rc4_approved_look.py TRAIT_CLASSES): with C-06's
+    # approved look text, each character's LOOK line for keyframes and clips is said in two lines: who the person is
+    # (anchors: gender, hair colour, eyes, face, skin, build, marks; then this age's state anchors: apparent age,
+    # hairstyle) and what they wear (outfit, accessories, what they carry). The same words, only ordered by class and
+    # split. Needs rc4_approved_look_text_enabled to act. Off: every LOOK line byte-identical. In no profile.
+    rc4_trait_classes_enabled: bool = False
+    # CC-5 (G-16, G-17; owner decision D-CC-1, 2026-12-14): on the Step 3 character page the owner may add outfits to an
+    # age (several per age; each an outfit state of its own, approved on its own like any version, never automatically),
+    # and the server refuses to approve a version that still lacks a field a drawing needs (the required fields of
+    # app/core/rc3_step3_required_fields.json, the page's list too; an outfit takes what it does not say from its age,
+    # then from the shared traits). Acts only where the Step 3 records page does (rc3_step3_records_enabled with the
+    # foundation switch). Off: the page offers no outfit, the change route refuses it, and approval is as before. In no
+    # profile.
+    rc4_step3_outfit_states_enabled: bool = False
+    # CC-12 (character consistency audit 2026-12-11, G-12; owner decision D-CC-2, 2026-12-14): one person at two ages is
+    # one identity, read from the approved Step 3 record (``app/core/rc4_age_variants.py``): the oldest approved age is
+    # the base; a variant shares eye colour, skin, face shape, the shared marks and the hair colour unless its age says
+    # otherwise. With it, the cast context's draw and qa people carry the base state and the shared anchors; a variant's
+    # sheet on the character page is anchored on the base state's approved face crop instead of ``inheritsFrom``; the
+    # identity findings compare colours by record; and a keyframe of a variant adds the base face, labelled, when the
+    # budget allows (fact gate, pins and approved crops on). Off: everything as before. In no profile.
+    rc4_age_variants_enabled: bool = False
     # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
     # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
     # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and
@@ -1379,6 +1401,13 @@ class Settings(BaseSettings):
     # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
     # (tests/test_s2a_off_baseline.py).
     rc3_step5_request_fixes_enabled: bool = False
+    # Hands off the door (2026-12-14; docs/audit/hand-on-door-2026-12-14; app/core/rc3_door_hands_off.py): with S2-A on
+    # (rc3_step5_request_fixes.enabled), a door someone blocks with a foot or their body, by staging's own words (the
+    # block's detail and the blocker's performance in that shot; a hand word means nothing is added), is worded "foot in
+    # the gap, hands off the door" on STAGING's door line (keyframe and clip), in the 05/06 facts (blocked_with, with a KO
+    # rule) and asked in the keyframe check; the "STAGING wins" line then covers how a door is blocked. In no profile.
+    # Off: byte-identical (tests/test_rc3_door_hands_off.py).
+    rc3_door_hands_off_enabled: bool = False
     # Fact authority, Slice 1 (owner 2026-12-10: "Approved information is the source of truth"; app/core/rc4_fact_gate.py):
     # the fact status of what each shot shows and a pre-generation gate. The storyboard job stops before 05 is paid for
     # when a shot needs a fact that is missing, not approved by the owner, or contradicted by Direction, and adds 05's

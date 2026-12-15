@@ -48,6 +48,7 @@ from app.core import (
     rc3_background_binding,
     rc3_binding,
     rc3_dialogue,
+    rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
     rc3_handoff_carry,
@@ -794,7 +795,8 @@ async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_cli
     tmpdir = tempfile.mkdtemp(prefix="rc3clip_")
     try:
         # S2-A fix pass M-3: the clip's STAGING and check use A2 and A3 with the switch on, as its keyframe and 06 do.
-        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)):
+        with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
+                                             hands_off=rc3_door_hands_off.enabled(settings)):
             # CC-7 (rc4_record_voices_enabled): every voice decision of this clip reads the speakers' approved Step 3
             # records (gender, life stage). Off: no read, and the facts are None as before.
             voice_facts = (await rc4_record_voice_service.facts_for(get_rc3_run_service(), ids[0], ids[1])
@@ -1362,7 +1364,8 @@ async def _generate_in(
             # CD-105 F-4a (review, information gap): the clip has no FRAMING; the keyframe's camera line, word for word.
             staging = f"{staging}\n{carry['camera']['line']}"
         # CD-105 F-2: the video instruction above was written without STAGING; STAGING wins where they disagree.
-        staging = f"{staging}\n{rc3_handoff_carry.STAGING_WINS}"
+        # Hands off the door: the line also covers how a door is blocked, when STAGING says so (switch on).
+        staging = f"{staging}\n{rc3_door_hands_off.wins_line(staging, rc3_handoff_carry.STAGING_WINS)}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"

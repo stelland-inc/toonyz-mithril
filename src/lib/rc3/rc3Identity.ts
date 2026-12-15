@@ -8,6 +8,8 @@
  * the source constraints (a face never shown).
  */
 
+import { spellId } from "@/components/Mithril/Rc3Script/utils/entityLabels";
+
 export type Rc3CropKind = "face" | "body" | "torso";
 
 export interface Rc3IdentityCrops {
@@ -38,15 +40,42 @@ export interface Rc3IdentityRow {
 
 export interface Rc3IdentityFinding {
   entityId: string;
+  /** CC-12 (age switch): the base state's script ID compared with, in place of the `inheritsFrom` link. */
   inheritsFrom: string;
+  /** CC-12 (age switch): the record both stand for. */
+  recordKey?: string;
   code: "VARIANT_HAIR_COLOUR" | "VARIANT_EYE_COLOUR";
   detail: string;
+}
+
+/**
+ * CC-12 (owner decision D-CC-2; the server's age switch): a variant of an approved Step 3 record (one person at another
+ * age than its base), what its sheet is anchored on: the base state's first approved ID and its approved face crop.
+ */
+export interface Rc3VariantBase {
+  baseId: string;
+  recordKey: string;
+  stateKey: string;
+  baseState: string;
+  /** The anchors the variant shares with its base (`rc4_age_variants.SHARED_ANCHORS`). */
+  sharedAnchors: string[];
+  /** The base state's approved face crop, or null (then no anchor is used). */
+  faceUrl: string | null;
+  /** Review M-1: the approved digest of `faceUrl`, which the server read and matched before giving it. */
+  faceSha256?: string | null;
+  /** Why there is no face: no approved crop, its bytes changed, or it could not be read. */
+  faceRefused?: string;
 }
 
 export interface Rc3IdentityList {
   rows: Rc3IdentityRow[];
   records: Record<string, Rc3IdentityRecord>;
   findings: Rc3IdentityFinding[];
+  /**
+   * CC-12: sent only with the server's age switch on. When present, a variant's anchor comes from here alone, never
+   * from `inheritsFrom` (an ID that is not in it has none).
+   */
+  variantBases?: Record<string, Rc3VariantBase>;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -66,8 +95,9 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export function fetchRc3Identity(projectId: string): Promise<Rc3IdentityList> {
-  return call<Rc3IdentityList>(`?projectId=${encodeURIComponent(projectId)}`);
+export function fetchRc3Identity(projectId: string, runId: string | null = null): Promise<Rc3IdentityList> {
+  const run = runId ? `&runId=${encodeURIComponent(runId)}` : "";
+  return call<Rc3IdentityList>(`?projectId=${encodeURIComponent(projectId)}${run}`);
 }
 
 export function cutRc3Crops(projectId: string, entityId: string, force = false) {
@@ -133,6 +163,9 @@ export interface Rc3VariantAnchorDetails {
 const SAME_PERSON = "This is the same person as ";
 const KEEP_IDENTITY =
   "Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.";
+/** CC-12: the same sentence for a variant whose record says its hair colour changes with the age. */
+const KEEP_IDENTITY_NOT_HAIR = "Keep the identity anchor's eye colour and face shape; change only what the age changes.";
+const KEEPS = [KEEP_IDENTITY, KEEP_IDENTITY_NOT_HAIR];
 
 /**
  * VIS-08 / SER-04: what a variant's sheet draw is anchored on. The base character's face crop, or its
@@ -146,6 +179,7 @@ export function variantAnchorDetails(
   baseNames: Record<string, string>
 ): Rc3VariantAnchorDetails | null {
   const record = list?.records?.[entityId];
+  if (list?.variantBases) return recordAnchor(entityId, list, baseNames, record);
   const baseId = record?.inheritsFrom;
   if (!baseId) return null;
   const base = list?.rows.find((r) => r.entityId === baseId);
@@ -161,12 +195,33 @@ export function variantAnchorDetails(
 }
 
 /**
+ * CC-12 (the server's age switch): a variant's anchor from its approved Step 3 record: the base state's approved face
+ * crop, never a whole sheet and never `inheritsFrom`. Null when the ID is no variant or the base has no approved face.
+ */
+function recordAnchor(
+  entityId: string,
+  list: Rc3IdentityList,
+  baseNames: Record<string, string>,
+  record: Rc3IdentityRecord | undefined
+): Rc3VariantAnchorDetails | null {
+  const base = list.variantBases?.[entityId];
+  if (!base?.faceUrl) return null;
+  const row = list.rows.find((r) => r.entityId === base.baseId);
+  // Review L-1: a base the page and the list do not name is spelled out from its ID, never sent raw
+  const name = baseNames[base.baseId] || row?.name || spellId(base.baseId);
+  const age = record?.ageNote?.trim();
+  const keep = base.sharedAnchors.includes("hairColour") ? KEEP_IDENTITY : KEEP_IDENTITY_NOT_HAIR;
+  const sentence = `${SAME_PERSON}${name}${age ? `, ${age}` : " at another age"}. ${keep}`;
+  return { baseId: base.baseId, baseName: name, imageUrl: base.faceUrl, source: "face", sentence };
+}
+
+/**
  * S3-005 review R-6: a prompt without the same-person sentence a linked character's draw adds at its end
  * (`variantAnchorDetails`), however many times an earlier draw stored it there; any other prompt as it is.
  */
 export function withoutVariantSentence(prompt: string): string {
   let own = prompt;
-  while (own.endsWith(KEEP_IDENTITY)) {
+  while (KEEPS.some((keep) => own.endsWith(keep))) {
     const at = own.lastIndexOf(` ${SAME_PERSON}`);
     if (at < 0) break;
     own = own.slice(0, at);

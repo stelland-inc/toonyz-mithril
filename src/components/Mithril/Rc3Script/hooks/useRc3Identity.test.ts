@@ -480,3 +480,19 @@ describe('useRc3Identity: forDraw (S3-005 final pass)', () => {
     await expect(hook.result.current.forDraw('proj1')).resolves.toEqual({ status: 'unchecked', previous: null });
   });
 });
+
+describe('useRc3Identity: CC-12 reads the list for the run the page shows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.fetchRc3Identity.mockResolvedValue(list());
+  });
+
+  it('asks without a run by default, with the run when given, and again when the run changes', async () => {
+    const hook = renderHook(({ runId }: { runId: string | null }) => useRc3Identity('proj1', true, '', runId), {
+      initialProps: { runId: null as string | null },
+    });
+    await waitFor(() => expect(api.fetchRc3Identity).toHaveBeenCalledWith('proj1', null));
+    hook.rerender({ runId: 'run00001' });
+    await waitFor(() => expect(api.fetchRc3Identity).toHaveBeenLastCalledWith('proj1', 'run00001'));
+  });
+});
