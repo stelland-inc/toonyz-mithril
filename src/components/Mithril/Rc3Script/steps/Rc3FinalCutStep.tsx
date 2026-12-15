@@ -443,7 +443,8 @@ function FinalCut({
     return subscribeToRc3Clips(projectId, run.id, direction.id, storyboard.id, plan.id, setClips);
   }, [projectId, run.id, direction.id, storyboard.id, plan.id]);
 
-  // A cut finishing while this page is open downloads once; the toast says why it started.
+  // A cut finishing while this page is open is announced, never downloaded: since #1105 an export is a candidate until
+  // it is approved as final, and its row in the export list has the download and the approve buttons.
   const handleCutUpdate = useCallback(
     (cut: Rc3Cut) => {
       if (cut.status === 'completed' && !isRc3CutDeliverable(cut)) {
@@ -454,7 +455,6 @@ function FinalCut({
           title: isStateUnavailableCut(cut) ? t('rc3_cut_state_unavailable_toast') : t('rc3_cut_blocked_toast'),
         });
       } else if (cut.status === 'completed') {
-        downloadCut(cut);
         toast({ title: t('rc3_cut_done_toast') });
       } else if (cut.status === 'failed') {
         toast({

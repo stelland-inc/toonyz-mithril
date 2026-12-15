@@ -499,7 +499,7 @@ describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', 
 
   it('keeps a finished cut without the contract and without an error final, as before', () => {
     finish(cutDoc('c1'));
-    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(downloads).not.toHaveBeenCalled(); // announced, not downloaded: the row has the button
     expect(state.toast).toHaveBeenCalledWith({ title: t('rc3_cut_done_toast') });
     cleanup();
     state.cuts = [cutDoc('c1')];
@@ -511,7 +511,7 @@ describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', 
   it('still ships a cut whose paid sound failed (the 401 case) as final', () => {
     const failedSound = { mixed: false, error: 'RuntimeError: ElevenLabs /sound-generation answered 401' };
     finish(cutDoc('c1', { soundBed: failedSound }));
-    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(downloads).not.toHaveBeenCalled();
     expect(titles()).toEqual([t('rc3_cut_done_toast')]);
     cleanup();
     state.cuts = [cutDoc('c1', { soundBed: failedSound })];
@@ -540,7 +540,7 @@ describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', 
   it('lets the manifest alone decide when there is one', () => {
     const accepted = blockedByState({ override: { by: 'u1', reason: 'Sound-free review cut', at: 'x', codes: ['state_unavailable'] } });
     finish(cutDoc('c1', { manifest: accepted, error: unreadable }));
-    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(downloads).not.toHaveBeenCalled();
     expect(titles()).toEqual([t('rc3_cut_done_toast')]);
     cleanup();
     state.cuts = [cutDoc('c2', { manifest: manifestDoc(), error: unreadable }), cutDoc('c1', { manifest: accepted, error: unreadable })];
@@ -553,7 +553,7 @@ describe('Rc3FinalCutStep: a cut whose scene state could not be read (P4-C-4)', 
 
   it('keeps any other error on a finished cut final, as before', () => {
     finish(cutDoc('c1', { error: { code: 'lost_worker', message: 'x' } }));
-    expect(downloads).toHaveBeenCalledTimes(1);
+    expect(downloads).not.toHaveBeenCalled();
     expect(titles()).toEqual([t('rc3_cut_done_toast')]);
   });
 

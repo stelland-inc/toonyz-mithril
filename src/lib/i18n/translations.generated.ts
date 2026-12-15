@@ -3209,7 +3209,7 @@ export const TRANSLATIONS = {
   rc3_cut_loudness_failed: { ko: "음량을 맞추지 못함: {error}", en: "Loudness not set: {error}" },
   rc3_cut_status_failed: { ko: "내보내지 못했습니다", en: "Export failed" },
   rc3_cut_status_cancelled: { ko: "취소됨", en: "Cancelled" },
-  rc3_cut_done_toast: { ko: "완성본이 준비되었습니다.", en: "Your finished episode is ready." },
+  rc3_cut_done_toast: { ko: "내보내기가 끝났습니다. 아래 '내보낸 영상'에서 내려받거나 최종 승인하세요.", en: "The export is ready. Download or approve it under Exports below." },
   rc3_cut_submit_failed: { ko: "내보내기를 시작하지 못했습니다", en: "Could not start the export" },
   rc3_step_approve_script_first: { ko: "먼저 대본을 승인해 주세요.", en: "Approve a script first." },
   rc3_step_approve_direction_first: { ko: "먼저 연출을 승인해 주세요.", en: "Approve a direction first." },
