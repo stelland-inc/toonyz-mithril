@@ -27,6 +27,7 @@ from app.core import (
 from app.core import rc3_source_version as sv
 from app.core.rc3_workflow import sheets_unreadable_refusal
 from app.services import firestore as firestore_service
+from app.services import rc3_places
 
 logger = logging.getLogger(__name__)
 
@@ -139,11 +140,17 @@ async def read_chain(
     script = run.get("script") or {}
     direction_body = direction.get("direction") or {}
 
+    # #1120 D16: the gate holds a frame for background people unless its images failed on doubled items alone;
+    # read as the other gate callers read it (rc3_calls.py clip carry-over), or a frame the page shows fine is held.
+    doubles_only = await rc3_places.doubles_only_images(runs, project_id, frames.values())
+
     frame_now: dict[str, dict[str, Any]] = {}
     for shot, frame in frames.items():
         frame_now[shot] = {
             "imageKey": frame.get("imageKey"),
-            "approved": bool(rc3_video.frame_approved(frame, storyboard, sources, scene_texts)),
+            "approved": bool(
+                rc3_video.frame_approved(frame, storyboard, sources, scene_texts, doubles_only=doubles_only)
+            ),
         }
 
     clip_now = {
@@ -160,7 +167,7 @@ async def read_chain(
             continue  # a gone doc shows as a `shot` / `frame` change, not as a stale clip
         if not rc3_video.clip_is_current(
             clip, frame, storyboard, plan, sources, direction_body, script,
-            voices=live_voices(clip), picks=picks, scene_texts=scene_texts,
+            voices=live_voices(clip), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
         ):
             stale.append(shot)
 
