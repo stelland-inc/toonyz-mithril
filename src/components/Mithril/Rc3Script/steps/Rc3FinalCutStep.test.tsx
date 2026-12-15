@@ -40,6 +40,9 @@ const state = vi.hoisted(() => ({
   onCutUpdate: null as ((cut: Rc3Cut) => void) | null,
   // Owner decision R3: the Voice Bible as it is now.
   voiceProfiles: [] as unknown[],
+  // #1105: the final-approval heads the subscription delivers.
+  heads: [] as unknown[],
+  finalState: 'approved' as 'approved' | 'out_of_date',
 }));
 
 vi.mock('../../services/firestore/rc3VoiceBible', async (importOriginal) => ({
@@ -61,6 +64,20 @@ vi.mock('./useRc3Step', () => ({
     setRc3Selection: vi.fn(),
   }),
 }));
+// The hook's own reads are tested in useRc3FinalApproval; the step is tested against what it answers.
+vi.mock('../hooks/useRc3FinalApproval', () => ({
+  useRc3FinalApproval: () => ({
+    heads: [],
+    visible: state.heads,
+    loading: false,
+    ofPart: (i: number) => {
+      const h = (state.heads as { partIndex: number; current: unknown }[]).find((x) => x.partIndex === i);
+      return h
+        ? { head: h, approval: h.current, state: state.finalState, changes: state.finalState === 'approved' ? [] : [{ kind: 'script' }], chain: null }
+        : { head: null, approval: null, state: 'not_approved', changes: [], chain: null };
+    },
+  }),
+}));
 vi.mock('../hooks/useRc3Upstream', () => ({ useRc3Upstream: () => state.upstream }));
 vi.mock('../components/LedgerPanel', () => ({ LedgerPanel: () => null }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: state.toast }) }));
@@ -68,6 +85,10 @@ vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/firestore/rc3Runs')>()),
   subscribeToRc3VideoPlans: (_p: string, _r: string, _d: string, _s: string, cb: (x: unknown[]) => void) => {
     cb(state.plans);
+    return () => {};
+  },
+  subscribeToRc3FinalApprovals: (_p: string, cb: (x: unknown[]) => void) => {
+    cb(state.heads);
     return () => {};
   },
   setRc3PlanMusic: (...args: unknown[]) => state.setPlanMusic(...args),
@@ -186,6 +207,8 @@ beforeEach(() => {
   state.toast.mockClear();
   state.onCutUpdate = null;
   state.voiceProfiles = [];
+  state.heads = [];
+  state.finalState = 'approved';
 });
 afterEach(cleanup);
 
@@ -697,4 +720,100 @@ describe('Rc3FinalCutStep: the direction picker says why an approved direction i
       expect(screen.getByText(tr('rc3_step_pick_direction')).closest('label')?.textContent).toContain('#2');
     });
   }
+});
+
+describe('Rc3FinalCutStep final approval (#1105 R11)', () => {
+  const head = (cutId: string) => ({
+    partIndex: 0,
+    currentRecordId: 'rec1',
+    current: {
+      kind: 'approve',
+      partIndex: 0,
+      cut: {
+        runId: 'run00001',
+        directionId: 'dir00001',
+        storyboardId: 'sb000001',
+        planId: 'newest',
+        cutId,
+        videoKey: `cuts/${cutId}.mp4`,
+        videoUrl: `https://cdn/${cutId}.mp4`,
+        durationSec: 10,
+      },
+      pins: [],
+      approvedBy: { id: 'u1', name: 'Mina' },
+      approvedAt: null,
+      codes: [],
+    },
+  });
+
+  it('puts "Approved" on the approved cut only and "Approve as final" on the other deliverable one', () => {
+    state.cuts = [cutDoc('c2'), cutDoc('c1')];
+    state.heads = [head('c1')];
+    wrap();
+    expect(screen.getByTestId('cut-approved-c1')).toBeTruthy();
+    expect(screen.queryByTestId('cut-approved-c2')).toBeNull();
+    expect(screen.queryByTestId('cut-approve-c1')).toBeNull();
+    expect(screen.getByTestId('cut-approve-c2').textContent).toBe(t('rc3_final_approve'));
+  });
+
+  it('an out-of-date approval is not shown as the approved cut', () => {
+    state.cuts = [cutDoc('c1')];
+    state.heads = [head('c1')];
+    state.finalState = 'out_of_date';
+    wrap();
+    expect(screen.queryByTestId('cut-approved-c1')).toBeNull();
+    expect(screen.getByTestId('cut-state-badge').textContent).toBe(t('rc3_final_not_approved'));
+  });
+
+  it('offers no approve on a blocked or failed cut', () => {
+    state.cuts = [
+      cutDoc('c2', { manifest: { verdict: 'blocked', blocking: [], length: {}, silentLines: [], leftOutLines: [], lines: [] } as unknown as Rc3ExportManifest }),
+      cutDoc('c1', { status: 'failed', videoKey: null as unknown as string }),
+    ];
+    wrap();
+    expect(screen.queryByTestId('cut-approve-c2')).toBeNull();
+    expect(screen.queryByTestId('cut-approve-c1')).toBeNull();
+  });
+
+  it('swaps the exported badge for the part\'s approval state', () => {
+    state.cuts = [cutDoc('c1')];
+    wrap();
+    expect(screen.getByTestId('cut-state-badge').textContent).toBe(t('rc3_final_not_approved'));
+    cleanup();
+    state.heads = [head('c1')];
+    wrap();
+    expect(screen.getByTestId('cut-state-badge').textContent).toBe(t('rc3_final_approved'));
+  });
+
+  it('confirms with a reason when the cut left shots out, then posts the approval', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ record: {} }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    state.cuts = [cutDoc('c1', { leftOut: [{ number: 2 }] as unknown as Rc3Cut['leftOut'] })];
+    wrap();
+    fireEvent.click(screen.getByTestId('cut-approve-c1'));
+    const confirm = screen.getByTestId('cut-approve-confirm-button-c1') as HTMLButtonElement;
+    expect(screen.getByTestId('cut-approve-confirm-c1').textContent).toContain(interpolate(t('rc3_final_code_shots_left_out'), { n: 1 }));
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('cut-approve-reason-c1'), { target: { value: 'the missing shot is cut on purpose' } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+    expect(url).toBe('/api/rc3-approvals/final');
+    expect(JSON.parse(init.body)).toMatchObject({ projectId: 'proj1', cutJobId: 'c1', reason: 'the missing shot is cut on purpose' });
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the server refusal in the confirm', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ error: 'Source changed', code: 'inputs_changed' }) })));
+    state.cuts = [cutDoc('c1')];
+    wrap();
+    state.clips = [clip('SH1'), clip('SH2')];
+    fireEvent.click(screen.getByTestId('cut-approve-c1'));
+    const reason = screen.queryByTestId('cut-approve-reason-c1');
+    if (reason) fireEvent.change(reason, { target: { value: 'checked by hand, fine' } });
+    fireEvent.click(screen.getByTestId('cut-approve-confirm-button-c1'));
+    await waitFor(() => expect(screen.getByTestId('cut-approve-confirm-c1').textContent).toContain('Source changed'));
+    vi.unstubAllGlobals();
+  });
 });

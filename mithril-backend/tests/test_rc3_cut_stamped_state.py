@@ -302,7 +302,7 @@ async def test_the_pd_can_accept_the_blocked_cut_with_a_reason(monkeypatch, regi
     out = await cut_route.accept_rc3_cut("cut-1", Rc3CutAcceptRequest(reason="Sound-free review cut for the client"),
                                          SimpleNamespace(uid="u1"))
     assert out["accepted"] and out["override"]["codes"] == ["state_unavailable"]
-    assert runs.final == [env.runs.cut()["videoUrl"]]
+    assert runs.final == []  # #1105 R2: accept records the override only
 
 
 @pytest.mark.asyncio
@@ -346,7 +346,7 @@ async def test_a_paid_sound_failure_still_ships_the_cut_as_final(monkeypatch, re
     done = _completion(env)
     assert done["error"] is None
     assert done["soundBed"] == {"mixed": False, "error": f"RuntimeError: {text}"}
-    assert len(env.runs.final) == 1
+    assert env.runs.final == []  # #1105 R2
     if contract:
         assert done["manifest"]["verdict"] == "pass" and "state_unavailable" not in done["manifest"]["codes"]
 
@@ -359,7 +359,7 @@ async def test_a_readable_stamped_state_mixes_and_ships_as_before(monkeypatch, r
     await handler.process_rc3_cut("cut-1234567890")
     done = _completion(env)
     assert done["error"] is None and done["soundBed"]["mixed"] is True and done["soundBed"]["error"] is None
-    assert env.paid == ["vocals", "sound"] and len(env.runs.final) == 1
+    assert env.paid == ["vocals", "sound"] and env.runs.final == []
     assert MARK not in _stored(env)
     if contract:
         assert done["manifest"]["verdict"] == "pass" and done["manifest"]["codes"] == []
@@ -373,7 +373,7 @@ async def test_without_a_sound_layer_the_stamped_state_is_not_read_and_the_cut_i
         monkeypatch.setattr(handler.get_settings(), "rc3_scene_graph_enabled", False)
     await handler.process_rc3_cut("cut-1234567890")
     done = _completion(env)
-    assert done["error"] is None and "soundBed" not in done and len(env.runs.final) == 1
+    assert done["error"] is None and "soundBed" not in done and env.runs.final == []
 
 
 @pytest.mark.asyncio
@@ -382,7 +382,7 @@ async def test_an_unstamped_direction_is_unchanged(monkeypatch):
     await handler.process_rc3_cut("cut-1234567890")
     done = _completion(env)
     assert done["error"] is None and done["soundBed"] == {"mixed": False, "error": "no current scene graphs"}
-    assert len(env.runs.final) == 1
+    assert env.runs.final == []
 
 
 @pytest.mark.asyncio

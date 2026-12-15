@@ -135,7 +135,7 @@ async def test_an_unreadable_stamped_end_state_clears_the_stored_one(monkeypatch
     assert len(errors) == 1 and c4.CASES[case] in errors[0]
     assert not _warned(caplog)
     # The cut is decided as before: no sound layer, no contract -> final, no error on the cut.
-    assert env.runs.cut()["error"] is None and len(env.runs.final) == 1
+    assert env.runs.cut()["error"] is None and env.runs.final == []  # #1105 R2
 
 
 @pytest.mark.parametrize("case", FAILING)
@@ -323,7 +323,7 @@ async def test_a_paid_sound_failure_still_keeps_the_end_state(monkeypatch, regis
     await _cut(env, caplog)
     cut = env.runs.cut()
     assert cut["soundBed"]["mixed"] is False and "401" in cut["soundBed"]["error"] and cut["error"] is None
-    assert len(env.runs.final) == 1 and _stored(env)["cutJobId"] == JOB and _errors(caplog, END) == []
+    assert env.runs.final == [] and _stored(env)["cutJobId"] == JOB and _errors(caplog, END) == []
 
 
 @pytest.mark.asyncio
@@ -357,6 +357,6 @@ async def test_the_end_state_is_cleared_whatever_the_cut_s_verdict(
     cut = env.runs.cut()
     assert (cut["error"] or {}).get("code") == code
     assert (cut["manifest"]["blocking"] if contract else None) == blocking
-    assert (len(env.runs.final) == 1) is final
+    assert env.runs.final == []  # #1105 R2: no cut writes finalVideoUrl, whatever the verdict
     assert env.end_writes == [("proj-1", None)] and len(_errors(caplog, END)) == 1
     assert env.paid == []

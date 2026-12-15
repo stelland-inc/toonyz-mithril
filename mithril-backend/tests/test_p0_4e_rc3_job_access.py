@@ -235,7 +235,8 @@ def test_every_project_route_of_the_rc3_job_routers_is_covered():
                 continue
             name = route.endpoint.__name__
             if "{job_id}" in route.path:
-                # The caller's own job: the existing ``job.user_id == user.uid`` rule (status, cancel, cut accept).
+                # The caller's own job: the existing ``job.user_id == user.uid`` rule (status, cancel). A cut accept
+                # is checked against the project instead (#1105 R3).
                 assert name.startswith(("get_", "cancel_", "accept_")), name
                 continue
             seen.add(name)
@@ -285,6 +286,24 @@ async def test_cut_accept_goes_on_for_the_owner_or_an_admin(world, monkeypatch, 
         await rc3_cut_jobs.accept_rc3_cut("cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), user)
 
     assert project_id in world.project_reads
+    assert world.proceeded == ["rc3_cut_jobs.get_rc3_run_service"]
+
+
+@pytest.mark.asyncio
+async def test_cut_accept_goes_on_for_a_cut_another_user_made(world, monkeypatch):
+    """#1105 R3: the maker check is gone; an admin accepts a cut the owner's colleague made."""
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id="someone-else", project_id="theirs")
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    with pytest.raises(Proceeded):
+        await rc3_cut_jobs.accept_rc3_cut(
+            "cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), SESSION_ADMIN
+        )
+
     assert world.proceeded == ["rc3_cut_jobs.get_rc3_run_service"]
 
 

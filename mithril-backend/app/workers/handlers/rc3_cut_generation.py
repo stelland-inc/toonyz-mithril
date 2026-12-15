@@ -516,12 +516,7 @@ async def process_rc3_cut(job_id: str) -> dict:
         if music_doc:
             completed["music"] = music_doc
         await update_cut(completed)
-        if manifest_doc is None:
-            final = state_unavailable is None
-        else:
-            final = rc3_export_check.is_deliverable(manifest_doc)
-        if final:
-            await runs.set_project_final_video(job.project_id, url)
+        # #1105 R2: a finished cut no longer writes the project's finalVideoUrl; only a final approval does.
         if get_settings().rc3_carry_forward_enabled and get_settings().rc3_scene_graph_enabled:
             # Batch 8: what the next episode's 01 receives as previous_state.
             await _keep_end_state(job, ids, runs)

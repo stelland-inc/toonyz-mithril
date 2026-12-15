@@ -664,7 +664,7 @@ class Settings(BaseSettings):
     rc3_master_lra: float = 11.0
 
     # RC3 carry-forward (batch 8, intent rc3-episodes-forget-the-episode-before; needs the scene
-    # graph gate): a completed final cut stores the episode's end state on the project; the next
+    # graph gate): a completed cut stores the episode's end state on the project; the next
     # episode (predecessorId) sends it to 01 as previous_state. Default OFF.
     rc3_carry_forward_enabled: bool = False
     # W0 (intent rc3-continuity-leaks-between-episodes; story world audit §9): series facts from

@@ -4821,3 +4821,59 @@ export interface GroupedCharge {
   estimated: boolean;
   createdAt: string;
 }
+
+// --- RC3 final approval (#1105) ----------------------------------------------------------------
+
+export type Rc3FinalApprovalPinKind = 'script' | 'direction' | 'storyboard' | 'frame' | 'draw';
+
+/** One thing a final approval was made from, and its pinned state. */
+export interface Rc3FinalApprovalPin {
+  kind: Rc3FinalApprovalPinKind;
+  id: string;
+  pin: string;
+}
+
+/** A PD's approval of one finished cut as its story part's final video. Written only by the server. */
+export interface Rc3FinalApproval {
+  kind: 'approve';
+  partIndex: number;
+  cut: {
+    runId: string;
+    directionId: string;
+    storyboardId: string;
+    planId: string;
+    cutId: string;
+    videoKey: string;
+    videoUrl: string;
+    durationSec: number | null;
+  };
+  /** The cut doc's `createdAt`. */
+  cutMadeAt: Timestamp;
+  pins: Rc3FinalApprovalPin[];
+  pinsHash: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+  /** Export-check codes present at approval (`shots_left_out`, `clips_stale`). */
+  codes: string[];
+  reason: string | null;
+  reasonFrom: 'approval' | 'accept' | null;
+  /** The record it replaced. */
+  supersedes: string | null;
+}
+
+/** `projects/{p}/rc3FinalApprovals/part_{n}`: the current approval of one story part. */
+export interface Rc3FinalApprovalHead {
+  /** Doc ID, `part_{n}`. */
+  id: string;
+  partIndex: number;
+  currentRecordId: string | null;
+  /** Copy of the current approve record; `null` after a withdrawal. */
+  current: Rc3FinalApproval | null;
+  updatedAt: Timestamp | null;
+}
+
+/** What the page shows of a final approval that no longer holds (`{kind, id?}`, spec section 5). */
+export interface Rc3FinalApprovalChange {
+  kind: string;
+  id?: string;
+}

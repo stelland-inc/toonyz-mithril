@@ -7713,6 +7713,124 @@ class Rc3RunService:
             {"finalVideoUrl": url, "updatedAt": SERVER_TIMESTAMP}
         )
 
+    # ----------------------------------------------------------------- final approval (#1105)
+
+    @staticmethod
+    def final_head_path(project_id: str, part_index: int) -> str:
+        return f"projects/{project_id}/rc3FinalApprovals/part_{part_index}"
+
+    async def get_final_heads(self, project_id: str, part_count: int) -> dict[int, dict | None]:
+        """The head docs ``part_0 … part_{n-1}`` (None where a part has none). Plain read, for the checks before a write."""
+        heads: dict[int, dict | None] = {}
+        for index in range(part_count):
+            snapshot = await self.db.document(self.final_head_path(project_id, index)).get()
+            heads[index] = (snapshot.to_dict() or {}) if snapshot.exists else None
+        return heads
+
+    async def write_final_approval(
+        self,
+        project_id: str,
+        part_index: int,
+        record: dict,
+        part_count: int,
+        source_current: dict[int, bool],
+    ) -> dict:
+        """#1105 D12: one transaction writes the approve record, the part's head and, when it completes the set, ``finalVideoUrl``.
+
+        ``record`` carries ``cut``, ``cutMadeAt``, ``pins``, ``pinsHash``, ``approvedBy``, ``codes``, ``reason``,
+        ``reasonFrom``; this adds ``kind``, ``partIndex``, ``approvedAt`` (server time) and ``supersedes`` (the newest
+        record the head names, an approval or a withdrawal). ``source_current`` says, per part, whether the run of its
+        current approval still matches the story; it was read before the transaction and is not re-read here.
+        Reads every head ``part_0 … part_{n-1}`` and the project first; whatever is current when the transaction
+        runs is what the new record supersedes. Returns the record with its ``recordId``.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core.rc3_final_approval import set_complete
+
+        head_ref = self.db.document(self.final_head_path(project_id, part_index))
+        project_ref = self.db.document(f"projects/{project_id}")
+        record_id = uuid.uuid4().hex
+        record_ref = self.db.document(f"{self.final_head_path(project_id, part_index)}/records/{record_id}")
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            heads: dict[int, dict | None] = {}
+            for index in range(part_count):
+                snapshot = await self.db.document(self.final_head_path(project_id, index)).get(transaction=transaction)
+                heads[index] = (snapshot.to_dict() or {}) if snapshot.exists else None
+            own = await head_ref.get(transaction=transaction)
+            previous = (own.to_dict() or {}) if own.exists else None
+            project = await project_ref.get(transaction=transaction)
+
+            now = datetime.now(timezone.utc)
+            stored = {
+                **record,
+                "kind": "approve",
+                "partIndex": part_index,
+                "approvedAt": now,
+                "supersedes": (previous or {}).get("currentRecordId"),
+            }
+            head = {"partIndex": part_index, "currentRecordId": record_id, "current": stored, "updatedAt": now}
+
+            transaction.create(record_ref, stored)
+            transaction.set(head_ref, head)
+
+            if project.exists and part_index < part_count:
+                heads[part_index] = head
+                if set_complete(part_count, heads, source_current):
+                    first = (heads.get(0) or {}).get("current") or {}
+                    url = (first.get("cut") or {}).get("videoUrl")
+                    if url:
+                        transaction.update(project_ref, {"finalVideoUrl": url, "updatedAt": SERVER_TIMESTAMP})
+            return {**stored, "recordId": record_id}
+
+        return await _txn(transaction)
+
+    async def withdraw_final_approval(self, project_id: str, part_index: int, withdrawn_by: dict) -> dict:
+        """#1105 D12: one transaction writes the withdraw record, sets the head's ``current`` to None and deletes ``finalVideoUrl``.
+
+        Refuses ``no_approval`` when the head has no current approval. The head keeps ``currentRecordId`` = the newest
+        record (the withdrawal), so the next approval supersedes it.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        from app.core.rc3_workflow import ApprovalRefusedError
+
+        head_ref = self.db.document(self.final_head_path(project_id, part_index))
+        project_ref = self.db.document(f"projects/{project_id}")
+        record_id = uuid.uuid4().hex
+        record_ref = self.db.document(f"{self.final_head_path(project_id, part_index)}/records/{record_id}")
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict:
+            snapshot = await head_ref.get(transaction=transaction)
+            head = (snapshot.to_dict() or {}) if snapshot.exists else {}
+            current = head.get("current")
+            if not current:
+                raise ApprovalRefusedError("no_approval", "This part has no approval to withdraw")
+            project = await project_ref.get(transaction=transaction)
+
+            now = datetime.now(timezone.utc)
+            stored = {
+                "kind": "withdraw",
+                "partIndex": part_index,
+                "withdrawnBy": withdrawn_by,
+                "withdrawnAt": now,
+                "supersedes": head.get("currentRecordId"),
+            }
+            transaction.create(record_ref, stored)
+            transaction.set(
+                head_ref, {"partIndex": part_index, "currentRecordId": record_id, "current": None, "updatedAt": now}
+            )
+            if project.exists:
+                transaction.update(project_ref, {"finalVideoUrl": firestore.DELETE_FIELD, "updatedAt": SERVER_TIMESTAMP})
+            return {**stored, "recordId": record_id}
+
+        return await _txn(transaction)
+
     async def get_video_doc(self, project_id: str) -> dict | None:
         """A's ``storyboard/video`` doc (aspect ratio). Read only."""
         snapshot = await (
