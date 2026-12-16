@@ -885,3 +885,190 @@ async def test_list_cuts_reads_the_plan_s_cuts_each_with_its_id(monkeypatch):
     assert await runs.list_cuts("p", "r", "d", "s", "plan") == [
         {"status": "completed", "cutId": "job1"}, {"cutId": "job2"}]
     assert asked == [("p", "r", "d", "s", "plan"), "cuts"]
+
+
+# --- Slice 6 review R-9 and re-review N-4 (2026-12-16) -------------------------------------------------------------------
+
+_HELD = "FACT_SOURCE_UNAVAILABLE"
+
+
+def _held(*subjects):
+    return [{"code": _HELD, "level": "hold", "subject": s} for s in subjects]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("subjects, reason", [
+    (("direction_not_owner_approved",), fs.HELD_DIRECTION),
+    (("no_scene_graph",), fs.HELD_SCENE),
+    (("no_step3_package",), fs.HELD_RECORDS),
+    (("no_scene_graph", "direction_not_owner_approved"), fs.HELD_DIRECTION),  # the Direction is named first
+    (("direction_not_owner_approved", "gate_failed"), fs.READS),  # a failed check is a failed read
+    (("something_new",), fs.READS),
+])
+async def test_a_shot_the_gate_holds_names_why_instead_of_could_not_be_read(monkeypatch, readers, subjects, reason):
+    """Re-review N-4: a shot held for a reason a retry cannot fix is named for it, on the frame, the keyframe and the
+    clip; it stays unknown (never current, never stale) and its cut is still refused."""
+    _switches(monkeypatch)
+    readers.findings = _held(*subjects)
+    report = await _report(_Runs())
+    for item in (*report["frames"], *report["keyframes"], *report["clips"]):
+        assert item["status"] == fs.UNKNOWN, item
+        assert (fs.UNCHECKED, reason) in {(c["kind"], c["subject"]) for c in item["causes"]}, item
+    assert report["cuts"][0]["status"] == fs.UNKNOWN and report["summary"]["stale"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refused, reason, note", [
+    ("records_off", fs.HELD_RECORDS, "step3_package:records_off"),
+    ("NOT_OPTED_IN", fs.HELD_RECORDS, "step3_package:NOT_OPTED_IN"),
+    ("READ_FAILED", fs.READS, "step3_package:READ_FAILED"),
+    ("read_failed", fs.READS, "step3_package:read_failed"),
+    ("source_unavailable", fs.READS, "step3_package:source_unavailable"),
+])
+async def test_a_refused_package_is_named_apart_from_a_failed_read(monkeypatch, readers, refused, reason, note):
+    """Re-review N-4: the Step 3 package refused (switch off, not opted in, a package error) is "the records are not
+    ready"; only a failed read is "could not be read". Either way nothing is judged and no contract is compiled."""
+    _switches(monkeypatch)
+    from app.services import rc4_render_contract as contract_service
+
+    compiled = []
+    monkeypatch.setattr(contract_service, "compile_now", lambda *a, **k: compiled.append(1))
+    readers.now = V2
+    readers.built, readers.refused = None, refused
+    report = await _report(_Runs())
+    assert compiled == [] and note in report["notes"]
+    for item in (*report["frames"], *report["keyframes"], *report["clips"]):
+        assert item["status"] == fs.UNKNOWN
+        assert (fs.UNCHECKED, reason) in {(c["kind"], c["subject"]) for c in item["causes"]}, item
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_wins_over_a_held_reason(monkeypatch, readers):
+    """A retry can fix a failed read: with the places unreadable, a shot also held for its Direction is "reads"."""
+    _switches(monkeypatch)
+    readers.places_error = RuntimeError("down")
+    readers.findings = _held("direction_not_owner_approved")
+    report = await _report(_Runs())
+    assert {(c["kind"], c["subject"]) for c in report["keyframes"][0]["causes"]} >= {(fs.UNCHECKED, fs.READS)}
+    assert (fs.UNCHECKED, fs.HELD_DIRECTION) not in {(c["kind"], c["subject"]) for c in report["keyframes"][0]["causes"]}
+
+
+@pytest.mark.asyncio
+async def test_with_the_pins_off_the_step6_gate_is_asked_as_before(monkeypatch, readers):
+    """Review R-7 off: no pin is read and ``step6_shots`` gets no pins and no crops (the call is as before)."""
+    _switches(monkeypatch)
+    from app.config import get_settings
+    from app.services import rc4_fact_gate as gate_service
+
+    monkeypatch.setattr(get_settings(), "rc4_picture_pins_enabled", False)
+
+    async def pins(*a, **k):
+        raise AssertionError("no pin is read with the pins off")
+
+    monkeypatch.setattr(gate_service, "keyframe_pins", pins)
+    await _report(_Runs())
+    assert "pins" not in readers.gate_kwargs and "crops" not in readers.gate_kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("crops_on, identity_on, crops", [(True, True, True), (True, False, False),
+                                                          (False, True, False)])
+async def test_with_the_pins_on_each_shot_s_pins_reach_the_step6_gate(monkeypatch, readers, crops_on, identity_on,
+                                                                     crops):
+    """Review R-7: the per-shot pins reach ``step6_shots``; the crops are compared only as the clip gate compares them
+    (the approved crops and the identity pictures both on). One pin read for the episode."""
+    _switches(monkeypatch)
+    from app.config import get_settings
+    from app.services import rc4_fact_gate as gate_service
+
+    s = get_settings()
+    monkeypatch.setattr(s, "rc4_picture_pins_enabled", True)
+    monkeypatch.setattr(s, "rc4_approved_crops_enabled", crops_on)
+    monkeypatch.setattr(s, "rc3_identity_assets_enabled", identity_on)
+    calls = []
+
+    async def keyframe_pins(project_id, built, storyboard_doc, frames, *, failed=None):
+        calls.append((project_id, built, [f.get("shotId") for f in frames]))
+        return {"S1": {"CHAR:mina": {"imageRef": "u"}}}
+
+    monkeypatch.setattr(gate_service, "keyframe_pins", keyframe_pins)
+    await _report(_Runs())
+    assert calls == [("p", readers.built, ["S1"])]
+    assert readers.gate_kwargs["pins"] == {"S1": {"CHAR:mina": {"imageRef": "u"}}}
+    assert readers.gate_kwargs["crops"] is crops
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["one", "all"])
+async def test_a_pin_that_cannot_be_read_leaves_only_its_shots_unknown(monkeypatch, readers, how):
+    """Review R-7 with R-4's rule: a failed pin read is noted and leaves the shots that read it unknown ("reads"), never
+    a change; a reader that fails outright leaves every shot unknown."""
+    _switches(monkeypatch)
+    from app.config import get_settings
+    from app.services import rc4_fact_gate as gate_service
+
+    monkeypatch.setattr(get_settings(), "rc4_picture_pins_enabled", True)
+    readers.shots = ["S1", "S2"]
+
+    async def keyframe_pins(project_id, built, storyboard_doc, frames, *, failed=None):
+        if how == "all":
+            raise RuntimeError("down")
+        failed.add("CHAR:jun")
+        return {"S1": {"CHAR:mina": None}, "S2": {"CHAR:jun": None}}
+
+    monkeypatch.setattr(gate_service, "keyframe_pins", keyframe_pins)
+    runs = _Runs()
+    runs.storyboard = {**runs.storyboard, "factGate": {"shots": {s: {"status": "pass", "versions": V1}
+                                                                 for s in ("S1", "S2")}}}
+    report = await _report(runs, plan_id=None)
+    assert "picture_pins:not_read" in report["notes"]
+    frames = {f["id"]: f for f in report["frames"]}
+    assert frames["S2"]["status"] == fs.UNKNOWN
+    assert [(c["kind"], c["subject"]) for c in frames["S2"]["causes"]] == [(fs.UNCHECKED, fs.READS)]
+    assert frames["S1"]["status"] == (fs.CURRENT if how == "one" else fs.UNKNOWN)
+
+
+@pytest.mark.asyncio
+async def test_the_05_update_refuses_plainly_while_the_direction_is_not_approved(monkeypatch, resync_reads, readers):
+    """Review R-9: an unapproved Direction is not a failed read: its own refusal, so the page says to approve it."""
+    _switches(monkeypatch)
+    runs = _Runs()
+    resync_reads["findings_out"] = _held("no_scene_graph", "direction_not_owner_approved")
+    with pytest.raises(service.ResyncDirectionNotApprovedError):
+        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                   direction_id="d")
+    resync_reads["findings_out"] = _held("no_scene_graph")
+    with pytest.raises(service.ResyncUnavailableError):
+        await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                   direction_id="d")
+
+
+@pytest.mark.asyncio
+async def test_the_route_answers_409_approve_the_direction_first_and_writes_nothing(monkeypatch, edit):
+    sr, edit_service = edit
+    _switches(monkeypatch)
+    _resync(monkeypatch)  # the contract's recompile faked as in the other route tests
+
+    async def resync_check(*args, **kwargs):
+        raise service.ResyncDirectionNotApprovedError("direction_not_owner_approved")
+
+    monkeypatch.setattr(service, "resync_check", resync_check)
+    with pytest.raises(HTTPException) as err:
+        await sr.route.edit_rc3_storyboard(sr._edit_request(edit_service, reset="resync", fields=None), sr.USER)
+    assert err.value.status_code == 409 and edit_service.calls == []
+    assert err.value.detail["code"] == fs.RESYNC_DIRECTION_NOT_APPROVED == "resync_direction_not_approved"
+    assert err.value.detail["message"] == "Approve the Direction first, then check this frame's words again"
+
+
+@pytest.mark.asyncio
+async def test_the_resync_stamp_written_is_fresh(monkeypatch, resync_reads, readers):
+    """Review R-9: the stamp the route writes holds the versions checked now and nothing of the older entry."""
+    _switches(monkeypatch)
+    runs = _Runs()
+    runs.storyboard = {**runs.storyboard, "factGate": {"shots": {"S1": {
+        "status": "hold", "findings": [{"code": "FACT_OUTFIT_CONFLICT"}], "versions": {**V1, "fingerprint": "F1"}}}}}
+    readers.built = {"entries": {}}
+    resync_reads["versions_out"] = {**V2, "fingerprint": "F2"}
+    checked = await service.resync_check(runs, "p", "r", runs.direction, runs.storyboard, "S1", {"shot_id": "S1"},
+                                         direction_id="d")
+    assert checked["stamp"] == {"versions": {"records": V2["records"], "pictures": V2["pictures"]}, "by": "resync"}

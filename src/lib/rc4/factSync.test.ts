@@ -86,6 +86,25 @@ describe('parseFactSync', () => {
     expect(report.items[2]).toMatchObject({ status: 'unknown', kinds: ['unchecked'] });
   });
 
+  it('names why a shot could not be judged, each in its own words (review N-4)', () => {
+    const why = (subject: unknown, kind = 'unchecked') =>
+      ({ layer: 'keyframe', id: 'S1', status: 'unknown', causes: [{ kind, subject }], offers: [] });
+    const kinds = (...entries: unknown[]) => parseFactSync({ keyframes: entries }).items.map((i) => i.kinds);
+    expect(kinds(why('reads'), why('direction_not_owner_approved'), why('no_scene_graph'), why('no_step3_package'),
+      why('S1'), why(undefined), why('constructor'), why('toString'))).toEqual([
+      ['not_read'], ['direction_not_approved'], ['no_staging'], ['records_not_ready'], ['unchecked'], ['unchecked'],
+      ['unchecked'], ['unchecked'],
+    ]);
+    // Only an "unchecked" reason's subject says why; the page's own reasons are never taken from the server as kinds.
+    expect(kinds(why('reads', 'picture'), why('x', 'not_read'), why('x', 'direction_not_approved'))).toEqual([
+      ['picture'], ['other'], ['other'],
+    ]);
+    // Several, in the page's order, each once.
+    expect(kinds({ ...why('reads'), causes: [{ kind: 'unchecked', subject: 'contract' },
+      { kind: 'unchecked', subject: 'reads' }, { kind: 'unchecked', subject: 'direction_not_owner_approved' },
+      { kind: 'unchecked', subject: 'reads' }] })).toEqual([['direction_not_approved', 'not_read', 'unchecked']]);
+  });
+
   it('anything unreadable is not checked, never up to date', () => {
     for (const value of [null, undefined, 'x', [], {}, { status: 'current' }]) {
       expect(parseFactSync(value).status).toBe('unknown');

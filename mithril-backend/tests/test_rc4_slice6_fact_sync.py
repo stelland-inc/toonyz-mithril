@@ -510,15 +510,37 @@ def test_only_text_holds_refuse_the_05_update_and_each_once():
     assert fs.text_holds(None) == []
 
 
-def test_the_05_update_restamps_records_and_pictures_and_keeps_the_rest():
-    earlier = {"status": "pass", "findings": ["f"], "versions": {"records": {"r": PIN1}, "pictures": {"a": "1"},
-                                                                 "base": "B1"}}
-    stamped = fs.restamped(earlier, {"records": {"r": PIN2}, "pictures": {"a": "2"}, "base": "B2"})
-    assert stamped == {"status": "pass", "findings": ["f"],
-                       "versions": {"records": {"r": PIN2}, "pictures": {"a": "2"}, "base": "B1"}}
-    assert earlier["versions"]["records"] == {"r": PIN1}  # never changed in place
-    assert fs.restamped(None, {"records": {"r": PIN2}}) == {"versions": {"records": {"r": PIN2}, "pictures": {}}}
-    assert fs.restamped({"versions": "x"}, {}) == {"versions": {"records": {}, "pictures": {}}}
+def test_the_05_update_writes_a_fresh_stamp_of_records_and_pictures_only():
+    """Review R-9: nothing of the earlier entry is kept (no older hold, finding, base or fingerprint beside versions it
+    does not describe)."""
+    now = {"records": {"r": PIN2}, "pictures": {"a": "2"}, "base": "B2", "fingerprint": "F2", "direction": "D2",
+           "places": {"room": "L2"}}
+    stamped = fs.restamped(now)
+    assert stamped == {"versions": {"records": {"r": PIN2}, "pictures": {"a": "2"}}, "by": "resync"}
+    from app.core import rc4_fact_gate as gate
+
+    assert gate.stale(stamped, now, "S1") == []  # the gate reads the fresh stamp as before
+    stamped["versions"]["records"]["r"] = "changed"
+    assert now["records"] == {"r": PIN2}  # copied, never shared
+    assert fs.restamped({}) == {"versions": {"records": {}, "pictures": {}}, "by": "resync"}
+    assert fs.restamped({"records": None, "pictures": None}) == {"versions": {"records": {}, "pictures": {}},
+                                                                  "by": "resync"}
+    assert fs.frame_item("S1", earlier=fs.restamped(now), now=now, direction_changed=False,
+                         direction=None)["status"] == fs.CURRENT
+
+
+@pytest.mark.parametrize("reason", [fs.READS, fs.HELD_DIRECTION, fs.HELD_SCENE, fs.HELD_RECORDS])
+def test_a_shot_that_cannot_be_judged_names_why_on_every_layer(reason):
+    """Re-review N-4: the reason a shot's facts cannot be judged now is named (a failed read, or a hold a retry cannot
+    fix), on the 05 frame, the keyframe and the take; the item stays unknown."""
+    earlier = {"versions": _versions(records={"rec-mina": PIN1})}
+    frame = fs.frame_item("S1", earlier=earlier, now=None, direction_changed=False, direction=None, unread=reason)
+    kf = fs.keyframe_item("S1", _keyframe(), now=None, gate_stale=False, contract_now=None, contract_on=False,
+                          frame05=None, unread=reason)
+    clip = fs.clip_item("S1", _clip(), **_take_args(now=None, unread=reason))
+    for line in (frame, kf, clip):
+        assert line["status"] == fs.UNKNOWN and (fs.UNCHECKED, reason) in _kinds(line["causes"])
+    assert _kinds(frame["causes"]) == [(fs.UNCHECKED, reason)] and _kinds(kf["causes"]) == [(fs.UNCHECKED, reason)]
 
 
 def test_the_report_counts_and_takes_the_worst_status():

@@ -6219,6 +6219,10 @@ export const TRANSLATIONS = {
   rc4_fs_kind_direction: { ko: "연출 승인", en: "the direction's approval" },
   rc4_fs_kind_upstream: { ko: "앞 단계 결과물이 지금 내용과 다름", en: "an earlier step is out of date" },
   rc4_fs_kind_redrawn: { ko: "장면 그림을 다시 그림", en: "its picture was drawn again" },
+  rc4_fs_kind_direction_not_approved: { ko: "연출이 아직 승인되지 않음 (연출을 먼저 승인해 주세요)", en: "the direction is not approved yet (approve it first)" },
+  rc4_fs_kind_no_staging: { ko: "이 장면의 배치가 아직 없음 (연출 단계에서 만들어 주세요)", en: "this shot has no staging yet (make it in the Direction step)" },
+  rc4_fs_kind_records_not_ready: { ko: "승인된 인물·장소 정보를 아직 쓸 수 없음 (인물·장소 단계에서 마무리해 주세요)", en: "the approved characters and places cannot be used yet (finish them in Characters & Places)" },
+  rc4_fs_kind_not_read: { ko: "지금은 읽을 수 없음 (잠시 뒤 다시 확인해 주세요)", en: "could not be read just now (check again in a moment)" },
   rc4_fs_kind_unchecked: { ko: "이 확인 기능 전에 만들어졌거나 읽을 수 없음", en: "made before this check, or could not be read" },
   rc4_fs_kind_other: { ko: "다른 승인 내용", en: "another approved detail" },
   rc4_fs_fix_with: { ko: "고치는 방법:", en: "To fix:" },
@@ -6234,6 +6238,7 @@ export const TRANSLATIONS = {
   rc4_fs_final_video: { ko: "지금 프로젝트의 완성 영상입니다", en: "This is the project's finished video now" },
   rc4_fs_resync_done: { ko: "장면 설명이 지금 승인된 내용과 맞습니다.", en: "The words match the details approved now." },
   rc4_fs_resync_needs_rewrite: { ko: "이 장면 설명은 무료로 다시 확인할 수 없거나 지금 승인된 내용과 맞지 않습니다. 스토리보드를 다시 써야 합니다(유료).", en: "These words contradict the details approved now, or changed in a way no free check covers. The storyboard needs writing again (paid)." },
+  rc4_fs_resync_approve_direction: { ko: "연출이 아직 승인되지 않았습니다. 연출을 먼저 승인한 뒤 장면 설명을 다시 확인해 주세요.", en: "The direction is not approved yet. Approve the direction first, then check the words again." },
   rc4_fs_resync_failed: { ko: "장면 설명을 다시 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", en: "Could not check the words again. Try again in a moment." },
   rc4_fs_more: { ko: "그 밖에 {n}개", en: "and {n} more" },
 } as const;

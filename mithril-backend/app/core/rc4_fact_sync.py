@@ -61,6 +61,15 @@ ACCEPT_REFUSED = "fact_sync_stale"
 RESYNC_NEEDS_REWRITE = "resync_needs_rewrite"
 RESYNC_OFF = "resync_off"
 RESYNC_UNAVAILABLE = "resync_unavailable"
+RESYNC_DIRECTION_NOT_APPROVED = "resync_direction_not_approved"  # review R-9: approve the Direction first
+
+# Re-review N-4: why a shot's facts now cannot be judged (an ``unchecked`` reason's subject), so the page names each in
+# plain words: a read that failed, or the shot held by the gate for a reason a retry cannot fix (the gate's own
+# ``FACT_SOURCE_UNAVAILABLE`` subjects, repeated here so the module stays pure).
+READS = "reads"
+HELD_DIRECTION = "direction_not_owner_approved"
+HELD_SCENE = "no_scene_graph"
+HELD_RECORDS = "no_step3_package"
 
 # At most this many shots are named in a message.
 MOST_NAMED = 12
@@ -353,18 +362,19 @@ def resync_blockers(causes: list[dict[str, Any]], *, contract_on: bool) -> list[
 
 
 def frame_item(shot_id: str, *, earlier: Any, now: dict[str, Any] | None, direction_changed: bool,
-               direction: dict[str, Any] | None, contract_on: bool = False, **record_args: Any) -> dict[str, Any]:
+               direction: dict[str, Any] | None, contract_on: bool = False, unread: str = READS,
+               **record_args: Any) -> dict[str, Any]:
     """A 05 frame: a record its words were written from has a new version since (``rc4_fact_gate.stale``'s rule; a
     redrawn picture is no reason, the keyframe uses the new one), its Direction shot changed since (#1027), or its
     Direction is stale. A storyboard made with the gate off recorded nothing: ``unchecked``; ``now`` None (the facts
-    now could not be read, review R-4): ``unchecked``. The free update is offered only when it can clear every reason
+    now could not be read or judged, review R-4): ``unchecked``, about ``unread`` (why, re-review N-4). The free update is offered only when it can clear every reason
     (``resync_blockers``); else only the rewrite."""
     causes: list[dict[str, Any]] = []
     versions = (earlier or {}).get("versions") if isinstance(earlier, dict) else None
     if not isinstance(versions, dict):
         causes.append(cause(UNCHECKED, shot_id))
     elif now is None:
-        causes.append(cause(UNCHECKED, "reads"))
+        causes.append(cause(UNCHECKED, unread))
     else:
         causes.extend(record_causes(versions.get("records"), now.get("records"), **record_args))
     if direction_changed:
@@ -381,7 +391,7 @@ def frame_item(shot_id: str, *, earlier: Any, now: dict[str, Any] | None, direct
 
 def keyframe_item(shot_id: str, frame: dict[str, Any], *, now: dict[str, Any] | None, gate_stale: bool,
                   contract_now: dict[str, Any] | None, contract_on: bool, frame05: dict[str, Any] | None,
-                  **record_args: Any) -> dict[str, Any]:
+                  unread: str = READS, **record_args: Any) -> dict[str, Any]:
     """A keyframe: Slice 1's record (``factGate``: drawn through the gate for this picture, from the base and the
     pictures approved now; ``gate_stale``: ``rc4_fact_gate.keyframe_findings`` said ``FACT_KEYFRAME_STALE``) and, with the
     contract (``contract_on``), Slice 4's (``renderContract``: the facts and the instructions it would be compiled from
@@ -394,7 +404,7 @@ def keyframe_item(shot_id: str, frame: dict[str, Any], *, now: dict[str, Any] | 
     if not passed:
         causes.append(cause(UNCHECKED, shot_id))
     elif now is None:
-        causes.append(cause(UNCHECKED, "reads"))
+        causes.append(cause(UNCHECKED, unread))
     else:
         drawn = record.get("versions") or {}
         if drawn.get("base") != (now or {}).get("base"):
@@ -419,7 +429,8 @@ def keyframe_item(shot_id: str, frame: dict[str, Any], *, now: dict[str, Any] | 
 
 def take_causes(take: dict[str, Any], *, frame: dict[str, Any] | None, now: dict[str, Any] | None,
                 contract_now: dict[str, Any] | None, contract_on: bool, keyframe: dict[str, Any] | None,
-                voices_now: dict[str, dict[str, Any]] | None, **record_args: Any) -> list[dict[str, Any]]:
+                voices_now: dict[str, dict[str, Any]] | None, unread: str = READS,
+                **record_args: Any) -> list[dict[str, Any]]:
     """One take of a clip (its current draw, or a history entry): its own gate record for that very video, its base
     against now, its contract against now and against the keyframe picture it started from (a keyframe drawn again
     after it: ``redrawn``), the keyframe's own state (``upstream``), and its voices."""
@@ -428,7 +439,7 @@ def take_causes(take: dict[str, Any], *, frame: dict[str, Any] | None, now: dict
     if record is None or record.get("status") != _GATE_PASS or record.get("videoKey") != take.get("videoKey"):
         causes.append(cause(UNCHECKED, "take"))
     elif now is None:
-        causes.append(cause(UNCHECKED, "reads"))
+        causes.append(cause(UNCHECKED, unread))
     else:
         drawn = record.get("versions") or {}
         if drawn.get("base") != (now or {}).get("base"):
@@ -572,12 +583,10 @@ def text_holds(result: dict[str, Any] | None) -> list[str]:
                               if f.get("level") == "hold" and f.get("code") in TEXT_HOLDS))
 
 
-def restamped(earlier: Any, now: dict[str, Any]) -> dict[str, Any]:
-    """The 05 update's new stamp for one shot: the shot's ``factGate`` entry with the record versions and pictures it was
-    checked against now (``rc4_fact_gate.stale`` compares exactly these), every other field kept."""
-    entry = dict(earlier) if isinstance(earlier, dict) else {}
-    versions = dict(entry.get("versions") or {}) if isinstance(entry.get("versions"), dict) else {}
-    versions["records"] = dict(now.get("records") or {})
-    versions["pictures"] = dict(now.get("pictures") or {})
-    entry["versions"] = versions
-    return entry
+def restamped(now: dict[str, Any]) -> dict[str, Any]:
+    """The 05 update's new stamp for one shot: a fresh ``factGate`` entry holding only the record versions and pictures
+    the words were checked against now (``rc4_fact_gate.stale`` and ``frame_item`` compare exactly these), marked as the
+    update's (``by``). Review R-9: nothing of the earlier entry is kept, so no older hold, finding, ``base`` or
+    ``fingerprint`` sits next to versions it does not describe (C6-4: the keyframe still compares its own ``base``)."""
+    return {"versions": {"records": dict(now.get("records") or {}), "pictures": dict(now.get("pictures") or {})},
+            "by": "resync"}

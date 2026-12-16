@@ -128,6 +128,43 @@ describe('FactSyncPanel', () => {
     await waitFor(() => expect(screen.getByTestId('fact-sync-resync-note').dataset.note).toBe('failed'));
   });
 
+  it('an unapproved direction asks for its approval, not a retry (review R-9)', async () => {
+    for (const lang of ['en', 'ko'] as const) {
+      const onResync = vi.fn(async () => ({ success: false as const, code: 'resync_direction_not_approved', errors: [] }));
+      show({ onResync }, lang);
+      fireEvent.click(await screen.findByTestId('fact-sync-resync-S01_SH02'));
+      const note = await screen.findByTestId('fact-sync-resync-note');
+      expect(note.dataset.note).toBe('approveDirection');
+      expect(note.textContent).toBe(t('rc4_fs_resync_approve_direction', lang));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      cleanup();
+      fetchMock.mockClear();
+    }
+    // A code it does not know is still "try again".
+    const onResync = vi.fn(async () => ({ success: false as const, code: 'toString', errors: [] }));
+    show({ onResync });
+    fireEvent.click(await screen.findByTestId('fact-sync-resync-S01_SH02'));
+    expect((await screen.findByTestId('fact-sync-resync-note')).dataset.note).toBe('failed');
+  });
+
+  it('names why each shot could not be checked, in plain words, KO and EN (review N-4)', async () => {
+    const held = (id: string, subject: string) => ({ layer: 'keyframe', id, status: 'unknown',
+      causes: [{ kind: 'unchecked', subject }], offers: [] });
+    answer.body = { ...report, keyframes: [held('S01_SH01', 'direction_not_owner_approved'),
+      held('S01_SH02', 'no_scene_graph'), held('S01_SH03', 'no_step3_package'), held('S01_SH04', 'reads')] };
+    for (const lang of ['en', 'ko'] as const) {
+      show({}, lang);
+      const items = (await screen.findAllByTestId('fact-sync-item')).filter((li) => li.dataset.layer === 'keyframe');
+      const keys: TranslationKey[] = ['rc4_fs_kind_direction_not_approved', 'rc4_fs_kind_no_staging',
+        'rc4_fs_kind_records_not_ready', 'rc4_fs_kind_not_read'];
+      expect(items.map((li) => li.textContent?.includes(t(keys[items.indexOf(li)], lang)))).toEqual([true, true, true, true]);
+      for (const li of items) expect(li.textContent).not.toContain(t('rc4_fs_kind_unchecked', lang));
+      const panel = screen.getByTestId('fact-sync');
+      expect(panel.textContent).not.toMatch(/direction_not|no_scene|no_step3|reads|unchecked|S01_SH|graph|package/);
+      cleanup();
+    }
+  });
+
   it('without a resync action the free check is only named', async () => {
     show();
     await screen.findAllByTestId('fact-sync-item');
