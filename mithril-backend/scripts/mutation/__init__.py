@@ -8,5 +8,6 @@ classifies a surviving mutant as equivalent; cached results are used only under 
 Run from ``mithril-backend``: ``python -m scripts.mutation --help``.
 """
 
-TOOL_VERSION = "1.2.0"  # 1.1.0: review remediation; 1.1.1: re-review C-1, C-2; 1.2.0: TypeScript engine (X-E stage 2)
+TOOL_VERSION = "1.3.0"  # 1.1.0: review remediation; 1.1.1: re-review C-1, C-2; 1.2.0: TypeScript engine (X-E stage 2);
+# 1.3.0: diff scope by class member (diff_granularity), and exit 4 on a conftest import error is a kill
 EVIDENCE_SCHEMA = "mithril-mutation-evidence/v1"

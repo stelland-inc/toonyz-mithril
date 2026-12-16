@@ -30,7 +30,7 @@ from pathlib import Path
 from .sandbox import digest
 
 SCHEMA = "mithril-mutation-cache/v1"
-CACHEABLE_BY = ("tests", "collection")
+CACHEABLE_BY = ("tests", "collection", "import error")  # deterministic results only
 
 
 class CachePolicyError(ValueError):
