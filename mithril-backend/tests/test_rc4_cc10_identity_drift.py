@@ -758,19 +758,20 @@ def test_the_score_command_refuses_without_the_paid_confirmation(tmp_path, monke
     fakes = Fakes(monkeypatch)
     source = tmp_path / "frames.json"
     source.write_text(json.dumps([_drawn("S1", ["A"])]))
+    o, c = str(tmp_path / "o"), str(tmp_path / "c")  # never relative: a mutant that runs must not write into the tree
     for argv, words in (
-        (["score", "--frames", str(source), "--project", "p", "--out", "o", "--cache", "c"], "--confirm-paid"),
-        (["score", "--frames", str(source), "--project", "p", "--out", "o", "--cache", "c", "--max-frames", "0",
+        (["score", "--frames", str(source), "--project", "p", "--out", o, "--cache", c], "--confirm-paid"),
+        (["score", "--frames", str(source), "--project", "p", "--out", o, "--cache", c, "--max-frames", "0",
           "--confirm-paid"], "--max-frames"),
-        (["score", "--frames", str(source), "--out", "o", "--cache", "c", "--confirm-paid"], "--project"),
-        (["score", "--frames", str(source), "--project", "p", "--cache", "c", "--confirm-paid"], "--out and --cache"),
-        (["score", "--frames", str(source), "--project", "p", "--out", "o", "--confirm-paid"], "--out and --cache"),
+        (["score", "--frames", str(source), "--out", o, "--cache", c, "--confirm-paid"], "--project"),
+        (["score", "--frames", str(source), "--project", "p", "--cache", c, "--confirm-paid"], "--out and --cache"),
+        (["score", "--frames", str(source), "--project", "p", "--out", o, "--confirm-paid"], "--out and --cache"),
     ):
         with pytest.raises(SystemExit):
             script.main(argv)
         assert words in capsys.readouterr().err
     assert fakes.crops == fakes.embeds == fakes.downloads == []
-    assert not (tmp_path / "o").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["frames.json"]
 
 
 @pytest.mark.asyncio
@@ -904,3 +905,195 @@ def test_the_dry_run_counts_and_calls_nothing(tmp_path, monkeypatch, capsys):
     assert script.main(["score", "--frames", str(source), "--dry-run", "--max-frames", "0"]) == 0
     assert "1 frames could be scored (S1)" in capsys.readouterr().out
     assert fakes.crops == fakes.embeds == fakes.downloads == [] and list(tmp_path.iterdir()) == [source]
+
+
+# --- mutation follow-up (step-end campaigns on 54f1d24fe): the values stored, the seams, the logs ------------------------
+
+
+def test_the_stored_words_are_pinned():
+    """What a frame stores and the report reads back: changing one silently splits old records from new ones."""
+    assert (drift.SCHEMA, drift.FIELD, drift.SCORED, drift.UNSCORED) == (
+        "rc4.identity_drift.v1", "identityScore", "scored", "unscored")
+    assert drift.REASONS == ("face_hidden", "no_face_crop_sent", "no_api_key", "crop_call_failed", "no_face_in_frame",
+                             "reference_unreadable", "embed_failed", "reference_embed_failed", "error")
+    assert drift.episode_report([])["schema"] == "rc4.identity_drift.v1.report"
+    assert service.CROP_STAGE == "rc4_identity_drift_crop"
+
+
+def test_the_embedding_key_value_is_pinned():
+    import hashlib
+
+    assert drift.embedding_key(FACE_A, "m") == hashlib.sha1(f"emb|m|{FACE_A}".encode()).hexdigest()[:32]
+
+
+def test_enabled_with_settings_that_lack_the_fields():
+    class Bare:
+        pass
+
+    class OnlyDrift:
+        rc4_identity_drift_enabled = True
+
+    class OnlyAssets:
+        rc3_identity_assets_enabled = True
+
+    assert not drift.enabled(Bare()) and not drift.enabled(OnlyDrift()) and not drift.enabled(OnlyAssets())
+
+
+def test_a_row_without_an_entity_id_is_reported_under_an_empty_id():
+    row = {"status": drift.SCORED, "score": 0.5}
+    report = drift.episode_report([("S1", _frame("k1", [row]))])
+    assert [p["entityId"] for p in report["people"]] == [""]
+    assert drift.labelled([("S1", _frame("k1", [row]))], {("S1", ""): True}) == [(0.5, True)]
+
+
+@pytest.mark.asyncio
+async def test_the_cache_doc_names_its_model_and_the_crop_record_path_is_the_pictures(monkeypatch, key):
+    import hashlib
+
+    fakes = Fakes(monkeypatch)
+    await _score(fakes, references=[ref("A", "face", FACE_A)], chosen={"A": {}}, image_key="rc3/x/frame.png")
+    assert fakes.cache[drift.embedding_key(FACE_A, "gemini-embedding-2")]["model"] == "gemini-embedding-2"
+    assert fakes.crops[0]["prefix"] == "rc3/p1/identity-drift/" + hashlib.sha1(b"rc3/x/frame.png").hexdigest()[:16]
+
+
+@pytest.mark.asyncio
+async def test_the_real_download_seam_reads_s3(monkeypatch):
+    from app.services import s3
+
+    asked = []
+
+    async def download_image(url):
+        asked.append(url)
+        return b"bytes"
+
+    monkeypatch.setattr(s3, "download_image", download_image)
+    assert await service._download(FACE_A) == b"bytes" and asked == [FACE_A]
+
+
+def _warnings(caplog, words):
+    return [r for r in caplog.records if r.levelname == "WARNING" and words in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_each_failure_is_logged_with_its_trace(monkeypatch, key, caplog):
+    fakes = Fakes(monkeypatch)
+    fakes.reads_fail = fakes.sets_fail = True
+    fakes.download_error.add(FACE_B)
+    caplog.set_level("WARNING")
+    await _score(fakes)
+    for words in ("[RC4-DRIFT] could not read the embedding cache of p1",
+                  "[RC4-DRIFT] could not read the face crop " + FACE_B[:80],
+                  "[RC4-DRIFT] could not cache the embedding of " + FACE_A[:80]):
+        found = _warnings(caplog, words)
+        assert found and all(r.exc_info for r in found), words
+
+
+@pytest.mark.asyncio
+async def test_long_crop_addresses_are_cut_in_the_log(monkeypatch, key, caplog):
+    fakes = Fakes(monkeypatch)
+    long_url = "https://cdn/" + "x" * 200
+    fakes.download_error.add(long_url)
+    caplog.set_level("WARNING")
+    await _score(fakes, references=[ref("A", "face", long_url)], chosen={"A": {}})
+    assert _warnings(caplog, "could not read the face crop " + long_url[:80])
+    assert not _warnings(caplog, long_url[:81])
+
+
+@pytest.mark.asyncio
+async def test_a_persons_fault_and_a_frames_fault_are_logged(monkeypatch, key, caplog):
+    fakes = Fakes(monkeypatch)
+    fakes.crop_error = RuntimeError("boom")
+    caplog.set_level("WARNING")
+    await _score(fakes, image_key="k9")
+    found = _warnings(caplog, "[RC4-DRIFT] could not score A on k9")
+    assert found and found[0].exc_info
+    caplog.clear()
+    await _score(fakes, image=b"not a picture", image_key="k8")
+    found = _warnings(caplog, "[RC4-DRIFT] could not score k8")
+    assert found and found[0].exc_info
+
+
+@pytest.mark.asyncio
+async def test_a_frame_fault_after_some_people_keeps_their_rows_and_adds_the_rest(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "")
+    fakes = Fakes(monkeypatch)
+    real = drift.unscored
+
+    def unscored(person, reason):
+        if person["entityId"] == "B" and reason == drift.NO_API_KEY:
+            raise RuntimeError("boom")
+        return real(person, reason)
+
+    monkeypatch.setattr(service.drift, "unscored", unscored)
+    rec = await _score(fakes, chosen={"A": {}, "B": {}})
+    assert [(p["entityId"], p["reason"]) for p in rec["people"]] == [("A", drift.NO_API_KEY), ("B", drift.ERROR)]
+
+
+@pytest.mark.asyncio
+async def test_the_shared_crop_call_names_its_provider_and_logs_each_failure(monkeypatch, caplog):
+    from app.services import rc3_identity_assets as assets
+    from app.workers.handlers import rc3_calls
+
+    seen = []
+
+    async def call_stage(recorder, **kw):
+        seen.append(kw["provider_id"])
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(rc3_calls, "call_stage", call_stage)
+    monkeypatch.setattr("app.providers.llm.get_llm_provider", lambda name: name)
+    caplog.set_level("WARNING")
+    assert await assets.crop_reply(object(), "p", "Ana", "f.json", b"i", "k") is None
+    assert seen == ["gemini"] * assets.CROP_ATTEMPTS
+    assert [r.getMessage() for r in _warnings(caplog, "[RC3-IDENTITY] crop call")] == [
+        f"[RC3-IDENTITY] crop call {n} for Ana failed: down" for n in range(1, assets.CROP_ATTEMPTS + 1)]
+
+
+@pytest.mark.asyncio
+async def test_the_sheet_crops_ask_through_the_shared_call_with_their_own_record_path(monkeypatch):
+    from app.config import get_settings
+    from app.services import rc3_identity_assets as assets
+
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "the-key")
+    asked = []
+
+    async def crop_reply(job, s3_prefix, name, file_name, image, api_key, stage="rc3_identity_crop"):
+        asked.append((job, s3_prefix, name, file_name, image, api_key, stage))
+        return None
+
+    monkeypatch.setattr(assets, "crop_reply", crop_reply)
+
+    class Runs:
+        async def get_identity_crop(self, project_id, key):
+            return None
+
+    job = object()
+    image = picture()
+    assert await assets.crops_for(Runs(), job, "p1", "Ana", "https://cdn/sheet.png", image) is None
+    key = rc3_identity.crop_key("https://cdn/sheet.png")
+    assert asked == [(job, "rc3/p1/identity-crops", "Ana", f"{key}.json", image, "the-key", "rc3_identity_crop")]
+
+
+@pytest.mark.asyncio
+async def test_the_keyframe_scores_under_its_own_project(monkeypatch, registered, key):
+    box: dict = {}
+    state, _result, fakes, _cut = await _keyframe(monkeypatch, box)
+    assert fakes.crops and all(c["prefix"].startswith(f"rc3/{state.job.project_id}/identity-drift/")
+                               for c in fakes.crops)
+
+
+@pytest.mark.asyncio
+async def test_the_keyframe_logs_a_score_that_was_not_recorded(monkeypatch, registered, key, caplog):
+    from app.services import rc4_identity_drift as drift_service
+
+    async def broken(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(drift_service, "score_frame", broken)
+    caplog.set_level("WARNING")
+    box: dict = {}
+    state, _result, _fakes, _cut = await _keyframe(monkeypatch, box)
+    found = _warnings(caplog, f"[RC3-FRAME] {state.job.id}: the identity drift score was not recorded")
+    assert found and found[0].exc_info

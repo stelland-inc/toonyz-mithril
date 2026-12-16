@@ -1,7 +1,8 @@
 """CC-10 (G-20): the shadow identity drift metric's calls. ``score_frame`` never raises.
 
 For each person ``rc4_identity_drift.people`` picks: one identity crop call on the drawn keyframe
-(``rc3_identity_assets.crop_reply``, the sheet crops' prompt, booked on the ledger as ``rc4_identity_drift_crop``), the
+(``rc3_identity_assets.crop_reply``, the sheet crops' prompt; booked on the credits ledger under the keyframe job, and
+recorded with the stage name ``rc4_identity_drift_crop``), the
 face box cut in memory (``rc3_identity.cut``, never uploaded), one embedding of that face and the embedding of the face
 crop the person was sent, cached once per crop picture (``projects/{p}/rc4IdentityEmbeddings``). Every failure is a
 person ``unscored`` with its reason; nothing here can fail, hold or redraw the keyframe. Only called with
