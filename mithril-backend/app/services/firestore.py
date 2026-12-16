@@ -7938,6 +7938,19 @@ class Rc3RunService:
 
         await self._identity_crops(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
 
+    def _identity_embeddings(self, project_id: str):
+        return self.db.collection("projects").document(project_id).collection("rc4IdentityEmbeddings")
+
+    async def get_identity_embedding(self, project_id: str, key: str) -> dict | None:
+        """CC-10: the cached embedding of one face crop picture (``rc4_identity_drift.embedding_key``)."""
+        snapshot = await self._identity_embeddings(project_id).document(key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def set_identity_embedding(self, project_id: str, key: str, fields: dict) -> None:
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        await self._identity_embeddings(project_id).document(key).set({**fields, "createdAt": SERVER_TIMESTAMP})
+
     async def decide_identity_crop(self, project_id: str, key: str, decision: str, by: dict) -> dict | None:
         """The PD's approval or rejection of one sheet's crops; None when there are none."""
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP

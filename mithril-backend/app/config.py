@@ -1284,6 +1284,20 @@ class Settings(BaseSettings):
     # voiced shot in the reference mode with its voice references, as it should have before (the conflict fix). Off:
     # every request is as before. In no profile.
     rc4_first_frame_voiced_enabled: bool = False
+    # CC-10 (character consistency audit 2026-12-11, G-20; app/core/rc4_identity_drift.py): a shadow identity drift
+    # metric. After a keyframe is drawn (and kept: not sent back for a redraw by its checks), each person whose face crop
+    # was sent with it is found in the drawn picture by the identity crop call (the same vision prompt as the sheet
+    # crops), that face is embedded with gemini-embedding-2 and compared (cosine) with the embedding of the face crop it
+    # was sent (cached once per crop picture in projects/{p}/rc4IdentityEmbeddings). The frame doc records
+    # ``identityScore`` (per person: a score, or ``unscored`` with the reason). scripts/rc3_identity_drift_report.py
+    # reports an episode's score distribution and each person's drift across shots. Record only: it never blocks,
+    # redraws, holds or gates anything, and a failure never fails the keyframe. Any gate waits for an AUC >= 0.8 on
+    # owner-labelled frames and the owner's word. Cost when on: one crop call and one embedding per scored person per
+    # frame, plus one embedding per new crop picture (expected <= $0.05 per frame; run card
+    # docs/audit/character-identity-2026-12-11/RUN_CARD_CC10_DRIFT.md, not approved). Acts only with
+    # rc3_identity_assets_enabled (the face crops it compares with). Off: nothing is read, called or written. In no
+    # profile.
+    rc4_identity_drift_enabled: bool = False
     # CC-6 (character consistency audit 2026-12-11, G-04; app/core/rc4_video_plan_look.py): the video plan (06) is sent
     # each character's approved Step 3 look (C-12's words: shared traits, the base age state, the ID's own state; costume
     # included; the face left out where it is hidden) as that character asset's description, in place of the Korean
