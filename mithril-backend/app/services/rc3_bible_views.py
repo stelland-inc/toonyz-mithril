@@ -27,6 +27,7 @@ from app.providers.image.base import ImageGenerateRequest
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.s3 import download_image, upload_image
+from app.workers.completion_guard import upload_with_retry
 from app.workers.handlers.rc3_calls import CallRecorder, call_stage, image_call
 
 logger = logging.getLogger(__name__)
@@ -79,7 +80,9 @@ async def draw(plan: dict[str, Any], *, api_key: str, owner_uid: str, root: str,
         raise ViewProviderError("model_mismatch", f"the image was drawn by {model}, not {plan['model']}", cost)
     try:
         validate_image_output(image)
-        image_ref = await upload_image(image, plan["imageKey"], "image/png")
+        # paid for: a short network failure never costs a second draw
+        image_ref = await upload_with_retry(lambda: upload_image(image, plan["imageKey"], "image/png"),
+                                            job_id=request_id, what="the view")
     except Exception as exc:
         raise ViewProviderError("store_error", f"{type(exc).__name__}: {exc}"[:300], cost) from exc
     return {"imageRef": image_ref, "costUsd": cost, "model": model}

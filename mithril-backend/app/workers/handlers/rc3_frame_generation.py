@@ -81,6 +81,7 @@ from app.services.firestore import (
     live_asset_sources,
 )
 from app.services.s3 import download_image, upload_image
+from app.workers import completion_guard
 from app.workers.handlers import rc3_visual_qa_check, rc4_visual_facts_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -1128,7 +1129,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             f"rc3/{project_id}/{run_id}/storyboard/{storyboard_id}/frames/{shot_id}/{job_id}.png"
         )
         try:
-            image_url = await upload_image(image_bytes, image_key, "image/png")
+            # The picture is paid for and the upload is free: a short network failure never costs a second draw.
+            image_url = await completion_guard.upload_with_retry(
+                lambda: upload_image(image_bytes, image_key, "image/png"), job_id=job_id, what="the keyframe")
         except Exception as exc:
             return await retry_or_fail("internal_error", f"S3 upload failed: {exc}", exc)
 

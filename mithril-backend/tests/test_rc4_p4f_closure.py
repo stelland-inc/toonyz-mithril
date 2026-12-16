@@ -211,6 +211,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),
     "app/services/rc4_fact_gate.py::plan_shots": (CONSUMER, None, "facts_for_shot per shot, then plan_only (review H4: "
                                                   "every shot planned at 05's gate)"),
+    # Fix B (2026-12-17): the cameras the approved pictures do not serve, from the same plan 05's gate makes.
+    "app/services/rc4_fact_gate.py::view_needs": (CONSUMER, None, "_view_needs, in the gate's own context"),
+    "app/services/rc4_fact_gate.py::_view_needs": (CONSUMER, None, "facts_for_shot per shot, then plan_only"),
+    # The approved place record's own names for staging's zones, put on the loaded Direction; no state is decided.
+    "app/core/rc4_place_names.py::zone_names": (CONSUMER, None, "the graph's zones and its assets"),
+    "app/core/rc4_place_names.py::named": (CONSUMER, None, "zone_names"),
     "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
     # World builder (section 3): the Step 3 editor's lists of the Direction's spots and doors, read through the scene
     # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.

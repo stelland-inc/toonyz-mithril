@@ -308,6 +308,14 @@ def is_door(label: Any, object_id: Any) -> bool:
                 or _DOOR_WORD.search(words))
 
 
+_WINDOW_KO = re.compile(r"(?:창문|유리창|통창|전창|(?:^|\s|큰|작은|긴)창)$")
+
+
+def is_window(label: Any, object_id: Any) -> bool:
+    """An approved object that is a window, by its label (English, or Korean: "큰 창문") or its ID's words."""
+    return "window" in f"{label or ''} {object_id or ''}".lower() or bool(_WINDOW_KO.search(str(label or "").strip()))
+
+
 def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The hard questions of one keyframe, numbered, from its ``renderContract`` (``facts`` and ``qa``) alone; empty
     without a contract or without its basis (the check is then ``unchecked``)."""
@@ -365,7 +373,7 @@ def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
             k = str(kinds[str(it["id"])].get("kind") or "")
             counts["doors" if k == "door" else "windows" if k == "window" else "archways"] += 1
             named.append(str(it.get("label") or it["id"]))
-        elif it.get("kind") == "object" and "window" in f"{it.get('label') or ''} {it.get('id') or ''}".lower():
+        elif it.get("kind") == "object" and is_window(it.get("label"), it.get("id")):
             counts["windows"] += 1
             named.append(str(it.get("label") or it["id"]))
         elif it.get("kind") == "object" and not it.get("doorOf") and is_door(it.get("label"), it.get("id")):

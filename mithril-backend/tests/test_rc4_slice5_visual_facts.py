@@ -1178,3 +1178,12 @@ async def test_batch6_redraws_count_with_the_fact_check_s(monkeypatch, attempt, 
     out = await handler._auto_redraw(job, ("p", "r", "d", "s", "SH"), {}, write)
     assert out is queued
     assert created == ([{"of": "j1", "corrections": ["fix"]}] if queued else [])
+
+
+@pytest.mark.parametrize("label, window", [
+    ("큰 창문", True), ("창문", True), ("거실 큰창", True), ("유리창", True), ("창", True), ("window", True),
+    ("창고", False), ("창가 의자", False), ("현관문", False), ("곱창", False), (None, False),
+])
+def test_a_window_is_known_by_its_korean_label(label, window):
+    assert vf.is_window(label, "obj_1") is window
+    assert not (window and vf.is_door(label, "obj_1"))

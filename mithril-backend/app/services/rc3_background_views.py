@@ -9,7 +9,6 @@ stored as an ``angles`` entry with ``rc3View``. The rc3-world route and
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 import uuid
@@ -20,7 +19,6 @@ from app.core import rc3_zone_views
 logger = logging.getLogger(__name__)
 
 VIEW_JOB_TYPE = "rc3_background_view"
-UPLOAD_WAITS = (1.0, 3.0)  # seconds between tries at storing a picture that is already paid for
 
 
 class BackgroundViewError(Exception):
@@ -91,18 +89,15 @@ async def _store(image: bytes, key: str, cost: float) -> str:
     """Upload a picture that is already paid for. The upload is free, so a short network failure is tried again; a
     paid picture was lost to one (Guardians ep.1, 2026-12-17)."""
     from app.services.s3 import upload_image
+    from app.workers.completion_guard import upload_with_retry
 
-    for wait in (*UPLOAD_WAITS, None):
-        try:
-            return await upload_image(image, key, "image/png")
-        except Exception as exc:
-            if wait is None:
-                logger.warning(f"[RC3-VIEWS] a paid view could not be stored as {key}", exc_info=True)
-                raise BackgroundViewError(
-                    "store_error", f"The picture was drawn (${cost:.2f}) but could not be stored: "
-                                   f"{type(exc).__name__}"[:300], 502) from exc
-            await asyncio.sleep(wait)
-    raise AssertionError("unreachable")
+    try:
+        return await upload_with_retry(lambda: upload_image(image, key, "image/png"), job_id=key, what="the view")
+    except Exception as exc:
+        logger.warning(f"[RC3-VIEWS] a paid view could not be stored as {key}", exc_info=True)
+        raise BackgroundViewError(
+            "store_error", f"The picture was drawn (${cost:.2f}) but could not be stored: "
+                           f"{type(exc).__name__}"[:300], 502) from exc
 
 
 async def draw_view(

@@ -20,6 +20,7 @@ from app.core import rc3_world_guide, rc4_place_pack
 from app.core import rc3_world_model as wm
 from app.services import rc3_background_views as views
 from app.services import rc4_fact_gate as gate_service
+from app.workers import completion_guard
 from tests import test_rc3_background_views as old
 
 FLAT, HALL = "room_flat", "room_hall"
@@ -187,7 +188,11 @@ def world(monkeypatch):
         return base.rooms
 
     monkeypatch.setattr(gate_service, "approved_places", approved)
-    monkeypatch.setattr(views, "UPLOAD_WAITS", (0.0, 0.0))
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(completion_guard, "_sleep", no_wait)
     return base
 
 

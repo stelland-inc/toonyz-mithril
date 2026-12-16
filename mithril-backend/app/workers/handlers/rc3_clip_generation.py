@@ -116,6 +116,7 @@ from app.services.s3 import (
     upload_json_object,
     upload_video,
 )
+from app.workers import completion_guard
 from app.workers.handlers import rc3_lipsync, rc3_scene_text_check, rc3_visual_qa_check
 from app.workers.handlers import rc3_native_audio as rc3_native
 from app.workers.handlers import rc4_voice_after
@@ -142,6 +143,12 @@ from app.workers.handlers.rc3_calls import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _keep_video(job_id: str, video: bytes, key: str) -> str:
+    """Upload a clip that is already paid for: the upload is free, so a short network failure never costs a second
+    render. The last failure is raised as it is."""
+    return await completion_guard.upload_with_retry(lambda: upload_video(video, key), job_id=job_id, what="the clip")
 settings = get_settings()
 
 BUDGET_REACHED = "BUDGET_REACHED"
@@ -1724,7 +1731,7 @@ async def _generate_in(
         async def archive_render(attempt: int, path: str) -> str:
             key = f"{prefix}.a{attempt}.raw.mp4"
             with open(path, "rb") as f:
-                await upload_video(f.read(), key)
+                await _keep_video(job.id, f.read(), key)
             archived[path] = key
             return key
 
@@ -1756,7 +1763,7 @@ async def _generate_in(
             raw_key = archived[result.raw_video_path]
         else:
             with open(result.raw_video_path, "rb") as f:
-                await upload_video(f.read(), raw_key)
+                await _keep_video(job.id, f.read(), raw_key)
         voiced = True
         fallback_timing: list[dict] = []
         fallback_kind: str | None = None
@@ -1791,7 +1798,7 @@ async def _generate_in(
                         shipped_raw_path = closed
                         raw_key = f"{prefix}.raw.mp4"
                         with open(closed, "rb") as f:
-                            await upload_video(f.read(), raw_key)
+                            await _keep_video(job.id, f.read(), raw_key)
                 else:
                     fallback_kind = "talking"
                     if settings.rc3_audio_fixes_enabled:
@@ -2014,7 +2021,7 @@ async def _generate_in(
         )
     await progress.mark(job, "shipping", update_clip)
     video_key = f"{prefix}.mp4"
-    video_url = await upload_video(video, video_key)
+    video_url = await _keep_video(job.id, video, video_key)
     audio_fields: dict[str, Any] = {}
     if settings.rc3_audio_qa_enabled and (ship_fields.get("dialogueAudio") == "voice" or submit.generate_audio):
         # Audio V5 (warn-only): the shipped clip's audio, measured.
@@ -2558,7 +2565,7 @@ async def _revoice_in(
     with open(ship_path, "rb") as f:
         video = f.read()
     video_key = f"{prefix}.mp4"
-    video_url = await upload_video(video, video_key)
+    video_url = await _keep_video(job.id, video, video_key)
     history = list(previous.get("history") or [])
     if previous.get("videoKey"):
         # The render is the same; its cost stays on the current draw, so the old draw is $0.

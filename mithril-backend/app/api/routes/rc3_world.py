@@ -443,6 +443,7 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     from app.providers.image.base import ImageGenerateRequest
     from app.services.credits import get_credit_cost
     from app.services.s3 import download_image, upload_image
+    from app.workers.completion_guard import upload_with_retry
 
     api_key = get_settings().gemini_api_key or ""
     if not api_key:
@@ -472,7 +473,7 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     import uuid
 
     key = f"rc3/{request.project_id}/state-sheets/{sheet}/{uuid.uuid4().hex}.png"
-    url = await upload_image(image, key, "image/png")
+    url = await upload_with_retry(lambda: upload_image(image, key, "image/png"), job_id=key, what="the picture")
     fields = {
         "assetId": state["assetId"], "stateKey": state["stateKey"], "stateText": state["stateText"],
         "kind": kind, "baseImageRef": source["imageRef"], "imageRef": url, "imageKey": key, "prompt": prompt,
@@ -658,6 +659,7 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     from app.providers.image.base import ImageGenerateRequest
     from app.services.credits import get_credit_cost
     from app.services.s3 import upload_image
+    from app.workers.completion_guard import upload_with_retry
 
     look = str(profile.get("look") or "").strip()
     if not look:
@@ -683,7 +685,7 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     await _book_effect(user.uid, request.project_id, cost)
     validate_image_output(image)
     key = f"rc3/{request.project_id}/abilities/{profile['abilityId']}/{uuid.uuid4().hex}.png"
-    url = await upload_image(image, key, "image/png")
+    url = await upload_with_retry(lambda: upload_image(image, key, "image/png"), job_id=key, what="the picture")
     fields = {"effectImageRef": url, "effectImageKey": key, "effectLook": look,
               "effectDrawnBy": _editor(request, user), "effectCostUsd": cost}
     await get_rc3_run_service().set_ability(request.project_id, profile["abilityId"], fields)
