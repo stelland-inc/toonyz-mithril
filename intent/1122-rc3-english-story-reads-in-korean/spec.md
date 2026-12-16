@@ -69,7 +69,7 @@ project setting is the switch. A Korean project sends exactly the prompts it sen
 | D8 | Voice gender | `resolve_voice` and its page copy also read English gender words, **only when the description has no Hangul**. | Fact 6. A character should not get a voice of the wrong gender. Korean descriptions are unaffected. |
 | D9 | Background set line | On an English project, the line shows `descriptionEn` (the set text that is drawn from) instead of `descriptionSetKo`. Built after #1124 is on `main`. | Facts 10 and 14. The route and storage of #1121 are unchanged. |
 | D10 | Other older prompts | Unchanged: story splitter, episode splitter, the storyboard and image-to-video prompts. | Only the glossary writes content the demo flow carries forward. The splitter's page is not in the RC3 stepper and no link to it was found; the split runs from the glossary stage, which shows the cliffhanger sentence (quoted from the story), not the Korean `reason`. |
-| D11 | The suggestion | Before a glossary job starts (fact 12), a dialog asks which language to write in when all hold: an RC3 project, no `outputLanguage` stored, and the story reads as English. Korean is the preselected button. The answer is saved, either way, before the job starts, so it is asked once. Closing the dialog cancels the upload and changes nothing. A failed save stops the upload with an error. | The story never sets the language on its own: the reader is the PD. Fact 12: a file upload has no button of its own to put a control beside. |
+| D11 | The suggestion | Before a glossary job starts (fact 12), a dialog asks which language to write in when all hold: an RC3 project, no `outputLanguage` stored, and the story reads as English. Korean is the preselected button. The answer is saved, either way, before the job starts, so it is asked once. Closing the dialog cancels the upload and changes nothing. A failed save stops the upload with an error. **Amended by #1148:** a stored language that disagrees with the story is asked about too. | The story never sets the language on its own: the reader is the PD. Fact 12: a file upload has no button of its own to put a control beside. |
 | D12 | "Reads as English" | At least 90% of the story's letters are Latin. For chapter files, the first chapter's text. | Cheap, with no model call. Another Latin-script language is asked too, which costs one click. |
 
 ## 4. New strings
@@ -116,7 +116,8 @@ Frontend:
   `npm run prompts:lock:check` pass; new UI uses `src/ui` tokens.
 - R13. An RC3 project with no `outputLanguage` and an English story: both upload paths ask before any glossary job,
   Korean preselected. Each answer is saved and then the job starts; the next upload does not ask.
-- R14. No dialog for a Korean story, a stored `ko` or `en`, or a non-RC3 project.
+- R14. No dialog for a Korean story with no language stored, or a non-RC3 project. (Amended by #1148: a stored `ko` or `en` is
+  asked about when the story disagrees with it.)
 - R15. Closing the dialog, or a failed save, starts no job and leaves the applied story as it was.
 
 Sandbox check, the intent's measurement:
