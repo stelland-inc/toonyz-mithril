@@ -2839,14 +2839,13 @@ rc3_script_view_story,줄거리,,Summary,,,,,,
 rc3_script_view_screenplay,대본 보기,,Screenplay,,,,,,
 rc3_script_approve,이 대본 승인,,Approve this script
 rc3_script_approve_failed,승인을 저장하지 못했습니다,,Could not save the approval
-rc3_fidelity_title,원작 지키기 (그대로 둘 대사 {lines} · 꼭 넣을 장면 {moments}),,Stay true to the original ({lines} lines to keep · {moments} must-have scenes),,,,,,
-rc3_fidelity_hint,"그대로 둘 대사는 다음 대본에서도 글자 하나 바뀌지 않고, 꼭 넣을 장면은 대본에 반드시 들어갑니다. 대본을 새로 쓰거나 고칠 때마다 이 기준으로 확인합니다.",,"Lines you keep stay word for word in the next script, and must-have scenes always make it in. Every new version and every edit is checked against this.",,,,,,
+rc3_fidelity_title,원작 지키기 (그대로 둘 대사 {lines} · 꼭 살릴 내용 {moments}),,Stay true to the original ({lines} lines to keep · {moments} must-have points),,,,,,
+rc3_fidelity_hint,"그대로 둘 대사는 다음 대본에서도 글자 하나 바뀌지 않고, 꼭 살릴 내용은 대본에 담도록 요청합니다. 대본을 새로 쓰거나 고칠 때마다 이 기준으로 확인합니다.",,"Lines you keep stay word for word in the next script, and the script is asked to get your must-have points across. Every new version and every edit is checked against this.",,,,,,
 rc3_fidelity_policy,대사 정책,,Dialogue policy
 rc3_fidelity_policy_verbatim,원문 그대로 (지어낸 대사는 오류),,Verbatim (invented lines are errors)
 rc3_fidelity_policy_light,가벼운 편집 허용,,Light edits allowed
 rc3_fidelity_policy_free,자유롭게,,Free
 rc3_fidelity_lines,원작 대사,,Lines from the original,,,,,,
-rc3_fidelity_moments,원작 장면,,Scenes from the original,,,,,,
 rc3_fidelity_speaker,화자 (선택),,Speaker (optional)
 rc3_fidelity_save,기준 저장,,Save these,,,,,,
 rc3_fidelity_saved,저장했습니다. 다음에 대본을 쓸 때부터 적용됩니다.,,Saved. It applies the next time the script is written.,,,,,,
@@ -2868,7 +2867,7 @@ rc3_fidelity_error_empty_text,내용을 써 주세요,,Write the point,,,,,,
 rc3_fidelity_error_text_too_long,내용은 300자까지 쓸 수 있습니다,,A point can be up to 300 characters,,,,,,
 rc3_fidelity_error_no_known_paragraph,근거 문단을 하나 이상 고르세요,,Choose at least one source paragraph,,,,,,
 rc3_fidelity_error_too_many_paragraphs,근거 문단은 50개까지 고를 수 있습니다,,Choose up to 50 source paragraphs,,,,,,
-rc3_fidelity_voiceover_note,"보이스오버를 끄면, 원작에서 지문으로만 나오는 내용은 대본에 담지 못할 수 있습니다. 담지 못하면 대본의 문제 목록에 남습니다.",,"With voice-over off, something the original says only in narration may not fit in the script. If it cannot, it is listed in the script's issues.",,,,,,
+rc3_fidelity_voiceover_note,"이 대본은 내레이션을 쓰지 않습니다. 원작에서 지문으로만 나오는 내용은 대본에 담지 못할 수 있습니다. 담지 못하면 대본의 문제 목록에 남습니다.",,"Narration is off for this script. Something the original only describes, with no one saying it, may not fit in the script. If it cannot, it is listed in the script's issues.",,,,,,
 rc3_fidelity_madeup_title,원작에 없는 대사 {n}줄,,{n} spoken lines not in the original,,,,,,
 rc3_fidelity_madeup_hint,"꼭 살릴 내용을 담으려고 지문이나 생각을 새 대사로 만들었을 수 있습니다. 확인만 하면 되고, 저장이나 승인은 막지 않습니다.",,Narration or thoughts may have been turned into new spoken lines to keep a point. This is advice only: it does not block saving or approval.,,,,,,
 rc3_approve_reason_placeholder,문제가 있어도 승인하는 이유 (10자 이상),,Why approve despite the problems? (10+ characters),,,,,,
@@ -4257,10 +4256,10 @@ rc3_fidelity_open,설정,,Set up
 rc3_screenplay_duration,약 {n}초,,~{n} sec
 rc3_screenplay_voiceover,내레이션,,V.O.
 rc3_screenplay_unknown_speaker,화자 미상,,Unknown speaker
-rc3_fidelity_stale_story,"저장된 기준은 이전 이야기로 만든 것이라, 이 이야기의 대본에는 쓰이지 않습니다.",,"The saved lines and scenes were made for an earlier story, so they aren't used for this story's script."
-rc3_fidelity_stale_part,"저장된 기준은 이 부분의 이전 원문으로 만든 것이라, 지금 대본에는 쓰이지 않습니다.",,"The saved lines and scenes were made for an earlier version of this part's text, so they aren't used for this script."
-rc3_fidelity_stale_unverified,"저장된 기준이 지금 이야기의 것인지 확인할 수 없어, 대본에 쓰이지 않습니다.",,"The saved lines and scenes can't be matched to the current story, so they aren't used for this script."
-rc3_fidelity_stale_detail,이전 기준(그대로 둘 대사 {lines} · 꼭 넣을 장면 {moments})은 보관만 됩니다. 이 이야기에 쓰려면 아래에서 다시 골라 저장하세요.,,"The earlier set ({lines} lines to keep · {moments} must-have scenes) is kept but not used. To protect this story, pick again below and save."
+rc3_fidelity_stale_story,"저장된 기준은 이전 이야기로 만든 것이라, 이 이야기의 대본에는 쓰이지 않습니다.",,"The saved lines and points were made for an earlier story, so they aren't used for this story's script."
+rc3_fidelity_stale_part,"저장된 기준은 이 부분의 이전 원문으로 만든 것이라, 지금 대본에는 쓰이지 않습니다.",,"The saved lines and points were made for an earlier version of this part's text, so they aren't used for this script."
+rc3_fidelity_stale_unverified,"저장된 기준이 지금 이야기의 것인지 확인할 수 없어, 대본에 쓰이지 않습니다.",,"The saved lines and points can't be matched to the current story, so they aren't used for this script."
+rc3_fidelity_stale_detail,이전 기준(그대로 둘 대사 {lines} · 꼭 살릴 내용 {moments})은 보관만 됩니다. 이 이야기에 쓰려면 아래에서 다시 골라 저장하세요.,,"The earlier set ({lines} lines to keep · {moments} must-have points) is kept but not used. To protect this story, pick again below and save."
 rc3_phase_understanding,원작 파악 중,,Reading the story
 rc3_phase_writing,대본 작성 중,,Writing the script
 rc3_phase_checking,검사 중,,Checking

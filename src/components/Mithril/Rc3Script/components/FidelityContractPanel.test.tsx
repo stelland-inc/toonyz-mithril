@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /* eslint-disable mithril/no-raw-hangul -- the fidelity contract is about Korean source lines; these are synthetic test data, not UI */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import { FidelityContractPanel } from './FidelityContractPanel';
@@ -28,6 +28,8 @@ const GET = {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  // The panel reads the contract again after a save; a test that does not answer that keeps what is shown.
+  fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) });
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(cleanup);
@@ -258,6 +260,7 @@ describe('FidelityContractPanel as a modal (Step 2 UX)', () => {
 
     it.each([
       ['', ['P0001'], 'rc3_fidelity_error_empty_text'],
+      ['...', ['P0001'], 'rc3_fidelity_error_empty_text'],
       ['가'.repeat(301), ['P0001'], 'rc3_fidelity_error_text_too_long'],
       ['내용', [], 'rc3_fidelity_error_no_known_paragraph'],
       ['내용', ['P9999'], 'rc3_fidelity_error_no_known_paragraph'],
@@ -271,6 +274,25 @@ describe('FidelityContractPanel as a modal (Step 2 UX)', () => {
       expect((screen.getByTestId('fidelity-save') as HTMLButtonElement).disabled).toBe(true);
       fireEvent.click(screen.getByTestId('fidelity-save'));
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows 50 paragraphs for a point, not 51', async () => {
+      const many = Array.from({ length: 51 }, (_, i) => ({ id: `Q${i}`, text: `${i}` }));
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          ...GET,
+          candidates: { ...GET.candidates, paragraphs: many },
+          contract: { ...GET.contract, requiredMoments: [{ ...POINT, sourceRefs: many.map((p) => p.id) }] },
+        }),
+      });
+      renderPanel();
+      expect((await screen.findByTestId('fidelity-point-error-M-old')).textContent).toBe(t('rc3_fidelity_error_too_many_paragraphs'));
+      expect((screen.getByTestId('fidelity-save') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('fidelity-point-pick-M-old'));
+      fireEvent.click(screen.getByTestId('fidelity-point-paragraph-M-old-Q50'));
+      expect(screen.queryByTestId('fidelity-point-error-M-old')).toBeNull();
+      expect((screen.getByTestId('fidelity-save') as HTMLButtonElement).disabled).toBe(false);
     });
 
     it('shows the voice-over note only with a point and voice-over off', async () => {
@@ -299,6 +321,73 @@ describe('FidelityContractPanel as a modal (Step 2 UX)', () => {
       expect(warning.textContent).toContain('B7');
       expect(warning.textContent).toContain('우리 중에 배신자가 있어요.');
       expect((screen.getByTestId('fidelity-save') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    const MADE_UP = { madeUpLines: [{ beat_id: 'B7', text: '우리 중에 배신자가 있어요.' }] };
+    /** Answers like the server: the warning follows the points saved now (R12). */
+    const statefulServer = (initial: Array<typeof POINT>) => {
+      let saved = initial;
+      fetchMock.mockImplementation(async (_url: string, init?: { method?: string; body: string }) => {
+        if (init?.method === 'PUT') {
+          saved = JSON.parse(init.body).requiredMoments;
+          return { ok: true, json: async () => ({ contract: { version: 4 } }) };
+        }
+        const now = saved;
+        return {
+          ok: true,
+          json: async () => ({ ...GET, contract: { ...GET.contract, requiredMoments: now }, ...(now.length ? MADE_UP : {}) }),
+        };
+      });
+    };
+    const panel = (props = {}) => (
+      <LanguageProvider>
+        <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" scriptDigest="d1" {...props} />
+      </LanguageProvider>
+    );
+
+    it('says on the Script step, before the form is opened, that there are made-up lines', async () => {
+      statefulServer([POINT]);
+      render(panel({ presentation: 'dialog' }));
+      expect((await screen.findByTestId('fidelity-made-up-summary')).textContent).toBe(
+        interpolate(t('rc3_fidelity_madeup_title'), { n: '1' })
+      );
+      expect(screen.queryByTestId('fidelity-made-up')).toBeNull();
+    });
+
+    it('hides the warning once the last point is removed and saved, and shows it once one is added', async () => {
+      statefulServer([POINT]);
+      render(panel());
+      await screen.findByTestId('fidelity-made-up');
+      fireEvent.click(screen.getByTestId('fidelity-point-remove-M-old'));
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      await waitFor(() => expect(screen.queryByTestId('fidelity-made-up')).toBeNull());
+      fireEvent.click(screen.getByTestId('fidelity-moment-M-P0003-1'));
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      await screen.findByTestId('fidelity-made-up');
+    });
+
+    it('keeps unsaved changes when the script changes, and takes the new run\'s points when the run does', async () => {
+      statefulServer([POINT]);
+      const view = render(panel());
+      const value = () => (screen.getByTestId('fidelity-point-text-M-old') as HTMLTextAreaElement).value;
+      fireEvent.change(await screen.findByTestId('fidelity-point-text-M-old'), { target: { value: '쓰는 중' } });
+      view.rerender(panel({ scriptDigest: 'd2' }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await act(async () => undefined);
+      expect(value()).toBe('쓰는 중');
+      view.rerender(panel({ scriptDigest: 'd2', runId: 'run-2' }));
+      await waitFor(() => expect(value()).toBe(POINT.description));
+    });
+
+    it('keeps what is typed while a save is under way', async () => {
+      statefulServer([POINT]);
+      render(panel());
+      fireEvent.change(await screen.findByTestId('fidelity-point-text-M-old'), { target: { value: '첫 번째' } });
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      fireEvent.change(screen.getByTestId('fidelity-point-text-M-old'), { target: { value: '두 번째' } });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      await act(async () => undefined);
+      expect((screen.getByTestId('fidelity-point-text-M-old') as HTMLTextAreaElement).value).toBe('두 번째');
     });
   });
 });
