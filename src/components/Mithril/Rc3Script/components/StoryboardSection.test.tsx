@@ -620,6 +620,23 @@ describe('StoryboardSection', () => {
     await waitFor(() => expect(mockSubmitFrame).toHaveBeenCalledWith('SH1', { redrawFollowing: true }));
   });
 
+  it('a redraw button says how many pictures it draws and their cost, and counts only shots that will be drawn', () => {
+    mockConfig.value = { sequentialKeyframes: true, neighbourRedraw: false, frameUsd: 0.17 };
+    const cost = (n: number) =>
+      interpolate(t('rc3_storyboard_redraw_cost'), { n, cost: formatSpendLabel(0.17 * n, t('credit_unit')) });
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    const { unmount } = renderSection();
+    expect(screen.getByTestId('frame-redraw-SH1').textContent).toContain(cost(1));
+    expect(screen.getByTestId('frame-redraw-following-SH1').textContent).toContain(cost(2));
+    unmount();
+    // Nobody started SH2 and it has no picture: the server does not draw it, so the button does not offer it.
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-redraw-following-SH1')).toBeNull();
+    expect(screen.getByTestId('frame-SH2').textContent).toContain(t('rc3_storyboard_frame_not_started'));
+    expect(screen.getByTestId('frame-SH2').textContent).not.toContain(t('rc3_storyboard_frame_status_queued'));
+  });
+
   it('offers redraw-in-order only where the server draws frames in order (R-1)', () => {
     mockConfig.value = { sequentialKeyframes: false, neighbourRedraw: false };
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
