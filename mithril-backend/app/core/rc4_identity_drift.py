@@ -217,3 +217,42 @@ def episode_report(frames: list[tuple[str, dict[str, Any] | None]]) -> dict[str,
         "unscored": dict(sorted(reasons.items())),
         "people": people_out,
     }
+
+
+# --- calibration: does the score separate known-good from known-bad? ------------------------------------------------------
+
+AUC_READY = 0.8  # the audit's bar (T-15) before any use of the score as a gate, which still needs the owner's word
+
+
+def labelled(frames: list[tuple[str, dict[str, Any] | None]],
+             labels: dict[tuple[str, str], bool]) -> list[tuple[float, bool]]:
+    """``(score, good)`` for each scored person the owner labelled: ``labels`` maps ``(shot ID, entity ID)`` to True
+    (the right person, looking as approved) or False (another person, or drifted). Scores of older pictures are left out."""
+    out: list[tuple[float, bool]] = []
+    for shot_id, frame in frames:
+        rec = current(frame)
+        for row in (rec or {}).get("people") or []:
+            key = (shot_id, str(row.get("entityId") or ""))
+            if row.get("status") == SCORED and isinstance(row.get("score"), int | float) and key in labels:
+                out.append((float(row["score"]), bool(labels[key])))
+    return out
+
+
+def auc(pairs: list[tuple[float, bool]]) -> float | None:
+    """The chance that a good item scores above a bad one (ties count half); None without both kinds."""
+    good = [s for s, ok in pairs if ok]
+    bad = [s for s, ok in pairs if not ok]
+    if not good or not bad:
+        return None
+    wins = sum(1.0 if g > b else 0.5 if g == b else 0.0 for g in good for b in bad)
+    return round(wins / (len(good) * len(bad)), DIGITS)
+
+
+def offline_inputs(frame: dict[str, Any]) -> dict[str, Any] | None:
+    """What ``score_frame`` needs, read back from a drawn frame doc (``references`` and ``identityRefs`` are written when
+    it is drawn with the identity crops on); None for a frame that cannot be scored offline."""
+    if not frame.get("imageUrl") or not frame.get("imageKey") or not isinstance(frame.get("identityRefs"), dict):
+        return None
+    chosen = frame["identityRefs"]
+    hidden = {e for e, c in chosen.items() if isinstance(c, dict) and str(c.get("reason") or "").startswith(FACE_HIDDEN)}
+    return {"references": list(frame.get("references") or []), "chosen": chosen, "face_hidden": hidden}

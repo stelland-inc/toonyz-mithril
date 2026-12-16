@@ -648,7 +648,7 @@ def test_the_report_script_reads_frames_from_a_file_and_writes_json(tmp_path, ca
               {"shotId": "S4", "imageKey": "k4"}]
     source, out = tmp_path / "frames.json", tmp_path / "report.json"
     source.write_text(json.dumps(frames))
-    assert script.main(["--frames", str(source), "--json", str(out)]) == 0
+    assert script.main(["report", "--frames", str(source), "--json", str(out)]) == 0
     report = json.loads(out.read_text())
     assert report == drift.episode_report([(f["shotId"], f) for f in frames])
     text = capsys.readouterr().out
@@ -671,7 +671,7 @@ def test_the_report_script_needs_frames_or_the_ids(capsys):
     from scripts import rc3_identity_drift_report as script
 
     with pytest.raises(SystemExit):
-        script.main(["--project", "p"])
+        script.main(["report", "--project", "p"])
     assert "give --frames" in capsys.readouterr().err
 
 
@@ -681,7 +681,7 @@ def test_the_report_script_refuses_a_file_that_is_not_a_list(tmp_path):
     source = tmp_path / "frames.json"
     source.write_text("{}")
     with pytest.raises(SystemExit):
-        script.main(["--frames", str(source)])
+        script.main(["report", "--frames", str(source)])
 
 
 def test_the_report_script_reads_the_storyboard_read_only(monkeypatch, capsys):
@@ -696,5 +696,195 @@ def test_the_report_script_reads_the_storyboard_read_only(monkeypatch, capsys):
             return [{"shotId": "S1", **_frame("k1", [_row("A", 0.5)])}]
 
     monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: Runs())
-    assert script.main(["--project", "p", "--run", "r", "--direction", "d", "--storyboard", "s"]) == 0
+    assert script.main(["report", "--project", "p", "--run", "r", "--direction", "d", "--storyboard", "s"]) == 0
     assert asked == [("p", "r", "d", "s")] and "A (A)" in capsys.readouterr().out
+
+
+# --- calibration (AUC) and the offline scoring --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pairs,expected", [
+    ([(0.9, True), (0.1, False)], 1.0),
+    ([(0.1, True), (0.9, False)], 0.0),
+    ([(0.5, True), (0.5, False)], 0.5),
+    ([(0.9, True), (0.6, True), (0.7, False), (0.1, False)], 0.75),
+    ([(0.9, True)], None),
+    ([(0.1, False)], None),
+    ([], None),
+])
+def test_auc(pairs, expected):
+    assert drift.auc(pairs) == expected
+
+
+def test_labelled_takes_current_scored_labelled_people_only():
+    frames = [("S1", _frame("k1", [_row("A", 0.9), _row("B", 0.4), _row("C", reason=drift.NO_FACE_FOUND)])),
+              ("S2", {"imageKey": "new", "identityScore": {"imageKey": "old", "people": [_row("A", 0.2)]}}),
+              ("S3", None)]
+    labels = {("S1", "A"): True, ("S1", "B"): False, ("S1", "C"): True, ("S2", "A"): False, ("S3", "A"): True}
+    assert drift.labelled(frames, labels) == [(0.9, True), (0.4, False)]
+
+
+def test_offline_inputs_read_back_what_the_frame_was_drawn_with():
+    refs = [ref("A", "face", FACE_A)]
+    chosen = {"A": {"crops": ["face", "body"], "reason": "crops"}, "H": {"crops": [], "reason": "face_hidden_no_crops"},
+              "T": {"crops": ["torso"], "reason": "face_hidden"}, "X": "junk"}
+    frame = {"imageUrl": "u", "imageKey": "k", "references": refs, "identityRefs": chosen}
+    assert drift.offline_inputs(frame) == {"references": refs, "chosen": chosen, "face_hidden": {"H", "T"}}
+    for missing in ("imageUrl", "imageKey", "identityRefs"):
+        assert drift.offline_inputs({k: v for k, v in frame.items() if k != missing}) is None
+    assert drift.offline_inputs({**frame, "identityRefs": []}) is None
+    assert drift.offline_inputs({"imageUrl": "u", "imageKey": "k", "identityRefs": {}})["references"] == []
+
+
+def _drawn(shot, entities, url="https://cdn/frame.png"):
+    return {"shotId": shot, "imageUrl": f"{url}?{shot}", "imageKey": f"k-{shot}",
+            "references": [ref(e, "face", f"https://cdn/{e}/face.png") for e in entities],
+            "identityRefs": {e: {"crops": ["face"]} for e in entities}}
+
+
+def test_the_plan_bounds_the_calls_and_the_frames():
+    from scripts import rc3_identity_drift_report as script
+
+    frames = [_drawn("S1", ["A", "B"]), {"shotId": "S2"}, _drawn("S3", ["A"]), _drawn("S4", ["C"])]
+    chosen, bound = script.plan(frames, 2)
+    assert [f["shotId"] for f in chosen] == ["S1", "S3"]
+    assert bound == {"frames": 2, "people": 3, "maxCropCalls": 6, "maxEmbedCalls": 5}
+    assert script.plan(frames, 10)[1]["frames"] == 3
+
+
+def test_the_score_command_refuses_without_the_paid_confirmation(tmp_path, monkeypatch, capsys):
+    from scripts import rc3_identity_drift_report as script
+
+    fakes = Fakes(monkeypatch)
+    source = tmp_path / "frames.json"
+    source.write_text(json.dumps([_drawn("S1", ["A"])]))
+    for argv, words in (
+        (["score", "--frames", str(source), "--project", "p", "--out", "o", "--cache", "c"], "--confirm-paid"),
+        (["score", "--frames", str(source), "--project", "p", "--out", "o", "--cache", "c", "--max-frames", "0",
+          "--confirm-paid"], "--max-frames"),
+        (["score", "--frames", str(source), "--out", "o", "--cache", "c", "--confirm-paid"], "--project"),
+    ):
+        with pytest.raises(SystemExit):
+            script.main(argv)
+        assert words in capsys.readouterr().err
+    assert fakes.crops == fakes.embeds == fakes.downloads == []
+    assert not (tmp_path / "o").exists()
+
+
+@pytest.mark.asyncio
+async def test_score_frames_scores_stored_frames_into_a_local_file_only(tmp_path, monkeypatch, key):
+    from scripts import rc3_identity_drift_report as script
+
+    fakes = Fakes(monkeypatch, box=GOOD_BOX)
+    square = picture()
+
+    async def download(url):
+        fakes.downloads.append(url)
+        if url.startswith("https://cdn/frame.png"):
+            if url.endswith("S2"):
+                raise OSError("gone")
+            return square
+        return url.encode()
+
+    monkeypatch.setattr(service, "download", download)
+    cache = script.LocalCache(tmp_path / "cache.json")
+    frames = [_drawn("S1", ["A", "B"]), _drawn("S2", ["A"]), {"shotId": "S3"}, _drawn("S4", ["A"])]
+    out = await script.score_frames(frames, project_id="p", cache=cache, job=None)
+    assert [drift.FIELD in f for f in out] == [True, False, False, True]
+    assert out[0][drift.FIELD]["imageKey"] == "k-S1" and len(out[0][drift.FIELD]["people"]) == 2
+    assert out[3][drift.FIELD]["cacheHits"] == 1  # A's face crop was embedded for S1
+    assert json.loads((tmp_path / "cache.json").read_text()).keys() == cache.docs.keys() and len(cache.docs) == 2
+    assert frames[0].get(drift.FIELD) is None  # the input frames are not changed
+    again = script.LocalCache(tmp_path / "cache.json")
+    assert await again.get_identity_embedding("p", next(iter(cache.docs))) == next(iter(cache.docs.values()))
+
+
+def test_the_score_command_end_to_end_with_fakes(tmp_path, monkeypatch, key, capsys):
+    from scripts import rc3_identity_drift_report as script
+
+    fakes = Fakes(monkeypatch, box=GOOD_BOX)
+    square = picture()
+
+    async def download(url):
+        fakes.downloads.append(url)
+        return square if "frame" in url else url.encode()
+
+    monkeypatch.setattr(service, "download", download)
+    booked = []
+
+    def ledger_job(job_id, user_id, project_id, kind="x"):
+        booked.append((job_id, user_id, project_id, kind))
+        return "JOB"
+
+    from app.services import rc3_identity_assets
+
+    monkeypatch.setattr(rc3_identity_assets, "ledger_job", ledger_job)
+    source, out, cache = tmp_path / "frames.json", tmp_path / "scored.json", tmp_path / "cache.json"
+    source.write_text(json.dumps([_drawn("S1", ["A"]), _drawn("S2", ["A"]), _drawn("S3", ["A"])]))
+    assert script.main(["score", "--frames", str(source), "--project", "p", "--run", "r", "--out", str(out),
+                        "--cache", str(cache), "--max-frames", "2", "--user", "owner", "--confirm-paid"]) == 0
+    scored = json.loads(out.read_text())
+    assert [f["shotId"] for f in scored] == ["S1", "S2"] and all(drift.FIELD in f for f in scored)
+    assert booked == [("cc10-offline-r", "owner", "p", "rc4_identity_drift")]
+    assert len(fakes.crops) == 2
+    err = capsys.readouterr()
+    assert "at most 4 crop calls and 3 embeddings" in err.err and "Identity drift report" in err.out
+
+
+def test_the_score_command_books_nothing_without_a_user(tmp_path, monkeypatch, key):
+    from app.services import rc3_identity_assets
+    from scripts import rc3_identity_drift_report as script
+
+    fakes = Fakes(monkeypatch, box=GOOD_BOX)
+    monkeypatch.setattr(service, "download", _square_download(fakes))
+    monkeypatch.setattr(rc3_identity_assets, "ledger_job", lambda *a, **k: pytest.fail("booked"))
+    jobs = []
+
+    async def crop(job, *a, **k):
+        jobs.append(job)
+        return {"face": GOOD_BOX}
+
+    monkeypatch.setattr(service, "crop_reply", crop)
+    source = tmp_path / "frames.json"
+    source.write_text(json.dumps([_drawn("S1", ["A"])]))
+    assert script.main(["score", "--frames", str(source), "--project", "p", "--out", str(tmp_path / "o.json"),
+                        "--cache", str(tmp_path / "c.json"), "--confirm-paid"]) == 0
+    assert jobs == [None]
+
+
+def _square_download(fakes):
+    square = picture()
+
+    async def download(url):
+        fakes.downloads.append(url)
+        return square if "frame" in url else url.encode()
+
+    return download
+
+
+def test_the_auc_command(tmp_path, capsys):
+    from scripts import rc3_identity_drift_report as script
+
+    frames = [{"shotId": "S1", **_frame("k1", [_row("A", 0.9), _row("B", 0.3)])},
+              {"shotId": "S2", **_frame("k2", [_row("A", 0.8), _row("B", 0.85)])}]
+    source, labels = tmp_path / "scored.json", tmp_path / "labels.csv"
+    source.write_text(json.dumps(frames))
+    labels.write_text("shot_id,entity_id,label\nS1,A,1\nS1,B,0\nS2,A,1\nS2,B,0\nS2,X,\n S1 , Z ,maybe\n")
+    assert script.main(["auc", "--frames", str(source), "--labels", str(labels)]) == 0
+    text = capsys.readouterr().out
+    assert "Labelled scores: 4 (2 good, 2 bad)" in text
+    assert "AUC: 0.750 (does not reach the audit's 0.8" in text
+    labels.write_text("shot_id,entity_id,label\nS1,A,1\nS1,B,0\n")
+    assert script.main(["auc", "--frames", str(source), "--labels", str(labels)]) == 0
+    assert "AUC: 1.000 (reaches the audit's 0.8" in capsys.readouterr().out
+    labels.write_text("shot_id,entity_id,label\nS1,A,1\n")
+    assert script.main(["auc", "--frames", str(source), "--labels", str(labels)]) == 1
+    assert "not measurable" in capsys.readouterr().out
+
+
+def test_read_labels(tmp_path):
+    from scripts import rc3_identity_drift_report as script
+
+    path = tmp_path / "l.csv"
+    path.write_text("shot_id,entity_id,label\n S1 , A ,1\nS2,B,0\nS3,C,\nS4,D,yes\n")
+    assert script.read_labels(str(path)) == {("S1", "A"): True, ("S2", "B"): False}
