@@ -3222,6 +3222,8 @@ export interface Rc3DirectionApproval {
   approvedAt: Timestamp;
   /** Slice 3: the camera sides (viewpoints) approved with it, when the direction had any. */
   viewpointsDigest?: string | null;
+  /** Audit P0.3: the check errors the PD approved it with, and why. */
+  override?: { reason?: string; codes?: string[] } | null;
 }
 
 export type Rc3ShotTextField =
@@ -4008,8 +4010,11 @@ export interface Rc3Frame {
   renderContract?: Rc3RenderContract | null;
   /** Audit P2.2: the drawing job's phase and ETA. */
   progress?: Rc3JobProgress | null;
-  /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */
-  waitingFor?: 'previous_shot' | null;
+  /**
+   * Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). `facts`: held by the fact
+   * check when the keyframes were started; on no job until its facts are settled and it is started again.
+   */
+  waitingFor?: 'previous_shot' | 'facts' | null;
   /** Batch 3: the previous shot's frame this one was drawn with, as a continuity reference. */
   previousShot?: { shotId: string; imageKey: string | null } | null;
   /** Batch 3: the STAGING block sent with this frame's image prompt. */

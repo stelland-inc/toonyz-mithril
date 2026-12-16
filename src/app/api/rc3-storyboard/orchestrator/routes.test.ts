@@ -241,6 +241,15 @@ describe("RC3 storyboard submit proxy: auto-start (#1023)", () => {
     expect(sentBody().auto).toEqual({ trigger: "direction_approval" });
   });
 
+  it("sends the choice to write with held shots only when it was made", async () => {
+    ok();
+    await submit(post("/s", { projectId: "p", runId: "r", directionId: "d", continueWithHeld: true }));
+    expect(sentBody().continue_with_held).toBe(true);
+    mockFetch.mockClear();
+    await send();
+    expect("continue_with_held" in sentBody()).toBe(false);
+  });
+
   it("sends no auto for a manual submit or an unknown trigger", async () => {
     ok();
     await send(undefined);

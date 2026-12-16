@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
-from app.api.rc3_spend import enforce_spend, storyboard_ctx
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_auto_start, rc3_storyboard
 from app.models.job import (
@@ -78,7 +78,7 @@ async def submit_rc3_storyboard_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
-    await enforce_spend(user.uid, "rc3_storyboard", storyboard_ctx(request))
+    await enforce_spend(user.uid, "rc3_storyboard")  # its text only: it draws no keyframe
 
     try:
         job = await get_job_queue_service().create_rc3_storyboard_job(request, user.uid)

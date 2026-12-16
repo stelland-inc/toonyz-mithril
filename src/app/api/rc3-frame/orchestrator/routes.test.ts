@@ -14,12 +14,15 @@ import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
 import { POST as restore } from "./restore/route";
+import { POST as readiness } from "./readiness/route";
+import { POST as start } from "./start/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
 
 const RESTORE_BODY = { ...{ projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", shotId: "SH1" }, imageKey: "old", baseImageKey: "cur" };
 
+const BOARD = { projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1" };
 const BODY = { projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", shotId: "SH1" };
 
 function post(url: string, body: unknown) {
@@ -50,6 +53,8 @@ describe("RC3 frame proxies: session gate", () => {
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
     ["restore", () => restore(post("/r", RESTORE_BODY))],
+    ["readiness", () => readiness(post("/r", BOARD))],
+    ["start", () => start(post("/s", { ...BOARD, storyboardDigest: "sd", shotIds: ["SH1"] }))],
   ];
 
   it.each(calls)("%s returns 401 without a session", async (_name, call) => {
@@ -134,6 +139,38 @@ describe("RC3 frame proxies: admin forwards", () => {
     const response = await cancel(post("/c", { jobId: "j1" }));
     expect(await response.json()).toMatchObject({ jobId: "j1", previousStatus: "generating" });
     expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-frame-jobs/j1/cancel");
+  });
+});
+
+describe("RC3 keyframe start proxies", () => {
+  const SENT = { project_id: "p1", run_id: "run1", direction_id: "dir1", storyboard_id: "sb1" };
+  beforeEach(() => mockGetCurrentSession.mockResolvedValue(USER));
+
+  it("readiness asks for the storyboard and passes the answer through", async () => {
+    const found = { storyboardDigest: "sd", shots: [], counts: { ready: 0 }, estimateUsd: 0 };
+    backendReturns(found);
+    const response = await readiness(post("/r", BOARD));
+    expect(await response.json()).toEqual(found);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-frame-jobs/readiness");
+    expect(init.headers["X-User-Id"]).toBe("u2");
+    expect(JSON.parse(init.body)).toEqual(SENT);
+  });
+
+  it("start sends the confirmed shots and the text they were confirmed on", async () => {
+    backendReturns({ queued: ["SH1"], waiting: [], skipped: [], failed: [] });
+    const response = await start(post("/s", { ...BOARD, storyboardDigest: "sd", shotIds: ["SH1"] }));
+    expect(await response.json()).toEqual({ queued: ["SH1"], waiting: [], skipped: [], failed: [] });
+    expect(mockFetch.mock.calls[0][0]).toContain("/api/v1/rc3-frame-jobs/start");
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ ...SENT, storyboard_digest: "sd", shot_ids: ["SH1"] });
+  });
+
+  it("start passes a changed readiness through with its status and the new readiness", async () => {
+    const now = { storyboardDigest: "sd2", shots: [], counts: { ready: 0 } };
+    backendReturns({ detail: { code: "readiness_changed", message: "changed", readiness: now } }, false, 409);
+    const response = await start(post("/s", { ...BOARD, storyboardDigest: "sd", shotIds: ["SH1"] }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "changed", code: "readiness_changed", readiness: now });
   });
 });
 

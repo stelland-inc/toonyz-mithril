@@ -2903,7 +2903,7 @@ rc3_storyboard_run,스토리보드 만들기,,Make the storyboard,,,,,,
 rc3_storyboard_running,만드는 중…,,Making…,,,,,,
 rc3_storyboard_cancel,중지,,Stop,,,,,,
 rc3_storyboard_list,초안,,Drafts,,,,,,
-rc3_storyboard_none,아직 스토리보드가 없습니다. ‘스토리보드 만들기’를 눌러 샷마다 첫 장면을 그리세요.,,No storyboard yet. Press Make the storyboard to draw the opening frame of every shot.,,,,,,
+rc3_storyboard_none,"아직 스토리보드가 없습니다. ‘스토리보드 만들기’를 누르면 샷마다 첫 장면을 글로 씁니다. 그림은 그다음에 따로 시작합니다.",,"No storyboard yet. Press Make the storyboard to write the opening moment of every shot. You start the pictures yourself afterwards.",,,,,,
 rc3_storyboard_status_running,만드는 중,,Making,,,,,,
 rc3_storyboard_status_blocked,확인 필요,,Needs a look,,,,,,
 rc3_storyboard_status_review,검토 필요,,Needs your review,,,,,,
@@ -5013,7 +5013,7 @@ rc3_direction_keep,샷 유지,,Keep shot
 rc3_storyboard_direction_changed,이 프레임을 쓴 뒤 연출이 바뀌었습니다. 프레임을 수정하거나 되돌리거나 그대로 유지한 뒤 다시 그릴 수 있습니다.,,"The direction for this shot changed after the frame was written. Edit the frame, reset it, or keep it as it is before redrawing."
 rc3_storyboard_keep,프레임 유지,,Keep frame
 rc3_storyboard_beats_block,대본이 바뀐 샷이 있어 스토리보드를 만들 수 없습니다 ({shots}). 연출에서 수정하거나 유지하세요.,,"A script change left notes on some shots ({shots}), so a storyboard can't start. Edit or keep them in Direction first."
-rc3_storyboard_carry_line,바뀐 샷의 프레임만 새로 그립니다. 같은 입력의 승인된 프레임은 그대로 가져옵니다.,,Frames are drawn only for shots that changed. Approved frames with the same inputs are carried over.
+rc3_storyboard_carry_line,바뀌지 않은 샷의 승인된 프레임은 비용 없이 그대로 가져옵니다. 나머지는 직접 시작할 때만 그립니다.,,Approved frames of shots that did not change are carried over at no cost. The others are drawn only when you start them.
 rc3_carried_chip,이전 결과 사용,,Carried over
 rc3_video_note_direction,이 프롬프트를 쓴 뒤 연출이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.,,The direction changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot.
 rc3_video_note_script,이 프롬프트를 쓴 뒤 대본이 바뀌었습니다. 프롬프트를 수정하거나 되돌리거나 그대로 유지한 뒤 만들 수 있습니다.,,The script changed after this prompt was written. Edit the prompt or reset it - or keep it as it is - before rendering this shot.
@@ -6367,3 +6367,30 @@ mithril_output_language_keep_ko,한국어 유지,,Keep Korean
 mithril_output_language_keep_en,영어 유지,,Keep English
 mithril_output_language_switch_ko,한국어로 변경,,Switch to Korean
 mithril_output_language_switch_en,영어로 변경,,Switch to English
+rc3_storyboard_text_only,스토리보드 만들기는 글만 씁니다. 그림은 그리지 않습니다.,,Making a storyboard writes text only. It draws no pictures.,,,,,,
+rc3_storyboard_text_only_cost,스토리보드 만들기는 글만 씁니다(약 {cost}). 그림은 그리지 않습니다.,,Making a storyboard writes text only (about {cost}). It draws no pictures.,,,,,,
+rc3_storyboard_partial_hint,보류된 샷 {held}개를 기다리지 않고 글을 먼저 쓸 수 있어요. 그림은 그리지 않아요. 보류된 샷은 사유가 해결될 때까지 그릴 수 없어요.,,You can have the text written without waiting for the {held} shots on hold. No pictures are drawn. Shots on hold cannot be drawn until their reasons are settled.,,,,,,
+rc3_storyboard_partial_run,준비된 샷 {n}개로 스토리보드 글 쓰기 · 약 {cost},,"Write the storyboard with the {n} ready shots, about {cost}",,,,,,
+rc3_storyboard_partial_step4,준비된 샷만으로 글을 쓰려면 먼저 연출 단계에서 카메라 위치를 정하고 연출을 다시 승인해 주세요.,,"To have the text written for the ready shots, first settle the camera side in the Direction step and approve the direction again.",,,,,,
+rc3_storyboard_waiting_facts,보류됨. 사유가 해결되면 그릴 수 있어요,,On hold until its reasons are settled,,,,,,
+rc3_review_storyboard_no_pictures,계속해도 그림은 그리지 않아요. 키프레임은 그다음에 직접 시작해요.,,Continuing draws no pictures. You start the keyframes yourself afterwards.,,,,,,
+rc3_keyframes_title,키프레임 그리기,,Draw the keyframes,,,,,,
+rc3_keyframes_intro,스토리보드는 글이에요. 아래 버튼을 누르기 전에는 그림을 그리지 않고 비용도 들지 않아요.,,The storyboard is text. Nothing is drawn or charged until you press the button below.,,,,,,
+rc3_keyframes_count_ready,준비됨 {n},,{n} ready,,,,,,
+rc3_keyframes_count_held,보류 {n},,{n} on hold,,,,,,
+rc3_keyframes_count_drawing,그리는 중 {n},,{n} being drawn,,,,,,
+rc3_keyframes_count_drawn,그려짐 {n},,{n} drawn,,,,,,
+rc3_keyframes_checking,그릴 수 있는 샷을 확인하는 중이에요…,,Checking which shots can be drawn…,,,,,,
+rc3_keyframes_check_failed,그릴 수 있는 샷을 확인하지 못했어요. 확인될 때까지 시작할 수 없어요.,,Could not check which shots can be drawn. Nothing can be started until that works.,,,,,,
+rc3_keyframes_check_again,다시 확인,,Check again,,,,,,
+rc3_keyframes_changed,그사이에 달라진 것이 있어서 아무것도 시작하지 않았어요. 바뀐 숫자를 확인하고 다시 눌러 주세요.,,"Something changed since you looked, so nothing was started. Look at the new numbers and press again.",,,,,,
+rc3_keyframes_start,키프레임 {n}장 그리기 · 약 {cost},,"Draw {n} keyframes, about {cost}",,,,,,
+rc3_keyframes_start_one,키프레임 {n}장 그리기 · 약 {cost},,"Draw {n} keyframe, about {cost}",,,,,,
+rc3_keyframes_redraws,검사에서 문제가 나온 그림은 자동으로 다시 그릴 수 있어요. 그러면 최대 {cost}가 더 들어요.,,A picture that fails its check may be redrawn automatically. That can add up to {cost}.,,,,,,
+rc3_keyframes_none_ready,지금 그릴 수 있는 샷이 없어요. 아래 항목을 먼저 해결해 주세요.,,No shot can be drawn right now. Settle the items below first.,,,,,,
+rc3_keyframes_not_started,시작하지 못한 샷: {shots},,Could not be started: {shots},,,,,,
+rc3_keyframes_reason_background,이 샷이 씬의 배경을 쓰지 않아요,,This shot does not use its scene's background,,,,,,
+rc3_keyframes_reason_direction_changed,글을 쓴 뒤에 이 샷의 연출이 바뀌었어요,,The direction of this shot changed after its text was written,,,,,,
+rc3_keyframes_reason_staging,이 샷의 인물 위치 정보가 오래됐어요,,The positions planned for this shot are out of date,,,,,,
+rc3_fact_object_design_missing,화면에 보이는 중요한 물건의 디자인이 아직 승인되지 않았어요,,An important object in view has no approved design yet,,,,,,
+rc3_fact_height_unknown,화면에 있는 인물의 키가 아직 승인되지 않았어요,,A person in view has no approved height yet,,,,,,

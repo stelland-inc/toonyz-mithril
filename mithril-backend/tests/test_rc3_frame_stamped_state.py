@@ -304,9 +304,8 @@ async def test_a_stamped_failure_queues_nothing_and_fails_the_frames_waiting_for
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stop", [{"status": "drawing", "jobId": "job-live"},
                                   {**WAITING, "jobId": "job-live"},
-                                  {**WAITING, "jobId": "job-pending"},
-                                  {"status": "done", "imageUrl": "u7"}])
-async def test_the_walk_stops_at_a_frame_being_drawn_held_by_a_live_job_or_drawn(stamped, monkeypatch, stop):
+                                  {**WAITING, "jobId": "job-pending"}])
+async def test_the_walk_stops_at_a_frame_being_drawn_or_held_by_a_live_job(stamped, monkeypatch, stop):
     stamped.use("unknown state model", "SH005")
     frames, writes, created, _ = _chain(stamped, monkeypatch, {"SH006": WAITING, "SH007": stop, "SH008": WAITING})
 
@@ -315,6 +314,22 @@ async def test_the_walk_stops_at_a_frame_being_drawn_held_by_a_live_job_or_drawn
     message = stamped.failed[0][1]
     assert writes == [("SH006", _failed_with(message))] and created == []
     assert frames["SH007"] == stop and frames["SH008"] == WAITING
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("passed", [{"status": "done", "imageUrl": "u7", "imageKey": "k7"},
+                                    {"status": "queued", "waitingFor": "facts", "jobId": None}])
+async def test_the_walk_goes_past_a_drawn_or_held_frame_as_the_chain_does(stamped, monkeypatch, passed):
+    # 2026-12-17: the walk ended at a drawn frame because the chain did. A start can skip shots that are drawn or held
+    # by their facts, and the chain passes over them, so the ones waiting behind them are failed too, not left waiting.
+    stamped.use("unknown state model", "SH005")
+    frames, writes, created, _ = _chain(stamped, monkeypatch, {"SH006": WAITING, "SH007": passed, "SH008": WAITING})
+
+    await frame_handler.process_rc3_frame("frame-1")
+
+    failed = _failed_with(stamped.failed[0][1])
+    assert writes == [("SH006", failed), ("SH008", failed)] and created == []
+    assert frames["SH007"] == passed
 
 
 @pytest.mark.asyncio

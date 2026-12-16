@@ -645,11 +645,12 @@ async def carry_frames(
     storyboard_doc: dict[str, Any],
     sources: dict[str, dict[str, Any]],
     scene_texts: dict[str, dict[str, str]] | None = None,
+    skip: set[str] | None = None,
 ) -> list[str]:
     """#1027 S14: copy approved, current frames of an earlier storyboard whose inputs are identical.
 
-    Call after the new storyboard is stored and before frame jobs are queued; the caller skips the
-    returned shot IDs. A frame that cannot be written is simply not carried (a job draws it).
+    Call after the new storyboard is stored. A frame that cannot be written is simply not carried (a
+    person may draw it). ``skip``: shots the fact gate holds, which take no picture from anywhere.
 
     #1037 D9: with ``scene_texts`` (gate on) a frame also needs the same ``sceneText`` record.
     """
@@ -698,6 +699,8 @@ async def carry_frames(
     carried = rc3_carry.frame_carry(new_frames, candidates)
     written: list[str] = []
     for shot_id, doc in carried.items():
+        if skip and shot_id in skip:
+            continue
         approval = doc.get("approval")
         if isinstance(approval, dict) and "storyboardDigest" in approval:
             approval["storyboardDigest"] = storyboard_doc.get("storyboardDigest")

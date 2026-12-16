@@ -675,6 +675,8 @@ ROUTES = [
     ("direction", rc3_direction_jobs, "submit_rc3_direction_job", models.Rc3DirectionJobSubmitRequest, _RUN),
     ("storyboard", rc3_storyboard_jobs, "submit_rc3_storyboard_job", models.Rc3StoryboardJobSubmitRequest, _DIR),
     ("frame", rc3_frame_jobs, "submit_rc3_frame_job", models.Rc3FrameJobSubmitRequest, {**_SB, "shot_id": "sh"}),
+    ("frames-readiness", rc3_frame_jobs, "rc3_frames_readiness", models.Rc3FramesReadinessRequest, _SB),
+    ("frames-start", rc3_frame_jobs, "start_rc3_frames", models.Rc3FramesStartRequest, {**_SB, "shot_ids": ["sh"]}),
     ("video-request", rc3_video_request_jobs, "submit_rc3_video_request_job",
      models.Rc3VideoRequestJobSubmitRequest, {**_SB, "budget_usd": 1.0}),
     ("clip", rc3_clip_jobs, "submit_rc3_clip_job", models.Rc3ClipJobSubmitRequest,
@@ -888,42 +890,38 @@ async def test_may_use_series_raises_a_failed_read(env):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("submitter", ["u1", "a1"], ids=["owner", "admin"])
-async def test_storyboard_to_frame_runs_under_the_submitter_and_keeps_the_series(worker, monkeypatch, solved,
-                                                                                 submitter):
-    """The storyboard job queues its frame jobs under its own user; each frame job then passes the series check for
-    that user and its camera shadow reads the series' rooms."""
-    from app.workers.handlers import rc3_storyboard_generation as storyboard
+async def test_started_frames_run_under_the_submitter_and_keep_the_series(worker, monkeypatch, solved, submitter):
+    """2026-12-17: a person starts the keyframes (the storyboard job queued them before). Each frame job is created under
+    the user who started it, passes the series check for that user, and its camera shadow reads the series' rooms."""
+    from app.services import rc3_keyframe_start as keyframes
 
     project_id = "own-series" if submitter == "u1" else "theirs-in-series"
     series = PROJECTS[project_id]["seriesId"]
-    monkeypatch.setattr(storyboard.settings, "rc3_sequential_keyframes_enabled", False)
+    monkeypatch.setattr(keyframes.get_settings(), "rc3_sequential_keyframes_enabled", False)
+    shots = [{"shotId": s, "order": i, "state": "ready", "reasons": []} for i, s in enumerate(("sh1", "sh2"))]
 
-    class Runs:
-        async def upsert_frame(self, *args, **kwargs):
-            return None
+    async def load(queue, runs, ids):
+        return {"direction": {}, "storyboard": {}, "shot_ids": ["sh1", "sh2"], "frames": {}, "facts": {},
+                "carriers": set(), "readiness": {"storyboardDigest": "g", "shots": shots}}
 
+    monkeypatch.setattr(keyframes, "_load", load)
     frame_results = []
 
-    async def enqueue_frame(job_id):  # the broker: the frame task in its own task
+    async def enqueue(job_id):  # the broker: the frame task in its own task
         frame_results.append(await worker.run("process_rc3_frame_job", job_id))
 
-    monkeypatch.setattr(storyboard, "enqueue_frame", enqueue_frame)
-
-    async def storyboard_body(job):
-        return await storyboard.queue_storyboard_frames(
-            worker.queue, Runs(), job.user_id, job.project_id, "r1", "d1", "sb1",
-            {"frames": [{"shot_id": "sh1"}, {"shot_id": "sh2"}]})
+    async def pay(count):
+        assert count == 2
 
     async def frame_body(job):
         return (await _shadow(job.project_id)())["status"]
 
-    worker.install(_task("process_rc3_storyboard_job"), storyboard_body)
     worker.install(_task("process_rc3_frame_job"), frame_body)
-    worker.queue.jobs["j1"] = job_of(submitter, project_id, kind="RC3_STORYBOARD")
 
-    result = await worker.run("process_rc3_storyboard_job")
+    result = await keyframes.start(worker.queue, SimpleNamespace(), submitter, project_id, "r1", "d1", "sb1", "g",
+                                   ["sh1", "sh2"], pay=pay, enqueue=enqueue)
 
-    assert result["got"] == (["sh1", "sh2"], [])
+    assert result == {"queued": ["sh1", "sh2"], "waiting": [], "skipped": [], "failed": []}
     assert [(kind, user) for kind, user, _ in worker.queue.created] == [("RC3_FRAME", submitter)] * 2
     assert [r["got"] for r in frame_results] == ["solved", "solved"]
     assert Bible.roots.count(f"series/{series}") == 2  # each frame read the series' rooms
@@ -948,7 +946,7 @@ async def test_frame_to_next_frame_runs_under_the_submitter_and_keeps_the_series
             return {"direction": {}}
 
         async def get_frame(self, *ids):
-            return {}
+            return {"status": "queued", "waitingFor": "previous_shot"}  # started by a person, waiting its turn
 
     async def frame_body(job):
         status = (await _shadow(job.project_id)())["status"]

@@ -883,11 +883,7 @@ def _storyboard(monkeypatch, package, reply_frames=None):
             state.frame_jobs.append(request.shot_id)
             return type("Job", (), {"id": f"frame-{request.shot_id}"})()
 
-        async def enqueue(job_id):
-            pass
-
         monkeypatch.setattr(handler, "call_stage", call_stage)
-        monkeypatch.setattr(handler, "enqueue_frame", enqueue)
         state.queue.create_rc3_frame_job = create_rc3_frame_job
     return state
 
@@ -924,7 +920,7 @@ async def test_without_the_package_the_storyboard_job_stops_before_05(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_05_words_against_an_approved_outfit_join_check_errors(monkeypatch, registered):
+async def test_05_words_against_an_approved_outfit_in_every_shot_join_check_errors(monkeypatch, registered):
     from app.services import rc4_fact_gate as service
     from app.workers.handlers import rc3_storyboard_generation as handler
 
@@ -948,6 +944,80 @@ async def test_05_words_against_an_approved_outfit_join_check_errors(monkeypatch
     found = doc["factGate"]["shots"]["S02_SH01"]["findings"]
     assert [(f["code"], f["step"]) for f in found if f["level"] == g.HOLD] == [(g.OUTFIT_CONFLICT, "step5")]
     assert doc["factGate"]["shots"]["S02_SH01"]["versions"]["records"]
+
+
+def _all_frames(doc: dict, **changed) -> list[dict]:
+    """05's reply for every shot of the Direction; ``changed``: a shot's own start state."""
+    return [{"shot_id": s["shot_id"], "asset_ids": list(s["asset_ids"]),
+             "start_state": changed.get(s["shot_id"], "Mina waits."), "visual_instruction": "Draw the moment."}
+            for s in doc["direction"]["shots"]]
+
+
+async def _partial(monkeypatch, *, on=True, package=(SCENE_PACKAGE, None), status="ready", **changed):
+    """The storyboard job on the scene whose hallway shots are held, with the person's choice to write it anyway."""
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    doc = _scene()
+    state = _storyboard(monkeypatch, package, reply_frames=_all_frames(doc, **changed))
+    state.runs.storyboard["continueWithHeld"] = on
+    return state, await handler.process_rc3_storyboard("sb-1")
+
+
+@pytest.mark.asyncio
+async def test_with_the_persons_choice_05_runs_and_the_held_shots_stay_held(monkeypatch, registered):
+    """2026-12-17: one held shot stopped the whole episode before 05. With ``continueWithHeld`` the text is written; the
+    held shots keep their holds and reasons, the others are clean, and still no keyframe is queued."""
+    state, result = await _partial(monkeypatch)
+    assert len(state.sent) == 1 and result["storyboard_status"] == "ready" and result["check_errors"] == []
+    doc = _final(state)
+    assert doc["status"] == "ready" and doc["checkErrors"] == [] and doc["storyboard"]["frames"]
+    assert set(doc["factGate"]["held"]) == HALLWAY_SHOWN and doc["factGate"]["status"] == g.HELD
+    assert state.frame_jobs == [] and result["frames_queued"] == []
+
+
+@pytest.mark.asyncio
+async def test_without_the_choice_a_held_shot_still_stops_before_05(monkeypatch, registered):
+    state, result = await _partial(monkeypatch, on=False)
+    assert state.sent == [] and result["storyboard_status"] == "review" and g.PLACE_NOT_APPROVED in result["check_errors"]
+
+
+@pytest.mark.asyncio
+async def test_the_choice_never_pays_for_a_storyboard_with_no_shot_to_draw(monkeypatch, registered):
+    state, result = await _partial(monkeypatch, package=(None, "OFF"))
+    assert state.sent == [] and g.SOURCE_UNAVAILABLE in result["check_errors"]
+
+
+@pytest.mark.asyncio
+async def test_a_word_05_got_wrong_in_one_shot_holds_that_shot_and_keeps_the_rest(monkeypatch, registered):
+    """2026-12-17: one shot's outfit words put the code in ``checkErrors``, so the whole paid storyboard could not be
+    used. The hold stays on the shot, with its step and reason; the storyboard is ready for the others."""
+    _looks(monkeypatch, {"C_MINA": "grey hoodie, blue jeans", "C_JUN": "dark coat"})
+    state, result = await _partial(monkeypatch, S02_SH01="Mina wears a long red dress.")
+    doc = _final(state)
+    assert result["check_errors"] == [] and doc["status"] == "ready"
+    assert set(doc["factGate"]["held"]) == HALLWAY_SHOWN | {"S02_SH01"}
+    assert (g.OUTFIT_CONFLICT, "step5") in {(f["code"], f["step"]) for f in
+                                            doc["factGate"]["shots"]["S02_SH01"]["findings"]}
+
+
+@pytest.mark.asyncio
+async def test_a_held_shot_takes_no_earlier_picture(monkeypatch, registered):
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    seen = {}
+
+    async def carry(*_args, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(handler.settings, "rc3_per_shot_currency_enabled", True)
+    monkeypatch.setattr(handler, "carry_frames", carry)
+    doc = _scene()
+    state = _storyboard(monkeypatch, (SCENE_PACKAGE, None), reply_frames=_all_frames(doc))
+    monkeypatch.setattr(handler.settings, "rc3_per_shot_currency_enabled", True)  # the harness turns it off
+    state.runs.storyboard["continueWithHeld"] = True
+    await handler.process_rc3_storyboard("sb-1")
+    assert seen["skip"] == HALLWAY_SHOWN
 
 
 @pytest.mark.asyncio

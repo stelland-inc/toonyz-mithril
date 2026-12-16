@@ -503,7 +503,7 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
          entry_states: dict[str, str] | None = None):
     """CD-106's storyboard job with the facts on and a ready 05 reply: one frame per shot (``frames`` overrides a
     shot's ``(start_state, visual_instruction)``); ``entry_states`` sets Direction's entry state of a shot. Spies
-    record the gate's calls, the frame jobs and the enqueued frames."""
+    record the gate's calls and any frame job (2026-12-17: a storyboard never creates one)."""
     from app.workers.handlers import rc3_storyboard_generation as handler
     from tests.test_cd106_shot_facts_off_baseline import storyboard_job
 
@@ -518,7 +518,7 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
     shot_ids = [s["shot_id"] for s in state.runs.direction["direction"]["shots"]]
     reply_frames = [{"shot_id": s, "asset_ids": [], "start_state": (frames or {}).get(s, ("Mina waits.", ""))[0],
                      "visual_instruction": (frames or {}).get(s, ("", "Draw the moment."))[1]} for s in shot_ids]
-    state.frame_jobs, state.enqueued, state.gate_calls = [], [], []
+    state.frame_jobs, state.gate_calls = [], []
 
     async def call_stage(recorder, **kwargs):
         state.sent.append({k: copy.deepcopy(v) for k, v in kwargs.items()
@@ -529,9 +529,6 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
         state.frame_jobs.append(request.shot_id)
         return type("Job", (), {"id": f"frame-{request.shot_id}"})()
 
-    async def enqueue(job_id):
-        state.enqueued.append(job_id)
-
     for name in ("before_storyboard", "after_storyboard"):
         real = getattr(gate, name)
 
@@ -541,7 +538,6 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
 
         monkeypatch.setattr(gate, name, spy)
     monkeypatch.setattr(handler, "call_stage", call_stage)
-    monkeypatch.setattr(handler, "enqueue_frame", enqueue)
     state.queue.create_rc3_frame_job = create_rc3_frame_job
     state.shot_ids = shot_ids
     return state
@@ -568,7 +564,7 @@ async def test_switch_off_the_job_is_unchanged_and_the_gate_is_never_called(monk
     result = await _run()
     assert off.gate_calls == []
     assert all("consistency" not in w for w in off.runs.writes)
-    assert result["check_errors"] == [] and off.frame_jobs == off.shot_ids  # as before CD-109: nothing blocks
+    assert result["check_errors"] == [] and off.frame_jobs == []  # as before CD-109: nothing blocks
     clean_off = _job(monkeypatch, False)
     await _run()
     clean_on = _job(monkeypatch, True)
@@ -592,7 +588,7 @@ async def test_switch_on_a_direction_contradiction_stops_the_job_before_05(monke
     result = await _run()
     assert state.sent == []  # 05 is never called
     assert state.gate_calls == ["before_storyboard"]
-    assert state.frame_jobs == [] and state.enqueued == []
+    assert state.frame_jobs == []
     assert result == {"job_id": "sb-1", "status": "completed", "storyboard_status": "review",
                       "check_errors": [gate.DIRECTION_DOOR_STATE], "frames_queued": [], "frames_carried": [],
                       "frames_not_queued": []}
@@ -610,7 +606,7 @@ async def test_switch_on_a_storyboard_contradiction_queues_no_frame(monkeypatch,
     state = _job(monkeypatch, True, CONTRADICTING_FRAME)
     result = await _run()
     assert len(state.sent) == 1 and state.gate_calls == ["before_storyboard", "after_storyboard"]
-    assert state.frame_jobs == [] and state.enqueued == [] and result["frames_queued"] == []
+    assert state.frame_jobs == [] and result["frames_queued"] == []
     assert result["check_errors"] == [gate.STORYBOARD_SHOT_SIZE]
     write = next(w for w in state.runs.writes if "storyboard" in w)
     assert write["checkErrors"] == [gate.STORYBOARD_SHOT_SIZE]
@@ -622,11 +618,11 @@ async def test_switch_on_a_storyboard_contradiction_queues_no_frame(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_switch_on_a_clean_storyboard_queues_every_frame_as_before(monkeypatch, registered):
+async def test_switch_on_a_clean_storyboard_is_ready_and_draws_nothing(monkeypatch, registered):
     state = _job(monkeypatch, True, {"S02_SH01": ("Mina wakes.", "Medium shot of Mina.")})  # one class: a warning
     result = await _run()
-    assert result["check_errors"] == [] and state.frame_jobs == state.shot_ids
-    assert state.enqueued == [f"frame-{s}" for s in state.shot_ids]
+    # 2026-12-17: these tests pinned one frame job per shot of a clean storyboard; a person starts them now.
+    assert result["check_errors"] == [] and result["storyboard_status"] == "ready" and state.frame_jobs == []
     record = next(w for w in state.runs.writes if "storyboard" in w)["consistency"]
     assert record["passed"] is True
     assert [(f["shot_id"], f["code"], f["level"]) for f in record["after"]] == [
@@ -641,7 +637,7 @@ async def test_switch_on_without_the_facts_switch_the_gate_does_not_run(monkeypa
     monkeypatch.setattr(handler.settings, CARRY, False)
     result = await _run()
     assert state.gate_calls == [] and all("consistency" not in w for w in state.runs.writes)
-    assert result["check_errors"] == [] and state.frame_jobs == state.shot_ids
+    assert result["check_errors"] == [] and state.frame_jobs == []
 
 
 @pytest.mark.asyncio
@@ -680,7 +676,7 @@ async def test_switch_on_without_any_facts_the_record_lists_every_shot_unchecked
     on = _job(monkeypatch, True)
     monkeypatch.setattr(handler.rc3_handoff_carry, "shot_facts", no_facts)
     result = await _run()
-    assert on.sent == off.sent and result["check_errors"] == [] and on.frame_jobs == on.shot_ids
+    assert on.sent == off.sent and result["check_errors"] == [] and on.frame_jobs == []
     assert _without_consistency(on.runs.writes) == _without_consistency(off.runs.writes)
     record = next(w for w in on.runs.writes if "storyboard" in w)["consistency"]
     assert record["before"] == [] and record["after"] == [] and record["passed"] is True

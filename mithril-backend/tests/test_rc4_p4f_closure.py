@@ -217,6 +217,17 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # The approved place record's own names for staging's zones, put on the loaded Direction; no state is decided.
     "app/core/rc4_place_names.py::zone_names": (CONSUMER, None, "the graph's zones and its assets"),
     "app/core/rc4_place_names.py::named": (CONSUMER, None, "zone_names"),
+    # Starting keyframes (2026-12-17): which shots may be drawn is the gate's own answer, read before any job exists.
+    "app/services/rc3_keyframe_start.py::fact_shots": (CONSUMER, None, "the service's storyboard_shots, _with_pictures"),
+    "app/services/rc3_keyframe_start.py::_with_pictures": (CONSUMER, None, "shot_spec (who staging leaves out)"),
+    "app/services/rc3_keyframe_start.py::refuse_held": (CONSUMER, None, "fact_shots, for a shot the storyboard held"),
+    "app/services/rc3_keyframe_start.py::_load": (CONSUMER, None, "fact_shots"),
+    "app/services/rc3_keyframe_start.py::readiness": (CONSUMER, None, "_load"),
+    "app/services/rc3_keyframe_start.py::start": (CONSUMER, None, "_load"),
+    "app/api/routes/rc3_frame_jobs.py::rc3_frames_readiness": (CONSUMER, None, "the service's readiness"),
+    "app/api/routes/rc3_frame_jobs.py::start_rc3_frames": (CONSUMER, None, "the service's start"),
+    "app/api/routes/rc3_frame_jobs.py::submit_rc3_frame_job": (CONSUMER, None, "refuse_held"),
+    W + "rc3_frame_generation.py::_start_next_frame": (CONSUMER, None, "refuse_held, for the next shot of the chain"),
     "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
     # World builder (section 3): the Step 3 editor's lists of the Direction's spots and doors, read through the scene
     # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.

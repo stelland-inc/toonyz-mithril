@@ -76,6 +76,7 @@ from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
     JobQueueService,
+    Rc3StoryboardRefused,
     get_job_queue_service,
     get_rc3_run_service,
     live_asset_sources,
@@ -1637,39 +1638,67 @@ async def enqueue_frame(job_id: str) -> None:
 
 async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None:
     """Batch 3: queue the next shot of this frame's scene, drawn or failed alike, so a failure
-    never stalls the scene. A next frame already done or drawing is left alone.
+    never stalls the scene.
+
+    A first drawing queues only the shots a person started and that wait their turn (``waitingFor: previous_shot``,
+    ``rc3_keyframe_start``). It passes over the others: a shot that has its picture, one held by its facts, one nobody
+    asked to draw, and one being drawn on its own. It stops at a shot another chain is drawing: that one goes on from
+    there.
 
     A redraw chain (``rc3_chain_redraw``, intent rc3-redraws-run-out-of-order) redraws a next frame
     that is done too, so "redraw from here" goes down the scene one shot at a time, each drawn from
     the new frame before it. QA Q2's PD clicked Redraw on each shot in turn, before the one before it
-    had finished, and every frame was drawn with no previous shot to follow."""
+    had finished, and every frame was drawn with no previous shot to follow. It passes over a held shot too."""
+    from app.services import rc3_keyframe_start as keyframes
+
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
     redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
-        direction_doc = await runs.get_direction(*ids) or {}
-        if settings.rc3_world_model_enabled:
-            # World model: a scene that goes on in the same place follows the last frame of the scene before.
-            after = rc3_world_model.chain_next(direction_doc.get("direction"), job.rc3_shot_id)
-        else:
-            _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
-        if not after:
+        direction = (await runs.get_direction(*ids) or {}).get("direction")
+        shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
+        while True:
+            after = keyframes.after(direction, shot_id)
+            if not after or after in seen:
+                return
+            seen.add(after)
+            shot_id = after
+            existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
+            live = await keyframes.live_job(job_queue_service, existing)
+            if live is not None and getattr(live, "rc3_chain", False):
+                return
+            if live is not None or existing.get("status") == "drawing":
+                continue
+            waiting = existing.get("waitingFor") if existing.get("status") == "queued" else None
+            if waiting == keyframes.FACTS or (not redraw and waiting != keyframes.PREVIOUS_SHOT):
+                continue
+            try:
+                await keyframes.refuse_held(runs, *ids, job.rc3_storyboard_id, after)
+                next_job = await job_queue_service.create_rc3_frame_job(
+                    Rc3FrameJobSubmitRequest(
+                        project_id=job.project_id,
+                        run_id=job.rc3_run_id,
+                        direction_id=job.rc3_direction_id,
+                        storyboard_id=job.rc3_storyboard_id,
+                        shot_id=after,
+                        chain=True,
+                        redraw_following=redraw,
+                        only_undrawn=not redraw,
+                    ),
+                    job.user_id,
+                )
+            except Rc3StoryboardRefused as refused:
+                if refused.reason not in keyframes.SHOT_REASONS:
+                    raise
+                # Only this shot cannot be drawn (its facts are held, or its text changed): it says why, the rest go on.
+                logger.info(f"[RC3-FRAME] the chain passes over shot {after}: {refused}")
+                if refused.reason == "shot_held" and not existing.get("imageKey"):
+                    await keyframes.hold(runs, (*ids, job.rc3_storyboard_id), after, existing.get("order") or 0, None)
+                elif refused.reason != "frame_drawn":
+                    await runs.upsert_frame(*ids, job.rc3_storyboard_id, after,
+                                            {"status": "failed", "waitingFor": None, "error": str(refused)})
+                continue
+            await enqueue_frame(next_job.id)
             return
-        existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
-        if existing.get("status") == "drawing" or (existing.get("status") == "done" and not redraw):
-            return
-        next_job = await job_queue_service.create_rc3_frame_job(
-            Rc3FrameJobSubmitRequest(
-                project_id=job.project_id,
-                run_id=job.rc3_run_id,
-                direction_id=job.rc3_direction_id,
-                storyboard_id=job.rc3_storyboard_id,
-                shot_id=after,
-                chain=True,
-                redraw_following=redraw,
-            ),
-            job.user_id,
-        )
-        await enqueue_frame(next_job.id)
     except Exception:
         logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
 
@@ -1680,11 +1709,10 @@ async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str,
     waiting for the shot before it and held by no live job (``_claim_frame``'s rule: a missing or finished job holds
     nothing) is failed with the same message, so the chain's end is visible. Everything else is left as it is: a
     frame drawn, being drawn or held by a live job, the shots before this one, other scenes. The walk ends where the
-    chain would have: at a frame being drawn or held by a live job, or at a drawn one (a redraw chain goes on past
-    it, leaving it drawn). Fail-open, as ``_start_next_frame``. Phase B review M-4 (M-a): a frame CC-3 refused stops its
+    chain would have: at a frame being drawn or held by a live job. Like the chain, it goes on past a drawn frame and a
+    frame held by its facts, leaving both as they are. Fail-open, as ``_start_next_frame``. Phase B review M-4 (M-a): a frame CC-3 refused stops its
     chain the same way, each failed frame given ``error_code`` (``step3_changed``) for the page's words."""
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
-    redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
         direction = (await runs.get_direction(*ids) or {}).get("direction")
         shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
@@ -1702,8 +1730,6 @@ async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str,
                 held = await job_queue_service.get_job(frame["jobId"])
                 holder = {"status": getattr(held.status, "value", held.status)} if held else None
             if frame.get("status") == "drawing" or JobQueueService.frame_is_held(frame, holder, job.id):
-                return
-            if frame.get("status") == "done" and not redraw:
                 return
             if frame.get("status") == "queued" and frame.get("waitingFor") == "previous_shot":
                 await runs.upsert_frame(*ids, job.rc3_storyboard_id, after, {

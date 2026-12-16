@@ -118,12 +118,21 @@ export function useRc3StoryboardOrchestrator({
     };
   }, [projectId, runId, directionId, enabled]);
 
-  const submitJob = useCallback(async (): Promise<SubmitJobResponse> => {
+  /**
+   * Writes the storyboard text; no picture is drawn. `continueWithHeld`: the person chose to write it although the fact
+   * check holds some shots (the others can then be drawn).
+   */
+  const submitJob = useCallback(async (options?: { continueWithHeld?: boolean }): Promise<SubmitJobResponse> => {
     try {
       const response = await fetch('/api/rc3-storyboard/orchestrator/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, runId, directionId }),
+        body: JSON.stringify({
+          projectId,
+          runId,
+          directionId,
+          ...(options?.continueWithHeld ? { continueWithHeld: true } : {}),
+        }),
       });
 
       const data = await response.json();

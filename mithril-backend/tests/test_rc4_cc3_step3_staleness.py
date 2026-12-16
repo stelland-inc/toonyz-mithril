@@ -239,7 +239,7 @@ def _dedent(func) -> str:
 
 
 @pytest.mark.parametrize("creator", [
-    fs._refuse_frame_change,
+    fs.storyboard_to_draw,  # _refuse_frame_change's storyboard-level refusals (2026-12-17: shared with the readiness)
     JobQueueService.create_rc3_storyboard_job,
     JobQueueService.create_rc3_video_request_job,
     JobQueueService.create_rc3_clip_job,

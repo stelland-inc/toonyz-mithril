@@ -113,6 +113,8 @@ The graph is current only while `sceneGraphDigest == directionDigest`; editing a
 
 ## S4. Keyframes in order
 
+> 2026-12-17: a storyboard no longer queues its frames. A person starts them (`POST /rc3-frame-jobs/start`, `app/services/rc3_keyframe_start.py`); the order below is kept for the shots they confirm. The chain passes over a shot that is drawn, held by its facts, or that nobody started.
+
 - **Queueing.** With `RC3_SEQUENTIAL_KEYFRAMES_ENABLED`, `queue_storyboard_frames` queues only the first shot of each scene. Its jobs are flagged `rc3_chain`.
 - **Next frame.** When a chained frame finishes, the frame handler queues the next shot of the same scene, unless that frame is already done.
 - **Previous-shot reference.** A frame whose previous shot in the scene has a drawn image gets that image as one extra reference, role `previous_shot`. This applies to chained frames and to single redraws.
