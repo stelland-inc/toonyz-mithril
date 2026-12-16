@@ -20,6 +20,7 @@ from app.prompts.rc3_direction_craft import RC3_DIRECTION_CRAFT_RULES
 from app.prompts.rc3_direction_editor import RC3_DIRECTION_EDITOR_RULES
 from app.prompts.rc3_direction_reading import RC3_DIRECTION_READING_RULES, RC3_TAKE_RULES
 from app.prompts.rc3_direction_source import with_source
+from app.prompts.rc3_earlier_parts import EARLIER_PARTS_RULE
 from app.prompts.rc3_language import (
     ADAPTATION,
     DIRECTION,
@@ -109,6 +110,26 @@ def _render_adaptation_script_canon() -> str:
     RC4 addition: ``CANON_RULE`` is appended in Python, not in ``02_adaptation_script.txt``.
     """
     return _render_adaptation_script() + "\n\n" + CANON_RULE
+
+
+def _render_story_understanding_earlier() -> str:
+    """#1143: the story text, then the earlier-parts rule."""
+    return _render_story_understanding() + "\n\n" + EARLIER_PARTS_RULE
+
+
+def _render_adaptation_script_earlier() -> str:
+    """#1143: the script text, then the earlier-parts rule."""
+    return _render_adaptation_script() + "\n\n" + EARLIER_PARTS_RULE
+
+
+def _render_story_understanding_canon_earlier() -> str:
+    """#1143: the story text, the series canon rule, then the earlier-parts rule."""
+    return _render_story_understanding_canon() + "\n\n" + EARLIER_PARTS_RULE
+
+
+def _render_adaptation_script_canon_earlier() -> str:
+    """#1143: the script text, the series canon rule, then the earlier-parts rule."""
+    return _render_adaptation_script_canon() + "\n\n" + EARLIER_PARTS_RULE
 
 
 def _render_direction() -> str:
@@ -221,6 +242,54 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
 )
+# #1143: the four above with the earlier-parts rule last; chosen only when the payload carries `earlier_parts`.
+ACTIVE_RC3_STORY_UNDERSTANDING_EARLIER_PROMPT = PromptTemplate(
+    id="rc3_story_understanding_earlier",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_story_understanding_earlier,
+    _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, EARLIER_PARTS_RULE),
+)
+ACTIVE_RC3_ADAPTATION_SCRIPT_EARLIER_PROMPT = PromptTemplate(
+    id="rc3_adaptation_script_earlier",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_adaptation_script_earlier,
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, EARLIER_PARTS_RULE),
+)
+ACTIVE_RC3_STORY_UNDERSTANDING_CANON_EARLIER_PROMPT = PromptTemplate(
+    id="rc3_story_understanding_canon_earlier",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_story_understanding_canon_earlier,
+    _hash_extra=(
+        COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, CANON_RULE, EARLIER_PARTS_RULE,
+    ),
+)
+ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_EARLIER_PROMPT = PromptTemplate(
+    id="rc3_adaptation_script_canon_earlier",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_adaptation_script_canon_earlier,
+    _hash_extra=(
+        COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE, EARLIER_PARTS_RULE,
+    ),
+)
+
+
+def script_step_templates(canon: bool, earlier_parts: bool) -> tuple[PromptTemplate, PromptTemplate]:
+    """The 01 and 02 templates for what the payload carries."""
+    return {
+        (False, False): (ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT, ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT),
+        (True, False): (ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT, ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT),
+        (False, True): (ACTIVE_RC3_STORY_UNDERSTANDING_EARLIER_PROMPT, ACTIVE_RC3_ADAPTATION_SCRIPT_EARLIER_PROMPT),
+        (True, True): (
+            ACTIVE_RC3_STORY_UNDERSTANDING_CANON_EARLIER_PROMPT,
+            ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_EARLIER_PROMPT,
+        ),
+    }[(canon, earlier_parts)]
+
+
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",
     # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).

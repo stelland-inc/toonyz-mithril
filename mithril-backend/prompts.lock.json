@@ -151,9 +151,25 @@
     "hash": "a8119383a1c5",
     "version": "v3-en"
   },
+  "rc3_adaptation_script_canon_earlier": {
+    "hash": "95e4fff12cb8",
+    "version": "v1"
+  },
+  "rc3_adaptation_script_canon_earlier_en": {
+    "hash": "5a98e88eda82",
+    "version": "v1-en"
+  },
   "rc3_adaptation_script_canon_en": {
     "hash": "619d4d3274de",
     "version": "v6-en"
+  },
+  "rc3_adaptation_script_earlier": {
+    "hash": "4e9f6fac9a97",
+    "version": "v1"
+  },
+  "rc3_adaptation_script_earlier_en": {
+    "hash": "a2da07032902",
+    "version": "v1-en"
   },
   "rc3_adaptation_script_en": {
     "hash": "04c1f3dc9458",
@@ -1211,9 +1227,25 @@
     "hash": "08ca46da3141",
     "version": "v3"
   },
+  "rc3_story_understanding_canon_earlier": {
+    "hash": "17f52e65aa3f",
+    "version": "v1"
+  },
+  "rc3_story_understanding_canon_earlier_en": {
+    "hash": "885565f0a13e",
+    "version": "v1-en"
+  },
   "rc3_story_understanding_canon_en": {
     "hash": "2389e935b282",
     "version": "v3-en"
+  },
+  "rc3_story_understanding_earlier": {
+    "hash": "dee4d9c07237",
+    "version": "v1"
+  },
+  "rc3_story_understanding_earlier_en": {
+    "hash": "eb5dba37ea93",
+    "version": "v1-en"
   },
   "rc3_story_understanding_en": {
     "hash": "76619270c053",

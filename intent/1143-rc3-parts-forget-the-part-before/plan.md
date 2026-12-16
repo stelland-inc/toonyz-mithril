@@ -21,9 +21,10 @@ All in `mithril-backend/`.
 
 | File | Change | Req | Stage |
 |---|---|---|---|
-| `app/core/rc3_earlier_parts.py` (new) | Pure: choose runs, build both blocks, size limits, record, `EARLIER_PARTS_RULE` | R1–R8 | A |
-| `app/prompts/rc3_templates.py` | Four variants: 01 and 02, each with and without canon; a function that picks one | R10, R11, R15 | A |
-| `prompts.lock.json` | Entries for the four variants (`python -m scripts.prompts lock`) | R15 | A |
+| `app/core/rc3_earlier_parts.py` (new) | Pure: choose runs, build both blocks, size limits, record | R1–R8 | A |
+| `app/prompts/rc3_earlier_parts.py` (new) | `EARLIER_PARTS_RULE`, apart from the builder because CI's prompt job installs almost nothing | R10 | A |
+| `app/prompts/rc3_templates.py`, `registry.py` | Four variants: 01 and 02, each with and without canon; a function that picks one | R10, R11, R15 | A |
+| `prompts.lock.json` | Entries for the four variants and their automatic English siblings (`python -m scripts.prompts lock`) | R15 | A |
 | `app/core/rc3_script_step.py` | `ScriptInputs.earlier_parts` (default None), added to both payloads when set | R9–R11 | A |
 | `scripts/rc3_earlier_parts_trial.py` (new) | The trial (spec §6) | — | A |
 | `tests/test_rc3_earlier_parts.py` (new) | R1–R8, and the payloads and templates | R1–R11, R15 | A |

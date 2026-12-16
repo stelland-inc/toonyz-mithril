@@ -169,11 +169,14 @@ S2A_BLOCKING_TEMPLATES = {f"{t}_doorblock" for t in CD106_FACTS_TEMPLATES | CD11
 ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()} | {
     "id_converter_glossary_en", "id_converter_glossary_source_facts_en", "id_converter_glossary_source_facts_places_en",
 }
+# #1143: 01 and 02 with the earlier-parts rule, with and without the series canon; sent only with ``earlier_parts``.
+EARLIER_PARTS_TEMPLATES = {
+    f"{t}{canon}_earlier" for t in ("rc3_story_understanding", "rc3_adaptation_script") for canon in ("", "_canon")}
 LATER_TEMPLATES = (
     ENGLISH_1122_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
-    | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES
+    | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | EARLIER_PARTS_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

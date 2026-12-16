@@ -61,6 +61,8 @@ class ScriptInputs:
     provider_id: str
     model: str
     switches: ScriptSwitches
+    # #1143: what came before this part (``rc3_earlier_parts.build``), for 01 and 02; None sends nothing.
+    earlier_parts: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,7 @@ class Prepared:
     brief: dict[str, Any]  # after the voice-over override
     item_refs: Any
     canon_input: dict[str, Any]
+    earlier_input: dict[str, Any]
     fields: dict[str, Any]  # source.* and sourceItemRefs
     brief_fields: dict[str, Any] = field(default_factory=dict)  # brief and briefOverrides, when overridden
 
@@ -120,6 +123,7 @@ def prepare(inputs: ScriptInputs) -> Prepared:
         brief=brief,
         item_refs=item_refs,
         canon_input={"series_canon": inputs.canon} if inputs.canon else {},
+        earlier_input={"earlier_parts": inputs.earlier_parts} if inputs.earlier_parts else {},
         fields=fields,
         brief_fields=brief_fields,
     )
@@ -155,6 +159,7 @@ async def understand(inputs: ScriptInputs, prepared: Prepared, ask: Ask) -> Unde
             "source_bundle": rc3_script.build_source_bundle(prepared.paragraphs, inputs.glossary),
             "previous_state": inputs.previous_state,
             **prepared.canon_input,
+            **prepared.earlier_input,
         },
     )
     if reply["status"] == "blocked":
@@ -238,6 +243,7 @@ async def adapt(
             "source": paragraphs,
             "timing_feedback": None,
             **prepared.canon_input,
+            **prepared.earlier_input,
         },
     )
     script_issues = reply["issues"]

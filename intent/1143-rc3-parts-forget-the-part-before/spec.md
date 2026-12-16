@@ -118,7 +118,7 @@ Script step and handler:
 - R14. A run with a candidate gets no block.
 
 Prompts:
-- R15. The four new template variants are in the prompt lock. The existing ones do not change.
+- R15. The four new template variants, and the English sibling each gets automatically, are in the prompt lock. The existing ones do not change.
 
 ## 6. The trial
 
