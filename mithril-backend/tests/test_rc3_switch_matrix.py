@@ -32,6 +32,7 @@ recorded change of a request, never to make a failure pass.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from typing import Any
@@ -279,6 +280,36 @@ def test_the_request_record_changes_no_request():
     writes = sum(n.endswith(".firestore_refused") for n in on) - sum(n.endswith(".firestore_refused") for n in off)
     assert writes > 0, "the switch wrote no record: the test no longer reaches it"
     assert m.guard.attempts == []
+
+
+def test_a_png_is_digested_by_its_pixels_other_bytes_by_their_bytes():
+    """L5-15: the same pixels compressed otherwise (another zlib, another level) digest the same; another picture, a
+    JPEG and bytes that only start like a PNG are told apart by what they are."""
+    import io
+
+    from PIL import Image
+
+    def png(colour, **kw):
+        out = io.BytesIO()
+        Image.new("RGB", (16, 9), colour).save(out, format="PNG", **kw)
+        return out.getvalue()
+
+    a, b = png((10, 20, 30)), png((10, 20, 30), compress_level=1)
+    assert a != b and harness._digest_bytes(a) == harness._digest_bytes(b)
+    assert harness._digest_bytes(a).startswith("png:")
+    assert harness._digest_bytes(png((10, 20, 31))) != harness._digest_bytes(a)
+    rgba = io.BytesIO()
+    Image.new("RGBA", (16, 9), (10, 20, 30, 255)).save(rgba, format="PNG")
+    assert harness._digest_bytes(rgba.getvalue()) != harness._digest_bytes(a)  # the mode counts
+    wide = io.BytesIO()
+    Image.new("RGB", (9, 16), (10, 20, 30)).save(wide, format="PNG")
+    assert harness._digest_bytes(wide.getvalue()) != harness._digest_bytes(a)  # the size counts
+    jpeg = io.BytesIO()
+    Image.new("RGB", (16, 9), (10, 20, 30)).save(jpeg, format="JPEG")
+    assert harness._digest_bytes(jpeg.getvalue()) == "sha256:" + hashlib.sha256(jpeg.getvalue()).hexdigest()
+    stub = harness.PNG_SIGNATURE + b"not a picture"
+    assert harness._digest_bytes(stub) == "sha256:" + hashlib.sha256(stub).hexdigest()
+    assert harness._digest_bytes(b"") == "sha256:" + hashlib.sha256(b"").hexdigest()
 
 
 def _write(only_new: bool) -> None:
