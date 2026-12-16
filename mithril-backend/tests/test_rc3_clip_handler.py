@@ -56,6 +56,7 @@ class FakeSeedance:
     instances = []
     statuses = None
     tokens = 1_000_000
+    failure = "moderation"
 
     def __init__(self):
         self.submits = []
@@ -73,7 +74,7 @@ class FakeSeedance:
         self.polls += 1
         wanted = (FakeSeedance.statuses or ["completed"])[min(self.polls - 1, len(FakeSeedance.statuses or [1]) - 1)]
         if wanted == "failed":
-            return VideoStatusResult(job_id=job_id, status="failed", error="moderation")
+            return VideoStatusResult(job_id=job_id, status="failed", error=FakeSeedance.failure)
         if wanted == "completed":
             return VideoStatusResult(job_id=job_id, status="completed", total_tokens=FakeSeedance.tokens)
         return VideoStatusResult(job_id=job_id, status="running")
@@ -211,6 +212,7 @@ def env(monkeypatch):
     FakeSeedance.instances = []
     FakeSeedance.statuses = None
     FakeSeedance.tokens = 1_000_000
+    FakeSeedance.failure = "moderation"
     job = make_job()
     queue = FakeQueue(job)
     runs = FakeRuns()
@@ -522,6 +524,43 @@ async def test_a_redo_is_not_blocked_by_an_unknown_cost(env):
 
     assert result["status"] == "completed"
     assert env.runs.clips["SH1"]["costUnknown"] is False
+
+
+COPYRIGHT_REFUSAL = (
+    "The request failed because the output audio may be related to copyright restrictions. "
+    "Request id: 02179731798487200000000000000000000ffffc0a8b429b1fe08"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_copyright_refusal_gets_its_own_code_and_keeps_the_request_id(env):
+    # 2026-12-15 (owner): the page says "try again" for it; support still reads the provider's text.
+    FakeSeedance.statuses = ["failed"]
+    FakeSeedance.failure = COPYRIGHT_REFUSAL
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    error = env.runs.clips["SH1"]["error"]
+    assert error["code"] == handler.AUDIO_COPYRIGHT_REFUSED
+    assert "Request id: 0217973179848720" in error["message"]
+
+
+@pytest.mark.asyncio
+async def test_another_provider_failure_keeps_the_provider_error_code(env):
+    FakeSeedance.statuses = ["failed"]
+    result = await handler.process_rc3_clip("clip-SH1")
+
+    assert result["status"] == "failed"
+    assert env.runs.clips["SH1"]["error"]["code"] == "provider_error"
+
+
+def test_the_copyright_filter_counts_as_a_refusal():
+    # So the native fallback (#1041) and the reference-audio fallback re-render without the voice references.
+    from app.runtime import errors as runtime_errors
+
+    assert handler._is_moderation(COPYRIGHT_REFUSAL)
+    assert runtime_errors.classify(RuntimeError(COPYRIGHT_REFUSAL)) == runtime_errors.POLICY
+    assert not runtime_errors.retryable(RuntimeError(COPYRIGHT_REFUSAL))
 
 
 @pytest.mark.asyncio

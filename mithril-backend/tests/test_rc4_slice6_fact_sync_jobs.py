@@ -753,7 +753,9 @@ async def test_the_accept_route_off_asks_nothing_and_a_current_cut_is_accepted(m
     assert (await cut_route.accept_rc3_cut("cut-1", ec.REASON, ec.USER))["accepted"] and calls == []
     _switches(monkeypatch)
     assert (await cut_route.accept_rc3_cut("cut-1", ec.REASON, ec.USER))["accepted"] and len(calls) == 1
-    assert runs.final == ["u", "u"]
+    # Sandbox #1105 R2 (merged 2026-12-16): accepting a cut no longer makes it the project's final video, with the
+    # switch on or off; only a final approval writes finalVideoUrl (tests/test_rc3_export_check.py).
+    assert runs.final == []
 
 
 @pytest.mark.asyncio

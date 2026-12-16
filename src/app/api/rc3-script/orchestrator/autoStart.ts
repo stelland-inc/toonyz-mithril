@@ -30,9 +30,12 @@ export function submitError(
   estimateUsd?: number;
   committedUsd?: number;
   step3?: unknown;
+  notReady?: unknown;
+  review?: unknown;
 } {
   if (detail && typeof detail === "object") {
-    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd, step3 } = detail as Record<string, unknown>;
+    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd, step3, notReady, review } =
+      detail as Record<string, unknown>;
     return {
       error: typeof message === "string" && message ? message : fallback,
       ...(typeof code === "string" ? { code } : {}),
@@ -46,6 +49,9 @@ export function submitError(
       ...(typeof committedUsd === "number" ? { committedUsd } : {}),
       // `step3_not_ready` (E-04b): the characters the approval check found not approved yet.
       ...(step3 && typeof step3 === "object" ? { step3 } : {}),
+      // `storyboard_not_approved` (#1120) lists the shots that block and the reasons to look at.
+      ...(Array.isArray(notReady) ? { notReady } : {}),
+      ...(Array.isArray(review) ? { review } : {}),
     };
   }
   return { error: typeof detail === "string" && detail ? detail : fallback };

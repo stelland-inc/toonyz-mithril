@@ -2,7 +2,7 @@
 
 import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
-import { fetchRc3Identity, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import { fetchRc3Identity, isFaceHidden, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import {
   fetchRc3SheetLooks,
   fromRecordOf,
@@ -16,6 +16,7 @@ import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useProject } from '@/contexts/ProjectContext';
+import { projectOutputLanguage, type OutputLanguage } from '@/lib/rc3/outputLanguage';
 import {
   findPersonAssoc,
   personAssocMessage,
@@ -42,6 +43,7 @@ import {
   applyBackgroundSheetDraw,
   applyPropSheetDraw,
   markPropSheetDrawPending,
+  writeDescriptionEn,
   Rc3SheetRestoreError,
   restoreBackgroundSheet,
   restorePropSheet,
@@ -65,7 +67,8 @@ import {
   rc3RecordSheetPrompt,
   type Rc3LookSuggestion,
 } from '../utils/sheetPrompt';
-import { buildRc3SheetRows, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
+import { buildRc3SheetRows, copyOutdated, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
+import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 
 /**
@@ -112,6 +115,8 @@ export interface Rc3SheetState {
   styleDrift?: boolean;
   /** Background prompt sentences that mention a person (D11); the row offers "Remove and draw". */
   personSentences?: string[];
+  /** Every sentence of the description mentions a person: the row asks for a new description, not "Remove and draw". */
+  personNothingLeft?: boolean;
 }
 
 /** Why a restore failed (#1020 S7), or `generic` for anything else (network, rules). */
@@ -136,7 +141,7 @@ export type Rc3IdentityNotice =
   | { kind: 'unreadable' }
   | { kind: 'not_refreshed'; baseId: string; baseName: string }
   | { kind: 'unavailable'; baseId: string; baseName: string }
-  | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'sheet'; notSent: string[] };
+  | { kind: 'used'; baseId: string; baseName: string; imageUrl: string; source: 'face' | 'torso' | 'sheet'; notSent: string[] };
 
 /**
  * S3-005 review R-2: prompt text the PD left in the box that is not stored yet. `failed`: its save failed; `refused`: a
@@ -149,6 +154,28 @@ export interface Rc3UnsavedPrompt {
   refused: boolean;
 }
 
+/**
+ * #1121 D3, D6: asks the server for the set rewrite of a background's description. Returns it, or the reason the
+ * literal copy is used instead (a fallback from the server, a bad answer or a network error); never throws.
+ */
+async function requestBackgroundSet(projectId: string, description: string): Promise<{ en: string; ko: string } | string> {
+  try {
+    const res = await fetch('/api/rc3-background-set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId, description }),
+    });
+    if (!res.ok) return `http_${res.status}`;
+    const data = (await res.json()) as { en?: unknown; ko?: unknown; mode?: unknown; fallback?: unknown };
+    if (data.mode === 'set' && typeof data.en === 'string' && data.en && typeof data.ko === 'string' && data.ko) {
+      return { en: data.en, ko: data.ko };
+    }
+    return typeof data.fallback === 'string' ? data.fallback : 'invalid';
+  } catch {
+    return 'network_error';
+  }
+}
+
 export interface UseRc3Sheets {
   rows: Rc3SheetRow[];
   loading: boolean;
@@ -158,6 +185,10 @@ export interface UseRc3Sheets {
   states: Record<string, Rc3SheetState>;
   /** The style text a draw uses today: the project's, else the run brief's. Saved as `styleKeyword` (#1002). */
   styleText: string;
+  /** #1121: a background's English copy is a set rewrite (the switch is on), so its card shows what it is drawn as. */
+  backgroundSetText: boolean;
+  /** #1122: the language this project writes in, for what a card shows of a stored text. */
+  outputLanguage: OutputLanguage;
   refresh: () => Promise<void>;
   createEntries: () => Promise<void>;
   /**
@@ -202,8 +233,6 @@ export interface UseRc3Sheets {
    * failed, so a Draw of the row refuses until it is stored or dropped. Optional: page mocks may leave it out.
    */
   unsavedPrompt?: (row: Rc3SheetRow) => Rc3UnsavedPrompt | null;
-  /** The PD undid, by hand, an edit whose save failed: nothing is unsaved any more. */
-  promptUnchanged?: (row: Rc3SheetRow) => void;
   /** Upload reference images for a character / item row (at most 4 in all). */
   addReferences: (row: Rc3SheetRow, files: File[]) => Promise<void>;
   /** Save the prompt with its person sentences removed (as an edit), then draw (D11). */
@@ -277,7 +306,9 @@ const readAtPress: Rc3DrawIdentity = async (pid) => {
 class PersonGuardError extends Error {
   constructor(
     message: string,
-    readonly sentences: string[]
+    readonly sentences: string[],
+    /** Every sentence of the description mentions a person: removing them leaves nothing to draw. */
+    readonly nothingLeft = false
   ) {
     super(message);
   }
@@ -501,6 +532,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const acceptsRef = useRef(new Set<Promise<void>>());
   const [accepting, setAccepting] = useState<readonly string[]>([]);
 
+  // #1097: set below, once `latestRow` exists; the description save calls it through this ref.
+  const ensureDescriptionEnRef = useRef<(row: Rc3SheetRow) => Promise<string | null>>(async () => null);
+
   const saveDescriptionImpl = useCallback(
     async (row: Rc3SheetRow, value: string): Promise<boolean> => {
       if (!projectId || !row.docId) return false;
@@ -508,6 +542,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       try {
         if (row.kind === 'background') await updateBackground(projectId, row.docId, { description: value });
         else await updateProp(projectId, row.docId, { description: value });
+        const saved = value.trim() === '' ? null : { ...row, description: value };
         // A blank description falls back to the glossary on the next load; reload to show that.
         if (value.trim() === '') await refresh();
         else {
@@ -517,13 +552,15 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
               row.glossaryDescription ?? (row.description !== value.trim() ? row.description : null),
           });
         }
+        // #1097 D3/D4: the English copy follows the save without holding it open; a draw pressed meanwhile waits for it.
+        if (saved) void track(ensureDescriptionEnRef.current(saved));
         return true;
       } catch (err) {
         setState(key, { status: 'failed', error: message(err, 'Could not save the description.') });
         return false;
       }
     },
-    [projectId, patchRow, refresh, setState]
+    [projectId, patchRow, refresh, setState, track]
   );
 
   // S3-005 review R-2: a background's prompt is written in a transaction, which a conflict can make land after a later
@@ -744,15 +781,6 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const edit = promptEditsRef.current.get(projectKey(row));
     return edit && edit.text !== null ? { text: edit.text, failed: edit.error !== null, refused: edit.refused } : null;
   };
-  const promptUnchanged = useCallback(
-    (row: Rc3SheetRow) => {
-      const key = projectKey(row);
-      if (promptEditsRef.current.get(key)?.error == null) return;
-      setPromptEdit(key, null);
-      clearPromptError(row);
-    },
-    [projectKey, setPromptEdit, clearPromptError]
-  );
 
   const addReferencesImpl = useCallback(
     async (row: Rc3SheetRow, files: File[]) => {
@@ -822,13 +850,22 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const recordLookOf = (row: Rc3SheetRow, looks: Rc3SheetLooks | null) =>
     row.kind === 'character' ? sheetLookFor(looks, row.id) : null;
 
-  const defaultPrompt = (row: Rc3SheetRow, anchor = false, looks: Rc3SheetLooks | null = pageLooksRef.current): string => {
+  const defaultPrompt = (
+    row: Rc3SheetRow,
+    anchor = false,
+    looks: Rc3SheetLooks | null = pageLooksRef.current,
+    identityList: Rc3IdentityList | null = null
+  ): string => {
     const style = stylePrompt();
-    if (row.kind === 'background') return buildBgImagePrompt(style, row.description || row.label);
+    if (row.kind === 'background') {
+      return buildBgImagePrompt(style, promptDescription(row, { setText: Boolean(configRef.current?.backgroundSetText) }) || row.label);
+    }
     const ctx = {
       style,
       genre: rc3GenreLabel(pipelineSettingsRef.current?.genreHint),
       identityAssets: Boolean(configRef.current?.identityAssets),
+      // #1097 D10: the saved face-hidden constraint of the list the draw uses; no list is not hidden.
+      faceHidden: row.kind === 'character' && isFaceHidden(identityList?.records?.[row.id] ?? null),
       // S3-004b CP4.2 (O-11): the prompt guard never changes the request; the description is sent as it stands.
     };
     const look = recordLookOf(row, looks);
@@ -838,6 +875,68 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   /** The row as it is now, after any edit that finished since the caller captured it. */
   const latestRow = (row: Rc3SheetRow): Rc3SheetRow =>
     rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row;
+
+  /** #1097 D12: the English copy a prompt built from this row used, or null when it used the description itself. */
+  const copyUsed = (row: Rc3SheetRow): string | null => {
+    const used = promptDescription(row, { setText: Boolean(configRef.current?.backgroundSetText) });
+    return used !== row.description ? used : null;
+  };
+
+  // #1097 D3: translations running, by row and description, so a save and a draw of the same text share one call.
+  const descriptionEnRunsRef = useRef(new Map<string, Promise<string | null>>());
+  /**
+   * #1097 D3-D5: makes the English copy of the row's description when it has none or an outdated one, and writes it
+   * (with its basis) beside the Korean. Returns null when nothing failed (including nothing to do), else why. A failed
+   * or blocked translation writes nothing: the draw then sends the description as it stands (D4). The description
+   * itself is never written here, so typing done meanwhile is never replaced (D5).
+   */
+  const ensureDescriptionEn = (rowAtCall: Rc3SheetRow): Promise<string | null> => {
+    const row = latestRow(rowAtCall);
+    // Rows load the description trimmed, so the basis is stored trimmed too, or a reload would read it as outdated.
+    const source = row.description.trim();
+    // #1121 D2, D13: read at call time, so a save or draw sees the switch the page has now.
+    const setText = row.kind === 'background' && Boolean(configRef.current?.backgroundSetText);
+    if (!projectId || !row.docId || !source || !copyOutdated(row, { setText })) return Promise.resolve(null);
+    // The mode wanted is part of the key, so a literal run and a set run of the same text never share a promise.
+    const key = `${projectKey(row)}\u0000${source}${row.kind === 'background' ? `\u0000${setText ? 'set' : 'literal'}` : ''}`;
+    const running = descriptionEnRunsRef.current.get(key);
+    if (running) return running;
+    const docId = row.docId;
+    const run = (async (): Promise<string | null> => {
+      try {
+        // #1121 D2: a background with the switch on gets a set rewrite, Hangul or not.
+        if (setText) {
+          const set = await requestBackgroundSet(projectId, source);
+          if (typeof set !== 'string') {
+            const fields = { descriptionEnMode: 'set:v1' as const, descriptionSetKo: set.ko };
+            await writeDescriptionEn(projectId, row.kind, docId, { text: set.en, basis: source, mode: 'set:v1', setKo: set.ko });
+            patchRow(row, { descriptionEn: set.en, descriptionEnBasis: source, ...fields });
+            return null;
+          }
+          // D6, D12: today's path, marked literal so the next save or draw tries the rewrite again.
+          console.warn('[rc3-background-set] fell back to the literal copy:', set);
+        }
+        let copy = source;
+        if (containsHangul(source)) {
+          const result = await translateOnSave(source, 'image', projectId);
+          if (!result.translated) return 'The description could not be translated.';
+          copy = result.finalValue;
+        }
+        // A background copy is marked when it replaces a set copy (D13) or is a fallback (D6); every other copy has no mode.
+        const mode = setText || (row.kind === 'background' && row.descriptionEnMode === 'set:v1') ? ('literal' as const) : undefined;
+        await writeDescriptionEn(projectId, row.kind, docId, { text: copy, basis: source, ...(mode && { mode }) });
+        patchRow(row, { descriptionEn: copy, descriptionEnBasis: source, ...(mode && { descriptionEnMode: mode, descriptionSetKo: null }) });
+        return null;
+      } catch (err) {
+        return message(err, 'Could not save the English description.');
+      } finally {
+        descriptionEnRunsRef.current.delete(key);
+      }
+    })();
+    descriptionEnRunsRef.current.set(key, run);
+    return run;
+  };
+  ensureDescriptionEnRef.current = ensureDescriptionEn;
 
   /** Edited prompt as stored (D5), else the default built from the current description. */
   const promptToSend = (row: Rc3SheetRow): { prompt: string; edited: boolean } => {
@@ -856,7 +955,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   ): Rc3NextDrawing =>
     // C-12 (S3-202): a row with an approved look is drawn fresh from it, never from the PD's edit or a #1071 edit.
     rc3NextDrawing(recordLookOf(row, looks) ? rc3RecordRow(row) : row, {
-      defaultPrompt: (anchor) => defaultPrompt(row, anchor, looks),
+      defaultPrompt: (anchor) => defaultPrompt(row, anchor, looks, identityList),
       identityAssets: Boolean(configRef.current?.identityAssets),
       identityList,
       baseNames: Object.fromEntries(rowsRef.current.map((r) => [r.id, r.label])),
@@ -971,6 +1070,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           // C-12 review C12-R-L3: a sheet drawn from the record started from the record's words, not the card line (a
           // later #1071 edit compares with what the picture was drawn from).
           description: drawnLook ? drawnLook.text : row.description,
+          ...(!drawnLook && copyUsed(row) && { descriptionEn: copyUsed(row) as string }),
           references: refs,
           ...(fromRecordOn && { fromRecord: fromRecordOf(drawLooks ?? READ_FAILED, row.id) }),
         });
@@ -1012,7 +1112,14 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           personAssocSentences(original)
         );
       }
-      // The person-exclusion guard 400s on any mention of a person: drop those sentences, retry once.
+      // The person-exclusion guard 400s on any mention of a person: drop those sentences, retry once. When every
+      // sentence of the description has one, dropping them would send the template alone (style, "no characters",
+      // "wide shot"), and the model draws a character on a blank set: refuse instead, and show the sentences.
+      const description = promptDescription(row, { setText: Boolean(configRef.current?.backgroundSetText) }) || row.label;
+      const hit = findPersonAssoc(description);
+      if (hit && stripPersonAssoc(description) === description) {
+        throw new PersonGuardError(personAssocMessage(hit), personAssocSentences(description), true);
+      }
       const stripped = stripPersonAssoc(original);
       if (stripped !== original && findPersonAssoc(original) !== null) {
         used = stripped;
@@ -1030,6 +1137,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       prompt: used,
       // `draw` passes the row read after pending edits landed: the text this draw started from.
       description: row.description,
+      ...(copyUsed(row) && { descriptionEn: copyUsed(row) }),
       drawnAt: Date.now(),
       bgName: row.label,
       keepEdit: true,
@@ -1086,7 +1194,11 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           continue;
         }
         // S3 fallback: the row's text now, used only when the pending record is for another job.
-        const fallback = { description: row.description, references: row.referenceImageRefs };
+        const fallback = {
+          description: row.description,
+          ...(copyUsed(row) && { descriptionEn: copyUsed(row) }),
+          references: row.referenceImageRefs,
+        };
         void (async () => {
           try {
             // #1020 S4: one transaction lands the image, keeps the one it replaces, and stamps
@@ -1145,6 +1257,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           delete byRow[key];
           return { projectId, byRow };
         });
+        // #1097 D3: a row with no current English copy gets one first; a failure draws with the description (D4). A row
+        // with an edited prompt draws that prompt, not the description, so it needs no copy.
+        const beforeCopy = latestRow(rowAtClick);
+        if (!(beforeCopy.promptBasis && beforeCopy.prompt)) await ensureDescriptionEn(beforeCopy);
         const row = latestRow(rowAtClick);
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {
@@ -1159,6 +1275,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           status: 'failed',
           error: message(err, 'Sheet generation failed.'),
           ...(err instanceof PersonGuardError && err.sentences.length > 0 && { personSentences: err.sentences }),
+          ...(err instanceof PersonGuardError && err.nothingLeft && { personNothingLeft: true }),
         });
       } finally {
         drawingRef.current.delete(key);
@@ -1313,8 +1430,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   );
 
   return {
-    rows, loading, creating, error, states, styleText: stylePrompt(), refresh, createEntries, draw, defaultPrompt,
-    nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, promptUnchanged, addReferences, removeReference, removeAndDraw, restore, restoring,
+    rows, loading, creating, error, states, styleText: stylePrompt(), backgroundSetText: Boolean(configRef.current?.backgroundSetText), outputLanguage: projectOutputLanguage(currentProject), refresh, createEntries, draw, defaultPrompt,
+    nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
     // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
     ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),

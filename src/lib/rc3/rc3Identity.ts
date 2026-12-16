@@ -151,10 +151,13 @@ export interface Rc3VariantAnchorDetails {
   baseId: string;
   /** The name the sentence uses for the base. */
   baseName: string;
-  /** The picture sent first: the base's face crop, or its whole sheet when it has no usable crops. */
+  /**
+   * The picture sent first: the base's face crop, or its whole sheet when it has no usable crops. #1097 D14: for a row
+   * whose face is hidden, the base's neck-down (torso) crop instead of its face, else its sheet.
+   */
   imageUrl: string;
-  /** Which of the two `imageUrl` is. */
-  source: "face" | "sheet";
+  /** Which of these `imageUrl` is. */
+  source: "face" | "torso" | "sheet";
   /** The sentence added after the prompt. */
   sentence: string;
 }
@@ -165,7 +168,10 @@ const KEEP_IDENTITY =
   "Keep the identity anchor's hair colour, eye colour and face shape; change only what the age changes.";
 /** CC-12: the same sentence for a variant whose record says its hair colour changes with the age. */
 const KEEP_IDENTITY_NOT_HAIR = "Keep the identity anchor's eye colour and face shape; change only what the age changes.";
-const KEEPS = [KEEP_IDENTITY, KEEP_IDENTITY_NOT_HAIR];
+/** #1097 D14: the ending for a row whose face is hidden; nothing of the base's face is kept. */
+const KEEP_IDENTITY_FACE_HIDDEN =
+  "Keep the identity anchor's hair colour and build; take nothing of its face; change only what the age changes.";
+const KEEPS = [KEEP_IDENTITY, KEEP_IDENTITY_NOT_HAIR, KEEP_IDENTITY_FACE_HIDDEN];
 
 /**
  * VIS-08 / SER-04: what a variant's sheet draw is anchored on. The base character's face crop, or its
@@ -184,14 +190,17 @@ export function variantAnchorDetails(
   if (!baseId) return null;
   const base = list?.rows.find((r) => r.entityId === baseId);
   if (!base) return null;
-  const face = (base.usable && base.crops?.crops.face) || "";
-  const imageUrl = face || base.sheetImageRef;
+  // #1097 D14: a hidden face is anchored on the base's neck-down crop, as keyframes are (backend `rc3_identity.choose`).
+  const hidden = isFaceHidden(record);
+  const kind = hidden ? "torso" : "face";
+  const crop = (base.usable && base.crops?.crops[kind]) || "";
+  const imageUrl = crop || base.sheetImageRef;
   if (!imageUrl) return null;
   const name = baseNames[baseId] || base.name || baseId;
   const age = record?.ageNote?.trim();
   const sentence =
-    `${SAME_PERSON}${name}${age ? `, ${age}` : " at another age"}. ${KEEP_IDENTITY}`;
-  return { baseId, baseName: name, imageUrl, source: face ? "face" : "sheet", sentence };
+    `${SAME_PERSON}${name}${age ? `, ${age}` : " at another age"}. ${hidden ? KEEP_IDENTITY_FACE_HIDDEN : KEEP_IDENTITY}`;
+  return { baseId, baseName: name, imageUrl, source: crop ? kind : "sheet", sentence };
 }
 
 /**

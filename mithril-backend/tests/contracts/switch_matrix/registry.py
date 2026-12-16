@@ -232,6 +232,26 @@ SWITCHES: tuple[S, ...] = (
     S("rc3_world_guide_enabled", "C",
       "World model: a flat layout guide image rendered from the record for the shot's camera (MS and wider)",
       needs=("rc3_world_model_enabled",)),
+    # #1120: off leaves every request, refusal and stored write as before (tests/test_cd109_off_baseline.py); on,
+    # tests/test_cd109_keyframe_acceptance.py and tests/test_rc3_frame_approval.py.
+    S("rc3_keyframe_gate_warn_enabled", "C",
+      "#1120: with the CD-109 gate on, only a missing or failed picture blocks a frame; every judgement is a review "
+      "reason held until the director approves it; a background failing on doubled items alone is not 'people'; the "
+      "refusal names shots, not codes",
+      needs=("rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled", "rc3_scene_graph_enabled"),
+      # It acts inside CD-109's gate, so it shares what that gate shares. Sandbox sync 2026-12-16: driven with its needs
+      # it changes exactly CD-109's 72 requests, so it also shares the clip requests of the integration switches added
+      # since (hands off, age variants, crops, fact gate, fact sync, first-frame voice, pins, render contract, visual
+      # facts); declared here so each pair is recorded together.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled",
+                 "rc3_door_hands_off_enabled", "rc4_age_variants_enabled", "rc4_approved_crops_enabled",
+                 "rc4_fact_gate_enabled", "rc4_fact_sync_enabled", "rc4_first_frame_voiced_enabled",
+                 "rc4_picture_pins_enabled", "rc4_render_contract_enabled", "rc4_visual_facts_enabled")),
+    # #1121: read only by the page, through /rc3-approvals/config; no backend request changes. Its test is
+    # tests/test_rc3_background_set_text_switch.py.
+    S("rc3_background_set_text_enabled", "C",
+      "#1121: a background's English copy is a set-only rewrite made by the page; the config says whether to"),
     # Stream F1, adaptation fidelity: stored source-check data only, no provider request.
     S("rc4_adaptation_rules_enabled", "F1", "F1-02: deterministic adaptation findings in sourceChecks",
       needs=("rc3_source_checks_enabled",)),
@@ -553,4 +573,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # CC-5: read only by the Step 3 record routes and the config (the page), which the matrix does not drive. On and off:
     # tests/test_rc4_cc5_trait_classes.py and Step3CharacterRecords.outfits.test.tsx.
     "rc4_step3_outfit_states_enabled",
+    # #1121: read only by the page, through the config answer; no backend request reads it. Its test is
+    # tests/test_rc3_background_set_text_switch.py.
+    "rc3_background_set_text_enabled",
 })

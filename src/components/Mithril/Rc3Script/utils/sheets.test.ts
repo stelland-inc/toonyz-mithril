@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, keywordsToShow, KEYWORDS_SHOWN, scriptRefs } from './sheets';
+import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, copyOutdated, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs } from './sheets';
 
 const script = {
   scenes: [
@@ -695,5 +695,99 @@ describe('M1-8 keywordsToShow (OQ-4, K-3)', () => {
 
   it('ignores values that are not text', () => {
     expect(keywordsToShow([1, null, { a: 1 }, 'ok'] as unknown[], [])).toEqual({ shown: ['ok'], more: 0 });
+  });
+});
+
+describe('promptDescription (#1097 D2)', () => {
+  const row = (extra: object) => ({ description: '붉은 머리', descriptionEn: null, descriptionEnBasis: null, ...extra });
+  it('uses the copy while it was made from exactly this description', () => {
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '붉은 머리' }))).toBe('Red hair');
+  });
+  it('ignores spaces at the ends: a description saved with a newline still matches its trimmed reload', () => {
+    expect(promptDescription(row({ description: '붉은 머리\n', descriptionEn: 'Red hair', descriptionEnBasis: '붉은 머리' }))).toBe('Red hair');
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '붉은 머리 ' }))).toBe('Red hair');
+  });
+  it('falls back to the description when the copy is outdated, missing or empty', () => {
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '푸른 머리' }))).toBe('붉은 머리');
+    expect(promptDescription(row({}))).toBe('붉은 머리');
+    expect(promptDescription(row({ descriptionEn: '', descriptionEnBasis: '붉은 머리' }))).toBe('붉은 머리');
+    expect(promptDescription(row({ descriptionEn: 'Red hair', descriptionEnBasis: '' }))).toBe('붉은 머리');
+  });
+  it('rows read the copy from the doc, and only when both fields are there', () => {
+    const rows = (props: object[]) =>
+      buildRc3SheetRows({
+        script: { scenes: [{ location_ref: 'L_X', beats: [{ actor_refs: ['C_A'] }] }] } as never,
+        storyPack: {} as never, glossary: [], props: props as never, backgrounds: [], 
+      });
+    const withCopy = rows([{ id: 'p', name: 'C_A', category: 'character', description: 'd', descriptionEn: 'e', descriptionEnBasis: 'd' }]);
+    expect(withCopy[0]).toMatchObject({ descriptionEn: 'e', descriptionEnBasis: 'd' });
+    const half = rows([{ id: 'p', name: 'C_A', category: 'character', description: 'd', descriptionEn: 'e' }]);
+    expect(half[0]).not.toHaveProperty('descriptionEn');
+  });
+});
+
+describe('promptDescription and copyOutdated (#1121 D7, D13)', () => {
+  const bg = (extra: object = {}) => ({
+    kind: 'background' as const,
+    description: '카페',
+    descriptionEn: 'An empty cafe',
+    descriptionEnBasis: '카페',
+    ...extra,
+  });
+
+  it('promptDescription with no options is as before, whatever the mode', () => {
+    expect(promptDescription(bg({ descriptionEnMode: 'set:v1' }))).toBe('An empty cafe');
+    expect(promptDescription(bg({ descriptionEnMode: 'literal' }))).toBe('An empty cafe');
+    expect(promptDescription(bg())).toBe('An empty cafe');
+  });
+  it('promptDescription skips a set copy only for a background with the switch off', () => {
+    expect(promptDescription(bg({ descriptionEnMode: 'set:v1' }), { setText: false })).toBe('카페');
+    expect(promptDescription(bg({ descriptionEnMode: 'set:v1' }), { setText: true })).toBe('An empty cafe');
+    expect(promptDescription(bg({ descriptionEnMode: 'literal' }), { setText: false })).toBe('An empty cafe');
+    expect(promptDescription(bg({ kind: 'item', descriptionEnMode: 'set:v1' }), { setText: false })).toBe('An empty cafe');
+  });
+
+  it('copyOutdated: a missing, empty or other-basis copy is outdated for every kind', () => {
+    for (const kind of ['background', 'character', 'item'] as const) {
+      for (const setText of [true, false]) {
+        expect(copyOutdated(bg({ kind, descriptionEn: null }), { setText })).toBe(true);
+        expect(copyOutdated(bg({ kind, descriptionEn: '' }), { setText })).toBe(true);
+        expect(copyOutdated(bg({ kind, descriptionEnBasis: null }), { setText })).toBe(true);
+        expect(copyOutdated(bg({ kind, descriptionEnBasis: '바 ' }), { setText })).toBe(true);
+      }
+    }
+  });
+  it('copyOutdated: ignores spaces at the ends of the description and the basis', () => {
+    expect(copyOutdated(bg({ description: '카페\n', descriptionEnBasis: '카페 ', descriptionEnMode: 'set:v1' }), { setText: true })).toBe(false);
+  });
+  it('copyOutdated: a background wants set:v1 with the switch on, and anything else with it off', () => {
+    expect(copyOutdated(bg(), { setText: true })).toBe(true);
+    expect(copyOutdated(bg({ descriptionEnMode: 'literal' }), { setText: true })).toBe(true);
+    expect(copyOutdated(bg({ descriptionEnMode: 'set:v1' }), { setText: true })).toBe(false);
+    expect(copyOutdated(bg(), { setText: false })).toBe(false);
+    expect(copyOutdated(bg({ descriptionEnMode: 'literal' }), { setText: false })).toBe(false);
+    expect(copyOutdated(bg({ descriptionEnMode: 'set:v1' }), { setText: false })).toBe(true);
+  });
+  it('copyOutdated: characters and items follow the basis rule only', () => {
+    for (const kind of ['character', 'item'] as const) {
+      for (const setText of [true, false]) {
+        expect(copyOutdated(bg({ kind }), { setText })).toBe(false);
+        expect(copyOutdated(bg({ kind, descriptionEnMode: 'set:v1' }), { setText })).toBe(false);
+      }
+    }
+  });
+
+  it('rows read the mode and the Korean only when the doc has them', () => {
+    const rows = (backgrounds: object[]) =>
+      buildRc3SheetRows({
+        script: { scenes: [{ location_ref: 'L_X', beats: [] }] } as never,
+        storyPack: {} as never, glossary: [], props: [], backgrounds: backgrounds as never,
+      });
+    const bgDoc = { id: 'b', matchedLocationId: 'L_X', name: 'L_X', description: '카페', angles: [], descriptionEn: 'An empty cafe', descriptionEnBasis: '카페' };
+    const plain = rows([bgDoc]).find((r) => r.kind === 'background')!;
+    expect(plain).not.toHaveProperty('descriptionEnMode');
+    expect(plain).not.toHaveProperty('descriptionSetKo');
+    const set = rows([{ ...bgDoc, descriptionEnMode: 'set:v1', descriptionSetKo: '빈 카페' }]).find((r) => r.kind === 'background')!;
+    expect(set).toMatchObject({ descriptionEnMode: 'set:v1', descriptionSetKo: '빈 카페' });
   });
 });

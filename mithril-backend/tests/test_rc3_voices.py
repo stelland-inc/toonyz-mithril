@@ -14,6 +14,17 @@ PARITY = json.loads(
 )
 
 
+GENDER_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "voice_gender_cases.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", GENDER_CASES, ids=lambda c: c["text"] or "empty")
+def test_description_gender_reads_both_languages(case):
+    """#1122 R9: the same table as src/lib/rc3/voices.test.ts."""
+    assert rv.description_gender(case["text"]) == case["gender"]
+
+
 def test_list_is_six_female_six_male_and_one_narrator():
     voices = rv.load_voices()
     assert len(voices) == 13

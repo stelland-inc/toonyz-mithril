@@ -5,7 +5,7 @@ import {
   getObjectDesignSheetPrompt,
 } from '../../PropDesigner/types';
 import type { IdConverterEntity, Rc3Run } from '../../services/firestore/types';
-import type { Rc3SheetRow } from './sheets';
+import { promptDescription, type Rc3SheetRow } from './sheets';
 
 /** What the sheets step builds a character or item sheet prompt from, besides the row. */
 export interface Rc3PropSheetPromptContext {
@@ -15,6 +15,8 @@ export interface Rc3PropSheetPromptContext {
   genre: string;
   /** Audit P1.3 (VIS-04): identity assets on, so the sheet carries no printed text. */
   identityAssets: boolean;
+  /** #1097 D10: the character's face-hidden constraint is saved; the sheet uses the hidden-face layout. */
+  faceHidden?: boolean;
 }
 
 /**
@@ -25,13 +27,13 @@ export interface Rc3PropSheetPromptContext {
  */
 export function rc3PropSheetPrompt(row: Rc3SheetRow, anchor: boolean, ctx: Rc3PropSheetPromptContext): string {
   const { style, genre } = ctx;
-  const prop = { name: row.label, description: row.description };
+  const prop = { name: row.label, description: promptDescription(row) };
   // The object template already has its own `Style:` slot (#1001 D8).
   if (row.kind === 'item') return getObjectDesignSheetPrompt(prop, genre, style);
   // Uploaded references travel as identity anchors, so the box shows the anchor sentence (D2).
   // Audit P1.3 (VIS-04): with identity assets on, the sheet carries no printed text.
   const base = getCharacterDesignSheetPrompt(
-    prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets)
+    prop, genre, style, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets), Boolean(ctx.faceHidden)
   );
   return style ? `${base} Style: ${style}` : base;
 }
@@ -50,7 +52,8 @@ export function rc3RecordSheetPrompt(
 ): string {
   const { style, genre } = ctx;
   const base = getCharacterSheetFromRecordPrompt(
-    row.label, lookText, genre, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets)
+    row.label, lookText, genre, anchor || row.referenceImageRefs.length > 0, Boolean(ctx.identityAssets),
+    Boolean(ctx.faceHidden)
   );
   return style ? `${base} Style: ${style}` : base;
 }

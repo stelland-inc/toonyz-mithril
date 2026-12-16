@@ -50,6 +50,7 @@ import { Step3GateNotice, Step3GateWarning } from "./Step3GateNotice";
 import { Step3DirectionMark } from "./Step3PlanningMarks";
 import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
+import { approvalLabels, docVersions } from "../utils/revision";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 
@@ -59,6 +60,29 @@ const SHOWN_VERSIONS = 3;
 function approvedAtLabel(direction: Rc3Direction): string {
   const at = direction.approval?.approvedAt;
   return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+}
+
+/** #1104: the approved and current version numbers of a direction; each null when the log can't back it. */
+function ApprovedEarlierMark({ labels }: { labels: { approved: number | null; current: number | null } }) {
+  const { t } = useLanguage();
+  const text =
+    labels.approved !== null && labels.current !== null
+      ? interpolate(t("rc3_version_list_approved_earlier"), { approved: labels.approved, current: labels.current })
+      : t("rc3_version_list_approved_earlier_plain");
+  return (
+    <span title={text}>
+      <CheckCircle role="img" aria-label={text} className="size-3.5 text-ink-subtle" />
+    </span>
+  );
+}
+
+function directionLabels(direction: Rc3Direction) {
+  return approvalLabels(
+    docVersions(direction.directionDigest, direction.edits),
+    direction.approval?.directionDigest,
+    direction.approval?.approvedAt,
+    isRc3DirectionApproved(direction)
+  );
 }
 
 type View = "shots" | "staging" | "story" | "review";
@@ -166,6 +190,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
 
   const approved = isRc3DirectionApproved(direction);
   const approvedEarlier = isRc3DirectionApprovedEarlier(direction);
+  const versionLabels = directionLabels(direction);
+  const approvedKnown = versionLabels.approved !== null && versionLabels.current !== null;
   // #995 D5: a direction made on an older script digest is stale: it can be read, not used.
   const scriptCurrent = isRc3DirectionCurrent(direction, run);
   // #1000 D10: the same treatment when a sheet the direction used was redrawn or re-described.
@@ -407,15 +433,51 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         <aside className={cn("min-w-0 space-y-5", direction.direction && shown !== "review" && "hidden xl:block")} aria-label={t("rc3_ws_checks")}>
           {direction.direction && (
             <ReadinessCard state={state} counts={counts}>
-              {approvedEarlier && <p className="text-sm font-medium text-status-draft">{t("rc3_direction_edit_approve_again")}</p>}
+              {versionLabels.current !== null && (
+                <p className="font-mono text-xs text-ink-muted" data-testid="direction-version">
+                  {interpolate(t("rc3_version_tag"), { n: versionLabels.current })}
+                </p>
+              )}
+              {approvedEarlier && approvedKnown && direction.approval && (
+                <div className="space-y-1 text-sm font-medium text-status-draft" data-testid="direction-approved-earlier">
+                  <p>
+                    {interpolate(t("rc3_version_approved_earlier"), {
+                      approved: versionLabels.approved as number,
+                      name: direction.approval.approvedBy.name,
+                      time: approvedAtLabel(direction),
+                      current: versionLabels.current as number,
+                    })}
+                  </p>
+                  <p>{t("rc3_direction_approve_to_use")}</p>
+                </div>
+              )}
+              {approvedEarlier && !approvedKnown && (
+                <>
+                  <p className="text-sm font-medium text-status-draft">{t("rc3_direction_edit_approve_again")}</p>
+                  {direction.approval && (
+                    <p className="text-sm text-ink-muted">
+                      {interpolate(t("rc3_direction_approved_by"), {
+                        name: direction.approval.approvedBy.name,
+                        time: approvedAtLabel(direction),
+                      })}
+                    </p>
+                  )}
+                </>
+              )}
               {approved && direction.approval ? (
                 <p className={cn("flex items-start gap-2 text-sm font-medium", current ? "text-status-completed" : "text-ink-muted")}>
                   <CheckCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
                   <span>
-                    {interpolate(t("rc3_direction_approved_by"), {
-                      name: direction.approval.approvedBy.name,
-                      time: approvedAtLabel(direction),
-                    })}
+                    {versionLabels.approved !== null
+                      ? interpolate(t("rc3_version_approved_by"), {
+                          n: versionLabels.approved,
+                          name: direction.approval.approvedBy.name,
+                          time: approvedAtLabel(direction),
+                        })
+                      : interpolate(t("rc3_direction_approved_by"), {
+                          name: direction.approval.approvedBy.name,
+                          time: approvedAtLabel(direction),
+                        })}
                   </span>
                 </p>
               ) : (
@@ -668,6 +730,17 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
               >
                 <StatusDot tone={tone} />
                 #{directions.length - index}
+                {isRc3DirectionApproved(direction) ? (
+                  <span title={t("rc3_frame_history_approved")}>
+                    <CheckCircle
+                      role="img"
+                      aria-label={t("rc3_frame_history_approved")}
+                      className="size-3.5 text-status-completed"
+                    />
+                  </span>
+                ) : isRc3DirectionApprovedEarlier(direction) ? (
+                  <ApprovedEarlierMark labels={directionLabels(direction)} />
+                ) : null}
                 {!isRc3DirectionCurrent(direction, run) && (
                   <span className="ml-0.5 text-status-draft" title={t("rc3_script_edit_direction_stale")}>
                     <TriangleAlert role="img" aria-label={t("rc3_version_old_script")} className="size-3.5" />

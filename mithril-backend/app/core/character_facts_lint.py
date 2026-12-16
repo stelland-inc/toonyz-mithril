@@ -122,6 +122,12 @@ _MALE_CUE = re.compile(
     rf"|(?<![{_HANGUL}])그(?:는|가|의|를|에게|도|만|와|로)(?![{_HANGUL}])"
 )
 
+# #1122 D7: the cues the English glossary prompts name. Read only for a project that writes in English. "Miss" and the
+# short titles keep their capital: "I miss you" is not a title.
+_SHE_EN = re.compile(r"\b(?:she|her|hers|herself)\b", re.IGNORECASE)
+_FEMALE_CUE_EN = re.compile(r"\b(?i:she|her|hers|herself|lady|princess|queen)\b|\b(?:Ms|Mrs|Miss)\b")
+_MALE_CUE_EN = re.compile(r"\b(?i:he|him|his|himself|lord|prince|king)\b|\bMr\b")
+
 MAX_EVIDENCE_CHARS = 40
 
 
@@ -129,12 +135,14 @@ def _squash(value: str) -> str:
     return "".join(value.split())
 
 
-def has_gender_cue(evidence: str | None, gender: str | None) -> bool:
+def has_gender_cue(evidence: str | None, gender: str | None, *, english: bool = False) -> bool:
     """True when `evidence` itself holds an FR2 cue for `gender`, without looking at the source.
 
     A first-person pronoun (나는) or a neutral job title (김 검사님, 박사) is not a cue. 그녀
     outranks 그: a quote holding 그녀 is never male evidence, and a quote mixing kinship terms
     of both genders is female evidence only when it holds 그녀.
+
+    ``english`` (#1122) also reads the English cues, with "she" outranking "he" the same way.
     """
     if gender not in ("female", "male"):
         return False
@@ -143,8 +151,13 @@ def has_gender_cue(evidence: str | None, gender: str | None) -> bool:
         return False
     female = bool(_FEMALE_CUE.search(quote))
     male = bool(_MALE_CUE.search(quote))
+    she = bool(_SHE.search(quote))
+    if english:
+        female = female or bool(_FEMALE_CUE_EN.search(quote))
+        male = male or bool(_MALE_CUE_EN.search(quote))
+        she = she or bool(_SHE_EN.search(quote))
     if gender == "female":
-        return female and (not male or bool(_SHE.search(quote)))
+        return female and (not male or she)
     return male and not female
 
 

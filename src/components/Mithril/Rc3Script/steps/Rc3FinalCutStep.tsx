@@ -29,6 +29,12 @@ import ExportDialog from '../../VideoTimeline/ExportDialog';
 import type { TimelineClip } from '../../VideoTimeline/mockClips';
 import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
 import { Rc3MusicPanel } from '../components/Rc3MusicPanel';
+import { Rc3FinalApprovalPanel } from '../components/Rc3FinalApprovalPanel';
+import { useRc3FinalApproval } from '../hooks/useRc3FinalApproval';
+import { approveFinalCut, withdrawFinalApproval } from '../utils/finalApprovalApi';
+import { finalApprovalMadeFrom, shotNumber } from '../utils/finalApprovalMadeFrom';
+import type { SourceState } from '../utils/sourceVersion';
+import type { Rc3RunTag } from '../utils/runLabel';
 import { useRc3CutOrchestrator } from '../hooks/useRc3CutOrchestrator';
 import { useRc3MusicOrchestrator } from '../hooks/useRc3MusicOrchestrator';
 import { useRc3SpeakerVoices, type Rc3SpeakerVoices } from '../hooks/useRc3SpeakerVoices';
@@ -170,12 +176,87 @@ function ExportVerdict({
   );
 }
 
+/** #1105 R11: the approve control of one export row, with the confirm that names the codes the page can foresee. */
+function ApproveAsFinal({
+  cut,
+  foreseen,
+  onApprove,
+}: {
+  cut: Rc3Cut;
+  foreseen: { leftOut: number; stale: number };
+  onApprove: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+}) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const codeLines: string[] = [];
+  if (foreseen.leftOut > 0) codeLines.push(interpolate(t('rc3_final_code_shots_left_out'), { n: foreseen.leftOut }));
+  if (foreseen.stale > 0) codeLines.push(interpolate(t('rc3_final_code_clips_stale'), { n: foreseen.stale }));
+  const accepted = Boolean(cut.manifest?.override?.reason);
+  // The server asks for a reason when a code is present; an accepted cut brings the one given at accept.
+  const needsReason = codeLines.length > 0 && !accepted;
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await onApprove(cut.id, reason.trim());
+    setBusy(false);
+    if (result.success) setOpen(false);
+    else setError(result.error ?? '');
+  };
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid={`cut-approve-${cut.id}`}>
+        {t('rc3_final_approve')}
+      </Button>
+    );
+  }
+  return (
+    <div className="basis-full space-y-1.5 rounded-2xl border border-line bg-white/[0.02] px-4 py-3" data-testid={`cut-approve-confirm-${cut.id}`}>
+      {codeLines.length > 0 && <div className="text-xs text-status-draft">{codeLines.join(' · ')}</div>}
+      {codeLines.length > 0 && accepted && <div className="text-xs text-ink-muted">{t('rc3_final_reason_from_accept')}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {needsReason && (
+          <Input
+            wrapperClassName="min-w-0 flex-1 basis-[16rem]"
+            className="h-9 rounded-lg px-3 text-small"
+            placeholder={t('rc3_final_reason_placeholder')}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            data-testid={`cut-approve-reason-${cut.id}`}
+          />
+        )}
+        <Button
+          size="sm"
+          disabled={busy || (needsReason && reason.trim().length < 10)}
+          onClick={() => void confirm()}
+          data-testid={`cut-approve-confirm-button-${cut.id}`}
+        >
+          {t('rc3_final_approve')}
+        </Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setOpen(false)}>
+          {t('cancel')}
+        </Button>
+        {error && <span className="text-xs text-status-failed">{error}</span>}
+      </div>
+    </div>
+  );
+}
+
 function CutRow({
   cut,
   onAccept,
+  approved = false,
+  foreseen,
+  onApprove,
 }: {
   cut: Rc3Cut;
   onAccept?: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  /** This is the cut the picked part's final approval holds. */
+  approved?: boolean;
+  foreseen?: { leftOut: number; stale: number };
+  onApprove?: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
 }) {
   const { t } = useLanguage();
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
@@ -214,6 +295,18 @@ function CutRow({
           <Download size={14} />
           {isRc3CutDeliverable(cut) ? t('rc3_cut_download') : t('rc3_cut_download_not_final')}
         </Button>
+      )}
+      {approved && (
+        <span
+          className="inline-flex items-center gap-1.5 rounded-full border border-status-completed/30 bg-status-completed/10 px-2.5 py-1 text-xs font-semibold text-status-completed"
+          data-testid={`cut-approved-${cut.id}`}
+        >
+          <CheckCircle className="size-3.5" aria-hidden />
+          {t('rc3_final_approved')}
+        </span>
+      )}
+      {!approved && deliverable && onApprove && foreseen && cut.status === 'completed' && cut.videoKey && (
+        <ApproveAsFinal cut={cut} foreseen={foreseen} onApprove={onApprove} />
       )}
       {/* What the export found in the sound */}
       {cut.status === 'completed' && (cut.soundBed || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
@@ -301,10 +394,35 @@ interface FinalCutProps {
   assetSources: Record<string, Rc3AssetSource>;
   /** Each speaker's voice now (#1033 R7); null until loaded. */
   speakerVoices: Rc3SpeakerVoices | null;
+  /** #1105: what the final-approval panel needs from the step. */
+  approver?: { id: string; name: string } | null;
+  sourceState?: SourceState | readonly string[] | null;
+  runTags?: Record<string, Rc3RunTag>;
+  directionSeq?: Record<string, number>;
+  /** The project's `finalVideoUrl`, for the legacy line. */
+  legacyVideoUrl?: string | null;
+  /** Show the chain an approval was made from (sets the step's picks). */
+  onOpenChain?: (ids: { runId: string; directionId: string; storyboardId: string; planId: string }) => void;
 }
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
-function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesId = null, assetSources, speakerVoices }: FinalCutProps) {
+function FinalCut({
+  projectId,
+  run,
+  direction,
+  storyboard,
+  frames,
+  plan,
+  seriesId = null,
+  assetSources,
+  speakerVoices,
+  approver = null,
+  sourceState = null,
+  runTags = {},
+  directionSeq = {},
+  legacyVideoUrl = null,
+  onOpenChain,
+}: FinalCutProps) {
   // Audit P1.5 (DUR-05): with the duration planner, the plan fits the target; speed stays 1x.
   const speedLocked = Boolean(useRc3Config()?.durationPlanner);
   const { t } = useLanguage();
@@ -325,7 +443,8 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     return subscribeToRc3Clips(projectId, run.id, direction.id, storyboard.id, plan.id, setClips);
   }, [projectId, run.id, direction.id, storyboard.id, plan.id]);
 
-  // A cut finishing while this page is open downloads once; the toast says why it started.
+  // A cut finishing while this page is open is announced, never downloaded: since #1105 an export is a candidate until
+  // it is approved as final, and its row in the export list has the download and the approve buttons.
   const handleCutUpdate = useCallback(
     (cut: Rc3Cut) => {
       if (cut.status === 'completed' && !isRc3CutDeliverable(cut)) {
@@ -336,7 +455,6 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
           title: isStateUnavailableCut(cut) ? t('rc3_cut_state_unavailable_toast') : t('rc3_cut_blocked_toast'),
         });
       } else if (cut.status === 'completed') {
-        downloadCut(cut);
         toast({ title: t('rc3_cut_done_toast') });
       } else if (cut.status === 'failed') {
         toast({
@@ -357,6 +475,28 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     planId: plan.id,
     onCutUpdate: handleCutUpdate,
   });
+
+  // #1105: the final approval of each story part, read against what this step holds for the plan it shows.
+  const partIndex = run.source?.partIndex ?? 0;
+  const digests = Array.isArray(sourceState) ? sourceState : ((sourceState as SourceState | null)?.digests ?? null);
+  const partCount = digests?.length ?? 0;
+  const live = useMemo(
+    () =>
+      clips === null
+        ? null
+        : { run, direction, storyboard, frames, clips, plan, cuts, assetSources, cut: null },
+    [clips, run, direction, storyboard, frames, plan, cuts, assetSources]
+  );
+  const finals = useRc3FinalApproval({ projectId, enabled: true, partCount, sourceState, live });
+  const finalOfPart = finals.ofPart(partIndex);
+  const finalApproval = finalOfPart.approval;
+  const partChips = Array.from({ length: Math.max(partCount, 1) }, (_, i) => ({ n: i + 1, state: finals.ofPart(i).state }));
+  const approvedCutId = finalOfPart.state === 'approved' ? (finalApproval?.cut.cutId ?? null) : null;
+  const approverName = approver?.name ?? '';
+  const approveCut = useCallback(
+    (jobId: string, reason: string) => approveFinalCut({ projectId, cutJobId: jobId, approverName, reason: reason || undefined }),
+    [projectId, approverName]
+  );
 
   // #1044: always offered since intent/1080-rc3-switches-are-too-many-to-set (no NEXT_PUBLIC_RC3_MUSIC_ENABLED).
   const music = plan.music;
@@ -523,9 +663,55 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
     0
   );
   const latestFinal = latest && latest.status === 'completed' && isRc3CutDeliverable(latest);
+  const staleCount = noteLines.filter((l) => l.key.endsWith(':stale')).length;
+  const foreseenFor = (c: Rc3Cut) => ({ leftOut: c.leftOut.length, stale: staleCount });
+  const chain = finalOfPart.chain;
+  const madeFrom = finalApproval
+    ? finalApprovalMadeFrom({
+        approval: finalApproval,
+        run: chain?.run ?? null,
+        direction: chain?.direction ?? null,
+        storyboard: chain?.storyboard ?? null,
+        frames: chain?.frames ?? [],
+        runTags,
+        directionSeq,
+        partLabel: (n) => interpolate(t('rc3_script_source_part'), { n }),
+      })
+    : null;
+  const legacy =
+    legacyVideoUrl && !finals.visible.some((h) => h.current)
+      ? {
+          videoUrl: legacyVideoUrl,
+          onApprove: (() => {
+            const match = cuts.find((c) => c.videoUrl === legacyVideoUrl && c.status === 'completed' && isRc3CutDeliverable(c));
+            return match ? () => void approveCut(match.id, '') : undefined;
+          })(),
+        }
+      : null;
 
   return (
     <div className="space-y-5">
+      <Rc3FinalApprovalPanel
+        approval={finalApproval}
+        changes={finalOfPart.changes}
+        madeFrom={madeFrom}
+        shotNumberOf={(id) => shotNumber(chain?.storyboard ?? storyboard, id)}
+        parts={partChips}
+        legacy={legacy}
+        onOpenChain={
+          finalApproval && onOpenChain
+            ? () =>
+                onOpenChain({
+                  runId: finalApproval.cut.runId,
+                  directionId: finalApproval.cut.directionId,
+                  storyboardId: finalApproval.cut.storyboardId,
+                  planId: finalApproval.cut.planId,
+                })
+            : undefined
+        }
+        onWithdraw={() => withdrawFinalApproval({ projectId, partIndex })}
+      />
+
       {/* The episode at a glance, and the export */}
       <section className="flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-surface-raised/30 px-5 py-4 shadow-card">
         <span className="rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-xs font-medium tabular-nums text-ink-muted">
@@ -537,9 +723,17 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
           </span>
         )}
         {latestFinal ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-status-completed/30 bg-status-completed/10 px-3 py-1.5 text-xs font-semibold text-status-completed">
+          <span
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold',
+              finalOfPart.state === 'approved'
+                ? 'border-status-completed/30 bg-status-completed/10 text-status-completed'
+                : 'border-line bg-white/[0.04] text-ink-muted'
+            )}
+            data-testid="cut-state-badge"
+          >
             <CheckCircle className="size-3.5" aria-hidden />
-            {t('rc3_cut_state_exported')}
+            {t(finalOfPart.state === 'approved' ? 'rc3_final_approved' : 'rc3_final_not_approved')}
           </span>
         ) : (
           canExport && (
@@ -620,7 +814,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
             {latest && (
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t('rc3_cut_latest')}</div>
-                <CutRow cut={latest} onAccept={acceptCut} />
+                <CutRow cut={latest} onAccept={acceptCut} approved={latest.id === approvedCutId} foreseen={foreseenFor(latest)} onApprove={approveCut} />
               </div>
             )}
             {earlier.length > 0 && (
@@ -630,7 +824,7 @@ function FinalCut({ projectId, run, direction, storyboard, frames, plan, seriesI
                 </summary>
                 <div className="space-y-2 pt-3">
                   {earlier.map((c) => (
-                    <CutRow key={c.id} cut={c} onAccept={acceptCut} />
+                    <CutRow key={c.id} cut={c} onAccept={acceptCut} approved={c.id === approvedCutId} foreseen={foreseenFor(c)} onApprove={approveCut} />
                   ))}
                 </div>
               </details>
@@ -733,6 +927,12 @@ export default function Rc3FinalCutStep() {
           seriesId={step.seriesId ?? null}
           assetSources={up.assetSources}
           speakerVoices={speakerVoices}
+          approver={step.approver}
+          sourceState={step.sourceState}
+          runTags={up.runTags}
+          directionSeq={up.directionSeq}
+          legacyVideoUrl={step.finalVideoUrl ?? null}
+          onOpenChain={(ids) => step.setRc3Selection(ids)}
         />
       )}
       {step.projectId && (

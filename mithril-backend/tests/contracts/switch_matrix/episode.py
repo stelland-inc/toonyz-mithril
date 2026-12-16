@@ -233,13 +233,17 @@ def frame_doc(shot_id: str, *, drawn: bool) -> dict[str, Any]:
     """A frame as stored. ``drawn`` = it already has an image, so the next draw is a redraw."""
     doc: dict[str, Any] = {"shotId": shot_id, "order": SHOTS.index(shot_id), "status": "queued", "missing": []}
     if drawn:
+        from app.core import rc3_keyframe_acceptance as ka
         from app.core import rc3_video
 
         source = next(f for f in storyboard_doc()["storyboard"]["frames"] if f["shot_id"] == shot_id)
         text = rc3_video.frame_prompt(source)
         doc.update({"status": "done", "imageKey": f"k-{shot_id}", "imageUrl": f"https://example.invalid/frames/{shot_id}.png",
                     "prompt": text, "imagePrompt": text,
-                    "approval": {"imageKey": f"k-{shot_id}", "storyboardDigest": "sd"}})
+                    # #1120: the director accepted the frame's review reasons, so the warn gate admits it and the
+                    # combined runs still reach the clips. No request reads the list.
+                    "approval": {"imageKey": f"k-{shot_id}", "storyboardDigest": "sd",
+                                 "acknowledgedReasons": list(ka.JUDGEMENT_CODES + ka.REVIEW_CODES)}})
     return doc
 
 

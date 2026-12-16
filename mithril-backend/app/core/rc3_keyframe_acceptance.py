@@ -14,7 +14,10 @@ draw and its check recorded on the frame and says whether Step 6 (video plan, vi
 Acknowledgement is per code, not per reason: acknowledging ``VISUAL_QA_SOFT_FINDING`` admits every soft finding of
 that picture, whatever it says. A redraw gets a new approval, so an acknowledgement never outlives its picture.
 
-Reasons are ``{code, detail, source}``, failed codes first, then review codes, each group in the order of the tables
+With ``warn`` (#1120, ``rc3_keyframe_gate_warn_enabled``) only the facts in ``FACT_CODES`` are ``failed``; every
+judgement in ``JUDGEMENT_CODES`` is a review reason, and review reasons block until acknowledged.
+
+Reasons are ``{code, detail, source}`` (visual-check reasons also carry ``kind``), failed codes first, then review codes, each group in the order of the tables
 below, and inside one code by detail; the same frame always gives the same list.
 """
 from __future__ import annotations
@@ -101,6 +104,10 @@ REVIEW_CODES = (
 # good (DOOR_SWING_UNKNOWN alone is on every door scene). Turn it on only in the same change that ships that writer.
 # Failed reasons block either way.
 REVIEW_BLOCKS_STEP6 = False
+# #1120, with ``warn``: only a fact about the frame blocks it for good. The other failed codes are a model's or a
+# record's judgement, which a director may accept by approving.
+FACT_CODES = (NOT_DRAWN, DRAW_ERROR)
+JUDGEMENT_CODES = tuple(code for code in FAILED_CODES if code not in FACT_CODES)
 _ORDER = {code: i for i, code in enumerate(FAILED_CODES + REVIEW_CODES)}
 
 # ``envTrace.warnings`` by what they do to the frame. Warnings named in neither table are ``ENV_TRACE_WARNING``.
@@ -115,8 +122,11 @@ HARD = "hard"
 SOFT = "soft"
 
 
-def _reason(code: str, detail: str, source: str) -> dict[str, str]:
-    return {"code": code, "detail": detail, "source": source}
+def _reason(code: str, detail: str, source: str, kind: str | None = None) -> dict[str, str]:
+    reason = {"code": code, "detail": detail, "source": source}
+    if kind is not None:
+        reason["kind"] = kind
+    return reason
 
 
 def _text(value: Any) -> str:
@@ -155,29 +165,30 @@ def _visual_qa(frame: dict[str, Any], qa_expected: bool) -> list[dict[str, str]]
     if not isinstance(qa, dict) or _stale(frame, qa):
         if qa_expected:
             detail = "the check recorded is for an earlier draw" if isinstance(qa, dict) else "no check is recorded"
-            return [_reason(QA_NOT_RECORDED, detail, "visualQa")]
+            return [_reason(QA_NOT_RECORDED, detail, "visualQa", "")]
         return []
     if qa.get("error"):
-        return [_reason(QA_ERROR, _text(qa["error"])[:300], "visualQa")]
+        return [_reason(QA_ERROR, _text(qa["error"])[:300], "visualQa", "")]
     out: list[dict[str, str]] = []
     hard_seen = False
     for finding in qa.get("findings") or []:
         if not isinstance(finding, dict):
             continue
+        kind = _text(finding.get("kind"))
         if finding.get("overruledBy"):
-            out.append(_reason(QA_OVERRULED, _finding_detail(finding), "visualQa"))
+            out.append(_reason(QA_OVERRULED, _finding_detail(finding), "visualQa", kind))
         elif finding.get("severity") == HARD:
             hard_seen = True
-            out.append(_reason(QA_HARD, _finding_detail(finding), "visualQa"))
+            out.append(_reason(QA_HARD, _finding_detail(finding), "visualQa", kind))
         elif finding.get("unsure"):
-            out.append(_reason(QA_UNSURE, _finding_detail(finding), "visualQa"))
+            out.append(_reason(QA_UNSURE, _finding_detail(finding), "visualQa", kind))
         else:
-            out.append(_reason(QA_SOFT, _finding_detail(finding), "visualQa"))
+            out.append(_reason(QA_SOFT, _finding_detail(finding), "visualQa", kind))
     if qa.get("level") == HARD and not hard_seen:
-        out.append(_reason(QA_HARD, "the check's level is hard", "visualQa"))
+        out.append(_reason(QA_HARD, "the check's level is hard", "visualQa", ""))
     unanswered = qa.get("unanswered")
     if isinstance(unanswered, int) and not isinstance(unanswered, bool) and unanswered > 0:
-        out.append(_reason(QA_UNANSWERED, f"{unanswered} of {qa.get('asked')} questions had no answer", "visualQa"))
+        out.append(_reason(QA_UNANSWERED, f"{unanswered} of {qa.get('asked')} questions had no answer", "visualQa", ""))
     return out
 
 
@@ -225,7 +236,18 @@ def _spec_check(frame: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-def _env_trace(frame: dict[str, Any]) -> list[dict[str, str]]:
+def _only_doubles(trace: dict[str, Any], doubles_only: frozenset[str]) -> bool:
+    """#1120 D16: every background sent with a failed people check is one whose checks found no people, only doubled
+    items. False when no background records a failed check: missing evidence keeps the reason."""
+    failing = []
+    for background in trace.get("backgrounds") or []:
+        picture = background.get("picture") if isinstance(background, dict) else None
+        if isinstance(picture, dict) and picture.get("peopleCheck") == "fail":
+            failing.append(picture.get("imageRef"))
+    return bool(failing) and all(ref in doubles_only for ref in failing)
+
+
+def _env_trace(frame: dict[str, Any], doubles_only: frozenset[str] = frozenset()) -> list[dict[str, str]]:
     trace = frame.get("envTrace")
     if not isinstance(trace, dict):
         return []
@@ -233,6 +255,8 @@ def _env_trace(frame: dict[str, Any]) -> list[dict[str, str]]:
     if trace.get("error"):
         out.append(_reason(ENV_TRACE_ERROR, _text(trace["error"])[:300], "envTrace"))
     for warning in dict.fromkeys(str(w) for w in trace.get("warnings") or []):
+        if warning == BACKGROUND_PEOPLE_CHECK_FAILED and _only_doubles(trace, doubles_only):
+            continue
         if warning in FAILING_WARNINGS or warning in REVIEW_WARNINGS:
             detail = warning
             if warning == FAR_SIDE_HAS_NO_PICTURE and trace.get("farSide"):
@@ -245,9 +269,12 @@ def _env_trace(frame: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-def evaluate(frame: dict[str, Any] | None, *, qa_expected: bool = False) -> dict[str, Any]:
+def evaluate(frame: dict[str, Any] | None, *, qa_expected: bool = False, warn: bool = False,
+             doubles_only: frozenset[str] = frozenset()) -> dict[str, Any]:
     """``{"schema", "status", "reasons"}`` for one keyframe doc. ``qa_expected``: a visual check runs for keyframes now
-    (its switches are on), so a frame with none recorded is a review reason."""
+    (its switches are on), so a frame with none recorded is a review reason. ``warn``: only ``FACT_CODES`` make the
+    status failed. ``doubles_only`` (read only with ``warn``): background images whose people checks found no people,
+    so a frame sent only those carries no people reason."""
     frame = frame if isinstance(frame, dict) else {}
     reasons: list[dict[str, str]] = []
     if frame.get("status") != "done" or not frame.get("imageKey"):
@@ -263,9 +290,10 @@ def evaluate(frame: dict[str, Any] | None, *, qa_expected: bool = False) -> dict
     reasons += _missing(frame)
     if frame.get("partnersError"):
         reasons.append(_reason(PARTNER_NOT_READ, _text(frame["partnersError"])[:300], "frame"))
-    reasons += _env_trace(frame)
+    reasons += _env_trace(frame, doubles_only if warn else frozenset())
     reasons.sort(key=lambda r: (_ORDER[r["code"]], r["detail"], r["source"]))
-    if any(r["code"] in FAILED_CODES for r in reasons):
+    failed_codes = FACT_CODES if warn else FAILED_CODES
+    if any(r["code"] in failed_codes for r in reasons):
         status = FAILED
     elif reasons:
         status = REVIEW
@@ -279,19 +307,26 @@ def _acknowledged(approval: dict[str, Any] | None) -> set[str]:
     return {str(c) for c in raw} if isinstance(raw, list) else set()
 
 
-def unacknowledged(acceptance: dict[str, Any], approval: dict[str, Any] | None) -> list[dict[str, str]]:
-    """The reasons that keep an approved frame out of Step 6: every failed reason (no approval admits one), then, only
-    while ``REVIEW_BLOCKS_STEP6`` is True, each review reason whose code the approval's ``acknowledgedReasons`` does
-    not list. None of a passed frame."""
-    blocking = [r for r in acceptance["reasons"] if r["code"] in FAILED_CODES]
-    if REVIEW_BLOCKS_STEP6:
-        acknowledged = _acknowledged(approval)
-        blocking += [r for r in acceptance["reasons"] if r["code"] in REVIEW_CODES and r["code"] not in acknowledged]
+def _review_codes(warn: bool) -> tuple[str, ...]:
+    return JUDGEMENT_CODES + REVIEW_CODES if warn else REVIEW_CODES
+
+
+def unacknowledged(acceptance: dict[str, Any], approval: dict[str, Any] | None, *,
+                   warn: bool = False) -> list[dict[str, str]]:
+    """The reasons that keep an approved frame out of Step 6: every failed reason (no approval admits one), then, with
+    ``warn`` or while ``REVIEW_BLOCKS_STEP6`` is True, each review reason whose code the approval's
+    ``acknowledgedReasons`` does not list. None of a passed frame. With ``warn`` only ``FACT_CODES`` are failed."""
+    failed_codes = FACT_CODES if warn else FAILED_CODES
+    blocking = [r for r in acceptance["reasons"] if r["code"] in failed_codes]
+    if warn or REVIEW_BLOCKS_STEP6:
+        blocking += to_review(acceptance, approval, warn=warn)
     return blocking
 
 
-def to_review(acceptance: dict[str, Any], approval: dict[str, Any] | None) -> list[dict[str, str]]:
+def to_review(acceptance: dict[str, Any], approval: dict[str, Any] | None, *,
+              warn: bool = False) -> list[dict[str, str]]:
     """The review reasons a person should look at: those whose code the approval does not acknowledge. Reported
-    whether or not they block (``REVIEW_BLOCKS_STEP6``)."""
+    whether or not they block. With ``warn`` the judgement codes are review reasons too."""
     acknowledged = _acknowledged(approval)
-    return [r for r in acceptance["reasons"] if r["code"] in REVIEW_CODES and r["code"] not in acknowledged]
+    codes = _review_codes(warn)
+    return [r for r in acceptance["reasons"] if r["code"] in codes and r["code"] not in acknowledged]

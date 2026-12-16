@@ -26,13 +26,24 @@ describe('directionUnavailableNotice', () => {
     expect(directionUnavailableNotice({ ...base }, options, t)).toBeUndefined();
   });
 
+  it('says nothing while a current direction is in use as picked, though older approved ones are left out', () => {
+    // Stage 44: #3 approved and in use; #1 (script changed) and #2 (sheets changed) still approved but left out.
+    const left = [
+      { direction: d('d3'), scriptChanged: false, changedSheets: ['BG:L_CAFE'] },
+      { direction: d('d4'), scriptChanged: true, changedSheets: [] },
+    ];
+    expect(directionUnavailableNotice({ ...base, unavailableDirections: left }, options, t)).toBeUndefined();
+    expect(directionUnavailableNotice({ ...base, droppedDirectionId: undefined, unavailableDirections: left }, options, t)).toBeUndefined();
+  });
+
   it('names the sheets by the story, child and adult apart, and ends with the paid way back', () => {
     const notice = directionUnavailableNotice(
-      { ...base, unavailableDirections: [{ direction: d('d3'), scriptChanged: false, changedSheets: ['CHAR:C_MINA_CHILD', 'BG:L_CAFE'] }] },
-      options,
+      { ...base, direction: null, unavailableDirections: [{ direction: d('d3'), scriptChanged: false, changedSheets: ['CHAR:C_MINA_CHILD', 'BG:L_CAFE'] }] },
+      [],
       t
     );
     expect(notice?.lines).toEqual([
+      t('rc3_direction_unavailable_none'),
       interpolate(t('rc3_direction_unavailable_sheets'), { label: '#3', sheets: `Mina (${t('rc3_label_variant_child')}), Corner cafe` }),
       t('rc3_direction_unavailable_remedy'),
     ]);
@@ -42,11 +53,15 @@ describe('directionUnavailableNotice', () => {
 
   it('gives the script reason first, as the Direction step marks it, when both hold', () => {
     const notice = directionUnavailableNotice(
-      { ...base, unavailableDirections: [{ direction: d('d4'), scriptChanged: true, changedSheets: ['CHAR:C_MINA_CHILD'] }] },
-      options,
+      { ...base, direction: null, unavailableDirections: [{ direction: d('d4'), scriptChanged: true, changedSheets: ['CHAR:C_MINA_CHILD'] }] },
+      [],
       t
     );
-    expect(notice?.lines).toEqual([interpolate(t('rc3_direction_unavailable_script'), { label: '#4' }), t('rc3_direction_unavailable_remedy')]);
+    expect(notice?.lines).toEqual([
+      t('rc3_direction_unavailable_none'),
+      interpolate(t('rc3_direction_unavailable_script'), { label: '#4' }),
+      t('rc3_direction_unavailable_remedy'),
+    ]);
   });
 
   it('says which direction is shown instead of a left-out pick, by the picker label', () => {

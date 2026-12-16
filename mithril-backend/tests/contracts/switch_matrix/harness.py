@@ -384,6 +384,10 @@ class FakeRuns:
     async def upsert_clip(self, project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, fields) -> None:
         self.clips.setdefault(shot_id, {"shotId": shot_id, "order": 0}).update(fields)
 
+    async def get_project(self, project_id: str) -> Any:
+        # #1122: ``call_stage`` reads the project's ``outputLanguage``; the golden was recorded on a Korean project.
+        return {}
+
     def __getattr__(self, name: str) -> Any:
         async def unknown(*a: Any, **k: Any) -> Any:
             return None

@@ -1,0 +1,2619 @@
+{
+ "_comment": "Shared by pytest (tests/test_rc3_final_approval_core.py) and vitest (finalApproval.test.ts), #1105 R8/R9. `record` = approve record fields the rule reads; `now` = plain data each side builds with its own readers; `expect` = final_approval_changes in order. Times are ISO strings compared in UTC milliseconds.",
+ "cases": [
+  {
+   "name": "nothing changed",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "cut gone",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": false,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "cut"
+    }
+   ]
+  },
+  {
+   "name": "cut not completed",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "failed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "cut"
+    }
+   ]
+  },
+  {
+   "name": "cut video key differs",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-2"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "cut"
+    }
+   ]
+  },
+  {
+   "name": "source outdated",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": false,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "source"
+    }
+   ]
+  },
+  {
+   "name": "script digest differs",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S2",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "script"
+    }
+   ]
+  },
+  {
+   "name": "script no longer approved",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": false
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "script"
+    }
+   ]
+  },
+  {
+   "name": "direction digest differs",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D2",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "direction"
+    }
+   ]
+  },
+  {
+   "name": "direction not approved",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": false,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "direction"
+    }
+   ]
+  },
+  {
+   "name": "direction made from older script",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": false
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "direction"
+    }
+   ]
+  },
+  {
+   "name": "storyboard digest differs",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B2",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "storyboard"
+    }
+   ]
+  },
+  {
+   "name": "storyboard made from older direction",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": false
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "storyboard"
+    }
+   ]
+  },
+  {
+   "name": "frame image differs",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa2",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "frame",
+     "id": "A"
+    }
+   ]
+  },
+  {
+   "name": "frame no longer approved",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": false
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "frame",
+     "id": "B"
+    }
+   ]
+  },
+  {
+   "name": "frame doc missing",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "frame",
+     "id": "B"
+    }
+   ]
+  },
+  {
+   "name": "draw that is not the chosen one stays current",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb2"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "chosen mark moved to another existing draw stays current",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1",
+       "va0"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "redo after the cut",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va2",
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T10:00:01.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "shot",
+     "id": "A"
+    }
+   ]
+  },
+  {
+   "name": "redo one second before the cut stays current",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va2",
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:59:59.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "redo exactly at the cut time stays current",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va2",
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T10:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "redo followed by a new pick",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va3",
+       "va2"
+      ],
+      "drawnAt": "2026-12-10T11:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "shot",
+     "id": "A"
+    }
+   ]
+  },
+  {
+   "name": "redo between export and approval",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T09:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb2",
+       "vb1"
+      ],
+      "drawnAt": "2026-12-10T10:00:30.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "shot",
+     "id": "B"
+    }
+   ]
+  },
+  {
+   "name": "clip with no drawnAt compares the key only",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va1"
+      ],
+      "drawnAt": null
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": []
+  },
+  {
+   "name": "clip with no drawnAt and key gone",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va9"
+      ],
+      "drawnAt": null
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "shot",
+     "id": "A"
+    }
+   ]
+  },
+  {
+   "name": "clip doc missing",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "shot",
+     "id": "A"
+    }
+   ]
+  },
+  {
+   "name": "time zone offset compares in UTC",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": true,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": true,
+    "script": {
+     "digest": "S1",
+     "approved": true
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb1",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va2",
+       "va1"
+      ],
+      "drawnAt": "2026-12-10T19:00:01.000+09:00"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "shot",
+     "id": "A"
+    }
+   ]
+  },
+  {
+   "name": "several changes at once keep spec order",
+   "record": {
+    "cut": {
+     "videoKey": "cut-1"
+    },
+    "cutMadeAt": "2026-12-10T10:00:00.000Z",
+    "pins": [
+     {
+      "kind": "script",
+      "id": "run1",
+      "pin": "S1"
+     },
+     {
+      "kind": "direction",
+      "id": "dir1",
+      "pin": "D1"
+     },
+     {
+      "kind": "storyboard",
+      "id": "sb1",
+      "pin": "B1"
+     },
+     {
+      "kind": "frame",
+      "id": "A",
+      "pin": "fa1"
+     },
+     {
+      "kind": "frame",
+      "id": "B",
+      "pin": "fb1"
+     },
+     {
+      "kind": "draw",
+      "id": "A",
+      "pin": "va1"
+     },
+     {
+      "kind": "draw",
+      "id": "B",
+      "pin": "vb1"
+     }
+    ]
+   },
+   "now": {
+    "cut": {
+     "exists": false,
+     "status": "completed",
+     "videoKey": "cut-1"
+    },
+    "sourceCurrent": false,
+    "script": {
+     "digest": "S1",
+     "approved": false
+    },
+    "direction": {
+     "digest": "D1",
+     "approved": true,
+     "current": true
+    },
+    "storyboard": {
+     "digest": "B1",
+     "current": true
+    },
+    "frames": {
+     "A": {
+      "imageKey": "fa1",
+      "approved": true
+     },
+     "B": {
+      "imageKey": "fb2",
+      "approved": true
+     }
+    },
+    "clips": {
+     "A": {
+      "drawKeys": [
+       "va2"
+      ],
+      "drawnAt": "2026-12-10T12:00:00.000Z"
+     },
+     "B": {
+      "drawKeys": [
+       "vb1",
+       "vb0"
+      ],
+      "drawnAt": "2026-12-10T09:30:00.000Z"
+     }
+    }
+   },
+   "expect": [
+    {
+     "kind": "cut"
+    },
+    {
+     "kind": "source"
+    },
+    {
+     "kind": "script"
+    },
+    {
+     "kind": "frame",
+     "id": "B"
+    },
+    {
+     "kind": "shot",
+     "id": "A"
+    }
+   ]
+  }
+ ]
+}

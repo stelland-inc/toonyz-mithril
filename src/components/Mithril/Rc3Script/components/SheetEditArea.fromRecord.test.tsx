@@ -100,14 +100,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderCard(savePrompt?: UseRc3Sheets['savePrompt']) {
+function renderCard() {
   const sheets: { current: UseRc3Sheets | null } = { current: null };
   function Card() {
     const hook = useRc3Sheets('proj1', run);
     sheets.current = hook;
     const row = hook.rows.find((r) => r.id === 'C_MINA');
-    const actions = savePrompt ? { ...hook, savePrompt } : hook;
-    return row ? <SheetEditArea row={row} actions={actions} identityList={null} /> : null;
+    return row ? <SheetEditArea row={row} actions={hook} identityList={null} /> : null;
   }
   render(
     <LanguageProvider>
@@ -117,62 +116,39 @@ function renderCard(savePrompt?: UseRc3Sheets['savePrompt']) {
   return sheets;
 }
 
-async function openBox(lang: 'ko' | 'en') {
+async function openCard(lang: 'ko' | 'en') {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(translate('rc3_sheets_edit', lang)) }));
-  return (await screen.findByLabelText(translate('rc3_sheets_prompt', lang))) as HTMLTextAreaElement;
+  return (await screen.findByLabelText(translate('rc3_sheets_description', lang))) as HTMLTextAreaElement;
 }
 
-describe('C-12: the prompt box of a card drawn from its approved record', () => {
+const sentPrompt = () => {
+  const calls = fetchMock.mock.calls.filter(([url]) => url === SUBMIT);
+  expect(calls).toHaveLength(1);
+  return (JSON.parse(calls[0][1].body as string) as { prompt: string }).prompt;
+};
+
+// #1097: the card has no prompt box any more. What the draw sends is checked on the request.
+describe('C-12: the card of a character drawn from its approved record', () => {
   for (const lang of ['ko', 'en'] as const) {
-    it(`${lang}: shows the record's prompt the draw sends, read-only, and says the PD's edit is not used`, async () => {
+    it(`${lang}: has no prompt box, says the record is used, and the draw sends the record's prompt, not the PD's edit`, async () => {
       if (lang === 'en') localStorage.setItem('language_override', 'en');
       rc3Config.value = rc3ConfigOn;
       const sheets = renderCard();
-      const box = await openBox(lang);
+      await openCard(lang);
       await waitFor(() => expect(screen.queryByTestId('sheet-from-record-C_MINA')).not.toBeNull());
-      expect(box.value).toContain(LOOK_TEXT);
-      expect(box.value).not.toContain('My own prompt');
-      expect(box.readOnly).toBe(true);
+      expect(screen.queryByLabelText(translate('rc3_sheets_prompt' as never, lang))).toBeNull();
+      expect(screen.getAllByRole('textbox')).toHaveLength(1);
       expect(screen.getByTestId('sheet-from-record-C_MINA').textContent).toBe(translate('rc3_sheets_prompt_from_record', lang));
-      expect(screen.queryByText(translate('rc3_sheets_prompt_edited', lang))).toBeNull();
+      // A record row shows neither the in-use note nor the rebuild button, though the doc holds an edit.
+      expect(screen.queryByTestId('sheet-prompt-in-use-C_MINA')).toBeNull();
       expect(screen.queryByRole('button', { name: new RegExp(translate('rc3_sheets_prompt_rebuild', lang)) })).toBeNull();
-      // Typing changes nothing the draw sends.
-      fireEvent.change(box, { target: { value: 'typed over' } });
       const row = sheets.current!.rows.find((r) => r.id === 'C_MINA')!;
       await act(() => sheets.current!.draw(row));
-      const calls = fetchMock.mock.calls.filter(([url]) => url === SUBMIT);
-      expect(calls).toHaveLength(1);
-      const sent = JSON.parse(calls[0][1].body as string) as { prompt: string };
-      const added = screen.queryByTestId('sheet-style-sentence-C_MINA')?.textContent;
-      expect(sent.prompt).toBe(added ? `${box.value} ${added}` : box.value);
+      const prompt = sentPrompt();
+      expect(prompt).toContain(LOOK_TEXT);
+      expect(prompt).not.toContain('My own prompt');
     });
   }
-
-  it('review C12-R-L4: leaving the read-only box of a record row saves nothing, whatever was typed into it', async () => {
-    localStorage.setItem('language_override', 'en');
-    rc3Config.value = rc3ConfigOn;
-    const savePrompt = vi.fn(async () => true);
-    renderCard(savePrompt);
-    const box = await openBox('en');
-    await waitFor(() => expect(screen.queryByTestId('sheet-from-record-C_MINA')).not.toBeNull());
-    fireEvent.focus(box);
-    fireEvent.change(box, { target: { value: 'typed over' } });
-    fireEvent.blur(box);
-    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
-    expect(savePrompt).not.toHaveBeenCalled();
-  });
-
-  it('the same blur on a card with no approved look saves what was typed, as before', async () => {
-    localStorage.setItem('language_override', 'en');
-    rc3Config.value = { identityAssets: true, sheetEditRedraw: true };
-    const savePrompt = vi.fn(async () => true);
-    renderCard(savePrompt);
-    const box = await openBox('en');
-    fireEvent.change(box, { target: { value: 'typed over' } });
-    fireEvent.blur(box);
-    await waitFor(() => expect(savePrompt).toHaveBeenCalledTimes(1));
-    expect((savePrompt.mock.calls[0] as unknown[])[1]).toBe('typed over');
-  });
 
   it('the notes are plain words in Korean and in English', () => {
     for (const lang of ['ko', 'en'] as const) {
@@ -183,16 +159,17 @@ describe('C-12: the prompt box of a card drawn from its approved record', () => 
     expect(translate('rc3_sheets_prompt_from_record', 'ko')).not.toBe(translate('rc3_sheets_prompt_from_record', 'en'));
   });
 
-  it('with the switch off the card is as before: the PD edit shown and editable, no note, no looks read', async () => {
+  it('with the switch off: no record note, the in-use note and rebuild for the PD edit, and the edit is what is sent', async () => {
     localStorage.setItem('language_override', 'en');
     rc3Config.value = { identityAssets: true, sheetEditRedraw: true };
-    renderCard();
-    const box = await openBox('en');
-    expect(box.value).toBe(MY_EDIT);
-    expect(box.readOnly).toBe(false);
+    const sheets = renderCard();
+    await openCard('en');
     expect(screen.queryByTestId('sheet-from-record-C_MINA')).toBeNull();
-    expect(screen.getByText(translate('rc3_sheets_prompt_edited', 'en'))).not.toBeNull();
+    expect(screen.getByTestId('sheet-prompt-in-use-C_MINA').textContent).toBe(translate('rc3_sheets_prompt_in_use', 'en'));
+    expect(screen.getByRole('button', { name: new RegExp(translate('rc3_sheets_prompt_rebuild', 'en')) })).not.toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc4-sheet-looks'))).toHaveLength(0);
+    await act(() => sheets.current!.draw(sheets.current!.rows.find((r) => r.id === 'C_MINA')!));
+    expect(sentPrompt()).toContain(MY_EDIT);
   });
 
   it('a card with no approved look, the switch on, is as before', async () => {
@@ -203,9 +180,8 @@ describe('C-12: the prompt box of a card drawn from its approved record', () => 
     }));
     renderCard();
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === LOOKS)).toBe(true));
-    const box = await openBox('en');
-    expect(box.value).toBe(MY_EDIT);
-    expect(box.readOnly).toBe(false);
+    await openCard('en');
     expect(screen.queryByTestId('sheet-from-record-C_MINA')).toBeNull();
+    expect(screen.getByTestId('sheet-prompt-in-use-C_MINA')).not.toBeNull();
   });
 });

@@ -49,6 +49,8 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
       ? entry.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
       : [],
     description: typeof entry.description === 'string' ? entry.description : null,
+    // #1097 D12: the English copy the picture's prompt used; absent on records made before it.
+    ...(text(entry.descriptionEn) && { descriptionEn: text(entry.descriptionEn) }),
     // C-12 review C12-R-M2: what a picture drawn with sheets from records on was drawn from stays with that picture, in
     // the current record and in its history entry, so a restore brings back its own. Absent for every other picture.
     ...(isFromRecord(entry.fromRecord) && { fromRecord: entry.fromRecord }),
@@ -59,10 +61,15 @@ export function normalizeDraw(raw: unknown): Rc3SheetDraw | null {
  * C-12 review C12-R-M2: the record of a picture that replaces the stored `sheetDraw`. A merge write keeps every key the
  * new record does not name, so when the stored record has a `fromRecord` and the new picture has none, the patch names
  * it as `null` (the writer removes the key). A document that never had one gets the record unchanged.
+ * #1097 D12: the same for `descriptionEn`, or a picture drawn from the description itself would keep the English of the
+ * picture it replaced, and the next edit-redraw would compare with words that picture was never drawn from.
  */
 export function replacingDraw(draw: Rc3SheetDraw, stored: unknown): Rc3SheetDraw {
-  const had = typeof stored === 'object' && stored !== null && 'fromRecord' in stored;
-  return had && !isFromRecord(draw.fromRecord) ? { ...draw, fromRecord: null } : draw;
+  const had = (key: string) => typeof stored === 'object' && stored !== null && key in stored;
+  const clearFrom = had('fromRecord') && !isFromRecord(draw.fromRecord);
+  const clearEn = had('descriptionEn') && !text(draw.descriptionEn);
+  if (!clearFrom && !clearEn) return draw;
+  return { ...draw, ...(clearFrom && { fromRecord: null }), ...(clearEn && { descriptionEn: null }) };
 }
 
 /** A stored `fromRecord` (C-12): a plain map; anything else is read as none. */
@@ -282,7 +289,8 @@ export function restorePatch<K extends Rc3SheetDocKind>(
   const patch: Rc3BackgroundRestorePatch = {
     angles: replaceAngle((doc as BackgroundDocument).angles, medium),
     referenceImageRef: entry.imageRef,
-    sheetDraw: entry,
+    // #1097 D12: the restored picture's own `descriptionEn`, never the outgoing picture's.
+    sheetDraw: replacingDraw(entry, (doc as BackgroundDocument).sheetDraw),
     sheetHistory,
   };
   return { ok: true, patch, stamp } as Rc3RestorePatchResult<K>;
@@ -295,12 +303,17 @@ export function restorePatch<K extends Rc3SheetDocKind>(
 export function drawFromPending(
   pending: Rc3SheetDrawPending | null | undefined,
   jobId: string,
-  fallback: { description: string | null; references: string[] }
-): { description: string | null; references: string[]; fromRecord?: Rc3SheetFromRecord } {
+  fallback: { description: string | null; descriptionEn?: string | null; references: string[] }
+): { description: string | null; descriptionEn?: string; references: string[]; fromRecord?: Rc3SheetFromRecord } {
   if (pending && typeof pending === 'object' && pending.jobId === jobId) {
     const fromRecord = pending.fromRecord;
     return {
       description: typeof pending.description === 'string' ? pending.description : fallback.description,
+      ...(text(pending.descriptionEn)
+        ? { descriptionEn: text(pending.descriptionEn) }
+        : typeof pending.description !== 'string' && fallback.descriptionEn
+          ? { descriptionEn: fallback.descriptionEn }
+          : {}),
       references: Array.isArray(pending.references)
         ? pending.references.filter((u): u is string => typeof u === 'string' && u.trim() !== '')
         : [...fallback.references],
@@ -308,5 +321,9 @@ export function drawFromPending(
       ...(isFromRecord(fromRecord) && { fromRecord }),
     };
   }
-  return { description: fallback.description, references: [...fallback.references] };
+  return {
+    description: fallback.description,
+    ...(fallback.descriptionEn ? { descriptionEn: fallback.descriptionEn } : {}),
+    references: [...fallback.references],
+  };
 }

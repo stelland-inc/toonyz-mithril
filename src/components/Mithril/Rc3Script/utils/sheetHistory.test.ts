@@ -398,6 +398,24 @@ describe('restorePatch, background (S5 / S7)', () => {
   });
 });
 
+describe('#1097 D12: descriptionEn on a draw record', () => {
+  it('is read when present and absent otherwise', () => {
+    const base = { imageRef: 'https://cdn/a.webp', description: '붉은 머리' };
+    expect(normalizeDraw({ ...base, descriptionEn: ' Red hair ' })).toMatchObject({ descriptionEn: 'Red hair' });
+    expect(normalizeDraw(base)).not.toHaveProperty('descriptionEn');
+    expect(normalizeDraw({ ...base, descriptionEn: 7 })).not.toHaveProperty('descriptionEn');
+  });
+
+  it('drawFromPending carries the pending copy, else the fallback only when the pending record is not this job\'s', () => {
+    const fallback = { description: 'row', descriptionEn: 'row en', references: [] };
+    expect(drawFromPending({ jobId: 'j', description: 'd', descriptionEn: 'd en', references: [] }, 'j', fallback)).toMatchObject({
+      description: 'd', descriptionEn: 'd en',
+    });
+    expect(drawFromPending({ jobId: 'j', description: 'd', references: [] }, 'j', fallback)).not.toHaveProperty('descriptionEn');
+    expect(drawFromPending(null, 'j', fallback)).toMatchObject({ descriptionEn: 'row en' });
+  });
+});
+
 describe('drawFromPending (S3)', () => {
   const fallback = { description: 'row desc', references: ['https://cdn/row.png'] };
 
@@ -458,5 +476,15 @@ describe('C-12 review C12-R-M2: fromRecord stays with its own picture', () => {
     if (!out.ok) return;
     expect(out.patch.sheetDraw.fromRecord).toBeNull();
     expect((out.patch.sheetHistory as Rc3SheetDraw[]).find((e) => e.imageRef === 'https://cdn/b.png')?.fromRecord).toEqual(FROM);
+  });
+});
+
+describe('#1097 D12: descriptionEn stays with its own picture', () => {
+  it('a picture with no copy replacing one that had it names it as null; one with its own keeps it', () => {
+    const plain = draw();
+    expect(replacingDraw(plain, { ...draw(), descriptionEn: 'Red hair' })).toEqual({ ...plain, descriptionEn: null });
+    const own = { ...plain, descriptionEn: 'Blue hair' };
+    expect(replacingDraw(own, { ...draw(), descriptionEn: 'Red hair' })).toBe(own);
+    expect(replacingDraw(plain, draw())).toBe(plain);
   });
 });

@@ -18,7 +18,11 @@ CONSENT_FILE = HERE / "consent.yaml"
 
 STATUSES = ("accepted", "rejected", "withdrawn")
 EVIDENCE_KEYS = ("projects", "pds", "corrections", "report")
-TRIAL_ID = re.compile(r"E\d{3,}")
+# E<NNN>: a #1077 trial. O<NNN>: an optimizer run whose winner holds the rule's line (#1079 S12.3).
+TRIAL_ID = re.compile(r"[EO]\d{3,}")
+# #1079 S12.3: who proposed the rule; absent means manual (#1072).
+SOURCES = ("manual", "optimizer")
+PLACEHOLDER = re.compile(r"<[^<>]*>")
 # #1077 T3: optional per-rule override of the keep-or-drop thresholds: (low, high, whole number only).
 TRIAL_THRESHOLDS = {
     "catch": (0.0, 1.0, False),
@@ -36,6 +40,9 @@ def check_rule(rule: Any, at: str) -> list[str]:
     for key in ("id", "rule", "decided_by"):
         if not (isinstance(rule.get(key), str) and rule[key].strip()):
             problems.append(f"{at}: {key} must be a non-empty string")
+    if isinstance(rule.get("decided_by"), str) and PLACEHOLDER.fullmatch(rule["decided_by"].strip()):
+        # #1079 S12.3: drafts carry "<quality owner>"; a draft copied in unedited has not been decided.
+        problems.append(f"{at}: decided_by is still a placeholder ({rule['decided_by'].strip()}); name who decided")
     if rule.get("status") not in STATUSES:
         problems.append(f"{at}: status must be one of {', '.join(STATUSES)}")
     if rule.get("category") not in CATEGORIES:
@@ -49,6 +56,12 @@ def check_rule(rule: Any, at: str) -> list[str]:
         problems.append(f"{at}: decided_at must be a date")
     if not (isinstance(rule.get("check"), str) and rule["check"].strip()):
         problems.append(f"{at}: check must be none, planned or a check code")
+    if "source" in rule and rule["source"] not in SOURCES:
+        problems.append(f"{at}: source must be one of {', '.join(SOURCES)}")
+    if rule.get("source") == "optimizer" and not any(
+        isinstance(t, str) and t.startswith("O") for t in rule.get("trials") or []
+    ):
+        problems.append(f"{at}: an optimizer rule names its optimizer run in trials, such as O001")
     problems += _check_trial_fields(rule, at)
     return problems
 
@@ -59,11 +72,11 @@ def _check_trial_fields(rule: dict[str, Any], at: str) -> list[str]:
     if "withdrawn_reason" in rule and not (
         isinstance(rule["withdrawn_reason"], str) and TRIAL_ID.fullmatch(rule["withdrawn_reason"])
     ):
-        problems.append(f"{at}: withdrawn_reason must be the ID of the trial that dropped the rule, such as E004")
+        problems.append(f"{at}: withdrawn_reason must be the ID of the trial that dropped the rule, such as E004 or O001")
     if "trials" in rule:
         trials = rule["trials"]
         if not (isinstance(trials, list) and all(isinstance(t, str) and TRIAL_ID.fullmatch(t) for t in trials)):
-            problems.append(f"{at}: trials must be a list of trial IDs such as E004")
+            problems.append(f"{at}: trials must be a list of trial IDs such as E004 or O001")
         elif len(set(trials)) != len(trials):
             problems.append(f"{at}: trials has a duplicate ID")
     if "trial_thresholds" in rule:

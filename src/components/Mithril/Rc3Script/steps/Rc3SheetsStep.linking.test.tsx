@@ -107,6 +107,7 @@ vi.mock('../../services/firestore/idConverter', async (importOriginal) => ({
 vi.mock('../../services/firestore/rc3Sheets', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   markPropSheetDrawPending: fs.markPending,
+  writeDescriptionEn: vi.fn(async () => undefined),
   applyPropSheetDraw: fs.applyDraw,
 }));
 vi.mock('../../services/firestore/jobQueue', async (importOriginal) => ({
@@ -333,7 +334,6 @@ const openCard = (id = 'C_MINA_CHILD') =>
 const drawButton = (id = 'C_MINA_CHILD') =>
   (inCard(id).queryByText(t('rc3_sheets_redraw')) ?? inCard(id).getByText(t('rc3_sheets_draw'))).closest('button') as HTMLButtonElement;
 const openEdit = (id = 'C_MINA_CHILD') => fireEvent.click(inCard(id).getByRole('button', { name: new RegExp(t('rc3_sheets_edit')) }));
-const promptBox = (id = 'C_MINA_CHILD') => inCard(id).getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
 const statusOf = (id = 'C_MINA_CHILD') => inCard(id).queryByTestId(`sheet-identity-status-${id}`);
 const noticeOf = (id = 'C_MINA_CHILD') => inCard(id).queryByTestId(`sheet-identity-notice-${id}`);
 const summaryOf = (id = 'C_MINA_CHILD') => inCard(id).queryByTestId(`sheet-identity-${id}`);
@@ -449,11 +449,11 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
       );
       expect(inCard().getByTestId('sheet-identity-image-C_MINA_CHILD').getAttribute('src')).toBe(faceOf('p1'));
       openEdit();
-      const box = promptBox().value;
-      const sentence = inCard().getByTestId('sheet-identity-sentence-C_MINA_CHILD').textContent;
-      expect(sentence).toBe(SENTENCE);
-      expect(box).toContain(ANCHOR_CLAUSE);
-      expect(box).toContain('A small girl.');
+      // #1097: no prompt box and no sentence on the card; a notice names the base.
+      expect(inCard().queryByTestId('sheet-identity-sentence-C_MINA_CHILD')).toBeNull();
+      expect(inCard().getByTestId('sheet-identity-added-notice-C_MINA_CHILD').textContent).toBe(
+        interpolate(t('rc3_sheets_identity_notice'), { name: baseName() })
+      );
       expect(inCard().getByTestId('sheet-ref-identity-C_MINA_CHILD').querySelector('img')!.getAttribute('src')).toBe(faceOf('p1'));
 
       // The producer presses Draw: exactly what the card shows is sent, from the list the card shows (no read of its own).
@@ -463,9 +463,11 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
         projectId: 'p1',
         propId: 'docC',
         category: 'character',
-        prompt: `${box} ${sentence}`,
+        prompt: expect.stringContaining('A small girl.'),
         identityAnchorImages: [faceOf('p1')],
       });
+      expect(submit.body?.prompt).toContain(ANCHOR_CLAUSE);
+      expect((submit.body?.prompt as string).endsWith(SENTENCE)).toBe(true);
       expect(identityLog()).toEqual([READ('p1')]);
       await answer(submit, 200, { jobId: 'job-1' });
       expect(fs.markPending).toHaveBeenCalledWith('p1', 'docC', expect.objectContaining({ jobId: 'job-1', references: [faceOf('p1')] }));
@@ -566,569 +568,15 @@ describe('M0 CP1.4: Character Linking on the real Step 3 page', () => {
     expect(identityLog()).toEqual([READ('p1'), READ('p1'), READ('p1')]);
   });
 
-  it('3. a prompt being edited is kept when the identity list arrives; leaving the box saves it, and Draw sends it', async () => {
+  it('3 (control). the card has no prompt box; the identity notice appears when the list arrives, and Draw sends the clause', async () => {
     const pageRead = await openPage();
     openCard();
     openEdit();
-    const before = promptBox().value;
-    expect(before).not.toContain(ANCHOR_CLAUSE);
-    const typed = 'A small girl in a red coat, in my own words.';
-    promptBox().focus();
-    fireEvent.change(promptBox(), { target: { value: typed } });
-
-    // The list arrives while the producer is still in the box: the card learns the identity, the box keeps the text.
+    expect(inCard().queryByLabelText(/Drawing instructions|그림 지시문/)).toBeNull();
+    expect(inCard().queryByTestId('sheet-identity-added-notice-C_MINA_CHILD')).toBeNull();
     await answer(pageRead, 200, identityList('p1'));
-    await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-    expect(promptBox().value).toBe(typed);
-    expect(document.activeElement).toBe(promptBox());
+    await waitFor(() => expect(inCard().getByTestId('sheet-identity-added-notice-C_MINA_CHILD')).toBeTruthy());
     expect(fs.updatePrompt).not.toHaveBeenCalled();
-
-    // Leaving the box saves the edit as written; the box then shows the saved edit.
-    fireEvent.blur(promptBox());
-    await waitFor(() => expect(fs.updatePrompt).toHaveBeenCalledWith('p1', 'docC', typed, null));
-    await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-    expect(promptBox().value).toBe(typed);
-
-    // Draw sends the edit as written, plus the same-person sentence the card shows, with the face first.
-    fireEvent.click(drawButton());
-    const submit = await nextSubmit();
-    expect(submit.body?.prompt).toBe(`${typed} ${SENTENCE}`);
-    expect(inCard().getByTestId('sheet-identity-sentence-C_MINA_CHILD').textContent).toBe(SENTENCE);
-    expect(submit.body?.identityAnchorImages).toEqual([faceOf('p1')]);
-    await answer(submit, 200, { jobId: 'job-1' });
-  });
-
-  it('3 (control). with no edit in progress the box follows: the identity clause appears when the list arrives', async () => {
-    const pageRead = await openPage();
-    openCard();
-    openEdit();
-    expect(promptBox().value).not.toContain(ANCHOR_CLAUSE);
-    await answer(pageRead, 200, identityList('p1'));
-    await waitFor(() => expect(promptBox().value).toContain(ANCHOR_CLAUSE));
-    // A box left unchanged saves nothing.
-    fireEvent.blur(promptBox());
-    await settle();
-    expect(fs.updatePrompt).not.toHaveBeenCalled();
-  });
-
-  // S3-005 review R-2: the producer leaves the box by moving the focus elsewhere (as in a browser), so the card can tell
-  // whether they went back into it while a save was running.
-  const elsewhere = () => document.body.appendChild(document.createElement('button'));
-
-  it('3b. R-2: a save that fails after the identity list arrived keeps the text; leaving the box again saves it', async () => {
-    const away = elsewhere();
-    try {
-      const pageRead = await openPage();
-      openCard();
-      openEdit();
-      const typed = 'A small girl in a red coat, in my own words.';
-      promptBox().focus();
-      fireEvent.change(promptBox(), { target: { value: typed } });
-      await answer(pageRead, 200, identityList('p1'));
-      await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-      const box = promptBox();
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      act(() => away.focus());
-      await waitFor(() => expect(fs.updatePrompt).toHaveBeenCalledTimes(1));
-      await settle();
-      // Nothing was stored: the box still holds what the producer typed, not the default prompt with the clause.
-      expect(promptBox()).toBe(box);
-      expect(promptBox().value).toBe(typed);
-      expect(inCard().queryByText(t('rc3_sheets_prompt_edited'))).toBeNull();
-      // Back into the box and out again: the same text is saved again, and once stored the box shows it as the edit.
-      act(() => promptBox().focus());
-      act(() => away.focus());
-      await waitFor(() => expect(fs.updatePrompt).toHaveBeenCalledTimes(2));
-      expect(fs.updatePrompt).toHaveBeenLastCalledWith('p1', 'docC', typed, null);
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      expect(promptBox().value).toBe(typed);
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3c. R-2: typing again while the first save is running keeps the new text and the focus; leaving saves it', async () => {
-    const away = elsewhere();
-    try {
-      await answer(await openPage(), 200, identityList('p1'));
-      openCard();
-      openEdit();
-      await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-      // The first save's translation is held, as a Korean edit's can take seconds.
-      const held = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => held.promise);
-      promptBox().focus();
-      fireEvent.change(promptBox(), { target: { value: 'First edit.' } });
-      act(() => away.focus());
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      act(() => promptBox().focus());
-      fireEvent.change(promptBox(), { target: { value: 'First edit. And more.' } });
-      const box = promptBox();
-      expect(box.value).toBe('First edit. And more.');
-
-      await act(async () => held.resolve({ finalValue: 'First edit.', sourceKo: null }));
-      await waitFor(() => expect(fs.updatePrompt).toHaveBeenCalledWith('p1', 'docC', 'First edit.', null));
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      await settle();
-      expect(promptBox()).toBe(box);
-      expect(promptBox().value).toBe('First edit. And more.');
-      expect(document.activeElement).toBe(box);
-
-      // Leaving the box saves the newer text, compared with what the first save stored.
-      act(() => away.focus());
-      await waitFor(() => expect(fs.updatePrompt).toHaveBeenLastCalledWith('p1', 'docC', 'First edit. And more.', null));
-      await settle();
-      expect(promptBox().value).toBe('First edit. And more.');
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3d. R-2: back in the box with nothing typed when the save lands: the focus stays, and leaving saves nothing more', async () => {
-    const away = elsewhere();
-    try {
-      await answer(await openPage(), 200, identityList('p1'));
-      openCard();
-      openEdit();
-      await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-      const held = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => held.promise);
-      promptBox().focus();
-      fireEvent.change(promptBox(), { target: { value: 'Only edit.' } });
-      act(() => away.focus());
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      act(() => promptBox().focus());
-      const box = promptBox();
-      await act(async () => held.resolve({ finalValue: 'Only edit.', sourceKo: null }));
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      await settle();
-      expect(promptBox()).toBe(box);
-      expect(document.activeElement).toBe(box);
-      act(() => away.focus());
-      await settle();
-      expect(fs.updatePrompt).toHaveBeenCalledTimes(1);
-      expect(promptBox().value).toBe('Only edit.');
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3e. R-2: after a failed save, Rebuild still gives the box the default prompt (the kept text gives way)', async () => {
-    const away = elsewhere();
-    try {
-      await answer(await openPage(), 200, identityList('p1'));
-      openCard();
-      openEdit();
-      await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-      promptBox().focus();
-      fireEvent.change(promptBox(), { target: { value: 'A saved edit.' } });
-      act(() => away.focus());
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      act(() => promptBox().focus());
-      fireEvent.change(promptBox(), { target: { value: 'An edit that is not saved.' } });
-      act(() => away.focus());
-      await waitFor(() => expect(fs.updatePrompt).toHaveBeenCalledTimes(2));
-      await settle();
-      expect(promptBox().value).toBe('An edit that is not saved.');
-
-      fireEvent.click(inCard().getByRole('button', { name: new RegExp(t('rc3_sheets_prompt_rebuild')) }));
-      await waitFor(() => expect(inCard().queryByText(t('rc3_sheets_prompt_edited'))).toBeNull());
-      await waitFor(() => expect(promptBox().value).toContain(ANCHOR_CLAUSE));
-      expect(promptBox().value).not.toContain('An edit that is not saved.');
-    } finally {
-      away.remove();
-    }
-  });
-
-  // The independent check of the first R-2 fix: the newest text wins whatever order the saves finish in, text that could
-  // not be saved outlives everything but the producer's own choice, and no drawing is paid for from other words.
-  const ready = async () => {
-    await answer(await openPage(), 200, identityList('p1'));
-    openCard();
-    openEdit();
-    await inCard().findByTestId('sheet-identity-C_MINA_CHILD');
-  };
-  const typeAndLeave = (value: string, away: HTMLElement) => {
-    act(() => promptBox().focus());
-    fireEvent.change(promptBox(), { target: { value } });
-    act(() => away.focus());
-  };
-  const unsavedNote = () => inCard().queryByTestId('sheet-prompt-unsaved-C_MINA_CHILD');
-  const storedPrompts = () => fs.updatePrompt.mock.calls.map((c) => c[2]);
-
-  // eslint-disable-next-line mithril/no-raw-hangul -- what a producer types (it is translated before it is stored), not UI text
-  const KOREAN_EDIT = '첫 번째 지시문';
-
-  it('3f. R-2: an older save that finishes late never lands on a newer one', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const held = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => held.promise);
-      typeAndLeave(KOREAN_EDIT, away);
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      typeAndLeave('The second, newer instructions.', away);
-      await settle();
-      await act(async () => held.resolve({ finalValue: 'The first instructions.', sourceKo: KOREAN_EDIT }));
-      await waitFor(() => expect(storedPrompts().at(-1)).toBe('The second, newer instructions.'));
-      await settle();
-      expect(promptBox().value).toBe('The second, newer instructions.');
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      expect(submit.body?.prompt).toBe(`The second, newer instructions. ${SENTENCE}`);
-      await answer(submit, 200, { jobId: 'job-1' });
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3g. R-2: an edit undone by hand while its save is running stays undone', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      const held = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => held.promise);
-      typeAndLeave('An edit I take back.', away);
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      typeAndLeave(original, away);
-      await act(async () => held.resolve({ finalValue: 'An edit I take back.', sourceKo: null }));
-      await settle();
-      expect(promptBox().value).toBe(original);
-      expect(inCard().queryByText(t('rc3_sheets_prompt_edited'))).toBeNull();
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      expect(submit.body?.prompt).toBe(`${original} ${SENTENCE}`);
-      await answer(submit, 200, { jobId: 'job-1' });
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3h. R-2: text that could not be saved outlives closing Edit; Draw sends nothing until it is stored, then sends it', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const typed = 'A small girl in a blue coat.';
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave(typed, away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      expect(unsavedNote()!.textContent).toBe(
-        interpolate(t('rc3_sheets_prompt_unsaved'), { action: t('rc3_sheets_draw') })
-      );
-      openEdit(); // closes
-      await waitFor(() => expect(inCard().queryByLabelText(t('rc3_sheets_prompt'))).toBeNull());
-      openEdit();
-      expect(promptBox().value).toBe(typed);
-
-      // The page says the drawing follows these instructions exactly: nothing is sent from other words.
-      fireEvent.click(drawButton());
-      await settle();
-      expect(calls.filter((c) => c.url === SUBMIT)).toHaveLength(0);
-      await waitFor(() => expect(inCard().getByText(/write refused/)).toBeTruthy());
-      expect(promptBox().value).toBe(typed);
-
-      // Leaving the box again saves it, the error goes, and Draw sends exactly it.
-      act(() => promptBox().focus());
-      act(() => away.focus());
-      await waitFor(() => expect(unsavedNote()).toBeNull());
-      expect(inCard().queryByText(/write refused/)).toBeNull();
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      expect(submit.body?.prompt).toBe(`${typed} ${SENTENCE}`);
-      await answer(submit, 200, { jobId: 'job-1' });
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3i. R-2: a drawing that lands does not take away newer text that could not be saved', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      typeAndLeave('The saved instructions.', away);
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      await answer(submit, 200, { jobId: 'job-1' });
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('Newer instructions, not saved.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      childDrawLands('p1', 'job-1', submit.body?.prompt);
-      await answer(await nextRead(), 200, identityList('p1'));
-      await settle();
-      expect(promptBox().value).toBe('Newer instructions, not saved.');
-      expect(unsavedNote()).not.toBeNull();
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3j. R-2: Rebuild pressed straight from the box wins, also when the save it started by leaving the box fails', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      typeAndLeave('A saved edit.', away);
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      const held = deferred<void>();
-      fs.updatePrompt.mockImplementationOnce(() => held.promise);
-      const rebuild = inCard().getByRole('button', { name: new RegExp(t('rc3_sheets_prompt_rebuild')) });
-      typeAndLeave('Typed, then Rebuild.', rebuild);
-      await waitFor(() => expect(storedPrompts().at(-1)).toBe('Typed, then Rebuild.'));
-      fireEvent.click(rebuild);
-      expect(promptBox().value).not.toBe('Typed, then Rebuild.');
-      await act(async () => held.reject(new Error('write refused')));
-      await waitFor(() => expect(promptBox().value).toContain(ANCHOR_CLAUSE));
-      expect(inCard().queryByText(t('rc3_sheets_prompt_edited'))).toBeNull();
-      expect(unsavedNote()).toBeNull();
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3k. R-2: an emptied box goes back to the instructions built from the description, as Draw sends them', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      typeAndLeave('', away);
-      await waitFor(() => expect(promptBox().value).toBe(original));
-      expect(unsavedNote()).toBeNull();
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3l. R-2: text that could not be saved can be dropped (Rebuild) on a card that had no edit, and Draw works again', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('Cannot be saved.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      fireEvent.click(inCard().getByRole('button', { name: new RegExp(t('rc3_sheets_prompt_rebuild')) }));
-      await waitFor(() => expect(promptBox().value).toBe(original));
-      expect(unsavedNote()).toBeNull();
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      expect(submit.body?.prompt).toBe(`${original} ${SENTENCE}`);
-      await answer(submit, 200, { jobId: 'job-1' });
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3n. R-2: an edit that could not be saved, undone by hand: nothing is saved, the note goes, and Draw works again', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('Cannot be saved.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      typeAndLeave(original, away);
-      await waitFor(() => expect(unsavedNote()).toBeNull());
-      expect(storedPrompts()).toEqual(['Cannot be saved.']);
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      expect(submit.body?.prompt).toBe(`${original} ${SENTENCE}`);
-      await answer(submit, 200, { jobId: 'job-1' });
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3p. R-2: newer text that cannot be saved, undone by hand to the stored edit: nothing is unsaved, and Draw sends that edit', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      typeAndLeave('The stored edit.', away);
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      fs.updatePrompt.mockRejectedValue(new Error('write refused'));
-      typeAndLeave('Newer, not saved.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      expect(inCard().getByText(/write refused/)).toBeTruthy();
-      typeAndLeave('The stored edit.', away);
-      await waitFor(() => expect(unsavedNote()).toBeNull());
-      expect(inCard().queryByText(/write refused/)).toBeNull();
-      expect(storedPrompts()).toEqual(['The stored edit.', 'Newer, not saved.']);
-      fireEvent.click(drawButton());
-      const submit = await nextSubmit();
-      expect(submit.body?.prompt).toBe(`The stored edit. ${SENTENCE}`);
-      await answer(submit, 200, { jobId: 'job-1' });
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3q. R-2: an edit stored, a newer one refused, then back by hand to the first instructions: both are undone', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      const held = deferred<void>();
-      fs.updatePrompt.mockImplementationOnce(() => held.promise).mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('One.', away);
-      await waitFor(() => expect(storedPrompts()).toEqual(['One.']));
-      typeAndLeave('Two.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      await act(async () => held.resolve());
-      await waitFor(() => expect(inCard().getByText(t('rc3_sheets_prompt_edited'))).toBeTruthy());
-      act(() => promptBox().focus());
-      fireEvent.change(promptBox(), { target: { value: 'Tw' } });
-      fireEvent.change(promptBox(), { target: { value: original } });
-      act(() => away.focus());
-      await waitFor(() => expect(inCard().queryByText(t('rc3_sheets_prompt_edited'))).toBeNull());
-      expect(unsavedNote()).toBeNull();
-      expect(promptBox().value).toBe(original);
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3r. R-2: the first text typed again while two saves are on their way: the box and the store end with it', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const a = deferred<{ finalValue: string; sourceKo: string | null }>();
-      const b = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
-      typeAndLeave('A.', away);
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      typeAndLeave('B.', away);
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(2));
-      act(() => promptBox().focus());
-      fireEvent.change(promptBox(), { target: { value: 'A.' } });
-      await act(async () => a.resolve({ finalValue: 'A.', sourceKo: null }));
-      await settle();
-      expect(promptBox().value).toBe('A.');
-      await act(async () => b.resolve({ finalValue: 'B.', sourceKo: null }));
-      await settle();
-      expect(promptBox().value).toBe('A.');
-      act(() => away.focus());
-      await waitFor(() => expect(storedPrompts().at(-1)).toBe('A.'));
-      await settle();
-      expect(promptBox().value).toBe('A.');
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3s. R-2: text that could not be saved, left again unchanged after typing, is saved again', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('Same words.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      act(() => promptBox().focus());
-      fireEvent.change(promptBox(), { target: { value: 'Same words.x' } });
-      fireEvent.change(promptBox(), { target: { value: 'Same words.' } });
-      act(() => away.focus());
-      await waitFor(() => expect(unsavedNote()).toBeNull());
-      expect(storedPrompts()).toEqual(['Same words.', 'Same words.']);
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3t. R-2: the note is on the card while Edit is closed too, and a refused Draw keeps the last drawing\'s notice', async () => {
-    const away = elsewhere();
-    try {
-      await cutOff(await openPage());
-      openCard();
-      fireEvent.click(drawButton());
-      await answer(await nextRead(), 200, identityList('p1'));
-      const submit = await nextSubmit();
-      await answer(submit, 200, { jobId: 'job-1' });
-      await waitFor(() => expect(noticeOf()?.getAttribute('data-kind')).toBe('used'));
-      childDrawLands('p1', 'job-1', submit.body?.prompt);
-      await answer(await nextRead(), 200, identityList('p1'));
-      openEdit();
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('Not saved.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      openEdit(); // closes
-      await waitFor(() => expect(inCard().queryByLabelText(t('rc3_sheets_prompt'))).toBeNull());
-      expect(unsavedNote()).not.toBeNull();
-      const before = noticeOf()?.textContent;
-      fireEvent.click(drawButton());
-      await waitFor(() => expect(inCard().getByText(/write refused/)).toBeTruthy());
-      expect(noticeOf()?.textContent).toBe(before);
-      expect(unsavedNote()!.textContent).toContain(t('rc3_sheets_redraw'));
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3o. R-2: undone by hand while still in the box, after the first save landed: the undo is what is stored', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      const held = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => held.promise);
-      typeAndLeave('An edit I take back.', away);
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      act(() => promptBox().focus());
-      fireEvent.change(promptBox(), { target: { value: original } });
-      await act(async () => held.resolve({ finalValue: 'An edit I take back.', sourceKo: null }));
-      await waitFor(() => expect(storedPrompts()).toEqual(['An edit I take back.']));
-      expect(promptBox().value).toBe(original);
-      act(() => away.focus());
-      await waitFor(() => expect(storedPrompts().at(-1)).toBe(original));
-      await settle();
-      expect(promptBox().value).toBe(original);
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3u. R-2: Rebuild pressed straight from the box of a card with no edit, after a failed save, works at the first press', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const original = promptBox().value;
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('Not saved.', away);
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      fs.updatePrompt.mockImplementationOnce(() => new Promise<void>(() => {}));
-      const rebuild = inCard().getByRole('button', { name: new RegExp(t('rc3_sheets_prompt_rebuild')) });
-      act(() => promptBox().focus());
-      act(() => rebuild.focus()); // leaves the box: the save is tried again
-      await settle();
-      // Nothing comes or goes under the press while the save is tried again: the note and the button stay.
-      expect(rebuild.isConnected).toBe(true);
-      expect(unsavedNote()).not.toBeNull();
-      fireEvent.click(rebuild);
-      await waitFor(() => expect(promptBox().value).toBe(original));
-      expect(unsavedNote()).toBeNull();
-    } finally {
-      away.remove();
-    }
-  });
-
-  it('3m. R-2: typing on after leaving and coming back, then leaving before the first save lands: the last text is kept', async () => {
-    const away = elsewhere();
-    try {
-      await ready();
-      const held = deferred<{ finalValue: string; sourceKo: string | null }>();
-      fs.translate.mockImplementationOnce(() => held.promise);
-      typeAndLeave('One.', away);
-      await waitFor(() => expect(fs.translate).toHaveBeenCalledTimes(1));
-      fs.updatePrompt.mockRejectedValueOnce(new Error('write refused'));
-      typeAndLeave('One. Two.', away);
-      await act(async () => held.resolve({ finalValue: 'One.', sourceKo: null }));
-      // The first is no longer the newest and is not written; the second fails: the box keeps the second.
-      await waitFor(() => expect(unsavedNote()).not.toBeNull());
-      expect(storedPrompts()).toEqual(['One. Two.']);
-      expect(promptBox().value).toBe('One. Two.');
-    } finally {
-      away.remove();
-    }
   });
 
   it('4. another project: A\'s notices and late draw stay out of B; B shows its own loading and its own list', async () => {
@@ -1363,13 +811,15 @@ describe('S3-005 final pass: a linked base that is not a card on this page', () 
       );
       openEdit();
       expect(tileOf()!.querySelector('img')!.getAttribute('alt')).toBe(alt);
-      // Display only: the sentence the drawing sends still names the base as before (S3-008), and the card's box shows
-      // that sentence exactly as it is sent.
-      const sentence = inCard().getByTestId('sheet-identity-sentence-C_MINA_CHILD').textContent!;
-      expect(sentence.startsWith('This is the same person as C_MINA_OLD, age 8.')).toBe(true);
+      // Display only: the card's notice spells the base the page's way; the sentence the drawing sends still names the
+      // base as before (S3-008).
+      expect(inCard().getByTestId('sheet-identity-added-notice-C_MINA_CHILD').textContent).toBe(
+        interpolate(t('rc3_sheets_identity_notice'), { name: minaOld() })
+      );
+      expect(inCard().getByTestId('sheet-identity-added-notice-C_MINA_CHILD').textContent).not.toContain('C_MINA_OLD');
       fireEvent.click(drawButton());
       const submit = await nextSubmit();
-      expect(submit.body?.prompt).toContain(sentence);
+      expect(submit.body?.prompt).toContain('This is the same person as C_MINA_OLD, age 8.');
       expect(submit.body?.identityAnchorImages).toEqual(['https://cdn.test/p1/mina-old.png']);
       await answer(submit, 200, { jobId: 'job-1' });
     });
@@ -1433,12 +883,10 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
       expect(faceSuggestion()?.textContent).toContain(t('rc3_identity_face_hidden_suggest'));
       expect((inCard().getByTestId('identity-face-hidden-C_MINA_CHILD') as HTMLInputElement).checked).toBe(false);
       openEdit();
-      const shown = promptBox().value;
-      expect(shown).toContain(`${STORY}.`);
       fireEvent.click(drawButton());
       const submit = await nextSubmit();
-      // Nothing accepted: the request is the prompt box, the story text whole, and nothing was saved.
-      expect(submit.body?.prompt).toBe(shown);
+      // Nothing accepted: the request carries the story text whole, and nothing was saved.
+      expect(submit.body?.prompt).toContain(`${STORY}.`);
       expect(fs.updateProp).not.toHaveBeenCalled();
       await answer(submit, 200, { jobId: 'job-g1' });
     });
@@ -1452,14 +900,12 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     expect(fs.updateProp).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(box()).toBeNull());
     openEdit();
-    const shown = promptBox().value;
-    expect(shown).toContain(`${HAIR}, ${RULE}.`);
-    expect(shown).not.toContain(CALM);
     // The original story text stays visible under Edit details.
     expect(inCard().getByText(STORY)).toBeTruthy();
     fireEvent.click(drawButton());
     const submit = await nextSubmit();
-    expect(submit.body?.prompt).toBe(shown);
+    expect(submit.body?.prompt).toContain(`${HAIR}, ${RULE}.`);
+    expect(submit.body?.prompt).not.toContain(CALM);
     await answer(submit, 200, { jobId: 'job-g2' });
   });
 
@@ -1526,7 +972,7 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     expect(box()).toBeNull();
     openEdit();
     openEdit();
-    expect(promptBox().value).toContain(`${TYPED}.`);
+    expect(inCard().queryByLabelText(/Drawing instructions|그림 지시문/)).toBeNull();
   });
 
   it('G7. B1: the save already failed before Leave them out is pressed: nothing to press, the typed text survives', async () => {
@@ -1604,7 +1050,8 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     expect(faceSuggestion()).toBeNull();
     expect(box()).toBeNull();
     openEdit();
-    expect(promptBox().value).toContain(`${story}.`);
+    fireEvent.click(drawButton());
+    expect((await nextSubmit()).body?.prompt).toContain(`${story}.`);
     cleanup();
     calls = [];
     // Control: the box not saved: the panel suggests it, and the guard still suggests nothing.
@@ -1636,11 +1083,9 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
         expect(inCard().queryByTestId('look-suggestion-accept-C_MINA_CHILD'), which).toBeNull();
       }
       openEdit();
-      const shown = promptBox().value;
-      expect(shown, which).toContain(`${story}.`);
       fireEvent.click(drawButton());
       const submit = await nextSubmit();
-      expect(submit.body?.prompt, which).toBe(shown);
+      expect(submit.body?.prompt, which).toContain(`${story}.`);
       sent.push(submit.body?.prompt as string);
       await answer(submit, 200, { jobId: `job-g11-${sent.length}` });
       expect(fs.updateProp, which).not.toHaveBeenCalled();
@@ -1674,11 +1119,9 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     await waitFor(() => expect(fs.updateProp).toHaveBeenCalledWith('p1', 'docC', { rc3LookSuggestionKept: STORY }));
     await waitFor(() => expect(box()).toBeNull());
     openEdit();
-    const shown = promptBox().value;
-    expect(shown).toContain(`${STORY}.`);
     fireEvent.click(drawButton());
     const submit = await nextSubmit();
-    expect(submit.body?.prompt).toBe(shown);
+    expect(submit.body?.prompt).toContain(`${STORY}.`);
     await answer(submit, 200, { jobId: 'job-g3' });
   });
 });

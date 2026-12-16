@@ -17,6 +17,7 @@ from app.api.rc3_access import (
 )
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
+from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -92,8 +93,12 @@ async def submit_rc3_clip_job(
             else status.HTTP_404_NOT_FOUND
         )
         # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
-        raise HTTPException(status_code=code,
-                            detail=rc4_step3_staleness.http_detail(refused.reason, str(refused))) from refused
+        detail = rc4_step3_staleness.http_detail(refused.reason, str(refused))
+        if refused.reason == "storyboard_not_approved" and rc3_video._warn_gate():  # #1120
+            detail = rc3_auto_start.refusal_detail(
+                refused.reason, str(refused), None,
+                {"notReady": refused.not_ready or [], "review": refused.review or []})
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_clip_job.kiq(job.id)
     logger.info(f"[RC3-CLIP-API] Job {job.id} queued")

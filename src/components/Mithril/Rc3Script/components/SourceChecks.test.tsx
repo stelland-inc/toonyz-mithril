@@ -254,7 +254,7 @@ describe('RunDetail with source checks', () => {
     const run = toRc3Run('run-1', { status: 'ready', views, model: { provider: 'gemini', model: 'm' }, sourceChecks: runtime });
     render(
       <LanguageProvider>
-        <RunDetail run={run} onApprove={async () => undefined} glossary={null} />
+        <RunDetail run={run} partRuns={[run]} onApprove={async () => undefined} glossary={null} />
       </LanguageProvider>
     );
     expect(screen.getByText(t('rc3_script_check_clean'))).toBeTruthy();
@@ -267,7 +267,7 @@ describe('RunDetail with source checks', () => {
     const run = toRc3Run('run-2', { status: 'blocked', sourceChecks: story });
     render(
       <LanguageProvider>
-        <RunDetail run={run} onApprove={async () => undefined} glossary={null} />
+        <RunDetail run={run} partRuns={[run]} onApprove={async () => undefined} glossary={null} />
       </LanguageProvider>
     );
     expect(screen.getByTestId('rc3-source-check-CHARACTER_IDENTITY_INFERRED')).toBeTruthy();

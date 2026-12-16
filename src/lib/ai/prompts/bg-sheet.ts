@@ -1,4 +1,5 @@
 import { GEMINI_IMAGE_PRO_MODEL } from '../imageModels';
+import { promptTranslateV1 } from './prompt-translate';
 import type { PromptTemplate } from './types';
 
 // ---------------------------------------------------------------------------
@@ -182,6 +183,39 @@ export const bgFromSketchV1: PromptTemplate<BgFromSketchVars> = {
 
         User Description: ${prompt}
       `,
+};
+
+// ---------------------------------------------------------------------------
+// rc3-background-set (#1121)
+//
+// Rewrites a background's description (story text) into a set-only description
+// the picture is drawn from: the place and what stands in it, with no people,
+// names, actions or story. Returns the English for the prompt and a Korean
+// rendering for the card. The route checks the output (backgroundSet.ts).
+// ---------------------------------------------------------------------------
+
+export const rc3BackgroundSetV1: PromptTemplate<{ description: string }> = {
+  id: 'rc3-background-set-v1',
+  version: '1.0.0',
+  model: promptTranslateV1.model,
+  render: ({ description }) => `Rewrite the description of a place as a set description for an AI background image. The picture must show the empty place only. The description may be Korean, English, or a mix, and it often contains story text.
+
+Rules:
+1. KEEP: the type of place, its architecture, its fixed elements and their materials, props that belong to the set, light, weather and time of day.
+2. DROP: people, character names, actions, dialogue, sounds, events, crowd cues, and story history (for example "the place where ... happened").
+3. END with one short phrase saying the place is empty, for example "empty tables and chairs, deserted".
+4. "en" is at most 80 words of plain English, written as a single description with no lists. It contains no Korean.
+5. "ko" is the same text as "en" in natural Korean.
+6. Output only JSON in this shape: {"en": "...", "ko": "..."}
+
+Example of a good "en": "An outdoor resort beach pub with ivy vines on a wooden frame, bar counter with stools, string lights, palm trees, sunset sky fading into night over the sea, empty stools, deserted."
+
+Example input whose story parts must go: "A downtown cafe in Da Nang decorated with ivy, where a lot of Korean is heard. The place where Suah drank condensed milk coffee, talked on the phone with Minhee, and observed Yoonjae for the first time." Keep the downtown cafe decorated with ivy. Drop the Korean being heard, Suah, the coffee drinking, the phone call, Minhee and Yoonjae.
+
+Description:
+"""
+${description}
+"""`,
 };
 
 // ---------------------------------------------------------------------------

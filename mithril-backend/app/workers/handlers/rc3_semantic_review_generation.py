@@ -22,11 +22,14 @@ from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import (
+    OUTPUT_LANGUAGE_UNAVAILABLE,
     SUPPORTED_PROVIDERS,
     CallRecorder,
+    OutputLanguageUnavailableError,
     RunStoppedError,
     call_stage,
     spend_decision,
+    stage_template,
 )
 
 logger = logging.getLogger(__name__)
@@ -135,20 +138,25 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
     previous = core.previous_review(
         await runs.list_semantic_reviews(job.project_id, run_id), job.rc3_script_digest
     )
+    recorder = CallRecorder(
+        f"rc3/{job.project_id}/{run_id}/semantic-reviews/{job.id}", update_review, job=job
+    )
+    try:
+        template = await stage_template(recorder, PROMPT)
+    except OutputLanguageUnavailableError as exc:
+        logger.warning(f"[RC3-REVIEW] Job {job.id}: could not read the output language: {exc}")
+        return await fail(OUTPUT_LANGUAGE_UNAVAILABLE, OUTPUT_LANGUAGE_UNAVAILABLE)
     await update_review(
         {
             "provider": provider_id,
             "model": model,
-            "promptVersion": PROMPT.version,
+            "promptVersion": template.version,
             "contractDigest": (contract or {}).get("digest"),
             "contractSkipped": skipped,
             "previousReviewId": previous["id"] if previous else None,
         }
     )
 
-    recorder = CallRecorder(
-        f"rc3/{job.project_id}/{run_id}/semantic-reviews/{job.id}", update_review, job=job
-    )
     try:
         reply = await call_stage(
             recorder,
@@ -156,7 +164,7 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=PROMPT,
+            template=template,
             stage=STAGE,
             schema_name="review",
             file_name="07_semantic_review.json",

@@ -12,6 +12,9 @@
   {"text": "a 180-square-foot room with a desk", "hit": null},
   {"text": "a man-made lake under the moon", "hit": null},
   {"text": "a calm body of water", "hit": null},
+  {"text": "aging yellowish tiled walls, a body-washing basin, and rows of refrigerated corpse cabinets", "hit": null},
+  {"text": "a stainless body washing table under a lamp", "hit": null},
+  {"text": "a body lies on the washing table", "hit": "body"},
   {"text": "the surface of the desk, a door handle, a manga shelf, a footpath", "hit": null},
   {"text": "footprints in the snow", "hit": "footprints"},
   {"text": "A person stands by the door.", "hit": "person"}
