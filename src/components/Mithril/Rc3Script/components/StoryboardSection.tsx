@@ -46,6 +46,9 @@ import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
 import { FactGateTasks, textHeldAtStep5 } from "./FactGateTasks";
+import { KeyframeStartPanel } from "./KeyframeStartPanel";
+import { useRc3KeyframeStart } from "../hooks/useRc3KeyframeStart";
+import { formatSpendLabel } from "@/lib/credits/format";
 import { FactSyncPanel } from "./FactSyncPanel";
 import { ContractRemovedLine } from "./ContractRemovedLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
@@ -167,6 +170,8 @@ interface FrameCardProps {
   canRecompile?: boolean;
   /** R-2: the neighbours being drawn; a redraw waits for them, because it is sent them. */
   heldBy: string[];
+  /** The fact check holds this shot: it cannot be drawn until its reasons (listed above the frames) are settled. */
+  onHold?: boolean;
   /** #1120: `changed` when the server found a reason the card had not shown; nothing was approved. */
   onApprove: (frame: Rc3Frame) => Promise<boolean | void | "changed">;
   /** #1120: the server's reasons for this frame's picture; undefined while off or not yet read. */
@@ -205,6 +210,7 @@ function FrameCard({
   showFollowing,
   canRecompile = false,
   heldBy,
+  onHold = false,
   onApprove,
   shotReasons,
   approveStartsPlan,
@@ -281,6 +287,11 @@ function FrameCard({
         {status === "queued" && frame?.waitingFor === "previous_shot" && (
           <span className="text-xs text-ink-muted" data-testid={`frame-waiting-${shotId}`}>
             {t("rc3_storyboard_waiting_previous_shot")}
+          </span>
+        )}
+        {onHold && !busy && status !== "done" && (
+          <span className="text-xs text-status-draft" data-testid={`frame-on-hold-${shotId}`}>
+            {t("rc3_storyboard_waiting_facts")}
           </span>
         )}
         {status === "done" && frame?.previousShot?.shotId && (
@@ -391,7 +402,7 @@ function FrameCard({
                 variant="outline"
                 className="gap-2"
                 onClick={() => onRedraw(shotId)}
-                disabled={busy || redrawing || heldBy.length > 0}
+                disabled={busy || redrawing || heldBy.length > 0 || onHold}
                 data-testid={`frame-redraw-${shotId}`}
               >
                 <RefreshCw className="h-4 w-4" />
@@ -402,7 +413,7 @@ function FrameCard({
                   variant="outline"
                   className="gap-2"
                   onClick={() => onRedraw(shotId, true)}
-                  disabled={busy || redrawing || heldBy.length > 0}
+                  disabled={busy || redrawing || heldBy.length > 0 || onHold}
                   title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.join(", ") })}
                   data-testid={`frame-redraw-following-${shotId}`}
                 >
@@ -641,9 +652,11 @@ interface StoryboardDetailProps {
   approver: { id: string; name: string } | null;
   /** #991 D5: false when a stepper step hosts this section alone, so it renders no child section. */
   nested?: boolean;
+  /** Writes the storyboard's text although some shots are held; absent while a storyboard cannot be started. */
+  onWriteWithHeld?: () => void;
 }
 
-function StoryboardDetail({ projectId, run, direction, storyboard, approver, nested = true }: StoryboardDetailProps) {
+function StoryboardDetail({ projectId, run, direction, storyboard, approver, nested = true, onWriteWithHeld }: StoryboardDetailProps) {
   const { t } = useLanguage();
   // R-1, R-2: whether frames are drawn in order, and whether a redraw is sent its neighbours.
   const config = useRc3Config();
@@ -809,6 +822,21 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
+  // Starting the keyframes: read again when a shot's state, the text or the direction changed.
+  const keyframes = useRc3KeyframeStart({
+    projectId,
+    runId: run.id,
+    directionId: direction.id,
+    storyboardId: storyboard.id,
+    enabled: showGrid && !stale,
+    refresh: `${storyboard.storyboardDigest ?? ""}|${frames
+      .map((f) => `${f.shotId}:${f.status}:${f.jobId ?? ""}:${f.imageKey ?? ""}`)
+      .join(",")}`,
+  });
+  const onHold = (shotId: string): boolean =>
+    keyframes.readiness
+      ? keyframes.readiness.shots.some((shot) => shot.shotId === shotId && shot.state === "held")
+      : frames.some((f) => f.shotId === shotId && f.status === "queued" && f.waitingFor === "facts");
   // #1120: the approved frames the video plan would still refuse.
   const lookFrames = warn && showGrid && !stale
     ? frames.filter((f) => isRc3FrameApproved(f, storyboard, assetSources, sceneTexts) && needsLook(reasonsApi.of(f)))
@@ -894,7 +922,19 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   // The review panel only when it has something to say; a clean storyboard gets one line in the summary.
   // Fact authority: the fact check's tasks replace its raw codes in the checks list (the codes stay in the task's fold).
-  const factTasks = storyboard.factGate?.tasks ?? [];
+  // With the keyframes' readiness on screen, its held shots (as they are now) are listed there, not the stored ones here.
+  const factGate = storyboard.factGate && keyframes.readiness
+    ? { ...storyboard.factGate, tasks: (storyboard.factGate.tasks ?? []).filter((task) => task.level !== "hold") }
+    : storyboard.factGate;
+  const factTasks = factGate?.tasks ?? [];
+  // Held before its text was written, with some shots passing: the person may have the text written for those.
+  const heldShots = new Set(storyboard.factGate?.held ?? []);
+  const passingShots = storyboard.status === "review" && !storyboard.storyboard && !stale && heldShots.size > 0
+    ? (direction.direction?.shots ?? []).filter((shot) => !heldShots.has(shot.shot_id)).length
+    : 0;
+  // A camera choice only Step 4 can make reopens the direction; the server starts nothing before it is approved again.
+  const acceptedErrors = new Set(direction.approval?.override?.codes ?? []);
+  const step4First = (direction.checkErrors ?? []).some((code) => code.startsWith("FACT:") && !acceptedErrors.has(code));
   const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
   const reviewHasContent = Boolean(
     autoError ||
@@ -989,7 +1029,24 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : storyboard.error.message}
             </div>
           )}
-          <FactGateTasks gate={storyboard.factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />
+          <FactGateTasks gate={factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />
+          {passingShots > 0 && step4First && (
+            <p className="text-sm text-ink-muted" data-testid="storyboard-partial-step4">{t("rc3_storyboard_partial_step4")}</p>
+          )}
+          {passingShots > 0 && !step4First && typeof config?.storyboardUsd === "number" && (
+            <div className="space-y-2 rounded-2xl border border-line bg-white/[0.03] p-4" data-testid="storyboard-partial">
+              <p className="text-sm text-ink-muted">
+                {interpolate(t("rc3_storyboard_partial_hint"), { held: String(heldShots.size) })}
+              </p>
+              <Button variant="outline" className="gap-2" onClick={onWriteWithHeld} disabled={!onWriteWithHeld} data-testid="storyboard-partial-run">
+                <Play className="h-4 w-4" />
+                {interpolate(t("rc3_storyboard_partial_run"), {
+                  n: String(passingShots),
+                  cost: formatSpendLabel(config.storyboardUsd, t("credit_unit")),
+                })}
+              </Button>
+            </div>
+          )}
           {storyboard.storyboard &&
             (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
@@ -1039,6 +1096,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         </div>
       </Panel>
       )}
+
+      {showGrid && !stale && <KeyframeStartPanel api={keyframes} onOpenShot={showFrame} />}
 
       {showGrid && storyboard.storyboard && (
         <section className="space-y-4">
@@ -1144,6 +1203,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   showFollowing={Boolean(config?.sequentialKeyframes)}
                   canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
+                  onHold={onHold(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
                   shotReasons={reasonsApi.of(frameOf(storyboardFrame.shot_id))}
                   approveStartsPlan={startsPlanFor(storyboardFrame.shot_id)}
@@ -1269,14 +1329,15 @@ interface StoryboardSectionProps {
 
 /**
  * RC3 Storyboard (#982): runs 05 on an approved direction, lists the storyboards of the
- * direction and shows the selected one's first frames per shot. The backend draws the frames;
- * the PD redraws single shots and approves each one here. Approvals are written by this page,
+ * direction and shows the selected one's first frames per shot. Making a storyboard writes text only;
+ * the PD starts its keyframes in their own panel, redraws single shots and approves each one here. Approvals are written by this page,
  * never by the backend.
  */
 export function StoryboardSection({ projectId, run, direction, approver, nested = true }: StoryboardSectionProps) {
   const { t } = useLanguage();
   // Merge of integration/rc4-redesign (owner decision 2026-11-24): frames carry over only with #1027 on.
-  const perShotCurrency = Boolean(useRc3Config()?.perShotCurrency);
+  const config = useRc3Config();
+  const perShotCurrency = Boolean(config?.perShotCurrency);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1322,11 +1383,11 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
   const canRun =
     !submitting && !storyboards.some((storyboard) => storyboard.status === "running") && beatNoteShots.length === 0;
 
-  const handleRun = async () => {
+  const handleRun = async (continueWithHeld = false) => {
     setSubmitting(true);
     setSubmitError(null);
     setJobError(null);
-    const response = await submitJob();
+    const response = continueWithHeld ? await submitJob({ continueWithHeld: true }) : await submitJob();
     setSubmitting(false);
     if (!response.success) {
       setSubmitError(response.error ?? "");
@@ -1375,12 +1436,19 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
               {t("rc3_storyboard_cancel")}
             </Button>
           )}
-          <Button variant={storyboards.length === 0 ? "default" : "outline"} className="gap-2" onClick={handleRun} disabled={!canRun}>
+          <Button variant={storyboards.length === 0 ? "default" : "outline"} className="gap-2" onClick={() => handleRun()} disabled={!canRun}>
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
             {submitting ? t("rc3_storyboard_running") : t("rc3_storyboard_run")}
           </Button>
         </div>
       </div>
+
+      {/* What "Make the storyboard" does and does not do, before it is pressed. */}
+      <p className="px-1 text-sm text-ink-muted" data-testid="storyboard-text-only">
+        {typeof config?.storyboardUsd === "number"
+          ? interpolate(t("rc3_storyboard_text_only_cost"), { cost: formatSpendLabel(config.storyboardUsd, t("credit_unit")) })
+          : t("rc3_storyboard_text_only")}
+      </p>
 
       {/* E-04c (E04B-D3): the direction this storyboard draws from was started past the character approval check. */}
       <Step3DirectionMark step3Gate={direction.step3Gate} nameOf={nameOf} />
@@ -1413,6 +1481,7 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
             storyboard={selected}
             approver={approver}
             nested={nested}
+            onWriteWithHeld={canRun ? () => void handleRun(true) : undefined}
           />
         )
       )}

@@ -39,6 +39,14 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   FACT_OUTFIT_LATER: "rc3_fact_outfit_later",
   FACT_ANCHOR_LEFT_OUT: "rc3_fact_anchor_left_out",
   FACT_PLACE_LAYOUT_UNAPPROVED: "rc3_fact_layout_note",
+  FACT_OBJECT_DESIGN_MISSING: "rc3_fact_object_design_missing",
+  FACT_HEIGHT_UNKNOWN: "rc3_fact_height_unknown",
+  // The Direction's own checks, in the words its page uses
+  FACT_VIEWPOINT_MISSING: "rc4_fact_viewpoint_title",
+  FACT_VIEWPOINT_UNKNOWN: "rc4_fact_viewpoint_unknown_title",
+  FACT_VIEWPOINT_CONFLICT: "rc4_fact_viewpoint_conflict_title",
+  FACT_FIRST_MOMENT: "rc4_fact_first_moment_title",
+  FACT_OBJECT_CONFLICT: "rc4_fact_object_title",
   // Slice 4: the render contract
   RC_OBJECT_REFERENCE_MISSING: "rc3_contract_object_reference_missing",
   RC_OBJECT_REFERENCE_STALE: "rc3_contract_object_reference_stale",
@@ -55,6 +63,10 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   // Slice 5: a clip waits for a keyframe that passed its hard fact checks
   VF_KEYFRAME_FAILED: "rc3_facts_keyframe_failed",
   VF_KEYFRAME_UNCHECKED: "rc3_facts_keyframe_unchecked",
+  // A rule about the shot itself that stops its keyframe (``rc3_keyframe_start``)
+  background_binding: "rc3_keyframes_reason_background",
+  shot_input_changed: "rc3_keyframes_reason_direction_changed",
+  staging_stale: "rc3_keyframes_reason_staging",
 };
 
 /** Slice 4: a held frame whose own storyboard text (05) contradicts the corrected Direction or the approved facts can be

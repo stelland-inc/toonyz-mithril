@@ -95,6 +95,15 @@ vi.mock('../hooks/useRc3LiveAssetSources', () => ({
   useRc3LiveAssetSources: () => mockLiveSources.value,
 }));
 
+// The keyframes' readiness; the panel and its hook have tests of their own (KeyframeStartPanel.test.tsx).
+const mockKeyframes: { readiness: Record<string, unknown> | null; options: Record<string, unknown> | null } = { readiness: null, options: null };
+vi.mock('../hooks/useRc3KeyframeStart', () => ({
+  useRc3KeyframeStart: (options: Record<string, unknown>) => {
+    mockKeyframes.options = options;
+    return { readiness: mockKeyframes.readiness, checking: false, checkFailed: false, starting: false, check: vi.fn(), start: vi.fn() };
+  },
+}));
+
 vi.mock('./VideoSection', () => ({
   VideoSection: (props: { storyboard: { id: string }; frames: unknown[] }) => (
     <div data-testid="video-section-stub">{`${props.storyboard.id}:${props.frames.length}`}</div>
@@ -212,6 +221,8 @@ beforeEach(() => {
   mockSubmitFrame.mockReset().mockResolvedValue({ success: true, jobId: 'fj' });
   mockConfig.value = { sequentialKeyframes: true, neighbourRedraw: false };
   mockLiveSources.value = undefined;
+  mockKeyframes.readiness = null;
+  mockKeyframes.options = null;
   fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
   vi.stubGlobal('fetch', fetchMock);
   emitFrames = null;
@@ -286,6 +297,93 @@ describe('StoryboardSection', () => {
     expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('says that making a storyboard draws no pictures, and what the text costs', () => {
+    renderSection();
+    expect(screen.getByTestId('storyboard-text-only').textContent).toBe(t('rc3_storyboard_text_only'));
+    cleanup();
+    mockConfig.value = { storyboardUsd: 0.09 };
+    renderSection();
+    expect(screen.getByTestId('storyboard-text-only').textContent).toBe(interpolate(t('rc3_storyboard_text_only_cost'), { cost: '$0.09' }));
+  });
+
+  it('offers the keyframes of a ready storyboard, and reads nothing for one that is not ready or is out of date', () => {
+    mockKeyframes.readiness = {
+      storyboardDigest: 'sd1', estimateUsd: 0.17, autoRedrawsUsd: 0, counts: { ready: 1, held: 1, drawn: 0, drawing: 0 },
+      shots: [
+        { shotId: 'SH1', order: 0, state: 'ready', reasons: [] },
+        { shotId: 'SH2', order: 1, state: 'held', reasons: [{ step: 'step3', code: 'FACT_PLACE_NOT_APPROVED', level: 'hold', subject: 'z', message: 'm' }] },
+      ],
+    };
+    show([storyboard({ factGate: { status: 'hold', held: ['SH2'], tasks: [
+      { step: 'step3', code: 'FACT_PLACE_NOT_APPROVED', level: 'hold', subject: 'z', message: 'm', shots: ['SH2'] }] } })]);
+    renderSection();
+    expect(mockKeyframes.options).toMatchObject({ projectId: 'p1', runId: 'run-1', directionId: 'dir-1', storyboardId: 'sb-12345678', enabled: true });
+    expect(screen.getByTestId('keyframes-start')).toBeTruthy();
+    expect(screen.getAllByTestId('fact-gate-task')).toHaveLength(1); // as it is now, not the stored copy as well
+    // The held shot is named so on its card, and cannot be drawn from there either.
+    expect(screen.getByTestId('frame-on-hold-SH2').textContent).toBe(t('rc3_storyboard_waiting_facts'));
+    expect((screen.getByTestId('frame-redraw-SH2') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('frame-redraw-SH1') as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+    show([storyboard({ status: 'review' })]);
+    renderSection();
+    expect(mockKeyframes.options).toMatchObject({ enabled: false });
+    expect(screen.queryByTestId('keyframe-start')).toBeNull();
+    cleanup();
+    show([storyboard({ directionDigest: 'older' })]);
+    renderSection();
+    expect(mockKeyframes.options).toMatchObject({ enabled: false });
+  });
+
+  it('a held frame says so from its own record while the readiness is not known', () => {
+    show([storyboard()], [frame('SH2', 1, { status: 'queued', waitingFor: 'facts', imageKey: null, imageUrl: null })]);
+    renderSection();
+    expect(screen.getByTestId('frame-on-hold-SH2')).toBeTruthy();
+    expect((screen.getByTestId('frame-redraw-SH2') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  describe('a storyboard held before its text was written', () => {
+    const heldBefore = (held: string[]) =>
+      storyboard({ status: 'review', storyboard: null, checkErrors: ['FACT_PLACE_NOT_APPROVED'], factGate: { status: 'hold', held, tasks: [] } });
+
+    it('writes the text for the ready shots only when the person asks, with the cost on the button', async () => {
+      mockConfig.value = { storyboardUsd: 0.09 };
+      mockSubmitStoryboard.mockResolvedValue({ success: true, jobId: 'j2' });
+      show([heldBefore(['SH2'])]);
+      renderSection();
+      const button = screen.getByTestId('storyboard-partial-run');
+      expect(button.textContent).toBe(interpolate(t('rc3_storyboard_partial_run'), { n: '1', cost: '$0.09' }));
+      expect(mockSubmitStoryboard).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(button));
+      expect(mockSubmitStoryboard).toHaveBeenCalledWith({ continueWithHeld: true });
+    });
+
+    it('is not offered when every shot is held, or while the cost is not known', () => {
+      mockConfig.value = { storyboardUsd: 0.09 };
+      show([heldBefore(['SH1', 'SH2'])]);
+      renderSection();
+      expect(screen.queryByTestId('storyboard-partial')).toBeNull();
+      cleanup();
+      mockConfig.value = null;
+      show([heldBefore(['SH2'])]);
+      renderSection();
+      expect(screen.queryByTestId('storyboard-partial')).toBeNull();
+    });
+
+    it('sends the person to the direction first when a camera choice is open there', () => {
+      mockConfig.value = { storyboardUsd: 0.09 };
+      show([heldBefore(['SH2'])]);
+      const open = { ...direction, checkErrors: ['FACT:FACT_VIEWPOINT_MISSING'] } as Rc3Direction;
+      render(
+        <LanguageProvider>
+          <StoryboardSection projectId="p1" run={run} direction={open} approver={null} />
+        </LanguageProvider>
+      );
+      expect(screen.getByTestId('storyboard-partial-step4').textContent).toBe(t('rc3_storyboard_partial_step4'));
+      expect(screen.queryByTestId('storyboard-partial-run')).toBeNull();
+    });
+  });
+
   it('Run submits a storyboard job and shows the proxy error', async () => {
     mockSubmitStoryboard.mockResolvedValue({ success: false, error: 'direction not approved' });
     renderSection();
@@ -294,6 +392,7 @@ describe('StoryboardSection', () => {
 
     await waitFor(() => expect(screen.getByText('direction not approved')).toBeTruthy());
     expect(mockSubmitStoryboard).toHaveBeenCalledTimes(1);
+    expect(mockSubmitStoryboard).toHaveBeenCalledWith(); // never with held shots unless the person chose it
   });
 
   it('shows issues with their repair owner and check errors, and no grid', () => {

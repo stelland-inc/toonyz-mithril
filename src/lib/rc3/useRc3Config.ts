@@ -118,6 +118,8 @@ export interface Rc3ServerConfig {
   keyframeWarn?: boolean;
   /** #1121: a background's English copy is a set-only rewrite (no people or story). Absent reads false. */
   backgroundSetText?: boolean;
+  /** What writing one storyboard's text is estimated at (it draws no picture). */
+  storyboardUsd?: number;
   /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
   clipCost?: Rc3ClipCostRates;
 }
