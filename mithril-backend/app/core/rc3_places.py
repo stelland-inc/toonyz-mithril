@@ -599,3 +599,13 @@ def people_result(reply: dict[str, Any], record: dict[str, Any] | None = None) -
     doubled = duplicates(reply.get("counts"), record)
     return {"people": count, "where": _text(reply.get("where"), 200), "duplicates": doubled,
             "status": PASS if count == 0 and not doubled else FAIL}
+
+
+def people_status(check: dict[str, Any] | None, *, warn: bool) -> str | None:
+    """Whether a cached check keeps its picture from being used; None for no check. ``warn`` (#1120 D12): only people
+    drawn in fail it, never an element drawn twice. Read through here so checks cached before are read right."""
+    if not check:
+        return None
+    if not warn:
+        return check.get("status")
+    return FAIL if (check.get("people") or 0) > 0 else PASS

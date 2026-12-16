@@ -145,20 +145,58 @@ describe.each(['ko', 'en'] as const)('#1071 sheets step (%s)', (lang) => {
     }
   });
 
-  it.each([true, false])('the box and the sentence under it are the prompt sent (switch %s)', (editRedraw) => {
+  it.each([true, false])('the card has no prompt box; a style notice shows exactly when the style is added (switch %s)', (editRedraw) => {
     const row = sheetRow({ prompt: 'My own instructions.', promptBasis: 'basis' } as Partial<Rc3SheetRow>);
     const next = () =>
       rc3NextDrawing(row, {
         defaultPrompt: () => 'default prompt', identityAssets: false, identityList: null, baseNames: {},
         maxReferences: 4, editRedraw, style: 'western cartoon',
       });
-    const actions = { defaultPrompt: () => 'default prompt', nextDrawing: next, unsavedPrompt: () => null };
+    const actions = { defaultPrompt: () => 'default prompt', nextDrawing: next, styleText: 'western cartoon' };
     wrap(<SheetEditArea row={row} actions={actions as never} />, lang);
     fireEvent.click(screen.getByRole('button', { name: translate('rc3_sheets_edit', lang) }));
 
-    const box = screen.getByRole('textbox', { name: translate('rc3_sheets_prompt', lang) }) as HTMLTextAreaElement;
-    const added = screen.queryByTestId('sheet-style-sentence-I_SWORD');
-    expect([box.value, added?.textContent].filter(Boolean).join(' ')).toBe(next().prompt);
-    expect(Boolean(added)).toBe(editRedraw);
+    expect(screen.queryByRole('textbox', { name: translate('rc3_sheets_description', lang) })).not.toBeNull();
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(screen.queryByTestId('sheet-style-sentence-I_SWORD')).toBeNull();
+    const notice = screen.queryByTestId('sheet-style-notice-I_SWORD');
+    expect(Boolean(notice)).toBe(editRedraw);
+    if (notice) expect(notice.textContent).toBe(translate('rc3_sheets_style_notice', lang));
+    expect(Boolean(next().styleSentence)).toBe(editRedraw);
+    // The edited prompt is still the one sent: the in-use note and the way back.
+    expect(screen.getByTestId('sheet-prompt-in-use-I_SWORD').textContent).toContain(translate('rc3_sheets_prompt_in_use', lang).slice(0, 8));
+  });
+
+  // #1097 D7: the notice says the style is in what is sent. A default prompt ends with it already, so the draw adds no
+  // sentence and the notice still shows; this is the ordinary row, which the case above doesn't cover.
+  it.each([true, false])('an unedited row whose prompt already carries the style shows the style notice (switch %s)', (editRedraw) => {
+    const row = sheetRow();
+    const next = () =>
+      rc3NextDrawing(row, {
+        defaultPrompt: () => 'Sheet of a pale blade. Style: western cartoon', identityAssets: false, identityList: null,
+        baseNames: {}, maxReferences: 4, editRedraw, style: 'western cartoon',
+      });
+    expect(next().styleSentence).toBeNull();
+    const actions = { defaultPrompt: () => 'unused', nextDrawing: next, styleText: 'western cartoon' };
+    wrap(<SheetEditArea row={row} actions={actions as never} />, lang);
+    fireEvent.click(screen.getByRole('button', { name: translate('rc3_sheets_edit', lang) }));
+    expect(screen.getByTestId('sheet-style-notice-I_SWORD').textContent).toBe(translate('rc3_sheets_style_notice', lang));
+  });
+
+  it('a place shows the style notice when its prompt carries the style, and none without a style', () => {
+    const place = sheetRow({ kind: 'background', id: 'L_HALL', label: 'Hall' } as Partial<Rc3SheetRow>);
+    const actions = (styleText: string) => ({
+      defaultPrompt: () => `${styleText}. Background art. a pale hall. Art style: ${styleText}.`,
+      nextDrawing: () => { throw new Error('a place has no next drawing'); },
+      styleText,
+    });
+    wrap(<SheetEditArea row={place} actions={actions('western cartoon') as never} />, lang);
+    fireEvent.click(screen.getByRole('button', { name: translate('rc3_sheets_edit', lang) }));
+    expect(screen.getByTestId('sheet-style-notice-L_HALL').textContent).toBe(translate('rc3_sheets_style_notice', lang));
+
+    cleanup();
+    wrap(<SheetEditArea row={place} actions={actions('') as never} />, lang);
+    fireEvent.click(screen.getByRole('button', { name: translate('rc3_sheets_edit', lang) }));
+    expect(screen.queryByTestId('sheet-style-notice-L_HALL')).toBeNull();
   });
 });

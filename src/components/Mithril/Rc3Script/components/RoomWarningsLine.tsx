@@ -23,9 +23,18 @@ const WARNING: Record<string, TranslationKey> = {
   FAR_SIDE_HAS_NO_PICTURE: "rc3_room_warning_far_side",
 };
 
-export function RoomWarningsLine({ trace, testId }: { trace?: Rc3EnvTrace | null; testId?: string }) {
+export function RoomWarningsLine({
+  trace,
+  testId,
+  hide,
+}: {
+  trace?: Rc3EnvTrace | null;
+  testId?: string;
+  /** #1120: warnings another list on the card answers for (the server may have dropped or accepted them). */
+  hide?: readonly string[];
+}) {
   const { t } = useLanguage();
-  const warnings = (trace?.warnings ?? []).filter((w) => WARNING[w]);
+  const warnings = (trace?.warnings ?? []).filter((w) => WARNING[w] && !hide?.includes(w));
   const omitted = trace?.references?.omitted?.length ?? 0;
   if (warnings.length === 0 && omitted === 0) return null;
   return (

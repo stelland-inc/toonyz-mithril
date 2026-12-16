@@ -120,11 +120,17 @@ def test_shipped_lines_are_within_the_limit_and_tied_to_accepted_rules(lines):
 
 
 def test_every_candidate_line_is_within_the_limit_and_tied_to_an_accepted_rule():
+    import re
+
     rules = _rules_by_id()
     for candidate in rc3_candidates.CANDIDATES.values():
         lines = candidate.lines or ()
         assert rc3_learned_rules.block_problems(lines) == []
         for rule_id, _ in lines:
+            # #1079 S12: an optimizer winner is registered for its held-out run before its new lines are reviewed as
+            # rules, so its lines may carry the run's provisional IDs (O<run>-<n>). Shipped lines may not (above).
+            if re.fullmatch(r"O\d{3,}-\d+", rule_id):
+                continue
             assert rules.get(rule_id, {}).get("status") == "accepted"
 
 
@@ -258,45 +264,7 @@ def test_input_mismatch_refuses_a_run_whose_candidate_differs_from_the_one_asked
     assert input_mismatch(_case(), _run_doc("no_purpose_rules"))[0].startswith("candidate (run 'no_purpose_rules'")
 
 
-class _Doc:
-    def __init__(self, updates):
-        self.updates = updates
-
-    async def update(self, fields):
-        self.updates.append(fields)
-
-
-class _Db:
-    def __init__(self):
-        self.updates = []
-
-    def collection(self, name):
-        return self
-
-    def document(self, doc_id):
-        return _Doc(self.updates)
-
-
-def _client():
-    from scripts.rc3_eval.sandbox_client import SandboxClient
-
-    client = SandboxClient.__new__(SandboxClient)
-    client.db = _Db()
-    client.state = {"narin_ep01": {"project_id": "eval-proj"}}
-    return client
-
-
-@pytest.mark.asyncio
-async def test_set_candidate_writes_and_clears_the_field_on_eval_projects_only():
-    from google.cloud.firestore_v1 import DELETE_FIELD
-
-    client = _client()
-    await client.set_candidate("eval-proj", "no_purpose_rules")
-    await client.set_candidate("eval-proj", None)
-    assert client.db.updates == [{"rc3Candidate": "no_purpose_rules"}, {"rc3Candidate": DELETE_FIELD}]
-    with pytest.raises(RuntimeError, match="not created by the eval runner"):
-        await client.set_candidate("a-pds-project", "no_purpose_rules")
-    assert len(client.db.updates) == 2
+# set_candidate's eval-project rule (#1077 P5) is tested on the doc in test_rc3_eval_store.py (#1086 P3).
 
 
 @pytest.mark.asyncio

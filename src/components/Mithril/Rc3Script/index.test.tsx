@@ -51,18 +51,29 @@ vi.mock('../services/firestore/rc3Runs', () => ({
   subscribeToRc3Runs: (...args: unknown[]) => mockSubscribeRuns(...args),
   subscribeToRc3Directions: vi.fn(() => () => undefined),
   markRc3ScriptApproved: vi.fn(),
-  isRc3ScriptApproved: () => false,
-  isRc3ScriptApprovedEarlier: () => false,
+  // #1104: follows the run's own approval, as the real helpers do (no approval: neither).
+  isRc3ScriptApproved: (run: { approval?: { scriptDigest: string } | null; views?: { scriptDigest: string } | null }) =>
+    Boolean(run.approval && run.approval.scriptDigest === run.views?.scriptDigest),
+  isRc3ScriptApprovedEarlier: (run: { approval?: { scriptDigest: string } | null; views?: { scriptDigest: string } | null }) =>
+    Boolean(run.approval && run.approval.scriptDigest !== run.views?.scriptDigest),
   // The run detail asks which sheets are missing; without it an async render path threw an unhandled error (flaky).
   rc3MissingSheets: () => ({ characters: [], locations: [] }),
 }));
+// #1100 R8: what the hook reports (jobs that ended while the page was closed) and the options the page passed it.
+const orchestrator = vi.hoisted(() => ({
+  pending: [] as { jobId: string; status: string; error?: string }[],
+  options: null as null | { onJobUpdate?: (update: { jobId: string; status: string; error?: string }) => void },
+}));
 vi.mock('./hooks/useRc3ScriptOrchestrator', () => ({
-  useRc3ScriptOrchestrator: () => ({
-    submitJob: mockSubmitJob,
-    cancelJob: vi.fn(),
-    pendingCompletedUpdates: [],
-    clearPendingUpdates: vi.fn(),
-  }),
+  useRc3ScriptOrchestrator: (options: typeof orchestrator.options) => {
+    orchestrator.options = options;
+    return {
+      submitJob: mockSubmitJob,
+      cancelJob: vi.fn(),
+      pendingCompletedUpdates: orchestrator.pending,
+      clearPendingUpdates: vi.fn(),
+    };
+  },
 }));
 
 import Rc3Script from './index';
@@ -104,6 +115,8 @@ beforeEach(() => {
   mithrilState.pipelineSettings = undefined;
   mithrilState.pipelineSettingsLoaded = false;
   mockSubscribeRuns.mockClear();
+  orchestrator.pending = [];
+  orchestrator.options = null;
 });
 afterEach(cleanup);
 
@@ -292,6 +305,97 @@ describe('Rc3Script page', () => {
     await waitFor(() => expect(screen.getByText('NEWEST STORY')).toBeTruthy());
     expect(screen.getByText('#1')).toBeTruthy();
     expect(screen.getByText('#2')).toBeTruthy();
+  });
+
+  it('R14 (#1104): the run list marks an earlier approval with a muted check naming both versions', async () => {
+    const at = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) });
+    const approval = (digest: string) => ({ scriptDigest: digest, approvedBy: { id: 'u1', name: 'PD Kim' }, approvedAt: at(100) });
+    const edit = (base: string, next: string, ms: number) => ({ kind: 'edit', baseDigest: base, newDigest: next, at: at(ms) });
+    const doc = (id: string, digest: string, extra: Record<string, unknown> = {}) => ({
+      id, status: 'ready', source: { partIndex: 0, textDigest: '', paragraphCount: null },
+      views: { story: `STORY ${id}`, screenplay: 's', scriptDigest: digest },
+      model: null, storyIssues: [], scriptIssues: [], checkErrors: [], calls: [], approval: null, error: null, jobId: id, edits: [], ...extra,
+    });
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([
+        doc('run-c', 'c1'),
+        doc('run-b', 'b3', { approval: approval('b1'), edits: [edit('b1', 'b2', 200), edit('b2', 'b3', 300)] }),
+        doc('run-a', 'a1', { approval: approval('a1') }),
+      ]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText('STORY run-c')).toBeTruthy());
+    const hint = t('rc3_version_list_approved_earlier').replace('{approved}', '1').replace('{current}', '3');
+    expect(screen.getByRole('img', { name: hint })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: hint })).toHaveLength(1);
+    expect(screen.getByTestId('run-approved-earlier-run-b')).toBeTruthy();
+    expect(screen.queryByTestId('run-approved-earlier-run-a')).toBeNull();
+    expect(screen.queryByTestId('run-approved-earlier-run-c')).toBeNull();
+  });
+
+  describe('#1100: unfinished runs are never red, and are muted once a later run worked', () => {
+    const doc = (id: string, status: string, error: unknown = null) => ({
+      id, status, source: { partIndex: 0, textDigest: '', paragraphCount: null },
+      views: status === 'ready' ? { story: `STORY ${id}`, screenplay: 's', scriptDigest: 'd' } : null,
+      model: null, storyIssues: [], scriptIssues: [], checkErrors: [], calls: [], approval: null, error, jobId: id,
+    });
+    const rowOf = (k: number) =>
+      screen.getByText(`${t('rc3_script_source_part').replace('{n}', '1')} · #${k}`).closest('button') as HTMLButtonElement;
+
+    it('R6: no red dot; the older unfinished rows are muted, keep their place and open on click', async () => {
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+        callback([
+          doc('ready-run', 'ready'),
+          doc('failed-run', 'failed', { stage: 'rc3_adaptation_script', message: 'schema broke' }),
+          doc('blocked-run', 'blocked'),
+        ]);
+        return () => {};
+      });
+      const { container } = renderPage();
+      await waitFor(() => expect(screen.getByText('STORY ready-run')).toBeTruthy());
+      expect(container.querySelector('.bg-status-failed')).toBeNull();
+
+      // Newest first; tags count from the oldest run.
+      const rows = [rowOf(3), rowOf(2), rowOf(1)];
+      const listed = Array.from(rows[0].closest('ul')!.querySelectorAll('button'));
+      expect(listed).toEqual(rows);
+      expect(rows.map((row) => row.dataset.superseded ?? null)).toEqual([null, 'true', 'true']);
+      expect(rows[1].title).toBe(t('rc3_script_run_superseded_hint'));
+      expect(rows[0].title).toBe('');
+      const mutedDot = rows[1].querySelector('span[aria-hidden]') as HTMLElement;
+      expect(mutedDot.className).toContain('bg-transparent');
+      expect(mutedDot.className).toContain('ring-ink-subtle');
+
+      fireEvent.click(rows[1]);
+      await waitFor(() => expect(screen.getByTestId('rc3-failed-panel')).toBeTruthy());
+      expect(rows[1].getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('R5 on the page: a newest failed run keeps full colour and opens first', async () => {
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+        callback([doc('failed-run', 'failed', { stage: null, message: 'boom' }), doc('ready-run', 'ready')]);
+        return () => {};
+      });
+      renderPage();
+      await waitFor(() => expect(screen.getByTestId('rc3-failed-panel')).toBeTruthy());
+      expect(rowOf(2).dataset.superseded).toBeUndefined();
+    });
+
+    it('R8: a job that failed or was stopped puts no red line in the toolbar, live or on reopening', async () => {
+      orchestrator.pending = [
+        { jobId: 'j1', status: 'cancelled' },
+        { jobId: 'j2', status: 'failed', error: 'x' },
+      ];
+      renderPage();
+      await waitFor(() => expect(screen.getByText(t('rc3_script_run'))).toBeTruthy());
+      act(() => {
+        orchestrator.options?.onJobUpdate?.({ jobId: 'j3', status: 'failed', error: 'live failure' });
+        orchestrator.options?.onJobUpdate?.({ jobId: 'j4', status: 'cancelled' });
+      });
+      expect(screen.queryByText(t('rc3_script_job_failed'), { exact: false })).toBeNull();
+      expect(screen.queryByText(/live failure/)).toBeNull();
+    });
   });
 
   const partRun = (id: string, partIndex: number | null, story: string) => ({

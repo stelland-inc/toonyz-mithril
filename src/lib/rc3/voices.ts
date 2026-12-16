@@ -43,6 +43,13 @@ export const RC3_NARRATOR_VOICE_ID = RC3_NARRATOR_VOICE.id;
 const FEMALE_CUES = ['여성', '여자', '소녀', '아가씨', '영애', '공주', '황후', '여왕', '할머니'];
 const MALE_CUES = ['남성', '남자', '소년', '왕자', '공자', '도련님', '할아버지'];
 
+// English descriptions (#1122) have no Korean cue, so these whole words are read when the text has no Hangul at all.
+const HANGUL = /[가-힣]/;
+const FEMALE_WORDS =
+  /\b(?:woman|women|girl|lady|queen|princess|mother|grandmother|wife|daughter|sister|she|her)\b/i;
+const MALE_WORDS =
+  /\b(?:man|men|boy|gentleman|king|prince|father|grandfather|husband|son|brother|he|him|his)\b/i;
+
 /** Non-narrator voices; only those of `gender` when it is female / male. */
 export function rc3CharacterVoices(gender?: string | null): Rc3Voice[] {
   const voices = RC3_VOICES.filter((v) => !v.narrator);
@@ -52,8 +59,9 @@ export function rc3CharacterVoices(gender?: string | null): Rc3Voice[] {
 /** Female / male when exactly one side's cue appears in `text`; else null. */
 export function rc3DescriptionGender(text?: string | null): Rc3VoiceGender | null {
   const body = text ?? '';
-  const female = FEMALE_CUES.some((c) => body.includes(c));
-  const male = MALE_CUES.some((c) => body.includes(c));
+  const korean = HANGUL.test(body);
+  const female = korean ? FEMALE_CUES.some((c) => body.includes(c)) : FEMALE_WORDS.test(body);
+  const male = korean ? MALE_CUES.some((c) => body.includes(c)) : MALE_WORDS.test(body);
   if (female === male) return null;
   return female ? 'female' : 'male';
 }

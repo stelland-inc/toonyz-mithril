@@ -1,6 +1,6 @@
 """Script pairs for the blind PD comparison (#1075 B1, S8, S9).
 
-    python -m scripts.rc3_eval.pairs draw --batch 1 <run dir>... [--cross-version <run dir>...] [--size 20]
+    python -m scripts.rc3_eval.pairs draw --batch 1 <run>... [--cross-version <run>...] [--size 20]
 
 Draws pairs of scored study runs of the same approved case, by their gap on the protocol's objective measured in
 noise SDs (small under 1, medium 1-2, large over 2), and appends them to ``eval/data/rc3/study/pairs.json``: run IDs,
@@ -8,6 +8,8 @@ band, kind and which side is left. No text. Refuses unless the protocol is commi
 
 ``--cross-version`` takes run dirs made with the variant 02 (S9, intent/1077); a cross-version pair has one run of
 each. Without them no cross-version pair is drawn, and the output says so.
+
+Every ``<run>`` is a run dir or a run ID; an ID not on this machine is pulled from the shared store (#1086 R1).
 
     python -m scripts.rc3_eval.pairs page --batch 1
 
@@ -24,7 +26,7 @@ later sitting's file may repeat earlier verdicts: unchanged ones are skipped, ch
 protocol that isn't committed or has changed, a file not from the page as drawn now, unknown or repeated pair IDs,
 a PD label not in the protocol's ``agreed_with``, and a second PD under the same protocol.
 
-    python -m scripts.rc3_eval.pairs grading <run dir>...
+    python -m scripts.rc3_eval.pairs grading <run>...
     python -m scripts.rc3_eval.pairs grading-import <grading-verdicts.json> --pd <label>
 
 ``grading`` (G1, S13) samples the protocol's ``grading_sample`` questions from scored runs of approved cases, spread
@@ -35,7 +37,7 @@ question and the key answer, and correct / partial / wrong. The judge's grade an
 protocol digest per grade. Like ``import``, it skips grades already in, refuses changed ones, and checks the file's
 token and the PD label.
 
-    python -m scripts.rc3_eval.pairs agreement <run dir>... [--cross-version <run dir>...]
+    python -m scripts.rc3_eval.pairs agreement <run>... [--cross-version <run>...]
 
 ``agreement`` (A1-A3) reads the pairs, verdicts and grades under the current protocol and the scores of every run in
 the pairs (give the same run dirs as ``draw``, plus the cross-version ones). It refuses a run whose case or script
@@ -952,10 +954,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     draw = sub.add_parser("draw", help="draw a batch of pairs")
-    draw.add_argument("run_dirs", nargs="+")
+    draw.add_argument("run_dirs", nargs="+", help="run dirs or run IDs")
     draw.add_argument("--batch", type=int, required=True)
     draw.add_argument("--size", type=int, default=20, help="pairs in this batch (default 20: two batches make 40)")
-    draw.add_argument("--cross-version", nargs="*", default=[], metavar="RUN_DIR", help="run dirs of the variant 02")
+    draw.add_argument("--cross-version", nargs="*", default=[], metavar="RUN",
+                      help="run dirs or run IDs of the variant 02")
+    draw.add_argument("--env-file", help="sandbox env, used only to pull a run that isn't here (#1086 R1)")
     draw.set_defaults(func=cmd_draw)
     page = sub.add_parser("page", help="write the comparison page of a batch")
     page.add_argument("--batch", type=int, required=True)
@@ -967,7 +971,7 @@ def main() -> None:
     imp.add_argument("--pd", required=True, help="the PD's label from the protocol, not a name")
     imp.set_defaults(func=cmd_import)
     gr = sub.add_parser("grading", help="sample questions and write the grading page")
-    gr.add_argument("run_dirs", nargs="+")
+    gr.add_argument("run_dirs", nargs="+", help="run dirs or run IDs")
     gr.add_argument("--env-file")
     gr.add_argument("--backend-url")
     gr.set_defaults(func=None, run=cmd_grading)
@@ -976,10 +980,18 @@ def main() -> None:
     gi.add_argument("--pd", required=True)
     gi.set_defaults(func=cmd_grading_import)
     ag = sub.add_parser("agreement", help="measure how often the objective agrees with the PD")
-    ag.add_argument("run_dirs", nargs="+")
-    ag.add_argument("--cross-version", nargs="*", default=[], metavar="RUN_DIR", help="run dirs of the variant 02")
+    ag.add_argument("run_dirs", nargs="+", help="run dirs or run IDs")
+    ag.add_argument("--cross-version", nargs="*", default=[], metavar="RUN",
+                    help="run dirs or run IDs of the variant 02")
+    ag.add_argument("--env-file", help="sandbox env, used only to pull a run that isn't here (#1086 R1)")
     ag.set_defaults(func=cmd_agreement)
     args = parser.parse_args()
+    if hasattr(args, "run_dirs"):  # #1086 R1: run IDs become folders, pulled from the shared store when not here
+        from scripts.rc3_eval.store import resolve_runs_cli
+
+        args.run_dirs = resolve_runs_cli(args.run_dirs, args.env_file)
+        if getattr(args, "cross_version", None):
+            args.cross_version = resolve_runs_cli(args.cross_version, args.env_file)
     if args.func is None:
         from scripts import _sandbox
 

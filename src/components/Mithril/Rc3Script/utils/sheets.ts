@@ -40,6 +40,14 @@ export interface Rc3SheetRow {
    * "original"). null when there is nothing to show. Never written back to the glossary.
    */
   glossaryDescription: string | null;
+  /** #1097 D1: English copy of the doc's `description`, or null. Use `promptDescription`, never this directly. */
+  descriptionEn?: string | null;
+  /** #1097 D1: the exact `description` the copy was made from, or null. */
+  descriptionEnBasis?: string | null;
+  /** #1121: how a background's copy was made; absent on rows with no mode (all characters and items). */
+  descriptionEnMode?: 'set:v1' | 'literal' | null;
+  /** #1121: Korean rendering of a set copy, for the card. */
+  descriptionSetKo?: string | null;
   /** Stored sheet prompt (prop `designSheetPrompt` / `medium` angle `prompt`), or null. */
   prompt: string | null;
   /** Korean the PD typed for `prompt`, for redisplay (#803). */
@@ -118,6 +126,41 @@ function pickDescription(
 }
 
 /**
+ * #1097 D2: the description a sheet prompt is built from: the English copy while it is current (made from exactly this
+ * description, ignoring spaces at the ends, which a reload trims), else the description as it stands. An outdated copy
+ * is never used.
+ */
+export function promptDescription(
+  row: Pick<Rc3SheetRow, 'description' | 'descriptionEn' | 'descriptionEnBasis'> &
+    Partial<Pick<Rc3SheetRow, 'kind' | 'descriptionEnMode'>>,
+  opts?: { setText?: boolean }
+): string {
+  const en = text(row.descriptionEn);
+  const basis = text(row.descriptionEnBasis);
+  // #1121 D13: with the switch off, a set copy is not drawn from (the row falls back to its description).
+  if (opts?.setText === false && row.kind === 'background' && row.descriptionEnMode === 'set:v1') return row.description;
+  if (en && basis && basis === text(row.description)) return en;
+  return row.description;
+}
+
+/**
+ * #1121 D7/D13: true when the row's English copy has to be made again: no copy, or one made from other text. A
+ * background's copy is also outdated when its mode is not the one the switch wants (`set:v1` with the switch on,
+ * anything else with it off). Characters and items use the first rule only.
+ */
+export function copyOutdated(
+  row: Pick<Rc3SheetRow, 'description' | 'descriptionEn' | 'descriptionEnBasis'> &
+    Partial<Pick<Rc3SheetRow, 'kind' | 'descriptionEnMode'>>,
+  opts: { setText: boolean }
+): boolean {
+  if (!text(row.descriptionEn) || !text(row.descriptionEnBasis) || text(row.descriptionEnBasis) !== text(row.description)) {
+    return true;
+  }
+  if (row.kind !== 'background') return false;
+  return opts.setText ? row.descriptionEnMode !== 'set:v1' : row.descriptionEnMode === 'set:v1';
+}
+
+/**
  * What an edited prompt is stored as written against (#1000 D4): the description. S3-005 review R-2: '' there reads as
  * not edited, so an edit on a row with no description is marked with a dash, or it would be lost once saved.
  */
@@ -129,11 +172,27 @@ function mediumAngle(background: BackgroundDocument) {
   return (background.angles ?? []).find((a) => a?.angle === 'medium');
 }
 
+/** #1097: only when the doc has a copy, so a row without one is exactly as before (the S3-008 goldens hash rows). */
+function descriptionEnFields(
+  doc: { descriptionEn?: string; descriptionEnBasis?: string; descriptionEnMode?: 'set:v1' | 'literal'; descriptionSetKo?: string } | undefined
+) {
+  return text(doc?.descriptionEn) && text(doc?.descriptionEnBasis)
+    ? {
+        descriptionEn: text(doc?.descriptionEn),
+        descriptionEnBasis: doc?.descriptionEnBasis as string,
+        // #1121: only when the doc has them, so a row with no mode is exactly as before.
+        ...(doc?.descriptionEnMode ? { descriptionEnMode: doc.descriptionEnMode } : {}),
+        ...(text(doc?.descriptionSetKo) ? { descriptionSetKo: text(doc?.descriptionSetKo) } : {}),
+      }
+    : {};
+}
+
 function propSheetFields(prop: PropDocument | undefined) {
   // S3-004b CP4.2: only when the PD chose Keep, so a row is otherwise exactly as before.
   const kept = text(prop?.rc3LookSuggestionKept);
   return {
     ...(kept ? { lookSuggestionKept: kept } : {}),
+    ...descriptionEnFields(prop),
     // S3-005 review R-6: an edit of a linked character stored before that fix can end with the same-person sentence the
     // draw adds itself; it is neither shown as the PD's words nor sent again (the stored document is not rewritten).
     prompt: (text(prop?.designSheetPromptBasis) ? withoutVariantSentence(text(prop?.designSheetPrompt)) : text(prop?.designSheetPrompt)) || null,
@@ -373,6 +432,7 @@ export function buildRc3SheetRows(args: {
       label: glossary.get(id)?.name || id,
       ...pickDescription(background?.description, glossary.get(id)?.description || places.get(id)?.facts || ''),
       docId: background?.id ?? null,
+      ...descriptionEnFields(background),
       imageRef: background ? firstAngleImage(background) : null,
       prompt: text(medium?.prompt) || null,
       promptSourceKo: text(medium?.promptSourceKo) || null,

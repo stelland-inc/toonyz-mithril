@@ -88,6 +88,14 @@ const withFace: Rc3IdentityList = {
   findings: [],
 };
 const sheetOnly: Rc3IdentityList = { ...withFace, rows: [{ ...withFace.rows[0], usable: false, crops: null }] };
+const TORSO = 'https://cdn/crops/mina-torso.webp';
+// #1097 D14: the child's face is never shown; the base has a neck-down crop.
+const faceHidden: Rc3IdentityList = {
+  ...withFace,
+  rows: [{ ...withFace.rows[0], crops: { key: 'k1', status: 'auto', crops: { face: FACE, body: 'https://cdn/crops/mina-body.webp', torso: TORSO } } }],
+  records: { C_MINA_CHILD: { inheritsFrom: 'C_MINA', ageNote: '', constraints: [{ kind: 'face_hidden' }], version: 1 } },
+};
+const faceHiddenSheetOnly: Rc3IdentityList = { ...faceHidden, rows: [{ ...faceHidden.rows[0], usable: false, crops: null }] };
 
 const fetchMock = vi.fn();
 let served: Rc3IdentityList = withFace;
@@ -143,13 +151,14 @@ function renderCard(list: Rc3IdentityList | null, state?: Rc3IdentityListState) 
   return sheets;
 }
 
-/** Opens the card's edit area and returns the prompt box and the added sentence (when shown). */
+/** Opens the card's edit area (#1097: it holds the description and the notices, no prompt box). */
 async function openEdit(lang: 'ko' | 'en') {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(translate('rc3_sheets_edit', lang)) }));
-  const box = (await screen.findByLabelText(translate('rc3_sheets_prompt', lang))) as HTMLTextAreaElement;
-  const sentence = screen.queryByTestId('sheet-identity-sentence-C_MINA_CHILD')?.textContent ?? null;
-  return { box: box.value, sentence };
+  await screen.findByLabelText(translate('rc3_sheets_description', lang));
+  expect(screen.queryAllByRole('textbox')).toHaveLength(1);
 }
+const SAME_PERSON = /This is the same person as /;
+const ANCHOR_CLAUSE = 'Use the supplied identity anchor image as the PRIMARY reference';
 
 // S3-005 final pass: what the page's `forDraw` hands a Draw (see useRc3Identity). `confirmed`: the list the card shows,
 // confirmed at the press; `waited`: confirmed only after the press; `unchecked`: none could be confirmed.
@@ -169,7 +178,7 @@ const INTERNAL_TERMS = /identityAnchorImages|inheritsFrom|variantAnchor|sheetIma
 
 describe('M0 CP1.2: a linked card shows the identity the next drawing follows', () => {
   for (const lang of ['ko', 'en'] as const) {
-    it(`${lang}: with a face crop, names the base and the face, before Edit is opened; the box plus the sentence is what Draw sends`, async () => {
+    it(`${lang}: with a face crop, names the base and the face, before Edit is opened; Draw adds the anchor clause and the sentence`, async () => {
       if (lang === 'en') localStorage.setItem('language_override', 'en');
       const sheets = renderCard(withFace);
       const summary = await screen.findByTestId('sheet-identity-C_MINA_CHILD');
@@ -185,13 +194,17 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
       expect(summary.textContent).toContain(interpolate(translate('rc3_sheets_identity_keeps', lang), { base: BASE_LABEL }));
       expect(summary.textContent).not.toMatch(INTERNAL_TERMS);
 
-      const { box, sentence } = await openEdit(lang);
-      expect(sentence).toMatch(/^This is the same person as /);
-      expect(box).toContain('Use the supplied identity anchor image as the PRIMARY reference');
+      await openEdit(lang);
+      // #1097 D7: the sentence is not shown; a notice says what it does, with the base's name.
+      expect(screen.queryByTestId('sheet-identity-sentence-C_MINA_CHILD')).toBeNull();
+      expect(screen.getByTestId('sheet-identity-added-notice-C_MINA_CHILD').textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_notice', lang), { name: BASE_LABEL })
+      );
       // CP1.3: with no uploads the order hint is not shown (nothing is sent after the identity reference).
       expect(screen.queryByTestId('sheet-identity-first-C_MINA_CHILD')).toBeNull();
       const body = await drawBody(sheets);
-      expect(body.prompt).toBe(`${box} ${sentence}`);
+      expect(body.prompt).toContain(ANCHOR_CLAUSE);
+      expect(body.prompt).toMatch(SAME_PERSON);
       expect(body.identityAnchorImages).toEqual([FACE]);
     });
   }
@@ -206,10 +219,45 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
     const source = screen.getByTestId('sheet-identity-source-C_MINA_CHILD').textContent;
     expect(source).toBe(interpolate(translate('rc3_sheets_identity_sheet', 'en'), { base: BASE_LABEL }));
     expect(source).not.toBe(interpolate(translate('rc3_sheets_identity_face', 'en'), { base: BASE_LABEL }));
-    const { box, sentence } = await openEdit('en');
+    await openEdit('en');
     const body = await drawBody(sheets);
-    expect(body.prompt).toBe(`${box} ${sentence}`);
+    expect(body.prompt).toMatch(SAME_PERSON);
     expect(body.identityAnchorImages).toEqual([SHEET]);
+  });
+
+  for (const lang of ['ko', 'en'] as const) {
+    it(`#1097 D14 (${lang}): a face-hidden card names the neck-down picture, keeps no face, and Draw sends no face`, async () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      served = faceHidden;
+      const sheets = renderCard(faceHidden);
+      const summary = await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+      expect(summary.getAttribute('data-source')).toBe('torso');
+      expect(screen.getByTestId('sheet-identity-image-C_MINA_CHILD').getAttribute('src')).toBe(TORSO);
+      expect(screen.getByTestId('sheet-identity-source-C_MINA_CHILD').textContent).toBe(
+        interpolate(translate('rc3_sheets_identity_torso', lang), { base: BASE_LABEL })
+      );
+      expect(summary.textContent).toContain(interpolate(translate('rc3_sheets_identity_keeps_face_hidden', lang), { base: BASE_LABEL }));
+      expect(summary.textContent).not.toContain(interpolate(translate('rc3_sheets_identity_keeps', lang), { base: BASE_LABEL }));
+      const body = await drawBody(sheets);
+      expect(body.identityAnchorImages).toEqual([TORSO]);
+      expect(body.prompt).toContain("This character's face is NEVER shown");
+      expect(body.prompt).toContain('take nothing of its face');
+      expect(body.prompt).not.toContain('eye colour and face shape');
+    });
+  }
+
+  it('#1097 D14: a face-hidden card with no usable crops sends the sheet, worded as such', async () => {
+    localStorage.setItem('language_override', 'en');
+    served = faceHiddenSheetOnly;
+    const sheets = renderCard(faceHiddenSheetOnly);
+    const summary = await screen.findByTestId('sheet-identity-C_MINA_CHILD');
+    expect(summary.getAttribute('data-source')).toBe('sheet');
+    expect(screen.getByTestId('sheet-identity-source-C_MINA_CHILD').textContent).toBe(
+      interpolate(translate('rc3_sheets_identity_sheet_face_hidden', 'en'), { base: BASE_LABEL })
+    );
+    const body = await drawBody(sheets);
+    expect(body.identityAnchorImages).toEqual([SHEET]);
+    expect(body.prompt).toContain('take nothing of its face');
   });
 
   it('ko: without a usable face crop, the whole-sheet wording', async () => {
@@ -221,20 +269,21 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
     );
   });
 
-  it('an unlinked card shows no identity reference, and its box is exactly what Draw sends', async () => {
+  it('an unlinked card shows no identity reference or notice, and Draw adds nothing', async () => {
     const unlinked = { ...withFace, records: {} };
     served = unlinked;
     const sheets = renderCard(unlinked);
     await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
     expect(screen.queryByTestId('sheet-identity-C_MINA_CHILD')).toBeNull();
-    const { box, sentence } = await openEdit('ko');
-    expect(sentence).toBeNull();
+    await openEdit('ko');
+    expect(screen.queryByTestId('sheet-identity-added-notice-C_MINA_CHILD')).toBeNull();
     const body = await drawBody(sheets);
-    expect(body.prompt).toBe(box);
+    expect(body.prompt).not.toMatch(SAME_PERSON);
+    expect(body.prompt).not.toContain(ANCHOR_CLAUSE);
     expect(body.identityAnchorImages).toBeUndefined();
   });
 
-  it('a prompt the PD edited is shown as written, the sentence under it, and the upload after the face', async () => {
+  it('a prompt the PD edited earlier is still sent, with the sentence after it, the note says so, and the upload goes after the face', async () => {
     localStorage.setItem('language_override', 'en');
     const typed = 'A small girl with black hair, red dress, full body turnaround.';
     m.getProps.mockResolvedValue([
@@ -245,25 +294,28 @@ describe('M0 CP1.2: a linked card shows the identity the next drawing follows', 
     ]);
     const sheets = renderCard(withFace);
     await screen.findByTestId('sheet-identity-C_MINA_CHILD');
-    const { box, sentence } = await openEdit('en');
-    expect(box).toBe(typed);
+    await openEdit('en');
+    // The description changed after the edit (basis 'basis'), so the note says the edit is older.
+    expect(screen.getByTestId('sheet-prompt-in-use-C_MINA_CHILD').textContent).toBe(translate('rc3_sheets_prompt_in_use_older', 'en'));
     // CP1.3: beside an upload, the order hint: the identity reference first, then the uploads from the left.
     expect(screen.getByTestId('sheet-identity-first-C_MINA_CHILD').textContent).toBe(
       interpolate(translate('rc3_sheets_identity_first', 'en'), { base: BASE_LABEL })
     );
     const body = await drawBody(sheets);
-    expect(body.prompt).toBe(`${typed} ${sentence}`);
+    expect(body.prompt.startsWith(`${typed} `)).toBe(true);
+    expect(body.prompt).toMatch(SAME_PERSON);
     expect(body.identityAnchorImages).toEqual([FACE, UPLOAD]);
   });
 
-  it('with identity assets off, the card is as before: no identity reference, the box is what Draw sends', async () => {
+  it('with identity assets off, the card is as before: no identity reference, and Draw adds no sentence', async () => {
     rc3Config.value = { identityAssets: false };
     const sheets = renderCard(withFace);
     await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
     expect(screen.queryByTestId('sheet-identity-C_MINA_CHILD')).toBeNull();
-    const { box } = await openEdit('ko');
+    await openEdit('ko');
+    expect(screen.queryByTestId('sheet-identity-added-notice-C_MINA_CHILD')).toBeNull();
     const body = await drawBody(sheets);
-    expect(body.prompt).toBe(box);
+    expect(body.prompt).not.toMatch(SAME_PERSON);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc3-identity'))).toHaveLength(0);
   });
 });
@@ -312,11 +364,10 @@ describe('M0 CP1.3: the card says when the identity reference is not known, not 
       expect(status()!.textContent).toBe(
         interpolate(translate('rc3_sheets_identity_list_failed', lang), { action: translate('rc3_sheets_draw', lang) })
       );
-      const { box, sentence } = await openEdit(lang);
-      expect(sentence).toBeNull();
+      await openEdit(lang);
       const body = await drawBody(sheets);
       expect(identityReads()).toHaveLength(1);
-      expect(body.prompt).toBe(box);
+      expect(body.prompt).not.toMatch(SAME_PERSON);
       expect(body.identityAnchorImages).toEqual([UPLOAD]);
       await waitFor(() => expect(notice()).not.toBeNull());
       expect(notice()!.getAttribute('data-kind')).toBe('unreadable');
@@ -452,6 +503,15 @@ describe('M0 CP1.3: the card says when the identity reference is not known, not 
     await drawBody(sheets, waited(sheetOnly));
     await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
     expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_used_sheet', 'en'), { base: BASE_LABEL }));
+  });
+
+  it('#1097 D14: the notice says when the neck-down picture went', async () => {
+    localStorage.setItem('language_override', 'en');
+    const sheets = renderCard(null, 'loading');
+    await waitFor(() => expect(sheets.current?.rows.length).toBeGreaterThan(0));
+    await drawBody(sheets, waited(faceHidden));
+    await waitFor(() => expect(notice()?.getAttribute('data-kind')).toBe('used'));
+    expect(notice()!.textContent).toBe(interpolate(translate('rc3_sheets_identity_notice_used_torso', 'en'), { base: BASE_LABEL }));
   });
 
   it('E: the "remove one" instruction follows the uploads now: gone when an upload is removed, back when one is re-added', async () => {
@@ -641,9 +701,9 @@ describe('M0 CP1.3: the card says when the identity reference is not known, not 
         prop({ id: 'p2', name: 'C_MINA_CHILD', description: '', designSheetPrompt: 'my words', designSheetPromptBasis: '-' } as Partial<PropDocument>),
       ]);
       renderCard(null);
-      const { box } = await openEdit('en');
-      expect(box).toBe('my words');
-      expect(screen.queryByText(translate('rc3_sheets_prompt_older', 'en'))).toBeNull();
+      await openEdit('en');
+      expect(screen.getByTestId('sheet-prompt-in-use-C_MINA_CHILD').textContent).toBe(translate('rc3_sheets_prompt_in_use', 'en'));
+      expect(screen.queryByText(translate('rc3_sheets_prompt_in_use_older', 'en'))).toBeNull();
     });
 
     it('a name the sheet really has is shown as it is', async () => {

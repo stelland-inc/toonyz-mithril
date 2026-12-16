@@ -1,4 +1,4 @@
-"""#1017 step 8 - RC3 cut handler: key checks (D14), left-out shots, cut doc, finalVideoUrl."""
+"""#1017 step 8 - RC3 cut handler: key checks (D14), left-out shots, cut doc; no finalVideoUrl write (#1105 R2)."""
 
 import os
 from types import SimpleNamespace
@@ -155,7 +155,7 @@ def env(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_cuts_in_request_order_uploads_and_writes_the_cut_doc_and_final_url(env):
+async def test_cuts_in_request_order_uploads_and_writes_the_cut_doc_and_leaves_the_final_url(env):
     env.install(make_job([item("SH2"), item("SH1")]))
 
     result = await handler.process_rc3_cut("cut-1234567890")
@@ -171,7 +171,7 @@ async def test_cuts_in_request_order_uploads_and_writes_the_cut_doc_and_final_ur
     assert cut["durationSec"] == 10.0
     assert cut["leftOut"] == ["SH3"]
     assert cut["latencyMs"] >= 0 and "renderSec" in cut
-    assert env.runs.final == [("proj-1", "https://cdn/" + key)]
+    assert env.runs.final == []  # #1105 R2: only a final approval writes finalVideoUrl
     assert env.queue.statuses == [
         JobStatus.PREPARING, JobStatus.GENERATING, JobStatus.UPLOADING, JobStatus.COMPLETED,
     ]

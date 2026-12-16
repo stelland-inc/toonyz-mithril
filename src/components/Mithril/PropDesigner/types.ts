@@ -329,20 +329,41 @@ export function buildCharacterIdentitySheetPrompt(args: {
   // Audit P1.3 (VIS-04): no printed labels or "DO NOT CHANGE" list. The sheet stays a PD document;
   // keyframes get crops cut from it, and printed words on it leaked into frames.
   textFree?: boolean;
+  // #1097 D9: this character's face is never shown (the saved face_hidden constraint). The sheet asks for
+  // no face close-ups or mouth shapes and names no face features. False or absent: today's string, byte for byte.
+  faceHidden?: boolean;
 }): string {
   const { name, description, genre } = args;
+  const faceHidden = Boolean(args.faceHidden);
   const desc = description.trim();
   const lockList = args.lockedAttrs?.trim()
     ? args.lockedAttrs.trim()
-    : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
+    : faceHidden
+      ? "hair color and core costume design (ornaments, patterns, signature colors)"
+      : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
   // Only the identity-from-text wording was measured (the probe sent no reference
   // images). The style-only and identity-anchor sentences are untested additions.
-  const identityClause = `Face shape, hairstyle, hair color, eye color, and outfit come only from the character description below. Any other image is a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`;
-  const styleClause = `Style reference images inform art style only: line weight, coloring method, shading, and color palette. Never take the face shape, hairstyle, eye color, outfit, or body proportions of any character shown in them. Drawing the character from a style reference is a failure.`;
-  const anchorClause = args.identityAnchor
-    ? ` Use the supplied identity anchor image as the PRIMARY reference for facial features, hair style, and hair color — it is this character's canonical appearance. The style-only rule still applies to every other image.`
-    : "";
-  return `The first image is the page to draw on: one clean, unbroken neutral mid-grey page. Everything you draw sits directly on it, and it stays unbroken mid-grey behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken mid-grey page. Every panel floats directly on that shared mid-grey page, separated from its neighbours by empty grey space alone. Light every panel with soft directional light, no hard shadows and no blown highlights. No studio, no equipment, no visible walls. No rim light. ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions, each framed from the neck down with the head cropped out and both hands empty: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: neutral, smile, surprise, angry, sad. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses with both hands empty — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same mid-grey page as every other panel, with only the light on the character changing. ${args.textFree ? "The page holds only the drawn panels." : `Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}.`} Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
+  const identityClause = faceHidden
+    ? `Hairstyle, hair color, and outfit come only from the character description below. Any other image is a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`
+    : `Face shape, hairstyle, hair color, eye color, and outfit come only from the character description below. Any other image is a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`;
+  const styleClause = faceHidden
+    ? `Style reference images inform art style only: line weight, coloring method, shading, and color palette. Never take the hairstyle, outfit, or body proportions of any character shown in them. Drawing the character from a style reference is a failure.`
+    : `Style reference images inform art style only: line weight, coloring method, shading, and color palette. Never take the face shape, hairstyle, eye color, outfit, or body proportions of any character shown in them. Drawing the character from a style reference is a failure.`;
+  const rimLine = faceHidden
+    ? ` This character's face is NEVER shown: draw no eyes, no nose, no mouth, no facial features in any panel.`
+    : ` No rim light.`;
+  const faceRows = faceHidden
+    ? `Row two, five head-and-shoulders views from different angles (front, three-quarter left, three-quarter right, slightly from below, slightly from above); in every one the face is lost in bright white backlight glare, only the outline of the hair readable. Row three, four full-body motion poses`
+    : `Row two, five face close-ups: neutral, smile, surprise, angry, sad. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses`;
+  const keepLine = faceHidden ? "hair, outfit, and proportions" : "hair, eye color, facial features, outfit, and proportions";
+  // #1097 D9: with the face hidden, the anchor gives hair and build only; asking for its facial features would contradict
+  // the face-never-shown line.
+  const anchorClause = !args.identityAnchor
+    ? ""
+    : faceHidden
+      ? ` Use the supplied identity anchor image as the PRIMARY reference for hair style, hair color, and build — it is this character's canonical appearance. Take nothing of its face. The style-only rule still applies to every other image.`
+      : ` Use the supplied identity anchor image as the PRIMARY reference for facial features, hair style, and hair color — it is this character's canonical appearance. The style-only rule still applies to every other image.`;
+  return `The first image is the page to draw on: one clean, unbroken neutral mid-grey page. Everything you draw sits directly on it, and it stays unbroken mid-grey behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken mid-grey page. Every panel floats directly on that shared mid-grey page, separated from its neighbours by empty grey space alone. Light every panel with soft directional light, no hard shadows and no blown highlights. No studio, no equipment, no visible walls.${rimLine} ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions, each framed from the neck down with the head cropped out and both hands empty: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. ${faceRows} with both hands empty — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same mid-grey page as every other panel, with only the light on the character changing. ${args.textFree ? "The page holds only the drawn panels." : `Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}.`} Keep ${keepLine} identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
@@ -391,7 +412,9 @@ export function getCharacterDesignSheetPrompt(
   // this only adds the anchor sentence.
   identityAnchor?: boolean,
   // Audit P1.3 (VIS-04): no printed text on the sheet (identity assets on).
-  textFree?: boolean
+  textFree?: boolean,
+  // #1097 D9: the character's face is hidden (RC3 identity record); Pipeline A callers don't pass it.
+  faceHidden?: boolean
 ): string {
   // Helper to ensure text ends with period
   const ensurePeriod = (text: string): string => {
@@ -403,7 +426,7 @@ export function getCharacterDesignSheetPrompt(
   const visualDesc = prop.description ? ensurePeriod(prop.description) : "";
   const joined = [csvDesc, visualDesc].filter(Boolean).join(" ");
   const description = prop.genderSource === "source" ? withSourceGender(joined, prop.gender) : joined;
-  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor, textFree });
+  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor, textFree, faceHidden });
 }
 
 /**
@@ -420,9 +443,10 @@ export function getCharacterSheetFromRecordPrompt(
   lookText: string,
   genre: string,
   identityAnchor?: boolean,
-  textFree?: boolean
+  textFree?: boolean,
+  faceHidden?: boolean
 ): string {
-  return buildCharacterIdentitySheetPrompt({ name, description: lookText, genre, identityAnchor, textFree });
+  return buildCharacterIdentitySheetPrompt({ name, description: lookText, genre, identityAnchor, textFree, faceHidden });
 }
 
 // Easy Mode template for character design sheet

@@ -45,6 +45,7 @@ import type {
   Rc3ClipStatus,
   Rc3Direction,
   Rc3Frame,
+  Rc3NotReadyShot,
   Rc3Issue,
   Rc3Run,
   Rc3Storyboard,
@@ -67,7 +68,16 @@ import { rc3ClipVoicesCurrent } from "@/lib/rc3/voices";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, dialogueBeatIds, sheetImageUrl } from "../utils/direction";
 import { DialogueFitPanel } from "./DialogueFitPanel";
-import { isRc3PlanPromptEditable, LINE_DOES_NOT_FIT, lipsyncBadge, promptDiffersFromModel, rc3ClipErrorText, VOICE_PREPARE_FAILED } from "../utils/video";
+import {
+  AUDIO_COPYRIGHT_REFUSED,
+  isRc3PlanPromptEditable,
+  LINE_DOES_NOT_FIT,
+  lipsyncBadge,
+  promptDiffersFromModel,
+  rc3ClipErrorText,
+  rc3ClipRequestId,
+  VOICE_PREPARE_FAILED,
+} from "../utils/video";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
 import { formatUsd, makeAgainEstimate, revoiceEstimate } from "../utils/clipCost";
 import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
@@ -80,6 +90,7 @@ import {
   type Rc3PromptEditApi,
 } from "./ClipPromptEditor";
 import { ReviewContinue } from "./ReviewContinue";
+import { FramesNeedLook } from "./FramesNeedLook";
 import { VisualQaLine } from "./VisualQaLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 
@@ -358,6 +369,27 @@ function clipErrorLine(clip: Rc3Clip | undefined, t: (key: TranslationKey) => st
   return rc3ClipErrorText(clip, t);
 }
 
+/**
+ * 2026-12-15 (owner): Seedance's copyright filter refused the audio it made. Usually a one-off (the filter checks the
+ * output, which differs each render), so: try again, in amber, not red; a hint if it repeats; the request id for support.
+ */
+function ClipTryAgainNotice({ clip, testId, t }: { clip: Rc3Clip | undefined; testId: string; t: (key: TranslationKey) => string }) {
+  const requestId = rc3ClipRequestId(clip);
+  return (
+    <div className="space-y-1 text-status-draft" data-testid={testId}>
+      <p className="text-sm">
+        <strong>{t("rc3_video_error_try_again")}</strong> {t("rc3_video_error_audio_copyright")}
+      </p>
+      <p className="text-xs text-ink-muted">{t("rc3_video_error_audio_copyright_hint")}</p>
+      {requestId && (
+        <p className="select-all font-mono text-[11px] text-ink-subtle" data-testid={`${testId}-request-id`}>
+          {interpolate(t("rc3_video_error_request_id"), { id: requestId })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Owner decision R3: what an older voice means for this clip, and what brings it to the current one. */
 function VoiceChangeNote({
   change,
@@ -447,6 +479,7 @@ function ShotRow({
     clip?.videoUrl && speakerVoices && !rc3ClipVoicesCurrent(clip, speakerVoices.voices, speakerVoices.picks)
   );
   const error = clipErrorLine(clip, t);
+  const tryAgain = status === "failed" && typeof clip?.error === "object" && clip.error?.code === AUDIO_COPYRIGHT_REFUSED;
   const skipped = clip?.skipped ?? [];
   const submitUrl = clip?.submitKey ? rc3CallUrl(clip.submitKey) : null;
   // Audit P1.6 (VOX-12): a clip that shipped silent is its own render, with voice identity on.
@@ -607,7 +640,13 @@ function ShotRow({
             <video src={clip.videoUrl} controls preload="metadata" className="aspect-video w-full rounded-2xl border border-line bg-black" />
           ) : (
             <div className="flex aspect-video items-center justify-center rounded-2xl border border-dashed border-line-strong bg-black/40 px-4 text-center text-sm text-ink-muted">
-              {status === "failed" && error ? <span className="text-status-failed">{error}</span> : t(CLIP_STATUS_KEYS[status])}
+              {tryAgain ? (
+                <ClipTryAgainNotice clip={clip} testId={`clip-try-again-${shotId}`} t={t} />
+              ) : status === "failed" && error ? (
+                <span className="text-status-failed">{error}</span>
+              ) : (
+                t(CLIP_STATUS_KEYS[status])
+              )}
             </div>
           )}
           <AudioQaLine qa={clip?.audioQa} testId={`clip-audio-qa-${shotId}`} />
@@ -675,7 +714,8 @@ function ShotRow({
           {voiceChange && (
             <VoiceChangeNote change={voiceChange} revoiceShown={revoiceShown} testId={`clip-old-voice-note-${shotId}`} />
           )}
-          {clip?.videoUrl && status === "failed" && error && <div className="text-sm text-status-failed">{error}</div>}
+          {clip?.videoUrl && tryAgain && <ClipTryAgainNotice clip={clip} testId={`clip-try-again-${shotId}`} t={t} />}
+          {clip?.videoUrl && status === "failed" && error && !tryAgain && <div className="text-sm text-status-failed">{error}</div>}
           {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
           {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
           {clip?.status === "done" && <RoomWarningsLine trace={clip.envTrace} testId={`clip-room-${shotId}`} />}
@@ -1002,6 +1042,8 @@ interface PlanDetailProps {
   onChangeVoice?: (variantId: string) => void;
   /** The session user, recorded by the server as who checked a voice; null hides the voice check. */
   approver?: { id: string; name: string } | null;
+  /** #1120: the shots a clip was refused for; empty once a submit goes through. */
+  onNotReady: (notReady: Rc3NotReadyShot[]) => void;
 }
 
 function PlanDetail({
@@ -1017,6 +1059,7 @@ function PlanDetail({
   speakerVoices,
   onChangeVoice,
   approver = null,
+  onNotReady,
 }: PlanDetailProps) {
   const { t } = useLanguage();
   // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
@@ -1125,7 +1168,8 @@ function PlanDetail({
       : await submitJob(nextShot, true);
     setSubmitting(false);
     setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
-    if (!response.success) setClipError(response.error ?? "");
+    onNotReady(response.notReady ?? []);
+    if (!response.success && !response.notReady?.length) setClipError(response.error ?? "");
   };
 
   // Stop: cancel the clip job(s) in flight. The chain ends with the cancelled job, and the
@@ -1153,7 +1197,8 @@ function PlanDetail({
   const handleRedo = async (shotId: string) => {
     setClipError(null);
     const response = await submitJob(shotId, false);
-    if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
+    onNotReady(response.notReady ?? []);
+    if (!response.success && !response.notReady?.length) setClipError(`${shotId}: ${response.error ?? ""}`);
   };
 
   // CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video; the server checks
@@ -1172,7 +1217,8 @@ function PlanDetail({
   const handleRevoice = async (shotId: string) => {
     setClipError(null);
     const response = await submitJob(shotId, false, { reason: "re-voiced by the PD" });
-    if (!response.success) setClipError(`${shotId}: ${response.error ?? ""}`);
+    onNotReady(response.notReady ?? []);
+    if (!response.success && !response.notReady?.length) setClipError(`${shotId}: ${response.error ?? ""}`);
   };
 
   // Play-in-order: the current clips of the plan, in direction order, in one player (R8).
@@ -1737,8 +1783,13 @@ interface VideoSectionProps {
   speakerVoices?: Rc3SpeakerVoices | null;
   /** #1033 D12: open this character's row on the Sheets step. */
   onChangeVoice?: (variantId: string) => void;
-  /** CC-13 (owner 2026-12-16): the session user, who may mark a clip's voice checked; null or absent hides it. */
+  /**
+   * CC-13 (owner 2026-12-16): the session user, who may mark a clip's voice checked; null or absent hides it. #1120: also
+   * written as the approver of frames accepted from a refusal.
+   */
   approver?: { id: string; name: string } | null;
+  /** #1120: the way to the Storyboard step, from a refusal; none where the page is already on it. */
+  onGoStoryboard?: () => void;
 }
 
 /**
@@ -1760,6 +1811,7 @@ export function VideoSection({
   speakerVoices,
   onChangeVoice,
   approver = null,
+  onGoStoryboard,
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
@@ -1768,6 +1820,8 @@ export function VideoSection({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
+  // #1120: the shots the last video plan or clip was refused for.
+  const [notReady, setNotReady] = useState<Rc3NotReadyShot[]>([]);
 
   useEffect(() => {
     setPlans([]);
@@ -1818,10 +1872,13 @@ export function VideoSection({
     setSubmitting(true);
     setSubmitError(null);
     setJobError(null);
+    setNotReady([]);
     const response = await submitJob(cap);
     setSubmitting(false);
     if (!response.success) {
-      setSubmitError(response.error ?? "");
+      // #1120: a refusal that lists its shots is shown shot by shot, in sentences.
+      if (response.notReady?.length) setNotReady(response.notReady);
+      else setSubmitError(response.error ?? "");
       return;
     }
     if (response.jobId) {
@@ -1896,6 +1953,20 @@ export function VideoSection({
         </div>
       </div>
 
+      {notReady.length > 0 && (
+        <FramesNeedLook
+          projectId={projectId}
+          runId={run.id}
+          directionId={direction.id}
+          storyboardId={storyboard.id}
+          approverName={approver?.name ?? null}
+          frames={frames}
+          notReady={notReady}
+          onChange={setNotReady}
+          onGoStoryboard={onGoStoryboard}
+        />
+      )}
+
       {plans.length === 0 ? (
         <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
           <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
@@ -1919,6 +1990,7 @@ export function VideoSection({
             speakerVoices={speakerVoices}
             onChangeVoice={onChangeVoice}
             approver={approver}
+            onNotReady={setNotReady}
           />
         )
       )}

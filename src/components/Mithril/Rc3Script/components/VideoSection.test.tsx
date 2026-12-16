@@ -1615,6 +1615,27 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     );
   });
 
+  it('2026-12-15: a copyright refusal asks to try again, in amber not red, with a hint and the request id', () => {
+    const refused = {
+      code: 'AUDIO_COPYRIGHT_REFUSED',
+      message:
+        'Native audio produced no clip (The request failed because the output audio may be related to copyright ' +
+        'restrictions. Request id: 02179731798487200000000000000000000ffffc0a8b429b1fe08)',
+    };
+    show([plan()], [clip('SH1', { status: 'failed', videoKey: null, videoUrl: null, error: refused })]);
+    renderSection();
+    const notice = screen.getByTestId('clip-try-again-SH1');
+    expect(notice.textContent).toContain(`${t('rc3_video_error_try_again')} ${t('rc3_video_error_audio_copyright')}`);
+    expect(notice.textContent).toContain(t('rc3_video_error_audio_copyright_hint'));
+    expect(notice.className).toContain('text-status-draft');
+    expect(screen.getByTestId('clip-SH1').querySelector('.text-status-failed')).toBeNull();
+    expect(screen.getByTestId('clip-try-again-SH1-request-id').textContent).toBe(
+      interpolate(t('rc3_video_error_request_id'), { id: '02179731798487200000000000000000000ffffc0a8b429b1fe08' })
+    );
+    // The provider's sentence itself is not shown.
+    expect(screen.getByTestId('clip-SH1').textContent).not.toContain('may be related to copyright restrictions');
+  });
+
   it('L-2: a line too long for its shot says how long it is, what the shot can carry, and what to do', () => {
     const stopped = { code: 'LINE_DOES_NOT_FIT', message: 'The line takes 4.0 s, but this 4-second shot …' };
     show(
@@ -1918,5 +1939,57 @@ describe('CC-13 voice after the first frame (owner decisions 2026-12-15)', () =>
     renderSection(approvedFrames, storyboard, { approver });
     fireEvent.click(screen.getByTestId('clip-voice-check-SH1'));
     await waitFor(() => expect(screen.getByText(/SH1: Only the project's owner or an admin/)).toBeTruthy());
+  });
+});
+
+describe('VideoSection: a refusal for frames that need a look (#1120 R15)', () => {
+  const notReady = [
+    {
+      shotId: 'SH1',
+      acceptance: 'review',
+      reasons: [{ code: 'VISUAL_QA_HARD_FINDING', detail: 'q1', source: 'visualQa', kind: 'crowd' }],
+    },
+    { shotId: 'SH2', acceptance: 'failed', reasons: [{ code: 'KEYFRAME_DRAW_ERROR', detail: 'x', source: 'frame' }] },
+  ];
+
+  const build = async () => {
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: t('rc3_video_build') }));
+    return screen.findByTestId('video-frames-need-look');
+  };
+
+  beforeEach(() => {
+    mockSubmitPlan.mockResolvedValue({ success: false, error: '2 frames need a look before video', notReady });
+  });
+
+  it('lists sentences, not codes, and accepts only the shots that just need a look', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ frames: [] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const goStoryboard = vi.fn();
+    renderSection(approvedFrames, storyboard, { approver: { id: 'u1', name: 'PD' }, onGoStoryboard: goStoryboard });
+
+    const list = await build();
+    expect(list.textContent).toContain(t('rc3_frame_reason_crowd'));
+    expect(list.textContent).toContain(t('rc3_storyboard_frame_status_failed'));
+    expect(list.textContent).not.toContain('VISUAL_QA_HARD_FINDING');
+    expect(screen.queryByText('2 frames need a look before video')).toBeNull();
+    fireEvent.click(within(list).getByText(t('rc3_step_go_storyboard')));
+    expect(goStoryboard).toHaveBeenCalled();
+    fireEvent.click(within(list).getByText(t('rc3_frames_use_anyway')));
+
+    await waitFor(() => expect(list.textContent).not.toContain(t('rc3_frame_reason_crowd')));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).frames).toEqual([
+      { shotId: 'SH1', imageKey: 'key-SH1', seen: ['VISUAL_QA_HARD_FINDING'] },
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the message alone when the refusal lists no shot, as before', async () => {
+    mockSubmitPlan.mockResolvedValue({ success: false, error: 'must be approved' });
+    renderSection();
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: t('rc3_video_build') }));
+    await waitFor(() => expect(screen.getByText('must be approved')).toBeTruthy());
+    expect(screen.queryByTestId('video-frames-need-look')).toBeNull();
   });
 });

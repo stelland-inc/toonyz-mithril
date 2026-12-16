@@ -44,6 +44,9 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.prompts.id_converter_span import ACTIVE_ID_CONVERTER_SPAN_PROMPT
@@ -342,6 +345,9 @@ async def process_glossary_analysis(
         # #970: the places glossary rides on the source-facts template, so it needs both gates.
         use_place_tags = use_source_facts and settings.id_converter_place_tags_enabled
 
+        project = await _read_glossary_project(job.project_id)
+        english = project.get("outputLanguage") == "en"
+
         # SR-6: a stored file URI is never attached (the submit route drops it; this covers jobs stored before that and
         # any other writer). The glossary reads only the project's own story text loaded above.
         if job.file_uri is not None:
@@ -361,6 +367,7 @@ async def process_glossary_analysis(
             api_key,
             source_facts=use_source_facts,
             place_tags=use_place_tags,
+            english=english,
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
         validate_id_converter_glossary_output(entities)  # an unusable answer is the provider's: still retried
@@ -389,7 +396,7 @@ async def process_glossary_analysis(
             await record_prompt_call(
                 job_queue_service,
                 job_id,
-                _glossary_template(use_source_facts, use_place_tags),
+                _glossary_template(use_source_facts, use_place_tags, english),
                 settings.id_converter_llm_model,
             )
         except Exception:
@@ -452,7 +459,7 @@ async def process_glossary_analysis(
         # S3-006 (R-13): an RC3 project saves the glossary after the prefix repair below, so the stored
         # glossary holds the same IDs as the chained batch, the job's result and the QA report. Every other
         # project (Pipeline A, or a project whose type cannot be read) keeps the old order: save, then repair.
-        rc3_project = await _is_rc3_project(job.project_id)
+        rc3_project = _is_rc3_project(project)
 
         async def _copy_glossary_to_s3() -> None:
             # CD-102 spot-check (FP-Medium-1): the glossary is the paid result and its save never landed: a whole copy
@@ -691,16 +698,22 @@ _GENDER_EVIDENCE_MAX_CHARS = 40
 _VALID_GENDERS = ("female", "male", "unknown")
 
 
-def _glossary_template(source_facts: bool, place_tags: bool = False):
+def _glossary_template(source_facts: bool, place_tags: bool = False, english: bool = False):
     """`place_tags` (#970) only takes effect together with `source_facts`: the places
-    glossary is a sibling of the source-facts template."""
+    glossary is a sibling of the source-facts template. `english` (#1122) takes the English sibling."""
     if source_facts and place_tags:
-        return ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT
-    return (
-        ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
-        if source_facts
-        else ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
-    )
+        return (
+            ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT
+            if english
+            else ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT
+        )
+    if source_facts:
+        return (
+            ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT
+            if english
+            else ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
+        )
+    return ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT if english else ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
 
 
 def _chunk_tag_only_template():
@@ -726,20 +739,27 @@ async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
     return not (data or {}).get("glossary")
 
 
-async def _is_rc3_project(project_id: str) -> bool:
-    """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
+async def _read_glossary_project(project_id: str) -> dict:
+    """#1122 D7: the project doc, read once per glossary job, before the model call.
 
-    A project that cannot be read, or whose `projectType` is not a string, counts as not RC3, so its glossary job runs
-    exactly as before (a list or a map in `in` would raise, and the job would fail and retry its model call).
+    A read that fails stops the job (retryable, so nothing is spent): the project may write in English, and a silent
+    Korean fallback would pay for a glossary in the wrong language. A missing project is Korean and not RC3.
     """
     try:
         from app.services.firestore import get_rc3_run_service
 
-        project = await get_rc3_run_service().get_project(project_id) or {}
-    except Exception:
-        logger.warning("[ID-CONV-GLOSSARY] could not read the project type of %s; running as before", project_id,
-                       exc_info=True)
-        return False
+        return await get_rc3_run_service().get_project(project_id) or {}
+    except Exception as exc:
+        logger.warning("[ID-CONV-GLOSSARY] could not read project %s", project_id, exc_info=True)
+        raise VideoJobError.internal("output_language_unavailable") from exc
+
+
+def _is_rc3_project(project: dict) -> bool:
+    """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
+
+    A `projectType` that is not a string counts as not RC3 (a list or a map in `in` would raise, and the job would fail
+    and retry its model call).
+    """
     project_type = project.get("projectType")
     return isinstance(project_type, str) and project_type in RC3_PROJECT_TYPES
 
@@ -830,7 +850,7 @@ def _drop_non_object_items(entities: list[dict]) -> list[str]:
     return dropped
 
 
-def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> list[str]:
+def _postprocess_glossary_entities(entities: list[dict], source_facts: bool, english: bool = False) -> list[str]:
     """Drop non-object ITEMs (#1015); strip fields that only apply to CHARACTERs; normalise
     the #968 gender fields. In place. Returns the dropped ITEMs as `name=kind`."""
     dropped = _drop_non_object_items(entities)
@@ -853,7 +873,7 @@ def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> 
             evidence = "" if gender == "unknown" else _clean_gender_evidence(variant.get("genderEvidence"))
             # A gender whose quote holds no FR2 cue is a guess with a quote attached; unknown is
             # a valid answer, a guess is not (#968).
-            if gender != "unknown" and not has_gender_cue(evidence, gender):
+            if gender != "unknown" and not has_gender_cue(evidence, gender, english=english):
                 gender, evidence = "unknown", ""
             variant["gender"] = gender
             variant["genderEvidence"] = evidence
@@ -866,6 +886,7 @@ async def _analyze_glossary_with_gemini(
     api_key: str,
     source_facts: bool = False,
     place_tags: bool = False,
+    english: bool = False,
 ) -> list[dict]:
     """Call the LLM to analyze text and extract entities.
 
@@ -873,7 +894,7 @@ async def _analyze_glossary_with_gemini(
     `gender` / `genderEvidence`. Every template asks for a per-ITEM `itemKind` (#1015); ITEMs
     that are not `object` are dropped here and logged.
     """
-    template = _glossary_template(source_facts, place_tags)
+    template = _glossary_template(source_facts, place_tags, english)
     prompt = template.render(text=text, file_uri=file_uri)
     response_schema = _glossary_response_schema(source_facts)
 
@@ -889,7 +910,7 @@ async def _analyze_glossary_with_gemini(
         meta={"stage": "id_converter_glossary", "prompt_version": template.version},
     )
     entities = result.get("entities", [])
-    dropped = _postprocess_glossary_entities(entities, source_facts)
+    dropped = _postprocess_glossary_entities(entities, source_facts, english)
     if dropped:
         logger.info(
             "[ID-CONV-GLOSSARY] dropped %d non-object ITEM(s) (%s): %s",

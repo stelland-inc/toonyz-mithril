@@ -58,7 +58,10 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # git archive of b29d33faf with only app/config.py's two new fields, and the world-model tree with every change gives the
 # same three storyboard 'writes' digests), and for hands off the door (2026-12-14: rc3_door_hands_off_enabled, off, in
 # runConfig; re-recorded on a git archive of 2c330bcea with only app/config.py's new field, and the hands-off tree with
-# every change gives the same three storyboard 'writes' digests)
+# every change gives the same three storyboard 'writes' digests), and at the 2026-12-16 sandbox sync (sandbox's #1120 rc3_keyframe_gate_warn_enabled and #1121 rc3_background_set_text_enabled, both
+# off, in runConfig; re-recorded on a git archive of b3e78ce49 with only sandbox's app/config.py change, and the merged
+# tree gives the same three storyboard 'writes' digests; the two page configs gain #1121's 'backgroundSetText' key, false,
+# and without it equal b3e78ce49's digests; docs/audit/sandbox-sync-2026-12-16/fixture_proof/)
 
 
 def _sha(value: Any) -> str:

@@ -34,6 +34,13 @@ export interface ProjectMetadata {
   projectType: ProjectType;
   /** User-assigned IP/series scope for shared character master data (#444). */
   seriesId?: string;
+  /** The language the AI writes this RC3 project's content in (#1122). Missing = not chosen: Korean. */
+  outputLanguage?: 'ko' | 'en';
+  /**
+   * The language the PD chose to keep for a story in the other one (#1148). While it equals `outputLanguage`, an upload
+   * does not ask again. Not carried to a copy.
+   */
+  outputLanguageKept?: 'ko' | 'en';
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
   /**
@@ -86,6 +93,8 @@ export interface CreateProjectInput {
   seriesId?: string;
   /** Explicit style. Creation takes no predecessor, so none is inherited (#986). */
   styleId?: string;
+  /** See `ProjectMetadata.outputLanguage`. */
+  outputLanguage?: 'ko' | 'en';
   /** See `ProjectMetadata.ipPrompt`. */
   ipPrompt?: string;
 }
@@ -98,6 +107,9 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
+  outputLanguage?: 'ko' | 'en';
+  /** See `ProjectMetadata.outputLanguageKept`. */
+  outputLanguageKept?: 'ko' | 'en';
   // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }
@@ -1224,6 +1236,8 @@ export interface Rc3SheetDraw {
   references: string[];
   /** Description the draw started from; null only if unknown. */
   description: string | null;
+  /** #1097 D12: the English copy the prompt used (made from `description`); absent when the prompt used the description. */
+  descriptionEn?: string | null;
   /**
    * C-12 (S3-202): present only when the draw was made with sheets from records on (see `Rc3SheetFromRecord`). `null`
    * only in a patch that replaces a picture which had one with a picture that has none (review C12-R-M2): the writer
@@ -1253,6 +1267,8 @@ export interface Rc3SheetFromRecord {
 export interface Rc3SheetDrawPending {
   jobId: string;
   description: string;
+  /** #1097 D12: see `Rc3SheetDraw.descriptionEn`; written only when there is one. */
+  descriptionEn?: string;
   references: string[];
   /** C-12 (S3-202): written only with sheets from records on. */
   fromRecord?: Rc3SheetFromRecord;
@@ -1274,6 +1290,13 @@ export interface BackgroundDocument {
   /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
   rc3Aliases?: string[];
   description: string;
+  /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
+  /** #1121: how `descriptionEn` was made: a set-only rewrite (`set:v1`) or today's literal copy. Absent on older docs. */
+  descriptionEnMode?: 'set:v1' | 'literal';
+  /** #1121: Korean rendering of the set rewrite, for the card; written only with `descriptionEnMode: 'set:v1'`. */
+  descriptionSetKo?: string;
   angles: BackgroundAngleImage[];
   // Master reference image and related data
   referenceImageRef?: string; // S3 URL for reference image
@@ -1336,6 +1359,9 @@ export interface PropDocument {
   rc3Aliases?: string[];
   category: 'character' | 'object';
   description: string;
+  /** #1097: English copy of `description`; current only while `descriptionEnBasis === description`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   descriptionKo: string;
   csvDescription?: string;
   appearingClips: string[];
@@ -1480,6 +1506,9 @@ export interface UpdatePropInput {
   name?: string;
   category?: 'character' | 'object';
   description?: string;
+  /** #1097: English copy of `description`, and the exact `description` it was made from. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   descriptionKo?: string;
   csvDescription?: string;
   appearingClips?: string[];
@@ -2151,6 +2180,9 @@ export interface SaveBackgroundInput {
 export interface UpdateBackgroundInput {
   name?: string;
   description?: string;
+  /** #1097: see `UpdatePropInput.descriptionEn`. */
+  descriptionEn?: string;
+  descriptionEnBasis?: string;
   referenceImageRef?: string;
   referenceAnalysis?: BackgroundReferenceAnalysis;
   plannedPrompts?: string[];
@@ -3206,7 +3238,7 @@ export type Rc3ShotTextField =
  * `acting` entry and for `asset_ids`; a reset is one record.
  */
 export interface Rc3DirectionEdit {
-  kind: 'edit' | 'reset_shot' | 'reset_all';
+  kind: 'edit' | 'keep' | 'reset_shot' | 'reset_all';
   /** Null for `reset_all`. */
   shotId: string | null;
   /** Null on a reset. */
@@ -3881,6 +3913,34 @@ export interface Rc3FrameApproval {
   storyboardDigest: string;
   approvedBy: { id: string; name: string };
   approvedAt: Timestamp;
+}
+
+/** #1120: one reason the server gives for keeping a frame from the video plan until it is redrawn or accepted. */
+export interface Rc3FrameReason {
+  code: string;
+  /** The raw text behind the reason, in English; shown only under "Details". */
+  detail: string;
+  source: string;
+  /** A visual-check finding's kind (`crowd`, ...). */
+  kind?: string;
+}
+
+/** #1120: one shot a video plan or clip was refused for. */
+export interface Rc3NotReadyShot {
+  shotId: string;
+  acceptance: Rc3ShotReasons['status'] | null;
+  reasons: Rc3FrameReason[];
+}
+
+/** #1120: what keeps one shot's frame from the video plan, as `/rc3-approvals/frames/reasons` reads it. */
+export interface Rc3ShotReasons {
+  shotId: string;
+  /** The picture the reasons are about. */
+  imageKey: string | null;
+  status: 'passed' | 'review' | 'failed';
+  /** The facts that block, then the review reasons the current approval has not accepted. */
+  reasons: Rc3FrameReason[];
+  acknowledged: string[];
 }
 
 /**
@@ -4780,7 +4840,11 @@ export interface Rc3Run {
   /** Edit log, oldest first. */
   edits?: Rc3ScriptEdit[];
   calls: Rc3Call[];
-  error: { stage: string | null; message: string } | null;
+  /**
+   * #1100 D14: the handler writes `{stage, message}`; the reaper (lost worker) and a job refused at the worker write a
+   * plain string (`fail_stage_doc`). Read it through `runErrorText` / `runErrorStage` (`Rc3Script/utils/runDisplay`).
+   */
+  error: { stage: string | null; message: string } | string | null;
   jobId: string;
   createdBy: string;
   /** The cost cap of the last video plan submitted on this run; pre-fills and auto-starts the next (#1023). */
@@ -4870,4 +4934,60 @@ export interface GroupedCharge {
   afterUsd: number | null;
   estimated: boolean;
   createdAt: string;
+}
+
+// --- RC3 final approval (#1105) ----------------------------------------------------------------
+
+export type Rc3FinalApprovalPinKind = 'script' | 'direction' | 'storyboard' | 'frame' | 'draw';
+
+/** One thing a final approval was made from, and its pinned state. */
+export interface Rc3FinalApprovalPin {
+  kind: Rc3FinalApprovalPinKind;
+  id: string;
+  pin: string;
+}
+
+/** A PD's approval of one finished cut as its story part's final video. Written only by the server. */
+export interface Rc3FinalApproval {
+  kind: 'approve';
+  partIndex: number;
+  cut: {
+    runId: string;
+    directionId: string;
+    storyboardId: string;
+    planId: string;
+    cutId: string;
+    videoKey: string;
+    videoUrl: string;
+    durationSec: number | null;
+  };
+  /** The cut doc's `createdAt`. */
+  cutMadeAt: Timestamp;
+  pins: Rc3FinalApprovalPin[];
+  pinsHash: string;
+  approvedBy: { id: string; name: string };
+  approvedAt: Timestamp;
+  /** Export-check codes present at approval (`shots_left_out`, `clips_stale`). */
+  codes: string[];
+  reason: string | null;
+  reasonFrom: 'approval' | 'accept' | null;
+  /** The record it replaced. */
+  supersedes: string | null;
+}
+
+/** `projects/{p}/rc3FinalApprovals/part_{n}`: the current approval of one story part. */
+export interface Rc3FinalApprovalHead {
+  /** Doc ID, `part_{n}`. */
+  id: string;
+  partIndex: number;
+  currentRecordId: string | null;
+  /** Copy of the current approve record; `null` after a withdrawal. */
+  current: Rc3FinalApproval | null;
+  updatedAt: Timestamp | null;
+}
+
+/** What the page shows of a final approval that no longer holds (`{kind, id?}`, spec section 5). */
+export interface Rc3FinalApprovalChange {
+  kind: string;
+  id?: string;
 }

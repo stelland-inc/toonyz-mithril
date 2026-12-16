@@ -193,6 +193,27 @@ describe('#1071: the next drawing edits the current picture, and carries the sty
     expect(rc3NextDrawing(row({ kind: 'item' }), on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: NEW });
   });
 
+  it('#1097 D12: both sides of the edit are the English copies, and an old record falls back to its description', () => {
+    const current = row({
+      description: NEW, descriptionEn: 'a white hanbok (en)', descriptionEnBasis: NEW,
+      currentDraw: drawn({ descriptionEn: 'a black coat (en)' }),
+    });
+    expect(rc3NextDrawing(current, on()).edit).toEqual({ baseUrl: BASE, before: 'a black coat (en)', after: 'a white hanbok (en)' });
+    // The picture was drawn before copies existed: its description stands in.
+    const old = row({ description: NEW, descriptionEn: 'a white hanbok (en)', descriptionEnBasis: NEW });
+    expect(rc3NextDrawing(old, on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: 'a white hanbok (en)' });
+    // An outdated copy is never the "after".
+    const stale = row({ description: NEW, descriptionEn: 'x', descriptionEnBasis: 'something else' });
+    expect(rc3NextDrawing(stale, on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: NEW });
+  });
+
+  it('#1097 D12: the same description is no change, even when only one side has an English copy', () => {
+    const same = row({
+      description: OLD, descriptionEn: 'a black coat (en)', descriptionEnBasis: OLD, currentDraw: drawn(),
+    });
+    expect(rc3NextDrawing(same, on()).edit).toBeNull();
+  });
+
   it('changed instructions: an edit from the drawn prompt to the one sent now, whatever the description', () => {
     expect(rc3NextDrawing(typed('NEW PROMPT.', 'OLD PROMPT.'), on()).edit).toEqual({
       baseUrl: BASE, before: 'OLD PROMPT.', after: `NEW PROMPT. Style: ${STYLE}`,

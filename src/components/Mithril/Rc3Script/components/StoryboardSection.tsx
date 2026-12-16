@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STEP3_CHANGED } from "@/lib/credits/refusal";
 import { Rc3Progress } from "./Rc3Progress";
-import { AlertCircle, CheckCircle, Clock, Cpu, ExternalLink, ImageIcon, LayoutGrid, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle, Clock, Cpu, ExternalLink, ImageIcon, LayoutGrid, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { cn } from "@/ui";
 import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
 import { entityLabels, spellId } from "../utils/entityLabels";
@@ -35,6 +35,7 @@ import type {
   Rc3ImageSettings,
   Rc3Issue,
   Rc3Run,
+  Rc3ShotReasons,
   Rc3Storyboard,
   Rc3StoryboardFrame,
   Rc3StoryboardStatus,
@@ -48,10 +49,14 @@ import { FactGateTasks, textHeldAtStep5 } from "./FactGateTasks";
 import { FactSyncPanel } from "./FactSyncPanel";
 import { ContractRemovedLine } from "./ContractRemovedLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
+import { FrameReasonsList } from "./FrameReasonsList";
+import { useRc3FrameReasons } from "../hooks/useRc3FrameReasons";
+import { canAccept, needsLook } from "../utils/frameReasons";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { useRc3LiveAssetSources } from "../hooks/useRc3LiveAssetSources";
 import { completesRc3Storyboard, rc3ApproveLabel, rc3AutoPlanCap, rc3HasCurrentPlan, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
+import { frameApprovalLabels } from "../utils/revision";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { VisualQaLine } from "./VisualQaLine";
@@ -108,6 +113,9 @@ const ASPECT_SOURCE_KEYS: Record<Rc3ImageSettings["aspectSource"], TranslationKe
   default: "rc3_storyboard_source_default",
 };
 
+// #1120: with the server's reasons on the card, it words these itself (and may have dropped one for this picture).
+const REASON_WARNINGS = ["STAGING_NOT_SENT", "BACKGROUND_PEOPLE_CHECK_FAILED", "FAR_SIDE_HAS_NO_PICTURE"];
+
 function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   if (issues.length === 0) return null;
   return (
@@ -159,7 +167,10 @@ interface FrameCardProps {
   canRecompile?: boolean;
   /** R-2: the neighbours being drawn; a redraw waits for them, because it is sent them. */
   heldBy: string[];
-  onApprove: (frame: Rc3Frame) => Promise<boolean | void>;
+  /** #1120: `changed` when the server found a reason the card had not shown; nothing was approved. */
+  onApprove: (frame: Rc3Frame) => Promise<boolean | void | "changed">;
+  /** #1120: the server's reasons for this frame's picture; undefined while off or not yet read. */
+  shotReasons?: Rc3ShotReasons;
   /** #1023 S9: this approval completes the storyboard and the run has a cap, so it also builds the plan. */
   approveStartsPlan: boolean;
   /** The cap shown on the button when `approveStartsPlan`. */
@@ -195,6 +206,7 @@ function FrameCard({
   canRecompile = false,
   heldBy,
   onApprove,
+  shotReasons,
   approveStartsPlan,
   planCap,
   hidden = false,
@@ -207,6 +219,7 @@ function FrameCard({
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [reasonsChanged, setReasonsChanged] = useState(false);
 
   const shotId = storyboardFrame.shot_id;
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
@@ -216,9 +229,16 @@ function FrameCard({
   // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
   const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts));
   const approvedEarlier = Boolean(frame?.approval) && !approved && frame?.status === "done";
+  // #1104: "Image {n}" per shot by draw time; null when the draw times can't back a number.
+  const imageLabels = frame ? frameApprovalLabels(frame, approved) : null;
+  const imageKnown = Boolean(imageLabels && imageLabels.approved !== null && imageLabels.current !== null);
   const edited = frameDiffersFromModel(storyboard, shotId);
+  const reasons = shotReasons?.reasons ?? [];
+  // #1120: approved, but with a reason its approval did not accept, so the video plan will refuse it.
+  const lookAgain = approved && needsLook(shotReasons);
   const canApprove = Boolean(
-    frame && frame.status === "done" && frame.imageKey && !approved && !olderText && approver && !stale
+    frame && frame.status === "done" && frame.imageKey && (!approved || lookAgain) && !olderText && approver && !stale &&
+      canAccept(reasons)
   );
 
   const approveSpec = rc3ApproveLabel("frame", { completesStoryboard: approveStartsPlan, lastBudgetUsd: planCap });
@@ -230,8 +250,9 @@ function FrameCard({
     if (!frame) return;
     setApproving(true);
     setApproveError(null);
+    setReasonsChanged(false);
     try {
-      await onApprove(frame);
+      setReasonsChanged((await onApprove(frame)) === "changed");
     } catch (error) {
       console.error("Failed to approve RC3 frame:", error);
       setApproveError(t("rc3_storyboard_approve_failed"));
@@ -247,6 +268,7 @@ function FrameCard({
 
   return (
     <li
+      data-frame-card={shotId}
       className={cn("min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card", hidden && "hidden")}
       data-testid={`frame-${shotId}`}
     >
@@ -321,7 +343,8 @@ function FrameCard({
           )}
           {status === "done" && <ContractRemovedLine contract={frame?.renderContract} shotId={shotId} />}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
-          {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} />}
+          {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} hide={shotReasons ? REASON_WARNINGS : undefined} />}
+          {status === "done" && <FrameReasonsList reasons={reasons} testId={`frame-reasons-${shotId}`} />}
           {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
             <p className="text-xs text-ink-muted" data-testid={`frame-redrawn-${shotId}`}>
               {interpolate(t("rc3_storyboard_auto_redrawn"), { fix: frame.redrawnFor.join("; ") })}
@@ -397,27 +420,66 @@ function FrameCard({
               )}
             </div>
           )}
-          {approved && frame?.approval ? (
+          {lookAgain ? (
+            <p className="flex items-start gap-2 text-sm font-medium text-status-pending" data-testid={`frame-needs-look-${shotId}`}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span>{t("rc3_frame_needs_look")}</span>
+            </p>
+          ) : approved && frame?.approval ? (
             <p className="flex items-start gap-2 text-sm font-medium text-status-completed">
               <CheckCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                {interpolate(t("rc3_storyboard_frame_approved_by"), {
-                  name: frame.approval.approvedBy.name,
-                  time: approvedAtLabel(frame),
-                })}
+                {imageLabels?.approved != null
+                  ? interpolate(t("rc3_image_approved_by"), {
+                      n: imageLabels.approved,
+                      name: frame.approval.approvedBy.name,
+                      time: approvedAtLabel(frame),
+                    })
+                  : interpolate(t("rc3_storyboard_frame_approved_by"), {
+                      name: frame.approval.approvedBy.name,
+                      time: approvedAtLabel(frame),
+                    })}
               </span>
             </p>
-          ) : (
-            canApprove && (
+          ) : null}
+          {canApprove && (
+            <div className="space-y-1">
               <Button className="h-11 w-full gap-2" onClick={handleApprove} disabled={approving}>
                 {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-                {approveLabel}
+                {reasons.length > 0 ? t("rc3_frame_approve_anyway") : approveLabel}
               </Button>
-            )
+              {/* #1023 S9: the plan's cap stays on screen when the label above no longer says it. */}
+              {reasons.length > 0 && approveStartsPlan && <p className="text-xs text-ink-muted">{approveLabel}</p>}
+            </div>
+          )}
+          {reasonsChanged && (
+            <p role="status" className="text-sm font-medium text-status-pending">{t("rc3_frame_reasons_changed")}</p>
           )}
           {approveError && <p className="text-sm text-status-failed">{approveError}</p>}
           {olderText && <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_older_text")}</p>}
-          {approvedEarlier && (
+          {approvedEarlier && frame?.approval && imageLabels && imageKnown && !imageLabels.sameImage && (
+            <div className="space-y-1 text-sm font-medium text-status-draft" data-testid={`frame-approved-earlier-${shotId}`}>
+              <p>
+                {interpolate(t("rc3_image_approved_earlier"), {
+                  approved: imageLabels.approved as number,
+                  name: frame.approval.approvedBy.name,
+                  time: approvedAtLabel(frame),
+                  current: imageLabels.current as number,
+                })}
+              </p>
+              <p>{t("rc3_image_approve_to_use")}</p>
+            </div>
+          )}
+          {approvedEarlier && frame?.approval && imageKnown && imageLabels?.sameImage && (
+            <p className="text-sm text-ink-muted" data-testid={`frame-approved-muted-${shotId}`}>
+              {interpolate(t("rc3_image_approved_by"), {
+                n: imageLabels.approved as number,
+                name: frame.approval.approvedBy.name,
+                time: approvedAtLabel(frame),
+              })}
+            </p>
+          )}
+          {approvedEarlier && !(imageKnown && (imageLabels?.sameImage ? olderText : true)) && (
             <p className="text-sm font-medium text-status-draft">{t("rc3_storyboard_edit_approved_earlier")}</p>
           )}
         </div>
@@ -560,7 +622,7 @@ function FrameCard({
           )}
         </section>
 
-        {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} />}
+        {frame && <StoryboardFrameHistory frame={frame} storyboard={storyboard} stale={stale} restore={restore} approved={approved} />}
         {edited && <StoryboardFrameOriginal storyboard={storyboard} shotId={shotId} />}
         {edit && <StoryboardEditErrors edit={edit} shotId={shotId} />}
       </div>
@@ -665,24 +727,79 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
   };
 
+  // #1120: what keeps each frame from the video plan, read from the server.
+  const warn = Boolean(config?.keyframeWarn);
+  const reasonsApi = useRc3FrameReasons(projectId, run.id, direction.id, storyboard.id, frames, warn);
+  const [useAnywayState, setUseAnywayState] = useState<"busy" | "changed" | "failed" | null>(null);
+
+  /** Approve through the server, sending the codes on screen as what was seen. */
+  const approveThroughServer = async (list: Rc3Frame[]): Promise<"approved" | "changed"> => {
+    const response = await fetch("/api/rc3-approvals/frames", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId,
+        runId: run.id,
+        directionId: direction.id,
+        storyboardId: storyboard.id,
+        approverName: approver?.name ?? "",
+        frames: list.map((f) => ({
+          shotId: f.shotId,
+          imageKey: f.imageKey,
+          seen: [...new Set((reasonsApi.of(f)?.reasons ?? []).map((r) => r.code))],
+        })),
+      }),
+    });
+    const data = await response.json().catch(() => null);
+    const imageOf = (shotId: string) => list.find((f) => f.shotId === shotId)?.imageKey ?? null;
+    if (!response.ok) {
+      if (data?.code !== "reasons_changed" || !Array.isArray(data.frames)) throw new Error(data?.error ?? "approve failed");
+      reasonsApi.update(
+        (data.frames as Rc3ShotReasons[]).map((f) => ({ shotId: f.shotId, imageKey: imageOf(f.shotId), reasons: f.reasons }))
+      );
+      return "changed";
+    }
+    reasonsApi.update(list.map((f) => ({ shotId: f.shotId, imageKey: f.imageKey, reasons: [] })));
+    return "approved";
+  };
+
+  const stale = !isRc3StoryboardCurrent(storyboard, direction);
+
   // #1026 S10: a plan that still fits the storyboard covers a re-approval, so nothing new starts.
   const planCap = rc3HasCurrentPlan(plans, storyboard) ? null : rc3AutoPlanCap(run.lastBudgetUsd);
+
+  // #1120: with reasons on, a plan is started only when every other frame is known to have none left, so the page never
+  // starts one the server will refuse.
+  const startsPlanFor = (shotId: string) =>
+    planCap !== null &&
+    !stale &&
+    completesRc3Storyboard(storyboard, frames, shotId, assetSources, sceneTexts) &&
+    (!warn ||
+      (storyboard.storyboard?.frames ?? []).every((f) => {
+        if (f.shot_id === shotId) return true;
+        const known = reasonsApi.of(frames.find((x) => x.shotId === f.shot_id));
+        return known !== undefined && !needsLook(known);
+      }));
 
   const handleApprove = async (frame: Rc3Frame) => {
     if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
     clearAutoError();
     // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
-    const startsPlan = planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, frame.shotId, assetSources, sceneTexts);
-    await markRc3FrameApproved(
-      projectId,
-      run.id,
-      direction.id,
-      storyboard.id,
-      frame.shotId,
-      frame.imageKey,
-      storyboard.storyboardDigest,
-      approver
-    );
+    const startsPlan = startsPlanFor(frame.shotId);
+    if (warn) {
+      if ((await approveThroughServer([frame])) === "changed") return "changed" as const;
+    } else {
+      await markRc3FrameApproved(
+        projectId,
+        run.id,
+        direction.id,
+        storyboard.id,
+        frame.shotId,
+        frame.imageKey,
+        storyboard.storyboardDigest,
+        approver
+      );
+    }
     // The approval is saved; starting the plan is best effort and never undoes it (#1023 R3, R7).
     if (startsPlan) {
       await startAuto("plan", { runId: run.id, directionId: direction.id, storyboardId: storyboard.id }, planCap);
@@ -692,8 +809,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const beatTexts = beatTextById(run.script);
   const showGrid = storyboard.status === "ready" && storyboard.checkErrors.length === 0 && storyboard.storyboard !== null;
-  const stale = !isRc3StoryboardCurrent(storyboard, direction);
-  const allApproved = showGrid && !stale && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
+  // #1120: the approved frames the video plan would still refuse.
+  const lookFrames = warn && showGrid && !stale
+    ? frames.filter((f) => isRc3FrameApproved(f, storyboard, assetSources, sceneTexts) && needsLook(reasonsApi.of(f)))
+    : [];
+  const allApproved =
+    showGrid && !stale && lookFrames.length === 0 && isRc3StoryboardApproved(storyboard, frames, assetSources, sceneTexts);
   const settings = storyboard.imageSettings;
 
   // Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart.
@@ -720,7 +841,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (frame.status === "failed") return "failed";
     if (frame.status === "drawing" || (frame.status === "queued" && frame.jobId)) return "busy";
     // Judged as the card judges it: a frame drawn from an older sheet or text is not approved (#1027 S11, #1037 D9).
-    if (frame.status === "done") return isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) ? "approved" : "review";
+    if (frame.status === "done")
+      return isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) && !lookFrames.includes(frame)
+        ? "approved"
+        : "review";
     return "waiting";
   };
   const counts = boardFrames.reduce(
@@ -752,6 +876,21 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               ? "rc3_storyboard_state_drawing"
               : "rc3_storyboard_state_waiting"
     );
+
+  const acceptable = lookFrames.filter((f) => canAccept(reasonsApi.of(f)?.reasons ?? []));
+  const useFramesAnyway = async () => {
+    setUseAnywayState("busy");
+    try {
+      setUseAnywayState((await approveThroughServer(acceptable)) === "changed" ? "changed" : null);
+    } catch (error) {
+      console.error("Failed to approve RC3 frames:", error);
+      setUseAnywayState("failed");
+    }
+  };
+  const showFrame = (shotId: string) => {
+    setOpenShotId(shotId);
+    setTimeout(() => document.querySelector(`[data-frame-card="${shotId}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 0);
+  };
 
   // The review panel only when it has something to say; a clean storyboard gets one line in the summary.
   // Fact authority: the fact check's tasks replace its raw codes in the checks list (the codes stay in the task's fold).
@@ -909,6 +1048,27 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               {t("rc3_storyboard_edit_conflict")}
             </div>
           )}
+          {lookFrames.length > 0 && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-status-pending/30 bg-status-pending/10 px-4 py-3 text-sm text-status-pending"
+              data-testid="frames-need-look"
+            >
+              <AlertTriangle className="size-4 shrink-0" aria-hidden />
+              <span className="mr-auto font-medium">
+                {interpolate(t("rc3_frames_need_look_banner"), { n: String(lookFrames.length) })}
+              </span>
+              <Button variant="outline" size="sm" onClick={() => showFrame(lookFrames[0].shotId)}>
+                {t("rc3_storyboard_state_review")}
+              </Button>
+              <Button size="sm" onClick={useFramesAnyway} disabled={!approver || acceptable.length === 0 || useAnywayState === "busy"}>
+                {useAnywayState === "busy" && <Loader2 className="h-4 w-4 animate-spin" />}
+                {t("rc3_frames_use_anyway")}
+              </Button>
+              {useAnywayState === "changed" && <p className="basis-full">{t("rc3_frame_reasons_changed")}</p>}
+              {useAnywayState === "failed" && <p className="basis-full text-status-failed">{t("rc3_storyboard_approve_failed")}</p>}
+            </div>
+          )}
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_30rem]">
             {/* Every first frame, at a glance */}
             <nav aria-label={t("rc3_storyboard_frames")} className="rounded-3xl border border-line bg-surface-raised/30 p-3 shadow-card">
@@ -985,9 +1145,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
-                  approveStartsPlan={
-                    planCap !== null && !stale && completesRc3Storyboard(storyboard, frames, storyboardFrame.shot_id, assetSources, sceneTexts)
-                  }
+                  shotReasons={reasonsApi.of(frameOf(storyboardFrame.shot_id))}
+                  approveStartsPlan={startsPlanFor(storyboardFrame.shot_id)}
                   planCap={planCap}
                   hidden={storyboardFrame.shot_id !== activeShotId}
                   nameOf={nameOf}

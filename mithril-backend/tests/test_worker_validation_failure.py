@@ -14,6 +14,7 @@ import sys
 import types
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -401,7 +402,10 @@ class TestIdConverterGlossaryValidationFailure:
     """Glossary handler rejects bad entity data from Gemini and writes terminal failed."""
 
     @pytest.mark.asyncio
-    async def test_invalid_entity_name_triggers_terminal_failure(self):
+    async def test_invalid_entity_name_triggers_terminal_failure(self, monkeypatch):
+        # #1122: the glossary job reads its project before the model call.
+        projects = SimpleNamespace(get_project=AsyncMock(return_value={}))
+        monkeypatch.setattr("app.services.firestore.get_rc3_run_service", lambda: projects)
         job = _make_job(
             type=JobType.ID_CONVERTER_GLOSSARY,
             original_text="Some webnovel text",

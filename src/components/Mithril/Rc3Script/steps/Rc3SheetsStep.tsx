@@ -11,7 +11,6 @@ import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
-import { usePromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
@@ -44,8 +43,6 @@ import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
-import { Rc3LanguageFlag, Rc3ShowOriginalToggle } from '../components/Rc3Reading';
-import { sheetPromptCheck } from '../utils/language';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -76,8 +73,6 @@ export default function Rc3SheetsStep() {
   const sheets = useRc3Sheets(step.enabled ? step.projectId : null, up.run);
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
-  const reading = usePromptReadingTranslation(step.enabled ? step.projectId : null);
-  const [showOriginal, setShowOriginal] = useState(false);
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
   const [kindTab, setKindTab] = useState<Rc3SheetRow['kind']>('character');
   const [selectedByKind, setSelectedByKind] = useState<Partial<Record<Rc3SheetRow['kind'], string>>>({});
@@ -426,7 +421,6 @@ export default function Rc3SheetsStep() {
                   value={activeKind}
                   onChange={setKindTab}
                 />
-                <Rc3ShowOriginalToggle reading={reading} value={showOriginal} onChange={setShowOriginal} />
               </div>
               {recordsOn && activeKind === 'character' && (
                 <Step3CharacterRecords
@@ -496,11 +490,6 @@ export default function Rc3SheetsStep() {
                         <div className="min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center gap-2 text-title-md font-semibold text-ink">
                             <span data-row-id={row.id}>{nameOf(row)}</span>
-                            <Rc3LanguageFlag
-                              check={sheetPromptCheck(row, sheets.defaultPrompt)}
-                              testId={`row-lang-flag-${row.id}`}
-                              hintKey="rc3_language_flag_sheet_hint"
-                            />
                             {row.inGlossary === false && (
                               <span
                                 className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
@@ -679,9 +668,13 @@ export default function Rc3SheetsStep() {
                                   <li key={sentence}>{sentence}</li>
                                 ))}
                               </ul>
-                              <Button variant="outline" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
-                                {t('rc3_sheets_person_remove_draw')}
-                              </Button>
+                              {state.personNothingLeft ? (
+                                <div data-testid={`sheet-person-nothing-left-${row.id}`}>{t('rc3_sheets_person_nothing_left')}</div>
+                              ) : (
+                                <Button variant="outline" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
+                                  {t('rc3_sheets_person_remove_draw')}
+                                </Button>
+                              )}
                             </div>
                           )}
                           {(() => {
@@ -719,8 +712,6 @@ export default function Rc3SheetsStep() {
                             row={row}
                             actions={sheets}
                             busy={generating}
-                            reading={reading}
-                            showOriginal={showOriginal}
                             // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
                             // CP1.3 / S3-005 final pass: Draw goes by the same list once confirmed; the card says when it
                             // is still being read, could not be read, or a linked reference cannot be used, and what the

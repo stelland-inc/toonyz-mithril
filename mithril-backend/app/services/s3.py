@@ -531,6 +531,39 @@ async def download_json_object(
     return json.loads(text)
 
 
+def _list_pages(client, bucket: str, prefix: str, delimiter: str) -> tuple[list[str], list[tuple[str, int]]]:
+    prefixes: list[str] = []
+    objects: list[tuple[str, int]] = []
+    kwargs: dict[str, Any] = {"Bucket": bucket, "Prefix": prefix}
+    if delimiter:
+        kwargs["Delimiter"] = delimiter
+    for page in client.get_paginator("list_objects_v2").paginate(**kwargs):
+        prefixes.extend(p["Prefix"] for p in page.get("CommonPrefixes") or [])
+        objects.extend((o["Key"], int(o.get("Size") or 0)) for o in page.get("Contents") or [])
+    return prefixes, objects
+
+
+async def list_prefixes(
+    prefix: str,
+    *,
+    bucket: str | None = None,
+    delimiter: str = "/",
+) -> tuple[list[str], list[tuple[str, int]]]:
+    """List what lies under ``prefix`` (the videos bucket by default), across every page (#1086 T1).
+
+    Returns ``(prefixes, objects)``. With the default ``delimiter="/"``, ``prefixes`` holds the folders one level
+    down (``prefix + "<name>/"``) and ``objects`` holds only the keys directly under ``prefix``, as ``(key, size)``.
+    With ``delimiter=""`` every key under ``prefix`` is listed and ``prefixes`` is empty.
+    """
+    client = get_s3_client()
+    target_bucket = bucket or settings.videos_bucket
+    try:
+        return await asyncio.to_thread(_list_pages, client, target_bucket, prefix, delimiter)
+    except ClientError as exc:
+        logger.error(f"Failed to list {prefix} in S3: {exc}")
+        raise
+
+
 async def delete_object(
     key: str,
     *,

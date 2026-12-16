@@ -91,7 +91,6 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     savePrompt: async () => {},
     rebuildPrompt: async () => {},
     unsavedPrompt: () => null,
-    promptUnchanged: () => true,
     addReferences: async () => {},
     removeReference: async () => {},
     removeAndDraw: async () => {},

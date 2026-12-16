@@ -61,6 +61,7 @@ import { WORK_GENRES, toWorkGenreId } from "./config/workGenres";
 import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 import { ProjectSeriesNote } from "./shared/ProjectSeriesNote";
 import { isRc3ProjectType } from "./config/projectTypes";
+import { useOutputLanguageAsk } from "./IdConverter/useOutputLanguageAsk";
 import { takeStagedQuickstartText } from "@/lib/rc3/stagedText";
 import { sha256Hex } from "@/lib/digest";
 import { STORY_SETUP_BLOCK_KEYS } from "./storySetup/gate";
@@ -194,6 +195,10 @@ function IdConverterStage() {
   const [dragActive, setDragActive] = useState(false);
   const [glossaryJobId, setGlossaryJobId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // #1122: an English story in an RC3 project with no language asks before the first analysis.
+  const { ensureLanguage, dialog: languageDialog } = useOutputLanguageAsk((err) =>
+    setError(err instanceof Error ? err.message : t("id_converter_process_failed"))
+  );
 
   // Video settings (#593): video length, genre, episodes, extra requests. Saved to
   // settings/pipeline a moment after each change (useAutosave) and restored on every mount, so
@@ -870,6 +875,9 @@ function IdConverterStage() {
         return false;
       }
 
+      // #1122: asked before anything is cancelled or written, so closing it leaves the applied story as it was.
+      if (!(await ensureLanguage(text))) return false;
+
       // A conversion still running would keep writing into the doc this upload
       // is about to overwrite — stop it first.
       await cancelInFlightJobs();
@@ -955,7 +963,7 @@ function IdConverterStage() {
         return false;
       }
     },
-    [currentProjectId, t, submitGlossaryJob, cancelInFlightJobs, clearStorySplit, replaceStoredStory]
+    [currentProjectId, t, submitGlossaryJob, cancelInFlightJobs, clearStorySplit, replaceStoredStory, ensureLanguage]
   );
 
   // ── Pending story (a new story chosen but not applied) ────────────────────────────────────────
@@ -1474,6 +1482,13 @@ function IdConverterStage() {
         setError(t("id_converter_no_project"));
         return;
       }
+      // #1122: judged on the first chapter. A chapter that cannot be read here skips the question: the language
+      // stays unset, which is Korean, and the analysis reports its own errors.
+      const first = filledChapters(inputRows)[0];
+      if (first?.url) {
+        const sample = await fetchStoredText(first.url).catch(() => null);
+        if (sample !== null && !(await ensureLanguage(sample))) return;
+      }
       await cancelInFlightJobs();
       setIsLoading(true);
       setError(null);
@@ -1552,7 +1567,7 @@ function IdConverterStage() {
         setLoadingStatus("");
       }
     },
-    [currentProjectId, t, cancelInFlightJobs, persistRows, submitGlossaryJob, clearStorySplit],
+    [currentProjectId, t, cancelInFlightJobs, persistRows, submitGlossaryJob, clearStorySplit, fetchStoredText, ensureLanguage],
   );
 
   const handleChapterAnalyze = useCallback(() => {
@@ -2524,6 +2539,8 @@ function IdConverterStage() {
           if (file) void loadProjectFile(file);
         }}
       />
+
+      {languageDialog}
     </div>
   );
 }
