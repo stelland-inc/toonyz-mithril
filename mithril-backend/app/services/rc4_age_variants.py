@@ -23,6 +23,9 @@ BASE_IN_FRAME = "base_in_frame"  # the base state's own ID is in the shot: its o
 NO_FACE = "no_approved_base_face"  # the base state has no current pin with approved crops holding a face
 BYTES_CHANGED = "base_face_bytes_changed"  # the crop at that address is not the one the owner approved
 UNREADABLE = "base_face_unreadable"
+# D-1 (#1097 D14 under the switch): the variant's own face is never shown (``rc3_identity.FACE_HIDDEN``), so nothing of
+# the base's face is sent for it; its hair and build reach the draw as they did before CC-12.
+FACE_HIDDEN = "variant_face_hidden"
 NO_ROOM = "no_room"  # the budget is full: the anchor is optional
 
 
@@ -53,15 +56,20 @@ async def _pin_of(project_id: str, package: dict[str, Any], variant: dict[str, A
 
 async def base_faces(project_id: str, package: dict[str, Any] | None, script_ids: Any, *,
                      pins: dict[str, Any] | None, names: dict[str, str] | None, room: int,
-                     download: Callable[[str], Awaitable[bytes]]) -> dict[str, Any]:
+                     download: Callable[[str], Awaitable[bytes]],
+                     face_hidden: Any = ()) -> dict[str, Any]:
     """``{refs, bytes, trace}``: a labelled reference of the base face for each variant among ``script_ids`` (at most
-    ``room``), the approved bytes of each by address (sent as they are), and per variant what was done."""
+    ``room``), the approved bytes of each by address (sent as they are), and per variant what was done. D-1: a variant
+    in ``face_hidden`` (the IDs whose face the source never shows) gets none, its pin and bytes unread."""
     refs: list[dict[str, Any]] = []
     sent_bytes: dict[str, bytes] = {}
     trace: list[dict[str, Any]] = []
     ids = sorted({i for i in script_ids or () if isinstance(i, str) and i})
     for script_id, variant in core.variants(package, ids).items():
         said = {"scriptId": script_id, "baseState": variant["baseState"]}
+        if script_id in face_hidden:
+            trace.append({**said, "reason": FACE_HIDDEN})
+            continue
         if set(variant["baseIds"]) & set(ids):
             trace.append({**said, "reason": BASE_IN_FRAME})
             continue

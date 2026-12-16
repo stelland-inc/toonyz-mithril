@@ -551,13 +551,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             # CC-12: a variant (one person at another age than the record's base) gets the base state's approved face
             # crop, labelled as the same person at another age, only in the room left once every other picture, the
             # style anchor, the text cards and the continuity pictures this draw may add have theirs; optional, and the
-            # first left out (``rc3_reference_budget.AGE_ANCHOR``). Sent with the bytes the owner approved.
+            # first left out (``rc3_reference_budget.AGE_ANCHOR``). Sent with the bytes the owner approved. D-1: never for a
+            # variant whose face the source hides (``face_hidden``, read above since the identity parts are on).
             reserve = 2 if settings.rc3_neighbour_redraw_enabled else 1 if settings.rc3_sequential_keyframes_enabled else 0
             aged = await rc4_age_variants_service.base_faces(
                 project_id, built, rc4_cast_context_service.ids_of(references), pins=fact_gate_pins,
                 names=rc3_scene_graph.names_for_shot(direction_doc, shot_id), download=download_image,
                 room=_provider_max() - (1 if style_image else 0) - len(references)
-                - len(request_parts.get("sceneTextRefs") or []) - reserve)
+                - len(request_parts.get("sceneTextRefs") or []) - reserve, face_hidden=face_hidden)
             references = references + aged["refs"]
             world_bytes.update(aged["bytes"])
             # the pinned base picture each face was cut from (what ``final_findings`` traces a crop to)

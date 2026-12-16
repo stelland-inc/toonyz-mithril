@@ -59,7 +59,10 @@ export interface Rc3VariantBase {
   baseState: string;
   /** The anchors the variant shares with its base (`rc4_age_variants.SHARED_ANCHORS`). */
   sharedAnchors: string[];
-  /** The base state's approved face crop, or null (then no anchor is used). */
+  /**
+   * The base state's approved face crop, or null (then no anchor is used). D-1: never used for a face-hidden variant,
+   * which is anchored on the base row's torso crop, else its sheet, with or without it.
+   */
   faceUrl: string | null;
   /** Review M-1: the approved digest of `faceUrl`, which the server read and matched before giving it. */
   faceSha256?: string | null;
@@ -171,7 +174,10 @@ const KEEP_IDENTITY_NOT_HAIR = "Keep the identity anchor's eye colour and face s
 /** #1097 D14: the ending for a row whose face is hidden; nothing of the base's face is kept. */
 const KEEP_IDENTITY_FACE_HIDDEN =
   "Keep the identity anchor's hair colour and build; take nothing of its face; change only what the age changes.";
-const KEEPS = [KEEP_IDENTITY, KEEP_IDENTITY_NOT_HAIR, KEEP_IDENTITY_FACE_HIDDEN];
+/** D-1: the face-hidden ending for a variant whose record says its hair colour changes with the age (CC-12). */
+const KEEP_IDENTITY_FACE_HIDDEN_NOT_HAIR =
+  "Keep the identity anchor's build; take nothing of its face; change only what the age changes.";
+const KEEPS = [KEEP_IDENTITY, KEEP_IDENTITY_NOT_HAIR, KEEP_IDENTITY_FACE_HIDDEN, KEEP_IDENTITY_FACE_HIDDEN_NOT_HAIR];
 
 /**
  * VIS-08 / SER-04: what a variant's sheet draw is anchored on. The base character's face crop, or its
@@ -206,6 +212,10 @@ export function variantAnchorDetails(
 /**
  * CC-12 (the server's age switch): a variant's anchor from its approved Step 3 record: the base state's approved face
  * crop, never a whole sheet and never `inheritsFrom`. Null when the ID is no variant or the base has no approved face.
+ *
+ * D-1 (#1097 D14 under the switch): a hidden face is an approved constraint, so a variant whose record is `face_hidden`
+ * is never anchored on the base's face. It takes the record base's neck-down (torso) crop, else that base's sheet, with
+ * the sentence that keeps hair colour (while the record shares it) and build only; no approved face is needed.
  */
 function recordAnchor(
   entityId: string,
@@ -214,14 +224,22 @@ function recordAnchor(
   record: Rc3IdentityRecord | undefined
 ): Rc3VariantAnchorDetails | null {
   const base = list.variantBases?.[entityId];
-  if (!base?.faceUrl) return null;
+  if (!base) return null;
+  const hidden = isFaceHidden(record);
   const row = list.rows.find((r) => r.entityId === base.baseId);
+  const torso = (row?.usable && row.crops?.crops.torso) || "";
+  const imageUrl = hidden ? torso || row?.sheetImageRef : base.faceUrl;
+  if (!imageUrl) return null;
   // Review L-1: a base the page and the list do not name is spelled out from its ID, never sent raw
   const name = baseNames[base.baseId] || row?.name || spellId(base.baseId);
   const age = record?.ageNote?.trim();
-  const keep = base.sharedAnchors.includes("hairColour") ? KEEP_IDENTITY : KEEP_IDENTITY_NOT_HAIR;
+  const hair = base.sharedAnchors.includes("hairColour");
+  const keep = hidden
+    ? hair ? KEEP_IDENTITY_FACE_HIDDEN : KEEP_IDENTITY_FACE_HIDDEN_NOT_HAIR
+    : hair ? KEEP_IDENTITY : KEEP_IDENTITY_NOT_HAIR;
   const sentence = `${SAME_PERSON}${name}${age ? `, ${age}` : " at another age"}. ${keep}`;
-  return { baseId: base.baseId, baseName: name, imageUrl: base.faceUrl, source: "face", sentence };
+  const source = hidden ? (torso ? "torso" : "sheet") : "face";
+  return { baseId: base.baseId, baseName: name, imageUrl, source, sentence };
 }
 
 /**
