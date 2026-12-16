@@ -92,7 +92,7 @@ def test_every_template_with_a_korean_block_has_an_english_sibling():
     """R4: walks the registry, so a new RC3 template with the block gets a sibling or fails here."""
     carrying = {t.id for t in _BASE_TEMPLATES if _has_korean_block(t)}
     assert carrying == set(ENGLISH_TEMPLATES)
-    assert len(carrying) == 61
+    assert len(carrying) == 63
     registered = {t.id for t in ALL_PROMPT_TEMPLATES}
     assert {f"{base}_en" for base in carrying} <= registered
 
