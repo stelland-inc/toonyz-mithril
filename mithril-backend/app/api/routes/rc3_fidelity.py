@@ -54,6 +54,7 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
     candidates: dict[str, Any] = {"lines": [], "moments": []}
     verbatim: dict[str, Any] = {}
     restorable: list[dict[str, Any]] = []
+    made_up: list[dict[str, str]] = []
     skipped: str | None = None
     if run_id:
         run = await service.get_run(project_id, run_id)
@@ -74,8 +75,11 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
             _, restorable = rc3_fidelity.restore_locked_lines(
                 run["script"], paragraphs, usable, rc3_script.entity_names(run.get("storyPack"))
             )
+            # #1147 D13: advice only, and only for a run whose contract applies and has must-have points.
+            if rc3_fidelity.has_must_have_points(usable):
+                made_up = rc3_fidelity.made_up_lines(run["script"], paragraphs)
     return {"contract": contract, "skipped": skipped, "candidates": candidates, "verbatim": verbatim,
-            "restorable": restorable}
+            "restorable": restorable, "madeUpLines": made_up}
 
 
 @router.put("")
@@ -90,11 +94,17 @@ async def put_rc3_fidelity(request: Rc3FidelityContractRequest, user: Authentica
         text, paragraphs = await _source(run)
         ids = {p["id"] for p in paragraphs} or None
         story = rc3_fidelity.run_story(run, text) if text is not None else None
-    contract = rc3_fidelity.clean_contract(
-        {"lockedLines": request.locked_lines, "requiredMoments": request.required_moments,
-         "dialoguePolicy": request.dialogue_policy},
-        ids,
-    )
+    raw = {"lockedLines": request.locked_lines, "requiredMoments": request.required_moments,
+           "dialoguePolicy": request.dialogue_policy}
+    # #1147 D6: a point that would be changed or dropped is refused, and the stored contract stays as it was.
+    refused = rc3_fidelity.invalid_points(raw, ids)
+    if refused:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "invalid_must_have_points", "points": refused,
+                    "message": f"A must-have point needs text of at most {rc3_fidelity.MAX_POINT_CHARS} characters "
+                               f"and 1 to {rc3_fidelity.MAX_POINT_PARAGRAPHS} paragraphs of this part"})
+    contract = rc3_fidelity.clean_contract(raw, ids)
     # Audit F2: the story it was made from, so a later story does not inherit it. The content digest is unchanged.
     contract = {**contract, **rc3_fidelity.stamp(story)}
     stored = await service.set_fidelity_contract(

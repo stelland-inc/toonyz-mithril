@@ -46,6 +46,12 @@ _NOISE = re.compile(r"[\s\"'“”‘’「」『』.,!?…·~\-—–:;()\[\]]+
 
 SAME, CLOSE, PARAPHRASE = 0.97, 0.85, 0.6
 
+MAX_POINT_CHARS = 300  # a must-have point's text
+MAX_POINT_PARAGRAPHS = 50  # broad suggestions already reach 19 (#1147 D6)
+
+EMPTY_TEXT, TEXT_TOO_LONG, NO_KNOWN_PARAGRAPH, TOO_MANY_PARAGRAPHS = (
+    "empty_text", "text_too_long", "no_known_paragraph", "too_many_paragraphs")
+
 
 def normalise(text: str | None) -> str:
     """Comparable form: NFC, no spaces, quotes or punctuation, lower case."""
@@ -71,7 +77,8 @@ def quoted_spans(paragraphs: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 def candidates(paragraphs: list[dict[str, str]], story_pack: dict[str, Any] | None) -> dict[str, Any]:
-    """What the PD can pick from: every quoted line, and 01's events as moments (by their sources)."""
+    """What the PD can pick from: every quoted line, 01's events as moments (by their sources), and the paragraphs a
+    must-have point can cite (#1147)."""
     lines = [{"lineId": f"L{index + 1:03d}", **span} for index, span in enumerate(quoted_spans(paragraphs))]
     moments = []
     for event in (story_pack or {}).get("events") or []:
@@ -81,7 +88,8 @@ def candidates(paragraphs: list[dict[str, str]], story_pack: dict[str, Any] | No
         description = " → ".join(x for x in (event.get("cause"), event.get("result")) if x)
         moments.append({"momentId": f"M-{refs[0]}-{len(moments) + 1}", "sourceRefs": refs,
                         "description": description[:300]})
-    return {"lines": lines, "moments": moments}
+    return {"lines": lines, "moments": moments,
+            "paragraphs": [{"id": p["id"], "text": p.get("text") or ""} for p in paragraphs]}
 
 
 def clean_contract(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -> dict[str, Any]:
@@ -106,13 +114,90 @@ def clean_contract(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -
         if refs:
             moments.append({
                 "momentId": str(moment.get("momentId") or f"M{len(moments) + 1:03d}")[:40],
-                "sourceRefs": refs[:20],
+                "sourceRefs": refs[:MAX_POINT_PARAGRAPHS],
                 "description": str(moment.get("description") or "")[:300],
             })
     policy = raw.get("dialoguePolicy") if raw.get("dialoguePolicy") in POLICIES else "light_edit"
     contract = {"lockedLines": lines, "requiredMoments": moments, "dialoguePolicy": policy}
     contract["digest"] = hashlib.sha256(json.dumps(contract, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return contract
+
+
+def invalid_points(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """The must-have points ``clean_contract`` would change or drop, as ``[{index, momentId, reason}]`` (#1147 D6).
+
+    ``reason`` is one of ``empty_text``, ``text_too_long`` (over 300 characters), ``no_known_paragraph`` (none, or none
+    that the run has) and ``too_many_paragraphs`` (over 50). The caller refuses the save, so a point never vanishes
+    silently. When the run's paragraphs are not known, only the paragraphs' number is judged."""
+    found = []
+    for index, moment in enumerate(raw.get("requiredMoments") or []):
+        refs = [r for r in moment.get("sourceRefs") or [] if isinstance(r, str)]
+        known = [r for r in refs if paragraph_ids is None or r in paragraph_ids]
+        text = str(moment.get("description") or "").strip()
+        if not normalise(text):
+            reason = EMPTY_TEXT
+        elif len(text) > MAX_POINT_CHARS:
+            reason = TEXT_TOO_LONG
+        elif not known:
+            reason = NO_KNOWN_PARAGRAPH
+        elif len(set(known)) > MAX_POINT_PARAGRAPHS:
+            reason = TOO_MANY_PARAGRAPHS
+        else:
+            continue
+        found.append({"index": index, "momentId": moment.get("momentId"), "reason": reason})
+    return found
+
+
+_QUOTE_OPEN, _QUOTE_CLOSE = "“\"「『", "”\"」』"
+_NOISE_CHARS = set(" \t\r\n\"'“”‘’「」『』.,!?…·~-—–:;()[]")
+
+
+def _norm(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFC", text) if c not in _NOISE_CHARS).lower()
+
+
+def source_quotes(paragraphs: list[dict[str, str]]) -> str:
+    """The source's own quoted lines, normalised and joined. The paragraphs are joined first and the quotes read after,
+    because a quote can run over several paragraphs (a line break inside a quote is a cut of the source, not its end)."""
+    joined = "".join(p.get("text") or "" for p in paragraphs)
+    out, start = [], None
+    for i, ch in enumerate(joined):
+        if start is None and ch in _QUOTE_OPEN:
+            start = i + 1
+        elif start is not None and ch in _QUOTE_CLOSE:
+            out.append(_norm(joined[start:i]))
+            start = None
+    return "|".join(out)
+
+
+def _sentences(text: str) -> list[str]:
+    cut, parts, current = ".!?…。", [], ""
+    for ch in unicodedata.normalize("NFC", text):
+        if ch in cut:
+            parts.append(_norm(current))
+            current = ""
+        else:
+            current += ch
+    parts.append(_norm(current))
+    return [p for p in parts if p]
+
+
+def made_up_lines(script: dict[str, Any] | None, paragraphs: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The spoken lines of a script that are not in the source's own quotes: ``[{beat_id, text}]`` (#1147 D13, R12).
+
+    A line is the source's own when every sentence of it (cut at sentence ends and at ellipses) is inside one quote of
+    the source, so a whole or cut line, and one that runs over several paragraphs, give no warning. A sentence that is
+    only a ``…`` or a few characters is skipped: it is a breath, not a claim. Voice-over is not spoken, so it is never
+    listed. Unlike ``DIALOGUE_INVENTED``, a beat whose cited paragraphs have no quote is judged too. Advice only."""
+    quotes = source_quotes(paragraphs).split("|")
+    found = []
+    for beat in _beats(script):
+        if beat.get("kind") != "dialogue" or beat.get("delivery") != "spoken":
+            continue
+        parts = [p for p in _sentences(beat.get("text") or "") if len(p) >= 3]
+        if any(not any(p in q for q in quotes) for p in parts):
+            found.append({"beat_id": beat.get("beat_id", ""), "text": beat.get("text", "")})
+    return found
 
 
 def _beats(script: dict[str, Any]) -> list[dict[str, Any]]:

@@ -33,11 +33,11 @@ import os
 import random
 import shutil
 import sys
-import unicodedata
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from app.core import rc3_fidelity
 from scripts._sandbox import BACKEND_ROOT, EVAL_KEY_ENV, prepare
 
 REPEATS = 5
@@ -61,8 +61,6 @@ NO_POINT = "-"
 CLEAR_NEEDED = 4  # spec §6: of 5 scripts, in W1 and in S1
 BUDGET_ERRORS = ("{} is missing; run #1143's key-point trial first",)
 
-_QUOTE_OPEN, _QUOTE_CLOSE = "“\"「『", "”\"」』"
-_NOISE_CHARS = set(" \t\r\n\"'“”‘’「」『』.,!?…·~-—–:;()[]")
 
 
 class BudgetReachedError(Exception):
@@ -87,51 +85,8 @@ def arms_for(second: bool) -> tuple[str, ...]:
 # --- counting new spoken lines --------------------------------------------------------------------------------------
 
 
-def _norm(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFC", text) if c not in _NOISE_CHARS).lower()
-
-
-def source_quotes(paragraphs: list[dict[str, str]]) -> str:
-    """The source's own quoted lines, normalised and joined. The paragraphs are joined first and the quotes read after,
-    because a quote can run over several paragraphs (a line break inside a quote is a cut of the source, not its end)."""
-    joined = "".join(p.get("text") or "" for p in paragraphs)
-    out, start = [], None
-    for i, ch in enumerate(joined):
-        if start is None and ch in _QUOTE_OPEN:
-            start = i + 1
-        elif start is not None and ch in _QUOTE_CLOSE:
-            out.append(_norm(joined[start:i]))
-            start = None
-    return "|".join(out)
-
-
-def new_spoken_lines(script: dict[str, Any] | None, paragraphs: list[dict[str, str]]) -> list[dict[str, str]]:
-    """The spoken lines of a script that are not in the source's own quotes, for a reader to check one by one.
-
-    A line is the source's own when every sentence of it (cut at sentence ends and at ellipses) is inside one quote of
-    the source. A sentence that is only a ``…`` or a few characters is skipped: it is a breath, not a claim."""
-    quotes = source_quotes(paragraphs).split("|")
-    found = []
-    for scene in (script or {}).get("scenes") or []:
-        for beat in scene.get("beats") or []:
-            if beat.get("kind") != "dialogue" or beat.get("delivery") != "spoken":
-                continue
-            parts = [p for p in _sentences(beat.get("text") or "") if len(p) >= 3]
-            if any(not any(p in q for q in quotes) for p in parts):
-                found.append({"beat_id": beat.get("beat_id", ""), "text": beat.get("text", "")})
-    return found
-
-
-def _sentences(text: str) -> list[str]:
-    cut, parts, current = ".!?…。", [], ""
-    for ch in unicodedata.normalize("NFC", text):
-        if ch in cut:
-            parts.append(_norm(current))
-            current = ""
-        else:
-            current += ch
-    parts.append(_norm(current))
-    return [p for p in parts if p]
+source_quotes = rc3_fidelity.source_quotes
+new_spoken_lines = rc3_fidelity.made_up_lines  # the page's warning (#1147 D13) and the trial count the same lines
 
 
 def voiceover_lines(script: dict[str, Any] | None) -> list[str]:
