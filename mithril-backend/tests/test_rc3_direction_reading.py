@@ -4,6 +4,7 @@ approval, settings, worker, edit route and the forward-only mark. Deterministic:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 
 import pytest
@@ -145,9 +146,29 @@ def test_reading_template_is_package_text_then_every_block_in_order():
     assert rendered.startswith(package)  # the package text stays a byte-identical prefix
 
 
+def same_template(a, b) -> bool:
+    """The registry's entry and the active template are one prompt: the same ID, version, model, content hash, hashed
+    constants and render function (by its module and name). Not ``is``: the registry keeps the objects of the first
+    import, and ``test_rc3_templates`` reloads ``rc3_templates``, which makes new, equal ones, so identity would depend
+    on the order the files run in (L5-14)."""
+    def key(x):
+        return x.id, x.version, x.model, x.content_hash, x._hash_extra, x._render.__module__, x._render.__qualname__
+    return key(a) == key(b)
+
+
+def test_same_template_tells_templates_apart():
+    reading = templates.ACTIVE_RC3_DIRECTION_READING_PROMPT
+    assert same_template(reading, reading)
+    assert same_template(reading, dataclasses.replace(reading))  # a new, equal object (what a reload makes)
+    assert not same_template(reading, templates.ACTIVE_RC3_DIRECTION_PROMPT)
+    for change in ({"id": "other"}, {"version": "v9"}, {"model": "other"}, {"_hash_extra": ("x",)},
+                   {"_render": lambda **_: ""}):
+        assert not same_template(reading, dataclasses.replace(reading, **change)), change
+
+
 def test_reading_template_is_registered_and_chosen_only_for_a_marked_direction():
     ids = {t.id: t for t in ALL_PROMPT_TEMPLATES}
-    assert ids["rc3_direction_reading"] is templates.ACTIVE_RC3_DIRECTION_READING_PROMPT
+    assert same_template(ids["rc3_direction_reading"], templates.ACTIVE_RC3_DIRECTION_READING_PROMPT)
     assert templates.ACTIVE_RC3_DIRECTION_READING_PROMPT.version == "v5" and READING_VERSION == 3
     for one_framing in (False, True):
         for budget in (False, True):

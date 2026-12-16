@@ -131,7 +131,28 @@ def _settings_objects() -> list[Settings]:
 # --- canonical text -------------------------------------------------------------------------------------------------
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
 def _digest_bytes(data: bytes) -> str:
+    """``sha256:<hex>`` of the bytes; a PNG as ``png:<hex>`` of its decoded pixels (mode, size, pixel bytes).
+
+    L5-15 (2026-12-16): the stages re-encode pictures before they send them, and two zlib builds (the 3.12 venv's
+    1.2.12, the 3.11 image's 1.3.1) compress the same pixels to other bytes; a PNG encoded at another compression level
+    broke 27 matrix tests while every pixel was the same. PNG is lossless, so the pixels are what was sent: any change
+    of the picture still changes the digest. JPEG stays by its bytes: it is lossy, so another encoder changes the
+    pixels too, and decoding would hide nothing it can tell apart. Bytes that only start like a PNG stay by their
+    bytes."""
+    if data[:8] == PNG_SIGNATURE:
+        from PIL import Image, UnidentifiedImageError
+
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.load()
+                return "png:" + hashlib.sha256(
+                    f"{image.mode}|{image.size[0]}x{image.size[1]}|".encode() + image.tobytes()).hexdigest()
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+            pass  # a fake's stand-in that only starts like a PNG: by its bytes
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 

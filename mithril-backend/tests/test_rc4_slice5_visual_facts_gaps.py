@@ -113,6 +113,143 @@ def test_the_only_korean_mark_inside_another_is_stone_in_brick():
     assert all(w.isascii() for w in vf.OVERHEAD)
 
 
+# --- Korean marks respect word boundaries (L5 rule, coordinator, 2026-12-16) -----------------------------------------
+# A one-syllable mark counts at a word's start, alone or before a head noun, with particles after it (돌 also at a
+# word's end: 조약돌); a mark that starts with 은 (an adjective's ending) counts only at a word's start; longer marks
+# count inside compounds. A missed finish forbids that finish, so compounds that are stone must stay stone.
+
+
+@pytest.mark.parametrize("fn, words, families", [
+    # a one-syllable mark inside an ordinary word
+    (vf.finish_families, "돌출된 벽", []),  # 돌출, protruding
+    (vf.finish_families, "돌아서 보이는 벽", []),  # 돌다, to turn
+    (vf.finish_families, "돌이켜 본 벽", []),  # 돌이키다: 돌이 then more syllables
+    (vf.finish_families, "돌고래 벽화", []),
+    (vf.finish_families, "소용돌이 무늬 벽지", []),  # 소용돌이, a whirl (a not-mark)
+    (vf.finish_families, "돌돌 말린 벽지", []),  # 돌돌, rolled (a not-mark)
+    (vf.finish_families, "향이 감돌던 벽", []),  # 감돌다: 돌 ends the stem, a verb ending follows
+    (vf.hair_lengths, "숨긴 얼굴", []),  # 긴 never ends a word as the mark: after a syllable it is a verb's
+    (vf.hair_lengths, "잘생긴 얼굴", []),  # 생긴
+    (vf.hair_lengths, "긴장한 표정", []),  # 긴장, tension
+    (vf.hair_colours, "흰자", []),
+    (vf.hair_colours, "새하얀", ["light"]),  # 하얀 (two syllables) inside an intensifier still counts
+    # 은색 and 은발 after an adjective's 은
+    (vf.hair_colours, "짙은색 머리", []),
+    (vf.hair_colours, "같은색", []),
+    (vf.hair_colours, "붉은색 머리", ["red"]),  # red, never silver
+    (vf.hair_colours, "작은발", []),  # 은발 after 작
+    # an ordinary word that holds a longer mark
+    (vf.finish_families, "모던 스타일 벽지", []),  # 스타일 holds 타일
+    (vf.finish_families, "스타일리시한 타일", ["tiles"]),
+])
+def test_korean_marks_do_not_match_inside_ordinary_words(fn, words, families):
+    assert fn(words) == families
+
+
+@pytest.mark.parametrize("fn, words, families", [
+    # a one-syllable mark with particles, or before a head noun
+    *((vf.finish_families, f"돌{p} 쌓은 벽", ["stone"]) for p in ("", "이", "을", "로", "은", "의", "과", "도", "만", "으로")),
+    (vf.finish_families, "돌이다", ["stone"]),
+    (vf.finish_families, "벽은 돌입니다", ["stone"]),
+    (vf.finish_families, "돌벽", ["stone"]),
+    (vf.finish_families, "돌벽으로 된 방", ["stone"]),
+    (vf.finish_families, "돌담", ["stone"]),
+    (vf.finish_families, "돌바닥과 나무 벽", ["stone", "wood_panels"]),
+    # 돌 ends compounds that are stone
+    (vf.finish_families, "조약돌 벽", ["stone"]),
+    (vf.finish_families, "주춧돌로 쌓은 벽", ["stone"]),
+    (vf.finish_families, "모퉁이돌", ["stone"]),
+    (vf.finish_families, "조약돌벽으로 된 방", ["stone"]),  # and before a head noun
+    (vf.finish_families, "적벽돌과 맷돌", ["brick", "stone"]),
+    (vf.finish_families, "(돌)", ["stone"]),  # punctuation is a word boundary
+    (vf.finish_families, "stone/돌", ["stone"]),
+    (vf.hair_lengths, "긴 머리", ["long"]),
+    (vf.hair_lengths, "긴머리", ["long"]),
+    (vf.hair_lengths, "긴머리카락", ["long"]),
+    (vf.hair_colours, "흰머리", ["light"]),
+    (vf.hair_colours, "흰색", ["light"]),
+    (vf.hair_colours, "흰빛 머리", ["light"]),
+    (vf.hair_colours, "은색 머리", ["light"]),
+    (vf.hair_colours, "은발이", ["light"]),
+    # longer marks still count inside compounds and after intensifiers
+    (vf.finish_families, "적벽돌", ["brick"]),
+    (vf.finish_families, "노출콘크리트 벽", ["stone"]),
+    (vf.finish_families, "인조대리석", ["stone"]),
+    (vf.finish_families, "모자이크타일", ["tiles"]),
+    (vf.finish_families, "통나무 벽", ["wood_panels"]),
+    (vf.hair_colours, "진갈색", ["brown"]),
+    (vf.hair_colours, "새까만 머리", ["black"]),
+    (vf.hair_colours, "검은색", ["black"]),
+    (vf.hair_lengths, "단발머리", ["short"]),
+])
+def test_korean_marks_still_match_with_particles_heads_and_compounds(fn, words, families):
+    assert fn(words) == families
+
+
+PARTICLES = ["입니다", "으로", "에서", "처럼", "이나", "이랑", "까지", "이고", "이며", "이다", "이", "가", "을", "를", "은", "는",
+             "의", "도", "만", "로", "과", "와", "에", "나", "랑", "뿐", "인"]
+HEADS = ["머리카락", "머릿결", "머리", "바닥", "색", "빛", "벽", "담"]
+
+
+@pytest.mark.parametrize("particle", PARTICLES)
+def test_each_particle_lets_a_one_syllable_mark_count(particle):
+    assert vf.finish_families(f"돌{particle}") == ["stone"]
+    assert vf.finish_families(f"조약돌{particle}") == ["stone"]
+    assert vf.finish_families(f"돌벽{particle}") == ["stone"]
+    assert vf.hair_lengths(f"긴머리{particle}") == ["long"]
+
+
+@pytest.mark.parametrize("head", HEADS)
+def test_each_head_noun_lets_a_one_syllable_mark_count(head):
+    assert vf.finish_families(f"돌{head}") == ["stone"]
+    assert vf.finish_families(f"조약돌{head}") == ["stone"]
+    assert vf.hair_colours(f"흰{head}") == ["light"]
+    assert vf.hair_lengths(f"긴{head}이") == ["long"]
+
+
+def test_the_particles_and_heads_are_exactly_the_tested_ones():
+    assert list(vf._PARTICLES) == PARTICLES and list(vf._HEADS) == HEADS
+
+
+def test_a_syllable_that_is_neither_head_nor_particle_stops_the_match():
+    for word in ("돌출", "돌고래", "조약돌출", "긴장", "흰자", "돌벽돌출"):
+        assert vf._marks(word, {"k": ("돌", "긴", "흰")}) == set(), word
+
+
+def test_a_masked_word_is_a_word_boundary():
+    # a mark found, or a not-mark, is masked with a space: the syllable after it starts a word
+    assert vf._marks("웨이브단발긴머리", vf._LENGTHS) == {"short", "long"}
+    assert vf._marks("웨이브스타일긴머리", vf._LENGTHS) == {"long"}
+    # without the mask, 긴 would follow 브 inside one word and not count
+    assert vf._marks("웨이브긴머리", vf._LENGTHS) == set()
+
+
+def test_an_ascii_mark_counts_only_as_a_whole_word():
+    assert vf.hair_lengths("an oblong face") == [] and vf.hair_lengths("long hair") == ["long"]
+    assert vf.finish_families("milestone markers") == [] and vf.finish_families("stone walls") == ["stone"]
+
+
+def test_no_not_mark_holds_another():
+    assert not [(a, b) for a in vf._NOT_MARKS for b in vf._NOT_MARKS if a != b and a in b]
+
+
+def test_the_one_syllable_and_eun_marks_are_the_bound_ones():
+    # the marks the word-boundary rule binds: every one-syllable Korean mark and every mark that starts with 은; a new
+    # one must be placed (a noun that ends compounds, or an adjective form that only starts a word)
+    marks = {m for _, table in _korean_tables() for ms in table.values() for m in ms if not m.isascii()}
+    assert {m for m in marks if len(m) == 1} == {"돌", "긴", "흰"}
+    assert vf._ENDS_COMPOUNDS == ("돌",)
+    assert {m for m in marks if m.startswith("은")} == {"은발", "은색"}
+    assert vf._NOT_MARKS == ("소용돌이", "스타일", "돌돌")
+
+
+def test_a_not_mark_is_masked_first_and_names_no_family():
+    table = {"t": ("타일",), "x": ("스타",), "y": ("스타일리",)}
+    assert vf._marks("스타일", table) == set()  # masked whole, before any mark
+    assert vf._marks("스타일리시", table) == set()  # even before a longer mark
+    assert vf._marks("스타일 타일", table) == {"t"}
+
+
 @pytest.mark.parametrize("angle", ["overhead", "birds_eye", "Birds eye", "birds-eye", "bird's_eye", "Bird's-eye",
                                    "top", "TOP", "top_down", "top down", "top-down"])
 def test_each_overhead_word_lifts_the_limit(angle):
