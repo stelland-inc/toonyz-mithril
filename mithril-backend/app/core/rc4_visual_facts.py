@@ -296,6 +296,18 @@ def _angle_item(facts: dict[str, Any], qa: dict[str, Any]) -> dict[str, Any]:
                  "looking_up: from below.", ANGLE_OPTIONS, allowed, fix, pitch=round(-down, 1))
 
 
+_DOOR_WORD = re.compile(r"\bdoors?\b(?![\s-]*(?:mats?|handles?|knobs?|bells?|locks?|stops?|step))", re.I)
+_DOOR_KO = re.compile(r"(?:^|\s|현관|방|욕실|화장실|옆|뒷|앞|대|중|쪽|철|유리|나무|출입|미닫이|여닫이|비상|베란다)문$")
+
+
+def is_door(label: Any, object_id: Any) -> bool:
+    """An approved object that is a door, by its label (English, or Korean: "욕실 문", "현관문"; 창문 is a window) or its
+    ID's words."""
+    words = str(object_id or "").rsplit(".", 1)[-1].replace("_", " ")
+    return bool(_DOOR_WORD.search(str(label or "")) or _DOOR_KO.search(str(label or "").strip())
+                or _DOOR_WORD.search(words))
+
+
 def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The hard questions of one keyframe, numbered, from its ``renderContract`` (``facts`` and ``qa``) alone; empty
     without a contract or without its basis (the check is then ``unchecked``)."""
@@ -355,6 +367,10 @@ def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
             named.append(str(it.get("label") or it["id"]))
         elif it.get("kind") == "object" and "window" in f"{it.get('label') or ''} {it.get('id') or ''}".lower():
             counts["windows"] += 1
+            named.append(str(it.get("label") or it["id"]))
+        elif it.get("kind") == "object" and not it.get("doorOf") and is_door(it.get("label"), it.get("id")):
+            # a door that leads nowhere here (the neighbour's, a bathroom's) is an object of the layout, and drawn
+            counts["doors"] += 1
             named.append(str(it.get("label") or it["id"]))
     listed = ", ".join(f"the {n}" for n in named) if named else "no door, window or archway"
     items.append(_item(OPENINGS, "room", "Count what is drawn in the checked picture, including anything partly in "

@@ -401,6 +401,45 @@ def place_people(record: dict[str, Any], people: list[dict[str, Any]]) -> tuple[
     return placed, unplaced
 
 
+GAP_STEPS = (0.1, 0.2, 0.3, 0.4, 0.5)  # how far along the wall someone framed through an ajar door may stand
+
+
+def _cannot_see(camera: dict[str, Any]) -> bool:
+    """The solved camera left the room staging puts it in, or someone in frame is hidden from it."""
+    return any(n == "camera_room" or n.endswith(":blocked") for n in camera.get("notes") or [])
+
+
+def _into_the_gap(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
+                  doors: dict[str, str], camera_room: str,
+                  camera_at: tuple[float, float]) -> dict[str, dict[str, Any]] | None:
+    """``placed`` with whoever staging frames through an ajar door standing where its gap shows them, or None when
+    nobody moves. A zone is one point, and a point in front of a door lies behind the leaf of one that is only ajar: no
+    camera on the other side sees it, though two people talk through that gap (Guardians ep.1 S03_SH11). Such a person
+    moves along the door's wall, away from the hinge, by the smallest step (at most half a metre) that clears the line to
+    the camera's zone point. Nobody else moves, and one no step clears stays where the zone puts them."""
+    polygons = _rooms(record)
+    out: dict[str, dict[str, Any]] = {}
+    for f in in_frame:
+        entity = str(f.get("entity_id") or f.get("entityId"))
+        person = placed.get(entity)
+        if person is None or person["room"] == camera_room:
+            continue
+        o = next((o for o in record.get("openings") or [] if o.get("kind") == "door" and o.get("hinge")
+                  and doors.get(o["openingId"]) == "ajar" and set(o["rooms"]) == {camera_room, person["room"]}), None)
+        here = (person["x"], person["y"])
+        if o is None or not blocked(record, camera_at, here, doors):
+            continue
+        hinge, free = o["hinge"], next(p for p in o["span"] if not _close(tuple(p), tuple(o["hinge"])))
+        width = math.hypot(free[0] - hinge[0], free[1] - hinge[1])
+        ux, uy = (free[0] - hinge[0]) / width, (free[1] - hinge[1]) / width
+        there = next((p for p in ((here[0] + ux * s, here[1] + uy * s) for s in GAP_STEPS)
+                      if point_in_polygon(p, polygons[person["room"]]["polygon"])
+                      and not blocked(record, camera_at, p, doors)), None)
+        if there is not None:
+            out[entity] = {**person, "x": there[0], "y": there[1]}
+    return {**placed, **out} if out else None
+
+
 # --- projection ----------------------------------------------------------------------------------------------------
 
 
@@ -493,7 +532,8 @@ def view(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[st
         box = screen_box(pose, _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")), aspect)
         if box and box["area"] >= min_area and _sees(record, pose, _object_targets(obj), doors):
             items.append({"kind": "object", "id": obj["objectId"], "label": obj.get("label") or obj["objectId"],
-                          "room": obj["room"], "box": box})
+                          "room": obj["room"], "box": box,
+                          **({"doorOf": obj["doorOf"]} if obj.get("doorOf") else {})})
     for entity_id, person in placed.items():
         pts = [(person["x"] + dx, person["y"] + dy, h) for dx in (-0.22, 0.22) for dy in (-0.22, 0.22)
                for h in (0.0, person["top"])]
@@ -932,7 +972,7 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     toward_part = f" toward {looking_at}" if looking_at else ""
     lines.append(f"- Camera: in the {room_label}{near_part}, about {cam['z']:.1f} m above the floor, "
                  f"looking {_compass(cam['yaw'])}{toward_part}.")
-    fixed = [it for it in seen["items"] if it["kind"] in ("opening", "object")]
+    fixed = [it for it in seen["items"] if it["kind"] in ("opening", "object") and not it.get("doorOf")]
     if fixed:
         parts = []
         for it in fixed:
@@ -1014,8 +1054,8 @@ def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16
     out: list[str] = []
     for it in (plan.get("view") or {}).get("items") or []:
         box = it.get("box")
-        if it["kind"] not in ("object", "opening") or not box:
-            continue
+        if it["kind"] not in ("object", "opening") or not box or it.get("doorOf"):
+            continue  # a doorway's own leaf is the doorway: named once
         vc = (max(box["v0"], 0.0) + min(box["v1"], 1.0)) / 2
         line = f"{it['label']}: in the {_frame_spot(box['uc'], vc)} of the frame"
         o = objects.get(it["id"]) if it["kind"] == "object" else None
@@ -1121,9 +1161,16 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     prev_axis = None
     if previous and previous.get("ok"):
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
-    camera = solve_camera(record, placed, staged_camera, in_frame, doors, aspect,
-                          camera_room=camera_room, previous=prev_axis,
-                          **({"max_down": max_down} if max_down is not None else {}))
+    def solve(people: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        return solve_camera(record, people, staged_camera, in_frame, doors, aspect, camera_room=camera_room,
+                            previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}))
+
+    camera = solve(placed)
+    if camera_room and _cannot_see(camera):
+        moved = _into_the_gap(record, placed, in_frame, doors, camera_room, tuple(z["at"]))
+        again = solve(moved) if moved else camera
+        if again.get("solved") and not _cannot_see(again):
+            placed, camera = moved, again
     if not camera.get("solved"):
         return {"ok": False, "reason": camera.get("reason"), "placed": placed}
     pose = {k: camera[k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
@@ -1359,7 +1406,13 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
         door_zones[oid] = {"between": between, "labels": [labels.get(z) for z in between]}
     props = sorted(pid for pid, p in (state.get("props") or {}).items() if (p or {}).get("holder"))
     camera_zone = ((handoff or {}).get("camera") or {}).get("zone")
-    return {"shotId": shot_id, "sceneId": scene.get("scene_id"), "camera": dict(shot.get("camera") or {}),
-            "inFrame": [dict(f) for f in shot.get("in_frame") or []], "people": people, "doors": doors,
+    # Someone a door the shot opens still hides at its first frame is no subject of it; a camera toward them looks at
+    # that door (``rc3_state_v2._unseen_at_start``).
+    unseen = {e: c["unseenBehind"] for e, c in (state.get("characters") or {}).items() if c.get("unseenBehind")}
+    camera = dict(shot.get("camera") or {})
+    if camera.get("toward") in unseen:
+        camera["toward"] = unseen[camera["toward"]]
+    return {"shotId": shot_id, "sceneId": scene.get("scene_id"), "camera": camera,
+            "inFrame": [dict(f) for f in shot.get("in_frame") or [] if f.get("entity_id") not in unseen], "people": people, "doors": doors,
             "doorZones": door_zones,
             "cameraZone": camera_zone, "cameraZoneLabel": labels.get(camera_zone), "props": props}

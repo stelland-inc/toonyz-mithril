@@ -609,14 +609,16 @@ _CLOSE_UP = {"ECU", "CU"}
 def first_frame_cast(state: dict[str, Any], shot: dict[str, Any]) -> list[dict[str, Any]]:
     """The shot's ``in_frame`` entries as its first frame (a keyframe) shows them.
 
-    Only characters present at the start (intent rc3-keyframe-draws-every-step). In a close-up
+    Only characters present at the start (intent rc3-keyframe-draws-every-step), and not those a door the shot opens
+    still hides then (``unseenBehind``, set by the v2 walk). In a close-up
     (camera ``ECU`` or ``CU``) facing one of them, only that one (intent
     rc3-keyframe-strays-from-the-plan): QA Q2's SH011, an extreme close-up of the visitor's eye
     through the door crack, listed Narin in the foreground as well, and was drawn as a medium shot
     of both with the door wide open.
     """
     in_frame = [i for i in shot.get("in_frame") or []
-                if i.get("entity_id") in state["characters"] and state["characters"][i.get("entity_id")]["present"]]
+                if i.get("entity_id") in state["characters"] and state["characters"][i.get("entity_id")]["present"]
+                and not state["characters"][i.get("entity_id")].get("unseenBehind")]
     camera = shot.get("camera") or {}
     toward = camera.get("toward")
     if camera.get("size") in _CLOSE_UP and any(i.get("entity_id") == toward for i in in_frame):

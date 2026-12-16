@@ -128,7 +128,8 @@ def facts(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, dict[st
     for it in (plan.get("view") or {}).get("items") or []:
         box = it.get("box") or {}
         entry = {"kind": it.get("kind"), "id": it.get("id"), "label": it.get("label"),
-                 "uc": _r(box.get("uc")), "area": _r(box.get("area"), 4)}
+                 "uc": _r(box.get("uc")), "area": _r(box.get("area"), 4),
+                 **({"doorOf": it["doorOf"]} if it.get("doorOf") else {})}
         in_view.append(entry)
         if it.get("kind") == "object" and it.get("id") in objects_by_id:
             o = objects_by_id[it["id"]]

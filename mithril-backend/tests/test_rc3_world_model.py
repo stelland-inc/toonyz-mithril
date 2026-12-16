@@ -593,6 +593,45 @@ def test_the_shots_inputs_name_the_zones_each_door_joins(registered):
     assert all(isinstance(w, str) and w for w in inputs["doorZones"]["door_front"]["labels"])
 
 
+# --- someone framed through an ajar door (Guardians ep.1 S03_SH11) ----------------------------------------------------
+
+THROUGH = {"camera": {"size": "MCU", "angle": "eye", "toward": "C_MINA"}, "cameraZone": "zone_hallway",
+           "in_frame": [{"entity_id": "C_MINA", "screen": "center", "depth": "mid"}]}
+
+
+def test_someone_framed_through_an_ajar_door_stands_where_its_gap_shows_them():
+    """The zone's point lies behind the leaf of a door that is only ajar: no camera in the corridor sees it."""
+    plan = _plan(doors={"door_front": "ajar"}, **THROUGH)
+    assert plan["camera"]["room"] == "hall" and plan["findings"] == [{"code": wm.NO_PICTURE, "rooms": ["hall"]}]
+    mina = plan["placed"]["C_MINA"]
+    assert mina["x"] == 2.55 and 1.45 - 0.5 - 1e-9 <= mina["y"] < 1.45  # along the wall, away from the hinge (y 1.9)
+    assert "C_MINA" in {it["id"] for it in plan["view"]["items"]}
+    assert plan["placed"]["C_JUN"] == _plan()["placed"]["C_JUN"]  # nobody else moves
+
+
+@pytest.mark.parametrize("change", [
+    {"doors": {"door_front": "open"}},  # an open door hides nobody
+    {"cameraZone": "zone_entry"},  # the camera is on their side
+    {"cameraZone": None},  # staging names no side: the solver stands where it sees them
+])
+def test_nobody_moves_when_the_camera_can_see_them(change):
+    plan = _plan(**{**THROUGH, "doors": {"door_front": "ajar"}, **change})
+    assert plan["placed"]["C_MINA"]["y"] == 1.45
+
+
+def test_a_closed_door_still_blocks_whoever_is_behind_it():
+    plan = _plan(doors={"door_front": "closed"}, **THROUGH)
+    assert plan["placed"]["C_MINA"]["y"] == 1.45
+    assert {f["code"] for f in plan["findings"]} & {wm.BLOCKED, wm.CAMERA_ROOM}
+
+
+def test_one_whom_no_step_along_the_wall_shows_stays_where_the_zone_puts_them():
+    record = copy.deepcopy(FLAT)
+    record["zones"][1]["at"] = [2.55, 3.2]  # far up the wall, behind more than the leaf
+    placed, _ = wm.place_people(record, [AT_DOOR[0]])
+    assert wm._into_the_gap(record, placed, THROUGH["in_frame"], {"door_front": "ajar"}, "hall", (3.9, 1.45)) is None
+
+
 # --- golden: every output of the module pinned on invented data ---------------------------------------------------
 # tests/fixtures/rc3_world_model_golden.json holds, for the neutral fixture's ten shots read through ``shot_inputs``
 # (stamped, as the worker reads them) and for hand-made cases, the whole plan (camera, view, references, findings,

@@ -2501,12 +2501,47 @@ def end_state_v2(graph: dict[str, Any]) -> dict[str, Any] | None:
     return project_v1(exit_state, None if reader["passthrough"] else reader["geo"])
 
 
+def _unseen_at_start(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any],
+                     openings: dict[str, Any], opened: set[Any]) -> dict[str, str]:
+    """``{entity ID: opening ID}``: who, in frame during the shot, its first frame cannot show yet: they stand behind a
+    door that is closed at the start and that the shot itself opens (Guardians ep.1 S03_SH01: Narin runs out of her
+    flat into the man in the corridor; at the first moment the door between them is shut). As someone who arrives during
+    the shot, they are in the shot and not in its first frame.
+
+    Only from staging's structure, never from words: the camera's side is known (the owner's stand, else the one zone
+    everyone in the foreground stands in), the person stands in another zone, every opening between the two zones is
+    closed, and the shot opens one of them (``opened``: the targets of its ``open`` events the verified walk applied). A
+    door the shot does not open is left as it is (the frame's staging is then wrong, and the fact gate holds it)."""
+    characters = state["characters"]
+    present = [i for i in shot.get("in_frame") or [] if isinstance(i, dict)
+               and (characters.get(i.get("entity_id")) or {}).get("present")]
+    stand = (shot.get("camera") or {}).get("stand")
+    if isinstance(stand, str) and stand:
+        side = _declared_zone(stand, characters, zones)
+    else:
+        fore = {characters[i["entity_id"]]["zone"] for i in present if i.get("depth") == "fore"}
+        side = next(iter(fore)) if len(fore) == 1 else None
+    if side is None or not opened:
+        return {}
+    out: dict[str, str] = {}
+    for item in present:
+        zone = characters[item["entity_id"]]["zone"]
+        between = [oid for oid, o in openings.items() if set((o or {}).get("between") or []) == {side, zone}]
+        if zone and zone != side and between \
+                and not any(state["openings"].get(oid) in _carry.OPEN_POSITIONS for oid in between):
+            door = next((oid for oid in between if oid in opened), None)
+            if door is not None:
+                out[item["entity_id"]] = door
+    return out
+
+
 def walk_v2(graph: dict[str, Any], shot_ids: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """``rc3_scene_graph.walk`` for a stamped graph (SA-P4 B2-1; owner decision Q-B2-3): ``(states, violations)`` with
     ``n + 1`` states in the v1 shape (``project_v1``). ``states[i]`` is shot i's **first frame**, after the cut-time
     changes (a cut-time reblock, an outfit change at a skip cut, movement and time-skip conditions ending);
     ``states[n]`` is the verified scene exit. ``states[i + 1]`` is therefore not the end of shot i when shot i + 1 has
-    cut-time changes: the end of a shot is a truncated re-walk, never ``states[i + 1]``.
+    cut-time changes: the end of a shot is a truncated re-walk, never ``states[i + 1]``. A character in frame whom a door
+    the shot opens still hides at its start carries ``unseenBehind`` (the opening's ID; ``_unseen_at_start``).
 
     ``violations`` are the walk's own findings in the v1 shape (``level`` error for an integrity finding, else
     warning), with v1's ``SHOTS_MISMATCH`` first when ``shot_ids`` differ from the graph's shots. The entry, reference
@@ -2516,6 +2551,12 @@ def walk_v2(graph: dict[str, Any], shot_ids: list[str] | None = None) -> tuple[l
     states, exit_state, ctx, reader = _rewalk(graph)
     geo = reader["geo"]
     projected = [project_v1(state, geo) for state in states] + [project_v1(exit_state, geo)]
+    scene = sg._scene(graph)
+    zones, openings = sg._zones(scene), sg._openings(scene)
+    for state, shot in zip(projected, scene.get("shots") or [], strict=False):
+        opened = {e.get("target") for _i, e in _applied_in(ctx, reader, shot) if e.get("verb") == "open"}
+        for entity_id, opening_id in _unseen_at_start(state, shot, zones, openings, opened).items():
+            state["characters"][entity_id]["unseenBehind"] = opening_id
     violations = [{"level": sg.ERROR if f["level"] == "integrity" else sg.WARNING, "code": f["rule"],
                    "shot_id": f.get("shot"), "message": f.get("message")} for f in ctx.findings]
     graph_shots = [s.get("shot_id") for s in sg._scene(graph).get("shots") or []]
@@ -4477,7 +4518,9 @@ def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
             for item in sg.first_frame_cast(state, shot)]
     toward = camera.get("toward")
     subject = toward if toward in characters else None
-    if subject and subject not in {c["entityId"] for c in cast} and characters[subject].get("present"):
+    unseen_behind = (characters.get(subject) or {}).get("unseenBehind")  # the camera looks at the door that hides them
+    if subject and not unseen_behind and subject not in {c["entityId"] for c in cast} \
+            and characters[subject].get("present"):
         # The camera's subject is seen (a point of view on them) even when staging left them out.
         cast.append(member(subject, characters[subject], None, None, True))
     visible = {c["entityId"] for c in cast}
@@ -4499,7 +4542,8 @@ def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
         "shotId": shot_id,
         "framing": {
             "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
-            "toward": (characters.get(toward) or {}).get("name") or toward,
+            "toward": (_door_name(unseen_behind, sg._openings(scene), _reader["geo"]) or "the door") if unseen_behind
+            else (characters.get(toward) or {}).get("name") or toward,
         },
         "visibleCast": cast,
         "props": props,

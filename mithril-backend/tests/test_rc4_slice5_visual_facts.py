@@ -207,6 +207,29 @@ def test_s5_4_the_count_is_what_the_contract_has_in_view():
     assert leaf["subject"] == "arch_kitchen" and leaf["expect"] == ["no"]
 
 
+@pytest.mark.parametrize("label, object_id, door", [
+    ("neighbour's door", "flat.obj_1", True), ("옆집 문", "hall.obj_2", True), ("욕실 문", "flat.obj_3", True),
+    ("현관문", "flat.obj_4", True), ("cream panel", "hall.obj_side_door", True),
+    ("창문", "flat.obj_window", False), ("door mat", "flat.obj_mat", False), ("신문", "flat.obj_paper", False),
+    ("outdoor lamp", "flat.obj_lamp", False), ("desk", "flat.obj_desk", False), (None, None, False),
+])
+def test_s5_4_a_door_that_is_an_object_of_the_layout_is_counted(label, object_id, door):
+    """Guardians ep.1: the corridor's neighbour door is an approved object, drawn and then read as an invented door."""
+    in_view = [{"kind": "opening", "id": "door_front", "label": "front door", "area": 0.4},
+               {"kind": "object", "id": object_id, "label": label, "area": 0.1}]
+    count = _item(vf.checklist(_contract(in_view=in_view, openings=[_door()], people=[])), vf.OPENINGS)
+    assert count["counts"]["doors"] == (2 if door else 1)
+    if door:
+        assert f"the {label}" in count["correction"]
+
+
+def test_s5_4_a_doorway_s_own_leaf_is_not_a_second_door():
+    in_view = [{"kind": "opening", "id": "door_front", "label": "front door", "area": 0.4},
+               {"kind": "object", "id": "flat.obj_front_door", "label": "front door", "area": 0.3, "doorOf": "door_front"}]
+    count = _item(vf.checklist(_contract(in_view=in_view, openings=[_door()], people=[])), vf.OPENINGS)
+    assert count["counts"]["doors"] == 1
+
+
 def test_s5_4_a_view_with_no_opening_counts_zero():
     items = vf.checklist(_contract(in_view=[{"kind": "person", "id": "C_MINA", "label": "Mina", "area": 0.3}],
                                    openings=[]))

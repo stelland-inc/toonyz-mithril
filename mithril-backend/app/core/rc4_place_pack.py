@@ -618,6 +618,8 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
                 missing.append({**entry, "room": key, "leadsTo": other})
         words = (objects or {}).get(key) or {}
         mine = {b["objectId"] for b in pack.get("objects") or []}
+        # A doorway's own leaf may also be in the object list (its design and crop live there): one door, not two.
+        leaves = {o["objectId"]: o["openingId"] for o in pack.get("openings") or [] if o.get("objectId")}
         designs = {d["designId"]: d for d in pack.get("designs") or []}
         for b in pack.get("objects") or []:
             w = words.get(b["objectId"]) or {}
@@ -632,6 +634,8 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
                 entry["corners"] = [list(c) for c in footprint(b)]
                 if b.get("rotation") is not None:
                     entry["rotation"] = float(b["rotation"])
+            if b["objectId"] in leaves:
+                entry["doorOf"] = leaves[b["objectId"]]
             entry["category"] = (design or {}).get("category")
             entry["referenced"] = _referenced(design, pack, b["objectId"])
             if design is not None:

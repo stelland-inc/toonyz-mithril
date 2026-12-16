@@ -5,31 +5,24 @@
    "C_MINA"
   ],
   "behind": [],
-  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking north-east toward Mina.\n- In view, left to right: front door (ajar, hinged on its north edge); through it: the building corridor.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, near the corridor outside the door, about 1.5 m above the floor, looking west toward Mina.\n- In view, left to right: front door (ajar, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
   "camera": {
    "distance": 2.002,
    "hfov": 50.0,
-   "notes": [
-    "camera_room"
-   ],
+   "notes": [],
    "pitch": 0.0,
-   "room": "flat",
-   "score": 4.0,
-   "x": 1.017,
-   "y": 0.163,
-   "yaw": 57.028,
+   "room": "hall",
+   "score": 0.0,
+   "x": 4.544,
+   "y": 1.224,
+   "yaw": 278.475,
    "z": 1.488
   },
-  "cameraNear": null,
+  "cameraNear": "near the corridor outside the door",
   "doors": {
    "door_front": "ajar"
   },
   "findings": [
-   {
-    "code": "WORLD_CAMERA_ROOM",
-    "got": "flat",
-    "want": "hall"
-   },
    {
     "code": "WORLD_NO_PICTURE",
     "rooms": [
@@ -40,25 +33,26 @@
   "guide": {
    "figures": {
     "blue": [
-     52,
+     36,
      74,
-     89,
+     55,
      107
     ],
     "orange": [
-     116,
-     50,
-     131,
+     68,
+     30,
+     191,
      107
     ]
    },
    "shares": {
-    "126,126,126": 0.704,
-    "235,140,40": 0.043,
-    "55,55,55": 0.063,
-    "60,110,220": 0.059,
+    "174,174,174": 0.242,
+    "232,232,232": 0.01,
+    "235,140,40": 0.462,
+    "55,55,55": 0.068,
+    "60,110,220": 0.033,
     "85,135,245": 0.014,
-    "85,85,85": 0.107
+    "85,85,85": 0.162
    },
    "size": [
     192,
@@ -93,7 +87,7 @@
     "room": "flat",
     "top": 1.6,
     "x": 2.55,
-    "y": 1.45,
+    "y": 1.05,
     "zoneId": "zone_entry"
    }
   },
@@ -106,10 +100,10 @@
     "severity": "soft"
    },
    {
-    "correction": "Show the building corridor through the front door.",
+    "correction": "Show the one-room flat through the front door.",
     "expect": "yes",
     "kind": "place",
-    "question": "Does the open front door show the building corridor beyond it?",
+    "question": "Does the open front door show the one-room flat beyond it?",
     "severity": "soft"
    },
    {
@@ -134,16 +128,24 @@
   },
   "references": {
    "beyond": null,
-   "crops": [],
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
    "look": null,
    "missing": [
     "hall"
    ],
-   "whole": {
-    "pictureId": "master",
-    "share": 1.0,
-    "yawDiff": 27.0
-   }
+   "whole": null
   },
   "scale": [
    "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
@@ -154,17 +156,17 @@
   "shotId": "SH",
   "side": 1,
   "view": {
-   "cameraRoom": "flat",
+   "cameraRoom": "hall",
    "items": [
     {
      "box": {
-      "area": 0.2116,
-      "depth": 1.682,
-      "u0": 0.1933,
-      "u1": 0.5308,
-      "uc": 0.362,
-      "v0": 0.3731,
-      "v1": 2.1861
+      "area": 0.1753,
+      "depth": 1.697,
+      "u0": 0.0885,
+      "u1": 0.3685,
+      "uc": 0.2285,
+      "v0": 0.3742,
+      "v1": 2.1719
      },
      "id": "C_MINA",
      "kind": "person",
@@ -173,13 +175,13 @@
     },
     {
      "box": {
-      "area": 0.3461,
-      "depth": 2.119,
-      "u0": 0.3446,
-      "u1": 0.6908,
-      "uc": 0.5177,
-      "v0": -0.0055,
-      "v1": 1.8385
+      "area": 0.613,
+      "depth": 1.494,
+      "u0": 0.1777,
+      "u1": 0.7907,
+      "uc": 0.4842,
+      "v0": -0.217,
+      "v1": 2.3984
      },
      "id": "door_front",
      "kind": "opening",
@@ -192,13 +194,13 @@
     },
     {
      "box": {
-      "area": 0.1576,
-      "depth": 2.815,
-      "u0": 0.5649,
-      "u1": 0.7673,
-      "uc": 0.6661,
-      "v0": 0.221,
-      "v1": 1.5077
+      "area": 0.6522,
+      "depth": 0.42,
+      "u0": 0.3478,
+      "u1": 1.3369,
+      "uc": 0.6739,
+      "v0": -1.3688,
+      "v1": 7.2494
      },
      "id": "C_JUN",
      "kind": "person",

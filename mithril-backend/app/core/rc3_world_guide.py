@@ -73,9 +73,13 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
             h = float(o.get("height") or 2.0)
             faces.append(([(hx, hy, 0.0), (fx, fy, 0.0), (fx, fy, h), (hx, hy, h)], DOOR))
     for obj in record.get("objects") or []:
+        if obj.get("doorOf"):
+            continue  # the doorway's own leaf, drawn above in the state it is in
         x0, y0, x1, y1 = obj["box"]
         z0, z1 = obj.get("z") or [0.0, 1.0]
-        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        # a turned thing at its turned footprint (``corners``), not at the box it would fill unturned
+        corners = [(float(c[0]), float(c[1])) for c in obj.get("corners") or []] or \
+            [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         for i in range(4):
             a, b = corners[i], corners[(i + 1) % 4]
             faces.append(([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], OBJECT))
