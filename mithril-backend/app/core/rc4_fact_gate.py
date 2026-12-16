@@ -454,32 +454,53 @@ def door_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[str,
 
 # --- outfits -------------------------------------------------------------------------------------------------------------
 
-# A garment family: its English words (a regex; ``(?!...)`` keeps "dress shoes" out of "dress"), its Korean words,
-# and the families an approved outfit may hold instead (a T-shirt is a shirt; jeans are trousers).
+# A garment family: its English words (a regex; ``(?!...)`` keeps "dress shoes" out of "dress"), its Korean words
+# (regexes too: Korean has no word boundary, so each says what it is not: 가운 "gown" is in 차가운 "cold" and 가운데
+# "middle", 코트 in 마스코트 and 테니스 코트), and the families an approved outfit may hold instead (a T-shirt is a
+# shirt; jeans are trousers; a padded coat is called a coat or a jacket, and the reverse).
 _GARMENTS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
-    "suit": (r"suits?\b(?!case)|tuxedos?", ("정장", "양복", "수트", "턱시도"), ()),
+    "suit": (r"suits?\b(?!case)|tuxedos?", ("정장", "양복", r"(?<!점프)[수슈]트(?!케이스)", "턱시도"), ()),
     "dress": (r"dress(?:es)?\b(?![\s-]+(?:shoes?|shirts?|pants|trousers|code|boots?))|gowns?\b(?![\s-]*dressing)",
-              ("원피스", "드레스"), ()),
-    "pajamas": (r"pajamas?|pyjamas?|sleepwear|nightgowns?|nightwear|nightdress(?:es)?", ("잠옷",), ()),
-    "hoodie": (r"hood(?:ie|y)s?|hooded\s+sweatshirts?|sweatshirts?", ("후드티", "후디", "맨투맨"), ()),
-    "coat": (r"(?:over|trench|rain)?coats?\b", ("코트", "외투"), ()),
-    "jacket": (r"jackets?|blazers?", ("재킷", "자켓", "블레이저", "점퍼"), ()),
+              ("원피스", r"(?<!어)드레스(?!\s*(?:셔츠|슈즈|코드|룸|팬츠))"), ()),
+    "pajamas": (r"pajamas?|pyjamas?|sleepwear|nightgowns?|nightwear|nightdress(?:es)?", ("잠옷", "파자마"), ()),
+    "hoodie": (r"hood(?:ie|y)s?|hooded\s+sweatshirts?|sweatshirts?", (r"후드\s*(?:티셔츠|티|집업)", r"후드(?!\s*(?:가|를|을|이)?\s*(?:달린|있는|쓴|쓰고))",
+                                                                                 "후디", "맨투맨", "스웨트셔츠"), ()),
+    "coat": (r"(?:over|trench|rain)?coats?\b", (r"(?<!마스)(?<!에스)(?<!테니스)(?<!테니스 )(?<!농구)(?<!농구 )(?<!배구)(?<!배구 )코트(?!디부아르)", "외투"),
+             ("padded",)),
+    "jacket": (r"jackets?|blazers?", ("재킷", "자켓", "쟈켓", "블레이저", "점퍼", "잠바", "야상"), ("padded",)),
+    "padded": (r"puffers?|parkas?", ("패딩", "파카"), ("coat", "jacket")),
     "cardigan": (r"cardigans?", ("가디건", "카디건"), ()),
-    "sweater": (r"sweaters?|jumpers?|pullovers?", ("스웨터",), ("cardigan",)),
+    "sweater": (r"sweaters?|jumpers?|pullovers?", ("스웨터", "풀오버", r"니트(?!\s*(?:조끼|베스트|모자|비니|원피스|치마|스커트|가디건|카디건|장갑|목도리|타이))"),
+                ("cardigan",)),
     "shirt": (r"(?<![-\w])shirts?|blouses?", ("셔츠", "블라우스", "와이셔츠"), ("tshirt",)),
-    "tshirt": (r"t-?shirts?|tees?\b", ("티셔츠",), ()),
-    "jeans": (r"jeans|denims?", ("청바지",), ()),
-    "trousers": (r"trousers|pants|slacks", ("바지", "슬랙스"), ("jeans",)),
+    "tshirt": (r"t-?shirts?|tees?\b", ("티셔츠", r"(?:반팔|긴팔|라운드)\s*티(?!셔츠)"), ()),
+    "jeans": (r"jeans|denims?", ("청바지", r"데님\s*(?:팬츠|바지)"), ()),
+    "trousers": (r"trousers|pants|slacks", (r"(?<!이)바지(?!락)", "슬랙스", "팬츠"), ("jeans",)),
     "skirt": (r"skirts?", ("치마", "스커트"), ()),
     "uniform": (r"uniforms?", ("교복", "제복", "유니폼"), ()),
-    "hanbok": (r"hanboks?", ("한복",), ()),
+    "hanbok": (r"hanboks?", (r"한복(?!판)",), ()),
     "tie": (r"neckties?|(?<![-\w])ties?\b(?![\s-]*(?:up|back|down|together|rack))", ("넥타이",), ()),
-    "robe": (r"(?:bath)?robes?", ("가운", "로브"), ()),
+    "robe": (r"(?:bath)?robes?", (r"(?:목욕|샤워|나이트|실크|의사|실험)가운(?!데)", r"(?<![가-힣])가운(?!데)", r"(?<![가-힣])로브(?!스터)"), ()),
     "apron": (r"aprons?", ("앞치마",), ()),
 }
-_EN_GARMENT = re.compile("|".join(f"(?P<{k}>\\b(?:{p}))" for k, (p, _, _) in _GARMENTS.items()), re.IGNORECASE)
-_KO_GARMENT = {w: k for k, (_, words, _) in _GARMENTS.items() for w in words}
-_KO_GARMENT_RE = re.compile("|".join(sorted(_KO_GARMENT, key=len, reverse=True)))
+# ASCII word boundaries: a Korean particle written onto an English garment ("coat와", "suit에") does not hide it.
+_EN_GARMENT = re.compile("|".join(f"(?P<{k}>\\b(?:{p}))" for k, (p, _, _) in _GARMENTS.items()),
+                         re.IGNORECASE | re.ASCII)
+_KO_GARMENT = [(re.compile(w), k) for k, (_, words, _) in _GARMENTS.items() for w in words]
+
+
+def _ko_garments(text: str) -> list[tuple[int, int, str]]:
+    """``(start, end, family)`` of each Korean garment word of ``text``, the longest at a place ("티셔츠" is no "셔츠",
+    "앞치마" no "치마")."""
+    found = sorted(((m.start(), m.end(), family) for pattern, family in _KO_GARMENT for m in pattern.finditer(text)),
+                   key=lambda g: (g[0], -g[1]))
+    out: list[tuple[int, int, str]] = []
+    for g in found:
+        if not out or g[0] >= out[-1][1]:
+            out.append(g)
+    return out
+
+
 _EN_WEAR = re.compile(r"\b(?:wears|wearing|wore|worn|dressed\s+in|clad\s+in)\b", re.I)
 # "in a long red dress": "in" names a garment only when the garment is the noun phrase right after it (at most four
 # words between), never "in a small room near the coat rack".
@@ -488,13 +509,21 @@ _EN_IN = re.compile(r"\bin\s+(?:a|an|her|his|their)\s+(?:[\w'-]+[\s,]+){0,4}$", 
 _EN_NOT_WORN = re.compile(r"^[\s-]*(?:racks?|hangers?|hooks?|stands?|closets?|bags?|cases?|shops?|stores?|pockets?)\b",
                           re.I)
 _EN_NEGATION = re.compile(r"\b(?:no|not|without|never|instead\s+of|rather\s+than)\s+(?:[\w'-]+\s+){0,3}$", re.I)
+# An approved outfit may name what is not worn ("코트 없이 흰 셔츠", "재킷은 벗은", "no tie"): never an approved garment.
+_KO_NOT_WORN = re.compile(r"^(?:은|는|이|가|을|를|도)?\s*(?:없이|없는|없음|대신|아닌|아니라|말고|벗[은고어]|빼고|제외|"
+                          r"(?:입|걸치)지\s*않)")
+_EN_OUTFIT_NOT = re.compile(r"\b(?:no|not|without|never|instead\s+of|rather\s+than)\s+"
+                            r"(?:(?!(?:but|and|with|only|just)\b)[\w'-]+\s+){0,3}$", re.I)
 _EN_GENDER = {"man": "male", "boy": "male", "gentleman": "male", "guy": "male", "he": "male", "his": "male",
               "him": "male", "woman": "female", "girl": "female", "lady": "female", "she": "female", "her": "female"}
 _KO_GENDER = {"남자": "male", "남성": "male", "사내": "male", "소년": "male", "청년": "male", "여자": "female",
               "여성": "female", "소녀": "female", "그녀": "female", "아가씨": "female"}
 _PRONOUNS = frozenset({"he", "his", "him", "she", "her", "그녀"})  # the named person themself; a noun is someone else
 _KO_ADJECTIVE = re.compile(r"^[가-힣]+(?:한|운|은|던|된|란|른|색|빛)$")
-_KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|차림)")
+_KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|걸쳤|차림)")
+_KO_PREDICATE = re.compile(r"^(?:을|를)?\s*(?:입고(?!\s*있[는던])|입었(?!던)|걸치고(?!\s*있[는던])|걸쳤(?!던)|"
+                           r"차림(?:이다|입니다|이며|이고|으로|\s*[.,]|$))")
+_KO_PERSON = re.compile(r"사람|인물|누군가|남자|여자|남성|여성|소년|소녀|아이|청년|사내|행인|손님")
 _CLAUSES = re.compile(r"[.;!?\n。]+")
 
 
@@ -510,9 +539,11 @@ _EN_POSSESSIVE = re.compile(r"^(?:'s|’s)?\s+(?:(?!(?:a|an|the|on|in|at|of|to|w
 def _families(text: str) -> set[str]:
     """The garment families an approved outfit names, with the ones each of them stands for and its parts. The outfit is
     read in English and in Korean: an owner may write it in Korean (in the record's ``en`` slot), and a Korean outfit
-    read as English names no garment, so every garment the shot text says would be a conflict."""
-    have = {m.lastgroup for m in _EN_GARMENT.finditer(text or "")}
-    have |= {_KO_GARMENT[m.group(0)] for m in _KO_GARMENT_RE.finditer(text or "")}
+    read as English names no garment, so every garment the shot text says would be a conflict. A garment the outfit
+    says is not worn is not approved."""
+    text = text or ""
+    have = {m.lastgroup for m in _EN_GARMENT.finditer(text) if not _EN_OUTFIT_NOT.search(text[:m.start()])}
+    have |= {family for _start, end, family in _ko_garments(text) if not _KO_NOT_WORN.match(text[end:])}
     have |= {k for k, (_, _, also) in _GARMENTS.items() if set(also) & have}
     return have | {part for k in have for part in _PARTS.get(k, ())}
 
@@ -549,14 +580,15 @@ def _ko_possessed(clause: str, end: int) -> list[str]:
     """The garment families a Korean genitive at ``end`` (just after "X") possesses: "X의 [adjective] garment"."""
     if not clause.startswith("의", end):
         return []
-    words = clause[end + 1:].split()
+    rest = clause[end + 1:]
+    worn = {start: family for start, _end, family in _ko_garments(rest)}  # in the whole text: "드레스 셔츠" is no dress
     out: list[str] = []
-    for n, word in enumerate(words[:3]):
-        found = _KO_GARMENT_RE.search(word)
-        if found and found.start() == 0:
+    for n, at in enumerate(list(re.finditer(r"\S+", rest))[:3]):
+        word = at.group(0)
+        if at.start() in worn:
             # Review M4: "나린의 코트를 집어 든다" (the coat is the object of an action): owned, not worn.
             if not re.search(r"(?:을|를)$", word):
-                out.append(_KO_GARMENT[found.group(0)])
+                out.append(worn[at.start()])
             break
         if n == 2 or not _KO_ADJECTIVE.match(word):
             break
@@ -589,15 +621,21 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
                 out.append((entity, m.lastgroup or "", m.group(0)))
         for start, end, entity in refs:
             out += [(entity, family, clause[start:end + 1 + 20].split("\n")[0]) for family in _ko_possessed(clause, end)]
-        for g in _KO_GARMENT_RE.finditer(clause):
-            tail = clause[g.end():]
+        for g_start, g_end, family in _ko_garments(clause):
+            tail = clause[g_end:]
             wear = _KO_WEAR.search(tail[:12])
             if not wear:
                 continue
-            after = [r for r in refs if r[0] >= g.end() + wear.end() and r[0] - (g.end() + wear.end()) <= 6
-                     and r[0] > g.start()]
+            worn_to = g_end + wear.end()
+            after = [r for r in refs if r[0] >= worn_to and r[0] - worn_to <= 6]
             if after:
-                out.append((after[0][2], _KO_GARMENT[g.group(0)], clause[g.start():after[0][1]]))
+                out.append((after[0][2], family, clause[g_start:after[0][1]]))
+                continue
+            # "나린이 빨간 드레스를 입고 서 있다", "나린은 잠옷 차림이다": the clause's subject wears it; not "드레스를
+            # 입은 사람" or "입고 있는 사람" (those words describe the person named after them).
+            subject = [r for r in refs if r[1] <= g_start and re.match(r"(?:이|가|은|는)(?![가-힣])", clause[r[1]:])]
+            if subject and _KO_PREDICATE.match(tail) and not _KO_PERSON.search(clause[subject[-1][1]:g_start]):
+                out.append((subject[-1][2], family, clause[subject[-1][0]:worn_to]))
     seen: set[tuple[str, str]] = set()
     unique = []
     for entity, family, phrase in out:

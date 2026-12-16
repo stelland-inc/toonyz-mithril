@@ -475,6 +475,86 @@ def test_an_outfit_written_in_korean_names_its_garments(monkeypatch, approved, t
     assert _check(spec=_spec(cast=("C_MINA", "C_JUN")), frame=frame)["status"] == g.PASS
 
 
+def _outfit_result(monkeypatch, approved, text):
+    """The families the gate holds for one person's outfit against what 05's start says."""
+    _looks(monkeypatch, {"C_MINA": approved})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text}
+    return [f["family"] for f in _check(frame=frame)["findings"] if f["code"] == g.OUTFIT_CONFLICT]
+
+
+@pytest.mark.parametrize("approved, text", [
+    # independent review 2026-12-17, H-1: common garments the reader did not know
+    ("파자마", "Mina wears pajamas."),
+    ("아침 등교 차림: 니트 상의, 청바지, 백팩", "Mina wears a cream sweater and jeans."),
+    ("회색 후드 집업과 청바지", "Mina wears a grey hoodie."),
+    ("회색 후드 티셔츠", "Mina wears a hoodie."),
+    ("검은 롱패딩", "Mina wears a black padded coat."),
+    ("검은 패딩", "Mina wears a puffer jacket."),
+    ("a puffer jacket", "미나의 패딩이 구겨졌다."),
+    ("검은 코트", "패딩을 입은 미나."),
+    ("데님 팬츠와 티셔츠", "Mina wears jeans."),
+    ("반팔 티와 반바지", "Mina wears a T-shirt."),
+    ("검은 쟈켓", "Mina wears a black jacket."),
+    ("하얀 목욕가운", "Mina wears a robe."),
+    ("하얀 가운", "Mina wears a robe."),
+    ("검은 트렌치코트", "Mina wears a coat."),
+    # L-1: an English garment with a Korean particle written onto it
+    ("검은 coat와 흰 shirt를 입음", "Mina wears a black coat and a shirt."),
+    # what an outfit says is worn after a negation is still worn
+    ("white shirt with no tie and black trousers", "Mina wears trousers."),
+    ("not a suit but jeans", "Mina wears jeans."),
+    ("재킷 없이 흰 셔츠", "Mina wears a white shirt."),
+    # words of the shot's text that are no garment
+    ("흰 셔츠", "미나의 가운데 손가락이 떨린다."),
+    ("흰 셔츠", "미나의 드레스 셔츠가 구겨졌다."),
+    ("흰 셔츠", "미나가 마스코트 차림으로 서 있다."),
+])
+def test_an_outfit_s_garments_are_read_in_korean_and_english(monkeypatch, approved, text):
+    assert _outfit_result(monkeypatch, approved, text) == []
+
+
+@pytest.mark.parametrize("approved, text, family", [
+    # M-1: a garment word inside another word approved a garment nobody approved
+    ("차가운 색 셔츠와 바지", "Mina wears a bathrobe.", "robe"),
+    ("단추가 가운데 달린 셔츠", "Mina wears a robe.", "robe"),
+    ("가죽 글로브와 셔츠", "Mina wears a robe.", "robe"),
+    ("검은 드레스 셔츠와 바지", "Mina wears a long red dress.", "dress"),
+    ("드레스 슈즈와 바지", "Mina wears a long red dress.", "dress"),
+    ("한복판에 로고가 있는 셔츠", "Mina wears a hanbok.", "hanbok"),
+    ("테니스 코트에서 입는 셔츠", "Mina wears a coat.", "coat"),
+    ("마스코트가 그려진 셔츠", "Mina wears a coat.", "coat"),
+    ("수트케이스를 든 셔츠 차림", "Mina wears a suit.", "suit"),
+    ("점프수트", "Mina wears a suit.", "suit"),
+    ("니트 조끼와 셔츠", "Mina wears a sweater.", "sweater"),
+    ("후드가 달린 코트", "Mina wears a hoodie.", "hoodie"),
+    # M-2: what the outfit says is not worn is not approved
+    ("코트 없이 흰 셔츠와 바지", "Mina wears a long coat.", "coat"),
+    ("재킷은 벗은 흰 셔츠 차림", "Mina wears a black jacket.", "jacket"),
+    ("교복 대신 티셔츠와 청바지", "Mina wears a school uniform.", "uniform"),
+    ("정장이 아닌 셔츠", "Mina wears a suit.", "suit"),
+    ("코트를 입지 않은 셔츠 차림", "Mina wears a coat.", "coat"),
+    ("white shirt, no coat", "Mina wears a long coat.", "coat"),
+    ("white shirt without a black jacket", "Mina wears a jacket.", "jacket"),
+    # L-3: Korean predicate clothing of the clause's subject
+    ("흰 셔츠", "미나가 빨간 드레스를 입고 서 있다.", "dress"),
+    ("흰 셔츠", "미나는 잠옷 차림입니다.", "pajamas"),
+    ("흰 셔츠", "미나는 검은 코트를 걸쳤다.", "coat"),
+])
+def test_a_garment_nobody_approved_is_held(monkeypatch, approved, text, family):
+    assert _outfit_result(monkeypatch, approved, text) == [family]
+
+
+@pytest.mark.parametrize("text", [
+    "미나가 드레스를 입고 있는 사람을 본다.",  # the words describe the person after them
+    "미나가 드레스를 입은 손님을 본다.",
+    "미나는 여자가 드레스를 입고 지나가는 것을 본다.",  # another person stands between
+    "미나의 앞에 드레스를 입고 선 마네킹.",  # 미나 is not the clause's subject
+    "미나가 드레스를 입고 있던 때를 떠올린다.",
+])
+def test_korean_clothing_of_someone_else_is_not_the_named_person_s(monkeypatch, text):
+    assert _outfit_result(monkeypatch, "흰 셔츠", text) == []
+
+
 def test_a_korean_outfit_still_holds_a_garment_it_does_not_have(monkeypatch):
     _looks(monkeypatch, {"C_MINA": "단순한 셔츠와 반바지"})
     frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears a long red dress."}

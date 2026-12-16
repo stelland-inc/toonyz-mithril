@@ -237,8 +237,8 @@ def _opening_by_zones(record: dict[str, Any], between: Any, labels: Any = None) 
     different rooms and exactly one opening of the record joins those rooms. None otherwise: one zone unknown, both in
     one room, or more than one opening between them (which one staging means is never guessed). A doorway whose far side
     has no approved record (``record["missing"]``) joins no second room, so it is matched by ID only."""
-    ends = list(between) if isinstance(between, (list, tuple)) else []
-    words = list(labels) if isinstance(labels, (list, tuple)) else []
+    ends = list(between) if isinstance(between, list | tuple) else []
+    words = list(labels) if isinstance(labels, list | tuple) else []
     if len(ends) != 2:
         return None
     zones = [resolve_zone(record, z, words[i] if i < len(words) else None) for i, z in enumerate(ends)]
