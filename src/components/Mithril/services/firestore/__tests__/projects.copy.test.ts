@@ -135,7 +135,7 @@ describe('copyProject content language (#1122 R10)', () => {
         ? {
             exists: () => true,
             id: SOURCE,
-            data: () => ({ name: 'Source', projectType: 'text-to-video-rc3', ownerId: 'u1', outputLanguage: 'en' }),
+            data: () => ({ name: 'Source', projectType: 'text-to-video-rc3', ownerId: 'u1', outputLanguage: 'en', outputLanguageKept: 'en' }),
           }
         : original(ref)
     );
@@ -143,6 +143,8 @@ describe('copyProject content language (#1122 R10)', () => {
     await copyProject(SOURCE, 'Copy', ADMIN);
 
     expect(mockAddDoc.mock.calls[0][1].outputLanguage).toBe('en');
+    // #1148 D8: a copy may get a new story, so it is checked again.
+    expect(mockAddDoc.mock.calls[0][1]).not.toHaveProperty('outputLanguageKept');
   });
 
   it('adds no field when the source has none', async () => {

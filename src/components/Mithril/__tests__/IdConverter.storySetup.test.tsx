@@ -57,10 +57,10 @@ vi.mock("@/lib/digest", () => ({ sha256Hex: async (text: string) => `rev:${text}
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("../shared/ProjectSeriesNote", () => ({ ProjectSeriesNote: () => null }));
 // RC3 by default; the old-workflow guards switch this to "text-to-video".
-// The test stories are English, so a language is stored unless a test clears it (#1122 asks otherwise).
+// The test stories are English, so English is stored unless a test changes it (#1122 and #1148 ask otherwise).
 const project = vi.hoisted(() => ({
   type: "text-to-video-rc3",
-  outputLanguage: "ko" as "ko" | "en" | undefined,
+  outputLanguage: "en" as "ko" | "en" | undefined,
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
@@ -1130,7 +1130,7 @@ describe("Story setup: asking the content language of an English story (#1122 R1
     svc.updateProject.mockResolvedValue(undefined);
   });
   afterEach(() => {
-    project.outputLanguage = "ko";
+    project.outputLanguage = "en";
   });
 
   /** A fresh project: the chosen file is applied, and analyzed, at once. */
@@ -1154,9 +1154,9 @@ describe("Story setup: asking the content language of an English story (#1122 R1
   }
 
   it.each([
-    ["mithril_output_language_ask_ko", "ko"],
-    ["mithril_output_language_ask_en", "en"],
-  ] as const)("a story file: asks, saves %s, then starts the job", async (label, language) => {
+    ["mithril_output_language_ask_ko", { outputLanguage: "ko", outputLanguageKept: "ko" }],
+    ["mithril_output_language_ask_en", { outputLanguage: "en" }],
+  ] as const)("a story file: %s is saved, then the job starts", async (label, updates) => {
     await uploadFirstStory("She opened the door.");
     expect(await screen.findByText(t("mithril_output_language_ask_title"))).toBeTruthy();
     expect(document.activeElement?.textContent).toBe(t("mithril_output_language_ask_ko"));
@@ -1165,7 +1165,7 @@ describe("Story setup: asking the content language of an English story (#1122 R1
     await click(t(label));
 
     await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
-    expect(svc.updateProject).toHaveBeenCalledWith("p1", { outputLanguage: language });
+    expect(svc.updateProject).toHaveBeenCalledWith("p1", updates);
     expect(svc.updateProject.mock.invocationCallOrder[0]).toBeLessThan(
       orchestrator.submitGlossaryJob.mock.invocationCallOrder[0]
     );
@@ -1193,7 +1193,7 @@ describe("Story setup: asking the content language of an English story (#1122 R1
 
   it.each([
     ["a Korean story", "그녀는 문을 열었다.", undefined, "text-to-video-rc3"],
-    ["a stored ko", "She opened the door.", "ko", "text-to-video-rc3"],
+    ["a stored ko", "그녀는 문을 열었다.", "ko", "text-to-video-rc3"],
     ["a stored en", "She opened the door.", "en", "text-to-video-rc3"],
     ["a non-RC3 project", "She opened the door.", undefined, "text-to-video"],
   ] as const)("does not ask for %s", async (_name, text, stored, type) => {
@@ -1204,6 +1204,37 @@ describe("Story setup: asking the content language of an English story (#1122 R1
 
     await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
     expect(title()).toBeNull();
+    expect(svc.updateProject).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ko", "She opened the door.", "mithril_output_language_keep_ko", { outputLanguageKept: "ko" }],
+    ["ko", "She opened the door.", "mithril_output_language_switch_en", { outputLanguage: "en" }],
+    ["en", "그녀는 문을 열었다.", "mithril_output_language_keep_en", { outputLanguageKept: "en" }],
+    ["en", "그녀는 문을 열었다.", "mithril_output_language_switch_ko", { outputLanguage: "ko" }],
+  ] as const)("a stored %s and %s: asks, %s is saved, then the job starts (#1148)", async (stored, text, label, updates) => {
+    project.outputLanguage = stored;
+    await uploadFirstStory(text);
+    expect(await screen.findByText(t(`mithril_output_language_mismatch_${stored}_title`))).toBeTruthy();
+    nothingStarted();
+
+    await click(t(label));
+
+    await waitFor(() => expect(orchestrator.submitGlossaryJob).toHaveBeenCalledTimes(1));
+    expect(svc.updateProject).toHaveBeenCalledWith("p1", updates);
+    expect(svc.updateProject.mock.invocationCallOrder[0]).toBeLessThan(
+      orchestrator.submitGlossaryJob.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("chapter files: a story that disagrees with the stored language is asked about; closing starts nothing (#1148)", async () => {
+    project.outputLanguage = "ko";
+    await analyzeChapters();
+    await screen.findByText(t("mithril_output_language_mismatch_ko_title"));
+
+    await click(t("mithril_projects_close"));
+
+    nothingStarted();
     expect(svc.updateProject).not.toHaveBeenCalled();
   });
 

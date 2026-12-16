@@ -36,6 +36,11 @@ export interface ProjectMetadata {
   seriesId?: string;
   /** The language the AI writes this RC3 project's content in (#1122). Missing = not chosen: Korean. */
   outputLanguage?: 'ko' | 'en';
+  /**
+   * The language the PD chose to keep for a story in the other one (#1148). While it equals `outputLanguage`, an upload
+   * does not ask again. Not carried to a copy.
+   */
+  outputLanguageKept?: 'ko' | 'en';
   /** Set by `copyProject` (#978). Missing = an original project. */
   copiedFromProjectId?: string;
   /**
@@ -103,6 +108,8 @@ export interface UpdateProjectInput {
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
   outputLanguage?: 'ko' | 'en';
+  /** See `ProjectMetadata.outputLanguageKept`. */
+  outputLanguageKept?: 'ko' | 'en';
   // Series fields are written only by setProjectSeries / createProject (#986)
   finalVideoUrl?: string | null;
 }

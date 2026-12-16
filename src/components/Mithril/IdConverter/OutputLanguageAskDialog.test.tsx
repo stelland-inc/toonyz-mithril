@@ -8,11 +8,11 @@ import { OutputLanguageAskDialog } from "./OutputLanguageAskDialog";
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, "ko");
 
-const open = () => {
+const open = (stored?: "ko" | "en") => {
   const onAnswer = vi.fn();
   render(
     <LanguageProvider>
-      <OutputLanguageAskDialog open onAnswer={onAnswer} />
+      <OutputLanguageAskDialog open stored={stored} onAnswer={onAnswer} />
     </LanguageProvider>
   );
   return onAnswer;
@@ -40,5 +40,18 @@ describe("OutputLanguageAskDialog (#1122)", () => {
     const onAnswer = open();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(onAnswer).toHaveBeenCalledWith(null);
+  });
+
+  it.each([
+    ["ko", "mithril_output_language_keep_ko", "ko", "mithril_output_language_switch_en", "en"],
+    ["en", "mithril_output_language_keep_en", "en", "mithril_output_language_switch_ko", "ko"],
+  ] as const)("stored %s: preselects keeping it, or switches (#1148)", (stored, keep, kept, change, changed) => {
+    const onAnswer = open(stored);
+    expect(screen.getByText(t(`mithril_output_language_mismatch_${stored}_body`))).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe(t(keep));
+    fireEvent.click(screen.getByRole("button", { name: t(keep) }));
+    expect(onAnswer).toHaveBeenLastCalledWith(kept);
+    fireEvent.click(screen.getByRole("button", { name: t(change) }));
+    expect(onAnswer).toHaveBeenLastCalledWith(changed);
   });
 });
