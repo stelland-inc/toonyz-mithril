@@ -65,4 +65,4 @@ Each step leaves the tests green. One commit per step. Run with `.venv/bin/pytho
 
 ## Afterwards
 
-Freeze the new split of `Ti6STiVFalJJxwo7mErx` as the test input for `rc3-parts-forget-the-part-before`.
+Freeze the new split of `Ti6STiVFalJJxwo7mErx` as the test input for `1143-rc3-parts-forget-the-part-before`.

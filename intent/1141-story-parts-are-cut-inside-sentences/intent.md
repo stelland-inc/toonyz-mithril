@@ -6,7 +6,7 @@
 - **Status:** draft
 - **Date:** 2026-12-16
 - **Related:**
-  - `rc3-parts-forget-the-part-before` (memory between parts; found on the same project)
+  - `1143-rc3-parts-forget-the-part-before` (memory between parts; found on the same project)
   - #970 (its constraint: cliffhanger split points are chosen on purpose and are not moved)
 
 ## Problem
