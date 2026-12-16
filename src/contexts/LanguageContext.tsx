@@ -50,7 +50,11 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const setLanguageOverride = (language: Language) => {
     setLanguage(language);
-    localStorage.setItem('language_override', language);
+    try {
+      localStorage.setItem('language_override', language);
+    } catch {
+      // storage unavailable (private mode): the choice still holds until a reload
+    }
   }
 
   const clearLanguageOverride = () => {
