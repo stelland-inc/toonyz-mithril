@@ -5915,6 +5915,14 @@ export const TRANSLATIONS = {
   mithril_output_language_ask_body: { ko: "영어 원고로 보입니다. 작성 언어는 프로젝트 설정에서 바꿀 수 있습니다.", en: "This story looks English. You can change the language in the project settings." },
   mithril_output_language_ask_ko: { ko: "한국어로 작성", en: "Write in Korean" },
   mithril_output_language_ask_en: { ko: "영어로 작성", en: "Write in English" },
+  mithril_output_language_mismatch_ko_title: { ko: "한국어로 계속 작성할까요?", en: "Keep writing in Korean?" },
+  mithril_output_language_mismatch_ko_body: { ko: "영어 원고로 보이지만, 이 프로젝트는 한국어로 작성합니다.", en: "This story looks English, but the project writes in Korean." },
+  mithril_output_language_mismatch_en_title: { ko: "영어로 계속 작성할까요?", en: "Keep writing in English?" },
+  mithril_output_language_mismatch_en_body: { ko: "한국어 원고로 보이지만, 이 프로젝트는 영어로 작성합니다.", en: "This story looks Korean, but the project writes in English." },
+  mithril_output_language_keep_ko: { ko: "한국어 유지", en: "Keep Korean" },
+  mithril_output_language_keep_en: { ko: "영어 유지", en: "Keep English" },
+  mithril_output_language_switch_ko: { ko: "한국어로 변경", en: "Switch to Korean" },
+  mithril_output_language_switch_en: { ko: "영어로 변경", en: "Switch to English" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
