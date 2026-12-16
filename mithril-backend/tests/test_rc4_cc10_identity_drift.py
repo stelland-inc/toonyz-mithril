@@ -1097,3 +1097,27 @@ async def test_the_keyframe_logs_a_score_that_was_not_recorded(monkeypatch, regi
     state, _result, _fakes, _cut = await _keyframe(monkeypatch, box)
     found = _warnings(caplog, f"[RC3-FRAME] {state.job.id}: the identity drift score was not recorded")
     assert found and found[0].exc_info
+
+
+def test_the_offline_run_is_capped_at_thirty_frames_by_default(tmp_path, monkeypatch, capsys):
+    """The paid run's safety cap: without --max-frames at most 30 frames are scored (report mutation follow-up)."""
+    from scripts import rc3_identity_drift_report as script
+
+    fakes = Fakes(monkeypatch)
+    source = tmp_path / "frames.json"
+    source.write_text(json.dumps([_drawn(f"S{i:02d}", ["A"]) for i in range(35)]))
+    assert script.main(["score", "--frames", str(source), "--dry-run"]) == 0
+    assert "Dry run, no call made: 30 frames could be scored (S00," in capsys.readouterr().out
+    assert fakes.crops == fakes.embeds == fakes.downloads == []
+
+
+def test_a_missing_env_file_is_refused_before_any_read(tmp_path, monkeypatch, capsys):
+    from app.services import firestore
+    from scripts import rc3_identity_drift_report as script
+
+    monkeypatch.setattr(firestore, "get_rc3_run_service", lambda: pytest.fail("read"))
+    missing = str(tmp_path / "none.env")
+    with pytest.raises(SystemExit):
+        script.main(["report", "--env-file", missing, "--project", "p", "--run", "r", "--direction", "d",
+                     "--storyboard", "s"])
+    assert f"--env-file {missing}: not found or empty" in capsys.readouterr().err
