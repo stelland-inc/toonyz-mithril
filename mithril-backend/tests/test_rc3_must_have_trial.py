@@ -45,7 +45,7 @@ class FakeProvider:
 
 def made(source, repeats=5):
     """The V and K runs #1143 saved: only their shape matters here."""
-    run = {"status": "ready", "views": {"screenplay": "x"}, "paragraphs": [], "script": None,
+    run = {"status": "ready", "views": {"screenplay": "x"}, "paragraphs": [], "script": None, "scriptIssues": [],
            "calls": [{"costUsd": 0.1, "latencyMs": 1, "usage": None}]}
     for arm in trial.MADE:
         for n in range(1, repeats + 1):
@@ -127,20 +127,85 @@ def test_new_lines_are_those_not_in_the_sources_quotes():
     assert [x["beat_id"] for x in trial.new_spoken_lines(run, paragraphs)] == ["B001"]
 
 
-def test_the_decision(source, tmp_path):
-    rows, key, counts = [], {}, {}
+def test_the_reader_sees_the_points_the_voice_over_and_the_reported_problems():
+    beats = [{"beat_id": "B1", "kind": "dialogue", "delivery": "spoken"},
+             {"beat_id": "B2", "kind": "dialogue", "delivery": "voiceover"}]
+    run = {"views": {"screenplay": "S1 | L\nB1 dialogue 백작: 가.\nB2 dialogue 백작: 나."}, "script": {"scenes": [{"beats": beats}]},
+           "scriptIssues": [{"code": "C", "path": "p", "message": "못 담았다", "repair_owner": "o"}]}
+    text = trial.reader_text(run, POINTS)
+    assert "B1 dialogue 백작: 가." in text and "B2 VOICE-OVER 백작: 나." in text and "- 못 담았다" in text
+    assert all(f"{n}. {moment}" in text for n, (_, _, moment) in enumerate(POINTS, 1))
 
-    def add(arm, clear, new=0, voiceover=True):
+
+def test_a_second_story_added_later_is_scored_and_keeps_the_marks(source, tmp_path):
+    out = tmp_path / "out"
+    go(source, out, FakeProvider(script("그렇군.")), second=False)
+    key, sheet = json.loads((out / "key.json").read_text("utf-8")), out / "for_pd" / "scoring.csv"
+    text = sheet.read_text("utf-8-sig").replace("01,,,,,,", "01,pass,fail,pass,pass,pass,메모", 1)
+    sheet.write_text(text, "utf-8-sig")
+    provider = FakeProvider(script("그렇군."))
+    datas = {"first": DATA, "second": {**DATA, "points": POINTS[:1]}}
+    assert asyncio.run(trial.run_all(datas, source, out, provider=provider, api_key="k", max_usd=99, say=lambda _: None))
+    assert len(provider.payloads) == 20
+    later = json.loads((out / "key.json").read_text("utf-8"))
+    assert {n: later[n] for n in key} == key
+    assert sorted(later[n] for n in later if n not in key) == sorted(f"{a}-{n}" for a in trial.SECOND for n in range(1, 6))
+    lines = sheet.read_text("utf-8-sig").splitlines()
+    assert len(lines) == 36 and lines[1] == "01,pass,fail,pass,pass,pass,메모" and lines[26] == "26,,-,-,,,"
+    assert (out / "for_pd" / "35.md").exists()
+
+
+@pytest.mark.parametrize("points", [None, [["없는 말", "중의 하나", "m"]]])
+def test_a_second_story_that_cannot_be_used_is_refused_before_any_call(source, tmp_path, points):
+    provider = FakeProvider(script("그렇군."))
+    datas = {"first": DATA, "second": {**DATA, "points": points}}
+    with pytest.raises(SystemExit, match="second story"):
+        asyncio.run(trial.run_all(datas, source, tmp_path / "out", provider=provider, api_key="k", max_usd=99))
+    assert provider.payloads == []
+
+
+def marked(**arms):
+    """Sheet, key and counts for ``arm=(clear, named)``; the rest of the five are ``fail``."""
+    rows, key, counts = [], {}, {}
+    for arm, (clear, named) in arms.items():
         for n in range(5):
             number = f"{len(rows) + 1:02d}"
             key[number] = f"{arm}-{n + 1}"
-            counts[f"{arm}-{n + 1}"] = {"new_spoken_lines": new if n == 0 else 0}
-            rows.append({"script": number, "point_is_clear": "pass" if n < clear else "fail",
-                         "no_voiceover_the_source_lacks": "pass" if voiceover else "fail", "no_other_problem": "pass"})
+            counts[key[number]] = {"new_spoken_lines": 0, "new_spoken": []}
+            mark = "pass" if n < clear else "named" if n < clear + named else "fail"
+            rows.append({"script": number, **dict.fromkeys(trial.ITEMS, "pass"), "point_1_is_clear": mark})
+    return rows, key, counts
 
-    add("N1", 5)
-    add("W1", 4)
-    add("S1", 4)
-    assert trial.decide(rows, key, counts)["passes"] is True
-    counts["W1-1"]["new_spoken_lines"] = 1
-    assert trial.decide(rows, key, counts)["checks"]["no_new_dialogue"] is False
+
+def test_the_decision():
+    rows, key, counts = marked(N1=(2, 3), W1=(4, 0), S1=(4, 0))
+    result = trial.decide(rows, key, counts)
+    assert result["passes"] is True and result["not_run"] == ["W3", "S0"]
+    line = {"beat_id": "B1", "text": "새 대사"}
+    counts["W1-1"] = {"new_spoken_lines": 1, "new_spoken": [line]}
+    result = trial.decide(rows, key, counts)
+    assert result["checks"]["no_new_dialogue"] is False and result["passes"] is False
+    assert result["new_lines_to_check"] == {"W1-1": [line]}
+
+
+def test_the_trial_does_not_pass_without_the_second_story():
+    result = trial.decide(*marked(N1=(5, 0), W1=(5, 0)))
+    assert result["passes"] is False and "S1" in result["not_run"]
+    assert result["checks"] == {"no_new_dialogue": None, "w1_clear": True, "s1_clear": None, "voiceover_faithful": None,
+                                "n1_clear_or_named": True}
+
+
+def test_an_n1_run_without_a_script_fails_its_check():
+    rows, key, counts = marked(N1=(5, 0), W1=(4, 0), S1=(4, 0))
+    key.pop("01")
+    assert trial.decide(rows[1:], key, counts)["checks"]["n1_clear_or_named"] is False
+
+
+def test_w3_marks_each_point_on_its_own():
+    rows, key, counts = marked(W3=(5, 0))
+    rows[0]["point_3_is_clear"] = "fail"
+    assert trial.decide(rows, key, counts)["per_arm"]["W3"]["clear"] == {
+        "point_1_is_clear": 5, "point_2_is_clear": 5, "point_3_is_clear": 4}
+    rows[0]["point_2_is_clear"] = ""
+    with pytest.raises(SystemExit, match="point_2_is_clear"):
+        trial.decide(rows, key, counts)

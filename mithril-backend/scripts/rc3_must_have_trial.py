@@ -12,7 +12,12 @@ read here, never paid for again: V (voice-over allowed, no point) and K (one poi
 - W1: Part 4, one point, the rule, voice-over allowed;
 - W3: Part 4, three points, the rule, voice-over allowed;
 - S0, S1: a second story, without and with one point and the rule. Run only when ``--second`` names its frozen input
-  (the same shape as Part 4's ``input.json``, plus ``point``: ``{from, to, moment}``). The PD has not named the story yet.
+  (the same shape as Part 4's ``input.json``, plus ``points``: ``[[from, to, moment]]``, where ``from`` and ``to`` are
+  words in the point's first and last paragraph). The PD has not named the story yet. It can be added after the first
+  story is done: its scripts get the next numbers, and marks already made are kept.
+
+Each script in ``for_pd/`` starts with every point of its story, also the ones its arm was not given, so the list does not
+give the arm away. Column ``point_N_is_clear`` is the N-th of them; ``-`` where the story has fewer.
 
 Runs the worker's own step (``rc3_script_step``) on the eval's own Gemini key and never writes to the sandbox.
 Everything, story text included, stays in ``.rc3_eval/must_have/`` (git-ignored); the PD reads ``for_pd/`` only.
@@ -47,10 +52,13 @@ MOMENT = "아군 영역에서 일급 군사 기밀인 이동 경로를 적이 �
 # (from, to, moment): the paragraphs holding the point, by text. K's point first; W3 adds two more from the same part.
 POINTS = (
     ("이 지역은 아직 남군단의 영역", "위직에 있는 자들 중의 하나", MOMENT),
-    ("하지만 대대적인 기습으로", "도주해", "기습으로 병력 500이 전멸에 가깝게 줄어 도주해야 했다"),
-    ("남군단의 영역이기에 몇 시간만", "방도가", "몇 시간만 버티면 아군의 도움을 받는데, 그 몇 시간을 벌 방도가 없다"),
+    ("병력은 기사까지 포함하여", "야 했다.", "기습으로 병력 500이 전멸에 가깝게 줄어 도주해야 했다"),
+    ("남군단의 영역이기에 몇 시간만", "지금 없었다.", "몇 시간만 버티면 아군의 도움을 받는데, 그 몇 시간을 벌 방도가 없다"),
 )
-ITEMS = ("point_is_clear", "no_voiceover_the_source_lacks", "no_other_problem")
+POINT_ITEMS = tuple(f"point_{n}_is_clear" for n in range(1, len(POINTS) + 1))
+ITEMS = (*POINT_ITEMS, "no_voiceover_the_source_lacks", "no_other_problem")
+NO_POINT = "-"
+CLEAR_NEEDED = 4  # spec §6: of 5 scripts, in W1 and in S1
 BUDGET_ERRORS = ("{} is missing; run #1143's key-point trial first",)
 
 _QUOTE_OPEN, _QUOTE_CLOSE = "“\"「『", "”\"」』"
@@ -131,11 +139,35 @@ def voiceover_lines(script: dict[str, Any] | None) -> list[str]:
             if b.get("delivery") == "voiceover"]
 
 
+def reader_text(run: dict[str, Any], points: list[tuple[str, str, str]]) -> str:
+    """What the reader gets for one script: the points to check, the screenplay with its voice-over lines named as such
+    (the screenplay calls both kinds ``dialogue``), and the problems 02 reported."""
+    lines = run["views"]["screenplay"].split("\n")
+    at = 0
+    for scene in (run.get("script") or {}).get("scenes") or []:
+        for beat in scene.get("beats") or []:
+            start = f"{beat.get('beat_id')} {beat.get('kind')}"
+            found = next((i for i in range(at, len(lines)) if lines[i].startswith(start)), None)
+            if found is None:
+                if beat.get("delivery") == "voiceover":
+                    raise ValueError(f"voice-over beat {beat.get('beat_id')} is not in the screenplay")
+                continue
+            if beat.get("delivery") == "voiceover":
+                lines[found] = f"{beat.get('beat_id')} VOICE-OVER{lines[found][len(start):]}"
+            at = found + 1
+    issues = [f"- {i.get('message')}" for i in run.get("scriptIssues") or []]
+    return "\n".join([
+        "## Points to check", "", *(f"{n}. {moment}" for n, (_, _, moment) in enumerate(points, 1)),
+        "", "## Script", "", *lines, "", "## Problems the writer reported", "", *(issues or ["(none)"]), "",
+    ])
+
+
 def counts(run: dict[str, Any]) -> dict[str, Any]:
     script = run.get("script")
     calls = run.get("calls") or []
+    new = new_spoken_lines(script, run.get("paragraphs") or [])
     return {
-        "status": run.get("status"), "new_spoken_lines": len(new_spoken_lines(script, run.get("paragraphs") or [])),
+        "status": run.get("status"), "new_spoken_lines": len(new), "new_spoken": new,
         "voiceover_lines": len(voiceover_lines(script)), "check_errors": run.get("checkErrors") or [],
         "calls": len(calls), "cost_usd": round(sum(c["costUsd"] for c in calls), 4),
         "seconds": round(sum(c["latencyMs"] for c in calls) / 1000),
@@ -163,7 +195,10 @@ def point_contract(paragraphs: list[dict[str, str]], points: list[tuple[str, str
     from app.core import rc3_fidelity
 
     def at(text: str, after: int = 0) -> int:
-        return next(i for i, p in enumerate(paragraphs) if i >= after and text in p["text"])
+        found = next((i for i, p in enumerate(paragraphs) if i >= after and text in p["text"]), None)
+        if found is None:
+            raise ValueError(f"no paragraph has {text!r}")
+        return found
 
     moments = []
     for n, (start, end, moment) in enumerate(points, 1):
@@ -174,7 +209,29 @@ def point_contract(paragraphs: list[dict[str, str]], points: list[tuple[str, str
     return rc3_fidelity.clean_contract({"requiredMoments": moments}, {p["id"] for p in paragraphs})
 
 
-def script_inputs(data: dict[str, Any], *, points: int, rule: bool, voiceover: bool) -> Any:
+def story_points(datas: dict[str, dict[str, Any]], story: str) -> list[tuple[str, str, str]]:
+    """The story's points. Part 4's are the default for the first story only."""
+    return [tuple(p) for p in datas[story].get("points") or (POINTS if story == "first" else ())]
+
+
+def check_inputs(datas: dict[str, dict[str, Any]]) -> None:
+    """Refuses inputs an arm cannot use, before anything is paid for."""
+    for story, arms in (("first", NEW), ("second", SECOND)):
+        if story not in datas:
+            continue
+        points = story_points(datas, story)
+        needed = max(ARM_SETTINGS[arm][0] for arm in arms)
+        if not needed <= len(points) <= len(POINT_ITEMS):
+            raise SystemExit(f"the {story} story has {len(points)} points; it needs {needed} to {len(POINT_ITEMS)}")
+        for arm in arms:
+            count, rule, voiceover = ARM_SETTINGS[arm]
+            try:
+                script_inputs(datas[story], points=points[:count], rule=rule, voiceover=voiceover)
+            except (KeyError, ValueError) as err:
+                raise SystemExit(f"the {story} story's input cannot be used for {arm}: {err}") from err
+
+
+def script_inputs(data: dict[str, Any], *, points: list[tuple[str, str, str]], rule: bool, voiceover: bool) -> Any:
     from app.core import rc3_script_step as step
     from app.core.rc3_switches import ScriptSwitches
     from app.prompts.rc3_templates import (
@@ -194,8 +251,7 @@ def script_inputs(data: dict[str, Any], *, points: int, rule: bool, voiceover: b
         provider_id="gemini", model=data["model"], switches=switches,
     )
     if points:
-        given = data.get("points") or POINTS
-        contract = point_contract(step.prepare(inputs).paragraphs, list(given[:points]))
+        contract = point_contract(step.prepare(inputs).paragraphs, points)
         inputs = replace(inputs, fidelity_contract=contract)
     return inputs
 
@@ -209,9 +265,9 @@ ARM_SETTINGS = {  # arm -> points, rule, voice-over
 async def one_run(datas: dict[str, dict[str, Any]], arm: str, ask: Any) -> dict[str, Any]:
     from app.core import rc3_script_step as step
 
-    points, rule, voiceover = ARM_SETTINGS[arm]
-    data = datas["second" if arm in SECOND else "first"]
-    inputs = script_inputs(data, points=points, rule=rule, voiceover=voiceover)
+    count, rule, voiceover = ARM_SETTINGS[arm]
+    story = "second" if arm in SECOND else "first"
+    inputs = script_inputs(datas[story], points=story_points(datas, story)[:count], rule=rule, voiceover=voiceover)
     prepared = step.prepare(inputs)
     understood = await step.understand(inputs, prepared, ask)
     fields = dict(understood.fields)
@@ -237,23 +293,40 @@ def copy_made(source: Path, out: Path, repeats: int) -> None:
             shutil.copyfile(done, here)
 
 
-def write_results(out: Path, runs: dict[str, dict[str, Any]], seed: int | None = None) -> None:
-    """The numbered scripts in random order, the scoring sheet, and, apart from them, the key and the counts."""
-    if (out / "key.json").exists():
-        return  # the order is drawn once; a filled-in sheet is never replaced
-    names = [name for name, run in sorted(runs.items()) if run["status"] == "ready"]
-    random.Random(seed).shuffle(names)
-    folder = out / "for_pd"
-    folder.mkdir(parents=True, exist_ok=True)
-    key = {}
-    for number, name in enumerate(names, 1):
-        key[f"{number:02d}"] = name
-        (folder / f"{number:02d}.md").write_text(runs[name]["views"]["screenplay"] + "\n", encoding="utf-8")
-    with (folder / "scoring.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["script", *ITEMS, "note"])
-        writer.writerows([number, *[""] * (len(ITEMS) + 1)] for number in key)
+def write_results(
+    out: Path, runs: dict[str, dict[str, Any]], datas: dict[str, dict[str, Any]], seed: int | None = None
+) -> None:
+    """The numbered scripts in random order, the scoring sheet, and, apart from them, the key and the counts.
+
+    Scripts that already have a number keep it, and their rows keep their marks. New ones (a second story added later)
+    are shuffled among themselves and get the next numbers. The key is written last: a number counts once it is there."""
+    folder, sheet = out / "for_pd", out / "for_pd" / "scoring.csv"
+    key = _read(out / "key.json") if (out / "key.json").exists() else {}
+    names = [name for name, run in sorted(runs.items()) if run["status"] == "ready" and name not in key.values()]
     _write(out / "counts.json", {name: counts(run) for name, run in sorted(runs.items())})
+    if not names:
+        return
+    header, rows = ["script", *ITEMS, "note"], []
+    if key:
+        with sheet.open(encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames != header:
+                raise SystemExit(f"{sheet} has other columns than this trial's; nothing was changed")
+            rows = [[row[c] for c in header] for row in reader if row["script"].strip().zfill(2) in key]
+    random.Random(seed).shuffle(names)
+    folder.mkdir(parents=True, exist_ok=True)
+    for number, name in enumerate(names, len(key) + 1):
+        points = story_points(datas, "second" if name.split("-")[0] in SECOND else "first")
+        label = f"{number:02d}"
+        key[label] = name
+        (folder / f"{label}.md").write_text(reader_text(runs[name], points), encoding="utf-8")
+        rows.append([label, *("" if n < len(points) else NO_POINT for n in range(len(POINT_ITEMS))), "", "", ""])
+    tmp = sheet.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(header)
+        writer.writerows(rows)
+    tmp.replace(sheet)
     _write(out / "key.json", key)
 
 
@@ -278,6 +351,7 @@ async def run_all(
     from scripts.rc3_eval.limits import AdaptiveLimiter, Budget, Limits
     from scripts.rc3_eval.local import Cache, Env, RunAsk
 
+    check_inputs(datas)
     copy_made(source, out, repeats)
     arms = arms_for("second" in datas)
     files = {f"{arm}-{n}": out / "raw" / f"{arm}-{n}.json" for n in range(1, repeats + 1) for arm in (*MADE, *arms)}
@@ -329,7 +403,7 @@ async def run_all(
     if len(done) < len(files):
         say(f"{len(done)} of {len(files)} runs are done; run again to finish")
         return False
-    write_results(out, done)
+    write_results(out, done, datas)
     return True
 
 
@@ -348,35 +422,50 @@ def plan(source: Path = SOURCE, repeats: int = REPEATS, second: bool = False) ->
 
 
 def decide(sheet: list[dict[str, str]], key: dict[str, str], counts_by_run: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Spec §6: what passes. Reads only the marks and the counts; the story is the reader's."""
+    """Spec §6: what passes, for the first point. A run without a script counts as not clear and not named. An arm that
+    was not run leaves its checks open (None), and the trial does not pass while any check is open."""
     seen = {row["script"].strip().zfill(2) for row in sheet}
     if seen != set(key) or len(sheet) != len(key):
         raise SystemExit("scoring.csv does not have one row for each script")
-    per: dict[str, dict[str, int]] = {}
+    per: dict[str, dict[str, Any]] = {}
+    for name in counts_by_run:
+        slot = per.setdefault(name.split("-")[0], {
+            "runs": 0, "scripts": 0, "clear": dict.fromkeys(POINT_ITEMS, 0), "named": 0, "voiceover_ok": 0})
+        slot["runs"] += 1
     for row in sheet:
-        arm = key[row["script"].strip().zfill(2)].split("-")[0]
         marks = {item: (row.get(item) or "").strip().lower() for item in ITEMS}
-        # N1 only: "named" is a script that does not make the point clear but names it in ``issues`` (spec §6).
-        unclear = [i for i, m in marks.items() if m not in ("pass", "fail") + (("named",) if i == ITEMS[0] else ())]
+        # "named": the point is not clear, but the writer's reported problems name it (N1's check, spec §6).
+        allowed = {item: ("pass", "fail") for item in ITEMS} | {
+            item: ("pass", "fail", "named") + ((NO_POINT,) if item != POINT_ITEMS[0] else ()) for item in POINT_ITEMS}
+        unclear = [item for item, mark in marks.items() if mark not in allowed[item]]
         if unclear:
             raise SystemExit(f"script {row['script']}: write pass or fail for {', '.join(unclear)}")
-        slot = per.setdefault(arm, {"clear": 0, "named": 0, "voiceover_ok": 0, "scripts": 0})
+        slot = per[key[row["script"].strip().zfill(2)].split("-")[0]]
         slot["scripts"] += 1
-        slot["named"] += marks["point_is_clear"] == "named"
-        slot["clear"] += marks["point_is_clear"] == "pass"
+        for item in POINT_ITEMS:
+            slot["clear"][item] += marks[item] == "pass"
+        slot["named"] += marks[POINT_ITEMS[0]] == "named"
         slot["voiceover_ok"] += marks["no_voiceover_the_source_lacks"] == "pass"
-    new_lines = {arm: sum(c["new_spoken_lines"] for n, c in counts_by_run.items() if n.split("-")[0] == arm)
-                 for arm in per}
+    new_lines = {name: c["new_spoken"] for name, c in counts_by_run.items() if c["new_spoken"]}
+
+    def clear(arm: str) -> int:
+        return per[arm]["clear"][POINT_ITEMS[0]]
+
+    def check(arms: tuple[str, ...], ok: Any) -> bool | None:
+        """False as soon as one arm fails; None when none fails but one was not run."""
+        results = [ok(arm) if arm in per else None for arm in arms]
+        return False if False in results else None if None in results else True
+
     checks = {
-        "no_new_dialogue": all(new_lines.get(a, 0) == 0 for a in ("N1", "W1", "S1") if a in per),
-        "w1_clear": per.get("W1", {}).get("clear", 0) >= 4,
-        "s1_clear": per["S1"]["clear"] >= 4 if "S1" in per else None,
-        "voiceover_faithful": all(per[a]["voiceover_ok"] == per[a]["scripts"] for a in ("W1", "S1") if a in per),
-        "n1_clear_or_named": per.get("N1", {}).get("clear", 0) + per.get("N1", {}).get("named", 0)
-        >= per.get("N1", {}).get("scripts", 0),
+        "no_new_dialogue": check(("N1", "W1", "S1"), lambda a: not any(n.split("-")[0] == a for n in new_lines)),
+        "w1_clear": check(("W1",), lambda a: clear(a) >= CLEAR_NEEDED),
+        "s1_clear": check(("S1",), lambda a: clear(a) >= CLEAR_NEEDED),
+        "voiceover_faithful": check(("W1", "S1"), lambda a: per[a]["voiceover_ok"] == per[a]["scripts"]),
+        "n1_clear_or_named": check(("N1",), lambda a: clear(a) + per[a]["named"] == per[a]["runs"]),
     }
-    return {"new_lines": new_lines, "per_arm": per, "checks": checks,
-            "passes": all(v for v in checks.values() if v is not None)}
+    return {"new_lines_to_check": new_lines, "per_arm": per, "checks": checks,
+            "not_run": [arm for arm in (*NEW, *SECOND) if arm not in per],
+            "passes": all(value is True for value in checks.values())}
 
 
 # --- command line ---------------------------------------------------------------------------------------------------

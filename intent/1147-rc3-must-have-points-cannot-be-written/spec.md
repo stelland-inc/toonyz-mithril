@@ -100,6 +100,9 @@ V made the traitor clear in 2 of 5 scripts. K did in 5 of 5, each with new spoke
 **Counted by the script:** spoken lines that are not in the source's own quotes. The text is joined before quotes are read,
 because a quote can run over several paragraphs. A reader checks every line it lists.
 
+Each script lists every point of its story, also the ones its arm was not given, so the list does not give the arm away. The
+pass rule uses the first point. The second story can be added after the first is marked; the trial passes only with both.
+
 **Marked by a Korean reader**, for each point: does a viewer who knows only this script understand it? Does any voice-over line
 say something the source does not?
 
