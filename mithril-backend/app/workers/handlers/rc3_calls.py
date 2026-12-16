@@ -105,6 +105,9 @@ async def book_rc3_cost(
             provider_id=provider_id,
             cost_usd=cost_usd,
             estimated=estimated,
+            # A person's own action pays with no job document: updating one failed after the ledger was already written,
+            # and the log said the cost was not booked (Guardians ep.1, identity crops).
+            **({"update_job_doc": False} if getattr(job, "has_document", True) is False else {}),
         )
     except Exception:
         logger.warning(

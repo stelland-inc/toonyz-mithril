@@ -250,6 +250,20 @@ describe('useRc3Sheets', () => {
     expect(body.prompt).toContain('Romance Fantasy');
   });
 
+  it('gives the picture of a sheet the script names no row for (a look of its own), and null for an unknown one', async () => {
+    m.getProps.mockResolvedValue([
+      prop({ designSheetImageRef: 'https://cdn/mina.webp' }),
+      prop({ id: 'PajamaLook', name: 'C_MINA_PAJAMAS', designSheetImageRef: ' https://cdn/pajamas.webp ' }),
+      prop({ id: 'Undrawn', name: 'C_MINA_SUIT', designSheetImageRef: '' }),
+    ]);
+    const hook = await mount();
+    expect(hook.result.current.rows.some((r) => r.docId === 'PajamaLook')).toBe(false);
+    expect(hook.result.current.cardPicture?.('PajamaLook')).toBe('https://cdn/pajamas.webp');
+    expect(hook.result.current.cardPicture?.(prop().id)).toBe('https://cdn/mina.webp');
+    expect(hook.result.current.cardPicture?.('Undrawn')).toBeNull();
+    expect(hook.result.current.cardPicture?.('nothing')).toBeNull();
+  });
+
   it('reuses existing entries and never duplicates', async () => {
     m.getProps.mockResolvedValue([prop()]);
     m.getBackgrounds.mockResolvedValue([bg()]);

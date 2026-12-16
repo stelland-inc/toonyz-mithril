@@ -256,6 +256,11 @@ export interface UseRc3Sheets {
   /** Batch 12: link an existing sheet to this row's ID (adds it to the sheet's `rc3Aliases`). */
   linkOrphan: (row: Rc3SheetRow, docId: string) => Promise<void>;
   /**
+   * The picture a character or item sheet shows now, by its document: also of a sheet with no row here (a look's own
+   * sheet, linked on its Step 3 record). Optional: page mocks may leave it out.
+   */
+  cardPicture?: (cardId: string) => string | null;
+  /**
    * Step 3 M0 (S3-005): the glossary's versions of one character, shown as possibly one person; the PD chooses the base.
    * Empty unless the server's Step 3 switch is on. Nothing is ranked, and nothing is linked by it.
    */
@@ -401,6 +406,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const projectRef = useRef(projectId);
   projectRef.current = projectId;
 
+  // The picture of every design sheet of the project, not only those the script names: a Step 3 look may be linked to a
+  // sheet of its own (an outfit's), which has no row here (Guardians ep.1: its approved picture read as missing).
+  const cardPicturesRef = useRef(new Map<string, string | null>());
+
   const load = useCallback(async (): Promise<Rc3SheetRow[]> => {
     if (!projectId || !script) return [];
     const [props, backgrounds, converter] = await Promise.all([
@@ -409,6 +418,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       getIdConverter(projectId),
     ]);
     glossaryRef.current = converter?.glossary ?? null;
+    cardPicturesRef.current = new Map(props.map((p) => [p.id, p.designSheetImageRef?.trim() || null] as const));
     bgMediumImageRef.current = new Map(
       backgrounds.map((b) => [b.id, mediumAngleOf(b)?.imageRef?.trim() || null] as const)
     );
@@ -495,6 +505,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   // Latest rows, kept in step with every patch so a draw started right after an edit sees it.
   const rowsRef = useRef<Rc3SheetRow[]>([]);
   rowsRef.current = rows;
+  // A row's picture is the newest (every draw and restore patches it); any other sheet's is as last loaded.
+  const cardPicture = (cardId: string): string | null =>
+    rows.find((r) => r.kind !== 'background' && r.docId === cardId)?.imageRef ?? cardPicturesRef.current.get(cardId) ?? null;
   // Edits still being written; a draw waits for them so it never sends a stale prompt.
   const pendingRef = useRef(new Set<Promise<unknown>>());
   const track = useCallback(<T,>(work: Promise<T>): Promise<T> => {
@@ -1432,7 +1445,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), backgroundSetText: Boolean(configRef.current?.backgroundSetText), outputLanguage: projectOutputLanguage(currentProject), refresh, createEntries, draw, defaultPrompt,
     nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
-    restoreError, linkOrphan, ...(step3 ? { sameEntity } : {}),
+    restoreError, linkOrphan, cardPicture, ...(step3 ? { sameEntity } : {}),
     // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
     ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),
     ...(guardOn ? { lookSuggestion, acceptLookSuggestion, keepLookSuggestion, lookSuggestionAccepting, faceHiddenInStory } : {}),

@@ -427,7 +427,9 @@ export default function Rc3SheetsStep() {
                   records={step3Records}
                   pins={picturePinsOn ? picturePins : undefined}
                   pictureOf={
-                    picturePinsOn ? (cardId) => sheets.rows.find((row) => row.docId === cardId)?.imageRef ?? null : undefined
+                    picturePinsOn
+                      ? (cardId) => sheets.cardPicture?.(cardId) ?? sheets.rows.find((row) => row.docId === cardId)?.imageRef ?? null
+                      : undefined
                   }
                   cast={
                     <Step3CastSideBySide records={recordList?.records ?? []} cast={step3Cast} sceneLabels={sceneLabels} />

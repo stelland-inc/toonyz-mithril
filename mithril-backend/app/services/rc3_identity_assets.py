@@ -25,7 +25,8 @@ CROP_ATTEMPTS = 2
 def ledger_job(job_id: str, user_id: str, project_id: str, kind: str = "rc3_identity_crop") -> Any:
     """What ``book_rc3_cost`` needs when a PD action, not a worker job, pays for the call. ``kind`` is the
     ledger's job type (#1057 stage 7 follow-up: place reads were booked as identity crops)."""
-    return SimpleNamespace(id=job_id, user_id=user_id, project_id=project_id, type=SimpleNamespace(value=kind))
+    return SimpleNamespace(id=job_id, user_id=user_id, project_id=project_id, type=SimpleNamespace(value=kind),
+                           has_document=False)
 
 
 async def crop_reply(job: Any, s3_prefix: str, name: str, file_name: str, image: bytes, api_key: str,
