@@ -174,7 +174,7 @@ def _marks(text: Any, table: dict[str, tuple[str, ...]]) -> set[str]:
     mark inside a longer one never matches on its own (벽돌, brick, holds 돌, stone)."""
     low, words = _words(text)
     found = {k for k, marks in table.items() if any(m in words for m in marks if m.isascii())}
-    for word in sorted(_NOT_MARKS, key=len, reverse=True):
+    for word in _NOT_MARKS:  # none holds another, so their order does not matter
         low = low.replace(word, " ")
     korean = sorted(((m, k) for k, marks in table.items() for m in marks if not m.isascii()), key=lambda p: -len(p[0]))
     for mark, key in korean:

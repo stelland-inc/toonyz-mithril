@@ -186,6 +186,53 @@ def test_korean_marks_still_match_with_particles_heads_and_compounds(fn, words, 
     assert fn(words) == families
 
 
+PARTICLES = ["입니다", "으로", "에서", "처럼", "이나", "이랑", "까지", "이고", "이며", "이다", "이", "가", "을", "를", "은", "는",
+             "의", "도", "만", "로", "과", "와", "에", "나", "랑", "뿐", "인"]
+HEADS = ["머리카락", "머릿결", "머리", "바닥", "색", "빛", "벽", "담"]
+
+
+@pytest.mark.parametrize("particle", PARTICLES)
+def test_each_particle_lets_a_one_syllable_mark_count(particle):
+    assert vf.finish_families(f"돌{particle}") == ["stone"]
+    assert vf.finish_families(f"조약돌{particle}") == ["stone"]
+    assert vf.finish_families(f"돌벽{particle}") == ["stone"]
+    assert vf.hair_lengths(f"긴머리{particle}") == ["long"]
+
+
+@pytest.mark.parametrize("head", HEADS)
+def test_each_head_noun_lets_a_one_syllable_mark_count(head):
+    assert vf.finish_families(f"돌{head}") == ["stone"]
+    assert vf.finish_families(f"조약돌{head}") == ["stone"]
+    assert vf.hair_colours(f"흰{head}") == ["light"]
+    assert vf.hair_lengths(f"긴{head}이") == ["long"]
+
+
+def test_the_particles_and_heads_are_exactly_the_tested_ones():
+    assert list(vf._PARTICLES) == PARTICLES and list(vf._HEADS) == HEADS
+
+
+def test_a_syllable_that_is_neither_head_nor_particle_stops_the_match():
+    for word in ("돌출", "돌고래", "조약돌출", "긴장", "흰자", "돌벽돌출"):
+        assert vf._marks(word, {"k": ("돌", "긴", "흰")}) == set(), word
+
+
+def test_a_masked_word_is_a_word_boundary():
+    # a mark found, or a not-mark, is masked with a space: the syllable after it starts a word
+    assert vf._marks("웨이브단발긴머리", vf._LENGTHS) == {"short", "long"}
+    assert vf._marks("웨이브스타일긴머리", vf._LENGTHS) == {"long"}
+    # without the mask, 긴 would follow 브 inside one word and not count
+    assert vf._marks("웨이브긴머리", vf._LENGTHS) == set()
+
+
+def test_an_ascii_mark_counts_only_as_a_whole_word():
+    assert vf.hair_lengths("an oblong face") == [] and vf.hair_lengths("long hair") == ["long"]
+    assert vf.finish_families("milestone markers") == [] and vf.finish_families("stone walls") == ["stone"]
+
+
+def test_no_not_mark_holds_another():
+    assert not [(a, b) for a in vf._NOT_MARKS for b in vf._NOT_MARKS if a != b and a in b]
+
+
 def test_the_one_syllable_and_eun_marks_are_the_bound_ones():
     # the marks the word-boundary rule binds: every one-syllable Korean mark and every mark that starts with 은; a new
     # one must be placed (a noun that ends compounds, or an adjective form that only starts a word)
