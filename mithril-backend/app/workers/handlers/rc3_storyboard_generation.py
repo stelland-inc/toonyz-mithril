@@ -32,6 +32,7 @@ from app.core import (
     rc3_step45_consistency,
     rc3_storyboard,
     rc4_fact_gate,
+    rc4_place_names,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -249,6 +250,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
             "runConfig": rc3_env_config.run_record(storyboard_doc.get("envConfig")),
         })
+        fact_gate_rooms: dict[str, dict[str, Any]] = {}
+        if settings.rc4_fact_gate_enabled:
+            fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
+            # The approved place records' own names for staging's zones, in everything 05 reads (never stored).
+            direction_doc = rc4_place_names.named(direction_doc, fact_gate_rooms)
         # W-1 (2026-11-19): each place's fixed elements and the rule that 05 names them and never places them.
         room_sets = (
             await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
@@ -347,11 +353,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         # no 05 call. Off: nothing is read or written.
         fact_gate_package: tuple[Any, Any] | None = None
         fact_gate_sources: dict[str, Any] | None = None
-        fact_gate_rooms: dict[str, dict[str, Any]] = {}
         if settings.rc4_fact_gate_enabled:
             fact_gate_package = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_sources = await live_asset_sources(runs, project_id, direction_doc)
-            fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
             fact_gate = rc4_fact_gate_service.storyboard_shots(
                 direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
                 frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms,

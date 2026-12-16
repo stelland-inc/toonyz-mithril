@@ -101,3 +101,58 @@ def test_staging_looks_from_the_side_the_owner_chose():
 
     assert "corridor" in through(from_inside) and "entryway" in through(from_outside)
     assert _staging({**doc, "viewpoints": {}}) == _staging(doc)
+
+
+# --- the names reach the request, and every reader of the facts says the same -------------------------------------------
+
+
+def _label_every_zone(direction):
+    """The approved rooms of the keyframe's environment, every staging zone of theirs named by the record, and the
+    Direction's shots bound to their place, as a real Direction's are."""
+    from tests import test_rc4_fact_gate as env
+
+    env._bind(direction)
+    for room in env.PLACES["rooms"].values():
+        for zone in room["pack"]["zones"]:
+            zone["label"] = f"RECORD-NAME {zone['zoneId']}"
+
+
+@pytest.mark.asyncio
+async def test_the_keyframe_request_says_the_record_s_names(monkeypatch):
+    from app.config import get_settings
+    from tests import test_rc4_fact_gate as env
+
+    monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+    env._fake_places(monkeypatch)
+    plain, *_ = await env._keyframe(monkeypatch, "S02_SH01", (env.SCENE_PACKAGE, None))
+    named, _, result, *_ = await env._keyframe(
+        monkeypatch, "S02_SH01", (env.SCENE_PACKAGE, None), lambda state: _label_every_zone(state.runs.direction))
+    assert result["status"] == "completed", named.queue.failures
+    (before, _), = plain.provider.requests
+    (after, _), = named.provider.requests
+    assert "RECORD-NAME" not in before.prompt and "RECORD-NAME zone_" in after.prompt
+    assert sg.PLACE_NAMES not in named.runs.direction  # the stored Direction never carries them
+
+
+def test_the_contract_compiled_from_the_stored_direction_is_the_keyframe_s(monkeypatch):
+    """The keyframe compiles from the named document, a later check from the stored one: one set of facts."""
+    from app.services import rc3_world_model as world_service
+    from app.services import rc4_fact_gate as gate_service
+    from app.services import rc4_render_contract as contract_service
+
+    read = []
+
+    def place_world(rooms, place_ids, heights=None):
+        return {"rooms": rooms}
+
+    def plan_only(doc, shot_id, record, handoff, aspect_ratio):
+        read.append((doc.get(sg.PLACE_NAMES), handoff))
+        raise LookupError("far enough")
+
+    monkeypatch.setattr(gate_service, "place_world", place_world)
+    monkeypatch.setattr(world_service, "plan_only", plan_only)
+    doc, rooms = _doc(), _rooms()
+    for given in (doc, place_names.named(doc, rooms)):
+        with pytest.raises(LookupError):
+            contract_service.compile_now(given, {}, {}, SHOT, built=None, rooms=rooms, keyframe_fixes=True)
+    assert read[0] == read[1] and read[0][0]["SCENE_03"]["zone_entry"] == "inside the front door"

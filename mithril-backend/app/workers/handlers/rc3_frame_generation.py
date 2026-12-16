@@ -43,6 +43,7 @@ from app.core import (
     rc3_step3_approvers,
     rc3_world_model,
     rc4_fact_gate,
+    rc4_place_names,
     rc4_identity_drift,
     rc4_render_contract,
     rc4_visual_facts,
@@ -210,6 +211,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
+            # The approved place records' own names for staging's zones, in everything below (never stored).
+            direction_doc = rc4_place_names.named(direction_doc, fact_gate_rooms)
             fact_gate = rc4_fact_gate_service.shot(
                 direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
                 keyframe_fixes=settings.rc3_keyframe_fixes_enabled,

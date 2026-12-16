@@ -39,6 +39,10 @@ def zone_names(direction_doc: dict[str, Any] | None, rooms: dict[str, dict[str, 
 
 
 def named(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
-    """The loaded document with the names on it (a copy); without any, the document itself."""
+    """The loaded document with the names on it (a copy); without any, or with them on it already, the document itself.
+    Every reader that is given the approved rooms reads the Direction through this, so a request, the fact check before
+    it and a later comparison all say the same. Never store the copy."""
+    if not direction_doc or sg.PLACE_NAMES in direction_doc:
+        return direction_doc
     names = zone_names(direction_doc, rooms)
     return {**direction_doc, sg.PLACE_NAMES: names} if names else direction_doc

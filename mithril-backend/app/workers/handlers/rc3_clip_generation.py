@@ -67,6 +67,7 @@ from app.core import (
     rc3_step3_approvers,
     rc3_voices,
     rc4_fact_gate,
+    rc4_place_names,
     rc4_render_contract,
     story_abilities,
 )
@@ -880,6 +881,10 @@ async def _generate_in(
     plan_doc = await runs.get_video_plan(*ids, plan_id)
     if not direction_doc or not storyboard_doc or not plan_doc or not plan_doc.get("plan"):
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
+    if settings.rc4_fact_gate_enabled:
+        # The approved place records' own names for staging's zones, as the keyframe was sent them (never stored).
+        direction_doc = rc4_place_names.named(
+            direction_doc, await rc4_fact_gate_service.approved_places(project_id))
     rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1 (off: nothing)
 
     frames = await runs.list_frames(*ids)

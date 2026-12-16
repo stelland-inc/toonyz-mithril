@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.core import rc3_handoff_carry, rc3_shot_spec, rc3_step3_approvers
+from app.core import rc3_handoff_carry, rc3_shot_spec, rc3_step3_approvers, rc4_place_names
 from app.core import rc4_fact_gate as gate
 from app.services import rc4_render_pins
 
@@ -73,6 +73,7 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
          earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers."""
     try:
+        direction_doc = rc4_place_names.named(direction_doc, rooms)
         spec = rc3_shot_spec.build(direction_doc, shot_id, set())
         facts = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes, partners=True,
                                                  viewpoint=True)
@@ -105,6 +106,7 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
     from app.core import rc3_step5_request_fixes as fixes
 
     try:
+        direction_doc = rc4_place_names.named(direction_doc, rooms)
         with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
