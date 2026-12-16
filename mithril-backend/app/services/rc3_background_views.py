@@ -1,13 +1,15 @@
 """Drawing and keeping the PD's background views (intent rc3-one-background-for-every-zone).
 
 One view is one paid Gemini image, drawn from the background's medium image as the reference so
-the materials, light and the door stay the same, booked on the credits ledger, uploaded to S3 and
+the materials and light stay the same (and, for a view from an exact camera of the approved layout, from the layout
+guide: ``rc3_posed_view``), booked on the credits ledger, uploaded to S3 and
 stored as an ``angles`` entry with ``rc3View``. The rc3-world route and
 ``scripts/rc3_draw_background_view.py`` both draw through here.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -18,6 +20,7 @@ from app.core import rc3_zone_views
 logger = logging.getLogger(__name__)
 
 VIEW_JOB_TYPE = "rc3_background_view"
+UPLOAD_WAITS = (1.0, 3.0)  # seconds between tries at storing a picture that is already paid for
 
 
 class BackgroundViewError(Exception):
@@ -36,16 +39,86 @@ def prompt_for(background: dict[str, Any], description: str) -> str:
     )
 
 
+async def layout_of(project_id: str, background: dict[str, Any]) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    """``(record, room key, approved room)``: the approved Step 3 layout whose place this background is. A view drawn
+    from an exact camera needs it; nothing about the place is guessed, so no approved layout is a refusal."""
+    from app.core import rc4_fact_gate as gate
+    from app.core.rc3_direction import BACKGROUND_PREFIX, _background_places
+    from app.services import rc4_fact_gate as places
+
+    rooms = await places.approved_places(project_id)
+    assets = [BACKGROUND_PREFIX + p for p in _background_places(background)]
+    keys = sorted({k for a in assets for k in gate.bound_rooms(rooms, a)})
+    record = places.place_world(rooms, assets) if len(keys) == 1 else None
+    if record is None:
+        raise BackgroundViewError("no_layout", "This place has no single approved place record with a layout: approve it "
+                                               "at Step 3 first, or draw the view without a camera")
+    return record, keys[0], rooms[keys[0]]
+
+
+def finishes_of(room: dict[str, Any]) -> str:
+    """The approved floor, ceiling and wall finishes, in the record's own words."""
+    shape = (room.get("pack") or {}).get("room") or {}
+    said = [f"{name}: {shape[name]}" for name in ("floor", "ceiling") if str(shape.get(name) or "").strip()]
+    names = {"N": "north wall", "E": "east wall", "S": "south wall", "W": "west wall"}
+    for key, wall in (room.get("walls") or {}).items():
+        value = ((wall or {}).get("finish") or {}).get("value")
+        words = (value.get("en") or next(iter(value.values()), "")) if isinstance(value, dict) else value
+        if str(words or "").strip():
+            said.append(f"{names.get(key, key)}: {words}")
+    return "; ".join(said)
+
+
+async def posed_request(project_id: str, background: dict[str, Any], description: str, pose: dict[str, Any],
+                        doors: dict[str, str] | None = None) -> dict[str, Any]:
+    """What a view from an exact camera of the approved layout sends: ``{prompt, guide, pose}``. Free."""
+    from app.core import rc3_posed_view as posed
+    from app.core import rc4_place_pack
+
+    record, room_key, room = await layout_of(project_id, background)
+    try:
+        view_plan = posed.plan(record, room_key, pose, doors)
+    except posed.PoseError as refused:
+        raise BackgroundViewError(refused.code, str(refused), 422) from refused
+    prompt = posed.prompt(record, view_plan, description=description, finishes=finishes_of(room),
+                          style=rc3_zone_views.style_of(rc3_zone_views.medium_angle(background)))
+    camera = {k: view_plan["camera"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
+    return {"prompt": prompt, "guide": posed.guide(record, view_plan),
+            "pose": {**camera, "roomKey": room_key, "layoutDigest": rc4_place_pack.layout_digest(room["pack"])}}
+
+
+async def _store(image: bytes, key: str, cost: float) -> str:
+    """Upload a picture that is already paid for. The upload is free, so a short network failure is tried again; a
+    paid picture was lost to one (Guardians ep.1, 2026-12-17)."""
+    from app.services.s3 import upload_image
+
+    for wait in (*UPLOAD_WAITS, None):
+        try:
+            return await upload_image(image, key, "image/png")
+        except Exception as exc:
+            if wait is None:
+                logger.warning(f"[RC3-VIEWS] a paid view could not be stored as {key}", exc_info=True)
+                raise BackgroundViewError(
+                    "store_error", f"The picture was drawn (${cost:.2f}) but could not be stored: "
+                                   f"{type(exc).__name__}"[:300], 502) from exc
+            await asyncio.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 async def draw_view(
-    runs: Any, project_id: str, background_id: str, name: str, description: str, user_id: str
+    runs: Any, project_id: str, background_id: str, name: str, description: str, user_id: str,
+    pose: dict[str, Any] | None = None, doors: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Draw (or redraw) the view ``name`` and store it; the stored view as the page shows it."""
+    """Draw (or redraw) the view ``name`` and store it; the stored view as the page shows it. With ``pose``, the camera
+    is that one, of the place's approved layout: the layout guide drawn from it is the first reference and the main
+    picture is only the look (``rc3_posed_view``). Without, as before: the main picture is the one reference."""
     from app.config import get_settings
+    from app.core import rc3_posed_view as posed
     from app.core.validators import validate_image_output
     from app.providers.image import gemini_image_provider
     from app.providers.image.base import ImageGenerateRequest
-    from app.services.credits import get_credit_cost, get_credits_service
-    from app.services.s3 import download_image, upload_image
+    from app.services.credits import get_credits_service
+    from app.services.s3 import download_image
 
     background = await runs.get_background(project_id, background_id)
     if not background:
@@ -56,16 +129,22 @@ async def draw_view(
     api_key = get_settings().gemini_api_key or ""
     if not api_key:
         raise BackgroundViewError("no_key", "No Gemini API key configured")
-    prompt = prompt_for(background, description)
-    reference = await download_image(medium["imageRef"])
+    camera = None
+    if pose is None:
+        prompt = prompt_for(background, description)
+        images, labels = [], [str(background.get("name") or "the place")]
+    else:
+        asked = await posed_request(project_id, background, description, pose, doors)
+        prompt, camera = asked["prompt"], asked["pose"]
+        images, labels = [asked["guide"]], [posed.GUIDE_LABEL, posed.LOOK_LABEL]
+    images.append(await download_image(medium["imageRef"]))
     request = ImageGenerateRequest(
-        prompt=prompt, reference_images=[reference], reference_labels=[str(background.get("name") or "the place")],
-        reference_roles=["background"], aspect_ratio="16:9", allow_fallback=False,
+        prompt=prompt, reference_images=images, reference_labels=labels,
+        reference_roles=["background"] * len(images), aspect_ratio="16:9", allow_fallback=False,
     )
     problem = gemini_image_provider.validate_request(request)
     if problem:
         raise BackgroundViewError("invalid_request", problem, 422)
-    cost = get_credit_cost("image", "gemini")
     try:
         image = await gemini_image_provider.generate_image(request, api_key)
     except Exception as exc:
@@ -84,12 +163,12 @@ async def draw_view(
         logger.warning(f"[RC3-VIEWS] could not book a view for {project_id}", exc_info=True)
     validate_image_output(image)
     key = f"mithril/{project_id}/backgrounds/{background_id}/view_{name}_{uuid.uuid4().hex[:10]}.png"
-    url = await upload_image(image, key, "image/png")
+    url = await _store(image, key, cost)
     drawn_at = int(time.time() * 1000)
     written = await runs.change_background_angles(
         project_id, background_id,
         lambda doc: rc3_zone_views.add_view(doc, name, description, url, prompt, drawn_at,
-                                            base_image_ref=medium["imageRef"]),
+                                            base_image_ref=medium["imageRef"], pose=camera),
     )
     if written is None:
         raise BackgroundViewError("not_found", "The background was removed while the view was drawn", 404)

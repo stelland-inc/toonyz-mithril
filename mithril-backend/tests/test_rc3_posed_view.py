@@ -1,0 +1,274 @@
+"""A view drawn from an exact camera of the approved layout (mandate 2026-12-17, Guardians ep.1 fix B).
+
+Two paid views came back with the main picture's camera and a door the place does not have. The layout guide is now
+the first reference, the main picture only the look, and the words come from the approved record. Invented data (P6).
+Offline and $0.
+"""
+
+from __future__ import annotations
+
+import io
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from PIL import Image
+
+from app.api.routes import rc3_world as route
+from app.core import rc3_posed_view as posed
+from app.core import rc3_world_guide, rc4_place_pack
+from app.core import rc3_world_model as wm
+from app.services import rc3_background_views as views
+from app.services import rc4_fact_gate as gate_service
+from tests import test_rc3_background_views as old
+
+FLAT, HALL = "room_flat", "room_hall"
+WEST = {"x": 3.7, "y": 1.2, "yaw": 270.0, "hfov": 75.0}
+DOOR = {"openingId": "door_front", "objectId": None, "kind": "door", "label": "front door", "height": 2.1,
+        "span": [[4.0, 0.55], [4.0, 1.45]], "hinge": [4.0, 1.45], "stagingIds": ["door_front"]}
+MASTER = {"viewId": "v_master", "imageRef": "https://cdn/medium.webp", "role": "master", "size": None, "crops": {},
+          "pose": {"x": 2.0, "y": 0.3, "z": 1.4, "yaw": 0.0, "hfov": 75.0}, "lookOnly": False, "peopleCheck": None,
+          "faces": None, "baseImageRef": None}
+
+
+def _entry(polygon, leads, into, objects, **over):
+    return {"frameId": "frm_flat", "room": {"polygon": polygon, "height": 2.4, "floor": "oak boards", "ceiling": "white"},
+            "openings": [{**DOOR, "leadsTo": leads, "swingInto": into}], "objects": objects, "designs": [], "zones": [],
+            "bindings": [], "views": [], "items": [], **over}
+
+
+def _thing(name, box, z=(0, 0.5)):
+    return {"objectId": name, "box": list(box), "z": list(z), "designId": None, "rotation": None, "anchor": "floor"}
+
+
+def rooms():
+    """A flat (4 by 5 m) with a bed on its west wall and a window north; a hallway east of its front door."""
+    flat = _entry([[0, 0], [4, 0], [4, 5], [0, 5]], HALL, "here",
+                  [_thing("obj_bed", (0.1, 1.5, 2.0, 3.0)), _thing("obj_window", (1, 4.9, 2, 5), (1, 2))],
+                  bindings=[{"assetId": "BG:L1"}], views=[MASTER])
+    hall = _entry([[4, 0], [8, 0], [8, 2], [4, 2]], FLAT, FLAT, [_thing("obj_shelf", (7.5, 0.2, 7.9, 1.0))],
+                  bindings=[{"assetId": "BG:L2"}])
+    walls = {"N": {"finish": {"value": {"en": "white plaster"}}}, "W": {"finish": {"value": None}}}
+    words = {"obj_bed": "bed", "obj_window": "window", "obj_shelf": "shoe shelf"}
+    return {key: {"state": "approved", "pack": pack, "walls": walls, "name": {"value": {"en": name}},
+                  "objectWords": {o["objectId"]: {"label": {"en": words[o["objectId"]]}} for o in pack["objects"]}}
+            for key, pack, name in ((FLAT, flat, "flat"), (HALL, hall, "hallway"))}
+
+
+def record():
+    return gate_service.place_world(rooms(), ["BG:L1"])
+
+
+# --- the words and the guide come from the approved record ------------------------------------------------------------
+
+
+def test_the_words_name_what_this_camera_sees_and_what_it_does_not():
+    text = posed.prompt(record(), posed.plan(record(), FLAT, WEST), style="Clean webtoon art.", finishes="floor: oak",
+                        description="the bed side")
+    assert text.startswith("Clean webtoon art.\nDraw the empty flat from one exact camera")
+    assert "looking west" in text and "In this picture, left to right: bed" in text
+    assert "NOT in this picture, because the camera looks away from them: front door, window." in text
+    assert "Finishes: floor: oak." in text and "add no door, window, archway or furniture" in text
+    assert "the bed side. Where this note and image 1 differ, image 1 is right." in text
+    assert "front door exactly as in the reference" not in text and "no people" in text
+    assert "shoe shelf" not in text  # the hallway's, behind a closed door
+
+
+def test_a_bare_view_says_the_picture_has_no_door_at_all():
+    bare = {"x": 7.0, "y": 1.0, "yaw": 0.0, "hfov": 40.0}
+    text = posed.prompt(record(), posed.plan(record(), HALL, bare))
+    assert "only plain walls, the floor and the ceiling" in text and text.count("this picture has none") == 1
+
+
+def test_the_guide_is_the_keyframe_s_own_projection_of_the_empty_place():
+    view_plan = posed.plan(record(), FLAT, WEST)
+    png = posed.guide(record(), view_plan)
+    assert png == posed.guide(record(), view_plan) == rc3_world_guide.render(record(), view_plan, (1280, 720))
+    assert Image.open(io.BytesIO(png)).size == (1280, 720)
+    assert png != posed.guide(record(), posed.plan(record(), FLAT, {**WEST, "yaw": 0.0}))
+
+
+def test_a_door_is_closed_unless_asked_and_only_a_doorway_of_the_layout_can_be_opened():
+    east = {"x": 2.0, "y": 1.0, "yaw": 90.0}
+    assert "front door (a door, closed)" in posed.prompt(record(), posed.plan(record(), FLAT, east))
+    opened = posed.plan(record(), FLAT, east, {"door_front": "open"})
+    assert "front door (a door, open)" in posed.prompt(record(), opened) and opened["view"]["rooms"] == [FLAT, HALL]
+    for doors in ({"door_back": "open"}, {"door_front": "broken"}, ["door_front"]):
+        with pytest.raises(posed.PoseError) as refused:
+            posed.plan(record(), FLAT, east, doors)
+        assert refused.value.code == "bad_door"
+
+
+@pytest.mark.parametrize("pose, code", [
+    ({**WEST, "x": 4.5}, "outside_room"), ({**WEST, "y": -1.0}, "outside_room"), ({**WEST, "hfov": 5.0}, "bad_pose"),
+    ({**WEST, "pitch": 80.0}, "bad_pose"), ({**WEST, "z": 0.0}, "bad_pose"), ({"x": 1.0, "y": 1.0}, "bad_pose"),
+    ({**WEST, "yaw": float("nan")}, "bad_pose"), ({**WEST, "x": True}, "bad_pose"), (None, "bad_pose"),
+])
+def test_a_camera_the_layout_cannot_give_is_refused(pose, code):
+    with pytest.raises(posed.PoseError) as refused:
+        posed.plan(record(), FLAT, pose)
+    assert refused.value.code == code
+
+
+# --- which cameras the shots need --------------------------------------------------------------------------------------
+
+
+def _need(shot_id, room, x, y, yaw, doors=None, hfov=50.0):
+    rec = record()
+    camera = {"x": x, "y": y, "z": 1.5, "yaw": float(yaw), "hfov": hfov, "pitch": 0.0,
+              "room": wm.room_of(rec, (x, y))}
+    return {"shotId": shot_id, "room": room, "camera": camera,
+            "view": wm.view(rec, camera, {}, {"door_front": "closed", **(doors or {})}, posed.ASPECT)}
+
+
+def test_one_picture_serves_every_shot_that_looks_about_the_same_way():
+    open_door = {"door_front": "open"}
+    needs = [_need("S1", FLAT, 6.5, 1.0, 270, open_door), _need("S2", FLAT, 6.0, 1.2, 255, open_door),
+             _need("S3", FLAT, 3.5, 1.5, 280), _need("S4", HALL, 5.0, 1.0, 90)]
+    found = posed.propose(record(), needs)
+    assert [(f["room"], f["shots"]) for f in found] == [(FLAT, ["S1", "S2", "S3"]), (HALL, ["S4"])]
+    for f in found:
+        posed.checked_pose(record(), f["room"], f["pose"])  # each is a camera draw_view accepts
+    # with those pictures approved, the gate's own rule finds one for every shot
+    rec = record()
+    rec["pictures"] += [{"pictureId": f"new{i}", "room": f["room"], "pose": f["pose"], "crops": {}, "lookOnly": False}
+                        for i, f in enumerate(found)]
+    for n in needs:
+        refs = wm.choose_references(rec, n["camera"], n["view"], posed.ASPECT)
+        plan = {"camera": n["camera"], "view": n["view"], "references": refs}
+        assert n["room"] not in dict(gate_service.uncovered_rooms(rec, plan)), n["shotId"]
+
+
+def test_shots_looking_opposite_ways_need_two_pictures_and_an_unknown_room_none():
+    found = posed.propose(record(), [_need("S1", FLAT, 3.5, 1.5, 270), _need("S2", FLAT, 0.5, 1.0, 90),
+                                     {**_need("S3", FLAT, 0.5, 1.0, 90), "room": "room_gone"}])
+    assert sorted(s for f in found for s in f["shots"]) == ["S1", "S2"] and len(found) == 2
+    assert posed.propose(record(), []) == []
+
+
+def test_the_needs_are_read_with_the_gate_s_own_plan_and_request_fixes(monkeypatch):
+    """The cameras proposed are for the cameras the storyboard's gate plans, under the same switches; a shot that cannot
+    be placed is left to its own hold."""
+    from app.core import rc3_handoff_carry, rc4_fact_gate
+    from app.core import rc3_step5_request_fixes as fixes
+    from app.services import rc3_world_model as world_service
+
+    need, inside = _need("S1", HALL, 5.0, 1.0, 90), []
+    seen = {"camera": need["camera"], "view": need["view"],
+            "references": wm.choose_references(record(), need["camera"], need["view"], posed.ASPECT)}
+
+    def plan_only(doc, shot_id, rec, handoff, aspect_ratio):
+        inside.append((shot_id, rec["placeKey"], handoff, aspect_ratio))
+        return {"ok": shot_id == "S1", "plan": seen, "trace": {"reason": "WORLD_UNPLACED"}}
+
+    primed = []
+    monkeypatch.setattr(fixes, "prime", lambda doc: primed.append(doc.get("id")))
+    monkeypatch.setattr(world_service, "plan_only", plan_only)
+    monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", lambda doc, shot_id, first_frame: {"first": first_frame})
+    monkeypatch.setattr(rc4_fact_gate, "_place_ids", lambda doc, shot_id, frame: ["BG:L9" if shot_id == "S3" else "BG:L1"])
+    doc = {"id": "d1", "direction": {"shots": [{"shot_id": "S1"}, {"shot_id": "S2"}, {"shot_id": "S3"}, {}, None]}}
+    needs = gate_service.view_needs(doc, rooms(), keyframe_fixes=True, aspect_ratio="9:16")
+    assert [(n["shotId"], n["room"], n["why"], n["aspect"]) for n in needs] == [("S1", HALL, "none", 9 / 16)]
+    assert inside == [("S1", "BG:L1", {"first": True}, "9:16"), ("S2", "BG:L1", {"first": True}, "9:16")]
+    assert primed == ["d1"]
+    assert gate_service.view_needs({}, rooms(), keyframe_fixes=True) == []
+
+
+# --- the paid step -----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def world(monkeypatch):
+    base = old.fake_world(monkeypatch)
+    base.rooms = rooms()
+    base.runs.backgrounds["bg1"]["matchedLocationId"] = "L1"
+
+    async def approved(project_id, strict=False):
+        return base.rooms
+
+    monkeypatch.setattr(gate_service, "approved_places", approved)
+    monkeypatch.setattr(views, "UPLOAD_WAITS", (0.0, 0.0))
+    return base
+
+
+USER = SimpleNamespace(uid="u1", name="PD Kim", email=None)
+pytestmark = pytest.mark.usefixtures("rc3_world_access_allowed")
+
+
+def ask(**over):
+    body = {"action": "draw", "view_name": "west", "description": "the bed side", "pose": WEST, **over}
+    return route.BackgroundViewRequest(project_id="p1", background_id="bg1", **body)
+
+
+@pytest.mark.asyncio
+async def test_a_view_with_a_camera_sends_the_layout_first_and_the_main_picture_as_the_look(world):
+    drawn = await route.background_views(ask(), USER)
+    (sent,) = world.provider.requests
+    assert sent.reference_images[0] == posed.guide(record(), posed.plan(record(), FLAT, WEST))
+    assert len(sent.reference_images) == 2 and sent.reference_labels == [posed.GUIDE_LABEL, posed.LOOK_LABEL]
+    assert sent.reference_roles == ["background", "background"] and sent.allow_fallback is False
+    assert sent.prompt.startswith("2D 한국 웹툰풍.") and "floor: oak boards; ceiling: white; north wall: white plaster" in \
+        sent.prompt
+    digest = rc4_place_pack.layout_digest(rooms()[FLAT]["pack"])
+    assert drawn["pose"] == {**WEST, "z": 1.5, "pitch": 0.0, "roomKey": FLAT, "layoutDigest": digest}
+    listed = await route.background_views(ask(action="list", pose=None), USER)
+    assert listed["views"][0]["pose"] == drawn["pose"] and len(world.booked) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_view_without_a_camera_is_drawn_as_before(world):
+    drawn = await route.background_views(ask(pose=None), USER)
+    (sent,) = world.provider.requests
+    assert len(sent.reference_images) == 1 and sent.prompt == views.prompt_for(old.room(), "the bed side")
+    assert "pose" not in drawn
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change, code, status", [
+    (lambda w: w.rooms.clear(), "no_layout", 409),
+    (lambda w: w.rooms[HALL]["pack"]["bindings"].append({"assetId": "BG:L1"}), "no_layout", 409),  # two places: which?
+    (lambda w: w.runs.backgrounds["bg1"].pop("matchedLocationId"), "no_layout", 409),
+])
+async def test_nothing_is_paid_when_the_place_has_no_one_approved_layout(world, change, code, status):
+    change(world)
+    with pytest.raises(HTTPException) as refused:
+        await route.background_views(ask(), USER)
+    assert refused.value.status_code == status and refused.value.detail["code"] == code
+    assert world.provider.requests == [] and world.booked == [] and world.runs.writes == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over", [{"pose": {**WEST, "x": 9.0}}, {"doors": {"door_back": "open"}}])
+async def test_nothing_is_paid_for_a_camera_outside_the_layout(world, over):
+    with pytest.raises(HTTPException) as refused:
+        await route.background_views(ask(**over), USER)
+    assert refused.value.status_code == 422 and world.provider.requests == [] and world.runs.writes == 0
+
+
+@pytest.mark.asyncio
+async def test_a_paid_picture_survives_a_short_storage_failure(world, monkeypatch):
+    tries = []
+
+    async def upload(data, key, content_type="image/png"):
+        tries.append(key)
+        if len(tries) < 3:
+            raise ConnectionError("network down")
+        return f"https://cdn/{key}"
+
+    monkeypatch.setattr("app.services.s3.upload_image", upload)
+    drawn = await route.background_views(ask(), USER)
+    assert len(tries) == 3 and len(set(tries)) == 1 and drawn["imageRef"].endswith(tries[0])
+    assert len(world.provider.requests) == 1 and len(world.booked) == 1  # stored again, never drawn again
+
+
+@pytest.mark.asyncio
+async def test_a_picture_that_cannot_be_stored_is_a_clear_refusal_and_never_redrawn(world, monkeypatch):
+    async def upload(data, key, content_type="image/png"):
+        raise ConnectionError("network down")
+
+    monkeypatch.setattr("app.services.s3.upload_image", upload)
+    with pytest.raises(HTTPException) as refused:
+        await route.background_views(ask(), USER)
+    assert refused.value.status_code == 502 and refused.value.detail["code"] == "store_error"
+    assert "was drawn" in refused.value.detail["message"]
+    assert len(world.provider.requests) == 1 and len(world.booked) == 1 and world.runs.writes == 0

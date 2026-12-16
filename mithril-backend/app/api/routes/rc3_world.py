@@ -10,11 +10,11 @@ who acted comes from the session.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_project_and_series_access
@@ -822,11 +822,27 @@ async def identity_states(request: IdentityStateRequest, user: AuthenticatedUser
 _VIEW_ACTIONS = ("list", "draw", "describe", "remove")
 
 
+class ViewPose(BaseModel):
+    """Metres and degrees (clockwise from north) in the approved place record's own layout."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    x: float
+    y: float
+    yaw: float
+    z: float | None = None
+    hfov: float | None = None
+    pitch: float | None = None
+
+
 class BackgroundViewRequest(ProjectRequest):
     action: str
     background_id: str | None = None
     view_name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
     description: str | None = Field(default=None, max_length=600)
+    # The exact camera of the place's approved layout to draw from (rc3_posed_view); none: as before, words only.
+    pose: ViewPose | None = None
+    doors: dict[str, Literal["closed", "ajar", "open"]] | None = None
 
 
 def _require_zone_views() -> None:
@@ -871,7 +887,8 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
             # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
             await enforce_spend(user.uid, "rc3_image_draw")
             return await views.draw_view(runs, request.project_id, request.background_id, request.view_name,
-                                         description, user.uid)
+                                         description, user.uid,
+                                         pose=request.pose.model_dump() if request.pose else None, doors=request.doors)
         return await views.change_view(runs, request.project_id, request.background_id, request.view_name,
                                        description if request.action == "describe" else None)
     except views.BackgroundViewError as refused:

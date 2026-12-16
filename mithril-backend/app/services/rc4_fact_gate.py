@@ -603,6 +603,45 @@ def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] |
     return out
 
 
+def view_needs(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, *,
+               keyframe_fixes: bool, aspect_ratio: Any = None) -> list[dict[str, Any]]:
+    """``_view_needs`` under the request fixes the storyboard's gate plans with (``storyboard_shots``), so both choose
+    the same cameras."""
+    from app.config import get_settings
+    from app.core import rc3_door_hands_off as hands_off
+    from app.core import rc3_step5_request_fixes as fixes
+
+    with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
+        fixes.prime(direction_doc)
+        return _view_needs(direction_doc, rooms, keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio)
+
+
+def _view_needs(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, *,
+                keyframe_fixes: bool, aspect_ratio: Any) -> list[dict[str, Any]]:
+    """Every place some shot sees with no approved picture of it looking that way (the gate's FACT_VIEW_MISSING on a
+    room with a record), as the shot's camera sees it: ``[{shotId, room, why, camera, view, aspect, record}]``, for
+    ``rc3_posed_view.propose``. Free; a shot that cannot be placed holds for another reason and needs no picture yet."""
+    from app.core import rc3_handoff_carry
+    from app.services import rc3_world_model as world_service
+
+    out: list[dict[str, Any]] = []
+    shots = ((direction_doc or {}).get("direction") or {}).get("shots") or []
+    for shot_id in [s["shot_id"] for s in shots if isinstance(s, dict) and s.get("shot_id")]:
+        place_ids = gate._place_ids(direction_doc, shot_id, None)
+        record = None if world_missing(rooms, place_ids, shot_id) else place_world(rooms, place_ids)
+        if record is None:
+            continue
+        handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
+        planned = world_service.plan_only(direction_doc, shot_id, record, handoff, aspect_ratio)
+        if not (planned or {}).get("ok"):
+            continue
+        plan = planned["plan"]
+        out += [{"shotId": shot_id, "room": room, "why": why, "camera": plan["camera"], "view": plan["view"],
+                 "aspect": world_service._aspect(aspect_ratio), "record": record}
+                for room, why in uncovered_rooms(record, plan)]
+    return out
+
+
 # Review M3: a layout that cannot be read is Step 3's (the place record); staging that cannot be filmed is Step 4's.
 _UNPLACED_STEP = {"WORLD_UNPLACED": "step3", "WORLD_NO_STAGING": "step4", "WORLD_NO_RECORD": "step3",
                   "WORLD_NOT_APPROVED": "step3", "WORLD_ERROR": "step3"}
