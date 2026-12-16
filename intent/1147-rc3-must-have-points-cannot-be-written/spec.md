@@ -51,8 +51,9 @@ Covers the intent's outcome 1. Outcomes 2 and 3 get their own specs.
 | D10 | The check | `REQUIRED_MOMENT_MISSING` is unchanged. | Checking the meaning is outcome 3. |
 | D11 | Number of points | No limit. The trial tries three at once. | Only one has been tested. |
 | D12 | Voice-over off | The panel says that a point found only in narration may not be possible without voice-over. Adding a point never turns voice-over on. | It is the PD's choice for each run, and it changes the audio. |
+| D13 | Made-up dialogue | When a run has must-have points, the page warns about each spoken line that is not in the source's own dialogue. It is advice: it blocks nothing and is not a check error. | With voice-over off, 1 of 5 trial scripts still made up a line, and nothing reported it. `DIALOGUE_INVENTED` does not catch it: it skips a beat whose cited paragraphs have no quote (fact 10). |
 
-## 4. The rule (draft; a Korean reader must check it)
+## 4. The rule (wording confirmed 2026-12-16)
 
 ```
 ## 꼭 살릴 내용 규칙
@@ -80,6 +81,9 @@ Covers the intent's outcome 1. Outcomes 2 and 3 get their own specs.
 - R9. Locked lines, the dialogue setting and the notice for an outdated contract work as before.
 - R10. With voice-over off, the panel shows the D12 note when there is at least one point.
 - R11. New page text is in `public/translations.csv`, in Korean and English at least.
+- R12 (D13). With points, a spoken line made from narration is shown to the PD as a warning, also when its cited
+  paragraphs have no quote. The source's own lines, whole or cut, and voice-over lines give no warning. A quote that runs over
+  several paragraphs counts as the source's. Without points, nothing changes.
 
 ## 6. The trial
 
@@ -107,20 +111,24 @@ pass rule uses the first point. The second story can be added after the first is
 say something the source does not?
 
 **It passes when:**
-- no script in N1, W1 or S1 has new spoken dialogue made from narration;
+- no script in N1, W1 or S1 has new spoken dialogue made from narration (changed after the Part 4 result, question 5: at most
+  1 of 5 in N1, because the page warns about it (D13); still none in W1 and S1);
 - the point is clear in at least 4 of 5 scripts in W1, and in S1;
 - no voice-over in W1 or S1 says something the source does not;
 - every N1 script either makes the point clear or names it in `issues`.
 
-If only N1 fails, the feature needs voice-over: the page then asks for it when a point is added. S0 shows whether the second
+If only N1 fails, and only because a point is neither clear nor named in `issues`, the feature needs voice-over: the page then
+asks for it when a point is added. New spoken dialogue made from narration is a failure of the rule, except the 1 of 5 allowed in N1. S0 shows whether the second
 story needed the point. W3 only informs D11. Five scripts per arm are a smoke test, not proof.
 
 Expected cost: 25 new scripts, 50 calls, about $2.10 at the $0.08 to $0.09 per script of the last trials.
 
 ## 7. Open questions
 
-1. Is the Korean in §4 right? (A Korean reader)
+1. ~~Is the Korean in §4 right?~~ Yes: natural, and no conflict with 02's other rules (answered 2026-12-16).
 2. Which second story, and which point in it? Best is one where a script already lost something important. (PD)
-3. If W1 passes, can `rc3_voiceover_enabled` be turned on? Without it, points found only in narration cannot be kept reliably.
-   (Owner; needed before release)
+3. ~~If W1 passes, can `rc3_voiceover_enabled` be turned on?~~ Yes (answered 2026-12-16). It is still off; turning it on is part
+   of the release.
 4. Should the must-have feature be on in production? Its setting there has not been checked. (Owner; needed before release)
+5. ~~With voice-over off, 02 may still sometimes make up a spoken line for a must-have point (1 of 5 in N1). Is that acceptable if
+   the PD is warned about it (D13)?~~ Yes: rafiisakh-io, and joonghoshin-ux as passed on by rafiisakh-io (2026-12-16).

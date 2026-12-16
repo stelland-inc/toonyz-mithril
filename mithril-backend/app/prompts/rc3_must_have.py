@@ -1,7 +1,7 @@
 """RC3 02: the must-have rule (#1147). Mithril's own block, appended in Python; ``02_adaptation_script.txt`` is not changed.
 
-It is added to 02 only when the editorial contract carries ``must_keep_source_refs``. The draft wording needs a Korean
-reader's check before release (spec §4, open question 1).
+It is added to 02 only when the editorial contract carries ``must_keep_source_refs``. The wording was
+confirmed on 2026-12-16 (spec §4).
 """
 
 MUST_HAVE_RULE = (
