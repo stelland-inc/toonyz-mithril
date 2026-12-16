@@ -201,11 +201,12 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument(f"--{name}")
         p.add_argument("--frames", help="a JSON list of frame docs (with shotId), in shot order")
     rep.add_argument("--json", help="also write the report as JSON here")
-    sco.add_argument("--out", required=True, help="the scored frames, as a local JSON list")
-    sco.add_argument("--cache", required=True, help="a local JSON file for the face crop embeddings")
+    sco.add_argument("--out", help="the scored frames, as a local JSON list")
+    sco.add_argument("--cache", help="a local JSON file for the face crop embeddings")
     sco.add_argument("--max-frames", type=int, default=30)
     sco.add_argument("--user", help="book the crop calls on the credits ledger under this user")
     sco.add_argument("--confirm-paid", action="store_true", help="the owner approved this run's card")
+    sco.add_argument("--dry-run", action="store_true", help="$0: print what would be scored and the most calls, then stop")
     auc_p = sub.add_parser("auc", help="no spend")
     auc_p.add_argument("--frames", required=True)
     auc_p.add_argument("--labels", required=True)
@@ -224,7 +225,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"AUC: {value:.3f} ({verdict} the audit's {drift.AUC_READY}; a gate still needs the owner's word)")
         return 0
 
+    if args.command == "score" and args.dry_run:
+        frames, bound = plan(_frames(parser, args), max(1, args.max_frames))
+        print(f"Dry run, no call made: {bound['frames']} frames could be scored ({', '.join(str(f.get('shotId')) for f in frames)}), "
+              f"{bound['people']} people: at most {bound['maxCropCalls']} crop calls and {bound['maxEmbedCalls']} embeddings")
+        return 0
+
     if args.command == "score":
+        if not args.out or not args.cache:
+            parser.error("score needs --out and --cache")
         if not args.confirm_paid:
             parser.error("score makes paid crop and embedding calls: run it only on an approved run card, with "
                          "--confirm-paid")

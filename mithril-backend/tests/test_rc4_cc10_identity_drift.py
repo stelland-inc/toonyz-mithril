@@ -763,6 +763,8 @@ def test_the_score_command_refuses_without_the_paid_confirmation(tmp_path, monke
         (["score", "--frames", str(source), "--project", "p", "--out", "o", "--cache", "c", "--max-frames", "0",
           "--confirm-paid"], "--max-frames"),
         (["score", "--frames", str(source), "--out", "o", "--cache", "c", "--confirm-paid"], "--project"),
+        (["score", "--frames", str(source), "--project", "p", "--cache", "c", "--confirm-paid"], "--out and --cache"),
+        (["score", "--frames", str(source), "--project", "p", "--out", "o", "--confirm-paid"], "--out and --cache"),
     ):
         with pytest.raises(SystemExit):
             script.main(argv)
@@ -888,3 +890,17 @@ def test_read_labels(tmp_path):
     path = tmp_path / "l.csv"
     path.write_text("shot_id,entity_id,label\n S1 , A ,1\nS2,B,0\nS3,C,\nS4,D,yes\n")
     assert script.read_labels(str(path)) == {("S1", "A"): True, ("S2", "B"): False}
+
+
+def test_the_dry_run_counts_and_calls_nothing(tmp_path, monkeypatch, capsys):
+    from scripts import rc3_identity_drift_report as script
+
+    fakes = Fakes(monkeypatch)
+    source = tmp_path / "frames.json"
+    source.write_text(json.dumps([_drawn("S1", ["A", "B"]), {"shotId": "S2"}, _drawn("S3", ["A"])]))
+    assert script.main(["score", "--frames", str(source), "--dry-run"]) == 0
+    assert ("Dry run, no call made: 2 frames could be scored (S1, S3), 3 people: at most 6 crop calls and 5 embeddings"
+            in capsys.readouterr().out)
+    assert script.main(["score", "--frames", str(source), "--dry-run", "--max-frames", "0"]) == 0
+    assert "1 frames could be scored (S1)" in capsys.readouterr().out
+    assert fakes.crops == fakes.embeds == fakes.downloads == [] and list(tmp_path.iterdir()) == [source]
