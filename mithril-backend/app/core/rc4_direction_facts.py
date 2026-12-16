@@ -62,15 +62,16 @@ TRANSITIONS: tuple[dict[str, Any], ...] = (
         "id": "waking",
         # Review M1, N2, N3: a person waking up (sleep or eyes in the words, or 깬다 with its subject), never 깨다 of a
         # thing ("컵을 깬다"), waking someone else ("잠에서 깨운다", "wakes up her brother", "Mina wakes Jun"), the idiom
-        # "눈이 번쩍 뜨이다" (a realisation), "in the wake of", or a past waking ("who woke an hour ago").
+        # "눈이 번쩍 뜨이다" (a realisation, in any of its forms: 뜨인다, 뜨였다, 뜨입니다, 뜨여, 뜨일, 뜨임), "in the wake
+        # of", or a past waking ("who woke an hour ago").
         "doing": re.compile(
-            r"깨어\s*나|깨어난|잠에서\s*(?:깨(?![우운웠])|깬|깼)|잠을\s*(?:깨(?![우운웠])|깬|깼)|번쩍\s*(?:뜨(?![이인였])|뜬|떴)|"
+            r"깨어\s*나|깨어난|잠에서\s*(?:깨(?![우운웠])|깬|깼)|잠을\s*(?:깨(?![우운웠])|깬|깼)|번쩍\s*(?:뜨(?![이인였입여일임])|뜬|떴)|"
             r"[가-힣]+(?:가|이|는|은)\s+깬다|눈을\s*(?:뜬다|뜨며|뜨고|떴다)|"
             r"\bwak(?:e|es|ing)\s+up\b(?!\s+(?:her|his|him|them|their|the|a|an|(?-i:[A-Z])))|\bwak(?:e|es|ing)\s+from\b"
             r"|\bwak(?:es|ing)\b(?!\s+(?:of|up|from|him|her|them|his|their|the|a|an)\b)(?!\s+(?-i:[A-Z]))|\bwake\b(?=\s+(?:as|when|to|with|at)\b)"
             r"|\bawaken(?:s|ing)?\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
         "result": re.compile(
-            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였])|떠|떴)|"
+            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였입여일임])|떠|떴)|"
             r"깨어\s*(?:있|난|나)|잠에서\s*깬|"
             r"\beyes?\s+(?:are\s+|is\s+|wide\s+|snap\s+|snaps\s+|flying\s+|fly\s+)*open\b|\bwide[-\s]+(?:\w+\s+)?eyes\b|"
             r"\bwide[-\s]eyed\b|\bawake\b|\bwak(?:es|ing)\s+up\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),

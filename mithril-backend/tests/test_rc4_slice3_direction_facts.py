@@ -499,9 +499,20 @@ def test_only_the_switched_route_writes_a_stand_and_none_reads_as_before(registe
     ({"entry_state": "Wide-eyed, Mina stands up.", "purpose": "In the wake of the crash."}, False),
     ({"entry_state": "Mina, who woke an hour ago, is awake."}, False),
     ({"entry_state": "눈을 크게 뜬 미나.", "purpose": "그 말에 눈이 번쩍 뜨인다."}, False),
+    # The idiom in its polite and other forms is a realisation, never a waking (run 2026-12-16, S02_SH02).
+    ({"entry_state": "침대 위에서 넋이 나간 표정으로 굳어 있던 나린의 눈이 번쩍 뜨입니다."}, False),
+    ({"entry_state": "그 말에 미나의 눈이 번쩍 뜨여 고개를 든다."}, False),
+    ({"entry_state": "눈이 번쩍 뜨일 만큼 놀란 미나."}, False),
 ])
 def test_the_first_moment_reads_the_whole_start_and_only_a_real_waking(fields, held):
     assert bool(dfacts.first_moment(_shot(**fields), "S1")) is held
+
+
+@pytest.mark.parametrize("text", ["침대에 누운 미나가 눈을 번쩍 뜬다.", "누워 있던 미나의 눈이 번쩍 뜨고 숨을 몰아쉰다.",
+                                  "잠든 미나가 눈을 번쩍 떴다."])
+def test_a_waking_written_after_the_idiom_fix_still_holds(text):
+    """The idiom's forms are left out, never the waking itself: an eyes-open start still holds."""
+    assert bool(dfacts.first_moment(_shot(entry_state=text), "S1")) is True
 
 
 def test_a_waking_shot_s_keyframe_request_says_the_instant_before():
