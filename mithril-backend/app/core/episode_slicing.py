@@ -206,3 +206,78 @@ def ends_at_sentence_boundary(text: str, end: int) -> bool:
     if not tail:
         return False
     return tail[-1] in _TERMINATORS
+
+
+_NEAREST_SENTENCE_END_WINDOW = 20
+
+# Zero-width characters the splitter's normalizer already ignores (`_normalize_char`).
+_ZERO_WIDTH = "\u200b\ufeff"
+
+
+def _is_blank(ch: str) -> bool:
+    return ch.isspace() or ch in _ZERO_WIDTH
+
+
+def _rstrip_blanks(text: str) -> str:
+    end = len(text)
+    while end and _is_blank(text[end - 1]):
+        end -= 1
+    return text[:end]
+
+
+def extend_over_closers(text: str, end: int) -> int:
+    """Move `end` past any terminators and closing marks directly after it (#1141 D2).
+
+    A match for a cliffhanger sentence may stop before its final `.` or `”` when
+    the model left them out; the cut belongs after them.
+    """
+    end = max(end, 0)
+    while end < len(text) and (text[end] in _TERMINATORS or text[end] in _CLOSERS):
+        end += 1
+    if end and text[end - 1] in _CLOSERS:
+        while end < len(text) and text[end] in _ZERO_WIDTH:
+            end += 1
+    return end
+
+
+def is_whole_cut(text: str, end: int) -> bool:
+    """True when a cut at `end` is at the end of the text, or follows a terminator or
+    closing mark and is followed by whitespace (#1141 D4).
+
+    Stricter than `ends_at_sentence_boundary`, which accepts a cut that leaves a
+    closing quote behind. That function is unchanged: reading batches use it.
+    """
+    if end >= len(text):
+        return True
+    if end <= 0:
+        return False
+    tail = _rstrip_blanks(text[:end])
+    if not tail or (tail[-1] not in _TERMINATORS and tail[-1] not in _CLOSERS):
+        return False
+    return _is_blank(text[end]) or _is_blank(text[end - 1])
+
+
+def _is_sentence_end(text: str, end: int) -> bool:
+    """A whole cut whose text before it ends in a terminator once closers are peeled."""
+    # The end itself sits right after the punctuation, not after the space that follows it.
+    if not is_whole_cut(text, end) or _is_blank(text[min(end, len(text)) - 1]):
+        return False
+    tail = _rstrip_blanks(text[:end])
+    while tail and tail[-1] in _CLOSERS:
+        tail = tail[:-1]
+    return bool(tail) and tail[-1] in _TERMINATORS
+
+
+def nearest_sentence_end(text: str, end: int, window: int = _NEAREST_SENTENCE_END_WINDOW) -> int:
+    """Move a fuzzy `end` that is inside a sentence to the nearest sentence end (#1141 D3).
+
+    Looks `window` characters either side; on a tie the later end wins. With none
+    in range, `end` is returned unchanged.
+    """
+    if _is_sentence_end(text, end):
+        return end
+    for distance in range(1, window + 1):
+        for candidate in (end + distance, end - distance):
+            if 0 < candidate <= len(text) and _is_sentence_end(text, candidate):
+                return candidate
+    return end
