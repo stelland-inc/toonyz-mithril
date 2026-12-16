@@ -17,6 +17,11 @@ const GET = {
       { lineId: 'L002', text: '약속이야.', sourceRef: 'P0002' },
     ],
     moments: [{ momentId: 'M-P0003-1', sourceRefs: ['P0003'], description: '늦잠 → 지각' }],
+    paragraphs: [
+      { id: 'P0001', text: '그날 밤, 소녀가 말했다.' },
+      { id: 'P0002', text: '“약속이야.”' },
+      { id: 'P0003', text: '아침이 밝았다.' },
+    ],
   },
   verbatim: { B1: { class: 'verbatim' }, B2: { class: 'verbatim' }, B3: { class: 'invented' } },
 };
@@ -48,6 +53,9 @@ describe('FidelityContractPanel (audit P1.1)', () => {
     // Audit F2: a contract of this story is not flagged.
     expect(screen.queryByTestId('fidelity-stale')).toBeNull();
     expect(screen.getByText(interpolate(t('rc3_fidelity_title'), { lines: '1', moments: '0' }))).toBeTruthy();
+    // No made-up line, no voice-over note: nothing is shown without points.
+    expect(screen.queryByTestId('fidelity-made-up')).toBeNull();
+    expect(screen.queryByTestId('fidelity-voiceover-note')).toBeNull();
 
     fireEvent.click(screen.getByTestId('fidelity-line-L002'));
     fireEvent.click(screen.getByTestId('fidelity-moment-M-P0003-1'));
@@ -61,7 +69,10 @@ describe('FidelityContractPanel (audit P1.1)', () => {
     expect(body.dialoguePolicy).toBe('verbatim_default');
     expect(body.lockedLines.map((l: { text: string }) => l.text)).toEqual(['내일 다시 올게.', '약속이야.']);
     expect(body.lockedLines[0].speakerName).toBe('소녀');
-    expect(body.requiredMoments[0].sourceRefs).toEqual(['P0003']);
+    // A suggestion is copied as a point of its own, with a new ID (#1147 D3).
+    expect(body.requiredMoments).toHaveLength(1);
+    expect(body.requiredMoments[0]).toMatchObject({ sourceRefs: ['P0003'], description: '늦잠 → 지각' });
+    expect(body.requiredMoments[0].momentId).not.toBe('M-P0003-1');
     await waitFor(() =>
       expect(screen.getByTestId('fidelity-message').textContent).toBe(interpolate(t('rc3_fidelity_saved'), { version: '3' }))
     );
@@ -180,6 +191,115 @@ describe('FidelityContractPanel as a modal (Step 2 UX)', () => {
         interpolate(t('rc3_fidelity_saved'), { version: '3' })
       )
     );
+  });
+
+  describe('must-have points (#1147)', () => {
+    const POINT = { momentId: 'M-old', sourceRefs: ['P0001'], description: '소녀가 약속한다' };
+    const withPoints = (extra = {}) => ({
+      ...GET,
+      contract: { ...GET.contract, requiredMoments: [POINT] },
+      ...extra,
+    });
+    const renderPanel = (props = {}) =>
+      render(
+        <LanguageProvider>
+          <FidelityContractPanel projectId="p1" partIndex={0} runId="run-1" editorName="PD" {...props} />
+        </LanguageProvider>
+      );
+
+    it('lists a saved point the run does not suggest, and lets the PD edit, re-pick paragraphs and save it', async () => {
+      fetchMock
+        .mockResolvedValueOnce({ ok: true, json: async () => withPoints() })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ contract: { version: 4 } }) });
+      renderPanel();
+      const text = (await screen.findByTestId('fidelity-point-text-M-old')) as HTMLTextAreaElement;
+      expect(text.value).toBe('소녀가 약속한다');
+      fireEvent.change(text, { target: { value: '소녀가 내일 돌아오겠다고 약속한다' } });
+      fireEvent.click(screen.getByTestId('fidelity-point-pick-M-old'));
+      fireEvent.click(screen.getByTestId('fidelity-point-paragraph-M-old-P0002'));
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).requiredMoments).toEqual([
+        { momentId: 'M-old', sourceRefs: ['P0001', 'P0002'], description: '소녀가 내일 돌아오겠다고 약속한다' },
+      ]);
+    });
+
+    it('adds a point in the PD\'s own words, and two points can share paragraphs', async () => {
+      fetchMock
+        .mockResolvedValueOnce({ ok: true, json: async () => withPoints() })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ contract: { version: 4 } }) });
+      renderPanel();
+      await screen.findByTestId('fidelity-point-text-M-old');
+      fireEvent.click(screen.getByTestId('fidelity-point-add'));
+      const added = screen.getAllByRole('textbox', { name: t('rc3_fidelity_point_text') });
+      expect(added).toHaveLength(2);
+      fireEvent.change(added[1], { target: { value: '둘째 내용' } });
+      // The picker of the new point is open; it takes the same paragraph as the first one.
+      const box = screen.getAllByRole('checkbox').find((el) => el.getAttribute('data-testid')?.endsWith('-P0001') && !el.getAttribute('data-testid')?.includes('M-old'));
+      fireEvent.click(box as HTMLElement);
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      const sent = JSON.parse(fetchMock.mock.calls[1][1].body).requiredMoments;
+      expect(sent.map((m: { sourceRefs: string[] }) => m.sourceRefs)).toEqual([['P0001'], ['P0001']]);
+      expect(new Set(sent.map((m: { momentId: string }) => m.momentId)).size).toBe(2);
+    });
+
+    it('removes a point', async () => {
+      fetchMock
+        .mockResolvedValueOnce({ ok: true, json: async () => withPoints() })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ contract: { version: 4 } }) });
+      renderPanel();
+      fireEvent.click(await screen.findByTestId('fidelity-point-remove-M-old'));
+      expect(screen.getByText(t('rc3_fidelity_points_empty'))).toBeTruthy();
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).requiredMoments).toEqual([]);
+    });
+
+    it.each([
+      ['', ['P0001'], 'rc3_fidelity_error_empty_text'],
+      ['가'.repeat(301), ['P0001'], 'rc3_fidelity_error_text_too_long'],
+      ['내용', [], 'rc3_fidelity_error_no_known_paragraph'],
+      ['내용', ['P9999'], 'rc3_fidelity_error_no_known_paragraph'],
+    ] as const)('blocks Save for an invalid point (%#)', async (description, sourceRefs, key) => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => withPoints({ contract: { ...GET.contract, requiredMoments: [{ ...POINT, description, sourceRefs: [...sourceRefs] }] } }),
+      });
+      renderPanel();
+      expect((await screen.findByTestId('fidelity-point-error-M-old')).textContent).toBe(t(key));
+      expect((screen.getByTestId('fidelity-save') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('fidelity-save'));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the voice-over note only with a point and voice-over off', async () => {
+      fetchMock.mockResolvedValue({ ok: true, json: async () => withPoints() });
+      renderPanel({ voiceoverAllowed: false });
+      expect((await screen.findByTestId('fidelity-voiceover-note')).textContent).toBe(t('rc3_fidelity_voiceover_note'));
+      cleanup();
+      renderPanel({ voiceoverAllowed: true });
+      await screen.findByTestId('fidelity-point-text-M-old');
+      expect(screen.queryByTestId('fidelity-voiceover-note')).toBeNull();
+      cleanup();
+      fetchMock.mockResolvedValue({ ok: true, json: async () => GET });
+      renderPanel({ voiceoverAllowed: false });
+      await screen.findByTestId('fidelity-panel');
+      expect(screen.queryByTestId('fidelity-voiceover-note')).toBeNull();
+    });
+
+    it('warns about each made-up spoken line, as advice that blocks nothing', async () => {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => withPoints({ madeUpLines: [{ beat_id: 'B7', text: '우리 중에 배신자가 있어요.' }] }),
+      });
+      renderPanel();
+      const warning = await screen.findByTestId('fidelity-made-up');
+      expect(warning.textContent).toContain(interpolate(t('rc3_fidelity_madeup_title'), { n: '1' }));
+      expect(warning.textContent).toContain('B7');
+      expect(warning.textContent).toContain('우리 중에 배신자가 있어요.');
+      expect((screen.getByTestId('fidelity-save') as HTMLButtonElement).disabled).toBe(false);
+    });
   });
 });
 

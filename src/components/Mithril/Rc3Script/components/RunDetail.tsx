@@ -508,6 +508,7 @@ export function RunDetail({
                   runId={run.id}
                   editorName={approver?.name ?? ""}
                   scriptDigest={run.views?.scriptDigest}
+                  voiceoverAllowed={run.brief?.allow_voiceover === true}
                   presentation="dialog"
                 />
               )}
@@ -660,6 +661,7 @@ export function RunDetail({
                   runId={run.id}
                   editorName={approver?.name ?? ""}
                   scriptDigest={run.views?.scriptDigest}
+                  voiceoverAllowed={run.brief?.allow_voiceover === true}
                 />
               )}
               {activeView === "edit" && projectId ? (
