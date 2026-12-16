@@ -52,8 +52,8 @@ Each step leaves the tests green. One commit per step. Run with `.venv/bin/pytho
 4. **Trial script.** Sandbox guard, read only. It checks the split job ID, runs the three arms through the eval's limits and
    budget, and writes the numbered scripts, a scoring sheet and a separate key file that says which arm each came from.
    Done when: a dry run with a fake model writes all files and shows 45 planned calls.
-5. **Run the trial.** Confirm the decision rule with the PD first, then agree the budget, because the calls are paid. The PD
-   scores; then open the key file.
+5. **Run the trial.** Agree the budget first, because the calls are paid. rafiisakh-io scores, in place of the PD; then
+   open the key file.
    Done when: results and decision are written in `trial.md` in this folder, without story text.
 
 **Decision point.** Neither form helps: stop, record it on #1143, and do not start stage B. One helps: go on with it. The
@@ -86,7 +86,7 @@ other form's code is removed before stage B, and D1's setting becomes a plain on
 
 | What | From | Needed for |
 |---|---|---|
-| A1 and A2 confirmed, or changed | PD | Step 5 (A1), step 8 (A2). Steps 1 to 4 can start without them |
-| The Korean rule text checked | PD | Step 5 |
-| The decision rule confirmed | PD | Step 5 |
+| A1 and A2 confirmed, or changed | PD | Before a quality profile. Until then the working decisions in the spec are used |
+| The Korean rule text checked | rafiisakh-io, then the PD | Step 5, then before a quality profile |
+| The decision rule confirmed | rafiisakh-io | Done 2026-12-16 |
 | Budget for the paid calls | Owner | Step 5 |

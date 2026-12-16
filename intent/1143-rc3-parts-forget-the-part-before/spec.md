@@ -9,8 +9,8 @@
 Covers the intent's deliverable 1. Deliverable 2 (plot memory the PD approves) gets its own spec if the trial in §6 supports
 it. Backend only: the RC3 script step (01 and 02). With the switch off, every request is as today.
 
-**Working decisions** (accepted by rafiisakh-io on 2026-12-16; the PD still confirms them, with the rule text in §4 and the
-decision rule in §6, before the trial):
+**Working decisions** (accepted by rafiisakh-io on 2026-12-16, with the rule text in §4 and the decision rule in §6). The PD is
+occupied, so the trial does not wait for them; they confirm A1, A2 and the rule text before the mode goes into a profile:
 - **A1.** The Count's gender stays hidden until the source reveals it (D8).
 - **A2.** An earlier part is read from its approved run, else its latest ready one (D4).
 
@@ -133,7 +133,9 @@ project's split is a different one.
   block of the parts before it, as it would in the app.
 - That is 45 model calls: 15 for those earlier parts, and 30 for the 15 scripts.
 
-**Scoring:** a PD reads the 15 scripts in random order without the arm, and marks pass or fail for each:
+**Scoring:** rafiisakh-io, in place of the PD, reads the scripts in random order without the arm, and marks pass or fail for
+each. They do not open the key or the counts before every script is marked. If the result is close (a form is 1 script away
+from helping, or from not helping), the PD reads those scripts too, when available.
 1. The scene is in the forest camp.
 2. "그것" is understood as the traitor, and the reasoning can be followed.
 3. Nothing contradicts the losses.
@@ -143,12 +145,13 @@ project's split is a different one.
 The script also counts, without judgement: the location ID used, dialogue lines that appear only in earlier parts, check
 errors, blocked runs, tokens, cost and time.
 
-**Decision rule, fixed before anyone reads the results** (accepted 2026-12-16, PD to confirm):
+**Decision rule, fixed before anyone reads the results** (accepted 2026-12-16):
 - A form **helps** when at least 2 more of its 5 scripts pass everything than in A, and it does not fail item 5 more often.
 - If only one form helps, use it. If both do, use B unless C passes at least 2 more than B.
 - If neither helps, stop and do not connect it.
+- A blocked run wrote no script: it counts as not passing, and as not failing item 5.
 
-**What it does not show:** five runs on one part are a smoke test. Before the mode goes into a quality profile, repeat it on
+**What it does not show:** the scorer knows the design and is not the PD, so this is not a judgement of quality. Five runs on one part are a smoke test. Before the mode goes into a quality profile, repeat it on
 a multi-part project of another genre. The caps are not tested by a chapter this short.
 
 ## 7. Known limits
