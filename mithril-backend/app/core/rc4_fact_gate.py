@@ -508,8 +508,11 @@ _EN_POSSESSIVE = re.compile(r"^(?:'s|’s)?\s+(?:(?!(?:a|an|the|on|in|at|of|to|w
 
 
 def _families(text: str) -> set[str]:
-    """The garment families an English approved outfit names, with the ones each of them stands for and its parts."""
+    """The garment families an approved outfit names, with the ones each of them stands for and its parts. The outfit is
+    read in English and in Korean: an owner may write it in Korean (in the record's ``en`` slot), and a Korean outfit
+    read as English names no garment, so every garment the shot text says would be a conflict."""
     have = {m.lastgroup for m in _EN_GARMENT.finditer(text or "")}
+    have |= {_KO_GARMENT[m.group(0)] for m in _KO_GARMENT_RE.finditer(text or "")}
     have |= {k for k, (_, _, also) in _GARMENTS.items() if set(also) & have}
     return have | {part for k in have for part in _PARTS.get(k, ())}
 

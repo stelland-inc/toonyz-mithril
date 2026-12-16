@@ -461,6 +461,27 @@ def test_the_parts_of_an_approved_outfit_are_no_conflict(monkeypatch, approved, 
     assert _check(frame={"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text})["status"] == g.PASS
 
 
+@pytest.mark.parametrize("approved, text", [
+    # Run 16 Dec: the owner wrote the approved outfits in Korean; read only as English they named no garment
+    ("단순한 셔츠와 반바지", "소년이 셔츠와 반바지 차림으로 서 있다."),
+    ("흰 셔츠 위에 어두운 색 롱코트", "코트 차림 남자가 문 앞에 서 있다."),
+    ("아침 등교 차림: 니트 상의, 청바지, 백팩", "Mina wears jeans."),
+    ("수수한 잠옷 (Scene 2, 잠에서 깨는 장면)", "Mina wears pajamas."),
+    ("하얀 티셔츠", "Mina tugs at her shirt."),
+])
+def test_an_outfit_written_in_korean_names_its_garments(monkeypatch, approved, text):
+    _looks(monkeypatch, {"C_MINA": approved, "C_JUN": approved})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text}
+    assert _check(spec=_spec(cast=("C_MINA", "C_JUN")), frame=frame)["status"] == g.PASS
+
+
+def test_a_korean_outfit_still_holds_a_garment_it_does_not_have(monkeypatch):
+    _looks(monkeypatch, {"C_MINA": "단순한 셔츠와 반바지"})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears a long red dress."}
+    found = [f for f in _check(frame=frame)["findings"] if f["code"] == g.OUTFIT_CONFLICT]
+    assert [f["family"] for f in found] == ["dress"]
+
+
 def test_a_person_without_an_approved_outfit_is_not_checked(monkeypatch):
     _looks(monkeypatch, {"C_MINA": None})
     frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears pajamas."}
