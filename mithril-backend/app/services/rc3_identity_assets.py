@@ -28,6 +28,46 @@ def ledger_job(job_id: str, user_id: str, project_id: str, kind: str = "rc3_iden
     return SimpleNamespace(id=job_id, user_id=user_id, project_id=project_id, type=SimpleNamespace(value=kind))
 
 
+async def crop_reply(job: Any, s3_prefix: str, name: str, file_name: str, image: bytes, api_key: str,
+                     stage: str = "rc3_identity_crop") -> dict[str, Any] | None:
+    """The identity crop call on one picture (the boxes of ``name``'s face, body and torso), or None when every attempt
+    failed. Booked on the ledger through ``job`` and recorded under ``s3_prefix``/``file_name``. Shared by the sheet crops
+    (``crops_for``) and CC-10's drift metric, which asks the same prompt about a drawn keyframe (``stage`` names it)."""
+    from app.config import get_settings
+    from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
+    from app.providers.llm import get_llm_provider
+    from app.workers.handlers.rc3_calls import CallRecorder, call_stage
+
+    settings = get_settings()
+
+    async def keep(_: dict[str, Any]) -> None:
+        return None
+
+    recorder = CallRecorder(s3_prefix, keep, job=job)
+    # Sandbox QA 2026-11-15: one of five replies had a malformed box and the retry was clean, so a
+    # failed reply is asked once more (each call is a cheap Flash call, booked).
+    for attempt in range(1, CROP_ATTEMPTS + 1):
+        try:
+            return await call_stage(
+                recorder,
+                provider=get_llm_provider("gemini"),
+                provider_id="gemini",
+                model=settings.rc3_visual_qa_model,
+                api_key=api_key,
+                template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
+                stage=stage,
+                schema_name="identity_crop",
+                file_name=file_name,
+                payload={"name": name},
+                schema=identity.reply_schema(),
+                validator=identity.reply_errors,
+                media=[(image, rc3_visual_qa.image_mime(image))],
+            )
+        except Exception as exc:
+            logger.warning(f"[RC3-IDENTITY] crop call {attempt} for {name} failed: {exc}")
+    return None
+
+
 async def crops_for(
     runs: Any, job: Any, project_id: str, name: str, image_ref: str, image: bytes | None = None,
     *, cut_now: bool = True, force: bool = False, cut_id: str | None = None,
@@ -39,9 +79,7 @@ async def crops_for(
     records the SHA-256 of the sheet bytes they were cut from (``sheetSha256``)."""
     from app.config import get_settings
     from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
-    from app.providers.llm import get_llm_provider
     from app.services.s3 import download_image, upload_image
-    from app.workers.handlers.rc3_calls import CallRecorder, call_stage
 
     key = identity.crop_key(image_ref)
     if not force:
@@ -64,33 +102,7 @@ async def crops_for(
         logger.warning(f"[RC3-IDENTITY] could not read the sheet of {name}: {exc}")
         return None
 
-    async def keep(_: dict[str, Any]) -> None:
-        return None
-
-    recorder = CallRecorder(f"rc3/{project_id}/identity-crops", keep, job=job)
-    reply = None
-    # Sandbox QA 2026-11-15: one of five replies had a malformed box and the retry was clean, so a
-    # failed reply is asked once more (each call is a cheap Flash call, booked).
-    for attempt in range(1, CROP_ATTEMPTS + 1):
-        try:
-            reply = await call_stage(
-                recorder,
-                provider=get_llm_provider("gemini"),
-                provider_id="gemini",
-                model=settings.rc3_visual_qa_model,
-                api_key=api_key,
-                template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
-                stage="rc3_identity_crop",
-                schema_name="identity_crop",
-                file_name=f"{key}.json",
-                payload={"name": name},
-                schema=identity.reply_schema(),
-                validator=identity.reply_errors,
-                media=[(image, rc3_visual_qa.image_mime(image))],
-            )
-            break
-        except Exception as exc:
-            logger.warning(f"[RC3-IDENTITY] crop call {attempt} for {name} failed: {exc}")
+    reply = await crop_reply(job, f"rc3/{project_id}/identity-crops", name, f"{key}.json", image, api_key)
     if reply is None:
         return None
     record = identity.checked(reply, width, height)

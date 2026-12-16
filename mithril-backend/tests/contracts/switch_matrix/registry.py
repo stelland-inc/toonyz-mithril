@@ -406,6 +406,10 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
                  "rc4_record_voices_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled")),
+    S("rc4_identity_drift_enabled", "CC", "CC-10 (G-20): a shadow identity drift metric; after a keyframe is kept, each "
+      "person sent a face crop is found in it by the identity crop call, embedded and compared with that crop; the "
+      "frame records identityScore and never blocks, redraws or gates",
+      needs=("rc3_identity_assets_enabled",)),
 )
 
 
@@ -493,6 +497,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     # through the Step 3 package's gate, which the matrix's local set keeps closed, so no request changes. Its on and off
     # behaviour is tests/test_rc4_cc3_step3_staleness.py.
     "rc4_step3_staleness_enabled",
+    # CC-10: it changes no request. After a keyframe is kept it records an identity score (its own crop and embedding
+    # calls, which change nothing the draw sent); the matrix records the draws' requests, not that shadow score. Its on and
+    # off behaviour is tests/test_rc4_cc10_identity_drift.py.
+    "rc4_identity_drift_enabled",
     # CC-6: reached by the 06 request, but it reads only through the Step 3 package's gate, which the matrix's local set
     # keeps closed (no opted-in project), so 06 is sent the sheet descriptions as before. Its on and off requests are
     # tests/test_rc4_cc6_video_plan_look.py. It leaves this list when a project is opted in to the Step 3 records.

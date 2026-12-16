@@ -43,6 +43,7 @@ from app.core import (
     rc3_step3_approvers,
     rc3_world_model,
     rc4_fact_gate,
+    rc4_identity_drift,
     rc4_render_contract,
     rc4_visual_facts,
     story_abilities,
@@ -330,6 +331,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # CC-2 phase review M-1: a continuity picture drawn with other crops than the approved ones is stale.
                 **({"crops": fact_gate_pins or {}} if _crops_checked else {}))
         identity_on = settings.rc3_identity_assets_enabled
+        drift_on = rc4_identity_drift.enabled(settings)  # CC-10 (shadow; needs the identity crops)
         face_hidden: set[str] = set()
         if identity_on:
             # Audit P1.3 (VIS-14): a source constraint (a face never shown) outranks the sheet.
@@ -1192,6 +1194,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"castContext": {**cast_context, "imageKey": image_key}} if cast_context is not None else {}),
                 # CC-8 (review H-1): the people written for this draw are this picture's.
                 **({rc3_storyboard.CAST_IMAGE_KEY: image_key} if settings.rc4_cast_integrity_enabled else {}),
+                # CC-10: the previous picture's identity score is cleared; this one's is written once it is scored.
+                **({rc4_identity_drift.FIELD: None} if drift_on else {}),
                 "qaCorrection": None,
                 "redrawnFor": corrections or None,
                 # World model: the record, camera, view, references and findings this draw used (switch on only).
@@ -1243,6 +1247,11 @@ async def process_rc3_frame(job_id: str) -> dict:
                 handoff_facts=carry,
                 **({"world_questions": world["questions"]} if world and world["ok"] else {}),
             )
+        if drift_on and not outcome["auto_redrawn"]:
+            # CC-10: the shadow identity drift score of the picture kept. Record only: it never fails, holds or redraws.
+            await _score_identity(runs, job, ids, image_key=image_key, image_bytes=image_bytes, references=references,
+                                  chosen=identity_refs, face_hidden=face_hidden,
+                                  names=rc3_scene_graph.names_for_shot(direction_doc, shot_id), write_frame=write_frame)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {"job_id": job_id, "status": "completed", "image_key": image_key}
 
@@ -1279,6 +1288,21 @@ async def process_rc3_frame(job_id: str) -> dict:
         else:
             await _start_next_frame(job, runs, job_queue_service)
     return result
+
+
+async def _score_identity(runs: Any, job: Any, ids: tuple, *, image_key: str, image_bytes: bytes,
+                          references: list[dict[str, Any]], chosen: dict[str, dict[str, Any]],
+                          face_hidden: set[str], names: dict[str, str], write_frame: Any) -> None:
+    """CC-10: score the kept picture and write its ``identityScore``. Never raises: the keyframe is done either way."""
+    try:
+        from app.services import rc4_identity_drift as rc4_identity_drift_service
+
+        score = await rc4_identity_drift_service.score_frame(
+            runs, job, ids[0], image_key=image_key, image_bytes=image_bytes, references=references, chosen=chosen,
+            face_hidden=face_hidden, names=names)
+        await write_frame({rc4_identity_drift.FIELD: score})
+    except Exception:  # noqa: BLE001 - a shadow metric never fails the keyframe
+        logger.warning(f"[RC3-FRAME] {getattr(job, 'id', '')}: the identity drift score was not recorded", exc_info=True)
 
 
 async def _run_doc(runs: Any, project_id: str, run_id: str) -> dict[str, Any]:
