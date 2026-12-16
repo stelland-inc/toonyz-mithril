@@ -140,11 +140,14 @@ describe('FactSyncPanel', () => {
       cleanup();
       fetchMock.mockClear();
     }
-    // A code it does not know is still "try again".
-    const onResync = vi.fn(async () => ({ success: false as const, code: 'toString', errors: [] }));
-    show({ onResync });
-    fireEvent.click(await screen.findByTestId('fact-sync-resync-S01_SH02'));
-    expect((await screen.findByTestId('fact-sync-resync-note')).dataset.note).toBe('failed');
+    // A code it does not know, or none at all, is still "try again".
+    for (const code of ['toString', '']) {
+      const onResync = vi.fn(async () => ({ success: false as const, code, errors: [] }));
+      show({ onResync });
+      fireEvent.click(await screen.findByTestId('fact-sync-resync-S01_SH02'));
+      expect((await screen.findByTestId('fact-sync-resync-note')).dataset.note).toBe('failed');
+      cleanup();
+    }
   });
 
   it('names why each shot could not be checked, in plain words, KO and EN (review N-4)', async () => {

@@ -128,7 +128,7 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
             pins_failed.add("*")
         if pins_failed:
             notes.append("picture_pins:not_read")
-    crops = bool(pins is not None and settings.rc4_approved_crops_enabled and settings.rc3_identity_assets_enabled)
+    crops = bool(settings.rc4_approved_crops_enabled and settings.rc3_identity_assets_enabled)  # used with pins only
     gate = gate_service.step6_shots(
         direction_doc, storyboard_doc, frames, built=built, refused=refused, sources=sources,
         keyframe_fixes=settings.rc3_keyframe_fixes_enabled, state_sheets=state_sheets, rooms=rooms,

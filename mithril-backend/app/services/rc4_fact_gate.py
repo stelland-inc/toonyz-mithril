@@ -425,9 +425,8 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
                 shot_pins = None if pins is None else pins.get(shot_id) or {}
                 results[shot_id] = gate.with_findings(
                     result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id, gate.state_checker(
-                        direction_doc, state_sheets, rc3_step3_approvers.configured(),
-                        **({"pins": shot_pins, "package": built} if shot_pins is not None else {})),
-                        rooms=rooms, **({"crops": shot_pins} if crops and shot_pins is not None else {})))
+                        direction_doc, state_sheets, rc3_step3_approvers.configured(), pins=shot_pins, package=built),
+                        rooms=rooms, crops=shot_pins if crops else None))
                 if visual_facts:
                     from app.core import rc4_visual_facts as vf
 

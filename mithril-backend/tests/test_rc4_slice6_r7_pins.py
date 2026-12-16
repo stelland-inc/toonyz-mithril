@@ -283,3 +283,82 @@ async def test_pins_for_collects_the_people_whose_pin_could_not_be_read(monkeypa
     assert out["CHAR:a"] == {"pinned": "projects/p/rc3StatePictures/rec_a__adult"} and out["CHAR:b"] is None
     assert failed == {"CHAR:b"}
     assert await gate_service.pins_for("p", {}, candidates) == out  # without ``failed``: as before
+
+
+# --- mutation follow-up (step end, 2026-12-16): the survivors on changed lines that were gaps ----------------------------
+
+
+def test_keyframe_people_never_unpack_a_pictures_record_that_is_not_a_map():
+    board = {"storyboard": {"frames": [{"shot_id": "S1", "asset_ids": ["CHAR:a"]}]}}
+    frames = [{"shotId": "S1", "factGate": {"versions": {"pictures": ["CHAR:q"]}}}]
+    assert gate_service.keyframe_people(board, frames) == {"S1": ["CHAR:a"]}
+
+
+@pytest.mark.asyncio
+async def test_keyframe_pins_without_failed_reads_as_before(monkeypatch):
+    """``failed`` is optional: a pin that cannot be read is None, nothing is collected and nothing raises."""
+    from app.core import rc4_picture_pins as pins_core
+    from app.services import firestore as fstore
+
+    monkeypatch.setattr(pins_core, "entry_of", lambda built, script_id: (None, f"rec_{script_id}", "adult"))
+
+    class _Doc:
+        def __init__(self, path):
+            self.path = path
+
+        async def get(self):
+            raise RuntimeError("down")
+
+    monkeypatch.setattr(fstore, "get_db", lambda: SimpleNamespace(document=_Doc))
+    board = {"storyboard": {"frames": [{"shot_id": "S1", "asset_ids": ["CHAR:a"]}]}}
+    assert await gate_service.keyframe_pins("p", {}, board, []) == {"S1": {"CHAR:a": None}}
+
+
+def _step6(monkeypatch, keyframe, **kwargs):
+    def shot(direction_doc, shot_id, **kw):
+        return {"schema": g.SCHEMA, "shotId": shot_id, "status": g.PASS, "findings": [], "tasks": [],
+                "versions": dict(NOW), "approvals": {}}
+
+    monkeypatch.setattr(gate_service, "shot", shot)
+    runs = _Runs(keyframe)
+    out = gate_service.step6_shots(runs.direction, runs.storyboard, [keyframe], built={"entries": {}}, refused=None,
+                                   sources={}, keyframe_fixes=False, rooms={}, **kwargs)
+    return [f["code"] for f in out["shots"]["S1"]["findings"]]
+
+
+def test_step6_compares_crops_only_when_asked(monkeypatch):
+    """With the pins but without ``crops`` (its default), the crops are not compared, as the clip gate with the approved
+    crops off; with ``crops`` they are."""
+    pins = {"S1": {NARIN: cc2.pinned_with_crops()}}
+    assert _step6(monkeypatch, _keyframe(crops="c0"), pins=pins) == []
+    assert _step6(monkeypatch, _keyframe(crops="c0"), pins=pins, crops=True) == [g.KEYFRAME_STALE]
+    assert _step6(monkeypatch, _keyframe(crops=APPROVED), pins=pins, crops=True) == []
+
+
+def test_step6_without_pins_keeps_a_state_sheet_keyframe_fresh_as_before(monkeypatch):
+    """Off: a keyframe drawn from an owner-approved state sheet based on the Direction's picture stays fresh (no pin is
+    the base), exactly as before R-7."""
+    monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
+    sheet = {"assetId": NARIN, "stateKey": "adult", "status": "approved", "imageRef": "https://cdn/narin-hurt.png",
+             "baseImageRef": "https://cdn/narin-old.png", "decidedById": "owner-1",
+             "decidedImageRef": "https://cdn/narin-hurt.png"}
+    keyframe = _keyframe(crops=None, states={NARIN: {"imageRef": sheet["imageRef"], "stateKey": "adult"}})
+
+    def shot(direction_doc, shot_id, **kw):
+        return {"schema": g.SCHEMA, "shotId": shot_id, "status": g.PASS, "findings": [], "tasks": [],
+                "versions": dict(NOW), "approvals": {}}
+
+    monkeypatch.setattr(gate_service, "shot", shot)
+    runs = _Runs(keyframe)
+    runs.direction["assetSources"] = {NARIN: {"imageRef": "https://cdn/narin-old.png"}}
+    out = gate_service.step6_shots(runs.direction, runs.storyboard, [keyframe], built={"entries": {}}, refused=None,
+                                   sources={}, keyframe_fixes=False, state_sheets=[sheet], rooms={})
+    assert out["shots"]["S1"]["findings"] == []
+
+
+@pytest.mark.asyncio
+async def test_no_pin_note_when_every_pin_was_read(monkeypatch, stores):
+    _switches(monkeypatch)
+    runs = _Runs(_keyframe(crops=APPROVED))
+    report = await service.episode_report(runs, IDS, runs.direction, runs.storyboard)
+    assert "picture_pins:not_read" not in report["notes"] and report["keyframes"][0]["status"] == fs.CURRENT
