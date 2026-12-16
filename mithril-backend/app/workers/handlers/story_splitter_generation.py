@@ -10,7 +10,12 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
-from app.core.episode_slicing import ReadingBatch, next_batch_end
+from app.core.episode_slicing import (
+    ReadingBatch,
+    extend_over_closers,
+    nearest_sentence_end,
+    next_batch_end,
+)
 from app.core.episode_splitting import (
     Episode,
     build_episode_split_qa_report,
@@ -1149,14 +1154,17 @@ def find_split_point(sentence: str, text: str) -> int:
     Locate the end index of a sentence within a larger text.
 
     Tries exact match, then normalized match (tolerates quote/punctuation variants),
-    then fuzzy word-anchor match (handles minor AI rewrites).
+    then a whitespace-free match (tolerates line breaks inside words), then fuzzy
+    word-anchor match (handles minor AI rewrites). Every result is extended over the
+    terminators and closing marks directly after it, so a cut never leaves a final
+    `.` or `”` for the next part (#1141).
     """
     if not sentence or not text:
         return -1
 
     direct_index = text.find(sentence)
     if direct_index != -1:
-        return direct_index + len(sentence)
+        return extend_over_closers(text, direct_index + len(sentence))
 
     normalized_sentence = _normalize_string(sentence)
     if not normalized_sentence:
@@ -1167,9 +1175,47 @@ def find_split_point(sentence: str, text: str) -> int:
     if normalized_index != -1:
         end_normalized_index = normalized_index + len(normalized_sentence) - 1
         if end_normalized_index < len(index_map):
-            return index_map[end_normalized_index] + 1
+            return extend_over_closers(text, index_map[end_normalized_index] + 1)
 
-    return _fuzzy_find_split_point(normalized_sentence, normalized_text, index_map)
+    compact_end = _whitespace_free_find_split_point(normalized_sentence, normalized_text, index_map)
+    if compact_end != -1:
+        return extend_over_closers(text, compact_end)
+
+    fuzzy_end = _fuzzy_find_split_point(normalized_sentence, normalized_text, index_map)
+    if fuzzy_end == -1:
+        return -1
+    fuzzy_end = extend_over_closers(text, fuzzy_end)
+    return extend_over_closers(text, nearest_sentence_end(text, fuzzy_end))
+
+
+# A whitespace-free match must be at least this long, or it could join two words.
+_WHITESPACE_FREE_MIN_CHARS = 6
+
+
+def _whitespace_free_find_split_point(
+    norm_sentence: str, norm_text: str, index_map: list[int]
+) -> int:
+    """Match with all whitespace removed from both sides (line breaks inside words).
+
+    Exact on every character except whitespace. Returns the end offset in the
+    original text, or -1.
+    """
+    compact_sentence = "".join(ch for ch in norm_sentence if not ch.isspace())
+    if len(compact_sentence) < _WHITESPACE_FREE_MIN_CHARS:
+        return -1
+
+    compact_chars: list[str] = []
+    compact_map: list[int] = []
+    for position, ch in enumerate(norm_text):
+        if ch.isspace():
+            continue
+        compact_chars.append(ch)
+        compact_map.append(index_map[position])
+
+    found = "".join(compact_chars).find(compact_sentence)
+    if found == -1:
+        return -1
+    return compact_map[found + len(compact_sentence) - 1] + 1
 
 
 def _fuzzy_find_split_point(norm_sentence: str, norm_text: str, index_map: list[int]) -> int:
