@@ -239,6 +239,11 @@ def restore_locked_lines(
     return fixed, list(repairs.values())
 
 
+def has_must_have_points(contract: dict[str, Any] | None) -> bool:
+    """Whether 02 gets ``must_keep_source_refs`` from this contract, and so needs the rule that explains it (#1147)."""
+    return bool((contract or {}).get("requiredMoments"))
+
+
 def editorial_inputs(contract: dict[str, Any] | None) -> dict[str, Any]:
     """What 02 reads in ``editorial_contract``: the locked lines, and the moments to keep."""
     if not contract:

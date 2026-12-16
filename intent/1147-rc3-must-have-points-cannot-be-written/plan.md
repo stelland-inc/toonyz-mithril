@@ -72,6 +72,7 @@ Tests first. Each step leaves the tests green. One commit per step.
 | A point found only in narration cannot be kept without voice-over | 02 reports it; the panel says so (D12); voice-over is turned on at release if W1 passes (step 8) |
 | The rule does worse than voice-over alone | W1 is compared with V |
 | Points already saved change the next script where the feature is on | Intended (D1); say so in the PR |
+| Production moves from `gemini-2.5-pro`, the trial's model, to another one | Run N1 and W1 again on the new model before the switch |
 | Many points do not fit in 60 seconds | W3 shows it; 02 must report it, not drop a point |
 
 ## Needed from others

@@ -35,4 +35,6 @@ if the page warns the PD about such lines (spec D13). The rule's text was not ch
 ## Limits
 
 - Five scripts per arm is a smoke test. 1 of 5 fits a true rate anywhere from about 1% to 70%.
+- One model. Production also uses `gemini-2.5-pro` (rafiisakh-io, 2026-12-16), but the code's default is `gemini-3.8-flash`.
+  When production moves to another model, run N1 and W1 again on it.
 - One story part and one reader. In #1143's trial the point was clear in 2 of the 5 V scripts; this reader passed 1.

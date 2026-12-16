@@ -111,7 +111,7 @@ class Templates:
     """The 01 and 02 templates a run uses.
 
     Each of ``story`` and ``script`` is ``None`` (the registry's, picked as the handler picks: the canon variant when the
-    run has canon rows), a ``PromptTemplate``, or ``{canon: PromptTemplate}`` (as the optimizer's ``to_templates``
+    run has canon rows, the must-have variant of 02 when its contract has points), a ``PromptTemplate``, or ``{canon: PromptTemplate}`` (as the optimizer's ``to_templates``
     gives). ``candidate`` names a registered #1077 candidate for 02, as ``--candidate`` does on sandbox.
     """
 
@@ -119,13 +119,12 @@ class Templates:
     script: Any = None
     candidate: str | None = None
 
-    def pick(self, canon: bool) -> tuple[Any, Any, dict[str, Any] | None]:
+    def pick(self, canon: bool, must_have: bool = False) -> tuple[Any, Any, dict[str, Any] | None]:
         """``(01 template, 02 template, the run doc's candidate field or None)``."""
         from app.prompts.rc3_templates import (
-            ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
-            ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
             ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
             ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
+            adaptation_script_template,
         )
 
         def one(value: Any) -> Any:
@@ -147,7 +146,7 @@ class Templates:
             script = candidate_template(self.candidate, canon)
             candidate = {"name": self.candidate, "version": CANDIDATES[self.candidate].version}
         else:
-            script = ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+            script = adaptation_script_template(canon, must_have)
         return story, script, candidate
 
 
@@ -165,17 +164,19 @@ def inputs_for(
     case: Any, setup: CaseSetup, templates: Templates, provider_id: str, model: str, context: Context | None = None
 ) -> tuple[Any, dict[str, Any] | None]:
     """``(ScriptInputs, candidate field)`` for one case, as the handler would build them for its sandbox job."""
+    from app.core import rc3_fidelity
     from app.core.rc3_script_step import ScriptInputs
 
     context = context if context is not None else load_context(case)
     canon = context.series_canon
-    story, script, candidate = templates.pick(bool(canon))
+    contract = contract_for(case) if setup.fidelity_contract else None
+    story, script, candidate = templates.pick(bool(canon), rc3_fidelity.has_must_have_points(contract))
     inputs = ScriptInputs(
         text=case.source_text,
         s3_key=None,
         brief=case.full_brief(),
         glossary=case.glossary,
-        fidelity_contract=contract_for(case) if setup.fidelity_contract else None,
+        fidelity_contract=contract,
         fidelity_skipped=None,
         canon=canon,
         previous_state=context.previous_state,
