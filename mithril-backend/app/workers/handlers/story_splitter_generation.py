@@ -13,6 +13,7 @@ from app.core.errors import (
 from app.core.episode_slicing import (
     ReadingBatch,
     extend_over_closers,
+    is_whole_cut,
     nearest_sentence_end,
     next_batch_end,
 )
@@ -495,6 +496,15 @@ async def _split_story_with_gemini(
         f"{[b.char_end for b in selection.boundaries]}, "
         f"part_event_counts={selection.part_event_counts}"
     )
+
+    for boundary in selection.boundaries:
+        if not is_whole_cut(text, boundary.char_end):
+            # Kept: scripts and lists have lines with no final punctuation (#1141 D5).
+            at = boundary.char_end
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Cut at offset {at} is not at a sentence end: "
+                f"{text[max(0, at - 10):at]!r} | {text[at:at + 10]!r}"
+            )
 
     # Slice the source at each boundary's char_end into num_parts contiguous parts.
     text_parts: list[str] = []
