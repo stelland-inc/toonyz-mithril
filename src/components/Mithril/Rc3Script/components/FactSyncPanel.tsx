@@ -31,12 +31,19 @@ const TONES = {
   quiet: 'border-line bg-white/[0.02] text-ink-muted',
 } as const;
 
-type ResyncNote = 'done' | 'needsRewrite' | 'failed';
+type ResyncNote = 'done' | 'needsRewrite' | 'approveDirection' | 'failed';
 
 const RESYNC_NOTES: Record<ResyncNote, TranslationKey> = {
   done: 'rc4_fs_resync_done',
   needsRewrite: 'rc4_fs_resync_needs_rewrite',
+  approveDirection: 'rc4_fs_resync_approve_direction',
   failed: 'rc4_fs_resync_failed',
+};
+
+/** The server's refusal codes of the free check, each with its own note (review R-9); anything else: try again. */
+const RESYNC_REFUSALS: Readonly<Record<string, ResyncNote>> = {
+  resync_needs_rewrite: 'needsRewrite',
+  resync_direction_not_approved: 'approveDirection',
 };
 
 export interface FactSyncPanelProps {
@@ -116,7 +123,9 @@ export function FactSyncPanel({
     setBusyShot(shotId);
     const result = await onResync(shotId);
     setBusyShot(null);
-    const note: ResyncNote = result.success ? 'done' : result.code === 'resync_needs_rewrite' ? 'needsRewrite' : 'failed';
+    const note: ResyncNote = result.success
+      ? 'done'
+      : (result.code && Object.hasOwn(RESYNC_REFUSALS, result.code) ? RESYNC_REFUSALS[result.code] : 'failed');
     setNotes((n) => ({ ...n, [shotId]: note }));
     if (result.success) again();
   };

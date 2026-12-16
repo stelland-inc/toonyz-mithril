@@ -308,10 +308,11 @@ def pictures(direction_doc: dict[str, Any], result: dict[str, Any], picture_cand
 
 
 async def pins_for(project_id: str, built: dict[str, Any] | None,
-                   picture_candidates: list[dict[str, Any]]) -> dict[str, Any]:
+                   picture_candidates: list[dict[str, Any]], *, failed: set[str] | None = None) -> dict[str, Any]:
     """CC-1: ``{asset_id: pin document or None}`` for each person's sheet or state sheet that may be sent, read from
     ``projects/{p}/rc3StatePictures``. A person with no approved record, or a pin that cannot be read, is None (so the
-    picture is not approved and the shot holds)."""
+    picture is not approved and the shot holds). ``failed`` (Slice 6 review R-7): given, it collects the people whose
+    pin could not be read, so a reader can tell a failed read from no pin."""
     from app.core import rc4_picture_pins as pins_core
     from app.services.firestore import get_db
 
@@ -330,7 +331,39 @@ async def pins_for(project_id: str, built: dict[str, Any] | None,
             out[asset_id] = snap.to_dict() if snap.exists else None
         except Exception:  # noqa: BLE001 - not readable: not approved
             logger.warning(f"[RC4-FACT-GATE] the picture pin {key} of {project_id} could not be read", exc_info=True)
+            if failed is not None:
+                failed.add(asset_id)
     return out
+
+
+def keyframe_people(storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None) -> dict[str, list[str]]:
+    """Slice 6 review R-7: the people whose pins judge each shot's keyframe, as the clip gate reads them for that shot
+    (its references and the shot's pictures): the people 05 lists for the shot and the people the keyframe's gate
+    record says the shot showed (its ``versions.pictures``, equal to the pictures now whenever its ``base`` is). A person
+    the keyframe was drawn with outside these has no pin read, so it is not fresh: never laxer than the clip gate."""
+    docs = {f.get("shotId"): f for f in frames or [] if isinstance(f, dict)}
+    out: dict[str, list[str]] = {}
+    for board in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
+        if not isinstance(board, dict) or not board.get("shot_id"):
+            continue
+        shot_id = board["shot_id"]
+        record = (docs.get(shot_id) or {}).get("factGate")
+        drawn = ((record.get("versions") or {}).get("pictures") or {}) if isinstance(record, dict) else {}
+        people = [*(board.get("asset_ids") or []), *(drawn if isinstance(drawn, dict) else {})]
+        out[shot_id] = list(dict.fromkeys(str(a) for a in people if str(a).startswith("CHAR:")))
+    return out
+
+
+async def keyframe_pins(project_id: str, built: dict[str, Any] | None, storyboard_doc: dict[str, Any],
+                        frames: list[dict[str, Any]] | None, *, failed: set[str] | None = None
+                        ) -> dict[str, dict[str, Any]]:
+    """Slice 6 review R-7 (CC-1 / CC-2, with ``rc4_picture_pins_enabled``): ``{shot_id: {asset_id: pin or None}}``, each
+    shot's pins as the clip gate reads them (``pins_for`` of the shot's people, ``keyframe_people``). Each person's pin
+    is read once for the episode (a pin is the person's, whatever the shot). ``failed`` collects a failed read."""
+    people = keyframe_people(storyboard_doc, frames)
+    every = list(dict.fromkeys(a for shot in people.values() for a in shot))
+    read = await pins_for(project_id, built, [{"assetId": a, "kind": "sheet"} for a in every], failed=failed)
+    return {shot_id: {a: read.get(a) for a in shot} for shot_id, shot in people.items()}
 
 
 async def state_sheets_for(runs: Any, project_id: str, picture_candidates: list[dict[str, Any]],
@@ -363,10 +396,16 @@ def base_of(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any
 def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], frames: list[dict[str, Any]] | None, *,
                 built: dict[str, Any] | None, refused: Any, sources: dict[str, Any] | None,
                 keyframe_fixes: bool, state_sheets: list[dict[str, Any]] | None = None,
-                rooms: dict[str, dict[str, Any]] | None = None, visual_facts: bool = False) -> dict[str, Any]:
+                rooms: dict[str, dict[str, Any]] | None = None, visual_facts: bool = False,
+                pins: dict[str, dict[str, Any]] | None = None, crops: bool = False) -> dict[str, Any]:
     """Step 6 (06, the clip plan): every shot of the storyboard as its keyframe's gate checks it, and its keyframe (its
     current picture passed the gate, from facts still current; with ``visual_facts``, Slice 5 review 5: it also passed
-    its hard fact checks or the owner accepted it, as the clip requires). Never raises: a failure holds every shot."""
+    its hard fact checks or the owner accepted it, as the clip requires). Never raises: a failure holds every shot.
+
+    Slice 6 review R-7: ``pins`` (``keyframe_pins``, with ``rc4_picture_pins_enabled``) judges each keyframe's state
+    sheets against the person's pinned picture, and ``crops`` (the approved crops acting) its crops against what the
+    owner approves for each pin now, exactly as the clip gate does (``rc3_clip_generation._fact_gate``). None: as
+    before."""
     board = {f.get("shot_id"): f for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []
              if isinstance(f, dict)}
     docs = {f.get("shotId"): f for f in frames or [] if isinstance(f, dict)}
@@ -383,9 +422,11 @@ def step6_shots(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
                 result = shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
                               frame=board[shot_id], keyframe_fixes=keyframe_fixes, earlier=earlier.get(shot_id),
                               rooms=rooms)
+                shot_pins = None if pins is None else pins.get(shot_id) or {}
                 results[shot_id] = gate.with_findings(
                     result, gate.keyframe_findings(docs.get(shot_id), result["versions"], shot_id, gate.state_checker(
-                        direction_doc, state_sheets, rc3_step3_approvers.configured()), rooms=rooms))
+                        direction_doc, state_sheets, rc3_step3_approvers.configured(), pins=shot_pins, package=built),
+                        rooms=rooms, crops=shot_pins if crops else None))
                 if visual_facts:
                     from app.core import rc4_visual_facts as vf
 

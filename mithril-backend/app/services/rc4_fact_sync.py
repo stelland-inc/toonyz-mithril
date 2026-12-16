@@ -9,8 +9,9 @@ nothing is paid for, nothing is written here.
 
 The readers are the ones the steps themselves use, read once per call: the Step 3 package and the approved places
 (``rc4_fact_gate`` service), the Step 6 gate of every shot (``step6_shots``: each shot's versions now and its keyframe's
-own freshness), the render contract compiled now (``rc4_render_contract.compile_now``, with the contract on), CC-3's
-verdict (with its switch on), the Voice Bible, and the clips and cuts of the plan.
+own freshness, judged with each shot's picture pins and approved crops as the clip gate judges it, review R-7), the
+render contract compiled now (``rc4_render_contract.compile_now``, with the contract on), CC-3's verdict (with its switch
+on), the Voice Bible, and the clips and cuts of the plan.
 
 **Never raises.** A read that fails makes what it would show ``unknown`` (with a note), never current; the report is
 still answered.
@@ -29,6 +30,14 @@ logger = logging.getLogger(__name__)
 
 # The newest cuts read per plan (a plan has a handful; a cut's takes cost one job read).
 MOST_CUTS = 20
+
+# The Step 3 package's refusals that are a failed read (``rc4_render_pins``, the gate service's own); any other refusal
+# (the records switch off, the project not opted in, a package refused) is "the records are not ready" (re-review N-4).
+_PACKAGE_READ_FAILED = frozenset({"READ_FAILED", "read_failed", "source_unavailable"})
+
+# Re-review N-4: why the gate could not judge a shot (its ``FACT_SOURCE_UNAVAILABLE`` finding's subject), in the order a
+# shot held for several is named. Any other subject (the gate failed) is a failed read.
+_HELD_ORDER = (sync.HELD_DIRECTION, sync.HELD_SCENE, sync.HELD_RECORDS)
 
 # Review R-5: the acceptance's answer when the cut's takes cannot be checked.
 CHECK_FAILED = ("What this cut's clips were made from could not be checked just now; try again, or make the cut again "
@@ -74,7 +83,6 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
                    storyboard_doc: dict[str, Any], *, plan_id: str | None, settings: Any) -> dict[str, Any]:
     """Everything the items are judged from, read once."""
     from app.core import rc3_storyboard
-    from app.core import rc4_fact_gate as gate_mod
     from app.services import rc4_fact_gate as gate_service
     from app.services import rc4_render_contract as contract_service
     from app.services import rc4_step3_staleness
@@ -88,9 +96,11 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
     # the facts are now is not known, so nothing made from them is judged (``now`` None: ``unchecked``).
     reads_failed = False
     built, refused = await gate_service.package(runs, project_id, run_id)
+    # Re-review N-4: a package refused (not a failed read) holds every shot as "the records are not ready".
+    records_held = built is None and refused not in _PACKAGE_READ_FAILED
     if built is None:
         notes.append(f"step3_package:{refused}")
-        reads_failed = True
+        reads_failed = not records_held
     try:
         rooms = await gate_service.approved_places(project_id, strict=True)
     except Exception:  # noqa: BLE001
@@ -103,13 +113,29 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
         logger.warning(f"[RC4-FACT-SYNC] the state sheets of {project_id} could not be read", exc_info=True)
         notes.append("state_sheets:not_read")
         state_sheets, reads_failed = [], True
+    # Review R-7 (C6-5): with the picture pins on, each keyframe is judged with its shot's pins (its state sheets against
+    # the pinned picture) and, with the approved crops acting, its crops against what the owner approves now, exactly
+    # as the clip gate judges it (``rc3_clip_generation._fact_gate``). A pin that cannot be read leaves its shots
+    # unknown, never current and never a change.
+    pins: dict[str, dict[str, Any]] | None = None
+    pins_failed: set[str] = set()
+    if settings.rc4_picture_pins_enabled:
+        try:
+            pins = await gate_service.keyframe_pins(project_id, built, storyboard_doc, frames, failed=pins_failed)
+        except Exception:  # noqa: BLE001
+            logger.warning(f"[RC4-FACT-SYNC] the picture pins of {project_id} could not be read", exc_info=True)
+            pins, reads_failed = {}, True
+            pins_failed.add("*")
+        if pins_failed:
+            notes.append("picture_pins:not_read")
+    crops = bool(settings.rc4_approved_crops_enabled and settings.rc3_identity_assets_enabled)  # used with pins only
     gate = gate_service.step6_shots(
         direction_doc, storyboard_doc, frames, built=built, refused=refused, sources=sources,
-        keyframe_fixes=settings.rc3_keyframe_fixes_enabled, state_sheets=state_sheets, rooms=rooms)
+        keyframe_fixes=settings.rc3_keyframe_fixes_enabled, state_sheets=state_sheets, rooms=rooms,
+        **({"pins": pins, "crops": crops} if pins is not None else {}))
     shots = list((gate.get("shots") or {}).keys())
-    unreadable = set(shots) if reads_failed else {
-        s for s, r in (gate.get("shots") or {}).items()
-        if any(f.get("code") == gate_mod.SOURCE_UNAVAILABLE for f in (r or {}).get("findings") or [])}
+    unread = _unread(gate, shots, reads_failed=reads_failed, records_held=records_held,
+                     pins_failed={s for s, p in (pins or {}).items() if pins_failed & set(p)})
     by_shot = {f.get("shotId"): f for f in frames}
     contract_on = bool(settings.rc4_render_contract_enabled)
     contract_now: dict[str, dict[str, Any] | None] = {}
@@ -118,7 +144,7 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
             frame = by_shot.get(shot_id)
             if not frame or not frame.get("imageKey"):
                 continue
-            if shot_id in unreadable:
+            if shot_id in unread:
                 # Re-review N-1: compiled from failed reads (no heights, no places) it would name invented changes.
                 contract_now[shot_id] = None
                 continue
@@ -139,11 +165,34 @@ async def _context(runs: Any, ids: tuple[str, str, str, str], direction_doc: dic
     except Exception:  # noqa: BLE001 - the #1027 marks are a help; the record versions stand without them
         logger.warning("[RC4-FACT-SYNC] the Direction marks could not be read", exc_info=True)
         changed = set()
-    return {"gate": gate, "shots": shots, "unreadable": unreadable, "frames": by_shot, "contract_on": contract_on, "contract_now": contract_now,
+    return {"gate": gate, "shots": shots, "unread": unread, "frames": by_shot, "contract_on": contract_on, "contract_now": contract_now,
             "direction_record": record, "changed": changed, "notes": notes,
             "record_args": {"entries": (built or {}).get("entries"),
                             "stored": await _earlier_entries(project_id, run_id, direction_id)},
             "voices": await _voices(runs, project_id) if plan_id else None, "built": built, "rooms": rooms}
+
+
+def _unread(gate: dict[str, Any], shots: list[str], *, reads_failed: bool, records_held: bool,
+            pins_failed: set[str]) -> dict[str, str]:
+    """The shots whose facts now cannot be judged, each with why (re-review N-4, the page names each in plain words): a
+    read that failed (``READS``), the Direction not approved by the owner, no staged scene for the shot, or the approved
+    Step 3 records not ready (a package refused). A failed read wins: it is the one a retry can fix."""
+    from app.core import rc4_fact_gate as gate_mod
+
+    out: dict[str, str] = {}
+    for shot_id in shots:
+        if reads_failed or shot_id in pins_failed:
+            out[shot_id] = sync.READS
+            continue
+        result = (gate.get("shots") or {}).get(shot_id) or {}
+        why = {str(f.get("subject")) for f in result.get("findings") or [] if f.get("code") == gate_mod.SOURCE_UNAVAILABLE}
+        if records_held:
+            why.add(sync.HELD_RECORDS)
+        if not why:
+            continue
+        out[shot_id] = (sync.READS if why - set(_HELD_ORDER)
+                        else next(reason for reason in _HELD_ORDER if reason in why))
+    return out
 
 
 def _items(ctx: dict[str, Any], storyboard_doc: dict[str, Any]) -> dict[str, Any]:
@@ -157,22 +206,24 @@ def _items(ctx: dict[str, Any], storyboard_doc: dict[str, Any]) -> dict[str, Any
     for shot_id in ctx["shots"]:
         result = (gate.get("shots") or {}).get(shot_id) or {}
         now = _now(ctx, shot_id)
+        unread = ctx["unread"].get(shot_id, sync.READS)
         frame05 = sync.frame_item(shot_id, earlier=earlier.get(shot_id), now=now,
                                   direction_changed=shot_id in ctx["changed"], direction=direction,
-                                  contract_on=ctx["contract_on"], **record_args)
+                                  contract_on=ctx["contract_on"], unread=unread, **record_args)
         frames.append(frame05)
         doc = ctx["frames"].get(shot_id)
         if doc and doc.get("imageKey"):
             stale = any(f.get("code") == sync._GATE_KEYFRAME_STALE for f in result.get("findings") or [])
             keyframes[shot_id] = sync.keyframe_item(
                 shot_id, doc, now=now, gate_stale=stale, contract_now=ctx["contract_now"].get(shot_id),
-                contract_on=ctx["contract_on"], frame05=frame05, **record_args)
+                contract_on=ctx["contract_on"], frame05=frame05, unread=unread, **record_args)
     return {"direction": direction, "frames": frames, "keyframes": keyframes}
 
 
 def _now(ctx: dict[str, Any], shot_id: str) -> dict[str, Any] | None:
-    """The shot's facts now (the gate's ``versions``); None when they could not be read (review R-4)."""
-    if shot_id in ctx["unreadable"]:
+    """The shot's facts now (the gate's ``versions``); None when they could not be read or judged (review R-4; why:
+    ``ctx["unread"]``)."""
+    if shot_id in ctx["unread"]:
         return None
     return (((ctx["gate"].get("shots") or {}).get(shot_id) or {}).get("versions") or {})
 
@@ -180,7 +231,8 @@ def _now(ctx: dict[str, Any], shot_id: str) -> dict[str, Any] | None:
 def _take_args(ctx: dict[str, Any], keyframes: dict[str, dict[str, Any]], shot_id: str) -> dict[str, Any]:
     return {"frame": ctx["frames"].get(shot_id), "now": _now(ctx, shot_id),
             "contract_now": ctx["contract_now"].get(shot_id), "contract_on": ctx["contract_on"],
-            "keyframe": keyframes.get(shot_id), "voices_now": ctx["voices"], **ctx["record_args"]}
+            "keyframe": keyframes.get(shot_id), "voices_now": ctx["voices"],
+            "unread": ctx["unread"].get(shot_id, sync.READS), **ctx["record_args"]}
 
 
 def _newest_cuts(cuts: list[dict[str, Any]], final_url: str | None) -> list[dict[str, Any]]:
@@ -292,6 +344,11 @@ class ResyncUnavailableError(Exception):
     """The reads the 05 update needs failed: nothing is written."""
 
 
+class ResyncDirectionNotApprovedError(Exception):
+    """Review R-9: the Direction as it is now is not approved by the owner, so no shot's facts are approved facts. A
+    retry cannot help; the owner approves the Direction first. Nothing is written."""
+
+
 async def resync_check(runs: Any, project_id: str, run_id: str, direction_doc: dict[str, Any],
                        storyboard_doc: dict[str, Any], shot_id: str, frame05: dict[str, Any], *,
                        direction_id: str) -> dict[str, Any]:
@@ -300,7 +357,8 @@ async def resync_check(runs: Any, project_id: str, run_id: str, direction_doc: d
     hold, and (review R-1, R-2) one ``FACT_SYNC_REWRITE_NEEDED:<kind>`` per change since the frame's stamp that no text
     check covers, or a changed Direction shot without the contract (the words need the model again); ``stamp`` the
     shot's new ``factGate`` entry (``rc4_fact_sync.restamped``).
-    Raises ``ResyncUnavailableError`` when the records cannot be read (a check on a failed read is no check)."""
+    Raises ``ResyncUnavailableError`` when the records cannot be read (a check on a failed read is no check), and
+    ``ResyncDirectionNotApprovedError`` when the Direction is not approved by the owner (review R-9)."""
     from app.core import rc4_fact_gate as gate
     from app.services import rc4_fact_gate as gate_service
     from app.services.firestore import live_asset_sources
@@ -321,7 +379,10 @@ async def resync_check(runs: Any, project_id: str, run_id: str, direction_doc: d
         fixes.prime(direction_doc)
         result = gate_service.shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
                                    frame=frame05, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=rooms)
-    unreadable = next((f for f in result.get("findings") or [] if f.get("code") == gate.SOURCE_UNAVAILABLE), None)
+    unavailable = [f for f in result.get("findings") or [] if f.get("code") == gate.SOURCE_UNAVAILABLE]
+    if any(f.get("subject") == gate.DIRECTION_NOT_APPROVED for f in unavailable):
+        raise ResyncDirectionNotApprovedError(gate.DIRECTION_NOT_APPROVED)
+    unreadable = next(iter(unavailable), None)
     if unreadable is not None:
         raise ResyncUnavailableError(unreadable.get("message") or "the shot's facts could not be read")
     earlier = ((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id)
@@ -343,4 +404,4 @@ async def resync_check(runs: Any, project_id: str, run_id: str, direction_doc: d
         changes.append(sync.cause(sync.INSTRUCTIONS, shot_id))
     blockers = sync.resync_blockers(changes, contract_on=bool(settings.rc4_render_contract_enabled))
     holds = [*sync.text_holds(result), *(f"{sync.RESYNC_UNCHECKED_CHANGE}:{kind}" for kind in blockers)]
-    return {"holds": holds, "stamp": sync.restamped(earlier, now)}
+    return {"holds": holds, "stamp": sync.restamped(now)}

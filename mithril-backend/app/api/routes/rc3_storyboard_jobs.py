@@ -116,6 +116,7 @@ _EDIT_STATUS = {
     "resync_off": status.HTTP_409_CONFLICT,  # Slice 6
     "resync_needs_rewrite": status.HTTP_409_CONFLICT,
     "resync_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "resync_direction_not_approved": status.HTTP_409_CONFLICT,  # Slice 6 review R-9: a retry cannot help
     "storyboard_not_found": status.HTTP_404_NOT_FOUND,
     "shot_not_found": status.HTTP_404_NOT_FOUND,
     "storyboard_changed": status.HTTP_409_CONFLICT,
@@ -252,6 +253,9 @@ async def edit_rc3_storyboard(
                 checked = await fact_sync_service.resync_check(
                     service, request.project_id, request.run_id, direction, doc, request.shot_id,
                     rc3_storyboard._find_frame(new_storyboard, request.shot_id), direction_id=request.direction_id)
+            except fact_sync_service.ResyncDirectionNotApprovedError:
+                raise _edit_error("resync_direction_not_approved", "Approve the Direction first, then check this "
+                                  "frame's words again")
             except fact_sync_service.ResyncUnavailableError as exc:
                 raise _edit_error("resync_unavailable", f"The approved facts could not be read: {exc}")
             if checked["holds"]:

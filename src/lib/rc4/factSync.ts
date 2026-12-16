@@ -14,12 +14,28 @@ export type FactSyncStatus = 'current' | 'stale' | 'unknown';
 export const FACT_SYNC_LAYERS = ['direction', 'frame', 'keyframe', 'clip', 'cut'] as const;
 export type FactSyncLayer = (typeof FACT_SYNC_LAYERS)[number];
 
-/** The reasons, in the server's order. `other`: a reason this page does not know yet (a newer server). */
+/**
+ * The reasons, in the server's order. `other`: a reason this page does not know yet (a newer server). The four before
+ * `unchecked` are why the server could not judge a shot (its `unchecked` reason's subject, review N-4): a read that
+ * failed, or the shot held for something a retry cannot fix, each named in its own plain words.
+ */
 export const FACT_SYNC_KINDS = [
   'character', 'gender', 'outfit', 'look', 'age', 'voice', 'object', 'place', 'facing', 'scale', 'door', 'camera',
-  'picture', 'instructions', 'direction', 'upstream', 'redrawn', 'unchecked', 'other',
+  'picture', 'instructions', 'direction', 'upstream', 'redrawn', 'direction_not_approved', 'no_staging',
+  'records_not_ready', 'not_read', 'unchecked', 'other',
 ] as const;
 export type FactSyncKind = (typeof FACT_SYNC_KINDS)[number];
+
+/** The server's subjects of an `unchecked` reason that say why a shot could not be judged (`rc4_fact_sync.READS`, …). */
+const UNCHECKED_WHY: Readonly<Record<string, FactSyncKind>> = {
+  reads: 'not_read',
+  direction_not_owner_approved: 'direction_not_approved',
+  no_scene_graph: 'no_staging',
+  no_step3_package: 'records_not_ready',
+};
+
+/** The page's own reasons: the server never names these as a kind (read from an `unchecked` reason's subject only). */
+const PAGE_ONLY: ReadonlySet<string> = new Set(Object.values(UNCHECKED_WHY));
 
 export const FACT_SYNC_ACTIONS = [
   'recompile_frame', 'rewrite_storyboard', 'remake_direction', 'redraw_keyframe', 'redraw_clip', 'revoice_clip', 'recut',
@@ -92,8 +108,14 @@ function statusOf(value: unknown): FactSyncStatus {
   return value === 'current' || value === 'stale' ? value : 'unknown';
 }
 
-function kindOf(value: unknown): FactSyncKind {
-  return typeof value === 'string' && (FACT_SYNC_KINDS as readonly string[]).includes(value) && value !== 'other'
+function kindOf(cause: unknown): FactSyncKind {
+  const c = (cause && typeof cause === 'object' ? cause : {}) as Record<string, unknown>;
+  const value = c.kind;
+  if (value === 'unchecked' && typeof c.subject === 'string' && Object.hasOwn(UNCHECKED_WHY, c.subject)) {
+    return UNCHECKED_WHY[c.subject];
+  }
+  return typeof value === 'string' && (FACT_SYNC_KINDS as readonly string[]).includes(value) && value !== 'other' &&
+    !PAGE_ONLY.has(value)
     ? (value as FactSyncKind)
     : 'other';
 }
@@ -105,7 +127,7 @@ function parseItem(value: unknown, layer: FactSyncLayer): FactSyncItem | null {
   const status = statusOf(v.status);
   const kinds: FactSyncKind[] = [];
   for (const c of Array.isArray(v.causes) ? v.causes : []) {
-    const kind = kindOf((c as Record<string, unknown> | null)?.kind);
+    const kind = kindOf(c);
     if (!kinds.includes(kind)) kinds.push(kind);
   }
   // An item the server could not judge, without a reason, is still "not checked".
