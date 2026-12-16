@@ -82,6 +82,7 @@ async def main(args: argparse.Namespace) -> int:
     if not (args.background and args.name and args.description):
         print("give the background, a name and a description (or --needed DIRECTION_ID --run RUN_ID)")
         return 1
+    from app.core import rc3_posed_view as posed
     from app.core import rc3_zone_views
     from app.services import rc3_background_views as views
     from app.services.firestore import get_db, get_rc3_run_service
@@ -120,7 +121,13 @@ async def main(args: argparse.Namespace) -> int:
         return 1
     print("drawn:", view["imageRef"])
     if view.get("pose"):
-        print("its camera, for the place record:", view["pose"])
+        match = view.get("layoutMatch")
+        if match is not None and match < posed.FOLLOWS:
+            print(f"NOT the asked camera: the picture has {match:.0%} of the layout's lines. Do not put it in the place "
+                  "record with this camera.")
+        else:
+            print(f"its camera, for the place record: {view['pose']} (layout match {match}). Look at the picture before "
+                  "you approve it: the number cannot see a door or a wall the model added.")
     return 0
 
 

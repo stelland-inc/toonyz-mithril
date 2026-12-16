@@ -24,11 +24,16 @@ GUIDE_SIZE = (1280, 720)
 EYE, HFOV = 1.5, 75.0
 HFOV_RANGE, PITCH_RANGE, HEIGHT_RANGE = (30.0, 100.0), (-30.0, 30.0), (0.3, 2.2)
 STATES = ("closed", "ajar", "open")
-GUIDE_LABEL = "the layout: flat blocks drawn from the exact camera"
+GUIDE_LABEL = "the draft to finish: flat blocks, already in the right camera"
 LOOK_LABEL = "the place's look, seen from a different camera"
 _PROPOSED = "posed_view"
 _INSET, _STEP, _TURN = 0.15, 0.25, 15  # candidate cameras: this far from a wall, this far apart (m), this turn (degrees)
 _SIDE = 0.9
+# A picture taken closer to the wall it looks at than ``_NEAR`` shows a bare surface, and the image model falls back on
+# the look picture's camera (paid test B-1, a corridor 1.3 m deep): the wall behind the camera is taken away, as on a
+# film set, and the picture is drawn from ``_FULL`` away.
+_NEAR, _FULL = 2.0, 3.2
+_SLIVER = 0.4  # a thing with less than this share of its width in the frame is a sliver: nobody can tell what it is
 
 
 class PoseError(ValueError):
@@ -73,14 +78,85 @@ def checked_doors(record: dict[str, Any], doors: Any) -> dict[str, str]:
 
 
 def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None) -> dict[str, Any]:
-    """The empty place from one camera, in the shape ``rc3_world_guide.render`` and the WORLD words read."""
+    """The empty place from one camera, in the shape ``rc3_world_guide.render`` and the WORLD words read. ``pose`` is
+    the camera asked for; ``camera`` is where the picture is drawn from: the same, or straight back from it through the
+    wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show."""
     at, states = checked_pose(record, room_id, pose), checked_doors(record, doors)
-    return {"camera": {**at, "room": room_id}, "doors": states, "placed": {},
-            "view": wm.view(record, at, {}, states, ASPECT)}
+    stage, camera = _stepped_back(record, room_id, at)
+    return {"pose": at, "camera": {**camera, "room": room_id}, "doors": states, "placed": {}, "stage": stage,
+            "view": wm.view(stage, camera, {}, states, ASPECT)}
+
+
+def _reach(polygon: list[list[float]], at: dict[str, float], yaw: float) -> tuple[float, int] | None:
+    """How far it is from the camera to the first wall straight ahead at ``yaw``, and which wall (its first corner)."""
+    (fx, fy), best = wm._forward(yaw), None
+    for i, (ax, ay) in enumerate(polygon):
+        bx, by = polygon[(i + 1) % len(polygon)]
+        ex, ey = bx - ax, by - ay
+        across = fx * ey - fy * ex
+        if abs(across) < 1e-9:
+            continue
+        far = ((ax - at["x"]) * ey - (ay - at["y"]) * ex) / across
+        along = ((ax - at["x"]) * fy - (ay - at["y"]) * fx) / across
+        if far > 0 and -1e-9 <= along <= 1 + 1e-9 and (best is None or far < best[0]):
+            best = (far, i)
+    return best
+
+
+def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float]
+                  ) -> tuple[dict[str, Any], dict[str, float]]:
+    """``(layout, camera)`` to draw from: unchanged unless the wall ahead is nearer than ``_NEAR``. Then the camera goes
+    straight back until it is ``_FULL`` away, the wall behind it with it, and what stood behind the asked camera is left
+    out. Everything ahead stays exactly where the approved layout has it. Never through another room: then unchanged."""
+    room = next(r for r in record["rooms"] if r["roomId"] == room_id)
+    polygon = [[float(x), float(y)] for x, y in room["polygon"]]
+    ahead, behind = _reach(polygon, at, at["yaw"]), _reach(polygon, at, at["yaw"] + 180.0)
+    if ahead is None or behind is None or ahead[0] >= _NEAR:
+        return record, at
+    (fx, fy), step, wall = wm._forward(at["yaw"]), _FULL - ahead[0], behind[1]
+    after = (wall + 1) % len(polygon)
+    (ax, ay), (bx, by) = polygon[wall], polygon[after]
+    length = math.hypot(bx - ax, by - ay)
+    nx, ny = (by - ay) / length, -(bx - ax) / length
+    if nx * fx + ny * fy > 0:
+        nx, ny = -nx, -ny  # away from the room, as the camera goes
+    out = step * -(nx * fx + ny * fy) + _INSET  # the wall stays just behind the camera
+    moved = [list(p) for p in polygon]
+    for i in (wall, after):
+        moved[i] = [polygon[i][0] + nx * out, polygon[i][1] + ny * out]
+    camera = {**at, "x": at["x"] - fx * step, "y": at["y"] - fy * step}
+    strip = [polygon[wall], polygon[after], moved[wall], moved[after]]
+    if not wm.point_in_polygon((camera["x"], camera["y"]), moved) or any(
+            _overlap(strip, r["polygon"]) for r in record["rooms"] if r["roomId"] != room_id):
+        return record, at
+
+    def kept(points: list[Any]) -> bool:
+        """Not (mostly) behind the asked camera, which now stands farther back."""
+        x, y = sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
+        return (x - at["x"]) * fx + (y - at["y"]) * fy > 0
+
+    def corners(box: list[float]) -> list[tuple[float, float]]:
+        return [(box[0], box[1]), (box[2], box[3])]
+
+    return {**record,
+            "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"]],
+            "openings": [o for o in record.get("openings") or [] if room_id not in o["rooms"] or kept(o["span"])],
+            "objects": [o for o in record.get("objects") or [] if o["room"] != room_id or kept(corners(o["box"]))],
+            }, camera
+
+
+def _overlap(points: list[list[float]], polygon: list[list[float]]) -> bool:
+    """Whether the boxes round two shapes share more than an edge (rooms are drawn along the axes)."""
+    def box(shape: list[list[float]]) -> tuple[float, float, float, float]:
+        xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    a, b = box(points), box(polygon)
+    return min(a[2], b[2]) - max(a[0], b[0]) > 0.02 and min(a[3], b[3]) - max(a[1], b[1]) > 0.02
 
 
 def guide(record: dict[str, Any], view_plan: dict[str, Any]) -> bytes:
-    return rc3_world_guide.render(record, view_plan, GUIDE_SIZE)
+    return rc3_world_guide.render(view_plan.get("stage") or record, view_plan, GUIDE_SIZE)
 
 
 def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -112,6 +188,45 @@ def _is_arch(record: dict[str, Any], opening_id: str) -> bool:
     return any(o["openingId"] == opening_id and o.get("kind") != "door" for o in record.get("openings") or [])
 
 
+FOLLOWS = 0.6  # ``follows``: paid test B-1's pictures in the right camera scored 0.69 to 0.98, the others 0.10 to 0.41
+
+
+def follows(guide_png: bytes, picture: bytes) -> float:
+    """How much of the layout guide's lines the picture has, 0 to 1: for each point on a guide line, a line of the same
+    direction within a few pixels. It says whether the picture has the asked camera; it cannot say that nothing was
+    added, so a person still looks. Pure pixels, no model."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    width, height, reach = 640, 360, 5
+
+    def slopes(data: bytes) -> tuple[Any, Any, Any]:
+        with Image.open(io.BytesIO(data)) as image:
+            a = np.asarray(image.convert("L").resize((width, height), Image.BOX), dtype=float)
+        a = np.pad(a, 1, "edge")
+        rows, cols = (a[:-2] + 2 * a[1:-1] + a[2:]) / 4, (a[:, :-2] + 2 * a[:, 1:-1] + a[:, 2:]) / 4
+        gx, gy = rows[:, 2:] - rows[:, :-2], cols[2:] - cols[:-2]
+        return gx, gy, np.hypot(gx, gy)
+
+    gx, gy, size = slopes(guide_png)
+    px, py, drawn = slopes(picture)
+    ys, xs = np.nonzero(size > 12)
+    inner = (xs > 8) & (xs < width - 9) & (ys > 8) & (ys < height - 9)
+    ys, xs = ys[inner], xs[inner]
+    if not len(xs):
+        return 1.0  # a bare guide says nothing about the camera
+    nx, ny = gx[ys, xs] / size[ys, xs], gy[ys, xs] / size[ys, xs]
+    best = np.zeros(len(xs))
+    for step in range(-reach, reach + 1):
+        x = np.clip((xs + nx * step).round().astype(int), 0, width - 1)
+        y = np.clip((ys + ny * step).round().astype(int), 0, height - 1)
+        along = np.abs(px[y, x] * nx + py[y, x] * ny)
+        best = np.maximum(best, np.where(along > 0.9 * np.maximum(drawn[y, x], 1e-6), along, 0.0))
+    return round(float((best > 12).mean()), 2)
+
+
 def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = "", finishes: str = "",
            description: str = "") -> str:
     """The words sent with image 1 (the layout) and image 2 (the look). Every statement about the place is read from
@@ -120,11 +235,11 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
     room = next(r for r in record["rooms"] if r["roomId"] == cam["room"])
     inside, outside = _things(record, view_plan)
     lines = [f"{style.rstrip('.')}." if style.strip() else "",
-             f"Draw the empty {room['label']} from one exact camera, as a finished picture.",
-             "IMAGE 1 IS THE LAYOUT: the same place in flat grey blocks, drawn from this exact camera. The picture has "
-             "image 1's camera: every wall, corner, edge of the ceiling, door and piece of furniture is where image 1 "
-             "has it, at image 1's size, cut off by the frame where image 1 cuts it off. Never copy its greys, its "
-             "outlines or its bare blocks.",
+             f"Finish image 1: the draft of one background picture, the empty {room['label']}.",
+             "IMAGE 1 IS THE DRAFT TO FINISH: flat grey blocks, already in the right camera. Paint over it and keep its "
+             "composition: every line of image 1 (where walls meet, the edge of the ceiling, the sides of each door and "
+             "piece of furniture) stays at the same place in the frame and at the same size, cut off by the frame where "
+             "image 1 cuts it off. Replace its greys and outlines with finished surfaces.",
              "IMAGE 2 IS THE LOOK ONLY: the same place from a DIFFERENT camera. Take from it the materials, the colours, "
              "the light and the drawing style, and how the things named below are made. Do not take its camera, its "
              "composition, or anything it shows that is not named below.",
@@ -133,7 +248,7 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
         lines += ["In this picture, left to right: " + "; ".join(inside) + "."]
     else:
         lines += ["In this picture there are only plain walls, the floor and the ceiling."]
-    lines += [f"- {w}" for w in wm.frame_lines(record, view_plan, ASPECT)]
+    lines += [f"- {w}" for w in wm.frame_lines(view_plan.get("stage") or record, view_plan, ASPECT)]
     if outside:
         lines.append(f"NOT in this picture, because the camera looks away from them: {', '.join(outside)}.")
     if finishes.strip():
@@ -175,6 +290,19 @@ def _candidates(room: dict[str, Any]) -> list[dict[str, float]]:
             if wm.point_in_polygon((x, y), room["polygon"]) for yaw in range(0, 360, _TURN)]
 
 
+def _slivers(record: dict[str, Any], room_id: str, pose: dict[str, float]) -> int:
+    """How many fixed things of the room the frame cuts down to a sliver: the image model reads one as something else
+    (paid test B-1: the edge of a door became a new corner with the whole door beside it)."""
+    stage, camera = _stepped_back(record, room_id, pose)
+    count = 0
+    for it in wm.view(stage, camera, {}, checked_doors(stage, None), ASPECT)["items"]:
+        box = it["box"]
+        if it.get("doorOf") or box["u1"] <= box["u0"]:
+            continue
+        count += (min(box["u1"], 1.0) - max(box["u0"], 0.0)) / (box["u1"] - box["u0"]) < _SLIVER
+    return count
+
+
 def _room_around(room: dict[str, Any], pose: dict[str, float]) -> float:
     """How well a camera stands: the distance to the wall it looks at, and its distance to the nearer side wall (what
     hangs on a wall the camera hugs is seen edge-on), in metres; the side counts double, up to ``_SIDE``."""
@@ -191,7 +319,8 @@ def _room_around(room: dict[str, Any], pose: dict[str, float]) -> float:
 def propose(record: dict[str, Any], needs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The fewest pictures that serve ``needs`` (``[{shotId, room, camera, view}]``: a shot sees ``room`` with no
     approved picture of it looking this way): ``[{room, pose, shots}]``. Greedy per room: the camera serving the most
-    shots, then looking the most nearly as they do, then standing best (``_room_around``: it shows the most of the room). A shot no picture can serve is left out; the caller says so."""
+    shots, then looking the most nearly as they do, then cutting the fewest things down to a sliver, then standing best
+    (``_room_around``: it shows the most of the room). A shot no picture can serve is left out; the caller says so."""
     out: list[dict[str, Any]] = []
     rooms = {r["roomId"]: r for r in record.get("rooms") or []}
     for room_id in dict.fromkeys(n["room"] for n in needs):
@@ -204,15 +333,16 @@ def propose(record: dict[str, Any], needs: list[dict[str, Any]]) -> list[dict[st
             near = [n for n in left if wm._yaw_diff(pose["yaw"], n["camera"]["yaw"]) <= wm.BEYOND_PICTURE_YAW]
             served = [n for n in near if _shows(record, n, room_id, pose)]
             if served:
-                scored.append((pose, {n["shotId"] for n in served}, _room_around(rooms[room_id], pose)))
+                scored.append((pose, {n["shotId"] for n in served}, _slivers(record, room_id, pose),
+                               _room_around(rooms[room_id], pose)))
         while left and scored:
-            def rank(entry: tuple[dict[str, float], set[str], float]) -> tuple[Any, ...]:
-                pose, served, stands = entry
+            def rank(entry: tuple[dict[str, float], set[str], int, float]) -> tuple[Any, ...]:
+                pose, served, slivers, stands = entry
                 mine = [n for n in left if n["shotId"] in served]
                 off = sum(wm._yaw_diff(pose["yaw"], n["camera"]["yaw"]) for n in mine) / max(1, len(mine))
-                return (-len(mine), round(off / _TURN), -round(stands, 1), off, pose["x"], pose["y"], pose["yaw"])
+                return (-len(mine), round(off / _TURN), slivers, -round(stands, 1), off, pose["x"], pose["y"], pose["yaw"])
 
-            pose, served, _ = min(scored, key=rank)
+            pose, served, *_ = min(scored, key=rank)
             mine = [n["shotId"] for n in left if n["shotId"] in served]
             if not mine:
                 break

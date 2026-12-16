@@ -7,12 +7,13 @@ Offline and $0.
 
 from __future__ import annotations
 
+import copy
 import io
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from PIL import Image
+from PIL import Image, ImageChops, ImageOps
 
 from app.api.routes import rc3_world as route
 from app.core import rc3_posed_view as posed
@@ -66,7 +67,7 @@ def record():
 def test_the_words_name_what_this_camera_sees_and_what_it_does_not():
     text = posed.prompt(record(), posed.plan(record(), FLAT, WEST), style="Clean webtoon art.", finishes="floor: oak",
                         description="the bed side")
-    assert text.startswith("Clean webtoon art.\nDraw the empty flat from one exact camera")
+    assert text.startswith("Clean webtoon art.\nFinish image 1: the draft of one background picture, the empty flat.")
     assert "looking west" in text and "In this picture, left to right: bed" in text
     assert "NOT in this picture, because the camera looks away from them: front door, window." in text
     assert "Finishes: floor: oak." in text and "add no door, window, archway or furniture" in text
@@ -109,6 +110,90 @@ def test_a_camera_the_layout_cannot_give_is_refused(pose, code):
     with pytest.raises(posed.PoseError) as refused:
         posed.plan(record(), FLAT, pose)
     assert refused.value.code == code
+
+
+# --- a camera too near the wall it looks at ---------------------------------------------------------------------------
+
+
+def _narrow(**over):
+    """The hallway, 1.2 m deep, with the shelf on its south wall: a picture across it shows a bare surface."""
+    rec = record()
+    for room in rec["rooms"]:
+        if room["roomId"] == HALL:
+            room["polygon"] = [[4.0, 0.0], [8.0, 0.0], [8.0, 1.2], [4.0, 1.2]]
+    return {**rec, **over}
+
+
+ACROSS = {"x": 7.6, "y": 1.0, "yaw": 180.0}
+
+
+def test_a_camera_too_near_its_wall_is_drawn_from_straight_back_with_the_wall_behind_it_moved():
+    rec = _narrow()
+    before = copy.deepcopy(rec)
+    shown = posed.plan(rec, HALL, ACROSS)
+    assert (shown["pose"]["x"], shown["pose"]["y"]) == (7.6, 1.0)  # the camera asked for is the one recorded
+    assert shown["camera"]["x"] == pytest.approx(7.6) and shown["camera"]["y"] == pytest.approx(posed._FULL)
+    hall = next(r for r in shown["stage"]["rooms"] if r["roomId"] == HALL)["polygon"]
+    assert hall[:2] == [[4.0, 0.0], [8.0, 0.0]]  # the wall looked at stays where the record has it
+    assert hall[2][1] == hall[3][1] == pytest.approx(posed._FULL - 1.0 + 1.2 + posed._INSET)
+    near = {it["label"] for it in wm.view(rec, shown["pose"], {}, shown["doors"], posed.ASPECT)["items"]}
+    far = {it["label"]: it["box"] for it in shown["view"]["items"]}
+    assert "shoe shelf" not in near and far["shoe shelf"]["area"] > 0.01  # now it can be seen
+    assert rec == before  # the approved record is never changed
+    # the guide and the words both read the stepped-back layout
+    assert posed.guide(rec, shown) == rc3_world_guide.render(shown["stage"], shown, posed.GUIDE_SIZE)
+
+
+def test_what_stood_behind_the_asked_camera_is_left_out():
+    rec = _narrow()
+    rec["objects"].append({"objectId": "obj_behind", "label": "umbrella stand", "room": HALL, "box": [7.0, 1.1, 7.3, 1.2],
+                           "z": [0.0, 0.8]})
+    shown = posed.plan(rec, HALL, ACROSS)
+    assert "umbrella stand" not in {it["label"] for it in shown["view"]["items"]}
+    assert "umbrella stand" in posed._things(rec, shown)[1]  # named as not in the picture
+
+
+def test_the_camera_never_steps_back_through_another_room_or_when_it_has_room_enough():
+    rec = _narrow()
+    rec["rooms"].append({"roomId": "room_next", "label": "next flat", "height": 2.4,
+                         "polygon": [[4.0, 1.2], [8.0, 1.2], [8.0, 5.0], [4.0, 5.0]]})
+    blocked = posed.plan(rec, HALL, ACROSS)
+    assert blocked["stage"] is rec and blocked["camera"]["y"] == 1.0
+    wide = posed.plan(record(), FLAT, WEST)  # 3.7 m to the wall
+    assert wide["stage"] == record() and wide["camera"]["x"] == WEST["x"]
+
+
+def test_a_camera_that_cuts_a_thing_to_a_sliver_is_counted():
+    rec = record()
+    edge = [p for p in range(0, 360, 5) if posed._slivers(rec, FLAT, posed.checked_pose(
+        rec, FLAT, {"x": 3.0, "y": 3.5, "yaw": p, "hfov": 50.0}))]
+    clear = posed.checked_pose(rec, FLAT, {"x": 3.8, "y": 2.2, "yaw": 270.0})
+    assert edge and posed._slivers(rec, FLAT, clear) == 0
+
+
+# --- does the picture have the asked camera ---------------------------------------------------------------------------
+
+
+def _painted(png, shift=0):
+    """The guide "painted": other colours, its lines ``shift`` pixels to the right."""
+    with Image.open(io.BytesIO(png)) as image:
+        moved = ImageChops.offset(image.convert("RGB"), shift, 0)
+    out = io.BytesIO()
+    ImageOps.colorize(moved.convert("L"), (60, 40, 20), (250, 240, 210)).save(out, "PNG")
+    return out.getvalue()
+
+
+def test_a_picture_with_the_guide_s_lines_matches_and_another_camera_s_does_not():
+    rec = record()
+    west = posed.guide(rec, posed.plan(rec, FLAT, WEST))
+    other = posed.guide(rec, posed.plan(rec, FLAT, {"x": 2.0, "y": 0.3, "yaw": 0.0}))
+    assert posed.follows(west, _painted(west)) > 0.95
+    assert posed.follows(west, _painted(west, 4)) > 0.9  # a line a few pixels off is the same line
+    assert posed.follows(west, _painted(other)) < posed.FOLLOWS
+    flat = io.BytesIO()
+    Image.new("RGB", (1280, 720), "white").save(flat, "PNG")
+    assert posed.follows(west, flat.getvalue()) == 0.0
+    assert posed.follows(flat.getvalue(), west) == 1.0  # a guide with no line says nothing
 
 
 # --- which cameras the shots need --------------------------------------------------------------------------------------
@@ -216,7 +301,9 @@ async def test_a_view_with_a_camera_sends_the_layout_first_and_the_main_picture_
         sent.prompt
     digest = rc4_place_pack.layout_digest(rooms()[FLAT]["pack"])
     assert drawn["pose"] == {**WEST, "z": 1.5, "pitch": 0.0, "roomKey": FLAT, "layoutDigest": digest}
+    assert 0.0 <= drawn["layoutMatch"] < posed.FOLLOWS  # the fake picture is not this camera's: kept, and said so
     listed = await route.background_views(ask(action="list", pose=None), USER)
+    assert listed["views"][0]["layoutMatch"] == drawn["layoutMatch"]
     assert listed["views"][0]["pose"] == drawn["pose"] and len(world.booked) == 1
 
 
@@ -225,7 +312,7 @@ async def test_a_view_without_a_camera_is_drawn_as_before(world):
     drawn = await route.background_views(ask(pose=None), USER)
     (sent,) = world.provider.requests
     assert len(sent.reference_images) == 1 and sent.prompt == views.prompt_for(old.room(), "the bed side")
-    assert "pose" not in drawn
+    assert "pose" not in drawn and "layoutMatch" not in drawn
 
 
 @pytest.mark.asyncio

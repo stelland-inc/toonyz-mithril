@@ -115,19 +115,21 @@ def sources_for_shot(
 
 def add_view(
     background: dict[str, Any], name: str, description: str, image_ref: str, prompt: str, drawn_at: int,
-    base_image_ref: str | None = None, pose: dict[str, Any] | None = None,
+    base_image_ref: str | None = None, pose: dict[str, Any] | None = None, layout_match: float | None = None,
 ) -> list[dict[str, Any]]:
     """The background's ``angles`` with the view ``name`` added, or replaced if it exists.
 
     ``base_image_ref`` is the medium image the view was drawn from: a view whose base is no longer
     the medium image is shown to the PD as drawn from an older background. ``pose``: the camera of the approved layout
-    it was drawn from (``{roomKey, layoutDigest, x, y, z, yaw, hfov, pitch}``), which its place record entry needs.
+    it was drawn from (``{roomKey, layoutDigest, x, y, z, yaw, hfov, pitch}``), which its place record entry needs;
+    ``layout_match``: how much of that layout's lines the picture has (``rc3_posed_view.follows``).
     """
     angle = VIEW_PREFIX + name
     kept = [a for a in background.get("angles") or [] if not (isinstance(a, dict) and a.get("angle") == angle)]
     return [*kept, {"angle": angle, "rc3View": True, "description": description, "imageRef": image_ref,
                     "prompt": prompt, "sheetDrawnAt": drawn_at, "status": "completed",
-                    "baseImageRef": base_image_ref, **({"pose": dict(pose)} if pose else {})}]
+                    "baseImageRef": base_image_ref, **({"pose": dict(pose)} if pose else {}),
+                    **({"layoutMatch": layout_match} if layout_match is not None else {})}]
 
 
 # A view name becomes part of an angle name and an S3 key: lower-case letters, digits and dashes.
@@ -175,6 +177,7 @@ def pd_views(background: dict[str, Any] | None) -> list[dict[str, Any]]:
                 "faces": a.get("faces"),
                 "peopleCheck": a.get("peopleCheck"),
                 **({"pose": a["pose"]} if a.get("pose") else {}),
+                **({"layoutMatch": a["layoutMatch"]} if a.get("layoutMatch") is not None else {}),
             })
     return out
 

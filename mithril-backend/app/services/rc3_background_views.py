@@ -80,7 +80,7 @@ async def posed_request(project_id: str, background: dict[str, Any], description
         raise BackgroundViewError(refused.code, str(refused), 422) from refused
     prompt = posed.prompt(record, view_plan, description=description, finishes=finishes_of(room),
                           style=rc3_zone_views.style_of(rc3_zone_views.medium_angle(background)))
-    camera = {k: view_plan["camera"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
+    camera = {k: view_plan["pose"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
     return {"prompt": prompt, "guide": posed.guide(record, view_plan),
             "pose": {**camera, "roomKey": room_key, "layoutDigest": rc4_place_pack.layout_digest(room["pack"])}}
 
@@ -124,7 +124,7 @@ async def draw_view(
     api_key = get_settings().gemini_api_key or ""
     if not api_key:
         raise BackgroundViewError("no_key", "No Gemini API key configured")
-    camera = None
+    camera, match = None, None
     if pose is None:
         prompt = prompt_for(background, description)
         images, labels = [], [str(background.get("name") or "the place")]
@@ -159,11 +159,18 @@ async def draw_view(
     validate_image_output(image)
     key = f"mithril/{project_id}/backgrounds/{background_id}/view_{name}_{uuid.uuid4().hex[:10]}.png"
     url = await _store(image, key, cost)
+    if camera:
+        # Stored either way (it is paid for); the person who puts it in the place record reads the number first.
+        match = posed.follows(images[0], image)
+        if match < posed.FOLLOWS:
+            logger.warning(f"[RC3-VIEWS] view {name} of {background_id} does not have the asked camera: it has "
+                           f"{match:.0%} of the layout's lines")
     drawn_at = int(time.time() * 1000)
     written = await runs.change_background_angles(
         project_id, background_id,
         lambda doc: rc3_zone_views.add_view(doc, name, description, url, prompt, drawn_at,
-                                            base_image_ref=medium["imageRef"], pose=camera),
+                                            base_image_ref=medium["imageRef"], pose=camera,
+                                            layout_match=match),
     )
     if written is None:
         raise BackgroundViewError("not_found", "The background was removed while the view was drawn", 404)
