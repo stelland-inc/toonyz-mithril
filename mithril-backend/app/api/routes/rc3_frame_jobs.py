@@ -112,14 +112,25 @@ async def submit_rc3_frame_job(
         except Rc3StoryboardRefused as refused:
             raise _draw_error(refused) from refused
 
-    await enforce_spend(user.uid, "rc3_frame")
+    # "Redraw from here" asks for every picture its chain will draw, not for one.
+    count = (await rc3_keyframe_start.redraw_count(get_rc3_run_service(), request.project_id, request.run_id,
+                                                   request.direction_id, request.storyboard_id, request.shot_id)
+             if request.redraw_following and get_settings().rc3_sequential_keyframes_enabled else 1)
+    await enforce_spend(user.uid, "rc3_frame", *([{"count": count}] if count > 1 else []))
 
     try:
         job = await get_job_queue_service().create_rc3_frame_job(request, user.uid)
     except Rc3StoryboardRefused as refused:
         raise _draw_error(refused) from refused
 
-    await process_rc3_frame_job.kiq(job.id)
+    async def enqueue(job_id: str) -> None:
+        await process_rc3_frame_job.kiq(job_id)
+
+    ids = (request.project_id, request.run_id, request.direction_id, request.storyboard_id)
+    if await rc3_keyframe_start.enqueue_or_end(get_job_queue_service(), get_rc3_run_service(), ids, request.shot_id,
+                                               job.id, enqueue) is not None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="The drawing could not be started. Nothing was drawn or charged; try again.")
     logger.info(f"[RC3-FRAME-API] Job {job.id} queued")
 
     return JobSubmitResponse(

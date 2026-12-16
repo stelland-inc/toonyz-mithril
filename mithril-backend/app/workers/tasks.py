@@ -1636,6 +1636,11 @@ async def process_rc3_frame_job(job_id: str) -> dict:
         # CC-4 (rc4_cast_context_enabled): the job builds the Step 3 package once, for every reader of the job.
         from app.services import rc4_cast_context
 
+        # Each run is a paid picture: a message delivered twice, or a job that ended or lost its shot, is not run.
+        from app.services.firestore import get_job_queue_service
+
+        if not await get_job_queue_service().begin_frame_job(job_id):
+            return {"job_id": job_id, "status": "skipped"}
         with rc4_cast_context.job_scope():
             async with job_lease(job_id):
                 result = await process_rc3_frame(job_id)

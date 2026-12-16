@@ -22,6 +22,7 @@ from app.services import pronunciation_dictionary, voice_design
 from app.services.firestore import get_rc3_run_service
 from app.services.s3 import upload_video
 from app.services.tts import ELEVENLABS_V3_MODEL_ID, synthesize_dialogue
+from app.workers import completion_guard
 from app.workers.handlers import rc3_lipsync, rc3_voices
 
 logger = logging.getLogger(__name__)
@@ -317,7 +318,10 @@ async def design_voice(request: DesignRequest, user: AuthenticatedUser) -> dict[
     previews = []
     for preview in design.previews:
         key = f"voice-bible/{scope}/{request.doc_id}/design/{preview.generated_voice_id}.mp3"
-        url = await upload_video(preview.audio, key, preview.media_type or "audio/mpeg")
+        # Paid for already; the upload is free, so it is tried again.
+        url = await completion_guard.upload_with_retry(
+            lambda preview=preview, key=key: upload_video(preview.audio, key, preview.media_type or "audio/mpeg"),
+            job_id=key, what="the voice preview")
         previews.append(
             {
                 "generatedVoiceId": preview.generated_voice_id,
@@ -445,7 +449,8 @@ async def make_reference(request: ReferenceRequest, user: AuthenticatedUser) -> 
     scope = f"series/{series_id}" if series_id else f"projects/{request.project_id}"
     digest = hashlib.sha256(f"{voice_id}|{text}|{locators}".encode()).hexdigest()[:10]
     key = f"voice-bible/{scope}/{request.doc_id}/ref/{lang}-neutral-{digest}.mp3"
-    url = await upload_video(audio, key, "audio/mpeg")
+    url = await completion_guard.upload_with_retry(
+        lambda: upload_video(audio, key, "audio/mpeg"), job_id=key, what="the voice sample")
     reference = {"assetKey": key, "url": url, "lang": lang, "delivery": "neutral", "text": text, "voiceId": voice_id,
                  "model": ELEVENLABS_V3_MODEL_ID}
     profile = await _change(request.project_id, request.doc_id, lambda p: voice_bible.with_reference(p, reference))

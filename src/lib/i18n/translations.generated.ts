@@ -2913,6 +2913,8 @@ export const TRANSLATIONS = {
   rc3_storyboard_source_default: { ko: "기본값", en: "Default" },
   rc3_storyboard_frames: { ko: "샷별 첫 장면", en: "Opening frames" },
   rc3_storyboard_frame_status_queued: { ko: "차례 기다리는 중", en: "Waiting" },
+  rc3_storyboard_frame_not_started: { ko: "아직 그리지 않음", en: "Not drawn yet" },
+  rc3_storyboard_redraw_cost: { ko: " · {n}장, 약 {cost}", en: "· {n} picture(s), about {cost}" },
   rc3_storyboard_frame_status_drawing: { ko: "그리는 중", en: "Drawing" },
   rc3_storyboard_frame_status_done: { ko: "완료", en: "Done" },
   rc3_storyboard_frame_status_failed: { ko: "실패", en: "Failed" },

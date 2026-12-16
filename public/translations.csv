@@ -2921,6 +2921,8 @@ rc3_storyboard_source_project,프로젝트 설정,,Project setting
 rc3_storyboard_source_default,기본값,,Default
 rc3_storyboard_frames,샷별 첫 장면,,Opening frames,,,,,,
 rc3_storyboard_frame_status_queued,차례 기다리는 중,,Waiting,,,,,,
+rc3_storyboard_frame_not_started,아직 그리지 않음,,Not drawn yet,,,,,,
+rc3_storyboard_redraw_cost," · {n}장, 약 {cost}",,"· {n} picture(s), about {cost}",,,,,,
 rc3_storyboard_frame_status_drawing,그리는 중,,Drawing
 rc3_storyboard_frame_status_done,완료,,Done
 rc3_storyboard_frame_status_failed,실패,,Failed

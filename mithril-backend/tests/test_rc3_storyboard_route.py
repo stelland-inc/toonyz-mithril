@@ -88,6 +88,7 @@ async def test_storyboard_submit_creates_and_queues(monkeypatch, tasks):
 async def test_frame_submit_creates_and_queues(monkeypatch, tasks):
     queue = _RouteQueue()
     monkeypatch.setattr(frame_route, "get_job_queue_service", lambda: queue)
+    monkeypatch.setattr(frame_route, "get_rc3_run_service", lambda: None)
 
     response = await frame_route.submit_rc3_frame_job(FRAME_REQUEST, USER)
 
@@ -346,14 +347,7 @@ async def test_a_storyboard_submit_is_checked_for_its_text_only(monkeypatch, tas
             ),
             "shot_not_found",
         ),
-        (
-            _FakeRuns(
-                direction=_direction_doc(),
-                storyboard=_storyboard_doc(),
-                frame={"status": "drawing"},
-            ),
-            "frame_drawing",
-        ),
+        # A frame being drawn is refused by the claim's own transaction, by its job (tests/test_rc3_keyframe_start.py).
     ],
 )
 async def test_frame_create_refusals(monkeypatch, runs, reason):

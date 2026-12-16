@@ -13,7 +13,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -2924,6 +2924,7 @@ class JobQueueService:
         )
 
     LIVE_FRAME = ("queued", "drawing")
+    FRAME_JOB_LOST_AFTER = timedelta(hours=2)  # as rc3_inflight.STUCK_AFTER; a keyframe takes minutes
     DONE_JOB = (JobStatus.COMPLETED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value)
 
     @staticmethod
@@ -2966,6 +2967,25 @@ class JobQueueService:
             raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn") from exc
 
     @classmethod
+    def job_is_live(cls, job: dict | None, now: datetime | None = None) -> bool:
+        """Whether a frame job still holds its frame: it exists, is not finished, and is not lost. A job whose worker
+        died stays unfinished for ever when nothing reaps it (``rc3_durable_runtime_enabled`` off), so one that has not
+        moved for ``FRAME_JOB_LOST_AFTER`` holds nothing: its shot can be drawn again. A worker under a lease moves its
+        job at every heartbeat."""
+        if not job or job.get("status") in cls.DONE_JOB:
+            return False
+        moved = job.get("updated_at") or job.get("created_at")
+        if isinstance(moved, str):
+            try:
+                moved = datetime.fromisoformat(moved.replace("Z", "+00:00"))
+            except ValueError:
+                return True
+        if not isinstance(moved, datetime):
+            return True
+        moved = moved if moved.tzinfo else moved.replace(tzinfo=timezone.utc)
+        return moved >= (now or datetime.now(timezone.utc)) - cls.FRAME_JOB_LOST_AFTER
+
+    @classmethod
     def frame_holder(cls, frame: dict, job_id: str) -> bool:
         """The frame is queued or drawing for another job, whose doc must then be read."""
         holder = frame.get("jobId")
@@ -2973,10 +2993,44 @@ class JobQueueService:
 
     @classmethod
     def frame_is_held(cls, frame: dict, holder_job: dict | None, job_id: str) -> bool:
-        """Audit P2.3 (PERF-13): a live job holds the frame; a missing or finished one does not."""
-        return cls.frame_holder(frame, job_id) and holder_job is not None and (
-            holder_job.get("status") not in cls.DONE_JOB
-        )
+        """Audit P2.3 (PERF-13): a live job holds the frame; a missing, finished or lost one does not."""
+        return cls.frame_holder(frame, job_id) and cls.job_is_live(holder_job)
+
+    async def begin_frame_job(self, job_id: str) -> bool:
+        """The worker takes a delivered frame job, once: ``pending`` becomes ``preparing`` in one transaction. False
+        when there is nothing to run: the job was taken by another delivery, has ended, or its frame is another job's
+        now (a lost job whose shot was started again; it is ended here). A queue can deliver a message twice, and each
+        run is a paid picture. A retry the runtime schedules puts the job back to ``pending`` first. A job that does
+        not exist is left to its handler."""
+        job_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await job_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return True
+            job = snapshot.to_dict() or {}
+            if job.get("status") != JobStatus.PENDING.value:
+                return False
+            path = [job.get(k) for k in ("project_id", "rc3_run_id", "rc3_direction_id", "rc3_storyboard_id",
+                                         "rc3_shot_id")]
+            stamp = datetime.now(timezone.utc).isoformat()
+            if all(path):
+                frame = await get_rc3_run_service()._frame_ref(*path).get(transaction=transaction)
+                owner = ((frame.to_dict() or {}) if frame.exists else {}).get("jobId")
+                if owner and owner != job_id:
+                    transaction.update(job_ref, {
+                        "status": JobStatus.FAILED.value, "error_code": "invalid_request", "error_retryable": False,
+                        "error_message": "Another job draws this shot now", "updated_at": stamp, "completed_at": stamp})
+                    return False
+            transaction.update(job_ref, {"status": JobStatus.PREPARING.value, "updated_at": stamp})
+            return True
+
+        taken = await _txn(transaction)
+        if not taken:
+            logger.info(f"[RC3-FRAME] job {job_id} is not run: it was taken, has ended, or lost its frame")
+        return taken
 
     async def create_rc3_storyboard_job(
         self,
@@ -3124,8 +3178,6 @@ class JobQueueService:
         )
         shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
-        if existing and existing.get("status") == "drawing":
-            raise Rc3StoryboardRefused("frame_drawing", "This shot is already being drawn")
         if request.only_undrawn:
             self.refuse_drawn(existing)
         if (

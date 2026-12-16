@@ -41,6 +41,25 @@ async def test_a_drawn_keyframe_survives_a_short_upload_failure_for_one_payment(
 
 
 @pytest.mark.asyncio
+async def test_a_long_upload_outage_never_draws_the_picture_again(env, monkeypatch):  # noqa: F811
+    """With the durable runtime on, a lost connection used to send the whole job round again, the paid draw included."""
+    from app.runtime import lease
+
+    scheduled = []
+
+    async def schedule_retry(job_id, attempt, reason):
+        scheduled.append(job_id)
+        return True
+
+    monkeypatch.setattr(lease, "schedule_retry", schedule_retry)
+    monkeypatch.setattr(handler.settings, "rc3_durable_runtime_enabled", True)
+    monkeypatch.setattr(handler, "upload_image", flaky(9, []))
+    result = await handler.process_rc3_frame("frame-1")
+    assert result["status"] == "failed" and "was drawn but could not be stored" in result["error"]
+    assert scheduled == [] and len(env.provider.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_rendered_clip_is_uploaded_again_and_the_last_failure_is_raised(monkeypatch):
     calls: list = []
     monkeypatch.setattr(clips, "upload_video", flaky(2, calls))
@@ -55,10 +74,11 @@ def test_every_paid_rc3_upload_goes_through_the_bounded_retry():
     import inspect
     import re
 
-    from app.api.routes import rc3_world
+    from app.api.routes import rc3_voice_bible, rc3_world
     from app.services import rc3_background_views, rc3_bible_views
+    from app.workers.handlers import rc3_lipsync
 
-    for module in (clips, handler, rc3_world, rc3_background_views, rc3_bible_views):
+    for module in (clips, handler, rc3_world, rc3_background_views, rc3_bible_views, rc3_voice_bible, rc3_lipsync):
         source = inspect.getsource(module)
         assert not re.search(r"await upload_(image|video)\(", source), module.__name__
         assert re.search(r"upload_with_retry\(", source), module.__name__

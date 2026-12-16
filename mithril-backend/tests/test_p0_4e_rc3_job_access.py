@@ -370,6 +370,9 @@ class _Queue:
     async def fail_job(self, job_id, error_code, error_message, retryable=False):
         self.failed.append((job_id, error_code, error_message, retryable))
 
+    async def begin_frame_job(self, job_id):
+        return True  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
+
 
 def _job(user_id, project_id="mine", status=JobStatus.PENDING, **ids):
     fields = {"rc3_run_id": "r1", "rc3_direction_id": None, "rc3_storyboard_id": None, "rc3_plan_id": None,

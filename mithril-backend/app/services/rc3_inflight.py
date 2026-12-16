@@ -63,11 +63,35 @@ async def _clip_duration(job: dict[str, Any], plans: dict[str, Any]) -> float:
     return MAX_CLIP_SEC
 
 
+async def _chain_pictures(jobs: list[dict[str, Any]]) -> int:
+    """The pictures the live keyframe chains among ``jobs`` will still draw after the ones their own jobs are at. Each
+    shot of a storyboard counts once, however many chains reach it. Unreadable: none, as everything here."""
+    from app.services import rc3_keyframe_start as keyframes
+
+    boards: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    for job in jobs:
+        if job.get("type") == "rc3_frame" and job.get("rc3_chain"):
+            ids = tuple(str(job.get(k) or "") for k in ("project_id", "rc3_run_id", "rc3_direction_id", "rc3_storyboard_id"))
+            boards.setdefault(ids, []).append(job)
+    total, runs = 0, get_rc3_run_service()
+    for ids, chained in boards.items():
+        try:
+            direction = (await runs.get_direction(*ids[:3]) or {}).get("direction")
+            frames = {f["shotId"]: f for f in await runs.list_frames(*ids)}
+        except Exception:
+            logger.warning(f"[RC3-SPEND] the keyframes waiting in {ids[-1]} are unreadable; counting none", exc_info=True)
+            continue
+        ahead = {s for j in chained for s in keyframes.pictures_ahead(
+            direction, frames, str(j.get("rc3_shot_id") or ""), bool(j.get("rc3_chain_redraw")))}
+        total += len(ahead - {j.get("rc3_shot_id") for j in chained})
+    return total
+
+
 async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> float:
     """Sum of the estimates of ``user_id``'s unfinished RC3 jobs, ``exclude_job_id`` left out.
 
-    A storyboard counts its text only: it starts no keyframe, and a keyframe a person starts is its own
-    job. A job that books several calls while it runs (script, video request) is
+    A storyboard counts its text only: it starts no keyframe. The keyframes a person started that still wait
+    their turn have no job yet; they are counted with the job their chain is at. A job that books several calls while it runs (script, video request) is
     counted in full on top of what it already booked, so the check errs on the side of refusing.
     """
     try:
@@ -84,6 +108,7 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
 
     total = 0.0
     plans: dict[str, Any] = {}
+    counted: list[dict[str, Any]] = []
     cutoff = datetime.now(UTC) - STUCK_AFTER
     for job_id, job in jobs:
         job_type = str(job.get("type") or "")
@@ -94,8 +119,10 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
             continue
         if job_type in credit_limit.UNCHECKED_JOB_TYPES:
             continue
+        counted.append(job)
         if job_type == "rc3_clip":
             total += credit_limit.estimate_usd(job_type, {"duration_sec": await _clip_duration(job, plans)})
         else:
             total += credit_limit.estimate_usd(job_type)
+    total += credit_limit.estimate_usd("rc3_frame") * await _chain_pictures(counted)
     return round(total, 6)

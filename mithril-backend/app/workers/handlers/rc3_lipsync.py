@@ -1116,8 +1116,15 @@ async def reference_url(
     )
     key = f"projects/{project_id}/audio-embed/revoice-ref/{cache_hash}.mp3"
     with open(padded, "rb") as f:
-        await upload_video(f.read(), key, "audio/mpeg")
+        await _keep_audio(f.read(), key)
     return get_video_url(key)
+
+
+async def _keep_audio(audio: bytes, key: str) -> None:
+    """Store a line's audio. The voice is paid for and the upload is free, so a short failure is tried again."""
+    from app.workers import completion_guard
+
+    await completion_guard.upload_with_retry(lambda: upload_video(audio, key, "audio/mpeg"), job_id=key, what="the line's audio")
 
 
 async def take_reference_url(project_id: str, take: LineAudio, tmpdir: str, media: Media) -> str:
@@ -1128,14 +1135,14 @@ async def take_reference_url(project_id: str, take: LineAudio, tmpdir: str, medi
         f.write(take.audio)
     key = f"projects/{project_id}/audio-embed/take-ref/{digest}.mp3"
     if await media.video_duration(path) >= MIN_REFERENCE_AUDIO_S:
-        await upload_video(take.audio, key, "audio/mpeg")
+        await _keep_audio(take.audio, key)
         return get_video_url(key)
     padded = os.path.join(tmpdir, "reference_take_padded.mp3")
     await media.run_ffmpeg(
         ["-y", "-i", path, "-af", f"apad=whole_dur={REFERENCE_PAD_TARGET_S}", padded], f"pad take reference {digest[:8]}"
     )
     with open(padded, "rb") as f:
-        await upload_video(f.read(), key, "audio/mpeg")
+        await _keep_audio(f.read(), key)
     return get_video_url(key)
 
 

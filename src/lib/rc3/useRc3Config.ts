@@ -120,6 +120,8 @@ export interface Rc3ServerConfig {
   backgroundSetText?: boolean;
   /** What writing one storyboard's text is estimated at (it draws no picture). */
   storyboardUsd?: number;
+  /** What drawing one keyframe is estimated at. */
+  frameUsd?: number;
   /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
   clipCost?: Rc3ClipCostRates;
 }

@@ -1137,7 +1137,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             image_url = await completion_guard.upload_with_retry(
                 lambda: upload_image(image_bytes, image_key, "image/png"), job_id=job_id, what="the keyframe")
         except Exception as exc:
-            return await retry_or_fail("internal_error", f"S3 upload failed: {exc}", exc)
+            # Never a retry of the whole job: that draws, and pays for, the picture again.
+            logger.exception(f"[RC3-FRAME] {job_id} drew a picture it could not store")
+            return await fail("internal_error", f"The picture was drawn but could not be stored: {exc}")
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
@@ -1584,8 +1586,10 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
         next_job = await queue.create_rc3_frame_job(request, job.user_id, auto_redraw=auto_redraw)
     else:
         next_job = await queue.create_rc3_frame_job(request, job.user_id)
-    await enqueue_frame(next_job.id)
-    return True
+    from app.services import rc3_keyframe_start as keyframes
+
+    # Not queued: the frame keeps the picture it has, and the chain goes on.
+    return await keyframes.enqueue_or_end(queue, get_rc3_run_service(), ids[:4], shot_id, next_job.id, enqueue_frame) is None
 
 
 async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
@@ -1651,7 +1655,8 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
     A redraw chain (``rc3_chain_redraw``, intent rc3-redraws-run-out-of-order) redraws a next frame
     that is done too, so "redraw from here" goes down the scene one shot at a time, each drawn from
     the new frame before it. QA Q2's PD clicked Redraw on each shot in turn, before the one before it
-    had finished, and every frame was drawn with no previous shot to follow. It passes over a held shot too."""
+    had finished, and every frame was drawn with no previous shot to follow. It passes over a held shot too, draws no
+    shot nobody asked for (``keyframes.takes``), and ends with its scene, as the button says."""
     from app.services import rc3_keyframe_start as keyframes
 
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
@@ -1660,7 +1665,7 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
         direction = (await runs.get_direction(*ids) or {}).get("direction")
         shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
         while True:
-            after = keyframes.after(direction, shot_id)
+            after = keyframes.follower(direction, shot_id, redraw)
             if not after or after in seen:
                 return
             seen.add(after)
@@ -1669,10 +1674,7 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
             live = await keyframes.live_job(job_queue_service, existing)
             if live is not None and getattr(live, "rc3_chain", False):
                 return
-            if live is not None or existing.get("status") == "drawing":
-                continue
-            waiting = existing.get("waitingFor") if existing.get("status") == "queued" else None
-            if waiting == keyframes.FACTS or (not redraw and waiting != keyframes.PREVIOUS_SHOT):
+            if live is not None or not keyframes.takes(existing, redraw):
                 continue
             try:
                 await keyframes.refuse_held(runs, *ids, job.rc3_storyboard_id, after)
@@ -1694,14 +1696,16 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
                     raise
                 # Only this shot cannot be drawn (its facts are held, or its text changed): it says why, the rest go on.
                 logger.info(f"[RC3-FRAME] the chain passes over shot {after}: {refused}")
-                if refused.reason == "shot_held" and not existing.get("imageKey"):
-                    await keyframes.hold(runs, (*ids, job.rc3_storyboard_id), after, existing.get("order") or 0, None)
+                board = (*ids, job.rc3_storyboard_id)
+                if refused.reason == "shot_held":
+                    await keyframes.hold(runs, board, after, existing.get("order") or 0, None, existing.get("jobId"))
                 elif refused.reason != "frame_drawn":
-                    await runs.upsert_frame(*ids, job.rc3_storyboard_id, after,
-                                            {"status": "failed", "waitingFor": None, "error": str(refused)})
+                    # A shot that has its picture keeps it: only the redraw was refused.
+                    await keyframes.refuse_waiting(runs, board, after, str(refused), existing.get("jobId"))
                 continue
-            await enqueue_frame(next_job.id)
-            return
+            if await keyframes.enqueue_or_end(job_queue_service, runs, (*ids, job.rc3_storyboard_id), after, next_job.id,
+                                              enqueue_frame) is None:
+                return
     except Exception:
         logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
 

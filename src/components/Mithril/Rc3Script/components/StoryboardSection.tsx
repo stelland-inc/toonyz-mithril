@@ -162,8 +162,10 @@ interface FrameCardProps {
   showOriginal: boolean;
   /** `following`: then the later shots of the scene, in order (intent rc3-redraws-run-out-of-order). */
   onRedraw: (shotId: string, following?: boolean) => void;
-  /** The shots after this one in its scene. */
+  /** The shots after this one in its scene that "redraw from here" draws: the ones with a picture, or started. */
   laterShots: string[];
+  /** What one picture is estimated at; absent until the server says. */
+  frameUsd?: number;
   /** R-1: "redraw from here, in order" only where the server draws frames in order. */
   showFollowing: boolean;
   /** Slice 4: the server compiles requests as a render contract, so a frame can be rewritten from the Direction. */
@@ -192,6 +194,11 @@ interface FrameCardProps {
   sceneTexts: Record<string, Rc3SceneTexts> | undefined;
 }
 
+/** Whether a "redraw from here" that reaches this shot draws it (the server's rule, `rc3_keyframe_start.takes`). */
+const isRedrawnInOrder = (frame: Rc3Frame | undefined): boolean =>
+  (frame?.status === "queued" && frame.waitingFor === "previous_shot") ||
+  (Boolean(frame?.imageKey) && frame?.waitingFor !== "facts");
+
 function FrameCard({
   storyboardFrame,
   frame,
@@ -207,6 +214,7 @@ function FrameCard({
   showOriginal,
   onRedraw,
   laterShots,
+  frameUsd,
   showFollowing,
   canRecompile = false,
   heldBy,
@@ -231,6 +239,12 @@ function FrameCard({
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
+  // Nobody started this shot: it waits for nothing, so it is not "waiting".
+  const statusText = t(status === "queued" && !busy && !frame?.waitingFor ? "rc3_storyboard_frame_not_started" : FRAME_STATUS_KEYS[status]);
+  const costOf = (pictures: number) =>
+    typeof frameUsd === "number"
+      ? interpolate(t("rc3_storyboard_redraw_cost"), { n: pictures, cost: formatSpendLabel(frameUsd * pictures, t("credit_unit")) })
+      : "";
   const approved = frame ? isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) : false;
   // #997 D4: a done image drawn from text that has since changed cannot be approved, only redrawn.
   const olderText = Boolean(frame && frame.status === "done" && frame.imageKey && !isRc3FrameImageCurrent(frame, storyboard, assetSources, sceneTexts));
@@ -282,7 +296,7 @@ function FrameCard({
         <h4 className="text-title-md font-semibold text-ink" title={shotId}>
           {shotLabel(t, shotId)}
         </h4>
-        <span className="text-xs text-ink-muted">{t(FRAME_STATUS_KEYS[status])}</span>
+        <span className="text-xs text-ink-muted">{statusText}</span>
         <Rc3Progress progress={frame?.progress} busy={busy} testId={`frame-progress-${shotId}`} />
         {status === "queued" && frame?.waitingFor === "previous_shot" && (
           <span className="text-xs text-ink-muted" data-testid={`frame-waiting-${shotId}`}>
@@ -330,7 +344,7 @@ function FrameCard({
                     : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
                 </span>
               ) : (
-                t(FRAME_STATUS_KEYS[status])
+                statusText
               )}
             </div>
           )}
@@ -407,6 +421,7 @@ function FrameCard({
               >
                 <RefreshCw className="h-4 w-4" />
                 {t("rc3_storyboard_redraw")}
+                {costOf(1)}
               </Button>
               {showFollowing && laterShots.length > 0 && (
                 <Button
@@ -419,6 +434,7 @@ function FrameCard({
                 >
                   <RefreshCw className="h-4 w-4" />
                   {interpolate(t("rc3_storyboard_redraw_following"), { last: laterShots[laterShots.length - 1] })}
+                  {costOf(1 + laterShots.length)}
                 </Button>
               )}
               {heldBy.length > 0 && (
@@ -1199,7 +1215,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   reading={reading}
                   showOriginal={showOriginal}
                   onRedraw={handleRedraw}
-                  laterShots={laterShotsInScene(direction, storyboardFrame.shot_id)}
+                  laterShots={laterShotsInScene(direction, storyboardFrame.shot_id).filter((id) => isRedrawnInOrder(frameOf(id)))}
+                  frameUsd={config?.frameUsd}
                   showFollowing={Boolean(config?.sequentialKeyframes)}
                   canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}

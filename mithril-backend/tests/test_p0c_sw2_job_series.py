@@ -202,6 +202,9 @@ class Queue:
     async def fail_job(self, job_id, code, message, retryable=False):
         self.failed.append((job_id, code, message, retryable))
 
+    async def begin_frame_job(self, job_id):
+        return True  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
+
     def _create(self, kind, request, user_id, **extra):
         job_id = f"{kind}-{len(self.created) + 1}"
         job = job_of(user_id, request.project_id, kind=kind, id=job_id, rc3_run_id=request.run_id,
@@ -902,7 +905,7 @@ async def test_started_frames_run_under_the_submitter_and_keep_the_series(worker
 
     async def load(queue, runs, ids):
         return {"direction": {}, "storyboard": {}, "shot_ids": ["sh1", "sh2"], "frames": {}, "facts": {},
-                "carriers": set(), "readiness": {"storyboardDigest": "g", "shots": shots}}
+                "reached": set(), "readiness": {"storyboardDigest": "g", "shots": shots}}
 
     monkeypatch.setattr(keyframes, "_load", load)
     frame_results = []

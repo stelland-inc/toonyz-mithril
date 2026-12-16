@@ -20,6 +20,7 @@ chain passes over it (``_start_next_frame`` in the frame handler). A confirmed s
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -167,33 +168,95 @@ def chains(direction: dict[str, Any] | None, shot_ids: list[str]) -> list[list[s
     return out
 
 
+def follower(direction: dict[str, Any] | None, shot_id: str, redraw: bool) -> str | None:
+    """The shot a chain goes on to. "Redraw from here" stays in its scene: the button names that scene's last shot."""
+    return rc3_storyboard.scene_neighbours(direction, shot_id)[1] if redraw else after(direction, shot_id)
+
+
+def takes(frame: dict[str, Any] | None, redraw: bool) -> bool:
+    """Whether a chain that reaches this frame draws it: a shot a person started that waits its turn, and for a redraw
+    chain one that has a picture. Nobody asked for any other: an undrawn shot, or one its facts hold."""
+    frame = frame or {}
+    if frame.get("status") == "queued" and frame.get("waitingFor") == PREVIOUS_SHOT:
+        return True
+    return redraw and bool(frame.get("imageKey")) and frame.get("waitingFor") != FACTS
+
+
+def pictures_ahead(direction: dict[str, Any] | None, frames: dict[str, dict[str, Any]], shot_id: str, redraw: bool
+                   ) -> list[str]:
+    """The shots a chain at ``shot_id`` will still draw after it, as the frames are now."""
+    return [s for s in _path(direction, shot_id, redraw) if takes(frames.get(s), redraw)]
+
+
+def _path(direction: dict[str, Any] | None, shot_id: str, redraw: bool) -> list[str]:
+    path, seen = [], {shot_id}
+    while (shot_id := follower(direction, shot_id, redraw)) and shot_id not in seen:
+        seen.add(shot_id)
+        path.append(shot_id)
+    return path
+
+
+async def redraw_count(runs: Any, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_id: str) -> int:
+    """How many pictures "redraw from here" asks for: this shot and every later one its chain will draw."""
+    direction = (await runs.get_direction(project_id, run_id, direction_id) or {}).get("direction")
+    frames = {f["shotId"]: f for f in await runs.list_frames(project_id, run_id, direction_id, storyboard_id)}
+    return 1 + len(pictures_ahead(direction, frames, shot_id, redraw=True))
+
+
 async def live_job(queue: Any, frame: dict[str, Any]) -> Any:
-    """The job that holds this frame now, or None: a frame whose job is missing or finished is free."""
-    if not JobQueueService.frame_holder(frame, ""):
+    """The job at work on this frame now, or None (its job is missing, finished or lost). A drawn frame counts too while
+    its job still checks the picture: the check may redraw it, and the chain goes on from there only after it."""
+    if not frame.get("jobId") or frame.get("status") not in (*JobQueueService.LIVE_FRAME, "done"):
         return None
     job = await queue.get_job(frame["jobId"])
-    status = getattr(getattr(job, "status", None), "value", getattr(job, "status", None))
-    return job if job is not None and status not in JobQueueService.DONE_JOB else None
+    return job if job is not None and JobQueueService.job_is_live(_job_dict(job)) else None
+
+
+def _job_dict(job: Any) -> dict[str, Any]:
+    status = getattr(job, "status", None)
+    return {"status": getattr(status, "value", status), "created_at": getattr(job, "created_at", None),
+            "updated_at": getattr(job, "updated_at", None)}
 
 
 async def _busy(queue: Any, direction: dict[str, Any], shot_ids: list[str], frames: dict[str, dict[str, Any]]
                 ) -> tuple[set[str], set[str]]:
-    """``(shots being drawn or waiting their turn, the ones whose job goes on to the next shot)``. A shot drawn on its own
-    (a single redraw) carries nobody; the chain before it passes over it."""
-    busy, carriers = set(), set()
-    for chain in chains(direction, shot_ids):
-        carried = False  # a live job earlier in this chain will reach the shots waiting behind it
-        for shot_id in chain:
-            frame = frames.get(shot_id) or {}
-            job = await live_job(queue, frame)
-            if job is not None or frame.get("status") == "drawing":
-                busy.add(shot_id)
-                if job is not None and getattr(job, "rc3_chain", False):
-                    carriers.add(shot_id)
-                    carried = True
-            elif carried and frame.get("status") == "queued" and frame.get("waitingFor") == PREVIOUS_SHOT:
-                busy.add(shot_id)
-    return busy, carriers
+    """``(shots being drawn or waiting their turn, shots a chain at work now is at or will come to)``. A shot drawn on its
+    own (a single redraw) leads a chain nowhere; the chain before it passes over it."""
+    held = [s for s in shot_ids if (frames.get(s) or {}).get("jobId")]
+    jobs = dict(zip(held, await asyncio.gather(*(live_job(queue, frames[s]) for s in held)), strict=True))
+    busy, reached = set(), set()
+    for shot_id, job in jobs.items():
+        if job is None:
+            continue
+        if frames[shot_id].get("status") in JobQueueService.LIVE_FRAME:
+            busy.add(shot_id)
+        if getattr(job, "rc3_chain", False):
+            reached |= {shot_id, *_path(direction, shot_id, bool(getattr(job, "rc3_chain_redraw", False)))}
+    busy |= {s for s in reached if (frames.get(s) or {}).get("status") == "queued"
+             and frames[s].get("waitingFor") == PREVIOUS_SHOT}
+    return busy, reached
+
+
+async def enqueue_or_end(queue: Any, runs: Any, ids: tuple[str, str, str, str], shot_id: str, job_id: str,
+                         enqueue: Callable[[str], Awaitable[None]]) -> Exception | None:
+    """Hand a created job to the workers. When that fails nobody will ever run it, so it is ended and the shot is free
+    again: a shot with a picture goes back to showing it, another is failed with the reason. Returns the error."""
+    try:
+        await enqueue(job_id)
+        return None
+    except Exception as exc:  # noqa: BLE001 - reported on the shot and to the caller
+        logger.exception(f"[RC3-KEYFRAMES] could not queue the job of {shot_id}")
+        reason = str(exc)
+        await queue.fail_job(job_id, "internal_error", f"Could not be queued: {reason}", retryable=False)
+
+        def ended(frame: dict[str, Any] | None) -> dict[str, Any] | None:
+            if (frame or {}).get("jobId") != job_id:
+                return None
+            return ({"status": "done", "error": None} if (frame or {}).get("imageKey") else
+                    {"status": "failed", "error": f"Could not queue the frame job: {reason}"})
+
+        await runs.transact_frame(*ids, shot_id, ended)
+        return exc
 
 
 # --- readiness --------------------------------------------------------------------------------------------------------------
@@ -229,7 +292,7 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
     order = {s.get("shot_id"): i for i, s in enumerate((direction.get("direction") or {}).get("shots") or [])}
     shot_ids = [f["shot_id"] for f in boards if f.get("shot_id") in order]
     frames = {f["shotId"]: f for f in await runs.list_frames(project_id, run_id, direction_id, storyboard_id)}
-    busy, carriers = await _busy(queue, direction.get("direction"), shot_ids, frames)
+    busy, reached = await _busy(queue, direction.get("direction"), shot_ids, frames)
     open_ids = {s for s in shot_ids if s not in busy and not (frames.get(s) or {}).get("imageKey")}
     facts = (await fact_shots(runs, project_id, run_id, direction, storyboard, open_ids)
              if get_settings().rc4_fact_gate_enabled and open_ids else {})
@@ -245,7 +308,7 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
             state = HELD if reasons else READY
         shots.append({"shotId": shot_id, "order": order[shot_id], "state": state, "reasons": reasons})
     return {"direction": direction.get("direction"), "shot_ids": shot_ids, "frames": frames, "facts": facts,
-            "carriers": carriers, "readiness": _summary(storyboard, shots)}
+            "reached": reached, "readiness": _summary(storyboard, shots)}
 
 
 def _summary(storyboard: dict[str, Any], shots: list[dict[str, Any]]) -> dict[str, Any]:
@@ -320,7 +383,7 @@ def _free(frame: dict[str, Any] | None, ended: str | None = None) -> bool:
     be missing or finished; any other job is a new one."""
     frame = frame or {}
     job_id = frame.get("jobId")
-    live = frame.get("status") == "drawing" or (frame.get("status") == "queued" and job_id and job_id != ended)
+    live = frame.get("status") in JobQueueService.LIVE_FRAME and job_id and job_id != ended
     return not frame.get("imageKey") and not live
 
 
@@ -329,6 +392,12 @@ async def hold(runs: Any, ids: tuple[str, str, str, str], shot_id: str, order: i
     """Mark a shot held by its facts: it waits for them, on no job. A shot with a picture or a job is left as it is."""
     fields = {"order": order, "status": "queued", "waitingFor": FACTS, "jobId": None, "error": None,
               **({"factGate": {k: v for k, v in record.items() if k != "shotId"}} if record else {})}
+    await runs.transact_frame(*ids, shot_id, lambda frame: fields if _free(frame, ended) else None)
+
+
+async def refuse_waiting(runs: Any, ids: tuple[str, str, str, str], shot_id: str, error: str, ended: str | None) -> None:
+    """A waiting shot that cannot be drawn says why. One with a picture, or a job of its own, is left as it is."""
+    fields = {"status": "failed", "waitingFor": None, "error": error}
     await runs.transact_frame(*ids, shot_id, lambda frame: fields if _free(frame, ended) else None)
 
 
@@ -346,14 +415,14 @@ class _Draw:
         the chain that is being drawn. The waiting ones are marked first, so a quick first draw finds them."""
         if not mine:
             return
-        carried = any(c in self.now["carriers"] for c in chain[:chain.index(mine[0])])
+        carried = mine[0] in self.now["reached"]
         for shot_id in mine if carried else mine[1:]:
             await self._wait(shot_id)
         for shot_id in mine:
             # Carried: somebody's chain reaches them, unless it ended before they were marked. Else the first is queued,
             # and the next one when the first could not be: a shot that fails, or was drawn meanwhile, stalls nobody.
-            if carried and await self._carried(chain, shot_id):
-                return
+            if carried and await self._carried(shot_id):
+                continue
             carried = True
             if await self._queue(shot_id) == "queued":
                 return
@@ -374,10 +443,10 @@ class _Draw:
         ended = _ended(self.now, shot_id)
         return lambda frame: fields if _free(frame, ended) else None
 
-    async def _carried(self, chain: list[str], shot_id: str) -> bool:
+    async def _carried(self, shot_id: str) -> bool:
         frames = {f["shotId"]: f for f in await self.runs.list_frames(*self.ids)}
-        _busy_now, carriers = await _busy(self.queue, self.now["direction"], self.now["shot_ids"], frames)
-        return any(c in carriers for c in [*chain[:chain.index(shot_id)], shot_id])
+        _busy_now, reached = await _busy(self.queue, self.now["direction"], self.now["shot_ids"], frames)
+        return shot_id in reached
 
     async def _queue(self, shot_id: str) -> str:
         """``queued``, ``skipped`` (somebody else drew or is drawing it) or ``failed`` (shown on the shot)."""
@@ -397,13 +466,7 @@ class _Draw:
             logger.exception(f"[RC3-KEYFRAMES] could not create the job of {shot_id}")
             outcome = await self._failed(shot_id, exc)
         else:
-            try:
-                await self.enqueue(job.id)
-            except Exception as exc:  # noqa: BLE001 - the job exists but nobody will run it: it is ended, so the shot is free
-                logger.exception(f"[RC3-KEYFRAMES] could not queue the job of {shot_id}")
-                await self.queue.fail_job(job.id, "internal_error", f"Could not be queued: {exc}", retryable=False)
-                await self.runs.upsert_frame(*self.ids, shot_id, {
-                    "status": "failed", "error": f"Could not queue the frame job: {exc}"})
+            if await enqueue_or_end(self.queue, self.runs, self.ids, shot_id, job.id, self.enqueue) is not None:
                 outcome = "failed"
         self._record(shot_id, outcome)
         return outcome
