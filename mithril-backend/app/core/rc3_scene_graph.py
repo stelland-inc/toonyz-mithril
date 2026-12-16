@@ -885,8 +885,10 @@ def staging_for_shot(
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
+        # The camera's side is the owner's where they chose one, as for every other reader of this graph: STAGING said the
+        # camera stood in the corridor while WORLD and the guide stood it inside the flat (Guardians ep.1 S03_SH11).
         block = compile_staging(
-            graph, shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame,
+            _as_decided(graph, direction_doc), shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame,
             split_place=split_place, **({"handoff": True} if handoff else {}), **({"partners": True} if partners else {}),
         )
         if block:
@@ -1217,8 +1219,47 @@ def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> d
         if not graph or (entry or {}).get("error"):
             continue
         if any(s.get("shot_id") == shot_id for s in _scene(graph).get("shots") or []):
-            return with_stands(graph, viewpoint_stands(direction_doc))
+            return _as_decided(graph, direction_doc)
     return None
+
+
+def _as_decided(graph: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, Any]:
+    """The graph with what the owner decided over staging's own words: the camera's stand and the places' names."""
+    return with_place_names(with_stands(graph, viewpoint_stands(direction_doc)), (direction_doc or {}).get(PLACE_NAMES))
+
+
+PLACE_NAMES = "placeZoneNames"
+
+
+def with_place_names(graph: dict[str, Any], names: Any) -> dict[str, Any]:
+    """``graph`` with each zone named as the approved place record names it (``names``: ``{scene_id: {zone_id: name}}``,
+    put on the loaded document by the step that builds a request, ``rc4_place_names``; never stored). Staging writes its
+    own description of a zone, and one named a shoe cabinet no approved record has (Guardians ep.1 scene 3), which
+    STAGING then told the image model to keep exactly. A copy along the changed path; no name: the graph itself.
+
+    A name that would move the zone to the other side of its door (staging says it lies outside the place, the name
+    does not, or the reverse) is not used: STAGING's "on the outside of the door" reads those words."""
+    scene = _scene(graph)
+    mine = names.get(scene.get("scene_id")) if isinstance(names, dict) else None
+    zones = _zones(scene)
+    if not mine:
+        return graph
+    from app.core import rc3_handoff_carry as carry
+
+    new = {z: str(n).strip() for z, n in mine.items() if z in zones and str(n or "").strip() and carry.places_outside(n)
+           == carry.places_outside(zones[z].get("description")) and n != zones[z].get("description")}
+    if not new:
+        return graph
+    geography = scene.get("geography") or {}
+    out = {**graph, "scene": {**scene, "geography": {**geography, "zones": [
+        {**z, "description": new[z["zone_id"]]} if z.get("zone_id") in new else z for z in geography.get("zones") or []]}}}
+    stamp = graph.get("stamp")
+    geo = ((stamp or {}).get("reader") or {}).get("geo") or {}
+    labels = geo.get("zones") or {}
+    if any(z in labels for z in new):  # the stamped reader's own copy of the same words
+        out["stamp"] = {**stamp, "reader": {**stamp["reader"], "geo": {**geo, "zones": {
+            z: ({**v, "label": new[z]} if z in new and "label" in v else v) for z, v in labels.items()}}}}
+    return out
 
 
 def viewpoint_stands(direction_doc: dict[str, Any] | None) -> dict[str, str]:

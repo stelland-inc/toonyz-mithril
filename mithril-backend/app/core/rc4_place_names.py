@@ -1,0 +1,44 @@
+"""The approved place records' names for a Direction's staging zones (Guardians ep.1, 2026-12-17). Pure: no I/O.
+
+A staging zone is drawn by the point the approved place record maps it to; its words came from the staging model. Where
+the record names the zone, that name is the fact and the model's description is not: requests are built from a loaded
+Direction document that carries the names (``rc3_scene_graph.with_place_names``). The stored document never changes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core import rc3_scene_graph as sg
+from app.core import rc4_fact_gate as gate
+
+
+def zone_names(direction_doc: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, str]]:
+    """``{scene_id: {zone_id: name}}`` from the approved place records of each scene's one layout. A scene in no approved
+    layout, or whose shots are bound to more than one, gets none (its shots hold for that), as does a zone two rooms of
+    the layout name differently."""
+    out: dict[str, dict[str, str]] = {}
+    for entry in ((direction_doc or {}).get("sceneGraphs") or {}).values():
+        scene = sg._scene((entry or {}).get("graph"))
+        if not scene.get("scene_id"):
+            continue
+        assets = {a for s in scene.get("shots") or [] for a in gate._place_ids(direction_doc, s.get("shot_id"), None)}
+        frames = {(rooms[k].get("pack") or {}).get("frameId") for a in assets for k in gate.bound_rooms(rooms, a)}
+        if len(frames) != 1:
+            continue
+        said: dict[str, set[str]] = {}
+        for room in (rooms or {}).values():
+            pack = room.get("pack") or {}
+            if pack.get("frameId") in frames:
+                for z in pack.get("zones") or []:
+                    if z.get("point") is not None and str(z.get("label") or "").strip():
+                        said.setdefault(str(z["zoneId"]), set()).add(str(z["label"]).strip())
+        names = {z: next(iter(n)) for z, n in said.items() if len(n) == 1}
+        if names:
+            out[scene["scene_id"]] = names
+    return out
+
+
+def named(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+    """The loaded document with the names on it (a copy); without any, the document itself."""
+    names = zone_names(direction_doc, rooms)
+    return {**direction_doc, sg.PLACE_NAMES: names} if names else direction_doc
