@@ -12,6 +12,7 @@ A target spec is a small TOML file::
     seed = 0
     pytest_args = ["-x", "-q", "-p", "no:cacheprovider"]
     equivalence_register = ""                    # optional; relative to the spec file
+    diff_granularity = "member"                  # optional; "module" keeps tool 1.2.0's diff scope (see scope.py)
 
     [guard]
     mem_cap_mb = 1536
@@ -30,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .operators import MessageCall
+from .scope import DEFAULT_GRANULARITY, GRANULARITIES
 
 DEFAULT_PYTEST_ARGS = ("-x", "-q", "-p", "no:cacheprovider")
 
@@ -52,6 +54,7 @@ class Target:
     seed: int = 0
     pytest_args: tuple[str, ...] = DEFAULT_PYTEST_ARGS
     equivalence_register: str | None = None
+    diff_granularity: str = DEFAULT_GRANULARITY
     guard: Guard = field(default_factory=Guard)
     spec_path: str | None = None
     spec_sha256: str | None = None
@@ -62,7 +65,7 @@ class Target:
             "support": list(self.support),
             "message_calls": [{"name": m.name, "nargs": m.nargs, "arg": m.arg} for m in self.message_calls],
             "seed": self.seed, "pytest_args": list(self.pytest_args),
-            "equivalence_register": self.equivalence_register,
+            "equivalence_register": self.equivalence_register, "diff_granularity": self.diff_granularity,
             "guard": {"mem_cap_mb": self.guard.mem_cap_mb, "timeout_s": self.guard.timeout_s,
                       "poll_s": self.guard.poll_s},
             "spec_path": self.spec_path, "spec_sha256": self.spec_sha256,
@@ -88,7 +91,7 @@ def load_target(path: str | Path) -> Target:
     if not isinstance(t, dict):
         raise TargetError(f"{path}: no [target] table")
     unknown = set(t) - {"name", "backend_dir", "module", "tests", "support", "message_calls", "seed", "pytest_args",
-                        "equivalence_register"}
+                        "equivalence_register", "diff_granularity"}
     if unknown:
         raise TargetError(f"{path}: unknown [target] keys {sorted(unknown)}")
     g = data.get("guard", {})
@@ -101,6 +104,9 @@ def load_target(path: str | Path) -> Target:
     register = t.get("equivalence_register") or None
     if register:
         register = str((path.parent / register).resolve())
+    granularity = str(t.get("diff_granularity", DEFAULT_GRANULARITY))
+    if granularity not in GRANULARITIES:
+        raise TargetError(f"{path}: diff_granularity must be one of {list(GRANULARITIES)}, not {granularity!r}")
     guard = Guard(mem_cap_mb=int(g.get("mem_cap_mb", 1536)), timeout_s=float(g.get("timeout_s", 60)),
                   poll_s=float(g.get("poll_s", 0.1)))
     if not (0 < guard.mem_cap_mb <= 8192 and 0 < guard.timeout_s <= 3600 and 0.01 <= guard.poll_s <= 1):
@@ -116,6 +122,7 @@ def load_target(path: str | Path) -> Target:
         seed=int(t.get("seed", 0)),
         pytest_args=tuple(str(a) for a in t.get("pytest_args", DEFAULT_PYTEST_ARGS)),
         equivalence_register=register,
+        diff_granularity=granularity,
         guard=guard,
         spec_path=str(path.resolve()),
         spec_sha256=hashlib.sha256(raw).hexdigest(),
