@@ -1,41 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import type { Language } from '@/components/Types';
-import { translate, type TranslationKey } from '@/lib/i18n';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { Translate } from '@/lib/i18n';
 
-const STORAGE_KEY = 'language_override';
-
-/**
- * The homepage keeps its own EN/KO toggle instead of following the site-wide
- * auto-detected language (same as before the redesign): it starts in Korean,
- * adopts a saved en/ko choice on mount, and saves the user's choice under the
- * same localStorage key the rest of the site uses.
- */
-export function usePageLanguage() {
-  const [language, setLanguage] = useState<Language>('ko');
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === 'en' || saved === 'ko') setLanguage(saved);
-    } catch {
-      // storage unavailable (private mode) — keep the default
-    }
-  }, []);
-
-  const switchLanguage = useCallback((next: Language) => {
-    setLanguage(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // storage unavailable — the toggle still works for this visit
-    }
-  }, []);
-
-  const t = useCallback((key: TranslationKey) => translate(key, language), [language]);
-
-  return { language, switchLanguage, t };
+interface PageLanguage {
+  language: Language;
+  switchLanguage: (next: Language) => void;
+  t: Translate;
 }
 
-export type PageT = ReturnType<typeof usePageLanguage>['t'];
+/**
+ * The homepage's EN/KO toggle. It is the site-wide language (#1150): a choice made here holds in the studio and the
+ * other way round, and with nothing chosen it follows the browser as every other page does.
+ */
+export function usePageLanguage(): PageLanguage {
+  const { language, setLanguageOverride, t } = useLanguage();
+  return { language, switchLanguage: setLanguageOverride, t };
+}
+
+export type PageT = Translate;

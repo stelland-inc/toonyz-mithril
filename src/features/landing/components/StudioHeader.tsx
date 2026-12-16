@@ -156,7 +156,7 @@ export function StudioHeader({ t, language, onLanguageChange }: Props) {
   );
 }
 
-/** EN | KO for the homepage's own language (usePageLanguage). */
+/** EN | KO for the site-wide language (usePageLanguage). */
 function LanguageSwitch({
   t,
   language,
