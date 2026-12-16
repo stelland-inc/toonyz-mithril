@@ -27,8 +27,10 @@ from app.models.job import (
     Rc3FrameJobSubmitRequest,
     Rc3FrameRestoreRequest,
     Rc3FrameRestoreResponse,
+    Rc3FramesReadinessRequest,
+    Rc3FramesStartRequest,
 )
-from app.services import rc4_step3_staleness
+from app.services import rc3_keyframe_start, rc4_step3_staleness
 from app.services.firestore import (
     Rc3StoryboardRefused,
     get_job_queue_service,
@@ -63,6 +65,31 @@ async def _get_owned_job(job_id: str, user: AuthenticatedUser):
     return job
 
 
+def _draw_error(refused: Rc3StoryboardRefused) -> HTTPException:
+    """A refused draw: 409 for a state that can change, 404 for something that does not exist."""
+    code = (
+        status.HTTP_409_CONFLICT
+        if refused.reason in (
+            "storyboard_not_ready",
+            "frame_drawing",
+            "frame_drawn",  # a first drawing of a shot that has its picture
+            "shot_held",  # the fact gate holds this shot
+            "neighbour_drawing",
+            "shot_input_changed",
+            "script_changed",
+            "sheets_changed",
+            "step3_changed",  # CC-3
+            "direction_changed",
+            # R0.2 / R0.3: the draw would lose its staging, or use the wrong background.
+            "staging_stale",
+            "background_binding",
+        )
+        else status.HTTP_404_NOT_FOUND
+    )
+    # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
+    return HTTPException(status_code=code, detail=rc4_step3_staleness.http_detail(refused.reason, str(refused)))
+
+
 @router.post("/submit", response_model=JobSubmitResponse)
 async def submit_rc3_frame_job(
     request: Rc3FrameJobSubmitRequest,
@@ -78,31 +105,19 @@ async def submit_rc3_frame_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
+    if get_settings().rc4_fact_gate_enabled:
+        try:
+            await rc3_keyframe_start.refuse_held(get_rc3_run_service(), request.project_id, request.run_id,
+                                                 request.direction_id, request.storyboard_id, request.shot_id)
+        except Rc3StoryboardRefused as refused:
+            raise _draw_error(refused) from refused
+
     await enforce_spend(user.uid, "rc3_frame")
 
     try:
         job = await get_job_queue_service().create_rc3_frame_job(request, user.uid)
     except Rc3StoryboardRefused as refused:
-        code = (
-            status.HTTP_409_CONFLICT
-            if refused.reason in (
-                "storyboard_not_ready",
-                "frame_drawing",
-                "neighbour_drawing",
-                "shot_input_changed",
-                "script_changed",
-                "sheets_changed",
-                "step3_changed",  # CC-3
-                "direction_changed",
-                # R0.2 / R0.3: the draw would lose its staging, or use the wrong background.
-                "staging_stale",
-                "background_binding",
-            )
-            else status.HTTP_404_NOT_FOUND
-        )
-        # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
-        raise HTTPException(status_code=code,
-                            detail=rc4_step3_staleness.http_detail(refused.reason, str(refused))) from refused
+        raise _draw_error(refused) from refused
 
     await process_rc3_frame_job.kiq(job.id)
     logger.info(f"[RC3-FRAME-API] Job {job.id} queued")
@@ -112,6 +127,52 @@ async def submit_rc3_frame_job(
         status=job.status,
         created_at=job.created_at,
     )
+
+
+@router.post("/readiness")
+async def rc3_frames_readiness(request: Rc3FramesReadinessRequest, user: AuthenticatedUser) -> dict:
+    """Which shots of a storyboard can be drawn now (ready, held with the reasons, drawn, being drawn) and the price of
+    drawing the ready ones. Reads only: no job, no model call, no cost."""
+    await require_project_access(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)
+    try:
+        return await rc3_keyframe_start.readiness(
+            get_job_queue_service(), get_rc3_run_service(), request.project_id, request.run_id, request.direction_id,
+            request.storyboard_id)
+    except Rc3StoryboardRefused as refused:
+        raise _draw_error(refused) from refused
+
+
+@router.post("/start")
+async def start_rc3_frames(request: Rc3FramesStartRequest, user: AuthenticatedUser) -> dict:
+    """Draw the first frames of the shots the person confirmed, from the storyboard text they saw. The one way keyframes
+    are started for a storyboard: nothing else queues them. 409 ``readiness_changed`` (with the readiness now) when the
+    text changed or a confirmed shot is no longer ready; 402 when the balance does not cover them; both before any job.
+    A shot that has its picture, or is being drawn, is skipped, so asking twice draws once."""
+    await require_project_access(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)
+
+    async def pay(count: int) -> None:
+        await enforce_spend(user.uid, "rc3_frame", {"count": count})
+
+    async def enqueue(job_id: str) -> None:
+        await process_rc3_frame_job.kiq(job_id)
+
+    try:
+        result = await rc3_keyframe_start.start(
+            get_job_queue_service(), get_rc3_run_service(), user.uid, request.project_id, request.run_id,
+            request.direction_id, request.storyboard_id, request.storyboard_digest, request.shot_ids,
+            pay=pay, enqueue=enqueue)
+    except rc3_keyframe_start.ReadinessChanged as changed:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"code": rc3_keyframe_start.READINESS_CHANGED, "message": str(changed),
+                                    "readiness": changed.readiness}) from changed
+    except Rc3StoryboardRefused as refused:
+        raise _draw_error(refused) from refused
+    logger.info(f"[RC3-FRAME-API] {user.uid} started {len(result['queued'])} keyframes of storyboard "
+                f"{request.storyboard_id}; {len(result['waiting'])} wait their turn, {len(result['skipped'])} skipped, "
+                f"{len(result['failed'])} failed")
+    return result
 
 
 _RESTORE_STATUS = {

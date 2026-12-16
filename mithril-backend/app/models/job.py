@@ -2143,6 +2143,9 @@ class Rc3StoryboardJobSubmitRequest(BaseModel):
     run_id: str
     direction_id: str  # Direction the PD approved
     auto: Rc3AutoStart | None = None
+    # Partial readiness: write the storyboard although some shots are held by the fact gate. The held shots stay held
+    # (never drawn); with no shot passing the gate, nothing is written. Default: any held shot stops it, at no cost.
+    continue_with_held: bool = False
 
 
 class Rc3StoryboardJobStatusResponse(BaseModel):
@@ -2178,6 +2181,25 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     # Intent rc3-redraws-run-out-of-order: redraw this shot and then every later shot of its scene,
     # one after another, each from the frame before it, even when they are already drawn.
     redraw_following: bool = False
+    # A first drawing (the start action and its chain): refused when the shot already has a picture, so it can only
+    # ever draw a shot that has none. A redraw is always the person's own request for that shot.
+    only_undrawn: bool = False
+
+
+class Rc3FramesReadinessRequest(BaseModel):
+    """Which shots of a storyboard can be drawn now, and what drawing them would cost. Reads only."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+
+
+class Rc3FramesStartRequest(Rc3FramesReadinessRequest):
+    """Draw the first frames of the shots the person confirmed, from the storyboard text they saw."""
+
+    storyboard_digest: str | None = None
+    shot_ids: list[str] = Field(min_length=1, max_length=500)
 
 
 class Rc3FrameRestoreRequest(BaseModel):

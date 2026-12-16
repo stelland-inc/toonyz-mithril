@@ -218,6 +218,9 @@ class _FakeRuns(LockFakes):
     async def upsert_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, fields):
         self.frames.append((storyboard_id, shot_id, fields))
 
+    def _frame_ref(self, project_id, run_id, direction_id, storyboard_id, shot_id):
+        return project_id, run_id, direction_id, storyboard_id, shot_id
+
 
 class _FakeJobRef:
     def __init__(self):
@@ -231,6 +234,14 @@ def _service(monkeypatch, runs):
     ref = _FakeJobRef()
     service = JobQueueService.__new__(JobQueueService)  # no Firestore client needed
     service._job_ref = lambda job_id: ref
+
+    # 2026-12-17: the job and its frame are always claimed in one transaction (they were two plain writes with the QA
+    # calibration switch off). What is written is pinned here; the claim itself in tests/test_rc3_keyframe_start.py.
+    async def claim(frame_ref, job, fields, only_undrawn=False):
+        await ref.set(job.model_dump(mode="json"))
+        await runs.upsert_frame(*frame_ref, fields)
+
+    service._claim_frame = claim
     monkeypatch.setattr(fs, "get_rc3_run_service", lambda: runs)
     return service, ref
 
@@ -280,8 +291,31 @@ async def test_storyboard_create_records_settings_profile_and_running_doc(monkey
         "aspectSource": "imageGen",
     }
     assert data["providerProfile"]["aspect_ratio"] == "9:16"
-    assert "approval" not in data
+    assert "approval" not in data and "continueWithHeld" not in data
     assert ref.docs[0]["rc3_direction_id"] == "d"
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_keeps_the_choice_to_write_it_with_held_shots(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc())
+    service, _ref = _service(monkeypatch, runs)
+    await service.create_rc3_storyboard_job(REQUEST.model_copy(update={"continue_with_held": True}), "u1")
+    assert runs.created[0][4]["continueWithHeld"] is True
+    assert REQUEST.continue_with_held is False  # never unless the person asks
+
+
+@pytest.mark.asyncio
+async def test_a_storyboard_submit_is_checked_for_its_text_only(monkeypatch, tasks):
+    """2026-12-17: the balance check counted one picture per shot, because the storyboard drew them itself."""
+    asked = []
+
+    async def spend(*args):
+        asked.append(args)
+
+    monkeypatch.setattr(route, "enforce_spend", spend)
+    monkeypatch.setattr(route, "get_job_queue_service", _RouteQueue)
+    await route.submit_rc3_storyboard_job(REQUEST, USER)
+    assert asked == [("u1", "rc3_storyboard")]
 
 
 @pytest.mark.asyncio

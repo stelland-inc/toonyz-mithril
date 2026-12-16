@@ -2,9 +2,10 @@
 
 Orchestration only; the pure logic is `app/core/rc3_storyboard.py` and the prompt is
 `app/prompts/rc3_templates.py`. One job runs 05 on the PD-approved direction with the run's
-own model, checks the frames against the direction's shots, writes the storyboard doc
-`projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{jobId}`, and, when
-the reply is `ready` with a clean check, queues one `RC3_FRAME` job per shot (D4).
+own model, checks the frames against the direction's shots, and writes the storyboard doc
+`projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/storyboards/{jobId}`. It never draws or
+queues a keyframe: a person starts them, for the shots and the price they confirm
+(`app/services/rc3_keyframe_start.py`). Only an approved picture whose inputs are unchanged is copied, free.
 
 Each LLM call is booked on the credits ledger (#1014) at its recorded token usage; booking is fail-open.
 Every call's request and reply goes to S3 under
@@ -30,11 +31,10 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_step45_consistency,
     rc3_storyboard,
-    rc3_world_model,
     rc4_fact_gate,
 )
 from app.core.state_machine import JobStateMachine
-from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
+from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts import rc3_shot_facts as facts_prompts
 from app.prompts import rc3_step3_planning as planning_prompts
@@ -140,86 +140,6 @@ async def _step3_looks(job: Any, runs: Any, project_id: str, run_id: str, run: d
     return block, _planning_record(built, direction, parts={"storyboard": part})
 
 
-async def enqueue_frame(job_id: str) -> None:
-    from app.workers.tasks import process_rc3_frame_job
-
-    await process_rc3_frame_job.kiq(job_id)
-
-
-async def queue_storyboard_frames(
-    job_queue_service: Any,
-    runs: Any,
-    user_id: str,
-    project_id: str,
-    run_id: str,
-    direction_id: str,
-    storyboard_id: str,
-    storyboard: dict,
-    skip: set[str] | None = None,
-) -> tuple[list[str], list[str]]:
-    """Queue one frame job per storyboard frame; ``(queued, failed_to_queue)`` shot ids.
-
-    ``skip`` (#1027 S14): shots whose frame was carried over from an earlier storyboard; no job.
-
-    Used when a storyboard lands ``ready`` and when the PD continues one the model marked for
-    review. A frame that can't be queued is left as a visible failed frame the PD can redraw.
-    """
-    queued: list[str] = []
-    failed_to_queue: list[str] = []
-    starts: set[str] | None = None
-    if settings.rc3_sequential_keyframes_enabled:
-        # Batch 3: only each scene's first shot now; every later shot is drawn after the one
-        # before it (the frame handler chains them) so it can see that shot's frame.
-        direction_doc = await runs.get_direction(project_id, run_id, direction_id) or {}
-        shot_ids = [f["shot_id"] for f in storyboard["frames"]]
-        starts = set(
-            # World model: a scene that goes on in the same place waits for the last frame of the scene before.
-            rc3_world_model.chain_starts(direction_doc.get("direction"), shot_ids)
-            if settings.rc3_world_model_enabled
-            else rc3_storyboard.scene_starts(direction_doc.get("direction"), shot_ids)
-        )
-    for order, frame in enumerate(storyboard["frames"]):
-        shot_id = frame["shot_id"]
-        if skip and shot_id in skip:
-            continue
-        if starts is not None and shot_id not in starts:
-            await runs.upsert_frame(
-                project_id, run_id, direction_id, storyboard_id, shot_id,
-                {"order": order, "status": "queued", "waitingFor": "previous_shot", "error": None},
-            )
-            continue
-        try:
-            frame_job = await job_queue_service.create_rc3_frame_job(
-                Rc3FrameJobSubmitRequest(
-                    project_id=project_id,
-                    run_id=run_id,
-                    direction_id=direction_id,
-                    storyboard_id=storyboard_id,
-                    shot_id=shot_id,
-                    chain=starts is not None,
-                ),
-                user_id,
-            )
-            await enqueue_frame(frame_job.id)
-            queued.append(shot_id)
-        except Exception as exc:
-            logger.exception(f"[RC3-STORYBOARD] Could not queue frame for shot {shot_id}")
-            failed_to_queue.append(shot_id)
-            await runs.upsert_frame(
-                project_id,
-                run_id,
-                direction_id,
-                storyboard_id,
-                shot_id,
-                {
-                    "order": order,
-                    "status": "failed",
-                    "error": f"Could not queue the frame job: {exc}",
-                },
-            )
-    return queued, failed_to_queue
-
-
 async def store_step4_holds(runs: Any, project_id: str, run_id: str, direction_id: str,
                             direction_doc: dict[str, Any], fact_gate: dict[str, Any]) -> None:
     """Slice 3 (review R1): the camera-side holds the storyboard gate found (``FACT_VIEWPOINT_*``, Step 4's to decide)
@@ -252,7 +172,7 @@ async def store_step4_holds(runs: Any, project_id: str, run_id: str, direction_i
 
 
 async def process_rc3_storyboard(job_id: str) -> dict:
-    """Run RC3 05 for one job, write the storyboard doc, and queue the frame jobs."""
+    """Run RC3 05 for one job and write the storyboard doc. No keyframe is queued (see the module's words)."""
     job_queue_service = get_job_queue_service()
 
     job = await job_queue_service.get_job(job_id)
@@ -436,16 +356,20 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
                 frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms,
                 aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
+            # Partial readiness (``continueWithHeld``, the person's own choice on the submit): 05 runs when at least one
+            # shot passes; the held shots stay held, each with its reasons. Without it, any hold stops here.
+            go_on = bool(storyboard_doc.get("continueWithHeld")) and not rc4_fact_gate.all_held(fact_gate)
             if fact_gate["status"] == rc4_fact_gate.HELD:
+                # Slice 3 (review R1): a Direction approved before its own check existed shows on its Step 4 page what
+                # only Step 4 can decide (the camera side), with the choice; choosing makes it need approval again.
+                await store_step4_holds(runs, project_id, run_id, direction_id, direction_doc, fact_gate)
+            if fact_gate["status"] == rc4_fact_gate.HELD and not go_on:
                 await update_storyboard({
                     "status": "review",
                     "issues": [],
                     "checkErrors": rc4_fact_gate.error_codes(fact_gate),
                     "factGate": fact_gate,
                 })
-                # Slice 3 (review R1): a Direction approved before its own check existed shows on its Step 4 page what
-                # only Step 4 can decide (the camera side), with the choice; choosing makes it need approval again.
-                await store_step4_holds(runs, project_id, run_id, direction_id, direction_doc, fact_gate)
                 await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
                 return {
                     "job_id": job_id,
@@ -501,7 +425,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             storyboard_doc.get("bindingExceptions"),
             settings.rc3_background_binding_check_enabled,
         )
-        # CD-109: 05's prose against STAGING and its facts; an error joins checkErrors, so no keyframe is queued.
+        # CD-109: 05's prose against STAGING and its facts; an error joins checkErrors, so no keyframe can be started.
         consistency: dict[str, Any] | None = None
         if gate_facts is not None:
             camera_unchecked: list[dict[str, str]] = []
@@ -514,7 +438,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 rc3_step45_consistency.unchecked(direction_doc, gate_facts, gate_skipped, storyboard,
                                                  camera_unchecked))
         # Fact authority, Slice 1: 05's own words against the approved facts (an outfit or a door 05 changed), and the
-        # versions each shot was written from, for the keyframe's stale check; a hold joins checkErrors.
+        # versions each shot was written from, for the keyframe's stale check. A held shot never discards the text that
+        # was paid for: its hold stays on the shot (``factGate``), and its keyframe cannot be started. Only when every
+        # shot is held do the holds join checkErrors, since nothing in the storyboard can be used.
         fact_gate_after: dict[str, Any] | None = None
         if fact_gate_package is not None:
             fact_gate_after = rc4_fact_gate_service.storyboard_shots(
@@ -522,8 +448,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 frames=list(storyboard.get("frames") or []), keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
                 rooms=fact_gate_rooms,
                 aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
-            check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
-                                             if c not in check_errors)]
+            if rc4_fact_gate.all_held(fact_gate_after):
+                check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
+                                                 if c not in check_errors)]
         await update_storyboard(
             {
                 "status": reply["status"],
@@ -543,8 +470,6 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             }
         )
 
-        queued: list[str] = []
-        failed_to_queue: list[str] = []
         carried: list[str] = []
         if reply["status"] == "ready" and not check_errors:
             # #1027 S14: an approved frame whose inputs are byte-identical is copied, not redrawn. Not with
@@ -565,13 +490,10 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                         },
                         await live_asset_sources(runs, project_id, direction_doc),
                         scene_texts=_scene_texts(run, direction_doc),
+                        skip=set((fact_gate_after or {}).get("held") or []),  # a held shot takes no earlier picture
                     )
                 except Exception:
                     logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)
-            queued, failed_to_queue = await queue_storyboard_frames(
-                job_queue_service, runs, job.user_id, project_id, run_id, direction_id, job_id,
-                storyboard, skip=set(carried),
-            )
 
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {
@@ -579,9 +501,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             "status": "completed",
             "storyboard_status": reply["status"],
             "check_errors": check_errors,
-            "frames_queued": queued,
+            "frames_queued": [],
             "frames_carried": carried,
-            "frames_not_queued": failed_to_queue,
+            "frames_not_queued": [],
         }
 
     try:

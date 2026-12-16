@@ -1163,6 +1163,12 @@ def episode(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
                       for s, r in results.items()}}
 
 
+def all_held(record: dict[str, Any]) -> bool:
+    """No shot of a ``factGate`` record passed (a gate that could not run holds every shot): nothing in it is usable."""
+    shots = record.get("shots") or {}
+    return all(r.get("status") != PASS for r in shots.values())
+
+
 def error_codes(record: dict[str, Any]) -> list[str]:
     """The storyboard's checkErrors for a ``factGate`` record: each hold code once, in order of its first task."""
     return list(dict.fromkeys(t["code"] for t in record.get("tasks") or [] if t["level"] == HOLD))

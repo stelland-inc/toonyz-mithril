@@ -26,7 +26,7 @@ FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
 JOB_ESTIMATE_USD: dict[str, float] = {
     "rc3_script": 0.17,
     "rc3_direction": 0.55,
-    # LLM part only; the frames a storyboard fans out are added per shot (S9).
+    # The text alone: a storyboard draws no keyframe. They are started, and estimated, on their own (rc3_frame).
     "rc3_storyboard": 0.09,
     "rc3_video_request": 0.13,
     # Single sample on sandbox (0.083): rounded up.
@@ -86,8 +86,8 @@ def clip_estimate_usd(duration_sec: float, dialogue_chars: int = 0) -> float:
 def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     """Pre-flight estimate for one submit.
 
-    ``ctx`` carries ``shot_count`` (storyboard, S9), ``count`` (frames, default 1), or
-    ``duration_sec`` and ``dialogue_chars`` (clip).
+    ``ctx`` carries ``count`` (frames, default 1), or ``duration_sec`` and ``dialogue_chars`` (clip). A storyboard is
+    its text alone: it never draws a keyframe; they are started, and estimated, on their own.
     """
     ctx = ctx or {}
     # #1057 stage 7 follow-up: rc4's paid calls made inside a request (no job doc). An image draw
@@ -107,10 +107,7 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         return clip_estimate_usd(
             float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
         )
-    base = JOB_ESTIMATE_USD.get(job_type, 0.0)
-    if job_type == "rc3_storyboard":
-        base += FRAME_USD * max(int(ctx.get("shot_count", 0)), 0)
-    return base
+    return JOB_ESTIMATE_USD.get(job_type, 0.0)
 
 
 def check(

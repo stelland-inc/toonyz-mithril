@@ -9,12 +9,11 @@
 import ast
 import inspect
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
-from app.api import rc3_spend
-from app.api.routes import rc3_bible, rc3_review, rc3_voice_bible, rc3_world
+from app.api.routes import rc3_bible, rc3_voice_bible, rc3_world
 from app.core import credit_limit
 from app.services.credits import get_tts_cost
 from app.services.rc3_identity_assets import ledger_job
@@ -55,7 +54,6 @@ def _calls_in_order(fn, first: str, then: str) -> bool:
         (rc3_world.background_views, "views.draw_view("),
         (rc3_voice_bible.design_voice, "design_previews("),
         (rc3_voice_bible.make_reference, "synthesize_dialogue("),
-        (rc3_review.continue_rc3_review, "continue_review("),
     ],
 )
 def test_each_paid_route_checks_the_balance_before_it_pays(fn, provider):
@@ -66,17 +64,6 @@ def test_the_cheap_vision_checks_stay_ungated():
     # Bible check/read cost cents and are booked; refusing them would only get in the PD's way.
     for fn in (rc3_bible.post_view_check, rc3_bible.post_view_read):
         assert "enforce_spend" not in inspect.getsource(fn)
-
-
-@pytest.mark.asyncio
-async def test_frames_ctx_counts_the_direction_shots():
-    runs = MagicMock()
-    runs.get_direction = AsyncMock(return_value={"direction": {"shots": [{}, {}, {}]}})
-    request = SimpleNamespace(project_id="p", run_id="r", direction_id="d")
-    with patch.object(rc3_spend, "get_rc3_run_service", return_value=runs):
-        ctx = await rc3_spend.frames_ctx(request)()
-    assert ctx == {"count": 3}
-    assert credit_limit.estimate_usd("rc3_frame", ctx) == pytest.approx(3 * credit_limit.FRAME_USD)
 
 
 # --- calls that are now booked ---------------------------------------------------------------

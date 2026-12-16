@@ -92,11 +92,12 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
 def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
                      sources: dict[str, Any] | None, frames: list[dict[str, Any]] | None,
                      keyframe_fixes: bool, rooms: dict[str, dict[str, Any]] | None = None,
-                     aspect_ratio: Any = None) -> dict[str, Any]:
+                     aspect_ratio: Any = None, earlier: dict[str, Any] | None = None) -> dict[str, Any]:
     """The storyboard's ``factGate`` record: every shot of the Direction, against 05's frame when ``frames`` is given
     (after 05), else against the Direction alone (before 05), each also planned in its approved layout (review H4:
-    every environment hold is known before 05 and before any keyframe). Never raises: a failure is a hold of every
-    shot."""
+    every environment hold is known before 05 and before any keyframe). ``earlier`` (the stored ``factGate.shots``, when a
+    storyboard is checked again before its keyframes are started) adds the keyframe's own stale check: a shot whose
+    approved record changed since 05 wrote its words holds. Never raises: a failure is a hold of every shot."""
     by_frame = {f.get("shot_id"): f for f in frames or [] if isinstance(f, dict)}
     # Review L9: the facts read as the keyframe reads them (inside S2-A's context, as ``process_rc3_frame`` sets it).
     from app.config import get_settings
@@ -107,7 +108,8 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
         with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
-                                     keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio)
+                                     keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio,
+                                     earlier=earlier)
     except Exception:  # noqa: BLE001 - review L9: a failed gate holds every shot; it never discards 05's paid reply
         logger.warning("[RC4-FACT-GATE] the storyboard gate failed; every shot is held", exc_info=True)
         ids = [s.get("shot_id") for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
@@ -197,11 +199,13 @@ _NOT_PLANNED = {gate.PLACE_NOT_APPROVED, gate.PLACE_NO_REFERENCE, gate.SOURCE_UN
 
 def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[str, Any]], *, built: Any, refused: Any,
                       sources: dict[str, Any] | None, keyframe_fixes: bool,
-                      rooms: dict[str, dict[str, Any]] | None = None, aspect_ratio: Any = None) -> dict[str, Any]:
+                      rooms: dict[str, dict[str, Any]] | None = None, aspect_ratio: Any = None,
+                      earlier: dict[str, Any] | None = None) -> dict[str, Any]:
     ids = [s.get("shot_id") for s in (direction_doc.get("direction") or {}).get("shots") or []
            if isinstance(s, dict) and s.get("shot_id")]
     results = {shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
-                             frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms)
+                             frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms,
+                             earlier=(earlier or {}).get(shot_id))
                for shot_id in ids}
     planned = plan_shots(direction_doc, rooms, built, [i for i, r in results.items()
                                                         if not {f["code"] for f in r["findings"]} & _NOT_PLANNED],

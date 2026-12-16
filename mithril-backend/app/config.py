@@ -444,8 +444,8 @@ class Settings(BaseSettings):
     # in fields and compared in code; a crowd correction says which way the count is off; an unsure
     # answer to a hard question is soft; hard findings are asked again of the escalation model; a
     # redraw kind acts only once the stored calibration marks it ready (κ ≥ 0.6 on ≥ 50 PD labels);
-    # corrections ride on the redraw job, and a frame never gets two live jobs. Default OFF; ON in
-    # rc3.v3.
+    # corrections ride on the redraw job. (A frame never gets two live jobs, whatever this says.) Default
+    # OFF; ON in rc3.v3.
     rc3_qa_calibration_enabled: bool = False
     rc3_visual_qa_escalation_model: str = "gemini-3.8-flash"
     # Audit P2.5 (SER-01/02/05, STY-10, VIS-22): series identity for assets. After 01, a new place

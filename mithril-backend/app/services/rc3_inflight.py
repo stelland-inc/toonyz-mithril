@@ -66,8 +66,8 @@ async def _clip_duration(job: dict[str, Any], plans: dict[str, Any]) -> float:
 async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> float:
     """Sum of the estimates of ``user_id``'s unfinished RC3 jobs, ``exclude_job_id`` left out.
 
-    A storyboard counts its LLM part only: the frames it fans out are their own jobs and count
-    once they exist. A job that books several calls while it runs (script, video request) is
+    A storyboard counts its text only: it starts no keyframe, and a keyframe a person starts is its own
+    job. A job that books several calls while it runs (script, video request) is
     counted in full on top of what it already booked, so the check errs on the side of refusing.
     """
     try:

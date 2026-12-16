@@ -92,12 +92,15 @@ async def test_cut_is_never_checked():
 
 
 @pytest.mark.asyncio
-async def test_storyboard_estimate_covers_its_frames():
+async def test_a_storyboard_is_checked_for_its_text_and_the_started_frames_for_their_count():
+    # 2026-12-17: the storyboard's check covered 40 frames it fanned out; it draws none now, and the frames a person
+    # starts are checked together when they start them.
     cm, _ = _credits({"granted_usd": 1.0})
-    ctx = AsyncMock(return_value={"shot_count": 40})  # 0.09 + 40 x FRAME_USD (0.17) = 6.89 > 1.0
-    with _settings(True), cm, pytest.raises(HTTPException) as exc:
-        await rc3_spend.enforce_spend("u", "rc3_storyboard", ctx)
-    assert exc.value.detail["estimateUsd"] == pytest.approx(0.09 + 40 * FRAME_USD)
+    with _settings(True), cm:
+        await rc3_spend.enforce_spend("u", "rc3_storyboard")
+        with pytest.raises(HTTPException) as exc:
+            await rc3_spend.enforce_spend("u", "rc3_frame", {"count": 40})
+    assert exc.value.status_code == 402 and exc.value.detail["estimateUsd"] == pytest.approx(40 * FRAME_USD)
 
 
 @pytest.mark.asyncio

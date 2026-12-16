@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
+from google.api_core.exceptions import AlreadyExists
 from google.cloud import firestore
 from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
@@ -453,23 +454,11 @@ class Rc3PromptEditRefused(Exception):
         super().__init__(message)
 
 
-async def _refuse_frame_change(
-    runs: "Rc3RunService",
-    project_id: str,
-    run_id: str,
-    direction_id: str,
-    storyboard_id: str,
-    shot_id: str,
-    drawing: bool = False,
-) -> tuple[dict, dict, dict, int]:
-    """The refusals every change to a shot's first frame shares (#982, #1019). A new draw (``drawing``) is also refused
-    when it would lose its staging or use the wrong background (R0.2/R0.3, each behind its own switch); a restore of an
-    earlier image is not.
-
-    A draw and a restore both need: a current direction and sheets, a storyboard that is
-    current, ``ready`` and clean, and a shot that is one of its frames. Returns
-    ``(run, direction, storyboard, order)`` where ``order`` is the shot's index.
-    """
+async def storyboard_to_draw(
+    runs: "Rc3RunService", project_id: str, run_id: str, direction_id: str, storyboard_id: str
+) -> tuple[dict, dict, dict]:
+    """``(run, direction, storyboard)`` when the storyboard's frames may change at all: a current direction and sheets,
+    and a storyboard that is current, ``ready`` and clean. Raises ``Rc3StoryboardRefused`` otherwise."""
     run = await runs.get_run(project_id, run_id)
     direction = await runs.get_direction(project_id, run_id, direction_id)
     if not run or not direction:
@@ -489,6 +478,27 @@ async def _refuse_frame_change(
         raise Rc3StoryboardRefused(
             "storyboard_not_ready", "The storyboard is not ready or failed its frame check"
         )
+    return run, direction, storyboard
+
+
+async def _refuse_frame_change(
+    runs: "Rc3RunService",
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    shot_id: str,
+    drawing: bool = False,
+) -> tuple[dict, dict, dict, int]:
+    """The refusals every change to a shot's first frame shares (#982, #1019). A new draw (``drawing``) is also refused
+    when it would lose its staging or use the wrong background (R0.2/R0.3, each behind its own switch); a restore of an
+    earlier image is not.
+
+    A draw and a restore both need: a current direction and sheets, a storyboard that is
+    current, ``ready`` and clean, and a shot that is one of its frames. Returns
+    ``(run, direction, storyboard, order)`` where ``order`` is the shot's index.
+    """
+    run, direction, storyboard = await storyboard_to_draw(runs, project_id, run_id, direction_id, storyboard_id)
     shots = (direction.get("direction") or {}).get("shots") or []
     order = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     frame_ids = [f.get("shot_id") for f in storyboard["storyboard"].get("frames") or []]
@@ -496,7 +506,31 @@ async def _refuse_frame_change(
         raise Rc3StoryboardRefused("shot_not_found", f"Shot {shot_id} is not in this storyboard")
     if drawing:
         _refuse_unsafe_draw(run, direction, storyboard, shot_id)
+        _refuse_changed_shot(direction, storyboard, shot_id)
     return run, direction, storyboard, order
+
+
+def _refuse_changed_shot(direction: dict, storyboard: dict, shot_id: str) -> None:
+    """#1027 S5 (block): a frame written from direction text that has since changed waits for the PD to edit, reset or
+    keep it. Audit: the frames follow their direction shot."""
+    from app.core import rc3_storyboard
+
+    if shot_id in rc3_storyboard.direction_changed_shots(direction, storyboard):
+        raise Rc3StoryboardRefused(
+            "shot_input_changed",
+            "The direction shot changed after this frame was written; edit, reset or keep it",
+        )
+
+
+def shot_refusal(run: dict, direction: dict, storyboard: dict, shot_id: str) -> Rc3StoryboardRefused | None:
+    """Why this shot alone may not be drawn now (its staging, its background, its changed direction text), as
+    ``create_rc3_frame_job`` would refuse it; None when nothing about the shot itself refuses. Reads nothing."""
+    try:
+        _refuse_unsafe_draw(run, direction, storyboard, shot_id)
+        _refuse_changed_shot(direction, storyboard, shot_id)
+    except Rc3StoryboardRefused as refused:
+        return refused
+    return None
 
 
 def _refuse_unsafe_draw(run: dict, direction: dict, storyboard: dict, shot_id: str) -> None:
@@ -2892,9 +2926,19 @@ class JobQueueService:
     LIVE_FRAME = ("queued", "drawing")
     DONE_JOB = (JobStatus.COMPLETED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value)
 
-    async def _claim_frame(self, frame_ref: DocumentReference, job: JobDocument, frame_fields: dict) -> None:
+    @staticmethod
+    def refuse_drawn(frame: dict | None) -> None:
+        """A first drawing never replaces a picture: only a person's own redraw does."""
+        if frame and frame.get("imageKey"):
+            raise Rc3StoryboardRefused("frame_drawn", "This shot already has a picture")
+
+    async def _claim_frame(
+        self, frame_ref: DocumentReference, job: JobDocument, frame_fields: dict, only_undrawn: bool = False
+    ) -> None:
         """Audit P2.3 (PERF-13): create the job and queue the frame in one transaction, refusing a
-        frame that a live job already holds. A frame held by a missing or finished job is free."""
+        frame that a live job already holds. A frame held by a missing or finished job is free.
+        ``only_undrawn``: also refuse a frame that got its picture meanwhile. A frame that does not exist yet
+        is created, not set, so a second claim made at the same moment fails instead of replacing the first."""
         job_ref = self._job_ref(job.id)
         transaction = self.db.transaction()
 
@@ -2908,10 +2952,18 @@ class JobQueueService:
                 holder_job = (held.to_dict() or {}) if held.exists else None
             if self.frame_is_held(current, holder_job, job.id):
                 raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn")
+            if only_undrawn:
+                self.refuse_drawn(current)
             transaction.set(job_ref, job.model_dump(mode="json"))
-            transaction.set(frame_ref, frame_fields, merge=True)
+            if snapshot.exists:
+                transaction.set(frame_ref, frame_fields, merge=True)
+            else:
+                transaction.create(frame_ref, frame_fields)
 
-        await _txn(transaction)
+        try:
+            await _txn(transaction)
+        except AlreadyExists as exc:
+            raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn") from exc
 
     @classmethod
     def frame_holder(cls, frame: dict, job_id: str) -> bool:
@@ -3033,6 +3085,8 @@ class JobQueueService:
                 "jobId": job.id,
                 "createdBy": user_id,
                 **({"autoStart": auto_start} if auto_start else {}),
+                # Partial readiness: the person chose to write it with some shots held (read by the handler).
+                **({"continueWithHeld": True} if request.continue_with_held else {}),
             },
         )
         if lock_key:
@@ -3055,10 +3109,10 @@ class JobQueueService:
         its frames, and the frame is not being drawn. Upserts the frame doc ``queued`` (its
         ``approval`` is never touched); the job id is recorded on it.
 
-        Audit P2.3 (PERF-13), with ``RC3_QA_CALIBRATION_ENABLED``: the check and the claim are one
-        transaction, and a frame ``queued`` or ``drawing`` for a job that is still live refuses, so a
-        double click cannot buy two draws. ``auto_redraw`` (``{of, corrections}``) is the vision
-        check's own redraw: the corrections ride on the job, not on the frame.
+        Audit P2.3 (PERF-13): the check and the claim are one transaction, and a frame ``queued`` or
+        ``drawing`` for a job that is still live refuses, so a double click or two people starting at once
+        cannot buy two draws (always, whatever ``RC3_QA_CALIBRATION_ENABLED`` says). ``auto_redraw``
+        (``{of, corrections}``) is the vision check's own redraw: the corrections ride on the job, not on the frame.
         """
         from app.core import rc3_storyboard
 
@@ -3068,17 +3122,12 @@ class JobQueueService:
             runs, request.project_id, request.run_id, request.direction_id,
             request.storyboard_id, request.shot_id, drawing=True,
         )
-        # #1027 S5 (block): a frame written from direction text that has since changed waits for
-        # the PD to edit, reset or keep it. Audit: the frames follow their direction shot.
-        if request.shot_id in rc3_storyboard.direction_changed_shots(direction, storyboard):
-            raise Rc3StoryboardRefused(
-                "shot_input_changed",
-                "The direction shot changed after this frame was written; edit, reset or keep it",
-            )
         shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
         if existing and existing.get("status") == "drawing":
             raise Rc3StoryboardRefused("frame_drawing", "This shot is already being drawn")
+        if request.only_undrawn:
+            self.refuse_drawn(existing)
         if (
             settings.rc3_neighbour_redraw_enabled and not auto_redraw and not request.chain
             and not request.redraw_following and existing and existing.get("imageKey")
@@ -3126,14 +3175,13 @@ class JobQueueService:
             ),
             "jobId": job.id,
             "error": None,
+            # It waits for nothing any more: not for the shot before it, and not for its facts.
+            **({"waitingFor": None} if existing and existing.get("waitingFor") else {}),
         }
-        if settings.rc3_qa_calibration_enabled:
-            await self._claim_frame(
-                runs._frame_ref(*args, request.storyboard_id, request.shot_id), job, frame_fields
-            )
-        else:
-            await self._job_ref(job.id).set(job.model_dump(mode="json"))
-            await runs.upsert_frame(*args, request.storyboard_id, request.shot_id, frame_fields)
+        await self._claim_frame(
+            runs._frame_ref(*args, request.storyboard_id, request.shot_id), job, frame_fields,
+            only_undrawn=request.only_undrawn,
+        )
         logger.info(
             f"Created RC3 frame job {job.id} for shot {request.shot_id} "
             f"of storyboard {request.storyboard_id}"

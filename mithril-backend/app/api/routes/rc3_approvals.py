@@ -42,6 +42,7 @@ from app.core import (
 from app.core import rc3_source_version as sv
 from app.core import rc4_direction_facts as dfacts
 from app.core import rc4_first_frame_voice as first_frame_voice
+from app.core.credit_limit import JOB_ESTIMATE_USD
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.models.job import JobType
 from app.services import firestore as firestore_service
@@ -692,6 +693,8 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
         "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
+        # What one storyboard's text is estimated at, so the page says it before the person starts it (it draws nothing).
+        "storyboardUsd": JOB_ESTIMATE_USD["rc3_storyboard"],
         # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
         "clipCost": clip_cost(settings),
         # #1120: with the CD-109 gate on, a judgement is a review reason the director accepts, not a block. Sent only
