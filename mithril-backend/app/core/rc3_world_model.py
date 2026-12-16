@@ -232,6 +232,43 @@ def resolve_zone(record: dict[str, Any], zone_id: Any, label: Any = None) -> dic
     return None
 
 
+def _opening_by_zones(record: dict[str, Any], between: Any, labels: Any = None) -> dict[str, Any] | None:
+    """The record's doorway between the two staging zones an opening joins: both zones resolve (``resolve_zone``) to two
+    different rooms and exactly one opening of the record joins those rooms. None otherwise: one zone unknown, both in
+    one room, or more than one opening between them (which one staging means is never guessed). A doorway whose far side
+    has no approved record (``record["missing"]``) joins no second room, so it is matched by ID only."""
+    ends = list(between) if isinstance(between, (list, tuple)) else []
+    words = list(labels) if isinstance(labels, (list, tuple)) else []
+    if len(ends) != 2:
+        return None
+    zones = [resolve_zone(record, z, words[i] if i < len(words) else None) for i, z in enumerate(ends)]
+    if zones[0] is None or zones[1] is None or zones[0].get("room") == zones[1].get("room"):
+        return None
+    pair = {zones[0].get("room"), zones[1].get("room")}
+    joining = [o for o in record.get("openings") or [] if set(o.get("rooms") or []) == pair]
+    return joining[0] if len(joining) == 1 else None
+
+
+def doors_by_zones(record: dict[str, Any], shot: dict[str, Any]) -> dict[str, str]:
+    """``{staging opening ID: the record's openingId}`` for the staging openings no record ID names (every Direction plan
+    names its doors anew), from the zones each one joins (``shot["doorZones"]``). An ID match always wins: a doorway a
+    staging ID already names takes no other. Two staging openings that lead to one doorway are ambiguous: neither."""
+    zones = shot.get("doorZones") or {}
+    beyond = {"openings": [m for m in record.get("missing") or [] if isinstance(m, dict) and m.get("openingId")]}
+    named, found = set(), {}
+    for staging_id in sorted({*zones, *(shot.get("doors") or {})}, key=str):
+        by_id = _opening_for(record, staging_id) or _opening_for(beyond, staging_id)
+        if by_id is not None:
+            named.add(by_id["openingId"])
+            continue
+        entry = zones.get(staging_id) or {}
+        o = _opening_by_zones(record, entry.get("between"), entry.get("labels"))
+        if o is not None:
+            found[staging_id] = o["openingId"]
+    taken = list(found.values())
+    return {s: o for s, o in found.items() if o not in named and taken.count(o) == 1}
+
+
 def door_state(position: Any) -> str:
     p = str(position or "closed").lower()
     return "open" if p == "open" else "ajar" if p == "ajar" else "closed"
@@ -1045,7 +1082,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
               previous: dict[str, Any] | None = None, max_down: float | None = None) -> dict[str, Any]:
     """Everything one keyframe needs from the record. ``shot``: ``camera`` (size, angle, toward), ``inFrame``
     ([{entity_id, screen, depth}]), ``people`` ([{entityId, name, zone, zoneLabel, posture}] at the first frame),
-    ``doors`` ({staging opening ID: position}), ``cameraZone`` (a staging zone the camera stands in, when staging
+    ``doors`` ({staging opening ID: position}), ``doorZones`` ({staging opening ID: {between, labels}}: the two staging
+    zones it joins, for a door no record ID names), ``cameraZone`` (a staging zone the camera stands in, when staging
     says), ``props`` (hand-prop IDs held or in view), ``shotId``. ``previous``: the previous shot's plan in the chain.
     Returns ``{ok: False, reason}`` when the record cannot place the shot (the request then stays as it was).
     ``max_down`` (Slice 5, S5-2): the steepest downward pitch the camera may take (``solve_camera``); None: no limit."""
@@ -1066,8 +1104,16 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         o = _opening_for(record, staging_id) or _opening_for(beyond_record, staging_id)
         if o is not None:
             doors[o["openingId"]] = door_state(position)
+    by_zones = doors_by_zones(record, shot)
+    for staging_id, opening_id in by_zones.items():
+        # an archway has no leaf to close: it stays open whatever staging calls it
+        if staging_id in (shot.get("doors") or {}) and _opening_for(record, opening_id).get("kind") == "door":
+            doors.setdefault(opening_id, door_state(shot["doors"][staging_id]))
     for o in record.get("openings") or []:
         doors.setdefault(o["openingId"], "open" if o.get("kind") != "door" else "closed")
+    staged_camera = dict(shot.get("camera") or {})
+    if staged_camera.get("toward") in by_zones and staged_camera["toward"] not in placed:
+        staged_camera["toward"] = by_zones[staged_camera["toward"]]  # the camera looks at that same doorway
     camera_room = None
     if shot.get("cameraZone"):
         z = resolve_zone(record, shot["cameraZone"], shot.get("cameraZoneLabel"))
@@ -1075,7 +1121,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     prev_axis = None
     if previous and previous.get("ok"):
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
-    camera = solve_camera(record, placed, shot.get("camera") or {}, in_frame, doors, aspect,
+    camera = solve_camera(record, placed, staged_camera, in_frame, doors, aspect,
                           camera_room=camera_room, previous=prev_axis,
                           **({"max_down": max_down} if max_down is not None else {}))
     if not camera.get("solved"):
@@ -1113,7 +1159,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     subjects = [str(f.get("entity_id") or f.get("entityId")) for f in in_frame]
     axis = tuple(sorted(subjects)[:2]) if len(subjects) >= 2 else None
     side = _side((pose["x"], pose["y"]), placed[axis[0]], placed[axis[1]]) if axis else None
-    toward_id = str((shot.get("camera") or {}).get("toward") or "")
+    toward_id = str(staged_camera.get("toward") or "")
     toward = placed.get(toward_id) or _opening_subject(record, toward_id)
     near = _near_words(record, pose, camera["room"])
     plan = {
@@ -1307,8 +1353,13 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
     doors = {oid: (o or {}).get("position") for oid, o in (state.get("openingsV2") or {}).items()}
     if not doors:
         doors = dict(state.get("openings") or {})
+    door_zones = {}
+    for oid, o in sg._openings(scene).items():
+        between = list((o or {}).get("between") or [])
+        door_zones[oid] = {"between": between, "labels": [labels.get(z) for z in between]}
     props = sorted(pid for pid, p in (state.get("props") or {}).items() if (p or {}).get("holder"))
     camera_zone = ((handoff or {}).get("camera") or {}).get("zone")
     return {"shotId": shot_id, "sceneId": scene.get("scene_id"), "camera": dict(shot.get("camera") or {}),
             "inFrame": [dict(f) for f in shot.get("in_frame") or []], "people": people, "doors": doors,
+            "doorZones": door_zones,
             "cameraZone": camera_zone, "cameraZoneLabel": labels.get(camera_zone), "props": props}

@@ -3486,6 +3486,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "small tiled entrance with a shoe shelf by the front door",
+     "exterior building corridor just outside the front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "closed"
   },
@@ -3518,6 +3530,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "small tiled entrance with a shoe shelf by the front door",
+     "exterior building corridor just outside the front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "closed"
   },
@@ -3552,6 +3576,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
@@ -3598,6 +3634,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
@@ -3644,6 +3692,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
@@ -3690,6 +3750,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
@@ -3736,6 +3808,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
@@ -3782,6 +3866,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
@@ -3828,6 +3924,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "ajar"
   },
@@ -3869,6 +3977,18 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "closed"
   },
