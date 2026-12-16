@@ -645,3 +645,48 @@ async def test_a_contract_saved_before_this_change_still_loads(monkeypatch):
     out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"))
     assert out["contract"] == old and out["madeUpLines"] == []
     assert fid.editorial_inputs(old)["must_keep_source_refs"] == [{"source_refs": ["P0003"], "moment": ""}]
+
+
+def test_a_point_that_is_accepted_is_stored_whole():
+    """D6: what ``invalid_points`` lets through, ``clean_contract`` does not cut."""
+    ids = {f"P{i:04d}" for i in range(1, 61)}
+    refs = sorted(ids)[:50]
+    raw = {"requiredMoments": [_point("  " + "가" * 299 + "끝" + "  ", refs=[refs[0]] * 10 + refs)]}
+    assert fid.invalid_points(raw, ids) == []
+    stored = fid.clean_contract(raw, ids)["requiredMoments"][0]
+    assert stored["description"] == "가" * 299 + "끝" and stored["sourceRefs"] == refs
+
+
+def test_a_suggestion_lists_each_paragraph_once():
+    """The page matches a saved point to a suggestion by its paragraphs, so both are stored without repeats."""
+    pack = {"events": [{"source_refs": ["P0003", "P0003", "P0001"], "cause": "a", "result": "b"}]}
+    moment = fid.candidates(PARAGRAPHS, pack)["moments"][0]
+    assert moment["sourceRefs"] == ["P0003", "P0001"]
+    assert fid.clean_contract({"requiredMoments": [moment]})["requiredMoments"][0]["sourceRefs"] == moment["sourceRefs"]
+
+
+@pytest.mark.parametrize("line", ["그 『마도서』를 당장 가져와라.", '그가 "도망쳐라" 하고 외쳤습니다.'])
+def test_the_sources_own_line_with_a_quote_inside_gives_no_warning(line):
+    source = [{"id": "P0001", "text": f"“{line}”"}, {"id": "P0002", "text": "왕국에 배신자가 있다."}]
+    spoken = script(beat("B1", line, ["P0001"]), beat("B2", "왕국에 배신자가 있다.", ["P0002"]))
+    assert [x["beat_id"] for x in fid.made_up_lines(spoken, source)] == ["B2"]
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_message_names_each_point(monkeypatch):
+    """The Next.js route passes on only ``message`` and ``code``, so the message itself must say which point."""
+    from fastapi import HTTPException
+
+    from app.api.routes import rc3_fidelity as route
+
+    async def download(key, **_):
+        return "\n\n".join(p["text"] for p in PARAGRAPHS)
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _route_service({"s3Key": "k"}, saved=[]))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    moments = [_point(), _point("배신자가 있다", refs=("P9999",)), _point("")]
+    with pytest.raises(HTTPException) as caught:
+        await route.put_rc3_fidelity(_put(route, required_moments=moments), SimpleNamespace(uid="u1"))
+    message = caught.value.detail["message"]
+    assert "Point 2 (“배신자가 있다”)" in message and "Point 3" in message and "Point 1" not in message

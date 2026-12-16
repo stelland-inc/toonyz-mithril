@@ -36,6 +36,23 @@ class Rc3FidelityContractRequest(BaseModel):
     editor_name: str = Field(default="", max_length=200)
 
 
+_REFUSED = {
+    rc3_fidelity.EMPTY_TEXT: "it has no text",
+    rc3_fidelity.TEXT_TOO_LONG: f"its text is over {rc3_fidelity.MAX_POINT_CHARS} characters",
+    rc3_fidelity.NO_KNOWN_PARAGRAPH: "it has no paragraph of this part",
+    rc3_fidelity.TOO_MANY_PARAGRAPHS: f"it has over {rc3_fidelity.MAX_POINT_PARAGRAPHS} paragraphs",
+}
+
+
+def _refusal_message(refused: list[dict[str, Any]], moments: list[dict[str, Any]]) -> str:
+    """Names each refused point by its place and first words: the page is passed this message, not the list."""
+    parts = []
+    for point in refused:
+        words = str(moments[point["index"]].get("description") or "").strip()[:30]
+        parts.append(f"Point {point['index'] + 1}{f' (“{words}”)' if words else ''}: {_REFUSED[point['reason']]}")
+    return "Not saved. " + "; ".join(parts)
+
+
 async def _source(run: dict[str, Any]) -> tuple[str | None, list[dict[str, str]]]:
     """The run's stored text (None when it has none) and its paragraphs, split by the run's own rule."""
     key = (run.get("source") or {}).get("s3Key")
@@ -51,7 +68,7 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
     await require_project_access(project_id, user)
     service = get_rc3_run_service()
     contract = await service.get_fidelity_contract(project_id, part_index)
-    candidates: dict[str, Any] = {"lines": [], "moments": []}
+    candidates: dict[str, Any] = {"lines": [], "moments": [], "paragraphs": []}
     verbatim: dict[str, Any] = {}
     restorable: list[dict[str, Any]] = []
     made_up: list[dict[str, str]] = []
@@ -102,8 +119,7 @@ async def put_rc3_fidelity(request: Rc3FidelityContractRequest, user: Authentica
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={"code": "invalid_must_have_points", "points": refused,
-                    "message": f"A must-have point needs text of at most {rc3_fidelity.MAX_POINT_CHARS} characters "
-                               f"and 1 to {rc3_fidelity.MAX_POINT_PARAGRAPHS} paragraphs of this part"})
+                    "message": _refusal_message(refused, request.required_moments)})
     contract = rc3_fidelity.clean_contract(raw, ids)
     # Audit F2: the story it was made from, so a later story does not inherit it. The content digest is unchanged.
     contract = {**contract, **rc3_fidelity.stamp(story)}

@@ -82,7 +82,7 @@ def candidates(paragraphs: list[dict[str, str]], story_pack: dict[str, Any] | No
     lines = [{"lineId": f"L{index + 1:03d}", **span} for index, span in enumerate(quoted_spans(paragraphs))]
     moments = []
     for event in (story_pack or {}).get("events") or []:
-        refs = [r for r in event.get("source_refs") or [] if isinstance(r, str)]
+        refs = list(dict.fromkeys(r for r in event.get("source_refs") or [] if isinstance(r, str)))
         if not refs:
             continue
         description = " → ".join(x for x in (event.get("cause"), event.get("result")) if x)
@@ -110,12 +110,12 @@ def clean_contract(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -
         })
     moments = []
     for moment in raw.get("requiredMoments") or []:
-        refs = [r for r in moment.get("sourceRefs") or [] if known(r)]
+        refs = list(dict.fromkeys(r for r in moment.get("sourceRefs") or [] if known(r)))
         if refs:
             moments.append({
                 "momentId": str(moment.get("momentId") or f"M{len(moments) + 1:03d}")[:40],
                 "sourceRefs": refs[:MAX_POINT_PARAGRAPHS],
-                "description": str(moment.get("description") or "")[:300],
+                "description": str(moment.get("description") or "").strip()[:MAX_POINT_CHARS],
             })
     policy = raw.get("dialoguePolicy") if raw.get("dialoguePolicy") in POLICIES else "light_edit"
     contract = {"lockedLines": lines, "requiredMoments": moments, "dialoguePolicy": policy}
@@ -148,7 +148,7 @@ def invalid_points(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -
     return found
 
 
-_QUOTE_OPEN, _QUOTE_CLOSE = "“\"「『", "”\"」』"
+_QUOTE_PAIRS = {"“": "”", "\"": "\"", "「": "」", "『": "』"}
 _NOISE_CHARS = set(" \t\r\n\"'“”‘’「」『』.,!?…·~-—–:;()[]")
 
 
@@ -158,15 +158,16 @@ def _norm(text: str) -> str:
 
 def source_quotes(paragraphs: list[dict[str, str]]) -> str:
     """The source's own quoted lines, normalised and joined. The paragraphs are joined first and the quotes read after,
-    because a quote can run over several paragraphs (a line break inside a quote is a cut of the source, not its end)."""
+    because a quote can run over several paragraphs (a line break inside a quote is a cut of the source, not its end).
+    A quote ends at its own closing mark, so one inside it (“그 『책』을…”) is part of it."""
     joined = "".join(p.get("text") or "" for p in paragraphs)
-    out, start = [], None
+    out, start, close = [], 0, None
     for i, ch in enumerate(joined):
-        if start is None and ch in _QUOTE_OPEN:
-            start = i + 1
-        elif start is not None and ch in _QUOTE_CLOSE:
+        if close is None:
+            start, close = i + 1, _QUOTE_PAIRS.get(ch)
+        elif ch == close:
             out.append(_norm(joined[start:i]))
-            start = None
+            close = None
     return "|".join(out)
 
 

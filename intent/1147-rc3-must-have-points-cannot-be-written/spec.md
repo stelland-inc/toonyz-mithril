@@ -83,7 +83,8 @@ Covers the intent's outcome 1. Outcomes 2 and 3 get their own specs.
 - R11. New page text is in `public/translations.csv`, in Korean and English at least.
 - R12 (D13). With points, a spoken line made from narration is shown to the PD as a warning, also when its cited
   paragraphs have no quote. The source's own lines, whole or cut, and voice-over lines give no warning. A quote that runs over
-  several paragraphs counts as the source's. Without points, nothing changes.
+  several paragraphs counts as the source's. Without points, nothing changes. "Points" are those of the contract saved now,
+  not of the one the run used: removing them all hides the warning, and adding one shows it on an older script.
 
 ## 6. The trial
 

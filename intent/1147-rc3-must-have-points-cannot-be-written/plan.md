@@ -60,8 +60,9 @@ Tests first. Each step leaves the tests green. One commit per step.
    Done when: R4, R5, R6, R9, R10 and R11 pass, including a saved point that the new run does not suggest.
 7. **Full check.** The backend and frontend suites, compared with the failures that exist before the change. Then on sandbox:
    write a point on the page for Part 4, rerun, and check that the script keeps it.
-8. **Release.** Turn on `rc3_voiceover_enabled` if W1 passed (agreed 2026-12-16). Check the must-have feature's setting in
-   production, and turn it on only if the owner says so.
+8. **Release.** Steps 5 and 6 go out together: the old panel cannot edit a point that step 5 refuses.
+   Turn on `rc3_voiceover_enabled` if W1 passed (agreed 2026-12-16). Check the must-have feature's setting in production, and
+   turn it on only if the owner says so.
    Done when: both settings are as decided, and the PR says what they are.
 
 ## Risks
