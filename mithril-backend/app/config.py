@@ -1706,6 +1706,17 @@ class Settings(BaseSettings):
     # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.
     narrative_analysis_max_source_chars: int = 200_000
 
+    # --- Production overhaul · Story Reasoning review (2026-12-18). Append-only; off by default. -----------------------
+    # With it on, the RC3 Direction job ends with one review call (stage rc3_story_reasoning, task story_reasoning, always
+    # Gemini 4 Neon through FIXED_ROUTES, booked on the cost ledger like every RC3 call) after 03, its editor and staging
+    # have succeeded: it reads the approved script, the StoryPack, the narrative plan when one exists, the approved facts,
+    # the target length and the Direction's shots, and lists material story problems with the stage that caused them
+    # (app/core/rc4_story_reasoning_review.py, prompt rc4_story_reasoning). Stored on the direction doc as
+    # ``storyReasoning``; critical issues show as review warnings, never as blocking errors. It reviews only: no fact,
+    # script line or shot is changed. Fail-open: a failed or timed-out review is recorded and never fails the Direction.
+    # Off: no read, no call, no field.
+    rc3_story_reasoning_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
