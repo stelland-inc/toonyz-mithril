@@ -199,7 +199,7 @@ export default function Rc3SheetsStep() {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
 
-  const missingEntries = sheets.rows.some((row) => !row.docId);
+  const unprepared = sheets.rows.filter((row) => !row.docId).length;
   const drawn = sheets.rows.filter((row) => row.imageRef).length;
   // Library order: characters, backgrounds, items — the same order the rows are drawn in below.
   const ordered = GROUPS.flatMap(({ kind }) => sheets.rows.filter((row) => row.kind === kind));
@@ -350,17 +350,6 @@ export default function Rc3SheetsStep() {
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
               {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
-              {/* Only offered while some entries still need a sheet slot; otherwise there is nothing to prepare. */}
-              {(missingEntries || sheets.creating) && (
-                <UiButton
-                  size="sm"
-                  onClick={() => void sheets.createEntries()}
-                  disabled={sheets.creating || sheets.loading || !missingEntries}
-                >
-                  {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
-                </UiButton>
-              )}
             </>
           )
         }
@@ -382,6 +371,27 @@ export default function Rc3SheetsStep() {
 
       {up.run && (
         <>
+          {(sheets.creating || (!sheets.loading && unprepared > 0)) && (
+            // #1158: the first thing to do here, so it comes first. Only while some entries still need a sheet slot.
+            <section
+              aria-labelledby="sheets-prepare-title"
+              data-testid="sheets-prepare"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-brand-strong/40 bg-brand/[0.08] px-6 py-5"
+            >
+              <div className="min-w-0 max-w-3xl space-y-1">
+                <h2 id="sheets-prepare-title" className="text-title-md font-semibold text-ink">
+                  {t('rc3_sheets_prepare_title')}
+                </h2>
+                <p className="text-sm leading-relaxed text-ink-muted">
+                  {interpolate(t('rc3_sheets_prepare_body'), { count: unprepared })}
+                </p>
+              </div>
+              <UiButton onClick={() => void sheets.createEntries()} disabled={sheets.creating}>
+                {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
+              </UiButton>
+            </section>
+          )}
           <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
           {step.projectId && (
             // Keyed: typed, unsaved text never carries over to another project.
