@@ -56,7 +56,16 @@ function sentBody(fetchMock: ReturnType<typeof vi.fn>): Record<string, unknown> 
   return JSON.parse(String(init.body)) as Record<string, unknown>;
 }
 
-const ENV_KEYS = ['AI_DEFAULT_PROVIDER', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'IMAGE_DRAW_PROVIDER', 'NSFW_IMAGE_PROVIDER', 'KEYFRAME_IMAGE_PROVIDER'];
+const ENV_KEYS = [
+  'AI_DEFAULT_PROVIDER',
+  'OPENAI_API_KEY',
+  'GEMINI_API_KEY',
+  'IMAGE_DRAW_PROVIDER',
+  'NSFW_IMAGE_PROVIDER',
+  'KEYFRAME_IMAGE_PROVIDER',
+  'BACKGROUND_IMAGE_PROVIDER',
+  'BACKGROUND_IMAGE_MODEL',
+];
 
 beforeEach(() => {
   for (const key of ENV_KEYS) vi.stubEnv(key, '');
@@ -110,11 +119,13 @@ describe('resolveTextRoute', () => {
     expect(resolveTextRoute('judge', GEMINI_MODEL).provider).toBe('openai');
   });
 
-  it('<TASK>_MODEL applies to the chosen provider; a model of the other provider is an error, never a swap', () => {
+  it('<TASK>_MODEL applies to the chosen provider; with an explicit provider of another family it is an error', () => {
     vi.stubEnv('STORYBOARD_WRITING_MODEL', 'gemini-3.8-flash');
     expect(resolveTextRoute('storyboard_writing', GEMINI_MODEL).model).toBe('gemini-3.8-flash');
     vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    vi.stubEnv('STORYBOARD_WRITING_PROVIDER', 'openai');
     expect(() => resolveTextRoute('storyboard_writing', GEMINI_MODEL)).toThrow(AiRoutingConfigError);
+    vi.stubEnv('STORYBOARD_WRITING_PROVIDER', '');
     vi.stubEnv('STORYBOARD_WRITING_MODEL', 'gpt-6.3-astra');
     expect(resolveTextRoute('storyboard_writing', GEMINI_MODEL)).toMatchObject({ model: 'gpt-6.3-astra', reasoningEffort: 'medium' });
   });
@@ -145,8 +156,10 @@ describe('resolveTextRoute', () => {
 
   it('unknown tasks and providers are errors', () => {
     expect(() => resolveTextRoute('nope', GEMINI_MODEL)).toThrow(/Unknown AI text task/);
-    vi.stubEnv('JUDGE_PROVIDER', 'anthropic');
+    vi.stubEnv('JUDGE_PROVIDER', 'mistral');
     expect(() => resolveTextRoute('judge', GEMINI_MODEL)).toThrow(/not a frontend provider/);
+    vi.stubEnv('JUDGE_PROVIDER', 'anthropic');
+    expect(() => resolveTextRoute('judge', GEMINI_MODEL)).toThrow(/no Anthropic client/);
   });
 
   it('textApiKey: OpenAI uses the server key only; a caller key goes to Gemini only', () => {
@@ -538,6 +551,88 @@ describe('review fixes (12-17)', () => {
     expect(normalizeGeminiError(new Error('OpenAI image 503 x: y'))).toBe('The AI model is currently overloaded. Please try again later.');
     expect(normalizeGeminiError(new Error('OpenAI text 400 invalid_request_error: bad'))).toBe('OpenAI text 400 invalid_request_error: bad');
     expect(normalizeGeminiError(new Error('Internal error 500'))).toBe('Google AI Service Internal Error. Please try again later.');
+  });
+});
+
+describe('round 3: the backend routing rules', () => {
+  it('rule 1: AI_DEFAULT_PROVIDER=anthropic never throws; frontend text, vision and pictures follow the auto rule', () => {
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'anthropic');
+    expect(resolveTextRoute('judge', GEMINI_MODEL).provider).toBe('gemini'); // no OpenAI key
+    expect(resolveImageRoute('background_image', 'gemini-3-pro-image').provider).toBe('gemini');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    expect(resolveTextRoute('judge', GEMINI_MODEL)).toMatchObject({ provider: 'openai', model: 'gpt-6.2-sol' });
+    expect(resolveTextRoute('image_analysis', GEMINI_MODEL)).toMatchObject({ provider: 'openai', model: 'gpt-6.1-terra' });
+    expect(resolveImageRoute('background_image', 'gemini-3-pro-image').provider).toBe('openai');
+    // A pin still holds under anthropic.
+    expect(resolveTextRoute('character_bbox', GEMINI_MODEL).provider).toBe('gemini');
+    // Unknown values still throw.
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'mistral');
+    expect(() => resolveTextRoute('judge', GEMINI_MODEL)).toThrow(/AI_DEFAULT_PROVIDER="mistral"/);
+    expect(() => resolveImageRoute('background_image', 'g')).toThrow(AiRoutingConfigError);
+  });
+
+  it('rule 2: with <TASK>_PROVIDER unset or auto, <TASK>_MODEL picks the provider by its family', () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    vi.stubEnv('JUDGE_MODEL', 'gemini-3.8-flash');
+    expect(resolveTextRoute('judge', GEMINI_MODEL)).toEqual({ task: 'judge', provider: 'gemini', model: 'gemini-3.8-flash' });
+    vi.stubEnv('JUDGE_PROVIDER', 'auto');
+    expect(resolveTextRoute('judge', GEMINI_MODEL).provider).toBe('gemini');
+    vi.stubEnv('OPENAI_API_KEY', '');
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'gemini');
+    vi.stubEnv('VISUAL_QA_MODEL', 'gpt-6.3-astra');
+    expect(resolveTextRoute('visual_qa', GEMINI_MODEL)).toMatchObject({ provider: 'openai', model: 'gpt-6.3-astra' });
+    // A model family moves a pinned task too (its own setting wins, as on the backend).
+    vi.stubEnv('NSFW_ANALYSIS_MODEL', 'gpt-6.1-terra');
+    expect(resolveTextRoute('nsfw_analysis', GEMINI_MODEL).provider).toBe('openai');
+    // Pictures: the model's family comes before IMAGE_DRAW_PROVIDER.
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'openai');
+    vi.stubEnv('BACKGROUND_IMAGE_MODEL', 'gemini-3.1-flash-image');
+    expect(resolveImageRoute('background_image', 'gemini-3-pro-image')).toMatchObject({ provider: 'gemini', model: 'gemini-3.1-flash-image' });
+    // A Claude model names a provider the frontend does not run: the auto rule picks one, and the mismatch is an error.
+    vi.stubEnv('JUDGE_PROVIDER', '');
+    vi.stubEnv('JUDGE_MODEL', 'claude-sonnet-5-5');
+    expect(() => resolveTextRoute('judge', GEMINI_MODEL)).toThrow(/JUDGE_MODEL="claude-sonnet-5-5" is a anthropic model/);
+  });
+
+  it('rule 3: an explicit <TASK>_PROVIDER with a model of another family is a configuration error', () => {
+    vi.stubEnv('JUDGE_PROVIDER', 'gemini');
+    vi.stubEnv('JUDGE_MODEL', 'gpt-6.2-sol');
+    expect(() => resolveTextRoute('judge', GEMINI_MODEL)).toThrow(
+      'JUDGE_MODEL="gpt-6.2-sol" is a openai model, but JUDGE_PROVIDER=gemini. Set JUDGE_PROVIDER and JUDGE_MODEL to the same provider.'
+    );
+    vi.stubEnv('BACKGROUND_IMAGE_PROVIDER', 'openai');
+    vi.stubEnv('BACKGROUND_IMAGE_MODEL', 'gemini-3-pro-image');
+    expect(() => resolveImageRoute('background_image', 'g')).toThrow(/BACKGROUND_IMAGE_PROVIDER=openai/);
+    // Same family is fine.
+    vi.stubEnv('BACKGROUND_IMAGE_MODEL', 'gpt-image-2.6-sunburst');
+    expect(resolveImageRoute('background_image', 'g')).toMatchObject({ provider: 'openai', model: 'gpt-image-2.6-sunburst' });
+  });
+
+  it('rule 4: picture order <TASK>_PROVIDER > IMAGE_DRAW_PROVIDER (unless auto) > AI_DEFAULT_PROVIDER > auto', () => {
+    const p = () => resolveImageRoute('background_image', 'gemini-3-pro-image').provider;
+    expect(p()).toBe('gemini'); // auto, no OpenAI key
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    expect(p()).toBe('openai'); // auto, key set
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'gemini');
+    expect(p()).toBe('gemini'); // AI_DEFAULT_PROVIDER over auto
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'auto');
+    expect(p()).toBe('gemini'); // IMAGE_DRAW_PROVIDER=auto falls through to AI_DEFAULT_PROVIDER
+    vi.stubEnv('IMAGE_DRAW_PROVIDER', 'openai');
+    expect(p()).toBe('openai'); // IMAGE_DRAW_PROVIDER over AI_DEFAULT_PROVIDER
+    vi.stubEnv('BACKGROUND_IMAGE_PROVIDER', 'gemini');
+    expect(p()).toBe('gemini'); // <TASK>_PROVIDER over everything
+    vi.stubEnv('BACKGROUND_IMAGE_PROVIDER', 'auto');
+    expect(p()).toBe('openai'); // <TASK>_PROVIDER=auto falls through
+  });
+
+  it('an adult picture ignores a task model of another family instead of throwing', () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    vi.stubEnv('BACKGROUND_IMAGE_MODEL', 'gpt-image-2.6-sunburst');
+    expect(resolveImageRoute('background_image', 'gemini-3-pro-image', true)).toEqual({
+      task: 'background_image',
+      provider: 'gemini',
+      model: 'gemini-3-pro-image',
+    });
   });
 });
 

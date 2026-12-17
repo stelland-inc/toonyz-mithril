@@ -4,11 +4,19 @@
  * This mirrors the backend router (`mithril-backend/app/core/model_routing.py`, CONTRACTS §1) so one set of env names
  * steers both sides:
  *
- * - `<TASK>_PROVIDER`: "openai" or "gemini"; "auto" or unset falls through to the global choice.
- * - `<TASK>_MODEL`: the model for whichever provider is chosen. Unset: OpenAI uses the owner's model for the task,
- *   Gemini uses the model the route used before the migration (the route passes it in).
+ * - `<TASK>_PROVIDER`: "openai" or "gemini"; "auto" or unset falls through. The frontend has no Anthropic client, so
+ *   "anthropic" here is a configuration error.
+ * - `<TASK>_MODEL`: the model. With `<TASK>_PROVIDER` unset or "auto" its family picks the provider (`gpt-*`/`o*` →
+ *   OpenAI, `gemini-*` → Gemini); with an explicit `<TASK>_PROVIDER` of another family it is a configuration error.
+ *   Unset: OpenAI uses the owner's model for the task, Gemini the model the route used before the migration.
  * - `<TASK>_REASONING_EFFORT`: OpenAI only; checked against what the model accepts, and a bad value is an error.
- * - `AI_DEFAULT_PROVIDER`: "openai", "gemini" or "auto" (the default): OpenAI when `OPENAI_API_KEY` is set, else Gemini.
+ * - `AI_DEFAULT_PROVIDER`: "auto" (the default: OpenAI when `OPENAI_API_KEY` is set, else Gemini), "openai", "gemini"
+ *   or "anthropic". No frontend task accepts Anthropic (no client, and the routes read pictures), so "anthropic" moves
+ *   only backend text tasks; here it means the auto rule. Any other value is an error.
+ *
+ * Provider order, as on the backend: text `<TASK>_PROVIDER` > the family of `<TASK>_MODEL` > the task's pin >
+ * `AI_DEFAULT_PROVIDER` (when the task accepts it) > auto; pictures `<TASK>_PROVIDER` > the family of `<TASK>_MODEL` >
+ * `IMAGE_DRAW_PROVIDER` (unless auto) > `AI_DEFAULT_PROVIDER` (when accepted) > auto.
  *
  * The owner's binding choice (MODEL_MAPPING_OWNER.md): gpt-6.2-sol for story work, gpt-6.3-astra for direction and
  * critical visual checks, gpt-6.1-terra for character/location/initial visual checks, gpt-image-2.6-sunburst for every
@@ -113,32 +121,62 @@ function readEnv(name: string): string {
   return (process.env[name] || '').trim();
 }
 
+/** Every provider the shared env names (the backend's set); the frontend routes run on `AiProvider` only. */
+export type AnyProvider = AiProvider | 'anthropic';
+
 /** "openai" | "gemini" for an explicit setting, undefined for unset or "auto"; anything else is an error. */
 function explicitProvider(name: string): AiProvider | undefined {
   const value = readEnv(name).toLowerCase();
   if (!value || value === 'auto') return undefined;
   if (value === 'openai' || value === 'gemini') return value;
+  if (value === 'anthropic') {
+    throw new AiRoutingConfigError(
+      `${name}="anthropic": the frontend routes have no Anthropic client; set openai, gemini or auto for this task.`
+    );
+  }
   throw new AiRoutingConfigError(`${name}="${value}" is not a frontend provider (openai, gemini or auto).`);
 }
 
-/** `AI_DEFAULT_PROVIDER`: explicit, else OpenAI when its key is set (the same "auto" rule as the image switch). */
-export function defaultProvider(): AiProvider {
-  return explicitProvider('AI_DEFAULT_PROVIDER') ?? (process.env.OPENAI_API_KEY ? 'openai' : 'gemini');
+/** The auto rule: OpenAI when its server key is set, else Gemini. */
+function autoProvider(): AiProvider {
+  return process.env.OPENAI_API_KEY ? 'openai' : 'gemini';
 }
 
-/** Which family a model id belongs to, when it can be told from the id. */
-function modelFamily(model: string): AiProvider | undefined {
+/**
+ * `AI_DEFAULT_PROVIDER` for a frontend task: "openai" or "gemini" as set; "auto", unset or "anthropic" (a provider no
+ * frontend task accepts; it moves backend text tasks only) follow the auto rule. Any other value is an error.
+ */
+export function defaultProvider(): AiProvider {
+  const value = readEnv('AI_DEFAULT_PROVIDER').toLowerCase();
+  if (value === 'openai' || value === 'gemini') return value;
+  if (!value || value === 'auto' || value === 'anthropic') return autoProvider();
+  throw new AiRoutingConfigError(`AI_DEFAULT_PROVIDER="${value}" must be auto, openai, gemini or anthropic.`);
+}
+
+/** Which family a model id belongs to, when it can be told from the id (the backend's `_family`). */
+export function modelFamily(model: string): AnyProvider | undefined {
   const id = model.toLowerCase();
   if (id.startsWith('gemini') || id.startsWith('imagen') || id.startsWith('veo')) return 'gemini';
   if (id.startsWith('gpt-') || /^o\d/.test(id) || id.startsWith('chatgpt')) return 'openai';
+  if (id.startsWith('claude')) return 'anthropic';
   return undefined;
 }
 
-function checkFamily(name: string, model: string, provider: AiProvider): void {
+/** The family of `<TASK>_MODEL` when it names a provider the frontend runs (rule: unset/auto provider + a model). */
+function familyProvider(model: string): AiProvider | undefined {
   const family = modelFamily(model);
-  if (family && family !== provider) {
-    throw new AiRoutingConfigError(`${name}="${model}" is a ${family} model, but this task runs on ${provider}.`);
-  }
+  return family === 'openai' || family === 'gemini' ? family : undefined;
+}
+
+/** `<TASK>_MODEL` must belong to the provider the task runs on; another family is a configuration error. */
+function checkFamily(task: string, model: string, provider: AiProvider, explicit: boolean): void {
+  const family = modelFamily(model);
+  if (!family || family === provider) return;
+  const name = envKey(task, 'MODEL');
+  const how = explicit ? `${envKey(task, 'PROVIDER')}=${provider}` : `this task runs on ${provider}`;
+  throw new AiRoutingConfigError(
+    `${name}="${model}" is a ${family} model, but ${how}. Set ${envKey(task, 'PROVIDER')} and ${name} to the same provider.`
+  );
 }
 
 export interface TextRoute {
@@ -156,11 +194,10 @@ export interface TextRoute {
 export function resolveTextRoute(task: string, geminiModel: string): TextRoute {
   const spec = TEXT_TASKS[task];
   if (!spec) throw new AiRoutingConfigError(`Unknown AI text task "${task}".`);
-  const provider = explicitProvider(envKey(task, 'PROVIDER')) ?? spec.pinned ?? defaultProvider();
-
-  const modelName = envKey(task, 'MODEL');
-  const envModel = readEnv(modelName);
-  if (envModel) checkFamily(modelName, envModel, provider);
+  const envModel = readEnv(envKey(task, 'MODEL'));
+  const explicit = explicitProvider(envKey(task, 'PROVIDER'));
+  const provider = explicit ?? familyProvider(envModel) ?? spec.pinned ?? defaultProvider();
+  if (envModel) checkFamily(task, envModel, provider, explicit !== undefined);
   const model = envModel || (provider === 'openai' ? spec.model : geminiModel);
   if (!model) throw new AiRoutingConfigError(`No model for task "${task}" on ${provider}.`);
   if (provider === 'gemini') return { task, provider, model };
@@ -204,21 +241,27 @@ export interface ImageRoute {
 }
 
 /**
- * The provider and model for a picture task: `<TASK>_PROVIDER`, else `IMAGE_DRAW_PROVIDER` (the switch #1163
- * shipped), else `AI_DEFAULT_PROVIDER` (auto: OpenAI when its key is set). `geminiModel` is the route's model before
+ * The provider and model for a picture task: `<TASK>_PROVIDER`, else the family of `<TASK>_MODEL`, else
+ * `IMAGE_DRAW_PROVIDER` unless auto (the switch #1163 shipped), else `AI_DEFAULT_PROVIDER` when it is openai or gemini,
+ * else auto (OpenAI when its key is set). `geminiModel` is the route's model before
  * the migration. An adult request follows `NSFW_IMAGE_PROVIDER`, default Gemini.
  */
 export function resolveImageRoute(task: ImageTask, geminiModel: string, adult = false): ImageRoute {
   if (!(IMAGE_TASKS as readonly string[]).includes(task)) {
     throw new AiRoutingConfigError(`Unknown AI image task "${task}".`);
   }
-  // An adult (NSFW) project's picture stays on Gemini (OpenAI refuses it) unless `NSFW_IMAGE_PROVIDER` says otherwise.
-  const provider = adult
-    ? explicitProvider('NSFW_IMAGE_PROVIDER') ?? 'gemini'
-    : explicitProvider(envKey(task, 'PROVIDER')) ?? explicitProvider('IMAGE_DRAW_PROVIDER') ?? defaultProvider();
-  const modelName = envKey(task, 'MODEL');
-  const envModel = readEnv(modelName);
-  if (envModel) checkFamily(modelName, envModel, provider);
+  const envModel = readEnv(envKey(task, 'MODEL'));
+  if (adult) {
+    // An adult (NSFW) project's picture stays on Gemini (OpenAI refuses it) unless `NSFW_IMAGE_PROVIDER` says
+    // otherwise. The task's own model is used only when it belongs to that provider (the backend's `route_on`).
+    const provider = explicitProvider('NSFW_IMAGE_PROVIDER') ?? 'gemini';
+    const fits = envModel && (modelFamily(envModel) ?? provider) === provider;
+    return { task, provider, model: fits ? envModel : provider === 'openai' ? OPENAI_IMAGE_MODEL : geminiModel };
+  }
+  const explicit = explicitProvider(envKey(task, 'PROVIDER'));
+  const provider =
+    explicit ?? familyProvider(envModel) ?? explicitProvider('IMAGE_DRAW_PROVIDER') ?? defaultProvider();
+  if (envModel) checkFamily(task, envModel, provider, explicit !== undefined);
   return { task, provider, model: envModel || (provider === 'openai' ? OPENAI_IMAGE_MODEL : geminiModel) };
 }
 
