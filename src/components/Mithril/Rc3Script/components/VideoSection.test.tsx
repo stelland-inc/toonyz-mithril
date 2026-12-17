@@ -1554,6 +1554,29 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     expect(voiceBible.calls).toEqual([]); // no clip carries a record: the Voice Bible is not read
   });
 
+  it('says what making every clip once is estimated at, and warns when that is above the limit (handoff P1-6)', () => {
+    mockConfig.value = { clipCost: rates };
+    show([plan()], []);
+    renderSection();
+    // 8 s + 5 s at the server's rate.
+    expect(screen.getByTestId('video-planned-cost').textContent).toBe(
+      interpolate(t('rc3_video_planned'), { amount: '$1.30', cap: '$20.00' })
+    );
+    cleanup();
+
+    show([plan({ budgetUsd: 1 })], []);
+    renderSection();
+    expect(screen.getByTestId('video-planned-cost').textContent).toBe(
+      interpolate(t('rc3_video_planned_over'), { amount: '$1.30', cap: '$1.00' })
+    );
+    cleanup();
+
+    mockConfig.value = {};
+    show([plan()], []);
+    renderSection();
+    expect(screen.queryByTestId('video-planned-cost')).toBeNull(); // no rate from the server: nothing guessed
+  });
+
   it('puts the cost on Make again: one render, or every render a spoken line may take', () => {
     mockConfig.value = { clipCost: rates };
     show([plan()], [clip('SH1'), clip('SH2')]);
