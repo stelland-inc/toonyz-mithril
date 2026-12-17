@@ -893,7 +893,8 @@ async def _stage(
         assets=assets,
         paragraphs=paragraphs,
         call_pass=call_pass,
-        model={"provider": provider_id, "model": model},
+        # 12-18: the model staging ran on (Gemini 4 Neon, ``fixed_route``), not the run's.
+        model={"provider": (staged := stage_route("rc3_staging", provider_id, model)).provider, "model": staged.model},
         opening_state=opening_state,
         with_time=settings.rc3_continuity_fixes_enabled,
         world_state=world_state,
@@ -1195,8 +1196,11 @@ async def process_rc3_direction(job_id: str) -> dict:
                 "invalid_request",
                 f"RC3 direction supports gemini and anthropic only; the run used {provider_id!r}",
             )
+        # 12-18: Direction always runs on Gemini 4 Neon (``fixed_route``), whatever model wrote the script; the doc and
+        # staging record the model the calls ran on, never the run's (spec 1.5: never report a model that did not run).
+        ran = stage_route("rc3_direction", provider_id, model)
         api_key = settings.gemini_api_key or ""
-        if provider_id == "gemini" and not api_key:
+        if ran.provider == "gemini" and not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
 
         state_machine = JobStateMachine(job_id, job.status)
@@ -1225,7 +1229,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                                                  "with": len(json.dumps(payload, ensure_ascii=False))}
             source_fields = {rc3_direction_source.RECORD_KEY: source_record}
         await update_direction({
-            "model": {"provider": provider_id, "model": model},
+            "model": {"provider": ran.provider, "model": ran.model},
             # R0.1 (D11): the configuration this job ran with, against the one the doc was created with.
             "runConfig": rc3_env_config.run_record(direction_doc.get("envConfig")),
             **source_fields,
