@@ -64,6 +64,7 @@ AIM_TURNS = (0.0, 0.2, -0.2)  # yaw offsets tried per camera position, as a shar
 DISTANCE_SCALES = (1.0, 1.25, 1.6, 2.0, 0.85, 0.7, 0.55, 0.42, 0.32)
 MIN_DISTANCE = 0.45
 WALL_MARGIN = 0.15
+STANDARD_HEIGHT = 1.7  # metres: places the camera when no height is known; never stated as a fact
 EYE_FRACTION = 0.93  # eyes at 93% of standing height
 ANGLE_HEIGHT = {"low": 0.75, "high": 2.15, "overhead": 2.3, "birds_eye": 2.3}
 MIN_CAMERA_Z = 0.3  # Slice 5 (S5-2): a camera lowered to keep its pitch never goes below this
@@ -387,10 +388,10 @@ def place_people(record: dict[str, Any], people: list[dict[str, Any]]) -> tuple[
             at = list(z.get("lying") if lying else z["at"])
             if len(group) > 1 and not lying:
                 axis = z.get("spread") or [1.0, 0.0]
-                offset = (i - (len(group) - 1) / 2) * 0.55
+                offset = (i - (len(group) - 1) / 2) * SHARED_SPACING
                 at = [at[0] + axis[0] * offset, at[1] + axis[1] * offset]
             known = cast_height(record, person.get("entityId"))
-            height = known or 1.7  # camera placement only; a SCALE line never states an unknown height
+            height = known or STANDARD_HEIGHT  # camera placement only; a SCALE line never states an unknown height
             posture = str(person.get("posture") or "standing")
             top = LYING_HEIGHT + 0.5 if lying else height * (SITTING_FRACTION if posture == "sitting" else 1.0)
             placed[str(person["entityId"])] = {
@@ -400,6 +401,70 @@ def place_people(record: dict[str, Any], people: list[dict[str, Any]]) -> tuple[
                 **({} if known is not None else {"heightKnown": False}),
             }
     return placed, unplaced
+
+
+SHARED_SPACING = 0.55  # metres between two people sharing a zone
+TALKING_SPACING = 0.9  # ... and as far apart as people stand to talk, when a wider shot cannot tell them apart
+BODY = 0.25  # metres: half a person's width, with the room to stand
+STEP_ASIDE = (0.2, 0.4, 0.6, 0.8)  # how far from the zone's point a group may stand where the point has no room
+OTHER_ORDER = 0.3  # score: another way to stand must be clearly better than the usual one
+
+
+def _room_to_stand(record: dict[str, Any], room: str, at: tuple[float, float], p: tuple[float, float],
+                   doors: dict[str, str]) -> bool:
+    """Someone can stand at ``p``: inside the room, clear of its walls, of every door leaf as it stands and of what is
+    on the floor, with no wall or leaf between them and the zone's point ``at``."""
+    polygon = _rooms(record)[room]["polygon"]
+    if not point_in_polygon(p, polygon) or _dist_to_edges(p, polygon) < WALL_MARGIN or blocked(record, at, p, doors):
+        return False
+    for o in record.get("openings") or []:
+        state = doors.get(o["openingId"], "open")
+        if o.get("kind") == "door" and o.get("hinge") and state != "closed":
+            hinge, free = door_leaf(o, record, state)
+            if _point_segment(p, hinge, free) < BODY:
+                return False
+    for obj in record.get("objects") or []:
+        low = (obj.get("z") or [0.0, 1.0])[0]
+        if obj["room"] == room and low < STANDARD_HEIGHT and not obj.get("doorOf"):
+            x0, y0, x1, y1 = obj["box"]
+            if x0 - BODY / 2 < p[0] < x1 + BODY / 2 and y0 - BODY / 2 < p[1] < y1 + BODY / 2:
+                return False
+    return True
+
+
+def arrangements(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
+                 doors: dict[str, str]) -> list[dict[str, dict[str, Any]]]:
+    """The other ways the people sharing a zone may stand around its point: along each of eight directions, so in either
+    order, at the usual spacing and then at ``TALKING_SPACING``. A zone is one point, so which side of it each person
+    takes is nobody's fact: ``place_people`` can only follow the order of their IDs, and staging's screen sides may need
+    the other order, or the other axis (two people side by side in front of a doorway the camera looks at). Where a way
+    has no room (a wall, a door's open leaf, furniture), the group takes the nearest spot that does, at most
+    ``max(STEP_ASIDE)`` from the point. A zone whose record names its ``spread`` axis keeps it (only the order and the
+    spacing may change); someone lying stays where the zone lays them. The people of one zone move together, one zone at
+    a time."""
+    zones = {z["zoneId"]: z for z in record.get("zones") or []}
+    framed = {str(f.get("entity_id") or f.get("entityId")) for f in in_frame}
+    groups: dict[str, list[str]] = {}
+    for entity, person in sorted(placed.items()):
+        if not person["lying"]:
+            groups.setdefault(person["zoneId"], []).append(entity)
+    compass = [_forward(90.0 + 45.0 * k) for k in range(8)]
+    shifts = [(0.0, 0.0)] + [(dx * s, dy * s) for s in STEP_ASIDE for dx, dy in compass]
+    out: list[dict[str, dict[str, Any]]] = []
+    for zone_id, group in groups.items():
+        zone = zones.get(zone_id)
+        if zone is None or len(group) < 2 or not framed & set(group):
+            continue
+        at, axis = (float(zone["at"][0]), float(zone["at"][1])), zone.get("spread")
+        turns = [tuple(axis), (-axis[0], -axis[1])] if axis else compass
+        for (dx, dy), spacing in [(d, s) for s in (SHARED_SPACING, TALKING_SPACING) for d in turns]:
+            offsets = {entity: (i - (len(group) - 1) / 2) * spacing for i, entity in enumerate(group)}
+            for sx, sy in shifts:
+                spots = {entity: (at[0] + sx + dx * o, at[1] + sy + dy * o) for entity, o in offsets.items()}
+                if all(_room_to_stand(record, zone["room"], at, p, doors) for p in spots.values()):
+                    out.append({**placed, **{e: {**placed[e], "x": p[0], "y": p[1]} for e, p in spots.items()}})
+                    break
+    return out
 
 
 GAP_STEPS = (0.1, 0.2, 0.3, 0.4, 0.5)  # how far along the wall someone framed through an ajar door may stand
@@ -600,12 +665,18 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
         weights.append((target, 2.0))
     total = sum(w for _, w in weights)
     aim = (sum(s["x"] * w for s, w in weights) / total, sum(s["y"] * w for s, w in weights) / total)
-    eye_of = target["top"] * EYE_FRACTION if not target["lying"] else target["top"] + 0.3
+    if target.get("opening"):
+        # Eye level is a person's eyes, never 93% of a door's height (a camera near the ceiling, looking down on it).
+        standing = [s["top"] for s in subjects if not s["lying"]]
+        eye_of = (sum(standing) / len(standing) if standing else STANDARD_HEIGHT) * EYE_FRACTION
+    else:
+        eye_of = target["top"] * EYE_FRACTION if not target["lying"] else target["top"] + 0.3
     room_h = min((r.get("height") or 2.4) for r in record.get("rooms") or [{"height": 2.4}])
     z = min(ANGLE_HEIGHT.get(angle, eye_of), room_h - 0.15) if angle != "eye" else min(eye_of, room_h - 0.15)
-    if target.get("opening"):
-        # A door in a close-up is its lower part (a foot in the gap), else its middle.
-        aim_z = visible_h / 2 + 0.05 if size in ("ECU", "CU") else target["top"] / 2
+    if target.get("opening") and size in ("ECU", "CU"):
+        aim_z = visible_h / 2 + 0.05  # a door in a close-up is its lower part (a foot in the gap)
+    elif target.get("opening") and (angle != "eye" or not subjects):
+        aim_z = target["top"] / 2  # its middle; an eye-level shot with someone in it looks level, as at a person
     else:
         aim_z = max(0.3, target["top"] - min(visible_h, target["top"]) / 2) if angle != "eye" else z
     base_vfov = _vfov(BASE_HFOV, aspect)
@@ -1110,6 +1181,13 @@ WORLD_RULE = ("The room pictures show how the place looks, never where the camer
               "big it is come from WORLD, SCALE and the layout guide.")
 
 
+def world_rule(guide_sent: bool) -> str:
+    """``WORLD_RULE`` for what this request sends: without a layout guide among its pictures, the rule names none (a
+    model told to follow a picture it was not given fills the gap itself)."""
+    return WORLD_RULE if guide_sent else WORLD_RULE.replace("come from WORLD, SCALE and the layout guide",
+                                                            "come from WORLD and SCALE")
+
+
 def guide_label(names: dict[str, str]) -> str:
     """The layout guide's reference label: what its marks mean, and that only positions and sizes are kept."""
     figures = "; ".join(f"{colour} figure = {name}" for name, colour in names.items())
@@ -1124,6 +1202,27 @@ def guide_label(names: dict[str, str]) -> str:
 NEAR_ZONE = 0.8  # metres: a camera is "near" a zone only this close to its point
 GUIDE_SIZES = ("MS", "MLS", "LS", "FS", "WS", "EWS")
 GUIDE_COLOURS = ("orange", "blue", "green", "purple", "red")
+
+
+def _frame_findings(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[str, Any]],
+                    in_frame: list[dict[str, Any]], doors: dict[str, str],
+                    seen: dict[str, Any]) -> list[dict[str, Any]]:
+    """What staging says of the people in frame that this camera does not show: someone hidden or outside the frame, or
+    on another side of the screen."""
+    findings: list[dict[str, Any]] = []
+    seen_people = {it["id"]: it for it in seen["items"] if it["kind"] == "person"}
+    for f in in_frame:
+        entity = str(f.get("entity_id") or f.get("entityId"))
+        it = seen_people.get(entity)
+        if it is None:
+            person = placed.get(entity)
+            hidden = person is not None and blocked(record, (pose["x"], pose["y"]), (person["x"], person["y"]), doors)
+            findings.append({"code": BLOCKED if hidden else OUT_OF_FRAME, "entityId": entity,
+                             "depth": f.get("depth")})
+        elif f.get("screen") and _screen_word(it["box"]["uc"]) != f["screen"]:
+            findings.append({"code": SCREEN_UNSOLVED, "entityId": entity, "want": f["screen"],
+                             "got": _screen_word(it["box"]["uc"])})
+    return findings
 
 
 def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 / 9,
@@ -1174,6 +1273,22 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                             previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}))
 
     camera = solve(placed)
+
+
+    def misses(found: dict[str, Any], people: dict[str, dict[str, Any]]) -> float:
+        """How far a solved camera is from what staging says: its score, whoever it shows wrongly or not at all, and
+        a camera another way to stand would send to another room."""
+        seen_now = view(record, found, people, doors, aspect)
+        return (found["score"] + 3.0 * len(_frame_findings(record, found, people, in_frame, doors, seen_now))
+                + (1.0 if found["room"] != usual_room else 0.0))
+
+    if camera.get("solved"):
+        usual_room = camera["room"]
+        fewest = misses(camera, placed)
+        for other in arrangements(record, placed, in_frame, doors) if fewest > OTHER_ORDER else []:
+            again = solve(other)
+            if again.get("solved") and misses(again, other) + OTHER_ORDER < fewest:
+                fewest, placed, camera = misses(again, other) + OTHER_ORDER, other, again
     if camera_room and _cannot_see(camera):
         moved = _into_the_gap(record, placed, in_frame, doors, camera_room, tuple(z["at"]))
         again = solve(moved) if moved else camera
@@ -1183,19 +1298,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         return {"ok": False, "reason": camera.get("reason"), "placed": placed}
     pose = {k: camera[k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
     seen = view(record, pose, placed, doors, aspect)
-    findings: list[dict[str, Any]] = []
+    findings = _frame_findings(record, pose, placed, in_frame, doors, seen)
     seen_people = {it["id"]: it for it in seen["items"] if it["kind"] == "person"}
-    for f in in_frame:
-        entity = str(f.get("entity_id") or f.get("entityId"))
-        it = seen_people.get(entity)
-        if it is None:
-            person = placed.get(entity)
-            hidden = person is not None and blocked(record, (pose["x"], pose["y"]), (person["x"], person["y"]), doors)
-            findings.append({"code": BLOCKED if hidden else OUT_OF_FRAME, "entityId": entity,
-                             "depth": f.get("depth")})
-        elif f.get("screen") and _screen_word(it["box"]["uc"]) != f["screen"]:
-            findings.append({"code": SCREEN_UNSOLVED, "entityId": entity, "want": f["screen"],
-                             "got": _screen_word(it["box"]["uc"])})
     if camera_room and camera["room"] != camera_room:
         findings.append({"code": CAMERA_ROOM, "want": camera_room, "got": camera["room"]})
     refs = choose_references(record, pose, seen, aspect)

@@ -281,7 +281,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                         list(dict.fromkeys([*(frame.get("asset_ids") or []), *place_ids])), [],
                         rc3_handoff_carry.facts_for_shot(direction_doc, shot_id,
                                                          first_frame=settings.rc3_keyframe_fixes_enabled),
-                        aspect_ratio, download_image, guide=False, record=world_record)
+                        aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled, record=world_record)
                     fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_findings(
                         world_early, fact_gate_rooms, built, shot_id, world_record, aspect_ratio))
                     fact_gate_approved = {**fact_gate_approved, **rc4_fact_gate_service.world_approved(world_early)}
@@ -541,13 +541,15 @@ async def process_rc3_frame(job_id: str) -> dict:
             continuity_room = (2 if redraw else 1 if settings.rc3_sequential_keyframes_enabled else 0)
             designed = await rc4_render_contract_service.design_references(
                 rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
-                download_image, _provider_max() - (1 if style_image else 0) - len(references)
+                # the layout guide gives way (it is left out below) before a required picture has no room
+                download_image, _provider_max() - (1 if style_image else 0)
+                - sum(r.get("world") != "guide" for r in references)
                 - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room)
             if designed["findings"]:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
                 await write_frame({"factGate": fact_gate})
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
-            references = references + designed["refs"]
+            references = rc4_render_contract.share_pictures(references + designed["refs"], world_record)
             world_bytes.update(designed["bytes"])
             design_sent = designed["sent"]
             # the design pictures are approved Step 3 pictures (part of the approved place pack's designs)
@@ -593,6 +595,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                                   f"{len(budget_plan['keep'])} reference images ({needed}) and the model takes {budget}")
             references = [e["ref"] for e in budget_plan["keep"]]
             budget_omitted = budget_plan["omitted"]
+        guide_sent = any(r.get("world") == "guide" for r in references)
         kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(
             references, shot_spec, **({"linked": linked} if linked else {}))
         card_refs = request_parts.get("sceneTextRefs") or []
@@ -946,7 +949,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         cd109_rule = rc3_places.THRESHOLD_SET_RULE if threshold_set else outside_rule
         if world_on:
             # World model: the pictures give the look; WORLD, SCALE and the guide give place and size.
-            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.WORLD_RULE}"
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.world_rule(guide_sent)}"
         elif cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
             # CD-109 C/D: outside the door, or at its threshold, the background picture is not the set around the camera.
             sent_prompt = f"{sent_prompt.rstrip()}\n{cd109_rule}"
@@ -999,6 +1002,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 contract_dropped.append("place card")
             world_extras = rc4_render_contract.extras_line(rc4_render_contract.picture_extras(
                 world_record, world["plan"], aspect_f, sent={str(r.get("assetId")) for r in references}))
+            # the approved look of what is in view, in words; with the extras, so the clip repeats it too
+            world_extras = "\n".join(x for x in (world_extras, rc4_render_contract.design_words(
+                world_record, world["plan"], fact_gate_rooms)) if x) or None
             tail = [rc3_visual_qa.correction_block(corrections) if corrections else None,
                     neighbours_sent["text"] if neighbours_sent and neighbours_sent["text"] else None]
             if vf_on:
@@ -1012,8 +1018,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
                 performance=performance_text, abilities=ability_text,
                 rules=[rc3_door_hands_off.wins_line(staging_core, rc3_handoff_carry.STAGING_WINS)
-                       if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
-                       NO_LETTERING if settings.rc3_no_lettering_enabled else ""])
+                       if handoff and staging_core else "", rc3_world_model.world_rule(guide_sent),
+                       f"{NO_LETTERING} {rc4_render_contract.NO_LABELS}" if settings.rc3_no_lettering_enabled
+                       else ""])
             sent_prompt = "\n\n".join([sent_prompt, *(t for t in tail if t)])
         else:
             if framing:

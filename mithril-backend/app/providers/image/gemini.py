@@ -12,7 +12,7 @@ from google.genai import types
 from app.config import get_settings
 from app.core.errors import ContentPolicyBlockedError
 from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
-from app.models.reference_roles import sanitize_label
+from app.models.reference_roles import MAX_COMPOSED_LABEL_CHARS, MAX_LABEL_CHARS, sanitize_label
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT, ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT
 from app.providers.image.base import (
@@ -213,7 +213,10 @@ def build_parts(request: Any, full_prompt: str, part: Any, log: Any = logger) ->
         for i, img_bytes in enumerate(request.reference_images):
             mime_type = _detect_mime_type(img_bytes)
             if use_roles:
-                label = sanitize_label(request.reference_labels[i]) if i < len(request.reference_labels) else ""
+                # a keyframe's labels are composed by RC3 (reference_roles_always), never typed by a user
+                limit = MAX_COMPOSED_LABEL_CHARS if getattr(request, "reference_roles_always", False) \
+                    else MAX_LABEL_CHARS
+                label = sanitize_label(request.reference_labels[i], limit) if i < len(request.reference_labels) else ""
                 parts.append(part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
                     part="intro", index=i, label=label, role=request.reference_roles[i])))
             elif named_references(request) and not request.subject_is_character:

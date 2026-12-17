@@ -211,8 +211,9 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
     if guide and plan.get("guide"):
         key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
         inline[key] = rc3_world_guide.render(record, plan, _size(aspect))
-        out.append({"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
-                    "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"})
+        # After the place's own picture, before the others: those are left out first when the model takes no more.
+        out.insert(1, {"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
+                       "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"})
     return out, inline
 
 

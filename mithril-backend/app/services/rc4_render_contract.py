@@ -57,7 +57,8 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
                                   "(the picture or its crop is gone). Choose its design picture again.",
                                   name=e["label"]))
     required = [e for e in sendable if e.get("required") and not e.get("reason")]
-    if len(required) > max(room, 0):
+    pictures = {(e["imageRef"], str(e.get("box"))) for e in required}  # things on one picture share it (one image sent)
+    if len(pictures) > max(room, 0):
         findings.append(_hold(contract.REFERENCE_BUDGET, "step4", shot_id,
                               f"{shot_id} shows {len(required)} key objects whose design pictures must be sent, and "
                               f"only {max(room, 0)} more pictures fit the image model. Frame the shot tighter at "

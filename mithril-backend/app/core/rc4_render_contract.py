@@ -52,6 +52,8 @@ PROSE_CODES = (PROSE_CAMERA, PROSE_NOT_IN_VIEW, PROSE_ORIENTATION, PROSE_FINISH,
 
 KEY_CATEGORIES = ("furniture", "fixture", "structural")  # rc4_place_pack.KEY_CATEGORIES: a room's identity
 REQUIRED_AREA = 0.01  # a key object covering at least this share of the frame must be sent its design picture
+NO_LABELS = ("The names and reference numbers in this request tell you what is what: write none of them in the picture "
+             "or beside anyone or anything.")
 DESIGN_PREFIX = "DESIGN:"  # asset IDs of design references: ``DESIGN:<layout object ID>``
 INLINE = "world://design/"  # imageRef of a design crop cut in memory
 
@@ -245,6 +247,80 @@ def design_label(entry: dict[str, Any]) -> str:
     """The provider label of an object's design picture: what it is, and that only its look comes from it."""
     return (f"the {entry['label']}: its approved design (shape, material, colour and details); where it stands, how big "
             "it is and which way it faces come from WORLD")
+
+
+def _thing(record: dict[str, Any], o: dict[str, Any]) -> str:
+    """What a fixed thing is called in WORLD: a door by its doorway's label (one door has an object on each side)."""
+    opening = next((x for x in record.get("openings") or [] if x.get("openingId") == o.get("doorOf")), None) \
+        if o.get("doorOf") else None
+    return str((opening or {}).get("label") or o.get("label") or "object")
+
+
+def design_words(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, dict[str, Any]] | None) -> str:
+    """The approved look of each fixed thing in view in words (colour, material, details), one line each, or "". The
+    pictures show it; a picture seen from another side, or one picture for two doors, does not say which is which."""
+    objects = {o.get("objectId"): o for o in record.get("objects") or []}
+    lines: dict[str, str] = {}
+    for it in (plan.get("view") or {}).get("items") or []:
+        o = objects.get(it.get("id")) if it.get("kind") == "object" else None
+        if o is None:
+            continue
+        _key, _placement, design = _pack_object(rooms, o)
+        said = [str(design[f]).strip() for f in ("colour", "material", "look") if str(design.get(f) or "").strip()]
+        if said:
+            lines.setdefault(_thing(record, o), ", ".join(said))
+    if not lines:
+        return ""
+    return "\n".join(["How these things look (approved; the same in every shot):",
+                      *(f"- {name}: {said}." for name, said in lines.items())])
+
+
+def _where_in(record: dict[str, Any], image_ref: str, o: dict[str, Any]) -> str:
+    """Where an approved view of the same room shows a thing, from that view's own camera, or "" when unknown."""
+    from app.core import rc3_world_model as wm
+
+    picture = next((p for p in record.get("pictures") or [] if p.get("imageRef") == image_ref
+                    and p.get("room") == o.get("room") and isinstance(p.get("pose"), dict) and not p["pose"].get("back")),
+                   None)
+    if picture is None:
+        return ""
+    box = wm.screen_box({**picture["pose"], "pitch": picture["pose"].get("pitch") or 0.0},
+                        wm._box_points(o["box"], o.get("z") or [0.0, 1.0], o.get("corners")), 16 / 9)
+    if not box or box["area"] < REQUIRED_AREA:
+        return ""
+    return {"left": "on the left of it", "right": "on the right of it"}.get(wm._screen_word(box["uc"]), "in the middle of it")
+
+
+def share_pictures(references: list[dict[str, Any]], record: dict[str, Any]) -> list[dict[str, Any]]:
+    """``references`` with each picture once, its label naming everything it was sent for. Two things can have the same
+    approved picture (Narin's front door and the neighbour's door, both in the corridor's picture), which may be the
+    place's own picture too: sent as duplicates, all but the first were left out and the picture kept the first one's
+    name, so the model was shown the neighbour's door and never told which door is Narin's. The other things are kept
+    on the reference (``alsoDesigns``)."""
+    objects = {f"{DESIGN_PREFIX}{o.get('objectId')}": o for o in record.get("objects") or []}
+    out: list[dict[str, Any]] = []
+    things: dict[int, dict[str, str]] = {}
+    for r in references:
+        o = objects.get(str(r.get("assetId") or ""))
+        at = next((i for i, kept in enumerate(out) if kept.get("imageRef") == r.get("imageRef")), None)
+        if o is not None:
+            things.setdefault(len(out) if at is None else at, {}).setdefault(
+                _thing(record, o), _where_in(record, str(r.get("imageRef") or ""), o))
+        if o is None or at is None:
+            out.append(r)
+        else:
+            out[at] = {**out[at], "alsoDesigns": [*(out[at].get("alsoDesigns") or []), str(r["assetId"])]}
+    for i, shown in things.items():
+        first = out[i]
+        names = "; ".join(f"the {name}" + (f" ({where})" if where else "") for name, where in shown.items())
+        if str(first.get("assetId") or "") in objects:
+            if len(shown) > 1 or any(shown.values()):
+                out[i] = {**first, "name": f"the approved design of {names}: the shape, material, colour and details of "
+                                           "each; where it stands, how big it is and which way it faces come from WORLD"}
+        else:
+            out[i] = {**first, "name": f"{first.get('name')}. It also shows the approved design of {names}: keep the "
+                                       "shape, material, colour and details of each"}
+    return out
 
 
 # --- screening the prose ---------------------------------------------------------------------------------------------
