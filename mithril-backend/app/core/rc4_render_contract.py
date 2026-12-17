@@ -275,8 +275,12 @@ def design_words(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, 
                       *(f"- {name}: {said}." for name, said in lines.items())])
 
 
+NOT_SHOWN = "not shown"
+
+
 def _where_in(record: dict[str, Any], image_ref: str, o: dict[str, Any]) -> str:
-    """Where an approved view of the same room shows a thing, from that view's own camera, or "" when unknown."""
+    """Where an approved view of the same room shows a thing, from that view's own camera: "" when unknown (no such view)
+    and ``NOT_SHOWN`` when that camera does not see it (behind it, or too small to tell)."""
     from app.core import rc3_world_model as wm
 
     picture = next((p for p in record.get("pictures") or [] if p.get("imageRef") == image_ref
@@ -286,8 +290,8 @@ def _where_in(record: dict[str, Any], image_ref: str, o: dict[str, Any]) -> str:
         return ""
     box = wm.screen_box({**picture["pose"], "pitch": picture["pose"].get("pitch") or 0.0},
                         wm._box_points(o["box"], o.get("z") or [0.0, 1.0], o.get("corners")), 16 / 9)
-    if not box or box["area"] < REQUIRED_AREA:
-        return ""
+    if not box or box["area"] < REQUIRED_AREA or not (0.0 < box["uc"] < 1.0):
+        return NOT_SHOWN
     return {"left": "on the left of it", "right": "on the right of it"}.get(wm._screen_word(box["uc"]), "in the middle of it")
 
 
@@ -296,12 +300,16 @@ def share_pictures(references: list[dict[str, Any]], record: dict[str, Any]) -> 
     approved picture (Narin's front door and the neighbour's door, both in the corridor's picture), which may be the
     place's own picture too: sent as duplicates, all but the first were left out and the picture kept the first one's
     name, so the model was shown the neighbour's door and never told which door is Narin's. The other things are kept
-    on the reference (``alsoDesigns``)."""
+    on the reference (``alsoDesigns``). A design picture that is a view of the thing's room whose own camera does not
+    see it (a bathroom door behind the camera of the room's picture) is not sent as its design: the model was shown
+    another door under its name. Its look stays in words (``design_words``)."""
     objects = {f"{DESIGN_PREFIX}{o.get('objectId')}": o for o in record.get("objects") or []}
     out: list[dict[str, Any]] = []
     things: dict[int, dict[str, str]] = {}
     for r in references:
         o = objects.get(str(r.get("assetId") or ""))
+        if o is not None and _where_in(record, str(r.get("imageRef") or ""), o) == NOT_SHOWN:
+            continue
         at = next((i for i, kept in enumerate(out) if kept.get("imageRef") == r.get("imageRef")), None)
         if o is not None:
             things.setdefault(len(out) if at is None else at, {}).setdefault(

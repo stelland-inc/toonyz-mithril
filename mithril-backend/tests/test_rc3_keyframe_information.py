@@ -199,6 +199,17 @@ def test_a_design_with_its_own_picture_and_anything_else_is_sent_as_it_was():
     assert rc.share_pictures([other, unknown, sheet], CORRIDOR) == [other, unknown, sheet]
 
 
+def test_a_design_picture_whose_own_camera_does_not_see_the_thing_is_not_sent_as_its_design():
+    record = copy.deepcopy(CORRIDOR)
+    record["objects"].append({"objectId": "room_hall.obj_bin", "label": "bin", "room": "room_hall",
+                              "box": [6.8, 0.3, 6.95, 0.5], "z": [0, 0.5]})  # behind the picture's camera
+    (kept,) = rc.share_pictures([_design("room_hall.obj_bin"), _design("room_hall.obj_side")], record)
+    assert kept["assetId"] == "DESIGN:room_hall.obj_side" and "alsoDesigns" not in kept
+    assert kept["name"].startswith("the approved design of the neighbour's door (on the left of it): the shape")
+    unknown = _design("room_hall.obj_bin", image="https://cdn/bin.png")  # no view of that picture: sent as it was
+    assert rc.share_pictures([unknown], record) == [unknown]
+
+
 def test_the_approved_look_of_what_is_in_view_is_said_in_words_once_per_door():
     plan = {"view": {"items": [{"kind": "opening", "id": "door_front"}, {"kind": "object", "id": "room_hall.obj_side"},
                                {"kind": "object", "id": "room_hall.obj_front"},
