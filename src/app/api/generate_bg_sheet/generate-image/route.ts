@@ -24,6 +24,8 @@ interface GenerateImageRequest {
   customApiKey?: string;
   /** Extra negatives prepended to the base set (e.g. style-aware anti-photoreal terms). */
   negativePrompt?: string;
+  /** 12-17: the project the place sheet is for, so its cost is booked on the project (else "unknown"). */
+  projectId?: string;
 }
 
 const BASE_NEGATIVE_PROMPT = bgGenerateImageNegativeV1.render();
@@ -102,6 +104,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { prompt, aspectRatio = "16:9", negativePrompt } = body;
+    const projectId = typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
@@ -139,7 +142,7 @@ export async function POST(request: NextRequest) {
       });
       const imageBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!imageBase64) throw new Error(`No image returned from ${route.model}`);
-      await recordImageCredit({ jobType: "background", providerId: route.provider, usage, attempts });
+      await recordImageCredit({ jobType: "background", providerId: route.provider, usage, attempts, projectId });
       return NextResponse.json({
         imageBase64,
         promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, route.model, 'bg-generate-image'),
@@ -202,7 +205,7 @@ export async function POST(request: NextRequest) {
     }
 
     const imageBase64 = await downloadAsBase64(imageUrl);
-    await recordImageCredit({ jobType: "background", providerId: "z_image_turbo" });
+    await recordImageCredit({ jobType: "background", providerId: "z_image_turbo", projectId });
     return NextResponse.json({
       imageBase64,
       // Not a Gemini wrapper call, so there is no `meta` to carry a version --

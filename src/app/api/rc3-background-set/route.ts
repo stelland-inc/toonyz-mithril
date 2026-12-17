@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { rc3BackgroundSetV1 } from "@/lib/ai/prompts/bg-sheet";
 import {
   characterNames,
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
       return fallback("glossary_unavailable");
     }
 
-    const { response } = await callText(TASK, {
+    const { response, route, usage, attempts } = await callText(TASK, {
       params: {
         model: rc3BackgroundSetV1.model,
         contents: [{ role: "user", parts: [{ text: rc3BackgroundSetV1.render({ description }) }] }],
@@ -79,6 +80,18 @@ export async function POST(req: NextRequest) {
         promptVersion: rc3BackgroundSetV1.version,
         projectId,
       },
+    });
+
+    // 12-17 (cost ledger): the call was paid whatever its reply turns out to be, so it is booked before any check.
+    await recordTextCredit({
+      model: route.model,
+      providerId: route.provider,
+      usage,
+      attempts,
+      usageMetadata: response.usageMetadata,
+      jobType: STAGE,
+      taskType: STAGE,
+      projectId,
     });
 
     const raw = response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";

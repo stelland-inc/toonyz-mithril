@@ -1102,7 +1102,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         method: 'POST',
         // 12-17: the text-to-video flow's mark (a header, so the request body is as before): its pictures are drawn by OpenAI.
         headers: { 'Content-Type': 'application/json', [FLOW_HEADER]: TEXT_TO_VIDEO },
-        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt }),
+        // 12-17: the project rides along so the picture's cost is booked on it.
+        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt, projectId: pid }),
       });
       const body = (await response.json()) as {
         error?: string;
