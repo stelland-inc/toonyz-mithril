@@ -541,6 +541,19 @@ describe('RC3 stepper steps', () => {
       expect(createEntries).toHaveBeenCalledTimes(1);
     });
 
+    it('counts only the unprepared entries when others are already drawn', () => {
+      mock.rows = [
+        { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1', imageRef: 'https://img/mina.png' },
+        { ...sheetRow, kind: 'character', id: 'C_JUN', label: 'Jun', docId: null, imageRef: null },
+      ];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.getByText(/^1\/2 /)).toBeTruthy();
+      const box = screen.getByTestId('sheets-prepare');
+      expect(box.textContent).toContain(interpolate(t('rc3_sheets_prepare_body'), { count: 1 }));
+      // The box also shows beside finished sheets, so it must not say that nothing is drawn.
+      expect(box.textContent).not.toMatch(/Nothing is drawn yet|아직 그림은 그리지/);
+    });
+
     it('is gone once every entry is prepared', () => {
       mock.rows = [{ ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' }];
       wrap(<Rc3SheetsStep />);
