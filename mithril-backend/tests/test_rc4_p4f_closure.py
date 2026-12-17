@@ -407,13 +407,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/prompts/rc3_step3_planning.py::with_condition_refinements": (OTHER, None, "the reply schema's keys "
                                                                                    "(PV12-F2b)"),
     "app/services/rc3_background_bible.py::BibleStore": (OTHER, None, "a Bible store's entry"),
-    # the shot contract's hits carry the compared text in an "entry" key: its own dict, not a scene graph entry
-    C + "rc4_shot_contract.py::_finding": (OTHER, None, "a contract hit's compared entry"),
-    C + "rc4_shot_contract.py::moment_findings": (OTHER, None, "a contract hit's compared entry"),
-    C + "rc4_shot_contract.py::physical_findings": (OTHER, None, "a contract hit's compared entry"),
-    C + "rc4_shot_contract.py::stale_findings": (OTHER, None, "a contract hit's compared entry"),
-    C + "rc4_shot_contract.py::_gaze_findings": (OTHER, None, "a contract hit's compared entry"),
-    C + "rc4_shot_contract.py::swing_findings": (OTHER, None, "a contract hit's compared entry"),
+    C + "rc4_shot_contract.py::stale_findings": (CONSUMER, None, "the walked start against the shot's words"),
 }
 OPAQUE = frozenset(k for k, (cls, _how, _why) in CLASSIFICATION.items() if cls == OTHER)
 
