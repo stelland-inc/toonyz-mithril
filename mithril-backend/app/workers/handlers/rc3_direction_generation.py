@@ -30,6 +30,7 @@ from app.core import (
     rc3_direction_editor,
     rc3_direction_reading,
     rc3_direction_source,
+    rc3_duration,
     rc3_env_config,
     rc3_env_trace,
     rc3_scene_graph,
@@ -54,15 +55,19 @@ from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_direction_editor import extend_editor_schema
 from app.prompts.rc3_direction_reading import add_takes, extend_direction_schema, reading_schema_errors
-from app.prompts.rc3_shot_budget import budget_report
+from app.prompts.rc3_shot_budget import BUDGET_REQUEST_DURATIONS_SEC, budget_report
 from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_direction_facts as facts_prompts
+from app.prompts import rc4_beat_plan as beat_plan_prompts
 from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
+from app.services.rc4_continuity import allocation as beat_allocation
+from app.services.rc4_continuity import continuity as story_continuity
+from app.services.rc4_continuity import source as narrative_source
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import (
@@ -506,13 +511,15 @@ async def _editor_pass(
     api_key: str,
     watchers: "rc3_watchers.Watchers | None" = None,
     approved_facts: dict[str, Any] | None = None,
+    narrative: dict[str, Any] | None = None,
 ) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
     """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
 
     Never fails the job and never loses the draft: a failed call, an invalid or blocked reply, an edit that breaks a
     check the draft passed, or any error here returns the draft. ``fields`` records what happened (``editorPass``).
     ``watchers`` (CD-104): measured into the facts of the draft and of the edit alike (``code_facts``); None or empty:
-    the facts are exactly as before.
+    the facts are exactly as before. ``narrative`` (Stream C): the ``beat_plan`` / ``story_continuity`` fields 03 was
+    sent, sent to the editor too with their blocks; None or empty: the editor's request is exactly as before.
     """
     seeing = {"watchers": watchers} if watchers else {}
     script, brief = run["script"], run.get("brief")
@@ -541,15 +548,18 @@ async def _editor_pass(
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=(facts_prompts.with_facts(direction_editor_template(split is not None))
-                          if approved_facts is not None else direction_editor_template(split is not None)),
+                template=beat_plan_prompts.extend(
+                    (facts_prompts.with_facts(direction_editor_template(split is not None))
+                     if approved_facts is not None else direction_editor_template(split is not None)),
+                    narrative or {}),
                 stage="rc3_direction_editor",
                 schema_name="direction",
                 file_name="03_direction_editor.json",
                 payload=rc3_direction_editor.editor_payload(
                     # Slice 3 (D2): the editor reads the same approved facts as 03; none sent, as before.
-                    ({**rc3_direction.direction_payload(run), facts_prompts.FIELD: approved_facts}
-                     if approved_facts is not None else rc3_direction.direction_payload(run)),
+                    {**({**rc3_direction.direction_payload(run), facts_prompts.FIELD: approved_facts}
+                        if approved_facts is not None else rc3_direction.direction_payload(run)),
+                     **(narrative or {})},
                     reply["payload"], facts, reading
                 ),
                 schema=extend_editor_schema(add_takes(package_schema) if split is not None else package_schema),
@@ -981,6 +991,20 @@ async def direction_fact_check(runs: Any, project_id: str, run_id: str, directio
     return errors
 
 
+def _clip_durations() -> list[int]:
+    """The clip lengths Step 6 will use (the duration planner's 4-15 s, else the shot budget's 4-10 s)."""
+    return rc3_duration.DURATIONS if settings.rc3_duration_planner_enabled else BUDGET_REQUEST_DURATIONS_SEC
+
+
+def _shot_budget(direction: dict[str, Any], run: dict[str, Any],
+                 allocation_record: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The shot count against the budget; with the beat allocation (Stream C), also the count it planned."""
+    report = budget_report(direction, (run.get("brief") or {}).get("target_duration_sec"))
+    if report is not None and allocation_record is not None:
+        report = {**report, "allocatedShots": allocation_record["shotCount"]}
+    return report
+
+
 async def process_rc3_direction(job_id: str) -> dict:
     """Run RC3 03 for one job and write the direction doc."""
     job_queue_service = get_job_queue_service()
@@ -1101,6 +1125,39 @@ async def process_rc3_direction(job_id: str) -> dict:
             await update_direction({"approvedFactsSent": {
                 "sent": approved_facts is not None,
                 "chars": len(json.dumps(approved_facts, ensure_ascii=False)) if approved_facts is not None else 0}})
+        # Stream C (2026-12-17): with rc4_beat_shot_allocation_enabled and/or rc4_continuity_checks_enabled, the run's
+        # narrative plan (Stream B) shapes 03: ``beat_plan`` (seconds, shots and lengths per scene by importance, and why
+        # each shot is needed) and ``story_continuity`` (knowledge, emotions, transitions, setups), each with its block
+        # last. No plan, a plan that cannot be read or used, or both switches off: nothing is read or sent and the
+        # request is unchanged. Never fails or blocks the paid direction.
+        narrative_extra: dict[str, Any] = {}
+        allocation_record: dict[str, Any] | None = None
+        continuity_reader: story_continuity.Reader | None = None
+        continuity_warnings: list[dict[str, Any]] = []
+        if settings.rc4_beat_shot_allocation_enabled or settings.rc4_continuity_checks_enabled:
+            narrative = await narrative_source.load(project_id, run_id)
+            if narrative is not None:
+                plan, beat_scenes = narrative
+                target = (run.get("brief") or {}).get("target_duration_sec")
+                try:
+                    if settings.rc4_beat_shot_allocation_enabled:
+                        allocation_record = beat_allocation.allocate(
+                            plan, run["script"], target, _clip_durations(), beat_scenes)
+                        if allocation_record is not None:
+                            narrative_extra[beat_plan_prompts.BEAT_PLAN_FIELD] = beat_allocation.prompt_view(
+                                allocation_record)
+                    if settings.rc4_continuity_checks_enabled:
+                        continuity_reader = story_continuity.Reader(
+                            plan, run["script"], run.get("storyPack"), beat_scenes, target)
+                        narrative_extra[beat_plan_prompts.CONTINUITY_FIELD] = continuity_reader.context()
+                        continuity_warnings = continuity_reader.check_script()
+                except Exception:  # noqa: BLE001 - the plan is advice; a plan that cannot be read never costs 03
+                    logger.warning(f"[RC3-DIRECTION] {job_id}: the narrative plan could not be used", exc_info=True)
+                    narrative_extra, allocation_record, continuity_reader, continuity_warnings = {}, None, None, []
+            if narrative_extra:
+                payload = {**payload, **narrative_extra}
+            if allocation_record is not None:
+                await update_direction({"beatAllocation": allocation_record})
         from app.runtime import progress
 
         # CD-104: who watches a dream, memory or vision from outside it, found once from the approved script before 03
@@ -1129,6 +1186,7 @@ async def process_rc3_direction(job_id: str) -> dict:
             template = planning_prompts.direction(template)  # E-04: the step3_people block, last
         if approved_facts is not None:
             template = facts_prompts.with_facts(template)  # Slice 3 (D2): the approved-facts block, after it
+        template = beat_plan_prompts.extend(template, narrative_extra)  # Stream C: its blocks last; none, unchanged
         try:
             reply = await call_stage(
                 recorder,
@@ -1199,9 +1257,18 @@ async def process_rc3_direction(job_id: str) -> dict:
                 recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
                 provider_id=provider_id, model=model, api_key=api_key, **seeing,
                 **({"approved_facts": approved_facts} if approved_facts is not None else {}),
+                **({"narrative": narrative_extra} if narrative_extra else {}),
             )
             issues = reply["issues"]
         direction, acting_repairs, check_errors = checked(reply["payload"])
+        # Stream C: the continuity warnings, the script's and the direction's own acting notes (warnings only).
+        continuity_fields: dict[str, Any] = {}
+        if continuity_reader is not None:
+            try:
+                continuity_fields = {"continuity": continuity_reader.record(
+                    continuity_warnings + continuity_reader.check_direction(direction))}
+            except Exception:  # noqa: BLE001 - advice only; never costs the paid direction
+                logger.warning(f"[RC3-DIRECTION] {job_id}: continuity not checked", exc_info=True)
         # Batch 3: the scene graph (staging pass) is written before the direction shows as done.
         staging_fields: dict[str, Any] = {}
         scene_docs: dict[str, dict[str, Any]] = {}  # RC4 E1c: per-scene snapshots, stored after the direction
@@ -1363,7 +1430,8 @@ async def process_rc3_direction(job_id: str) -> dict:
                 **editor_fields,
                 **staging_fields,
                 # Warn-only (batch 2): the shot count against target / 5 shots, within 15 %.
-                "shotBudget": budget_report(direction, (run.get("brief") or {}).get("target_duration_sec")),
+                "shotBudget": _shot_budget(direction, run, allocation_record),
+                **continuity_fields,
                 # #1027 S1: the beat text each shot read; a later beat edit shows as a note. Only with #1027 on.
                 **({"shotBeats": rc3_direction.shot_beats(direction, run["script"])} if settings.rc3_per_shot_currency_enabled else {}),
             }
