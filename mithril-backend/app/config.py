@@ -1566,6 +1566,15 @@ class Settings(BaseSettings):
     # rc4_render_contract_enabled. Off: byte-identical (tests/test_rc4_slice5_visual_facts_off_baseline.py).
     rc4_visual_facts_enabled: bool = False
     rc4_visual_facts_max_redraws: int = 2
+    # Production overhaul (2026-12-18): story severity, apart from how good the picture looks. Each finding of the
+    # keyframe/clip plan check (visualQa) and of the fact check (visualFacts) gets an ``impact`` (critical / major /
+    # minor / acceptable) and a ``dimension`` (story or picture); the frame records ``storySeverity``, ``storyReview``,
+    # ``storyUnverified`` and ``pictureNotes``. A critical story finding is shown hard, stands unless the escalation
+    # answers that question as planned, and sends the frame to the owner (or to a redraw the calibrated kinds already
+    # allow); a critical question answered unsure is unverified, never a pass. A critical or major finding gets a
+    # ``likelySource`` (direction / storyboard / reference_delivery / prompt / image), and no automatic redraw is made
+    # when it is upstream (the same instructions would fail again). Off: byte-identical (no new field, no new read).
+    rc4_qa_story_severity_enabled: bool = False
 
     # Fact authority Slice 6 (2026-12-15, owner decision packet item 8): fact synchronisation. When an approved fact
     # changes (a character, gender, voice, outfit, object, place, facing or scale), every storyboard frame, keyframe,

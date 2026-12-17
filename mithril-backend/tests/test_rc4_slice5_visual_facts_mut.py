@@ -20,6 +20,7 @@ import pytest
 
 from app.core import rc3_visual_qa as vq
 from app.core import rc4_visual_facts as vf
+from app.core.model_routing import Route
 from tests.test_rc4_fact_gate import registered  # noqa: F401
 from tests.test_rc4_slice5_visual_facts import _contract, _door, _frame, _reply
 
@@ -300,6 +301,9 @@ def _settings(monkeypatch, check, *, escalation="m-esc"):
     monkeypatch.setattr(check.settings, "gemini_api_key", "k")
     monkeypatch.setattr(check.settings, "rc3_visual_qa_model", "m-check")
     monkeypatch.setattr(check.settings, "rc3_visual_qa_escalation_model", escalation)
+    # 12-18: the escalation's route is fixed (Gemini 4 Neon); these tests name its model themselves
+    monkeypatch.setattr(check, "escalation_route", lambda video=False: Route(
+        "visual_qa_critical", "gemini", escalation, None, None) if escalation else None)
     monkeypatch.setattr(check, "_calibration", {"at": None, "doc": None, "reason": None})
 
 

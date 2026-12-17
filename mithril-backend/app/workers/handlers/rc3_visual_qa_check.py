@@ -248,15 +248,42 @@ async def run_check(
         error = str(exc) or type(exc).__name__
         return {**base, "error": error[:300], **_call_fields(calls, model)}
     verdict = rc3_visual_qa.judge(items, reply, structured=structured)
+    severity = settings.rc4_qa_story_severity_enabled
+    if severity:
+        # 12-18: impact and dimension of each finding; a critical story finding is shown hard; likely sources.
+        texts = await instruction_texts(job) if media == "keyframe" else {}
+        rc3_visual_qa.grade(items, verdict, reply, texts=texts,
+                            references=[label for label, _ in sheets] if media == "keyframe" else None)
     fields = _call_fields(calls, model)
     escalation = None
     second = escalation_route(video)
     hard = [f for f in verdict["findings"] if f["severity"] == rc3_visual_qa.HARD]
     if structured and hard and second is not None and second.model != model:
         # Audit P2.3 (VIS-19): a hard finding stands only if the escalation model sees it too.
-        escalation = await _escalate(ask, items, verdict, hard, second, file_name, calls)
+        escalation = await _escalate(ask, items, verdict, hard, second, file_name, calls, critical_stands=severity)
     return {**base, **verdict, "answers": reply.get("answers") or [], **fields,
-            **({"escalation": escalation} if escalation else {})}
+            **({"escalation": escalation} if escalation else {}),
+            **(rc3_visual_qa.story_summary(verdict["findings"]) if severity else {})}
+
+
+async def instruction_texts(job: Any) -> dict[str, str | None]:
+    """12-18: what the keyframe just checked was told, read from its frame (written before the check): ``direction``
+    (the Direction's staging block), ``storyboard`` (the storyboard's shot prompt) and ``prompt`` (the whole text the
+    image model got). {} when the frame cannot be read (every likely source is then the picture: fail open)."""
+    try:
+        from app.services.firestore import get_rc3_run_service
+
+        ids = (getattr(job, "project_id", None), getattr(job, "rc3_run_id", None),
+               getattr(job, "rc3_direction_id", None), getattr(job, "rc3_storyboard_id", None),
+               getattr(job, "rc3_shot_id", None))
+        if not all(isinstance(i, str) and i for i in ids):
+            return {}
+        frame = await get_rc3_run_service().get_frame(*ids) or {}
+    except Exception:  # noqa: BLE001 - no texts: the picture is the likely source, as before
+        logger.warning("[RC3-QA] could not read the frame's instructions for the likely source", exc_info=True)
+        return {}
+    return {"direction": frame.get("stagingBlock"), "storyboard": frame.get("imagePrompt"),
+            "prompt": frame.get("sentPrompt")}
 
 
 async def _escalate(
@@ -267,9 +294,14 @@ async def _escalate(
     escalation: Route,
     file_name: str,
     calls: list[dict[str, Any]],
+    critical_stands: bool = False,
 ) -> dict[str, Any]:
     """Ask the hard findings' questions again on ``escalation`` (its model); a finding it does not confirm
-    becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings."""
+    becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings.
+
+    ``critical_stands`` (12-18, ``rc4_qa_story_severity_enabled``): a critical story finding is overruled only when the
+    escalation answers that very question as planned (``rc3_visual_qa.overrules``); unsure, missing or another answer
+    keeps it hard (``escalationUnsure`` when it was not answered yes or no)."""
     escalation_model = escalation.model
     ids = {f["id"] for f in hard}
     asked = [it for it in items if it["id"] in ids]
@@ -282,8 +314,17 @@ async def _escalate(
                 "error": (str(exc) or type(exc).__name__)[:300], **_call_fields(calls, escalation_model)}
     again = rc3_visual_qa.judge(asked, reply, structured=True)
     confirmed = {f["id"] for f in again["findings"] if f["severity"] == rc3_visual_qa.HARD}
+    by_item = {it["id"]: it for it in asked}
+    answers = {a.get("id"): a for a in reply.get("answers") or [] if isinstance(a, dict)}
     for finding in verdict["findings"]:
         if finding["id"] in ids and finding["id"] not in confirmed:
+            if critical_stands and finding.get("impact") == rc3_visual_qa.CRITICAL and finding.get(
+                    "dimension") == rc3_visual_qa.STORY and not rc3_visual_qa.overrules(
+                    by_item[finding["id"]], answers.get(finding["id"])):
+                confirmed.add(finding["id"])  # not clearly overruled: the critical finding stands
+                if (answers.get(finding["id"]) or {}).get("answer") not in ("yes", "no"):
+                    finding["escalationUnsure"] = True
+                continue
             finding["severity"] = rc3_visual_qa.SOFT
             finding["overruledBy"] = escalation_model
     verdict["level"] = rc3_visual_qa.level_of(verdict["findings"])

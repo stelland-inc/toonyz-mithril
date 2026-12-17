@@ -3473,8 +3473,42 @@ export interface Rc3ShotBudget {
   under: boolean;
 }
 
+/**
+ * 12-18 (story severity, `RC4_QA_STORY_SEVERITY_ENABLED`): how much a finding breaks the story (`dimension` "story")
+ * or the picture itself (`dimension` "picture"), and where it most likely comes from. A frame's `storySeverity` is its
+ * worst story finding; `unverified` when only a critical question could not be confirmed.
+ */
+export type Rc3Impact = 'critical' | 'major' | 'minor' | 'acceptable';
+export type Rc3StorySeverity = Rc3Impact | 'unverified';
+export type Rc3LikelySource = 'direction' | 'storyboard' | 'reference_delivery' | 'prompt' | 'image';
+
+export interface Rc3StoryGrade {
+  impact?: Rc3Impact;
+  dimension?: 'story' | 'picture';
+  likelySource?: Rc3LikelySource;
+  /** A critical question answered unsure or not at all: never a pass. */
+  unverified?: boolean;
+}
+
+export interface Rc3PictureNote {
+  id: string;
+  kind: string;
+  impact?: Rc3Impact;
+  seen?: string;
+  correction?: string;
+  likelySource?: Rc3LikelySource;
+}
+
+export interface Rc3StoryVerdict {
+  storySeverity?: Rc3StorySeverity;
+  /** The owner must look: a critical story finding, or a critical question that could not be confirmed. */
+  storyReview?: boolean;
+  storyUnverified?: string[];
+  pictureNotes?: Rc3PictureNote[];
+}
+
 /** Batch 6: one mismatch between the plan and what the vision model saw. */
-export interface Rc3VisualQaFinding {
+export interface Rc3VisualQaFinding extends Rc3StoryGrade {
   id: string;
   kind: string;
   severity: 'hard' | 'soft';
@@ -3488,7 +3522,7 @@ export interface Rc3VisualQaFinding {
  * Batch 6 (warn-only): a keyframe or clip checked against the plan by a vision model.
  * `level` is null when the check could not run (`error`).
  */
-export interface Rc3VisualQa {
+export interface Rc3VisualQa extends Rc3StoryVerdict {
   media: 'keyframe' | 'clip';
   model: string;
   level: 'ok' | 'soft' | 'hard' | null;
@@ -3503,7 +3537,7 @@ export interface Rc3VisualQa {
 }
 
 /** Fact authority, Slice 5: one approved fact the keyframe was found to contradict (door swing, hinge, hair, ...). */
-export interface Rc3VisualFactsFinding {
+export interface Rc3VisualFactsFinding extends Rc3StoryGrade {
   id: string;
   kind: string;
   severity?: 'hard' | 'soft';
@@ -3518,7 +3552,7 @@ export interface Rc3VisualFactsFinding {
  * Fact authority, Slice 5: the keyframe checked against the approved facts. `owner_review` and `unchecked` hold the
  * video until the picture is drawn again or the owner accepts it as it is (`ownerAccepted`, tied to that picture).
  */
-export interface Rc3VisualFacts {
+export interface Rc3VisualFacts extends Rc3StoryVerdict {
   status: 'passed' | 'redraw' | 'owner_review' | 'unchecked';
   findings?: Rc3VisualFactsFinding[];
   error?: string | null;
