@@ -3250,6 +3250,8 @@ rc3_sheets_draw_all_series,시리즈의 설정화를 쓸 수 있어 제외: {cou
 rc3_sheets_draw_all_unapproved,기준 얼굴이 승인되지 않아 제외: {names},,Left out until their base face is approved: {names},,,,,,
 rc3_sheets_draw_all_skipped,연결된 인물의 설정화가 없어 그리지 않음: {names},,"Not drawn, as the character they are linked to has no sheet: {names}",,,,,,
 rc3_sheets_draw_all_no_links,인물 연결 정보를 확인하지 못해 시작하지 않았습니다. 다시 시도해 주세요.,,"Couldn't check which characters are linked, so nothing was started. Please try again.",,,,,,
+rc3_sheets_prepare_title,준비가 필요한 설정화가 있습니다,,Some sheets need preparing,,,,,,
+rc3_sheets_prepare_body,대본에 나오는 캐릭터·배경·소품 중 {count}개가 아직 준비되지 않았습니다. ‘설정화 준비’를 누르면 그릴 수 있는 상태가 됩니다. 이때 그림을 그리거나 기존 설정화를 바꾸지는 않습니다.,,"Characters, places and props from your script still to prepare: {count}. Press Prepare sheets to make them ready to draw. This does not draw anything or change sheets you already have.",,,,,,
 rc3_sheets_draw,그리기,,Draw
 rc3_sheets_redraw,다시 그리기,,Redraw
 rc3_sheets_draw_new,새로 그리기,,Draw new

@@ -62,8 +62,8 @@ Accepted (intent D6).
 
 | Key | KO | EN |
 |---|---|---|
-| `rc3_sheets_prepare_title` | 먼저 설정화를 준비해 주세요 | Prepare your sheets to start drawing |
-| `rc3_sheets_prepare_body` | 대본에 나오는 캐릭터·배경·소품 중 {count}개가 아직 준비되지 않았습니다. ‘설정화 준비’를 누르면 그릴 수 있는 상태가 됩니다. 아직 그림은 그리지 않습니다. | Characters, places and props from your script still to prepare: {count}. Press Prepare sheets to make them ready to draw. Nothing is drawn yet. |
+| `rc3_sheets_prepare_title` | 준비가 필요한 설정화가 있습니다 | Some sheets need preparing |
+| `rc3_sheets_prepare_body` | 대본에 나오는 캐릭터·배경·소품 중 {count}개가 아직 준비되지 않았습니다. ‘설정화 준비’를 누르면 그릴 수 있는 상태가 됩니다. 이때 그림을 그리거나 기존 설정화를 바꾸지는 않습니다. | Characters, places and props from your script still to prepare: {count}. Press Prepare sheets to make them ready to draw. This does not draw anything or change sheets you already have. |
 | `rc3_sheets_drawn_count` (changed) | {drawn}/{total} 완성 | {drawn}/{total} drawn |
 | `rc3_sheets_draw_all` | 남은 설정화 모두 그리기 ({count}) | Draw all remaining ({count}) |
 | `rc3_sheets_draw_all_stop` | 중지 | Stop |
