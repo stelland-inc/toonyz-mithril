@@ -72,6 +72,9 @@ import { DirectionSection } from './DirectionSection';
 import { DirectionEditErrors, type Rc3DirectionEditApi } from './DirectionShotEditor';
 import { Rc3ApprovalError } from '../../services/firestore/rc3Runs';
 
+// The length suggestion makes its own read; it is tested on its own (DurationAdviceNote.test.tsx).
+vi.mock('./DurationAdviceNote', () => ({ DurationAdviceNote: () => null }));
+
 const run = {
   id: 'run-1',
   script: {

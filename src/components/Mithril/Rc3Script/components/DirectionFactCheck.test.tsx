@@ -14,6 +14,9 @@ import type { Rc3Direction, Rc3Run } from '../../services/firestore/types';
 import { canOverride, checkItems, readiness } from '../utils/directionReview';
 import { DirectionReview } from './DirectionReviewRail';
 
+// The length suggestion makes its own read; it is tested on its own (DurationAdviceNote.test.tsx).
+vi.mock('./DurationAdviceNote', () => ({ DurationAdviceNote: () => null }));
+
 vi.mock('@/lib/rc3/useRc3Config', async () => {
   const actual = await vi.importActual<typeof import('@/lib/rc3/useRc3Config')>('@/lib/rc3/useRc3Config');
   return { ...actual, useRc3Config: () => null };
