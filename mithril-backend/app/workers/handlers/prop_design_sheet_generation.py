@@ -27,6 +27,7 @@ from app.workers.completion_guard import (
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
+from app.providers.image.openai import draw_provider, draw_provider_id
 from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
@@ -375,6 +376,9 @@ async def _stage_generate(
             job, anchor_images, identity_anchor_images, reference_images,
             negative_reference_images, api_key, edit_base=edit_base,
         )
+    # 12-17: the Gemini path draws with OpenAI when image_draw_provider is "openai"; book it under that name
+    if provider_id == "gemini":
+        provider_id = draw_provider_id()
     # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
     mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
@@ -384,7 +388,7 @@ async def _stage_generate(
 
         # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
-        _cost = image_call()["costUsd"] if provider_id == "gemini" else get_credit_cost(job.type.value, provider_id)
+        _cost = image_call()["costUsd"] if provider_id in ("gemini", "openai") else get_credit_cost(job.type.value, provider_id)
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id,
             job_id=job.id, job_type=job.type.value,
@@ -474,13 +478,13 @@ async def _generate_with_gemini(
         aspect_ratio=job.aspect_ratio,
         subject_is_character=job.prop_category == "character",
     )
-    validation_error = gemini_image_provider.validate_request(request)
+    validation_error = draw_provider(gemini_image_provider).validate_request(request)
     if validation_error:
         raise VideoJobError.invalid_request(validation_error)
 
     logger.info(f"[PROP-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await gemini_image_provider.generate_image(request, api_key)
+        image_bytes = await draw_provider(gemini_image_provider).generate_image(request, api_key)
         logger.info(f"[PROP-GEN] {job.id} - ✓ Gemini generated: {len(image_bytes)} bytes")
         return image_bytes
     except Exception as e:
@@ -516,7 +520,7 @@ async def _stage_head_crop(
         stage="prop_head_crop",
     )
     try:
-        edited = await gemini_image_provider.generate_image(request, api_key)
+        edited = await draw_provider(gemini_image_provider).generate_image(request, api_key)
     except Exception as e:
         # An optional post-process must never fail the job.
         logger.warning(f"[PROP-GEN] {job.id} - head crop pass failed, keeping original: {type(e).__name__}: {e}")
@@ -528,7 +532,7 @@ async def _stage_head_crop(
 
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,
-            provider_id="gemini", cost_usd=image_call()["costUsd"],
+            provider_id=draw_provider_id(), cost_usd=image_call()["costUsd"],
         )
     except Exception:
         logger.warning(f"Failed to record the head crop credit for job {job.id}", exc_info=True)

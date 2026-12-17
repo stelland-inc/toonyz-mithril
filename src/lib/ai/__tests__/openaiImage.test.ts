@@ -1,0 +1,104 @@
+/** 12-17: IMAGE_DRAW_PROVIDER=openai draws every frontend picture with OpenAI. No network: fetch is a stand-in. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { callGeminiImage } from '@/lib/ai/gemini';
+import { drawProvider, flattenParts, layoutRequest, sizeFor } from '@/lib/ai/openaiImage';
+import { imageProviderId } from '@/lib/ai/recordCredit';
+
+vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
+vi.mock('@/lib/mithrilAuth', () => ({ getCurrentSession: vi.fn() }));
+
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+describe('openaiImage', () => {
+  const env = { ...process.env };
+  beforeEach(() => {
+    process.env.IMAGE_DRAW_PROVIDER = 'openai';
+    process.env.OPENAI_API_KEY = 'sk-test-not-real';
+  });
+  afterEach(() => {
+    process.env = { ...env };
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the switch, default gemini', () => {
+    expect(drawProvider()).toBe('openai');
+    delete process.env.IMAGE_DRAW_PROVIDER;
+    expect(drawProvider()).toBe('gemini');
+  });
+
+  it('books a picture under the provider that drew it', () => {
+    expect(imageProviderId('gemini')).toBe('openai');
+    expect(imageProviderId(undefined)).toBe('openai');
+    expect(imageProviderId('z_image_turbo')).toBe('z_image_turbo');
+    process.env.IMAGE_DRAW_PROVIDER = 'gemini';
+    expect(imageProviderId('gemini')).toBe('gemini');
+  });
+
+  it('flattens every contents shape in order', () => {
+    expect(flattenParts('a')).toEqual([{ text: 'a' }]);
+    expect(flattenParts({ parts: [{ text: 'a' }, { text: 'b' }] }).map((p) => p.text)).toEqual(['a', 'b']);
+    expect(flattenParts([{ role: 'user', parts: [{ text: 'a' }] }, { text: 'b' }]).map((p) => p.text)).toEqual(['a', 'b']);
+  });
+
+  it('keeps texts in order and marks each picture after its label', () => {
+    const { prompt, images } = layoutRequest({
+      parts: [
+        { text: 'Draw an invented person.' },
+        { text: 'Face reference:' },
+        { inlineData: { data: PNG_B64, mimeType: 'image/png' } },
+        { text: 'Pose reference:' },
+        { inlineData: { data: PNG_B64, mimeType: 'image/jpeg' } },
+      ],
+    });
+    expect(images.map((i) => i.mimeType)).toEqual(['image/png', 'image/jpeg']);
+    expect(prompt).toBe(
+      'Draw an invented person.\n\nFace reference: [input image 1]\n\nPose reference: [input image 2]'
+    );
+  });
+
+  it('sizes by the aspect ratio', () => {
+    expect(sizeFor('16:9')).toBe('1376x768');
+    expect(sizeFor('9:16')).toBe('768x1376');
+    expect(sizeFor('1:1')).toBe('1024x1024');
+    expect(sizeFor(undefined)).toBe('1024x1024');
+  });
+
+  it('callGeminiImage sends to OpenAI and returns a Gemini-shaped reply, once', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ b64_json: PNG_B64 }], usage: { input_tokens: 10, output_tokens: 20 } }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const reply = await callGeminiImage({
+      apiKey: 'gemini-key-unused',
+      params: {
+        model: 'gemini-3-pro-image',
+        contents: { parts: [{ text: 'x' }, { inlineData: { data: PNG_B64, mimeType: 'image/png' } }] },
+        config: { imageConfig: { aspectRatio: '16:9' } },
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: FormData; headers: Record<string, string> }];
+    expect(url).toBe('https://api.openai.com/v1/images/edits');
+    expect(init.headers.Authorization).toBe('Bearer sk-test-not-real');
+    expect(init.body.get('size')).toBe('1376x768');
+    expect(init.body.get('model')).toBe('gpt-image-2.6-sunburst');
+    expect(init.body.getAll('image[]')).toHaveLength(1);
+    expect(reply.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data).toBe(PNG_B64);
+  });
+
+  it('an error names the status and is not retried', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      json: async () => ({ error: { code: 'insufficient_quota', message: 'no credit' } }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      callGeminiImage({ apiKey: 'k', params: { model: 'm', contents: 'x', config: {} } })
+    ).rejects.toThrow(/OpenAI image 429 insufficient_quota: quota exceeded/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

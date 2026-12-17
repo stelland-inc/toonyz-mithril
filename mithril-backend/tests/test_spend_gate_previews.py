@@ -447,6 +447,10 @@ def _call_site_labels() -> dict[str, set[str]]:
     defaults = set(re.findall(r"""provider_id: params\.providerId \?\? ["']([^"']*)["']""", helper))
     assert len(re.findall(r"provider_id: params\.providerId", helper)) == 2 and len(defaults) == 1, defaults
     labels: dict[str, set[str]] = {"job_type": set(), "provider_id": set()}
+    # 12-17: the image helper books a Gemini picture that OpenAI drew (IMAGE_DRAW_PROVIDER=openai) under OpenAI's label
+    drawn = re.findall(r"""=== ["']gemini["'] && drawProvider\(\) === ["']openai["'] \? ["']([^"']+)["'] : id""", helper)
+    assert len(drawn) <= 1, drawn
+    labels["provider_id"].update(drawn)
     sites, importers, mentioning = 0, 0, 0
     for path in sorted((REPO / "src").rglob("*")):
         if path.suffix not in _SUFFIXES or path == HELPER or not path.is_file():

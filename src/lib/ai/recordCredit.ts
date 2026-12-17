@@ -1,4 +1,5 @@
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { drawProvider } from "@/lib/ai/openaiImage";
 
 const BACKEND_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
@@ -68,7 +69,15 @@ interface RecordImageCreditParams {
  * usage to report, so the backend looks up a flat per-image cost by
  * (jobType, providerId) instead of computing it from tokens.
  */
+/** The provider a picture is booked under: "openai" when OpenAI drew in Gemini's place, else the route's own. */
+export function imageProviderId(providerId?: string): string {
+  const id = providerId ?? "gemini";
+  return id === "gemini" && drawProvider() === "openai" ? "openai" : id;
+}
+
 export async function recordImageCredit(params: RecordImageCreditParams): Promise<void> {
+  // 12-17: a picture OpenAI drew (IMAGE_DRAW_PROVIDER=openai) is booked as OpenAI's
+  params = { ...params, providerId: imageProviderId(params.providerId) };
   try {
     let userId = params.userId;
     if (!userId) {

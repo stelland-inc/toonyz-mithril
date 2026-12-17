@@ -23,6 +23,7 @@ from app.core.rc3_visual_qa import image_mime
 from app.core.validators import validate_image_output
 from app.prompts.rc3_bible_view_check import ACTIVE_RC3_BIBLE_VIEW_CHECK_PROMPT
 from app.providers.image import gemini_image_provider
+from app.providers.image.openai import draw_provider, draw_provider_id
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost
@@ -66,16 +67,16 @@ async def draw(plan: dict[str, Any], *, api_key: str, owner_uid: str, root: str,
         prompt=plan["prompt"], reference_images=[reference], reference_labels=[REFERENCE_LABEL],
         reference_roles=["background"], aspect_ratio=bible_views.ASPECT_RATIO, allow_fallback=False,
         model=plan["model"], stage=DRAW_JOB_TYPE)
-    problem = gemini_image_provider.validate_request(request)
+    problem = draw_provider(gemini_image_provider).validate_request(request)
     if problem:
         raise ViewProviderError("invalid_request", problem)
     try:
-        image = await gemini_image_provider.generate_image(request, api_key)
+        image = await draw_provider(gemini_image_provider).generate_image(request, api_key)
     except Exception as exc:
         raise ViewProviderError("provider_error", f"{type(exc).__name__}: {exc}"[:300]) from exc
     call = image_call()
     cost, model = float(call["costUsd"] or 0.0), call["model"]
-    await _book(owner_uid, root, request_id, DRAW_JOB_TYPE, "gemini", cost)
+    await _book(owner_uid, root, request_id, DRAW_JOB_TYPE, draw_provider_id(), cost)
     if model != plan["model"]:
         raise ViewProviderError("model_mismatch", f"the image was drawn by {model}, not {plan['model']}", cost)
     try:

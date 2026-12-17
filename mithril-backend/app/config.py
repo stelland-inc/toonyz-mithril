@@ -211,6 +211,15 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("OPENAI_API_KEY", "LIVE_EVAL_OPENAI_API_KEY"),
     )
 
+    # 12-17 (owner: "semua draw image termasuk di step 3 gunakan juga dari openAI"): which model draws every picture
+    # through the shared image provider (keyframes, Step 3 sheets, states and views, backgrounds, prop sheets): "gemini"
+    # (default: as before) or "openai" (``app.core.image_models.OPENAI_IMAGE_MODEL`` with ``openai_api_key``). Text and
+    # vision checks stay on Gemini; the manga panel, colorizer, inpaint, storyboard-editor and webtoon-reframe handlers
+    # call Gemini themselves and are not switched. The frontend reads IMAGE_DRAW_PROVIDER for its own sheet routes.
+    image_draw_provider: str = "gemini"
+    # OpenAI image quality when it draws: "low", "medium", "high" (the benchmark's).
+    openai_image_quality: str = "high"
+
     # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
     anthropic_api_key: str = ""
 

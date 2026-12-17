@@ -152,7 +152,14 @@ IMAGE_MODEL_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-3.1-flash-image": (0.50, 60.00, 0.067),
     "gemini-2.5-flash-image": (0.30, 30.00, 0.039),
     "imagen-3.0-generate-001": (0.0, 0.0, 0.03),
+    # 12-17: OpenAI's image model (image_draw_provider "openai"). Input is billed $8/1M for picture tokens and $5/1M
+    # for text, output $30/1M; the provider books the exact split (``costUsd`` in its usage), and this row prices a call
+    # whose split is unknown at the picture rate. About $0.07 per 1376x768 high picture with 7 inputs (benchmark X-2).
+    "gpt-image-2.6-sunburst": (8.00, 30.00, 0.08),
 }
+
+# 12-17: the flat price of one OpenAI picture where a job is booked by type, not by tokens.
+OPENAI_IMAGE_FLAT_USD = 0.08
 
 
 # Thinking tokens of an image model are billed at its text output rate (gemini-3-pro-image: $12/1M,
@@ -179,6 +186,8 @@ def image_call_cost(
 
 def get_credit_cost(job_type: str, provider_id: str) -> float:
     """Look up flat per-image cost for a given job type and provider."""
+    if provider_id == "openai":
+        return OPENAI_IMAGE_FLAT_USD
     cost = IMAGE_COST_TABLE.get((job_type, provider_id))
     return cost if cost is not None else _fallback("image", f"{job_type}/{provider_id}")
 

@@ -129,7 +129,9 @@ def image_call() -> dict[str, Any]:
         "inputTokens": usage.get("inputTokens"),
         "outputTokens": usage.get("outputTokens"),
         "thoughtTokens": usage.get("thoughtTokens"),
-        "costUsd": image_call_cost(model, usage.get("inputTokens"), usage.get("outputTokens"), usage.get("thoughtTokens")),
+        # 12-17: OpenAI's provider books its own exact cost (text and picture input are priced apart)
+        "costUsd": usage["costUsd"] if usage.get("costUsd") is not None else image_call_cost(
+            model, usage.get("inputTokens"), usage.get("outputTokens"), usage.get("thoughtTokens")),
     }
 
 

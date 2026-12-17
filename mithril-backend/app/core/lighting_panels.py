@@ -33,6 +33,7 @@ from app.prompts.lighting_panels import (
     build_lighting_figure_prompt,
 )
 from app.providers.image import gemini_image_provider
+from app.providers.image.openai import draw_provider
 from app.providers.image.base import ImageGenerateRequest
 
 logger = logging.getLogger(__name__)
@@ -145,7 +146,7 @@ async def _regen_one(ref_bytes: bytes, light: str, identity: str, api_key: str) 
         aspect_ratio=FIGURE_ASPECT,
         stage="lighting_panel_fix",
     )
-    data = await asyncio.wait_for(gemini_image_provider.generate_image(request, api_key), timeout=_REGEN_TIMEOUT)
+    data = await asyncio.wait_for(draw_provider(gemini_image_provider).generate_image(request, api_key), timeout=_REGEN_TIMEOUT)
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 

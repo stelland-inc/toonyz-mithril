@@ -49,7 +49,7 @@ DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
         "prop_detect",
         "prop_generate_name",
     }),
-    "provider_id": frozenset({"gemini", "z_image_turbo"}),
+    "provider_id": frozenset({"gemini", "z_image_turbo", "openai"}),  # openai: 12-17, image_draw_provider
 })
 OTHER_LABEL = "other"
 # The largest grant or correction one admin action may make, in USD.
