@@ -494,8 +494,9 @@ export default function StageRail({
               {currentIndex + 1} / {steps.length}
             </span>
           )}
-          {trailing && <div className="shrink-0">{trailing}</div>}
         </div>
+        {/* Its own row on a phone: beside the title it squeezed the title, state and preview note to nothing. */}
+        {trailing && <div className="m-scroll flex justify-end overflow-x-auto px-4 pt-2.5">{trailing}</div>}
         <div className="px-3 pb-3 pt-3.5">{rail}</div>
       </div>
     );
