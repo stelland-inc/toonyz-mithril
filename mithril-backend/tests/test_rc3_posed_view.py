@@ -442,3 +442,235 @@ async def test_a_picture_that_cannot_be_stored_is_a_clear_refusal_and_never_redr
     assert refused.value.status_code == 502 and refused.value.detail["code"] == "store_error"
     assert "was drawn" in refused.value.detail["message"]
     assert len(world.provider.requests) == 1 and len(world.booked) == 1 and world.runs.writes == 0
+
+
+# --- every number and word of the module, pinned (mutation testing, 2026-12-17) -----------------------------------------
+
+
+def test_the_whole_request_word_for_word():
+    """The words are what is paid for: an unlabelled opening and thing, a look, a size, a note and the finishes."""
+    rec = record()
+    bed, window, _shelf = rec["objects"]
+    bed.update(size={"w": 1.9, "d": 1.5, "h": 0.5}, look="oak frame")
+    window["look"] = "white blind"
+    rec["objects"].append({**copy.deepcopy(window), "objectId": "room_flat.obj_x", "label": None, "box": [0.1, 0.1, 0.3, 0.3]})
+    rec["openings"].append({**copy.deepcopy(rec["openings"][0]), "openingId": "gap", "kind": "opening", "label": None,
+                            "span": [[4.0, 2.0], [4.0, 3.0]]})
+    text = posed.prompt(rec, posed.plan(rec, FLAT, {"x": 3.0, "y": 0.6, "yaw": 340.0}), style="Clean art.",
+                        finishes="floor: oak.", description="near the bed.")
+    assert text.split("\n") == [
+        "Clean art.",
+        "Finish image 1: the draft of one background picture, the empty flat.",
+        "IMAGE 1 IS THE DRAFT TO FINISH: flat grey blocks, already in the right camera. Paint over it and keep its "
+        "composition: every line of image 1 (where walls meet, the edge of the ceiling, the sides of each door and piece "
+        "of furniture) stays at the same place in the frame and at the same size, cut off by the frame where image 1 cuts "
+        "it off. Replace its greys and outlines with finished surfaces.",
+        "IMAGE 2 IS THE LOOK ONLY: the same place from a DIFFERENT camera. Take from it the materials, the colours, the "
+        "light and the drawing style, and how the things named below are made. Do not take its camera, its composition, "
+        "or anything it shows that is not named below.",
+        "Camera: about 1.5 m above the floor, looking north.",
+        "In this picture, left to right: bed (1.90 × 1.50 m footprint, 0.50 m high; oak frame); window (white blind).",
+        "- bed: in the bottom left of the frame",
+        "- window: in the centre of the frame",
+        "- a corner of the room (two walls meet, floor to ceiling) at the far right",
+        "- a corner of the room (two walls meet, floor to ceiling) at the left",
+        "NOT in this picture, because the camera looks away from them: front door, door, object.",
+        "Finishes: floor: oak.",
+        "Note: near the bed. Where this note and image 1 differ, image 1 is right.",
+        "Every wall that image 1 shows bare stays bare: add no door, window, archway or furniture that is not named above.",
+        "Nobody is in the picture: no people, no characters, no animals, no text or lettering.",
+    ]
+    bare = posed.prompt(record(), posed.plan(record(), HALL, {"x": 7.0, "y": 1.0, "yaw": 0.0, "hfov": 40.0}))
+    assert bare.startswith("Finish image 1: the draft of one background picture, the empty hallway.\n")
+    assert "Finishes:" not in bare and "Note:" not in bare
+    assert "furniture that is not named above; this picture has none.\n" in bare
+
+
+def test_a_place_with_everything_in_view_has_no_not_in_this_picture_line():
+    rec = _room([[0, 0], [4, 0], [4, 4], [0, 4]])
+    text = posed.prompt(rec, posed.plan(rec, "R", {"x": 2.0, "y": 0.2, "yaw": 0.0}))
+    assert "NOT in this picture" not in text
+
+
+def test_an_archway_is_open_and_called_a_doorway():
+    rec = record()
+    rec["openings"][0]["kind"] = "opening"
+    shown = posed.plan(rec, FLAT, {"x": 1.0, "y": 1.0, "yaw": 90.0})
+    assert shown["doors"] == {"door_front": "open"}
+    text = posed.prompt(rec, shown)
+    assert "left to right: front door (a doorway, open)" in text and "(a door, " not in text
+    ajar = posed.plan(record(), FLAT, {"x": 1.0, "y": 1.0, "yaw": 90.0}, {"door_front": "ajar"})
+    assert "front door (a door, ajar)" in posed.prompt(record(), ajar)
+
+
+def test_a_door_s_own_leaf_is_named_once_with_its_door():
+    rec = record()
+    rec["objects"].append({"objectId": "leaf", "label": "door leaf", "room": FLAT, "box": [3.9, 0.55, 4.0, 1.45],
+                           "z": [0, 2.1], "look": "", "doorOf": "door_front"})
+    for yaw in (90.0, 270.0):
+        inside, outside = posed._things(rec, posed.plan(rec, FLAT, {"x": 2.5, "y": 1.0, "yaw": yaw}))
+        assert "door leaf" not in " ".join([*inside, *outside])
+        assert sum("front door" in w for w in [*inside, *outside]) == 1
+
+
+@pytest.mark.parametrize("pose, words", [
+    ({**WEST, "z": 5}, "The camera's z must be between 0.3 and 2.2"),
+    ({"x": 1.0, "yaw": 1.0}, "Give the camera's x and y (metres) and the way it looks (degrees)"),
+    ({**WEST, "x": 4.5}, "That camera does not stand inside the flat"),
+])
+def test_a_refused_camera_says_why(pose, words):
+    with pytest.raises(posed.PoseError) as refused:
+        posed.checked_pose(record(), FLAT, pose)
+    assert str(refused.value) == words
+    with pytest.raises(posed.PoseError) as unknown:
+        posed.checked_pose(record(), "room_gone", WEST)
+    assert unknown.value.code == "outside_room" and str(unknown.value).endswith("inside the place")
+
+
+@pytest.mark.parametrize("at, far, wall", [
+    ((1.0, 2.0, 0.0), 3.0, 2), ((1.0, 2.0, 90.0), 3.0, 1), ((1.0, 2.0, 180.0), 2.0, 0), ((1.0, 2.0, 270.0), 1.0, 3),
+    ((1.0, 1.0, 45.0), 3 * 2 ** 0.5, 1), ((3.5, 1.0, 200.0), 1.064178, 0), ((0.5, 4.0, 330.0), 1.0, 3),
+])
+def test_how_far_the_wall_ahead_is(at, far, wall):
+    for dx, dy in ((0, 0), (10, 20), (-7, -3)):  # wherever the layout puts its zero point
+        room = [[0 + dx, 0 + dy], [4 + dx, 0 + dy], [4 + dx, 5 + dy], [0 + dx, 5 + dy]]
+        found = posed._reach(room, {"x": at[0] + dx, "y": at[1] + dy}, at[2])
+        assert (round(found[0], 5), found[1]) == (round(far, 5), wall)
+    assert posed._reach([[0, 0], [1, 0], [1, 1], [0, 1]], {"x": 5.0, "y": 0.5}, 90.0) is None  # it looks away from all
+
+
+@pytest.mark.parametrize("dx, dy", [(0, 0), (10, 20), (-9, -6)])
+@pytest.mark.parametrize("pose, moved, wall", [
+    ((2.0, 1.0, 180.0), (2.0, 3.2), [[0, 0], [4, 0], [4, 3.85], [0, 3.85]]),
+    ((2.0, 0.5, 0.0), (2.0, -1.7), [[0, -2.35], [4, -2.35], [4, 1.5], [0, 1.5]]),
+])
+def test_the_step_back_is_the_same_wherever_the_zero_point_is(dx, dy, pose, moved, wall):
+    rec = _room([[0 + dx, 0 + dy], [4 + dx, 0 + dy], [4 + dx, 1.5 + dy], [0 + dx, 1.5 + dy]])
+    at = {"x": pose[0] + dx, "y": pose[1] + dy, "yaw": pose[2]}
+    stage, camera, step = posed._stepped_back(rec, "R", at)
+    assert step == pytest.approx(2.2) and (camera["x"], camera["y"]) == pytest.approx((moved[0] + dx, moved[1] + dy))
+    assert stage["rooms"][0]["polygon"] == [pytest.approx([x + dx, y + dy]) for x, y in wall]
+
+
+def test_the_camera_steps_back_only_when_the_wall_ahead_is_nearer_than_two_metres():
+    rec = _room([[0, 0], [4, 0], [4, 2.5], [0, 2.5]])
+    assert posed._stepped_back(rec, "R", {"x": 2.0, "y": 2.0, "yaw": 180.0}) == (rec, {"x": 2.0, "y": 2.0, "yaw": 180.0}, 0.0)
+    assert posed._stepped_back(rec, "R", {"x": 2.0, "y": 1.99, "yaw": 180.0})[2] == pytest.approx(1.21)
+    shown = posed.plan(rec, "R", {"x": 2.0, "y": 1.98765, "yaw": 180.0})
+    assert shown["pose"]["back"] == 1.212  # kept to the millimetre
+
+
+@pytest.mark.parametrize("span, stays", [
+    ([[1.0, 1.5], [1.8, 1.5]], False), ([[0.0, 1.5], [4.0, 1.5]], False), ([[1.0, 0.0], [1.8, 0.0]], True),
+    ([[0.0, 0.6], [0.0, 1.4]], True), ([[4.0, 0.7], [4.0, 1.5]], True),
+])
+@pytest.mark.parametrize("dx, dy", [(0, 0), (10, 20)])
+def test_only_a_doorway_in_the_wall_taken_away_goes_with_it(span, stays, dx, dy):
+    rec = _room([[dx, dy], [4 + dx, dy], [4 + dx, 1.5 + dy], [dx, 1.5 + dy]])
+    rec["rooms"].append({"roomId": "far", "label": "far", "height": 2.4, "polygon": [[90, 90], [91, 90], [91, 91], [90, 91]]})
+    gap = {"openingId": "gap", "kind": "opening", "label": "gap", "rooms": ["R", None], "height": 2.1,
+           "span": [[x + dx, y + dy] for x, y in span], "stagingIds": []}
+    elsewhere = {**gap, "openingId": "else", "rooms": ["far", None], "span": [[1.0 + dx, 1.5 + dy], [1.8 + dx, 1.5 + dy]]}
+    rec["openings"] = [gap, elsewhere]
+    stage = posed._stepped_back(rec, "R", {"x": 2.0 + dx, "y": 1.0 + dy, "z": 1.5, "yaw": 180.0, "hfov": 75.0})[0]
+    assert stage is not rec and [o["openingId"] for o in stage["openings"]] == (["gap"] if stays else []) + ["else"]
+    assert stage["rooms"][1] == rec["rooms"][1]  # another room keeps its walls
+
+
+@pytest.mark.parametrize("box, room, door_of, kept", [
+    ((3.5, 0.2, 3.8, 0.5), "R", None, True), ((3.7, 1.1, 3.95, 1.4), "R", None, False),
+    ((3.7, 1.1, 3.95, 1.4), "R", "gap", True), ((3.7, 1.1, 3.95, 1.4), "far", None, True),
+    ((3.7, 0.5, 3.95, 1.4), "R", None, True),  # more of it ahead of the camera than behind
+])
+@pytest.mark.parametrize("dx, dy", [(0, 0), (10, 20)])
+def test_only_what_stood_behind_the_camera_in_its_own_room_is_left_out(box, room, door_of, kept, dx, dy, monkeypatch):
+    rec = _room([[dx, dy], [4 + dx, dy], [4 + dx, 1.5 + dy], [dx, 1.5 + dy]])
+    rec["objects"] = [{"objectId": "o", "label": "o", "room": room, "z": [0, 0.3], "look": "",
+                       "box": [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy], **({"doorOf": door_of} if door_of else {})}]
+    monkeypatch.setattr(wm, "view", lambda *_a: {"items": []})  # nothing comes into the frame
+    stage = posed._stepped_back(rec, "R", {"x": 1.0 + dx, "y": 1.0 + dy, "yaw": 180.0})[0]
+    assert stage is not rec and bool(stage["objects"]) is kept
+
+
+@pytest.mark.parametrize("a, b, shared", [
+    ((0, 0, 2, 2), (1, 1, 3, 3), True), ((0, 0, 2, 2), (2, 0, 3, 2), False), ((0, 0, 2, 2), (0, 2, 2, 3), False),
+    ((0, 0, 2, 2), (1.99, 0, 3, 2), False), ((0, 0, 2, 2), (1.9, 1.9, 3, 3), True), ((5, 5, 6, 6), (5, 5.5, 6, 7), True),
+    ((5, 5, 6, 6), (7, 5, 8, 6), False), ((5, 5, 6, 6), (5, 7, 6, 8), False),
+])
+def test_two_rooms_overlap_only_when_they_share_more_than_an_edge(a, b, shared):
+    def square(x0, y0, x1, y1):
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+    assert posed._overlap(square(*a), square(*b)) is shared and posed._overlap(square(*b), square(*a)) is shared
+
+
+def _lines(*boxes, size=(640, 360), ground=200, ink=40):
+    from PIL import ImageDraw
+
+    image = Image.new("L", size, ground)
+    draw = ImageDraw.Draw(image)
+    for box in boxes:
+        draw.rectangle(box, fill=ink)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def test_a_line_is_found_up_to_five_pixels_away_and_only_in_its_own_direction():
+    for of, moved in (((200, 0, 639, 359), lambda d: (200 + d, 0, 639, 359)),
+                      ((0, 150, 639, 359), lambda d: (0, 150 + d, 639, 359))):
+        guide = _lines(of)
+        for d in (-5, -3, 0, 3, 5):
+            assert posed.follows(guide, _lines(moved(d))) == 1.0, d
+        for d in (-9, 9):
+            assert posed.follows(guide, _lines(moved(d))) == 0.0, d
+    upright, level = _lines((200, 0, 639, 359)), _lines((0, 150, 639, 359))
+    assert posed.follows(upright, level) < 0.1 and posed.follows(level, upright) < 0.1
+    both = _lines((200, 0, 639, 359), (0, 150, 639, 359))
+    assert posed.follows(both, upright) == 0.42  # 141 of its 332 pixels of line, to a hundredth
+
+
+def test_the_edge_of_the_frame_and_the_faintest_lines_are_not_read():
+    nothing = _lines()
+    for box in ((0, 0, 4, 359), (635, 0, 639, 359), (0, 0, 639, 4), (0, 355, 639, 359)):
+        assert posed.follows(_lines(box), nothing) == 1.0  # the guide has no line that counts
+    for box in ((0, 0, 14, 359), (625, 0, 639, 359), (0, 0, 639, 14), (0, 345, 639, 359)):
+        assert posed.follows(_lines(box), nothing) == 0.0
+    half = (320, 0, 639, 359)
+    assert posed.follows(_lines(half, ground=200, ink=188), nothing) == 1.0  # a step of 12 is no line
+    assert posed.follows(_lines(half, ground=200, ink=187), nothing) == 0.0
+    assert posed.follows(_lines(half), _lines(half, ground=200, ink=188)) == 0.0  # nor in the picture
+    assert posed.follows(_lines(half), _lines(half, ground=200, ink=187)) == 1.0
+
+
+def test_the_cameras_tried_stand_off_the_walls_a_step_apart_and_look_every_way():
+    tried = posed._candidates({"polygon": [[1, 2], [1.2, 2], [1.2, 3.0], [1, 3.0]]})
+    assert [c["yaw"] for c in tried[:24]] == [float(y) for y in range(0, 360, 15)]
+    assert list(dict.fromkeys((c["x"], c["y"]) for c in tried)) == [(1.1, 2.15), (1.1, 2.383), (1.1, 2.617), (1.1, 2.85)]
+    assert tried[0] == {"x": 1.1, "y": 2.15, "z": 1.5, "yaw": 0.0, "hfov": 75.0, "pitch": 0.0} and len(tried) == 96
+    assert sorted({c["x"] for c in posed._candidates({"polygon": [[0, 0], [0.8, 0], [0.8, 0.2], [0, 0.2]]})}) == [0.15, 0.4, 0.65]
+
+
+@pytest.mark.parametrize("at, stands", [
+    ((1.0, 2.0, 0.0), 5.0), ((0.35, 2.0, 0.0), 3.8), ((3.65, 2.0, 0.0), 3.8), ((1.0, 4.5, 90.0), 4.0),
+    ((1.0, 0.5, 90.0), 4.0), ((3.5, 1.0, 200.0), 2.3),
+])
+def test_how_well_a_camera_stands(at, stands):
+    for dx, dy in ((0, 0), (10, 20)):
+        room = {"polygon": [[dx, dy], [4 + dx, dy], [4 + dx, 5 + dy], [dx, 5 + dy]]}
+        found = posed._room_around(room, {"x": at[0] + dx, "y": at[1] + dy, "yaw": at[2]})
+        assert found == pytest.approx(stands, abs=0.21)
+
+
+def test_the_proposed_cameras_exactly():
+    """The search itself: which camera wins, for shots that look alike, apart, and with none possible."""
+    open_door = {"door_front": "open"}
+    needs = [_need("S1", FLAT, 6.5, 1.0, 270, open_door), _need("S2", FLAT, 6.0, 1.2, 255, open_door),
+             _need("S3", FLAT, 3.5, 1.5, 280), _need("S4", HALL, 5.0, 1.0, 90), _need("S5", FLAT, 0.5, 1.0, 90)]
+    before = copy.deepcopy(needs)
+    assert posed.propose(record(), needs) == [
+        {"room": FLAT, "pose": {"x": 3.85, "y": 1.139, "z": 1.5, "yaw": 270.0, "hfov": 75.0, "pitch": 0.0},
+         "shots": ["S1", "S2", "S3"]},
+        {"room": FLAT, "pose": {"x": 0.15, "y": 1.139, "z": 1.5, "yaw": 90.0, "hfov": 75.0, "pitch": 0.0}, "shots": ["S5"]},
+        {"room": HALL, "pose": {"x": 4.15, "y": 0.879, "z": 1.5, "yaw": 90.0, "hfov": 75.0, "pitch": 0.0}, "shots": ["S4"]},
+    ] and needs == before

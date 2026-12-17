@@ -196,3 +196,42 @@ def test_the_contract_compiled_from_the_stored_direction_is_the_keyframe_s(monke
         with pytest.raises(LookupError):
             contract_service.compile_now(given, {}, {}, SHOT, built=None, rooms=rooms, keyframe_fixes=True)
     assert read[0] == read[1] and read[0][0]["SCENE_03"]["zone_entry"] == "inside the front door"
+
+
+def test_an_already_named_document_and_one_with_nothing_to_name_come_back_as_they_are():
+    named = place_names.named(_doc(), _rooms())
+    assert place_names.named(named, _rooms(entry="another name")) is named  # named once, never over
+    doc = _doc(direction={"shots": []})
+    assert place_names.named(doc, _rooms()) is doc
+
+
+def test_a_graph_with_no_scene_and_a_room_of_another_layout_give_no_name():
+    doc = _doc()
+    other = {"pack": {"frameId": "frm_b", "bindings": [], "zones": [
+        {"zoneId": "zone_entry", "label": "another flat's door", "point": [1, 1]}]}}
+    rooms = {"room_other": other, **_rooms()}
+    expected = place_names.zone_names(doc, _rooms())
+    assert expected and place_names.zone_names(doc, rooms) == expected
+    first = copy.deepcopy(next(iter(doc["sceneGraphs"].values())))
+    sg._scene(first["graph"]).pop("scene_id")
+    doc["sceneGraphs"] = {"S0": None, "S1": first, **doc["sceneGraphs"]}
+    assert place_names.zone_names(doc, rooms) == expected
+
+
+def test_the_camera_check_finds_a_shot_of_a_document_with_names_at_its_stored_path():
+    from app.core import rc3_step45_consistency as step45
+
+    doc = _doc()
+    named = place_names.named(doc, _rooms())
+    shots = {s["shot_id"]: (key, k) for key, e in doc["sceneGraphs"].items() for k, s in
+             enumerate(sg._scene(e["graph"])["shots"])}
+    assert len(shots) > 1
+    for shot_id, (key, k) in shots.items():
+        for document in (doc, named):
+            path, shot = step45._staging_shot(document, shot_id)
+            assert path == f"sceneGraphs.{key}.graph.scene.shots[{k}]" and shot["shot_id"] == shot_id
+    assert step45._staging_shot(named, "S99") is None and step45._staging_shot({}, SHOT) is None
+    key = shots[SHOT][0]
+    # an entry that failed, one that is empty, and one of another scene are never taken for the shot's own
+    broken = {"X0": None, "X1": {**copy.deepcopy(doc["sceneGraphs"][key]), "error": "no"}, **doc["sceneGraphs"]}
+    assert step45._staging_shot({**doc, "sceneGraphs": broken}, SHOT)[0].startswith(f"sceneGraphs.{key}.")

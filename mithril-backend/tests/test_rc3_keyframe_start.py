@@ -1072,3 +1072,294 @@ async def test_a_redraw_from_here_is_checked_against_the_balance_for_every_pictu
     await routes.route.submit_rc3_frame_job(_ask("A", redraw_following=True), USER)
     await routes.route.submit_rc3_frame_job(_ask("D"), USER)
     assert scene.paid == [(USER.uid, "rc3_frame", {"count": 3}), (USER.uid, "rc3_frame", None)]
+
+
+# --- the parts one by one (mutation testing, 2026-12-17) ----------------------------------------------------------------------
+
+
+def test_a_refusal_about_one_shot_never_stops_the_shots_behind_it():
+    """Any other refusal (a stale storyboard) is about all of them, and ends the chain."""
+    assert keyframes.SHOT_REASONS == {"shot_held", "shot_input_changed", "background_binding", "frame_drawn"}
+
+
+def _with_job(**fields):
+    return {"jobId": "j1", **fields}
+
+
+@pytest.mark.parametrize("frame, ended, free", [
+    (None, None, True), ({}, None, True), ({"status": "queued"}, None, True), (_with_job(status="queued"), None, False),
+    (_with_job(status="drawing"), None, False), (_with_job(status="failed"), None, True),
+    (_with_job(status="drawing"), "j1", True), (_with_job(status="drawing"), "j0", False),
+    ({"imageKey": "a.png"}, None, False), (_with_job(status="done", imageKey="a.png"), "j1", False),
+])
+def test_only_a_frame_with_nothing_to_lose_is_marked(frame, ended, free):
+    assert keyframes._free(frame, ended) is free
+
+
+@pytest.mark.parametrize("frame, drawing, redraw", [
+    (None, False, False), ({"status": "queued", "waitingFor": "previous_shot"}, True, True),
+    ({"status": "queued", "waitingFor": None}, False, False), ({"status": "failed", "waitingFor": "previous_shot"}, False, False),
+    ({"status": "done", "imageKey": "a.png"}, False, True), ({"status": "queued", "waitingFor": "facts"}, False, False),
+    ({"status": "queued", "waitingFor": "facts", "imageKey": "a.png"}, False, False),
+])
+def test_what_a_chain_draws_when_it_reaches_a_frame(frame, drawing, redraw):
+    assert (keyframes.takes(frame, False), keyframes.takes(frame, True)) == (drawing, redraw)
+
+
+def test_who_follows_a_shot_depends_on_the_world_model_and_a_loop_ends(monkeypatch):
+    from app.core import rc3_storyboard, rc3_world_model
+
+    monkeypatch.setattr(rc3_world_model, "chain_next", lambda _d, s: "world-" + s)
+    monkeypatch.setattr(rc3_storyboard, "scene_neighbours", lambda _d, s: ("before", "scene-" + s))
+    for on, expected in ((True, "world-A"), (False, "scene-A")):
+        monkeypatch.setattr(get_settings(), "rc3_world_model_enabled", on)
+        assert keyframes.after({}, "A") == expected
+        assert keyframes.follower({}, "A", False) == expected and keyframes.follower({}, "A", True) == "scene-A"
+    circle = {"A": "B", "B": "C", "C": "B"}
+    monkeypatch.setattr(keyframes, "follower", lambda _d, s, _r: circle[s])
+    assert keyframes.path({}, "A", False) == ["B", "C"]
+
+
+class _Frames:
+    """The two things the marking code asks of the store: one frame, changed only by what the callback returns."""
+
+    def __init__(self, frame):
+        self.frame, self.calls = frame, []
+
+    async def transact_frame(self, *args):
+        *ids, shot_id, change = args
+        self.calls.append((tuple(ids), shot_id, change(self.frame)))
+        return self.calls[-1][2]
+
+
+@pytest.mark.asyncio
+async def test_marking_a_shot_held_or_refused_writes_exactly_this():
+    runs = _Frames(None)
+    record = {"shotId": "A", "status": g.HELD, "findings": ["why"]}
+    await keyframes.hold(runs, IDS, "A", 3, record)
+    await keyframes.hold(runs, IDS, "A", 3, None)
+    held = {"order": 3, "status": "queued", "waitingFor": "facts", "jobId": None, "error": None}
+    assert runs.calls == [(IDS, "A", {**held, "factGate": {"status": g.HELD, "findings": ["why"]}}), (IDS, "A", held)]
+    runs = _Frames(_with_job(status="queued"))
+    await keyframes.refuse_waiting(runs, IDS, "A", "no", "j1")
+    await keyframes.refuse_waiting(runs, IDS, "A", "no", None)
+    await keyframes.hold(runs, IDS, "A", 3, None, "j1")
+    await keyframes.hold(runs, IDS, "A", 3, None)
+    assert [c[2] for c in runs.calls] == [{"status": "failed", "waitingFor": None, "error": "no"}, None, held, None]
+
+
+def _drawer(frame, create, **now):
+    queue = SimpleNamespace(create_rc3_frame_job=create)
+    result = {"queued": [], "waiting": [], "skipped": [], "failed": []}
+    board = {"direction": {}, "shot_ids": ["A", "B"], "frames": {}, "reached": set(),
+             "readiness": {"shots": [{"shotId": "A", "order": 4}, {"shotId": "B", "order": 5}]}, **now}
+    runs = _Frames(frame)
+    return keyframes._Draw(queue, runs, "u1", IDS, board, None, result), runs, result
+
+
+@pytest.mark.asyncio
+async def test_a_shot_that_cannot_be_queued_is_written_failed_in_full():
+    async def create(*_a):
+        raise RuntimeError("no")
+
+    draw, runs, result = _drawer(None, create)
+    assert await draw._queue("B") == "failed" and result["failed"] == ["B"]
+    assert runs.calls == [(IDS, "B", {"order": 5, "status": "failed", "waitingFor": None, "jobId": None,
+                                      "error": "Could not queue the frame job: no"})]
+    # somebody else's job is on it by now: it is left alone
+    draw, runs, _ = _drawer(_with_job(status="drawing"), create)
+    assert await draw._queue("B") == "failed" and runs.calls[0][2] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason, outcome", [("frame_drawing", "skipped"), ("frame_drawn", "skipped"),
+                                             ("shot_held", "failed"), ("stale_source", "failed")])
+async def test_a_refused_shot_is_skipped_only_when_somebody_else_has_it(reason, outcome):
+    async def create(*_a):
+        raise fs.Rc3StoryboardRefused(reason, "told")
+
+    draw, runs, result = _drawer(None, create)
+    assert await draw._queue("A") == outcome and result[outcome] == ["A"]
+    assert bool(runs.calls) is (outcome == "failed")
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_shot_is_marked_in_full_or_skipped():
+    draw, runs, result = _drawer(None, None)
+    await draw._wait("B")
+    assert runs.calls[0][2] == {"order": 5, "status": "queued", "waitingFor": "previous_shot", "jobId": None, "error": None}
+    assert result["waiting"] == ["B"]
+    draw, _runs, result = _drawer(_with_job(status="drawing"), None)
+    await draw._wait("B")
+    assert (result["waiting"], result["skipped"]) == ([], ["B"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("frame, left", [
+    ({"jobId": "mine", "status": "queued"}, {"status": "failed", "error": "Could not queue the frame job: down"}),
+    ({"jobId": "mine", "status": "queued", "imageKey": "a.png"}, {"status": "done", "error": None}),
+    ({"jobId": "another", "status": "queued"}, None), (None, None),
+])
+async def test_a_job_nobody_will_run_leaves_its_frame_like_this(frame, left):
+    ended = []
+
+    async def end(job_id, why):
+        ended.append((job_id, why))
+        return True
+
+    async def down(_job_id):
+        raise ConnectionError("down")
+
+    runs = _Frames(frame)
+    error = await keyframes.enqueue_or_end(SimpleNamespace(end_unstarted_job=end), runs, IDS, "A", "mine", down)
+    assert str(error) == "down" and ended == [("mine", "Could not be queued: down")]
+    assert runs.calls == [(IDS, "A", left)]
+
+
+@pytest.mark.asyncio
+async def test_the_fact_check_reads_the_storyboard_s_own_frame_shape_and_only_the_passing_shots_pictures(world):
+    """The planned camera depends on the frame's shape; a shot that is held already needs no picture read."""
+    seen, pictures = [], []
+    real = gate_service.storyboard_shots
+
+    def spy(*args, **kw):
+        seen.append(kw["aspect_ratio"])
+        return real(*args, **kw)
+
+    async def with_pictures(_runs, _project, _direction, frame, record, **_kw):
+        pictures.append(frame["shot_id"])
+        return record
+
+    world.monkeypatch.setattr(gate_service, "storyboard_shots", spy)
+    world.monkeypatch.setattr(keyframes, "_with_pictures", with_pictures)
+    board = world.db.get(BOARD)
+    for settings in ({"aspectRatio": "9:16"}, {}, None):
+        await keyframes.fact_shots(world.runs, "p1", "r1", world.direction, {**board, "imageSettings": settings},
+                                   {*world.open, world.shot_ids[0]} - {world.open[-1]})
+    from app.core import rc3_storyboard
+
+    assert seen == ["9:16", rc3_storyboard.DEFAULT_ASPECT, rc3_storyboard.DEFAULT_ASPECT] and seen[0] != seen[1]
+    assert set(pictures) == set(world.open[:-1])
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_cannot_run_holds_the_shot_with_one_plain_reason(world, caplog):
+    async def broken(*_a, **_k):
+        raise RuntimeError("the store is down")
+
+    world.monkeypatch.setattr(gate_service, "approved_places", broken)
+    found = await keyframes.fact_shots(world.runs, "p1", "r1", world.direction, world.db.get(BOARD), set())
+    record = found[world.open[0]]
+    assert record == {"shotId": world.open[0], "status": g.HELD, "versions": {}, "findings": [g._finding(
+        g.SOURCE_UNAVAILABLE, "step4", g.GATE_FAILED,
+        "The fact check could not run on this storyboard, so nothing in it is shown approved.")]}
+    assert "the facts of run r1 could not be checked" in caplog.text and "the store is down" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cast, spec, pins_on", [(True, True, True), (True, False, False), (False, True, False)])
+async def test_the_picture_check_gets_what_the_worker_s_gets(world, cast, spec, pins_on):
+    """The sheets the draw would send: what 05 names, less what the scene does not have, plus what the facts name."""
+    from app.core import rc3_shot_spec
+    from app.workers.handlers import rc3_calls
+
+    world.monkeypatch.setattr(world.settings, "rc4_cast_integrity_enabled", cast)
+    world.monkeypatch.setattr(world.settings, "rc3_shot_spec_enabled", spec)
+    world.monkeypatch.setattr(world.settings, "rc4_picture_pins_enabled", pins_on)
+    got = {}
+
+    async def states(*_a, **_k):
+        return {"sent": 1}, {}
+
+    async def abilities(*_a):
+        return ("x", "y")
+
+    async def none(*_a):
+        return {"sheets": 1}
+
+    async def pins_for(*_a):
+        return {"pin": 1}
+
+    def candidates(needed, sent, sources, effects):
+        got["needed"] = needed
+        return ["c"]
+
+    def pictures(direction, record, cands, **kw):
+        got.update(kw)
+        return {**record, "checked": True}, set()
+
+    def validate(_spec, ids, _sources, strict):
+        assert strict is True and ids == ["CHAR:a", "PROP:out"]
+        return {"outsideScene": ["PROP:out"]}
+
+    world.monkeypatch.setattr(rc3_shot_spec, "build", lambda *_a: {})
+    world.monkeypatch.setattr(rc3_shot_spec, "validate", validate)
+    world.monkeypatch.setattr(rc3_calls, "state_sources", states)
+    world.monkeypatch.setattr(rc3_calls, "ability_parts", abilities)
+    for name, value in {"effect_candidates": lambda *_a: {}, "candidates": candidates, "pictures": pictures,
+                        "state_sheets_for": none, "pins_for": pins_for}.items():
+        world.monkeypatch.setattr(gate_service, name, value)
+
+    async def check(frame, record):
+        return await keyframes._with_pictures(world.runs, "p1", world.direction, frame, record, built="b",
+                                              sources={"s": 1}, rooms={"r": 1})
+
+    record = {"shotId": "A", "versions": {"pictures": {"CHAR:b": 1}}}
+    assert (await check({"shot_id": "A", "asset_ids": ["CHAR:a", "PROP:out"]}, record))["checked"] is True
+    assert got["needed"] == (["CHAR:a", "CHAR:b"] if cast and spec else ["CHAR:a", "PROP:out", "CHAR:b"])
+    assert got.get("pins") == ({"pin": 1} if pins_on else None) and ("pins" in got) is pins_on
+    assert (got["built"], got["sources"], got["state_sheets"], got["rooms"]) == ("b", {"s": 1}, {"sheets": 1}, {"r": 1})
+    if not (cast and spec):
+        await check({"shot_id": "A"}, {"shotId": "A"})
+        assert got["needed"] == []
+
+
+@pytest.mark.asyncio
+async def test_asking_for_one_shot_checks_again_only_what_the_storyboard_held(world):
+    calls = []
+
+    async def facts(*args):
+        calls.append(args[-1])
+        return {}
+
+    world.monkeypatch.setattr(keyframes, "fact_shots", facts)
+    held = next(s for s in world.shot_ids if s not in world.open)
+    await keyframes.refuse_held(world.runs, *IDS, world.open[0])  # not held: left to the worker's gate
+    assert calls == []
+    with pytest.raises(fs.Rc3StoryboardRefused) as refused:  # no record: held, with the reason
+        await keyframes.refuse_held(world.runs, *IDS, held)
+    assert calls == [{held}] and refused.value.reason == "shot_held" and "could not run" in str(refused.value)
+    world.monkeypatch.setattr(world.settings, "rc4_fact_gate_enabled", False)
+    await keyframes.refuse_held(world.runs, *IDS, held)
+    world.monkeypatch.setattr(world.settings, "rc4_fact_gate_enabled", True)
+    world.db.put(BOARD, {**world.db.get(BOARD), "storyboard": None})  # being rewritten: its old holds say nothing
+    await keyframes.refuse_held(world.runs, *IDS, held)
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_price_is_shown_to_the_hundredth_of_a_cent_with_what_redraws_could_add(world):
+    world.monkeypatch.setattr(keyframes, "max_auto_redraws", lambda: 2)
+    world.monkeypatch.setattr(keyframes, "FRAME_USD", 0.123456)
+    found = keyframes._summary({"storyboardDigest": "d"}, [{"state": "ready"}, {"state": "ready"}, {"state": "held"}])
+    assert (found["estimateUsd"], found["maxAutoRedraws"], found["autoRedrawsUsd"]) == (0.2469, 2, 0.4938)
+
+
+def test_a_redraw_limit_below_nothing_is_nothing(monkeypatch):
+    from app.workers.handlers import rc4_visual_facts_check
+
+    monkeypatch.setattr(rc4_visual_facts_check, "enabled", lambda: True)
+    for most, expected in ((-1, 0), (0, 0), (2, 2)):
+        monkeypatch.setattr(get_settings(), "rc4_visual_facts_max_redraws", most)
+        assert keyframes.max_auto_redraws() == expected
+
+
+@pytest.mark.asyncio
+async def test_a_changed_storyboard_is_told_in_words(world):
+    with pytest.raises(keyframes.ReadinessChanged) as changed:
+        await _start(world, world.open, digest="old")
+    assert str(changed.value) == "The storyboard changed since you looked. Check the shots and confirm again."
+    held = [s for s in world.shot_ids if s not in world.open][:2]
+    with pytest.raises(keyframes.ReadinessChanged) as changed:
+        await _start(world, [*world.open, *reversed(held)])
+    assert str(changed.value) == f"Not ready any more: {', '.join(sorted(held))}. Check the shots and confirm again."
