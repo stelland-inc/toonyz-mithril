@@ -2391,7 +2391,11 @@ class Rc3CutCue(BaseModel):
 
 
 class Rc3CutClip(BaseModel):
-    """One clip of the cut, in timeline order. ``video_key`` is checked against the clip doc."""
+    """One entry of the cut, in timeline order. ``video_key`` is checked against the clip doc.
+
+    A shot may have several entries (a split clip's halves, a copy), each with its own trim; all of
+    them name the same draw (``rc3_cut_clips_refusal``).
+    """
 
     shot_id: str
     video_key: str

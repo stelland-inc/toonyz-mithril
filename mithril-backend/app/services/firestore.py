@@ -522,6 +522,23 @@ def _refuse_changed_shot(direction: dict, storyboard: dict, shot_id: str) -> Non
         )
 
 
+def rc3_cut_clips_refusal(plan_shots: set[str], clips: list[Any]) -> str | None:
+    """Why a cut request's clips are refused, else None (pure; #1017, final-cut timeline fix 2026-12-18).
+
+    Every entry's shot must be one of the plan's. A shot may appear more than once (the timeline's split halves
+    and copies), each entry with its own trim, but always with one draw: the cut and its final approval name one
+    take per shot. The 60-entry cap is the request model's.
+    """
+    draw_of: dict[str, str] = {}
+    for clip in clips:
+        shot_id, video_key = clip.shot_id, clip.video_key
+        if shot_id not in plan_shots:
+            return f"Shot {shot_id} is not in this plan"
+        if draw_of.setdefault(shot_id, video_key) != video_key:
+            return f"Shot {shot_id} is listed with two different draws"
+    return None
+
+
 def shot_refusal(run: dict, direction: dict, storyboard: dict, shot_id: str) -> Rc3StoryboardRefused | None:
     """Why this shot alone may not be drawn now (its staging, its background, its changed direction text), as
     ``create_rc3_frame_job`` would refuse it; None when nothing about the shot itself refuses. Reads nothing."""
@@ -3562,8 +3579,9 @@ class JobQueueService:
     ) -> JobDocument:
         """Create a job that exports one RC3 plan's clips as a single video (#1017).
 
-        Refuses only what it can see without reading media: the plan must exist and every shot
-        must be in it, once. The clip keys are checked against the clip docs by the handler
+        Refuses only what it can see without reading media: the plan must exist and every entry's
+        shot must be in it (``rc3_cut_clips_refusal``). A shot may be listed more than once (a split
+        clip, or a copy), each entry with its own trim, always with the same draw. The clip keys are checked against the clip docs by the handler
         (D14), so a bad key fails the job with ``invalid_request`` and uploads nothing. The cut
         doc ``.../videoPlans/{planId}/cuts/{jobId}`` is created ``pending`` so the page sees
         the export at once.
@@ -3588,13 +3606,9 @@ class JobQueueService:
             if direction:
                 await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         plan_shots = {j["shot_ids"][0] for j in plan_doc["plan"].get("jobs", [])}
-        seen: set[str] = set()
-        for clip in request.clips:
-            if clip.shot_id not in plan_shots or clip.shot_id in seen:
-                raise Rc3StoryboardRefused(
-                    "shot_not_found", f"Shot {clip.shot_id} is not in this plan, or is listed twice"
-                )
-            seen.add(clip.shot_id)
+        refusal = rc3_cut_clips_refusal(plan_shots, request.clips)
+        if refusal:
+            raise Rc3StoryboardRefused("shot_not_found", refusal)
 
         job = self._rc3_job(
             JobType.RC3_CUT,

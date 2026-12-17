@@ -8,6 +8,7 @@ import { cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import type { Rc3MusicTrack } from '../../services/firestore/types';
+import { Rc3StopJob } from './Rc3StopJob';
 
 interface Rc3MusicPanelProps {
   enabled: boolean;
@@ -18,9 +19,13 @@ interface Rc3MusicPanelProps {
   running: boolean;
   /** The timeline's current length in seconds. */
   timelineSec: number;
+  /** Turns music on or off; offered only once a finished track exists (or to turn it off). Free. */
   onToggle: (enabled: boolean) => void;
+  /** Asks for a new track (a paid job; the page's confirmation guard asks the PD first). */
   onNewTrack: () => void;
   onUse: (trackId: string) => void;
+  /** Stops the running track's job; absent = no stop button. */
+  onCancel?: (jobId: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 /** The music switch, the track list and the short-track note of the final cut step (#1044 D8). */
@@ -33,9 +38,16 @@ export function Rc3MusicPanel({
   onToggle,
   onNewTrack,
   onUse,
+  onCancel,
 }: Rc3MusicPanelProps) {
   const { t } = useLanguage();
   const picked = tracks.find((track) => track.id === pickedTrackId && track.status === 'completed') ?? null;
+  // The switch never starts a paid job: with no finished track it cannot be turned on, and an explicit button asks
+  // for the first track instead (final-cut fix 2026-12-18; before, switching on started one at once).
+  const hasFinished = tracks.some((track) => track.status === 'completed');
+  const runningTrack = tracks.find((track) => track.status === 'pending' || track.status === 'running') ?? null;
+  const stopTarget = runningTrack ?? tracks[0] ?? null;
+  const showTracks = enabled || (!hasFinished && tracks.length > 0);
   // D13: a track shorter than the video leaves a silent tail; say so, never loop it.
   const short = picked?.lengthSec != null && picked.lengthSec < timelineSec - 0.5;
 
@@ -49,18 +61,48 @@ export function Rc3MusicPanel({
         <span aria-hidden className="flex size-8 items-center justify-center rounded-xl bg-brand/15 text-brand-strong">
           <Music className="size-4" />
         </span>
-        <ExpertSwitch className="inline-flex" checked={enabled} onChange={onToggle} label={t('rc3_music_switch')} />
-        {enabled && (
-          <div className="ml-auto flex flex-wrap items-center gap-3">
-            {running && <span className="text-xs text-ink-subtle">{t('rc3_music_export_waits')}</span>}
-            <Button variant="outline" size="sm" className="gap-1.5" disabled={running} onClick={onNewTrack}>
+        <ExpertSwitch
+          className="inline-flex"
+          checked={enabled}
+          onChange={onToggle}
+          disabled={!hasFinished && !enabled}
+          label={t('rc3_music_switch')}
+        />
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          {running && <span className="text-xs text-ink-subtle">{t('rc3_music_export_waits')}</span>}
+          {onCancel && stopTarget && (
+            <Rc3StopJob
+              jobId={stopTarget.id}
+              status={stopTarget.status}
+              label={t('rc3_music_cancel')}
+              onStop={onCancel}
+              testId="music-stop"
+            />
+          )}
+          {!hasFinished ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              disabled={running}
+              onClick={onNewTrack}
+              data-testid="music-make-track"
+            >
               {running && <Loader2 size={14} className="animate-spin" />}
-              {t('rc3_music_new_track')}
+              {t('rc3_music_make_track')}
             </Button>
-          </div>
-        )}
+          ) : (
+            enabled && (
+              <Button variant="outline" size="sm" className="gap-1.5" disabled={running} onClick={onNewTrack}>
+                {running && <Loader2 size={14} className="animate-spin" />}
+                {t('rc3_music_new_track')}
+              </Button>
+            )
+          )}
+        </div>
       </div>
-      {enabled && (
+      {!hasFinished && !enabled && <p className="text-xs text-ink-muted">{t('rc3_music_needs_track')}</p>}
+      {showTracks && (
         <>
           <p className="text-xs text-ink-muted">{t('rc3_music_hint')}</p>
           {short && picked?.lengthSec != null && (

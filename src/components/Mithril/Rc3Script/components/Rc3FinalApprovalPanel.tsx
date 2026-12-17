@@ -45,8 +45,14 @@ export interface Rc3FinalApprovalPanelProps {
   onWithdraw: () => Promise<{ success: boolean; error?: string }>;
 }
 
+/** The approved video's file name, with the extension of the file the export made (`.mov` for a MOV export). */
+export function finalDownloadFileName(videoKey: string): string {
+  const ext = /\.([a-z0-9]+)$/i.exec(videoKey)?.[1]?.toLowerCase();
+  return `rc3-final.${ext === 'mov' ? 'mov' : 'mp4'}`;
+}
+
 function downloadHref(videoKey: string) {
-  return `/api/video/download?s3FileName=${encodeURIComponent(videoKey)}&downloadFileName=${encodeURIComponent('rc3-final.mp4')}`;
+  return `/api/video/download?s3FileName=${encodeURIComponent(videoKey)}&downloadFileName=${encodeURIComponent(finalDownloadFileName(videoKey))}`;
 }
 
 function approvedAtText(approval: Rc3FinalApproval): string {
@@ -120,7 +126,7 @@ export function Rc3FinalApprovalPanel({
               <a
                 className="ml-auto inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink"
                 href={downloadHref(approval.cut.videoKey)}
-                download
+                download={finalDownloadFileName(approval.cut.videoKey)}
               >
                 <Download size={14} aria-hidden />
                 {t('rc3_cut_download')}

@@ -3,16 +3,30 @@
 import { cn } from '@/ui';
 
 /** Expert mode as a labelled switch pill (role="switch"). */
-export function ExpertSwitch({ checked, onChange, label, className }: { checked: boolean; onChange: (checked: boolean) => void; label: string; className?: string }) {
+export function ExpertSwitch({
+  checked,
+  onChange,
+  label,
+  className,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  className?: string;
+  /** Shown but not switchable. */
+  disabled?: boolean;
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
         'group h-9 items-center gap-2.5 rounded-full border px-3 text-small font-medium outline-none transition-colors duration-200',
-        'focus-visible:ring-2 focus-visible:ring-brand-strong/70',
+        'focus-visible:ring-2 focus-visible:ring-brand-strong/70 disabled:cursor-not-allowed disabled:opacity-50',
         checked ? 'border-brand-strong/35 bg-brand/[0.12] text-ink' : 'border-line-strong bg-white/[0.03] text-ink-muted hover:text-ink',
         className,
       )}

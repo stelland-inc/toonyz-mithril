@@ -4352,6 +4352,11 @@ export interface Rc3VideoPlan {
    * a plan made before #1044 loads and exports as before.
    */
   music?: Rc3PlanMusic;
+  /**
+   * The PD's Step 7 timeline (order, trims, fades, volume, speed, splits, copies, deletions). The page writes it
+   * (whole field, no job); missing = the plan's own order with every ready clip whole, as before.
+   */
+  timelineEdit?: Rc3TimelineEdit;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
@@ -4362,6 +4367,34 @@ export interface Rc3VideoPlan {
   /** Set only when the page auto-started this doc right after an approval (#1023). */
   autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
+}
+
+/** One entry of the saved Step 7 timeline, in timeline order. */
+export interface Rc3TimelineEditEntry {
+  /** The entry's id on the timeline: the shot id, or with `#a`/`#b` (a split half) or `#copy…` (a copy). */
+  id: string;
+  shotId: string;
+  /** The draw the entry was edited on (its S3 key). When the shot's clip now uses another draw, the entry is dropped. */
+  videoKey: string;
+  /** Source seconds. */
+  trimIn: number;
+  trimOut: number;
+  playbackRate?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  musicMuted?: boolean;
+}
+
+/**
+ * The PD's Step 7 timeline on the video plan doc. `shots` is every ready clip of the timeline the edit was made on,
+ * with its draw: a shot listed there and missing from `entries` was deleted by the PD; a shot not listed there is new
+ * (it became ready after the edit) and is added in plan order.
+ */
+export interface Rc3TimelineEdit {
+  version: 1;
+  entries: Rc3TimelineEditEntry[];
+  shots: { shotId: string; videoKey: string }[];
 }
 
 /** The music settings on a video plan doc (#1044 D7). */
