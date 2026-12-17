@@ -61,6 +61,7 @@ import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, isRc3ProjectType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { BalanceChip } from "./shared/BalanceChip";
 import { PaidActionConfirmProvider } from "./shared/PaidActionConfirm";
+import { JobActivity } from "./shared/JobActivity";
 import { onFixRequest, revealWhenReady } from "@/lib/nav/fixTarget";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
@@ -300,7 +301,12 @@ function MithrilContent() {
   const hasOwnHeader = currentStageConfig?.component === 'PropDesigner';
 
   // #1053 S13: the live balance chip sits in the title row on every RC3 stage.
-  const balanceChip = isRc3ProjectType(projectType) ? <BalanceChip projectId={currentProjectId} /> : null;
+  const balanceChip = isRc3ProjectType(projectType) ? (
+    <div className="flex items-center gap-2">
+      <JobActivity />
+      <BalanceChip projectId={currentProjectId} />
+    </div>
+  ) : null;
   const isTextToVideo = isTextToVideoType(projectType);
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);

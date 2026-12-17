@@ -12,7 +12,7 @@ import { installPaidFetchGuard, setPaidConfirmer, setPaidGuardMessages } from "@
 import type { PaidActionInfo, PaidKind } from "@/lib/paid/paidActions";
 import { useAccountBalance } from "../hooks/useAccountBalance";
 
-const KIND_KEY: Record<PaidKind, TranslationKey> = {
+export const PAID_KIND_KEYS: Record<PaidKind, TranslationKey> = {
   story_prepare: "paid_kind_story_prepare",
   story_split: "paid_kind_story_split",
   script: "paid_kind_script",
@@ -151,7 +151,7 @@ function PaidActionDialog({
             </div>
 
             <AlertPrimitive.Title className="mt-5 font-display text-[1.6rem] font-medium leading-tight text-ink">
-              {info ? t(KIND_KEY[info.kind]) : ""}
+              {info ? t(PAID_KIND_KEYS[info.kind]) : ""}
             </AlertPrimitive.Title>
             <AlertPrimitive.Description className="mt-2 text-body text-ink-muted">{t("paid_description")}</AlertPrimitive.Description>
 

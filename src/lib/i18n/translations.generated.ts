@@ -6610,6 +6610,15 @@ export const TRANSLATIONS = {
   rc3_go_approve_direction: { ko: "연출 단계에서 연출 검토하기", en: "Review the direction in Direction" },
   rc3_go_approve_storyboard: { ko: "스토리보드 단계에서 장면 검토하기", en: "Review the frames in Storyboard" },
   rc3_go_approve_video: { ko: "영상 단계에서 클립 검토하기", en: "Review the clips in Video" },
+  activity_title: { ko: "작업 현황", en: "Activity" },
+  activity_hint: { ko: "이번 방문에서 시작한 유료 작업입니다. 실제 사용액은 잔액 메뉴에 있습니다.", en: "Paid work started during this visit. Actual spend is in the balance menu." },
+  activity_empty: { ko: "아직 시작한 작업이 없습니다.", en: "Nothing started yet." },
+  activity_state_confirming: { ko: "확인 대기", en: "Waiting for your confirmation" },
+  activity_state_submitting: { ko: "시작하는 중…", en: "Starting…" },
+  activity_state_started: { ko: "시작됨 · 결과는 해당 단계에 표시됩니다", en: "Started · results show on its step" },
+  activity_state_refused: { ko: "시작되지 않음", en: "Not started" },
+  activity_state_cancelled: { ko: "취소함 · 비용 없음", en: "Cancelled · nothing charged" },
+  activity_state_unknown: { ko: "시작 여부 확인 필요 · 해당 단계에서 상태를 확인하세요", en: "Status unknown · check its step before trying again" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

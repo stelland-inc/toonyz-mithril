@@ -130,3 +130,35 @@ describe('guarded fetch', () => {
     expect(res.ok).toBe(true);
   });
 });
+
+describe('paid activity (handoff 4.2)', () => {
+  it('records confirming, then started with the job id; a no is cancelled', async () => {
+    const { getPaidActivity } = await import('./paidGuard');
+    setPaidConfirmer(async () => true);
+    const guarded = createGuardedFetch(async () => ok());
+    await guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getPaidActivity()[0]).toMatchObject({ kind: 'script', state: 'started', jobId: 'j1' });
+    setPaidConfirmer(async () => false);
+    await guarded('/api/rc3-music/orchestrator/submit', post({ projectId: 'p' }));
+    expect(getPaidActivity()[0]).toMatchObject({ kind: 'music', state: 'cancelled' });
+  });
+
+  it('a dropped connection is "unknown", never "failed"; a second press focuses the first', async () => {
+    const { getPaidActivity, onPaidActivityFocus } = await import('./paidGuard');
+    const focused: string[] = [];
+    const off = onPaidActivityFocus((k) => focused.push(k));
+    let release!: (v: boolean) => void;
+    setPaidConfirmer(() => new Promise<boolean>((r) => (release = r)));
+    const guarded = createGuardedFetch(async () => {
+      throw new TypeError('offline');
+    });
+    const first = guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    await guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    expect(focused).toHaveLength(1);
+    release(true);
+    await expect(first).rejects.toThrow('offline');
+    expect(getPaidActivity()[0].state).toBe('unknown');
+    off();
+  });
+});

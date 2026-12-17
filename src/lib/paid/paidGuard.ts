@@ -33,6 +33,50 @@ declare global {
 
 let confirmer: PaidConfirmer | null = null;
 
+/** One paid request as the Activity panel shows it (handoff §4.2 job states). */
+export type PaidActivityState = 'confirming' | 'submitting' | 'started' | 'refused' | 'cancelled' | 'unknown';
+export interface PaidActivity {
+  id: number;
+  kind: PaidActionInfo['kind'];
+  endpoint: string;
+  dedupeKey: string;
+  state: PaidActivityState;
+  at: number;
+  jobId?: string;
+  message?: string;
+}
+const ACTIVITY_LIMIT = 20;
+let activity: PaidActivity[] = [];
+let activitySeq = 0;
+const listeners = new Set<() => void>();
+function emit() {
+  listeners.forEach((l) => l());
+}
+function track(info: PaidActionInfo): number {
+  const id = ++activitySeq;
+  activity = [{ id, kind: info.kind, endpoint: info.endpoint, dedupeKey: info.dedupeKey, state: 'confirming' as const, at: Date.now() }, ...activity].slice(0, ACTIVITY_LIMIT);
+  emit();
+  return id;
+}
+function update(id: number, patch: Partial<PaidActivity>) {
+  activity = activity.map((a) => (a.id === id ? { ...a, ...patch } : a));
+  emit();
+}
+export function subscribePaidActivity(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+export function getPaidActivity(): PaidActivity[] {
+  return activity;
+}
+/** A second press of the same paid work: the panel opens on the request already in progress. */
+type FocusListener = (dedupeKey: string) => void;
+const focusListeners = new Set<FocusListener>();
+export function onPaidActivityFocus(cb: FocusListener): () => void {
+  focusListeners.add(cb);
+  return () => focusListeners.delete(cb);
+}
+
 /** What a refused request says; the provider replaces these with the user's language. */
 export interface PaidGuardMessages {
   cancelled: string;
@@ -90,34 +134,65 @@ export function createGuardedFetch(base: typeof fetch): typeof fetch {
     if (!info) return base(input, init);
 
     if (inFlight.has(info.dedupeKey)) {
+      focusListeners.forEach((l) => l(info.dedupeKey));
       return refusal(409, PAID_DUPLICATE_CODE, messages.inProgress);
     }
     inFlight.add(info.dedupeKey);
+    const entry = track(info);
     try {
       if (!confirmer) {
         // Fail closed: no dialog to ask with means no paid request.
+        update(entry, { state: 'cancelled' });
         return refusal(428, PAID_NO_CONFIRMER_CODE, messages.unconfirmed);
       }
       const ok = await confirmer(info);
-      if (!ok) return refusal(499, PAID_CANCELLED_CODE, messages.cancelled);
+      if (!ok) {
+        update(entry, { state: 'cancelled' });
+        return refusal(499, PAID_CANCELLED_CODE, messages.cancelled);
+      }
+      update(entry, { state: 'submitting', at: Date.now() });
 
       if (typeof window !== 'undefined') {
         (window.__MITHRIL_PAID_LOG__ ??= []).push({ endpoint: info.endpoint, kind: info.kind, at: Date.now() });
       }
+      let response: Response;
       if (isMockMode()) {
         await new Promise((r) => setTimeout(r, 400));
-        return new Response(JSON.stringify({ success: true, jobId: `mock-${newKey()}`, mocked: true }), {
+        response = new Response(JSON.stringify({ success: true, jobId: `mock-${newKey()}`, mocked: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json', 'X-Mithril-Paid-Mock': '1' },
         });
+      } else {
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        if (!headers.has('Idempotency-Key')) headers.set('Idempotency-Key', newKey());
+        try {
+          response = await base(input, { ...init, headers });
+        } catch (error) {
+          // The request may or may not have reached the server: say so, never "failed".
+          update(entry, { state: 'unknown' });
+          throw error;
+        }
       }
-      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      if (!headers.has('Idempotency-Key')) headers.set('Idempotency-Key', newKey());
-      return await base(input, { ...init, headers });
+      void readOutcome(response, entry);
+      return response;
     } finally {
       inFlight.delete(info.dedupeKey);
     }
   };
+}
+
+async function readOutcome(response: Response, entry: number): Promise<void> {
+  try {
+    const data = (await response.clone().json()) as Record<string, unknown>;
+    if (response.ok) {
+      update(entry, { state: 'started', jobId: typeof data.jobId === 'string' ? data.jobId : undefined });
+    } else {
+      const message = typeof data.error === 'string' ? data.error : undefined;
+      update(entry, { state: response.status >= 500 ? 'unknown' : 'refused', message });
+    }
+  } catch {
+    update(entry, { state: response.ok ? 'started' : response.status >= 500 ? 'unknown' : 'refused' });
+  }
 }
 
 /** Wrap `window.fetch` once per page. Safe to call more than once. */
@@ -137,4 +212,5 @@ export function isPaidGuardRefusal(code: unknown): boolean {
 export function __resetPaidGuardForTests(): void {
   inFlight.clear();
   confirmer = null;
+  activity = [];
 }
