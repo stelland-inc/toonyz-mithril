@@ -170,7 +170,7 @@ async function processWindow(
 
   parts.push({ text: prompt });
 
-  const { response, route } = await callText(task, {
+  const { response, route, usage, attempts } = await callText(task, {
     geminiApiKey,
     params: {
       model: MODEL,
@@ -191,6 +191,8 @@ async function processWindow(
   await recordTextCredit({
     model: route.model,
     providerId: route.provider,
+    usage,
+    attempts,
     usageMetadata: response.usageMetadata,
     jobType: "i2v_extract_characters",
   });

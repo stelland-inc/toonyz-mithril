@@ -45,6 +45,8 @@ async def enforce_spend(
     if await service.is_admin(user_id):
         return
     resolved = await ctx() if callable(ctx) else (ctx or {})
+    if job_type == "rc3_script" and "narrative_plan" not in resolved:
+        resolved = {**resolved, "narrative_plan": bool(getattr(get_settings(), "rc4_narrative_plan_enabled", False))}
     estimate = credit_limit.estimate_usd(job_type, resolved)
     doc = await service.get_user_summary(user_id)
     committed = await committed_usd(user_id) if credit_limit.has_grant(doc) else 0.0

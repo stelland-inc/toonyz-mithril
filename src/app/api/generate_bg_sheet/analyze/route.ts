@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
 
     const prompt = bgAnalyzeV1.render({ text, locationGlossary });
 
-    const { response, route } = await callText(TASK, {
+    const { response, route, usage, attempts } = await callText(TASK, {
       params: {
         model: MODEL,
         contents: prompt,
@@ -97,6 +97,8 @@ export async function POST(request: NextRequest) {
     await recordTextCredit({
       model: route.model,
       providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "bg_analyze",
     });

@@ -89,7 +89,7 @@ Evaluate each character's want and need fields. Return JSON.`;
 
   try {
     // One attempt, as the direct SDK call made before the move.
-    const { response, route } = await callText(TASK, {
+    const { response, route, usage, attempts } = await callText(TASK, {
       params: {
         model: MODEL,
         contents,
@@ -106,6 +106,8 @@ Evaluate each character's want and need fields. Return JSON.`;
     await recordTextCredit({
       model: route.model,
       providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "dataset_evaluate",
     });

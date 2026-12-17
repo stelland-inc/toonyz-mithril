@@ -39,6 +39,11 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     "series_video_guide": 0.10,
 }
 
+# 12-17 (Stream B): with ``rc4_narrative_plan_enabled`` Step 2 makes one more call, the narrative analysis of the
+# whole story (and at most one repair): about $0.10-0.25 on gemini-3.8-flash / gpt-6.2-sol for a long chapter. The top
+# of that range, so a refusal is never wrong on the low side; re-tune from the ledger's ``narrative_analysis`` records.
+NARRATIVE_PLAN_USD = 0.25
+
 # Spend gate A4 (P4h-SW-3): the TTS preview's ledger label (``audio_tts.PREVIEW_JOB_TYPE``), estimated by characters.
 TTS_PREVIEW_JOB_TYPE = "audio_tts_preview"
 
@@ -86,7 +91,8 @@ def clip_estimate_usd(duration_sec: float, dialogue_chars: int = 0) -> float:
 def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     """Pre-flight estimate for one submit.
 
-    ``ctx`` carries ``count`` (frames, default 1), or ``duration_sec`` and ``dialogue_chars`` (clip). A storyboard is
+    ``ctx`` carries ``count`` (frames, default 1), or ``duration_sec`` and ``dialogue_chars`` (clip), or
+    ``narrative_plan`` (Step 2 with ``rc4_narrative_plan_enabled``: one more call). A storyboard is
     its text alone: it never draws a keyframe; they are started, and estimated, on their own.
     """
     ctx = ctx or {}
@@ -107,6 +113,9 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         return clip_estimate_usd(
             float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
         )
+    if job_type == "rc3_script" and ctx.get("narrative_plan"):
+        # The caller says whether the narrative plan is on (this module reads no settings).
+        return JOB_ESTIMATE_USD["rc3_script"] + NARRATIVE_PLAN_USD
     return JOB_ESTIMATE_USD.get(job_type, 0.0)
 
 

@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
     while (attempt < MAX_RETRIES) {
       attempt++;
       try {
-        const { response, route } = await callText(task, {
+        const { response, route, usage, attempts } = await callText(task, {
           geminiApiKey: customApiKey,
           params: {
             model: MODEL,
@@ -144,6 +144,8 @@ export async function POST(request: NextRequest) {
         await recordTextCredit({
           model: route.model,
           providerId: route.provider,
+          usage,
+          attempts,
           usageMetadata: response.usageMetadata,
           jobType: "i2v_split_start_end",
         });

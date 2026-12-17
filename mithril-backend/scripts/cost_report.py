@@ -49,6 +49,8 @@ def render(report: dict[str, Any], *, calls: bool) -> str:
         f"(${_usd(t['failed_cost_usd'])}); failed with unknown charge: {t['unknown_exposure_calls']}",
         f"Price tables: {', '.join(report['pricing_versions']) or '-'}",
     ]
+    if report.get("truncated"):
+        lines.append("Only the first records were read: these totals are a lower bound.")
     k, v, a = report["keyframes"], report["videos"], report["approved_images"]
     lines.append(f"Keyframes: {k['drawn']} drawn, ${_usd(k['cost_usd'])} "
                  f"(per drawn keyframe ${_usd(k['cost_per_drawn_keyframe_usd'])})")
@@ -92,13 +94,17 @@ async def run(args: argparse.Namespace) -> None:
     from app.services import cost_report
 
     if args.reconcile:
-        rows = cost_report.reconciliation(await cost_report.day_records(args.reconcile))
+        records, truncated = await cost_report.day_records(args.reconcile)
+        if truncated:
+            print(f"Only the first {cost_report.MAX_RECORDS} records of the day were read.", file=sys.stderr)
+        rows = cost_report.reconciliation(records)
         print(json.dumps(rows, indent=1) if args.json else render_reconciliation(args.reconcile, rows))
         return
-    records = await cost_report.project_records(args.project)
+    records, truncated = await cost_report.project_records(args.project)
     approved = await cost_report.approved_shot_ids(args.project)
     report = {"project_id": args.project,
-              **cost_report.build_report(records, approved_shots=approved, include_calls=args.calls or args.json)}
+              **cost_report.build_report(records, approved_shots=approved, include_calls=args.calls,
+                                         truncated=truncated)}
     print(json.dumps(report, indent=1, ensure_ascii=False) if args.json else render(report, calls=args.calls))
 
 

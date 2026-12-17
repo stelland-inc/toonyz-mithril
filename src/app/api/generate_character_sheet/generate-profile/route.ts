@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
     parts.push({ text: appendStyleLock(prompt, styleLock) });
 
 
-    const { response, route } = await callImage(TASK, {
+    const { response, route, usage, attempts } = await callImage(TASK, {
       geminiApiKey: customApiKey,
       params: {
         model: GEMINI_IMAGE_PRO_MODEL,
@@ -136,7 +136,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          await recordImageCredit({ jobType: "character_sheet_profile", providerId: route.provider });
+          await recordImageCredit({ jobType: "character_sheet_profile", providerId: route.provider, usage, attempts });
           return NextResponse.json({ imageBase64 });
         }
       }

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone
 from functools import partial
 
@@ -393,8 +394,9 @@ async def _stage_generate(
         _call = image_call() if _drawn else None
         _cost = _call["costUsd"] if _call is not None else get_credit_cost(job.type.value, provider_id)
         # 12-17 (cost ledger): the model and usage of the drawn sheet; a vendor sheet at its flat price.
+        # A fresh key per paid draw (a style retry draws again under the same job and prop: a new charge).
         _ctx = cost_ledger.CostContext.from_job(job, task="character_sheet_image",
-                                                call_key=getattr(job, "prop_id", None))
+                                                call_key=f"{getattr(job, 'prop_id', None)}#{uuid.uuid4().hex}")
         _ledger = (image_ledger(job, provider_id, task="character_sheet_image", call=_call, ctx=_ctx) if _drawn
                    else cost_ledger.priced_record(_ctx, provider=provider_id, model=None, cost_usd=_cost,
                                                   estimated=True, task="character_sheet_image",
@@ -574,7 +576,7 @@ async def _stage_head_crop(
         _provider = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
         _call = image_call()
         _ledger = image_ledger(job, _provider, task="character_sheet_head_crop", call=_call,
-                               call_key=getattr(job, "prop_id", None))
+                               call_key=f"{getattr(job, 'prop_id', None)}#{uuid.uuid4().hex}")
         with cost_ledger.ledger_scope(_ledger):
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,

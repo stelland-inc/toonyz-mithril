@@ -68,7 +68,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       characterDescription: character_description,
     });
 
-    const { response, route } = await callText(TASK, {
+    const { response, route, usage, attempts } = await callText(TASK, {
       geminiApiKey: customApiKey,
       params: {
         model: MODEL,
@@ -94,6 +94,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     void recordTextCredit({
       model: route.model,
       providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "manga_detect_character_bbox",
     });

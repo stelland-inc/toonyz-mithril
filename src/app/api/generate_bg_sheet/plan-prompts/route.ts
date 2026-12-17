@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
         ? `\n\nYour previous attempt included the banned word "${lastViolation}" in a prompt. Regenerate all 9 prompts with pure physical description only — no person-associated words.`
         : "";
 
-      const { response, route } = await callText(TASK, {
+      const { response, route, usage, attempts } = await callText(TASK, {
         geminiApiKey: customApiKey,
         params: {
           model: MODEL,
@@ -97,6 +97,8 @@ export async function POST(request: NextRequest) {
       await recordTextCredit({
         model: route.model,
         providerId: route.provider,
+        usage,
+        attempts,
         usageMetadata: response.usageMetadata,
         jobType: "bg_plan_prompts",
       });

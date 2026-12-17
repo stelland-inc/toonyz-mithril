@@ -320,9 +320,10 @@ class CreditsService:
         update_job_doc: bool = True,
         estimated: bool = False,
         ledger: Any = None,
-    ) -> None:
+    ) -> bool:
         """
-        Record a credit transaction for a successful provider API call.
+        Record a credit transaction for a successful provider API call. True when it was charged; False when the
+        same operation's earlier booking stands (nothing charged again).
 
         Writes a transaction document, atomically increments user total, and
         updates the job document with the incurred cost. ``estimated`` marks a
@@ -336,9 +337,11 @@ class CreditsService:
         detailed record (``cost_ledger.CostRecord``: model, usage, task, shot, attempt, request id), or the one of an
         enclosing ``cost_ledger.ledger_scope``; a caller with neither gets a plain record built from these arguments,
         so no booking path is left out of the ledger. The
-        record's id is its operation id, written create-if-absent: when it already exists, the same operation was
-        already booked (a repeated write, another worker), and nothing is charged again. A ledger write that fails
-        for any other reason is logged and the booking goes on (the ledger never breaks a job).
+        record's id is its operation id, written create-if-absent. When it already exists, the earlier booking is read
+        (``cost_ledger.earlier_charge``): its credit row exists, or it is still being written, and nothing is charged
+        again (a warning says so); or it was cut off between its ledger record and its credit row (a crash), and the
+        charge is finished here under the credit row id the record names. A ledger write that fails for any other
+        reason is logged and the booking goes on (the ledger never breaks a job).
         """
         if not bookable_usd(cost_usd):
             raise ValueError("a booked cost must be a finite, non-negative number")
@@ -356,10 +359,17 @@ class CreditsService:
             booked_usd=cost_usd, credit_transaction_id=transaction_id,
         )
         if await cost_ledger.record_operation(record, db=self.db) == cost_ledger.DUPLICATE:
-            logger.info(
-                f"[CREDITS] operation {record.operation_id} was already booked; not charged again (job={job_id})"
-            )
-            return
+            state, earlier_tx = await cost_ledger.earlier_charge(record.operation_id, db=self.db)
+            if state != cost_ledger.CHARGE_LOST or not earlier_tx:
+                logger.warning(
+                    f"[CREDITS] operation {record.operation_id} was already booked ({state}); not charged again "
+                    f"(job={job_id}, ${cost_usd:.4f})"
+                )
+                return False
+            # The earlier booking wrote its ledger record and never its credit row: finish it, under its row id.
+            logger.warning(f"[CREDITS] operation {record.operation_id}: its earlier booking never wrote credit row "
+                           f"{earlier_tx}; charging it now (job={job_id})")
+            transaction_id = earlier_tx
 
         transaction_data = {
             "id": transaction_id,
@@ -452,6 +462,7 @@ class CreditsService:
             f"Recorded credit: user={user_id} job={job_id} "
             f"type={job_type} provider={provider_id} cost=${cost_usd:.4f}"
         )
+        return True
 
     async def is_admin(self, user_id: str) -> bool:
         """True when ``mithrilUsers/{uid}.role == "admin"``; a missing doc is a non-admin (S10a)."""

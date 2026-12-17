@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -215,42 +216,52 @@ async def book_rc3_call(
 ) -> None:
     """12-17 (cost ledger, CONTRACTS §6): book one RC3 text or vision call, one ledger record per attempt.
 
-    ``attempts`` is the provider's ``meta["attempts"]`` list (retries, the Gemini JSON repair and failed attempts
-    each a record; a failed attempt is charged only by the ledger's failure rule). Without it the single call is
-    booked from ``usage`` exactly as before (nothing when there is no usage). Credits are booked under
-    ``"{provider}_text"`` at the record's cost. ``call_key`` tells apart two calls of the same stage in one job (the
-    recorder's S3 key is a good one). Never raises."""
+    ``attempts`` is the provider's attempt list (``StageCall.attempts``, filled through ``CALL_ATTEMPTS``): retries,
+    the Gemini JSON repair and failed attempts each a record; a failed attempt is charged only by the ledger's failure
+    rule. When no attempt carries usage, the call's ``usage`` is its last completed attempt's; with no attempts at all
+    the call is booked from ``usage`` as before (nothing when there is none).
+
+    The credits see the same bookings as before for a call that reports no attempts: ``"{provider}_text"`` at
+    ``get_text_cost`` (an unpriced model keeps that booking; the ledger record carries the flagged estimate). ``call_key``
+    (the recorder's S3 key) makes the records readable; a fresh suffix keeps two calls of one stage apart, and an
+    attempt with the provider's request id is keyed on that id. Never raises."""
     from app.services import cost_ledger
 
     if job is None:
         return
     try:
-        ctx = cost_ledger.CostContext.from_job(job, task=task, call_key=call_key, scene_id=scene_id, shot_id=shot_id)
+        key = f"{call_key or task}#{uuid.uuid4().hex[:12]}"
+        ctx = cost_ledger.CostContext.from_job(job, task=task, call_key=key, scene_id=scene_id, shot_id=shot_id)
         listed = [dict(a) for a in attempts or [] if isinstance(a, dict)]
         completed = [a for a in listed if a.get("status") == "completed"]
         if usage is not None and completed and not any(a.get("usage") is not None for a in completed):
             completed[-1]["usage"] = usage  # the call's usage is its completed attempt's
-        records = cost_ledger.records_from_attempts(
-            ctx, listed, provider=provider_id, model=model, task=task, source="rc3_call"
-        )
-        if usage is not None and not any(r.charged and r.input_tokens is not None for r in records):
-            # No attempt carried the usage (a provider that does not report attempts): book the call as before.
-            number = max([r.attempt for r in records], default=0) + 1 if records else 1
-            records.append(cost_ledger.text_record(
-                ctx, provider=provider_id, model=model, usage=usage, task=task, attempt=number, source="rc3_call"
-            ))
+        records = cost_ledger.records_from_attempts(ctx, listed, provider=provider_id, model=model, task=task,
+                                                    source="rc3_call")
+        if usage is not None and not completed:
+            # No attempt list (a provider that does not report attempts): the call as one record, as before.
+            records.append(cost_ledger.text_record(ctx, provider=provider_id, model=model, usage=usage, task=task,
+                                                   attempt=len(listed) + 1, source="rc3_call"))
     except Exception:
         logger.warning(f"[RC3] could not build the ledger records of {task}", exc_info=True)
         if usage is not None:
             u = cost_ledger.token_usage(usage)
-            await book_rc3_cost(job, f"{provider_id}_text",
-                                get_text_cost(model, u.input_tokens, u.output_tokens, u.thinking_tokens))
+            await book_rc3_cost(job, f"{provider_id}_text", get_text_cost(
+                model, u.input_tokens or 0, u.output_tokens or 0, u.thinking_tokens or 0))
         return
     for record in records:
-        if record.charged:
-            await _book_record(job, f"{record.provider}_text", record)
-        else:
+        if not record.charged:
             await cost_ledger.record_operation(record)
+            continue
+        tokens = cost_ledger.token_usage({"input_tokens": record.input_tokens, "output_tokens": record.output_tokens,
+                                          "thinking_tokens": record.thinking_tokens})
+        # The credits are charged what they always were for this usage (``get_text_cost``); the ledger keeps its own
+        # figure (the cached rate, the long-context tier, an unpriced model's flagged estimate).
+        amount = get_text_cost(record.model or model, tokens.input_tokens or 0, tokens.output_tokens or 0,
+                               tokens.thinking_tokens or 0) if record.cost_source != cost_ledger.PROVIDER_USAGE \
+            else record.cost_usd
+        with ledger_scope(record):
+            await book_rc3_cost(job, f"{record.provider}_text", amount)
 
 
 def image_call() -> dict[str, Any]:
@@ -317,9 +328,8 @@ def image_ledger(job: Any, provider_id: str, *, task: str, call: dict[str, Any] 
 
 async def book_rc3_image_failures(job: Any, provider_id: str, *, task: str, call_key: str | None = None) -> None:
     """12-17: after a failed draw, write the provider's failed attempts (``IMAGE_USAGE["attempts"]``) to the ledger;
-    one charged by the failure rule (usage returned) is booked. Nothing when the provider listed no attempts. A stale
-    attempt of an earlier draw in the same task has the same operation id, so it is never written twice. Never
-    raises."""
+    one charged by the failure rule (usage returned) is booked. Nothing when the provider listed no attempts (each
+    draw starts by clearing ``IMAGE_USAGE``, so an earlier draw's attempts are never read again). Never raises."""
     from app.providers.image.gemini import IMAGE_USAGE
     from app.services import cost_ledger
 
@@ -788,14 +798,11 @@ async def call_stage(
     # 12-17: the provider and model the call actually ran on (``stage_route`` may differ from the caller's).
     provider_id, model = result.provider_id or provider_id, result.model or model
     # #1014: the provider billed these tokens whether or not the reply passes the schema.
-    if usage is not None and recorder.job is not None:
-        await book_rc3_cost(
-            recorder.job,
-            f"{provider_id}_text",
-            get_text_cost(
-                model, usage["inputTokens"], usage["outputTokens"], usage["thinkingTokens"]
-            ),
-        )
+    if recorder.job is not None:
+        # 12-17 (cost ledger): one record per attempt (CALL_ATTEMPTS), the failed ones included; a call that
+        # reports no attempts is booked from its usage exactly as before.
+        await book_rc3_call(recorder.job, provider_id=provider_id, model=model, task=stage, usage=usage,
+                            attempts=result.attempts, call_key=f"{getattr(recorder, 's3_prefix', '')}/{file_name}")
 
     await recorder.record_call(
         stage=stage,

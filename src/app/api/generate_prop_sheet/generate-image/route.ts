@@ -123,7 +123,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
     // Add final prompt
     parts.push({ text: `Final Request: ${finalPrompt}` });
 
-    const { response, route } = await callImage(TASK, {
+    const { response, route, usage, attempts } = await callImage(TASK, {
       geminiApiKey: customApiKey,
       params: {
         model: GEMINI_IMAGE_PRO_MODEL,
@@ -143,7 +143,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
-          await recordImageCredit({ jobType: "prop_design_sheet", providerId: route.provider });
+          await recordImageCredit({ jobType: "prop_design_sheet", providerId: route.provider, usage, attempts });
           return NextResponse.json({ imageBase64: part.inlineData.data });
         }
       }

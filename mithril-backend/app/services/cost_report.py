@@ -131,7 +131,7 @@ def call_row(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_report(records: list[dict[str, Any]], *, approved_shots: Iterable[str] | None = None,
-                 include_calls: bool = True) -> dict[str, Any]:
+                 include_calls: bool = False, truncated: bool = False) -> dict[str, Any]:
     """The project report from its ledger records. ``approved_shots``: the shot ids whose keyframe the person approved
     (None when not known); the cost per approved image then carries every draw of those shots, redraws and failed
     draws included."""
@@ -198,6 +198,8 @@ def build_report(records: list[dict[str, Any]], *, approved_shots: Iterable[str]
             "cost_per_second_usd": round(video_cost / video_seconds, 6) if video_seconds else None,
         },
         "pricing_versions": sorted({str(r.get("pricing_version")) for r in records if r.get("pricing_version")}),
+        # True when the read stopped at ``MAX_RECORDS``: the totals are then a lower bound.
+        "truncated": truncated,
     }
     if include_calls:
         report["calls"] = [call_row(r) for r in sorted(records, key=lambda r: str(r.get("created_at") or ""))]
@@ -256,34 +258,54 @@ def reconciliation(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-async def project_records(project_id: str, *, db: Any = None) -> list[dict[str, Any]]:
-    """Every ledger record of ``project_id`` (one equality filter: no composite index needed)."""
-    client = db if db is not None else cost_ledger.get_db()
-    query = client.collection(cost_ledger.COLLECTION).where("project_id", "==", project_id)
-    return [snap.to_dict() or {} async for snap in query.stream()]
+# The most records one report reads (a project's whole video is a few thousand calls); past it the report says so.
+MAX_RECORDS = 20_000
 
 
-async def day_records(day: str, *, db: Any = None) -> list[dict[str, Any]]:
-    """Every ledger record written on ``day`` (YYYY-MM-DD, UTC), all projects: the reconciliation view's input."""
+async def _read(query: Any, limit: int) -> tuple[list[dict[str, Any]], bool]:
+    records = [snap.to_dict() or {} async for snap in query.limit(limit + 1).stream()]
+    return records[:limit], len(records) > limit
+
+
+async def project_records(project_id: str, *, db: Any = None,
+                          limit: int = MAX_RECORDS) -> tuple[list[dict[str, Any]], bool]:
+    """The ledger records of ``project_id`` (one equality filter: no composite index needed), at most ``limit``, and
+    whether there were more."""
     client = db if db is not None else cost_ledger.get_db()
-    query = client.collection(cost_ledger.COLLECTION).where("created_date", "==", day)
-    return [snap.to_dict() or {} async for snap in query.stream()]
+    return await _read(client.collection(cost_ledger.COLLECTION).where("project_id", "==", project_id), limit)
+
+
+async def day_records(day: str, *, db: Any = None, limit: int = MAX_RECORDS) -> tuple[list[dict[str, Any]], bool]:
+    """The ledger records written on ``day`` (YYYY-MM-DD, UTC), all projects, at most ``limit``, and whether there
+    were more: the reconciliation view's input."""
+    client = db if db is not None else cost_ledger.get_db()
+    return await _read(client.collection(cost_ledger.COLLECTION).where("created_date", "==", day), limit)
+
+
+def _when(value: Any) -> str:
+    """A stored time as sortable text (a Firestore timestamp or an ISO string); "" when there is none."""
+    if value is None:
+        return ""
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
 async def approved_shot_ids(project_id: str, *, db: Any = None) -> set[str] | None:
-    """The shots of ``project_id`` whose keyframe carries an approval, read from the RC3 frame docs
-    (``projects/{p}/rc3Runs/*/directions/*/storyboards/*/frames/*``). None when they cannot be read (the report then
-    says the approved-image cost is not known rather than guessing it)."""
+    """The shots of ``project_id`` whose keyframe is approved in the latest storyboard that holds the shot (by the
+    storyboard's ``createdAt``, across ``projects/{p}/rc3Runs/*/directions/*/storyboards/*/frames/*``): an approval in
+    an older storyboard the run moved on from does not count. None when they cannot be read (the report then says the
+    approved-image cost is not known rather than guessing it)."""
     try:
         client = db if db is not None else cost_ledger.get_db()
-        shots: set[str] = set()
+        latest: dict[str, tuple[str, bool]] = {}
         runs = client.collection("projects").document(project_id).collection("rc3Runs")
         async for run in runs.stream():
             async for direction in run.reference.collection("directions").stream():
                 async for board in direction.reference.collection("storyboards").stream():
+                    when = _when((board.to_dict() or {}).get("createdAt"))
                     async for frame in board.reference.collection("frames").stream():
-                        if (frame.to_dict() or {}).get("approval"):
-                            shots.add(frame.id)
-        return shots
+                        approved = bool((frame.to_dict() or {}).get("approval"))
+                        if frame.id not in latest or when >= latest[frame.id][0]:
+                            latest[frame.id] = (when, approved)
+        return {shot for shot, (_, approved) in latest.items() if approved}
     except Exception:
         return None
