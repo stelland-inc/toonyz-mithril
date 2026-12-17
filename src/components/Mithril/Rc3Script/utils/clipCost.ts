@@ -47,3 +47,16 @@ export function revoiceEstimate(
 export function formatUsd(usd: number): string {
   return usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
 }
+
+/**
+ * Handoff P1-6: what making every clip of a plan once is estimated at, from the server's per-second rate and each plan
+ * job's length. One render per clip (retries of lip-synced lines can add more); null when the rate is unknown.
+ */
+export function planClipsEstimate(
+  rates: Rc3ClipCostRates | null | undefined,
+  jobs: ReadonlyArray<{ request_duration_sec?: number | null }> | null | undefined
+): number | null {
+  if (!rates || !(rates.usdPerSec > 0) || !jobs || jobs.length === 0) return null;
+  const seconds = jobs.reduce((sum, job) => sum + (job.request_duration_sec && job.request_duration_sec > 0 ? job.request_duration_sec : 0), 0);
+  return seconds > 0 ? seconds * rates.usdPerSec : null;
+}

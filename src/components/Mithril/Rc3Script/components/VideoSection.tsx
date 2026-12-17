@@ -79,7 +79,7 @@ import {
   VOICE_PREPARE_FAILED,
 } from "../utils/video";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
-import { formatUsd, makeAgainEstimate, revoiceEstimate } from "../utils/clipCost";
+import { formatUsd, makeAgainEstimate, planClipsEstimate, revoiceEstimate } from "../utils/clipCost";
 import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
 import type { Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
 import {
@@ -1135,6 +1135,7 @@ function PlanDetail({
   }).length;
   const toRenderCount = shotIds.length - keptCount - shotIds.filter((id) => changedShots.has(id)).length;
   const spent = spentUsd(clips);
+  const plannedClipsUsd = planClipsEstimate(planConfig?.clipCost, plan.plan?.jobs);
   const beatTexts = beatTextById(run.script);
   const dialogueBeats = dialogueBeatIds(run.script);
   const saveDelivery = (jobId: string, tag: string) =>
@@ -1387,6 +1388,18 @@ function PlanDetail({
               {t("rc3_video_cap")}: <span className="font-mono text-xs text-ink">${plan.budgetUsd.toFixed(2)}</span>{" "}
               · {t("rc3_video_spent")}: <span className="font-mono text-xs text-ink">${spent.toFixed(2)}</span>
             </div>
+            {/* Handoff P1-6: what the plan's clips are estimated at against the budget (text: the page keeps one bar). */}
+            {plannedClipsUsd !== null && (
+              <p
+                className={cn("text-xs leading-relaxed", plannedClipsUsd > plan.budgetUsd ? "text-status-draft" : "text-ink-subtle")}
+                data-testid="video-planned-cost"
+              >
+                {interpolate(
+                  t(plannedClipsUsd > plan.budgetUsd ? "rc3_video_planned_over" : "rc3_video_planned"),
+                  { amount: formatUsd(plannedClipsUsd), cap: formatUsd(plan.budgetUsd) }
+                )}
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <div className={metaLabel}>{t("rc3_video_length")}</div>

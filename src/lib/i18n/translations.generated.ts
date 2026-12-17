@@ -6695,6 +6695,8 @@ export const TRANSLATIONS = {
   rc3_step3_guide_review_done: { ko: "모든 설정화가 그려졌습니다.", en: "Every sheet has a picture." },
   rc3_step3_guide_review_left: { ko: "그림이 없는 항목 {n}개", en: "{n} still without a picture" },
   rc3_step3_guide_review_hint: { ko: "누르면 해당 카드로 이동합니다. 장면에 나오지 않는 인물은 그리지 않아도 됩니다.", en: "Open one to go to its card. People who never appear in a scene can stay without a picture." },
+  rc3_video_planned: { ko: "모든 클립을 한 번씩 만들면 약 {amount}로 예상됩니다 (최대 {cap}).", en: "Making every clip once is estimated at about {amount} (limit {cap})." },
+  rc3_video_planned_over: { ko: "모든 클립을 한 번씩 만들면 약 {amount}로 예상되어 최대 예산 {cap}보다 많습니다. 한도에 닿으면 클립 생성이 멈춥니다.", en: "Making every clip once is estimated at about {amount}, above your {cap} limit. Clips stop when the limit is reached." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
