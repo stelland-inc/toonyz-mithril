@@ -8,6 +8,7 @@ import { uploadI2VCharacterRefImage, uploadI2VCharacterSheetImage, deleteI2VChar
 import { useCostTracker } from '../../CostContext';
 import { recordPromptProvenance } from '../../services/firestore';
 import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
+import { withAdultHeader } from '@/lib/ai/adultRequest';
 
 interface UseCharacterRosterParams {
   projectId: string | null;
@@ -15,6 +16,8 @@ interface UseCharacterRosterParams {
   cropPanelFromSource: (url: string, box2d: number[], w: number, h: number) => Promise<string>;
   customApiKey?: string;
   toast: (opts: { title: string; description?: string; variant?: 'default' | 'destructive' }) => void;
+  /** 12-17: the project is adult (NSFW); its palette read stays on Gemini (X-Mithril-Adult header). */
+  isNsfw?: boolean;
 }
 
 interface UseCharacterRosterReturn {
@@ -172,6 +175,7 @@ export function useCharacterRoster({
   cropPanelFromSource,
   customApiKey,
   toast,
+  isNsfw = false,
 }: UseCharacterRosterParams): UseCharacterRosterReturn {
   const [roster, setRoster] = useState<CharacterRosterEntry[]>([]);
   const [isMutating, setIsMutating] = useState(false);
@@ -574,7 +578,7 @@ export function useCharacterRoster({
 
       const res = await fetch('/api/manga/suggest-palette', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withAdultHeader({ 'Content-Type': 'application/json' }, isNsfw),
         body: JSON.stringify({ characters, artDirection, apiKey: customApiKey }),
       });
 
@@ -613,7 +617,7 @@ export function useCharacterRoster({
     } finally {
       setIsSuggestingPalette(false);
     }
-  }, [projectId, roster, artDirection, customApiKey, toast]);
+  }, [projectId, roster, artDirection, customApiKey, toast, isNsfw]);
 
   const updateColor = useCallback(async (characterId: string, role: string, hex: string) => {
     if (!projectId) return;

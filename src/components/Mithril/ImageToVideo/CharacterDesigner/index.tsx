@@ -4,7 +4,7 @@ import { PageLoading } from "../../shared/PageLoading";
 import { Check, AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
 import { useMithril } from '../../MithrilContext';
 import { useToast } from '@/hooks/use-toast';
-import { getStageIdByKey } from '../../config/projectTypes';
+import { getProjectTypeConfig, getStageIdByKey } from '../../config/projectTypes';
 import { useCharacterDesigner } from './useCharacterDesigner';
 import CharacterRosterPanel from './CharacterRosterPanel';
 import { Button } from '@/components/shadcnUI/Button';
@@ -47,6 +47,7 @@ export default function CharacterDesigner() {
     projectId: currentProjectId,
     customApiKey: customApiKey ?? undefined,
     toast,
+    isNsfw: getProjectTypeConfig(projectType).isNsfw,
   });
 
   const goToImageSplitter = () => {

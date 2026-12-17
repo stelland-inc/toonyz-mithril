@@ -18,6 +18,7 @@
  * Read on every call, server only.
  */
 
+import { ADULT_HEADER } from '@/lib/ai/adultRequest';
 import { OPENAI_IMAGE_MODEL } from '@/lib/ai/openaiImage';
 
 export { OPENAI_IMAGE_MODEL };
@@ -182,8 +183,8 @@ export function keyEnvName(provider: AiProvider): string {
   return provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY';
 }
 
-/** The header a page of an adult (NSFW) project may send instead of a body flag. */
-export const ADULT_HEADER = 'X-Mithril-Adult';
+/** The header a page of an adult (NSFW) project may send instead of a body flag (`adultRequest.ts`, client-safe). */
+export { ADULT_HEADER };
 
 /**
  * Whether a request is for an adult (NSFW) project: the body's `isNsfw: true` (the flag the manga pages already
