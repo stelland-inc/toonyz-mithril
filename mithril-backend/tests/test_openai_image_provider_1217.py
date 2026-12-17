@@ -216,3 +216,37 @@ def test_no_other_module_draws_with_the_gemini_provider_directly():
         if re.search(r"(?<!draw_provider\()gemini_image_provider\.generate_image\(", path.read_text()):
             found.append(str(path.relative_to(APP)))
     assert found == []
+
+
+def test_object_sheets_drawn_by_openai_show_the_object_alone():
+    from app.workers.handlers.prop_design_sheet_generation import OBJECT_ONLY, object_only
+
+    prompt = ("anime 2d style white background. 2d anime white product sheet of 은검 in Modern setting, a silver sword, "
+              "front view, side view, top view, high quality, character design sheet style, shading detail, no text.")
+    out = object_only(prompt)
+    assert "character design sheet style" not in out and "object design sheet layout" in out
+    assert out.endswith(OBJECT_ONLY) and "no people" in out
+
+
+@pytest.mark.asyncio
+async def test_the_object_rule_is_added_only_when_openai_draws(monkeypatch):
+    from app.workers.handlers import prop_design_sheet_generation as handler
+
+    sent = []
+
+    class _Provider:
+        def validate_request(self, request):
+            return None
+
+        async def generate_image(self, request, api_key):
+            sent.append(request.prompt)
+            return PNG
+
+    monkeypatch.setattr(handler, "draw_provider", lambda default: _Provider())
+    job = SimpleNamespace(id="j", prop_category="object", aspect_ratio="16:9", prompt="product sheet of a cup, "
+                          "character design sheet style")
+    for provider in ("gemini", "openai"):
+        monkeypatch.setattr(handler, "draw_provider_id", lambda: provider)
+        await handler._generate_with_gemini(job, [], [], [], [], "k")
+    assert sent[0] == job.prompt  # the Gemini path sends the prompt as it was
+    assert sent[1] == handler.object_only(job.prompt)

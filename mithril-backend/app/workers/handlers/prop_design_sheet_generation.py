@@ -430,6 +430,21 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
         raise classify_exception(e)
 
 
+# 12-17: OpenAI reads the object prompt's "product sheet ... character design sheet style" as a sheet with people in it
+# (both prop sheets of the first OpenAI run showed people beside the object). With OpenAI drawing, an object sheet
+# shows the object alone. The Gemini path is unchanged.
+OBJECT_ONLY = (
+    "Show only the object itself: no people, no characters, no faces, no hands, no bodies and no figures anywhere on "
+    "the sheet, not even someone wearing, holding or using it."
+)
+
+
+def object_only(prompt: str) -> str:
+    """``prompt`` for an object sheet drawn by OpenAI: "character design sheet style" becomes "object design sheet
+    layout", and the object-only line is added."""
+    return f"{prompt.replace('character design sheet style', 'object design sheet layout')} {OBJECT_ONLY}"
+
+
 async def _generate_with_gemini(
     job: JobDocument,
     anchor_images: list[bytes],
@@ -464,6 +479,8 @@ async def _generate_with_gemini(
             correction=job.edit_correction or "",
         )
         prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
+    elif job.prop_category != "character" and draw_provider_id() == "openai":
+        prompt = object_only(prompt)
 
     request = ImageGenerateRequest(
         prompt=prompt,
