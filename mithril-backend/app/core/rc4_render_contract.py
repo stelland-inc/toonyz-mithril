@@ -156,6 +156,9 @@ def facts(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, dict[st
         "inView": in_view, "objects": objects, "openings": openings,
         "people": [{"entityId": c.get("entityId"), "height": c.get("height")} for c in record.get("cast") or []],
         "worldDigest": digest(world_text), "base": base,
+        # Story-world audit (2026-12-17): what of a far room shows through each open doorway, and what the walls hide;
+        # only when the camera sees through one (a snapshot without a doorway in view keeps its digest).
+        **({"beyond": beyond} if (beyond := wm.beyond(record, plan)) else {}),
     }
 
 
@@ -575,16 +578,61 @@ def finish_words(record: dict[str, Any], rooms: dict[str, dict[str, Any]] | None
 # --- the request text ------------------------------------------------------------------------------------------------
 
 
+STORY_HEAD = ("STORY (the approved Direction for this shot: what happens and why. This frame is the shot's first "
+              "moment; where the storyboard text below disagrees, STORY wins):")
+NO_STORY = "RC_NO_STORY"  # a note: people in frame, and no approved purpose or acting says what they do or why
+_STORY_FIELDS = (("purpose", "What this shot is for"), ("entry_state", "The first moment (draw this)"),
+                 ("focus", "What the audience must see"), ("composition", "Composition"))
+
+
+def _said(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def story_block(shot: dict[str, Any] | None, names: dict[str, str] | None) -> str | None:
+    """Story-world audit (2026-12-17): the Direction's own words for the shot (what it is for, its first moment, each
+    person's acting over the shot, what the audience must see, the composition), approved at Step 4, or None when it
+    has none. Before, only 05's prose and staging's cues reached the image model, and Shot 12 of a real run lost the
+    foot in the door gap, the palm on the door's edge and the look through the gap, so the two people were drawn apart
+    with nothing between them. The end state and the camera move are left out: the keyframe is the first moment."""
+    if not isinstance(shot, dict):
+        return None
+    lines = [f"- {label}: {_said(shot.get(field))}" for field, label in _STORY_FIELDS[:2] if _said(shot.get(field))]
+    for a in shot.get("acting") or []:
+        if isinstance(a, dict) and _said(a.get("instruction")):
+            who = (names or {}).get(str(a.get("actor_ref"))) or str(a.get("actor_ref") or "someone")
+            lines.append(f"- {who}, over the shot (this frame is its start): {_said(a['instruction'])}")
+    lines += [f"- {label}: {_said(shot.get(field))}" for field, label in _STORY_FIELDS[2:] if _said(shot.get(field))]
+    return "\n".join([STORY_HEAD, *lines]) if lines else None
+
+
+def story_findings(shot: dict[str, Any] | None, performance: str | None, people: list[str],
+                   shot_id: str) -> list[dict[str, Any]]:
+    """``NO_STORY`` (a note) when people are in frame and neither the Direction's purpose or acting nor a performance
+    intent says what they do or why: the picture can only pose them."""
+    from app.core import rc4_fact_gate as gate
+
+    shot = shot if isinstance(shot, dict) else {}
+    approved = bool(_said(shot.get("purpose")) or any(isinstance(a, dict) and _said(a.get("instruction"))
+                                                       for a in shot.get("acting") or []))
+    intended = bool(performance and re.search(r"\b(?:Over the shot|Intent):", performance))
+    if not people or approved or intended:
+        return []
+    return [gate._finding(NO_STORY, "step4", shot_id,
+                          f"{shot_id}: nothing approved says what the people in frame do or why (no purpose, acting or "
+                          "intent in the Direction); the picture can only pose them.")]
+
+
 def keyframe_text(*, constraints: str | None, look: str | None, world: str | None, extras: str | None,
                   staging: str | None, lasting: str | None, moment: str | None, framing: str | None,
                   prose: str | None, performance: str | None, abilities: str | None,
-                  rules: list[str]) -> str:
+                  rules: list[str], story: str | None = None, blocking: str | None = None) -> str:
     """The keyframe request's text in two sections: FACTS (what exists and where: constraints, LOOK, WORLD/SCALE with
     its out-of-frame line, the story state STAGING sets, lasting states) and SHOT (the first moment, FRAMING, the
-    screened prose, PERFORMANCE, an ability's look), then the rules."""
+    Direction's STORY, the BLOCKING distances, the screened prose, PERFORMANCE, an ability's look), then the rules."""
     world_text = "\n".join(x for x in (world, extras) if x)
     fact_parts = [x for x in (constraints, look, world_text, staging, lasting) if x]
-    shot_parts = [x for x in (moment, framing, prose, performance, abilities) if x]
+    shot_parts = [x for x in (moment, framing, story, blocking, prose, performance, abilities) if x]
     out = [FACTS_HEAD, *fact_parts, SHOT_HEAD, *shot_parts]
     rule_lines = [r for r in rules if r]
     if rule_lines:

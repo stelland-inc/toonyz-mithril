@@ -155,6 +155,8 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          "RC_PROSE_LOOK": NOTE, "RC_UNAPPROVED_BLOCK": NOTE, "RC_OBJECT_REFERENCE_MISSING": HOLD,
          "RC_OBJECT_REFERENCE_STALE": HOLD, "RC_REFERENCE_BUDGET": HOLD, "RC_KEYFRAME_UNCOMPILED": HOLD,
          "RC_KEYFRAME_STALE": HOLD, "RC_CONTRACT_UNAVAILABLE": HOLD,
+         # Story-world audit (2026-12-17): people in frame with nothing approved saying what they do or why
+         "RC_NO_STORY": NOTE,
          # Slice 5 (``rc4_visual_facts``): a clip whose keyframe did not pass its hard fact checks
          "VF_KEYFRAME_FAILED": HOLD, "VF_KEYFRAME_UNCHECKED": HOLD}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",

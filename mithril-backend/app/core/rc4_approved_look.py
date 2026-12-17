@@ -301,6 +301,49 @@ def looks_of(package: dict[str, Any], script_ids: Any, scene_id: str | None,
     return looks, sources, fallback
 
 
+# Story-world audit (2026-12-17): approved hair written in Korean only ("hair colour 검은색") reached the image model with
+# no English word for it, and one of three keyframes drew both people's hair in other colours from the same pictures.
+# The English words are added beside the approved ones, never in their place ("검은색 (black)"). Every Korean hair
+# word ``rc3_visual_qa`` and ``rc4_visual_facts`` read has its English word here (a test keeps them in step).
+HAIR_EN = (("짙은", "dark"), ("어두운", "dark"), ("밝은", "light"), ("검은", "black"), ("검정", "black"), ("흑발", "black"),
+           ("까만", "black"), ("갈색", "brown"), ("밤색", "chestnut brown"), ("금발", "blonde"), ("노란", "blonde"),
+           ("은발", "silver"), ("은색", "silver"), ("회색", "grey"), ("백발", "white"), ("흰", "white"),
+           ("하얀", "white"), ("붉은", "red"), ("빨간", "red"), ("적발", "red"), ("장발", "long"), ("긴", "long"),
+           ("어깨", "shoulder-length"), ("중간", "medium-length"), ("단발", "short bob"), ("짧은", "short"),
+           ("곱슬", "curly"), ("생머리", "straight"), ("웨이브", "wavy"), ("묶은", "tied"), ("포니테일", "ponytail"))
+_HANGUL_RE = re.compile(r"[가-힣]")
+
+
+def english_hair(words: Any) -> str:
+    """The English words for approved hair written in Korean, in the order they are written ("은발에 가까운 회색" →
+    "silver grey"); "" when the words are not Korean, already carry English, or name nothing ``HAIR_EN`` knows."""
+    text = str(words or "")
+    if not _HANGUL_RE.search(text) or re.search(r"[A-Za-z]", text):
+        return ""
+    found: list[tuple[int, str]] = []
+    taken: list[tuple[int, int]] = []
+    for mark, english in sorted(HAIR_EN, key=lambda m: -len(m[0])):  # 장발 before 긴, 은발 before 발
+        for m in re.finditer(re.escape(mark), text):
+            if not any(a <= m.start() < b for a, b in taken):
+                found.append((m.start(), english))
+                taken.append((m.start(), m.end()))
+    said = list(dict.fromkeys(e for _, e in sorted(found)))
+    return " ".join(said)
+
+
+def _glossed(words: Any) -> str:
+    english = english_hair(words)
+    return f"{words} ({english})" if english else str(words)
+
+
+def label_with_hair(label: str, look: dict[str, Any] | None) -> str:
+    """A character picture's label with the person's approved hair after it ("Mina's face (approved hair: 검은색
+    (black), 어깨 길이 (shoulder-length))"); the label as it was when the look states no hair."""
+    parts = (look or {}).get("parts") or {}
+    hair = ", ".join(_glossed(parts[f]) for f in ("hairColour", "hairStyle") if parts.get(f))
+    return f"{label} (approved hair: {hair})" if hair and label else label
+
+
 def body(look: dict[str, Any], costume: bool = True) -> str:
     """The words of one approved look, in the card line's order and form; "" when nothing is left to say."""
     parts = dict(look.get("parts") or {})
@@ -312,7 +355,7 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
             parts.pop(field, None)
     if look.get(CLASSED):
         return "\n".join(line_ for line_ in (_identity(parts), "; ".join(_wearing(parts))) if line_)
-    hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
+    hair = ", ".join(_glossed(parts[f]) for f in ("hairColour", "hairStyle") if parts.get(f))
     # C4: the gender word first, next to the age ("female; age early 20s"); never a face word, so a hidden face keeps it.
     out = [parts[records.GENDER]] if parts.get(records.GENDER) else []
     out += [f"age {parts['apparentAge']}"] if parts.get("apparentAge") else []
@@ -345,7 +388,8 @@ _IDENTITY_WORDS = ((records.GENDER, "{}"), ("hairColour", "hair colour {}"), ("e
 def _identity(parts: dict[str, Any]) -> str:
     """CC-5: a classed look's identity line: who the person is in every shot (anchors), then what holds for this age
     (state anchors). A mark is said as a phrase (PV12-F3); a hidden face's words are already gone."""
-    return "; ".join(words.format(parts[field]) for field, words in _IDENTITY_WORDS if parts.get(field))
+    return "; ".join(words.format(_glossed(parts[field]) if field in ("hairColour", "hairStyle") else parts[field])
+                     for field, words in _IDENTITY_WORDS if parts.get(field))
 
 
 def line(name: str, look: dict[str, Any], costume: bool = True) -> str:

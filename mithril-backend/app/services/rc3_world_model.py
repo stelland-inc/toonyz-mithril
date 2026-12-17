@@ -187,8 +187,11 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         ref = pinned(pic)
         if ref:
             label = rooms.get(beyond["room"], {}).get("label") or beyond["room"]
+            # Story-world audit (2026-12-17): taken from inside that room, it shows things this camera cannot see
+            # (a bed copied through the front door); WORLD says what of the room shows through the doorway.
             out.append({**ref, "name": f"the {label} beyond the open doorway, seen from this side: only how it looks "
-                                       "(walls, floor, light), never the camera or the layout of this frame",
+                                       "(walls, floor, light), never the camera or the layout of this frame, nor which "
+                                       "of its things show through the doorway: WORLD says that",
                         "world": "beyond"})
     sources: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:

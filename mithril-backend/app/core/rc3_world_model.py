@@ -1115,6 +1115,10 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
                     words += f" ({described})"
             parts.append(words)
         lines.append("- In view, left to right: " + "; ".join(parts) + ".")
+    if builder_record(record):
+        # Story-world audit (2026-12-17): the room behind an open door is the same from every camera of the place, and
+        # people who face each other across it are drawn at the distance the plan puts them.
+        lines.extend(f"- {line}" for line in beyond_lines(record, plan))
     behind = plan.get("behind") or []
     if behind:
         lines.append(f"- Behind the camera, so never in this frame: {', '.join(behind)}.")
@@ -1172,11 +1176,19 @@ def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16
     pose = pose_of(cam)
     objects = {o["objectId"]: o for o in record.get("objects") or []}
     out: list[str] = []
+    # Story-world audit: a thing seen through a doorway is placed in the doorway, not in the frame ("the bathroom door:
+    # in the bottom of the frame" was drawn as a second door straight ahead).
+    through = {t["id"]: (b["label"], t["where"]) for b in beyond(record, plan) for t in b["seen"]}
     for it in (plan.get("view") or {}).get("items") or []:
         box = it.get("box")
         if it["kind"] not in ("object", "opening") or not box or it.get("doorOf"):
             continue  # a doorway's own leaf is the doorway: named once
         vc = (max(box["v0"], 0.0) + min(box["v1"], 1.0)) / 2
+        if it["id"] in through:
+            door, where = through[it["id"]]
+            out.append(f"{it['label']}: inside the {door}'s doorway, "
+                       + ("in its middle" if where == "middle" else f"at its {where} side"))
+            continue
         line = f"{it['label']}: in the {_frame_spot(box['uc'], vc)} of the frame"
         o = objects.get(it["id"]) if it["kind"] == "object" else None
         # Final review F1: the ends are named only for an approved facing (a placement with no rotation is described by
@@ -1216,6 +1228,227 @@ def closed_beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 
         if box and box["area"] >= 0.002 and not _wall_between(record, pose, mid, o):
             out.append(str(o.get("label") or "door"))
     return out
+
+
+# --- what shows through an open doorway, and where the people stand (story-world audit, 2026-12-17) -----------------
+#
+# Three real keyframes of one corridor drew the room behind its open front door two ways: a bed seen through the door
+# (copied from the far room's picture, taken from inside that room, which this camera cannot see) and a second door
+# straight ahead (the far room's bathroom door, which stands on that room's side wall and is seen almost from its edge).
+# WORLD said only "the bathroom door (in the flat, seen through the opening)". It now says which wall each thing beyond
+# a doorway stands on as this camera looks, where in the doorway it falls, and which key things of that room the walls
+# beside the doorway hide, so every camera of the place shows the same room behind the same door.
+
+FACING = 0.64  # cos 50 degrees: a wall at least this square to the camera's line faces the camera
+EDGE_ON = 0.35  # a side wall turned less than this towards the camera is seen almost from its edge
+WALL_NEAR = 0.2  # metres: a thing this close to a wall of its room stands against it
+HIDDEN_CATEGORIES = ("furniture", "structural", None)  # what is named when hidden (not lamps or ceiling fixtures)
+HIDDEN_MAX = 6
+TALK_RANGE = 2.0  # metres: two people this close are within talking distance
+WALL_WORDS = {"far": "on its far wall, facing the camera", "left": "on its left-hand wall",
+              "right": "on its right-hand wall"}
+
+
+def wall_side(record: dict[str, Any], obj: dict[str, Any], pose: dict[str, Any]) -> tuple[str | None, bool]:
+    """Which wall of its own room a fixed thing stands against, in this camera's terms: ``"far"`` (the wall facing the
+    camera), ``"left"`` or ``"right"`` (a side wall as the camera looks), or None (it stands free, or on a wall turned
+    away); and whether that wall is seen almost from its edge (a door on it shows as a narrow sliver, never face on)."""
+    room = _rooms(record).get(obj.get("room"))
+    if not room:
+        return None, False
+    poly = room["polygon"]
+    centre = _centre(obj)
+    best: tuple[float, Any, Any] | None = None
+    for i in range(len(poly)):
+        a, b = tuple(poly[i]), tuple(poly[(i + 1) % len(poly)])
+        d = _point_segment(centre, a, b)
+        if d <= WALL_NEAR and (best is None or d < best[0]):
+            best = (d, a, b)
+    if best is None:
+        return None, False
+    _, a, b = best
+    ex, ey = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(ex, ey) or 1.0
+    nx, ny = -ey / length, ex / length
+    mid = ((a[0] + b[0]) / 2 + nx * 0.05, (a[1] + b[1]) / 2 + ny * 0.05)
+    if not point_in_polygon(mid, poly):  # the wall's face points into its own room
+        nx, ny = -nx, -ny
+    fx, fy = _forward(pose["yaw"])
+    rx, ry = _right(pose["yaw"])
+    facing = -(nx * fx + ny * fy)
+    side = nx * rx + ny * ry
+    if facing >= FACING:
+        return "far", False
+    edge_on = abs(facing) < EDGE_ON
+    if side >= 0.5:
+        return "left", edge_on  # its face looks to the camera's right: the wall is on the left
+    if side <= -0.5:
+        return "right", edge_on
+    return None, edge_on
+
+
+HIDDEN_MARGIN = 0.15  # metres: a thing is named hidden only when no point of it, pushed this far out, is in sight
+
+
+def _clearly_hidden(record: dict[str, Any], pose: dict[str, Any], obj: dict[str, Any], doors: dict[str, str],
+                    aspect: float) -> bool:
+    """True when no part of ``obj`` is in this camera's sight, with a margin: its centre, its corners and its corners
+    pushed ``HIDDEN_MARGIN`` m outwards are all behind a wall or outside the frame. A thing the view leaves out by a
+    few centimetres is not named hidden, so a picture showing its edge is never called wrong for it."""
+    cx, cy = _centre(obj)
+    if obj.get("corners"):
+        corners = [(float(c[0]), float(c[1])) for c in obj["corners"]]
+    else:
+        x0, y0, x1, y1 = obj["box"]
+        corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+    pushed = []
+    for x, y in corners:
+        d = math.hypot(x - cx, y - cy) or 1.0
+        pushed.append((x + (x - cx) / d * HIDDEN_MARGIN, y + (y - cy) / d * HIDDEN_MARGIN))
+    z = obj.get("z") or [0.0, 1.0]
+    for t in [(cx, cy), *corners, *pushed]:
+        if blocked(record, (pose["x"], pose["y"]), t, doors):
+            continue
+        if any(p is not None and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02
+               for p in (project(pose, (t[0], t[1], h), aspect) for h in z)):
+            return False
+    return True
+
+
+def _footprint(obj: dict[str, Any]) -> float:
+    x0, y0, x1, y1 = obj["box"]
+    return abs(x1 - x0) * abs(y1 - y0)
+
+
+def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[dict[str, Any]]:
+    """For each open or ajar doorway in view into another room: ``{openingId, label, room, roomLabel, seen, hidden}``.
+    ``seen``: each fixed thing of that room this camera sees through the doorway, with the wall it stands on as the
+    camera looks (``wall``: far, left, right or None; ``edgeOn``) and where it falls in the doorway (``where``: left,
+    middle, right). ``hidden``: the key things of that room this camera does not see (the walls beside the doorway hide
+    them), largest first, at most ``HIDDEN_MAX``. From the record and the solved camera alone: every shot of the place
+    gets the same room behind the same door."""
+    if not isinstance(plan, dict) or not plan.get("camera") or not builder_record(record):
+        return []
+    seen = plan.get("view") or {}
+    camera_room = seen.get("cameraRoom")
+    rooms = _rooms(record)
+    objects = {o["objectId"]: o for o in record.get("objects") or []}
+    pose = pose_of(plan["camera"])
+    items = seen.get("items") or []
+    in_view = {it["id"] for it in items}
+    doors = {it["id"]: it["state"] for it in items if it["kind"] == "opening"}
+    out: list[dict[str, Any]] = []
+    for op in items:
+        if op["kind"] != "opening" or op.get("state") == "closed":
+            continue
+        other = [r for r in op.get("rooms") or [] if r != camera_room]
+        if not other:
+            continue
+        room = other[0]
+        box = op["box"]
+        width = max(box["u1"] - box["u0"], 1e-6)
+        shown = []
+        for it in items:
+            if it["kind"] != "object" or it.get("room") != room or it.get("doorOf") or it["id"] not in objects:
+                continue
+            if not box["u0"] - 0.02 <= it["box"]["uc"] <= box["u1"] + 0.02:
+                continue  # seen through another opening of that room
+            side, edge = wall_side(record, objects[it["id"]], pose)
+            at = (it["box"]["uc"] - box["u0"]) / width
+            shown.append({"id": it["id"], "label": it["label"], "wall": side, "edgeOn": edge,
+                          "where": "left" if at < 1 / 3 else "right" if at > 2 / 3 else "middle"})
+        hidden = sorted((o for o in record.get("objects") or [] if o.get("room") == room and not o.get("doorOf")
+                         and o["objectId"] not in in_view and o.get("category") in HIDDEN_CATEGORIES
+                         and _clearly_hidden(record, pose, o, doors, aspect)),
+                        key=lambda o: (-_footprint(o), str(o["objectId"])))
+        out.append({"openingId": op["id"], "label": op["label"], "room": room,
+                    "roomLabel": rooms.get(room, {}).get("label") or room, "seen": shown,
+                    "hidden": list(dict.fromkeys(str(o.get("label") or o["objectId"]) for o in hidden))[:HIDDEN_MAX]})
+    return out
+
+
+def _seen_words(thing: dict[str, Any]) -> str:
+    words = f"the {thing['label']}"
+    if thing.get("wall"):
+        words += f" {WALL_WORDS[thing['wall']]}"
+        if thing.get("edgeOn"):
+            words += ", seen almost from its edge (a narrow sliver, never face on)"
+    return words + (" in the middle of the doorway" if thing["where"] == "middle"
+                    else f" at the {thing['where']} of the doorway")
+
+
+def beyond_lines(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """WORLD's lines for ``beyond``: what of the far room shows through each open doorway, and what the walls hide."""
+    out = []
+    for b in beyond(record, plan):
+        if b["seen"]:
+            out.append(f"Through the {b['label']} only part of the {b['roomLabel']} shows: "
+                       + "; ".join(_seen_words(t) for t in b["seen"]) + "; the rest is that room's bare walls and "
+                       "floor.")
+        else:
+            out.append(f"Through the {b['label']} only bare walls and floor of the {b['roomLabel']} show.")
+        if b["hidden"]:
+            out.append(f"Hidden from this camera by the walls beside the {b['label']}, so in no part of this frame, "
+                       f"whatever a picture of the {b['roomLabel']} shows: " + ", ".join(f"the {h}" for h in b["hidden"])
+                       + ".")
+    return out
+
+
+def people_apart(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each pair of standing people in view within ``TALK_RANGE`` m: ``{a, b, distance, opening?, fromOpening?}``;
+    on either side of a doorway in view, which doorway and how far each stands from it (``fromOpening``: a, b)."""
+    placed = plan.get("placed") or {}
+    seen = plan.get("view") or {}
+    people = [placed[it["id"]] for it in seen.get("items") or [] if it["kind"] == "person" and it["id"] in placed]
+    people = [p for p in people if not p.get("lying")]
+    openings = [it for it in seen.get("items") or [] if it["kind"] == "opening"]
+    out: list[dict[str, Any]] = []
+    for i, a in enumerate(people):
+        for b in people[i + 1:]:
+            d = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+            if d > TALK_RANGE:
+                continue
+            entry: dict[str, Any] = {"a": a["entityId"], "b": b["entityId"], "aName": a["name"], "bName": b["name"],
+                                     "distance": round(d, 2)}
+            if a["room"] != b["room"]:
+                op = next((o for o in openings if set(o.get("rooms") or []) == {a["room"], b["room"]}), None)
+                o = _opening_for(record, op["id"]) if op else None
+                if o:
+                    span = [tuple(p) for p in o["span"]]
+                    entry.update(opening=op["label"], fromOpening=[
+                        round(_point_segment((a["x"], a["y"]), *span), 2),
+                        round(_point_segment((b["x"], b["y"]), *span), 2)])
+            out.append(entry)
+    return out
+
+
+def people_lines(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """WORLD's lines for ``people_apart``: how far apart the people stand, so a face-to-face moment is drawn as one."""
+    rooms = _rooms(record)
+    placed = plan.get("placed") or {}
+    out = []
+    for p in people_apart(record, plan):
+        line = f"{p['aName']} and {p['bName']} stand about {p['distance']:.1f} m apart, within talking distance"
+        if p.get("opening"):
+            ra = rooms.get(placed[p["a"]]["room"], {}).get("label") or placed[p["a"]]["room"]
+            rb = rooms.get(placed[p["b"]]["room"], {}).get("label") or placed[p["b"]]["room"]
+            line += (f", on either side of the {p['opening']}: {p['aName']} about {p['fromOpening'][0]:.1f} m from it in "
+                     f"the {ra}, {p['bName']} about {p['fromOpening'][1]:.1f} m from it in the {rb}; neither stands "
+                     "deep in a room")
+        out.append(line + ".")
+    return out
+
+
+BLOCKING_HEAD = "BLOCKING (how far apart the people stand, from the plan; draw them at these distances):"
+
+
+def blocking_block(record: dict[str, Any], plan: dict[str, Any] | None) -> str | None:
+    """The shot's BLOCKING block (``people_lines``), or None: where the people stand from each other is the shot's
+    staging, not a fact of the place, so it goes with SHOT and never changes WORLD."""
+    if not isinstance(plan, dict) or not plan.get("ok") or not builder_record(record):
+        return None
+    lines = people_lines(record, plan)
+    return "\n".join([BLOCKING_HEAD, *(f"- {x}" for x in lines)]) if lines else None
 
 
 WORLD_RULE = ("The room pictures show how the place looks, never where the camera is; where each thing stands and how "
@@ -1417,6 +1650,21 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                 out.append({"kind": "place", "severity": "soft",
                             "question": f"Does the open {it['label']} show the {label} beyond it?",
                             "expect": "yes", "correction": f"Show the {label} through the {it['label']}."})
+    if builder_record(record):
+        # Story-world audit (2026-12-17): the room behind a doorway, and two people facing each other across it.
+        for b in beyond(record, plan):
+            for label in b["hidden"][:2]:
+                out.append({"kind": "place", "severity": "soft",
+                            "question": f"Can the {label} of the {b['roomLabel']} be seen through the {b['label']}?",
+                            "expect": "no", "correction": f"The {label} is hidden by the walls beside the {b['label']}: "
+                                                          "leave it out of the frame."})
+        for p in people_apart(record, plan):
+            where = f", on either side of the {p['opening']}" if p.get("opening") else ""
+            out.append({"kind": "story", "severity": "soft",
+                        "question": f"Do {p['aName']} and {p['bName']} stand close to each other (about "
+                                    f"{p['distance']:.1f} m apart{where}), near enough to talk face to face?",
+                        "expect": "yes", "correction": f"Draw {p['aName']} and {p['bName']} about {p['distance']:.1f} m "
+                                                       f"apart{where}, neither deep inside a room."})
     people = [p for p in plan["placed"].values() if not p["lying"]]
     shown = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     people = sorted((p for p in people if p["entityId"] in shown), key=lambda p: -p["height"])
