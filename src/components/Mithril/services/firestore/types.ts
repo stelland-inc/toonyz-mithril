@@ -157,6 +157,12 @@ export interface PipelineSettings {
   rc3Brief?: Rc3SavedBrief;
 
   /**
+   * #1156 — RC3 drawing style, set on the Sheets step. Sheet draws and new storyboards read it first; missing or ""
+   * means not set, and the older sources apply.
+   */
+  rc3ArtStyle?: string;
+
+  /**
    * #861 — per-project LLM provider override for the Story Adaptation and
    * Storyboard jobs. Empty string (not `undefined`) means "use the deploy-wide
    * *_LLM_PROVIDER default": savePipelineSettings merge-writes the patch as-is
@@ -3777,7 +3783,7 @@ export type Rc3StoryboardStatus = 'running' | 'blocked' | 'review' | 'failed' | 
 /** Where the image style / aspect used for the frames came from (D7). */
 export interface Rc3ImageSettings {
   stylePrompt: string;
-  stylePromptSource: 'imageGen' | 'brief';
+  stylePromptSource: 'project' | 'imageGen' | 'brief';
   aspectRatio: string;
   aspectSource: 'imageGen' | 'project' | 'default';
 }

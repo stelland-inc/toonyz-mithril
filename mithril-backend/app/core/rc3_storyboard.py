@@ -63,13 +63,23 @@ def storyboard_payload(
 
 
 def resolve_image_settings(
-    image_gen: dict[str, Any] | None, project: dict[str, Any] | None, brief: dict[str, Any] | None
+    image_gen: dict[str, Any] | None,
+    project: dict[str, Any] | None,
+    brief: dict[str, Any] | None,
+    *,
+    art_style: str | None = None,
 ) -> dict[str, str]:
-    """Style and aspect as A's image stage has them, each with where it came from (D7)."""
+    """Style and aspect as A's image stage has them, each with where it came from (D7).
+
+    ``art_style``, the project's RC3 drawing style from the Sheets step (#1156), wins when set.
+    """
     image_gen = image_gen or {}
     project = project or {}
-    style = _text(image_gen.get("stylePrompt"))
-    style_source = "imageGen"
+    style = _text(art_style)
+    style_source = "project"
+    if not style:
+        style = _text(image_gen.get("stylePrompt"))
+        style_source = "imageGen"
     if not style:
         style = _text((brief or {}).get("style"))
         style_source = "brief"

@@ -43,7 +43,8 @@ import {
   type Rc3Purpose,
 } from "./utils/brief";
 import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
-import { toWorkGenreId } from "../config/workGenres";
+import { WORK_GENRES, toWorkGenreId } from "../config/workGenres";
+import { getStageIdByKey } from "../config/projectTypes";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 import { runDisplay } from "./utils/runDisplay";
@@ -81,6 +82,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     pipelineSettings,
     pipelineSettingsLoaded,
     setPipelineSettings,
+    setCurrentStage,
     storySourceState,
     storySetupStatus,
     projectType,
@@ -105,7 +107,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // just before Next could be missed), until the producer edits that field here; then the producer's value wins.
   const [briefFromSetup, setBriefFromSetup] = useState(false);
   const briefEditsRef = useRef<BriefEdits>({ length: false, conditions: false });
-  // Style or narration changed here: the part's last run no longer fills them in (audit RC3-29).
+  // Narration changed here: the part's last run no longer fills them in (audit RC3-29).
   const briefOtherEditedRef = useRef(false);
   const setupDuration = pipelineSettings?.targetDuration;
   const setupInstruction = pipelineSettings?.customInstruction;
@@ -162,6 +164,13 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     } finally {
       setApplying(false);
     }
+  };
+
+  const genreId = toWorkGenreId(pipelineSettings?.genreHint);
+  const genre = WORK_GENRES.find((g) => g.id === genreId);
+  const goToStorySetup = () => {
+    const stage = getStageIdByKey(projectType, "id-converter");
+    if (stage !== undefined) setCurrentStage(stage);
   };
 
   const [provider, setProvider] = useState<ProviderChoice>("");
@@ -321,7 +330,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     const response = await submitJob({
       text: sourceText,
       partIndex,
-      brief: buildBrief(form, { genre: toWorkGenreId(pipelineSettings?.genreHint) }),
+      brief: buildBrief(form, {
+        genre: toWorkGenreId(pipelineSettings?.genreHint),
+        artStyle: pipelineSettings?.rc3ArtStyle,
+      }),
       llmProvider: provider === "" ? undefined : provider,
       sourceRevision: storySetupStatus?.sourceRevision ?? null,
       // Step 3 M1 H-1: the conversion the applied story names now (`idConverter/data.batchJobId`), a reference the server
@@ -424,16 +436,18 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             />
           </Field>
 
-          <Field label={t("rc3_script_style")}>
-            <Input
-              className="h-10 px-3.5 text-small"
-              value={form.style}
-              onChange={(event) => {
-                briefOtherEditedRef.current = true;
-                editBrief({ style: event.target.value });
-              }}
-            />
-          </Field>
+          {/* #1156: the genre is Story setup's; shown here, changed there. */}
+          <div className="space-y-1.5">
+            <span className="block text-small font-medium text-ink-muted">{t("rc3_script_genre")}</span>
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
+              <span className="text-small text-ink" data-testid="rc3-script-genre">
+                {pipelineSettingsLoaded && t(genre ? genre.labelKey : "rc3_script_genre_none")}
+              </span>
+              <Button variant="secondary" size="sm" onClick={goToStorySetup}>
+                {t("rc3_script_genre_change")}
+              </Button>
+            </div>
+          </div>
         </div>
 
         <Field label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
