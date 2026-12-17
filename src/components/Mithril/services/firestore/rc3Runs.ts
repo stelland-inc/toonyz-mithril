@@ -24,6 +24,7 @@ import type {
   Rc3Cut,
   Rc3MusicTrack,
   Rc3PlanMusic,
+  Rc3TimelineEdit,
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3FinalApprovalHead,
@@ -1088,6 +1089,26 @@ export async function setRc3PlanMusic(
     doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
     { music },
     { merge: true }
+  );
+}
+
+/**
+ * Save the PD's Step 7 timeline on a plan. Only the `timelineEdit` field is written, and it is replaced whole
+ * (`mergeFields`), so a dropped entry never lingers; the rest of the plan is never rewritten. Free: no job, and it never
+ * makes a clip stale.
+ */
+export async function saveRc3TimelineEdit(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  edit: Rc3TimelineEdit
+): Promise<void> {
+  await setDoc(
+    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
+    { timelineEdit: edit },
+    { mergeFields: ['timelineEdit'] }
   );
 }
 
