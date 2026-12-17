@@ -54,6 +54,8 @@ def script_view(plan: NarrativePlan) -> dict[str, Any]:
         ],
         "strategy": plan.adaptation.strategy,
         "climax": {"beat_id": plan.climax.beat_id, "kind": plan.climax.kind, "reason": plan.climax.reason},
+        # Round 2: the ending by the plan's own structure (``structure.resolution``), not by the part it sits in.
+        "resolution_beat_ids": [bid for bid in plan.structure.resolution if bid in shown],
         "on_screen": [
             {
                 "beat_id": b.beat_id,

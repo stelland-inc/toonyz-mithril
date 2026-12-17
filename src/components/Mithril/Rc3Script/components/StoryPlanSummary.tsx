@@ -25,14 +25,40 @@ const CHECK_MESSAGES: Record<string, TranslationKey> = {
 
 /** A plan the script was written from (`ready` or `repaired`); none for a run without one or that fell back. */
 export function hasStoryPlan(plan: Rc3NarrativePlanSummary | null | undefined): plan is Rc3NarrativePlanSummary {
+  return usablePlan(plan);
+}
+
+function usablePlan(plan: Rc3NarrativePlanSummary | null | undefined): boolean {
   return Boolean(plan && (plan.status === "ready" || plan.status === "repaired") && plan.premise);
+}
+
+/** Why a run has no plan, in plain words: the stage was skipped or its plan could not be used. */
+const NO_PLAN_REASONS: Record<string, TranslationKey> = {
+  trailer: "rc3_story_plan_skipped_trailer",
+  no_target: "rc3_story_plan_skipped_no_target",
+  source_too_long: "rc3_story_plan_skipped_source_too_long",
+  truncated: "rc3_story_plan_failed_truncated",
+  still_invalid: "rc3_story_plan_failed_still_invalid",
+};
+
+/** The message for a run whose plan was skipped or failed; null when the run has a plan or no plan record. */
+export function storyPlanMissingReason(plan: Rc3NarrativePlanSummary | null | undefined): TranslationKey | null {
+  if (!plan || usablePlan(plan)) return null;
+  if (plan.status === "skipped") return NO_PLAN_REASONS[plan.reason ?? ""] ?? "rc3_story_plan_skipped_other";
+  return NO_PLAN_REASONS[plan.reason ?? ""] ?? "rc3_story_plan_failed_other";
+}
+
+/** Whether the run shows the Story plan panel: with its plan, or with why it has none (any run of the switch). */
+export function showsStoryPlanPanel(plan: Rc3NarrativePlanSummary | null | undefined): boolean {
+  return hasStoryPlan(plan) || storyPlanMissingReason(plan) !== null;
 }
 
 /**
  * Stream B: how the whole story was read and planned for the chosen length before the script was written: the story
  * in one line, the climax and why, what was shortened or left out and what that cost, and the time for each part.
- * Then the script compared with the plan (warn-only). Renders nothing for a run without a plan (the backend switch
- * `rc4_narrative_plan_enabled` off, an older run, or a plan that could not be made).
+ * Then the script compared with the plan (warn-only). For a run whose plan was skipped or could not be used, says so
+ * and why, in plain words. Renders nothing for a run with no plan record (the backend switch
+ * `rc4_narrative_plan_enabled` off, or an older run).
  */
 export function StoryPlanSummary({
   plan,
@@ -44,6 +70,15 @@ export function StoryPlanSummary({
   scriptDigest?: string | null;
 }) {
   const { t } = useLanguage();
+  const missing = storyPlanMissingReason(plan);
+  if (missing) {
+    return (
+      <section className="space-y-1 text-sm" data-testid="rc3-story-plan-missing">
+        <p className="leading-relaxed text-ink">{t(missing)}</p>
+        <p className="text-xs text-ink-muted">{t("rc3_story_plan_missing_hint")}</p>
+      </section>
+    );
+  }
   if (!hasStoryPlan(plan)) return null;
 
   const compressed = plan.compressed ?? [];
@@ -92,8 +127,8 @@ export function StoryPlanSummary({
         <div className="space-y-1.5">
           <h4 className="text-xs font-semibold text-ink-muted">{t("rc3_story_plan_time")}</h4>
           <ul className="space-y-1" data-testid="rc3-story-plan-parts">
-            {parts.map((p) => (
-              <li key={p.part} className="flex items-baseline justify-between gap-3">
+            {parts.map((p, i) => (
+              <li key={`${p.part}-${i}`} className="flex items-baseline justify-between gap-3">
                 <span className="text-ink">{PART_LABELS[p.part] ? t(PART_LABELS[p.part]) : p.part}</span>
                 <span className="tabular-nums text-ink-muted">
                   {interpolate(t("rc3_story_plan_seconds"), { seconds: String(p.seconds) })}
@@ -112,7 +147,7 @@ export function StoryPlanSummary({
           <ul className="space-y-2" data-testid="rc3-story-plan-cuts">
             {compressed.map((c, i) => (
               <li key={`c${i}`} className="leading-relaxed text-ink">
-                {interpolate(t("rc3_story_plan_merged"), { events: c.events.join(" · "), into: c.into })}
+                {interpolate(t("rc3_story_plan_merged"), { events: (c.events ?? []).join(" · "), into: c.into })}
               </li>
             ))}
             {dropped.map((d, i) => (

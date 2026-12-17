@@ -1692,11 +1692,15 @@ class Settings(BaseSettings):
     # script is checked against it (``narrativeCheck``, warn-only). A plan that fails twice, or a failed call, leaves 02
     # exactly as with the switch off, with the reason recorded; it never stops the run. In no quality profile.
     rc4_narrative_plan_enabled: bool = False
-    # The narrative analysis model while ``app.core.model_routing.route_for`` (Stream A) is not on the branch; once it
-    # is, route_for("narrative_analysis") decides (owner mapping: gpt-6.2-sol). Gemini by default, as Step 2 today.
+    # Legacy pins of the narrative analysis (``analysis.resolve_route``). ``route_for("narrative_analysis")`` decides
+    # (NARRATIVE_ANALYSIS_PROVIDER/_MODEL/_REASONING_EFFORT, else gpt-6.2-sol at medium on OpenAI under
+    # AI_DEFAULT_PROVIDER). A provider set here explicitly, or other than "gemini", pins the call to it, as A treats
+    # *_LLM_PROVIDER; the model is the one used whenever the call runs on Gemini (Step 2's writing model, not the
+    # routing table's smaller story-reasoning helper).
     narrative_analysis_llm_provider: str = "gemini"
     narrative_analysis_llm_model: str = "gemini-3.8-flash"
-    # Largest source sent whole to the narrative analysis, in characters. Korean runs about one token per character on
+    # Largest source sent whole to the narrative analysis, in characters: a ceiling over each model family's own limit
+    # (``analysis.max_source_chars``: OpenAI 200K, Gemini 400K, Anthropic 120K, unknown 60K). Korean runs about one token per character on
     # OpenAI's tokenizer, so 200K characters plus the StoryPack stays under gpt-6.2-sol's 272K-token price step (input
     # price doubles above it) and far under its 922K-token input limit. A longer source is not cut (a cut story would
     # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.

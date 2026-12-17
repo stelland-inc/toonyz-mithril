@@ -2,9 +2,9 @@
 
 With a narrative plan, 02 is sent the package's adaptation schema plus one optional scene field, ``narrative_beat_ids``
 (the plan beat ids the scene shows). The package schema files are untouched and a switch-off run is sent the package
-schema exactly as before. The reply is checked against the package schema with the tags set aside (and the tags' own
-shape checked), and the tags are taken off the script before anything else reads it, so the stored script has the
-package's shape.
+schema exactly as before. The reply is checked against the package schema with the tags set aside (a malformed tag
+is never an error, ``pop_tags`` drops it), and the tags are taken off the script before anything else reads it, so the
+stored script has the package's shape.
 
 The post-check prefers these tags and falls back to matching by source paragraphs for a beat no scene is tagged with
 (``post_check.beat_scenes``). Pure: no I/O.
@@ -31,7 +31,7 @@ def tagged_schema(provider_id: str) -> dict[str, Any]:
     schema = copy.deepcopy(base)
     _scene_items(schema)["properties"][TAG_FIELD] = {
         "type": "array",
-        "items": {"type": "string", "minLength": 1},
+        "items": {"type": "string"},
         "description": "The narrative_plan beat ids (B001, ...) this scene shows.",
     }
     return schema
@@ -44,19 +44,15 @@ def _scenes(reply: Any) -> list[Any]:
 
 
 def validate_tagged(reply: Any) -> list[str]:
-    """The package schema's errors for ``reply`` with the tags set aside, plus a malformed tag's own error."""
-    errors: list[str] = []
-    for i, scene in enumerate(_scenes(reply)):
-        if not isinstance(scene, dict) or TAG_FIELD not in scene:
-            continue
-        tags = scene[TAG_FIELD]
-        if not isinstance(tags, list) or not all(isinstance(t, str) and t for t in tags):
-            errors.append(f"SCHEMA:$.payload.scenes[{i}].{TAG_FIELD}")
+    """The package schema's errors for ``reply`` with the tags set aside.
+
+    A tag is optional help for the post-check, never part of the script: a malformed one (an empty id, a plain string)
+    is never an error here (it would fail the whole run); ``pop_tags`` keeps only well-formed ids."""
     stripped = copy.deepcopy(reply)
     for scene in _scenes(stripped):
         if isinstance(scene, dict):
             scene.pop(TAG_FIELD, None)
-    return rc3_script.validate(SCRIPT_SCHEMA, stripped) + errors
+    return rc3_script.validate(SCRIPT_SCHEMA, stripped)
 
 
 def pop_tags(script: Any) -> dict[str, list[str]]:

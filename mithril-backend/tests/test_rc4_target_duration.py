@@ -8,6 +8,7 @@ from app.api.routes import rc3_script_jobs as route
 from app.core.rc3_target_duration import (
     MAX_TARGET_DURATION_SEC,
     TARGET_DURATION_CHOICES_SEC,
+    TARGET_DURATION_OUT_OF_RANGE,
     target_duration_problem,
 )
 from app.models.job import RC3_MUSIC_MAX_SEC, Rc3ScriptJobSubmitRequest
@@ -47,8 +48,24 @@ async def test_the_route_takes_120_and_180(queue, seconds):  # noqa: F811
 
 @pytest.mark.asyncio
 async def test_the_route_refuses_a_length_beyond_the_cap_before_queueing(queue):  # noqa: F811
+    """An old project's saved 240 s (the page clamps it now; an old page or client may still send it)."""
     request = Rc3ScriptJobSubmitRequest(project_id="p", text="본문", brief={"target_duration_sec": 240})
     with pytest.raises(HTTPException) as exc:
         await route.submit_rc3_script_job(request, USER)
-    assert exc.value.status_code == 400 and "180" in exc.value.detail
+    assert exc.value.status_code == 400
+    assert exc.value.detail["code"] == TARGET_DURATION_OUT_OF_RANGE == "target_duration_out_of_range"
+    assert "180" in exc.value.detail["message"]
     assert queue.created == [] and queue.task.queued == []
+
+
+@pytest.mark.asyncio
+async def test_the_length_is_checked_only_after_the_project_access(queue, monkeypatch):  # noqa: F811
+    """Round 2: someone who may not use the project learns nothing about the length rule."""
+    async def refused(project_id, user):
+        raise HTTPException(status_code=403, detail="forbidden")
+
+    monkeypatch.setattr(route, "require_project_access", refused)
+    request = Rc3ScriptJobSubmitRequest(project_id="p", text="본문", brief={"target_duration_sec": 240})
+    with pytest.raises(HTTPException) as exc:
+        await route.submit_rc3_script_job(request, USER)
+    assert exc.value.status_code == 403
