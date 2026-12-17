@@ -305,8 +305,9 @@ def _angle_item(facts: dict[str, Any], qa: dict[str, Any]) -> dict[str, Any]:
 
 # The label's own noun is the door: "the bathroom door", "a door to the roof", never "the intercom by the front door",
 # "a wardrobe with sliding doors" or a door of a piece of furniture. One counted wrongly lets an invented door pass.
-_HEAD_ENDS = re.compile(r"[,;:(/]|(?<![-\w])(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside|behind|above|below|under|"
-                        r"opposite|that|which|from|leading)\b", re.I)
+# "inside" right before "door" names the door ("the inside door"), never where it is (mutation triage, 2026-12-17).
+_HEAD_ENDS = re.compile(r"[,;:(/]|(?<![-\w])(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside(?!\s+doors?\b)|"
+                        r"behind|above|below|under|opposite|that|which|from|leading)\b", re.I)
 _NOTES = re.compile(r"[(\[][^()\[\]]*[)\]]")
 # The label's parts: a place may come before the door ("entrance: front door"), its state or number after ("Door 2").
 _PLACE_THEN_THING = re.compile(r":|\s[-–—]\s")

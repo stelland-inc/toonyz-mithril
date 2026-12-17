@@ -141,3 +141,17 @@ describe("keyframeQuality", () => {
     expect(seenHair(f)).toEqual({ C_MINA: { colour: "black" } });
   });
 });
+
+describe("keyframeQuality: the plan's own continuity note", () => {
+  it("warns when the plan had to stand someone elsewhere than in the previous shot", () => {
+    const f = frame({
+      worldModel: { findings: [{ code: "WORLD_MOVED_SINCE_PREVIOUS", entityIds: ["C_MINA"], previousShot: "S01_SH00" }] },
+    });
+    const part = keyframeQuality(f, [], (id) => (id === "C_MINA" ? "Mina" : id)).parts.find((p) => p.category === "continuity")!;
+    expect(part.status).toBe("warning");
+    expect(part.reasons[0]).toMatchObject({ kind: "moved", text: "Mina", shotId: "S01_SH00" });
+    // other plan findings are not continuity notes
+    const other = frame({ worldModel: { findings: [{ code: "WORLD_NO_PICTURE" }] } });
+    expect(keyframeQuality(other).parts.find((p) => p.category === "continuity")!.status).toBe("needs_review");
+  });
+});

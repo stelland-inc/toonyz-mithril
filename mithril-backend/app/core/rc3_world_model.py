@@ -45,6 +45,7 @@ SCHEMA = "rc4.world.v1"
 NO_RECORD = "WORLD_NO_RECORD"
 NOT_APPROVED = "WORLD_NOT_APPROVED"
 UNPLACED = "WORLD_UNPLACED"  # a person in frame whose zone the record does not map
+MOVED = "WORLD_MOVED_SINCE_PREVIOUS"  # review C-7: someone stands elsewhere in their zone than in the previous shot
 SCREEN_UNSOLVED = "WORLD_SCREEN_UNSOLVED"  # no camera puts everyone on the side staging names
 DEPTH_UNSOLVED = "WORLD_DEPTH_UNSOLVED"
 OUT_OF_FRAME = "WORLD_OUT_OF_FRAME"  # a person in frame the solved camera leaves outside the frame
@@ -477,6 +478,62 @@ def arrangements(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_f
                 if all(_room_to_stand(record, zone["room"], at, p, doors, others) for p in spots.values()):
                     out.append({**placed, **{e: {**placed[e], "x": p[0], "y": p[1]} for e, p in spots.items()}})
                     break
+    return out
+
+
+def carried(record: dict[str, Any], placed: dict[str, dict[str, Any]], previous: dict[str, Any] | None,
+            doors: dict[str, str]) -> dict[str, dict[str, Any]] | None:
+    """Review C-7 (2026-12-17): the people of a zone where the previous shot of the chain put them, or None. A zone is one
+    point, and each shot used to choose its own way to stand around it: three chained shots of one pair gave three
+    layouts, the pair swapping sides from almost the same camera. A group of two or more is carried only whole, only
+    from a plan of the same place, only when each of them is still in that zone, standing, and still has room to stand
+    there (a door may have moved). ``shot_plan`` keeps it unless the usual way to stand is better. Someone alone in a
+    zone stands at its point, as before: a zone point is where the story puts them (at the door), and carrying a lone
+    spot moved a person a metre from the door they hold and the camera out of its room (replayed on a real scene)."""
+    if not isinstance(previous, dict) or not previous.get("ok") or previous.get("record") != _record_id(record):
+        return None
+    before = previous.get("placed") or {}
+    zones = {z["zoneId"]: z for z in record.get("zones") or []}
+    groups: dict[str, list[str]] = {}
+    for entity, person in sorted(placed.items()):
+        if not person["lying"]:
+            groups.setdefault(person["zoneId"], []).append(entity)
+    out = dict(placed)
+    moved = False
+    for zone_id, group in groups.items():
+        zone = zones.get(zone_id)
+        was = [before.get(e) for e in group]
+        if zone is None or len(group) < 2 or any(
+                not isinstance(q, dict) or q.get("zoneId") != zone_id or q.get("lying") or q.get("room") != zone["room"]
+                for q in was):
+            continue
+        spots = {e: (float(q["x"]), float(q["y"])) for e, q in zip(group, was, strict=True)}
+        if all(_close(spots[e], (placed[e]["x"], placed[e]["y"])) for e in group):
+            continue
+        others = [(q["x"], q["y"]) for e, q in out.items() if e not in spots]
+        if all(_room_to_stand(record, zone["room"], (float(zone["at"][0]), float(zone["at"][1])), p, doors, others)
+               for p in spots.values()):
+            out.update({e: {**placed[e], "x": p[0], "y": p[1]} for e, p in spots.items()})
+            moved = True
+    return out if moved else None
+
+
+MOVED_BY = 0.3  # metres: a change of spot this small between two cuts is not a move
+
+
+def moved_since(placed: dict[str, dict[str, Any]], previous: dict[str, Any] | None,
+                record: dict[str, Any]) -> list[str]:
+    """The people standing more than ``MOVED_BY`` m from where the previous shot of the chain put them in the same zone
+    of the same place (nothing in the shot says they walk: staging gives each shot one zone, its first frame)."""
+    if not isinstance(previous, dict) or not previous.get("ok") or previous.get("record") != _record_id(record):
+        return []
+    before = previous.get("placed") or {}
+    out = []
+    for entity, person in sorted(placed.items()):
+        q = before.get(entity)
+        if (isinstance(q, dict) and q.get("zoneId") == person["zoneId"] and not q.get("lying") and not person["lying"]
+                and math.hypot(person["x"] - q["x"], person["y"] - q["y"]) > MOVED_BY):
+            out.append(entity)
     return out
 
 
@@ -1569,6 +1626,11 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     if camera.get("solved"):
         usual_room = camera["room"]
         fewest = misses(camera, placed)
+        # Review C-7: where the previous shot put the same people, unless that is worse than the usual way to stand
+        kept = carried(record, placed, previous, doors)
+        again = solve(kept) if kept else None
+        if again and again.get("solved") and misses(again, kept) <= fewest:
+            fewest, placed, camera = misses(again, kept), kept, again
         others = [*arrangements(record, placed, in_frame, doors),
                   *gap_positions(record, placed, in_frame, doors, usual_room)] if fewest > OTHER_ORDER else []
         for other in others:
@@ -1588,6 +1650,11 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     seen_people = {it["id"]: it for it in seen["items"] if it["kind"] == "person"}
     if camera_room and camera["room"] != camera_room:
         findings.append({"code": CAMERA_ROOM, "want": camera_room, "got": camera["room"]})
+    moved = moved_since(placed, previous, record)
+    if moved:
+        # Review C-7: kept where the previous shot put them unless the staging needs otherwise; when it does, said so
+        # (a note for the card: between two cuts they change places)
+        findings.append({"code": MOVED, "entityIds": moved, "previousShot": previous.get("shotId")})
     refs = choose_references(record, pose, seen, aspect)
     if refs["missing"]:
         findings.append({"code": NO_PICTURE, "rooms": list(refs["missing"])})

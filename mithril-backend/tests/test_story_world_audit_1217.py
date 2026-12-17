@@ -332,3 +332,89 @@ async def test_the_approved_hair_and_the_story_reach_the_image_model(monkeypatch
     contract = state.runs.frame["renderContract"]
     assert contract["shot"]["story"].startswith(rc.STORY_HEAD)
     assert paid == []
+
+
+# --- the same pair stands the same way across consecutive shots (review C-7) -------------------------------------------
+
+CHAIN = [{"shotId": "S1", "camera": {"size": "MS", "angle": "eye", "toward": "C_ABE"}},
+         {"shotId": "S2", "camera": {"size": "MCU", "angle": "eye", "toward": "C_MINA"}},
+         {"shotId": "S3", "camera": {"size": "MS", "angle": "eye", "toward": "door_front"}}]
+
+
+def _chain(chained):
+    plans, previous = [], None
+    for camera in CHAIN:
+        shot = {**copy.deepcopy(camera), "inFrame": SIDES, "people": BOTH, "doors": {"door_front": "open"}}
+        plan = wm.shot_plan(copy.deepcopy(CORRIDOR), shot, 16 / 9, previous if chained else None)
+        assert plan["ok"], plan
+        plans.append(plan)
+        previous = plan
+    return plans
+
+
+def _spots(plan):
+    return {e: (round(p["x"], 2), round(p["y"], 2)) for e, p in plan["placed"].items()}
+
+
+def test_a_pair_keeps_where_it_stands_across_chained_shots():
+    """Three chained shots of Abe and Mina in one zone used to give three layouts. Chained, they keep the first one, and
+    no shot gets a finding the unchained plan did not have."""
+    alone, chained = _chain(False), _chain(True)
+    assert len({tuple(sorted(_spots(p).items())) for p in alone}) > 1  # the failure: each shot its own layout
+    assert len({tuple(sorted(_spots(p).items())) for p in chained}) == 1
+    for a, c in zip(alone, chained, strict=True):
+        assert [f["code"] for f in c["findings"]] == [f["code"] for f in a["findings"]]
+        assert c["side"] == a["side"]
+
+
+def test_a_previous_layout_is_not_carried_from_another_place_or_another_zone():
+    first = _chain(True)[0]
+    other_place = {**first, "record": {**first["record"], "placeKey": "BG:ELSEWHERE"}}
+    placed, _ = wm.place_people(CORRIDOR, BOTH)
+    assert wm.carried(CORRIDOR, placed, other_place, {"door_front": "open"}) is None
+    moved = {**first, "placed": {e: {**p, "zoneId": "zone_entry"} for e, p in first["placed"].items()}}
+    assert wm.carried(CORRIDOR, placed, moved, {"door_front": "open"}) is None
+    assert wm.carried(CORRIDOR, placed, None, {}) is None
+    assert wm.carried(CORRIDOR, placed, first, {"door_front": "open"})["C_ABE"]["x"] == first["placed"]["C_ABE"]["x"]
+
+
+def test_when_staging_swaps_the_screen_sides_the_people_stay_and_the_camera_moves():
+    """Unchained, a shot whose staging puts the pair the other way round on screen swaps the two people (they would
+    jump places between two cuts). Chained, they stay where they stood and the camera takes the other side, with no
+    finding the swapped plan did not have."""
+    first = _chain(True)[0]
+    swapped = [{"entity_id": "C_MINA", "screen": "right", "depth": "mid"},
+               {"entity_id": "C_ABE", "screen": "left", "depth": "mid"}]
+    shot = {"shotId": "S2", "camera": {"size": "MS", "angle": "eye", "toward": "C_ABE"}, "inFrame": swapped,
+            "people": BOTH, "doors": {"door_front": "open"}}
+    alone = wm.shot_plan(copy.deepcopy(CORRIDOR), copy.deepcopy(shot))
+    chained = wm.shot_plan(copy.deepcopy(CORRIDOR), copy.deepcopy(shot), 16 / 9, first)
+    assert _spots(alone) != _spots(first)  # the failure: the people swap places
+    assert _spots(chained) == _spots(first)
+    assert [f["code"] for f in chained["findings"]] == [f["code"] for f in alone["findings"]]
+    assert wm.SCREEN_UNSOLVED not in [f["code"] for f in chained["findings"]]
+
+
+def test_someone_the_plan_must_move_since_the_previous_shot_is_a_note_never_a_hold():
+    first = _chain(True)[0]
+    placed = copy.deepcopy(first["placed"])
+    assert wm.moved_since(placed, first, CORRIDOR) == []
+    placed["C_MINA"]["y"] += 0.5
+    assert wm.moved_since(placed, first, CORRIDOR) == ["C_MINA"]
+    placed["C_MINA"]["zoneId"] = "zone_entry"  # another zone: the story moved her, not the plan
+    assert wm.moved_since(placed, first, CORRIDOR) == []
+    assert wm.moved_since(placed, None, CORRIDOR) == []
+    from app.services import rc4_fact_gate as service
+
+    assert wm.MOVED not in service._PLAN_HOLDS  # the gate holds nothing for it
+    # the chained shots above move nobody, so they carry no such note
+    assert all(wm.MOVED not in [f["code"] for f in p["findings"]] for p in _chain(True))
+
+
+@pytest.mark.parametrize("label, door", [("the inside door", True), ("inside door", True), ("the bathroom door", True),
+                                         ("the light inside the door frame", False),
+                                         ("the intercom by the front door", False)])
+def test_a_door_named_the_inside_door_is_a_door(label, door):
+    """Mutation triage (2026-12-17): "the inside door" was no door, so a far-wall door of that name would be asked about
+    as "a door straight ahead" and fail a correct picture."""
+    assert vf.is_door(label, None) is door

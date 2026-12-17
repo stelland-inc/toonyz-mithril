@@ -3880,6 +3880,7 @@ export const TRANSLATIONS = {
   rc3_quality_unsure: { ko: "판단할 수 없었어요: {text}", en: "Could not tell: {text}" },
   rc3_quality_scene_change: { ko: "{shot} 컷과 달라요: {text}", en: "Differs from shot {shot}: {text}" },
   rc3_quality_accepted: { ko: "그대로 승인됨: {text}", en: "Accepted as it is: {text}" },
+  rc3_quality_moved: { ko: "{text}: {shot} 컷과 다른 자리에 서 있어요 (연출의 배치가 그렇게 요구해요). 컷 사이에 자리가 바뀌어 보일 수 있어요", en: "{text}: stands elsewhere than in shot {shot} (the staging needs it); between the two cuts they seem to change places" },
   rc3_facts_accept_reason: { ko: "그대로 승인하는 이유", en: "Why accept it as it is" },
   rc3_facts_accept: { ko: "그대로 승인", en: "Accept as it is" },
   rc3_facts_accepted: { ko: "그대로 승인됨: {reason}", en: "Accepted as it is: {reason}" },

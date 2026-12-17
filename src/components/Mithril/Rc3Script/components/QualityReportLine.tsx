@@ -67,6 +67,8 @@ export function QualityReportLine({
         return interpolate(t("rc3_quality_unsure"), { text: reason.text });
       case "scene_change":
         return interpolate(t("rc3_quality_scene_change"), { shot: reason.shotId ?? "", text: reason.text });
+      case "moved":
+        return interpolate(t("rc3_quality_moved"), { shot: reason.shotId ?? "", text: reason.text });
       case "accepted":
         return interpolate(t("rc3_quality_accepted"), { text: reason.text });
       default:

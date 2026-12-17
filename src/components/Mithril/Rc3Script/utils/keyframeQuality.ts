@@ -89,8 +89,9 @@ export const categoryOf = (kind: string | undefined): Rc3QualityCategory | null 
 export interface Rc3QualityReason {
   /** `finding`: a check found a difference; `unsure`: it could not tell; `not_run`: it did not run;
    * `not_checked`: nothing asks about this part; `scene_change`: different from another picture of the scene;
-   * `accepted`: the owner accepted the picture as it is against the fact check. */
-  kind: "finding" | "unsure" | "not_run" | "not_checked" | "scene_change" | "accepted";
+   * `accepted`: the owner accepted the picture as it is against the fact check; `moved`: the plan stands someone
+   * elsewhere in their place than the previous shot did (the staging needed it), `text` their names. */
+  kind: "finding" | "unsure" | "not_run" | "not_checked" | "scene_change" | "accepted" | "moved";
   text: string;
   /** For `scene_change`: the other shot. */
   shotId?: string;
@@ -260,6 +261,18 @@ export function keyframeQuality(
         else mark(category, "fail", { kind: "finding", text });
       }
     }
+  }
+
+  // Continuity in the plan: someone the plan had to stand elsewhere than in the previous shot (review C-7).
+  const world = frame?.imageKey ? (frame as unknown as { worldModel?: { findings?: { code?: string; entityIds?: string[]; previousShot?: string }[] } }).worldModel : undefined;
+  for (const finding of world?.findings ?? []) {
+    if (finding.code !== "WORLD_MOVED_SINCE_PREVIOUS") continue;
+    mark("continuity", "warning", {
+      kind: "moved",
+      text: (finding.entityIds ?? []).map(nameOf).join(", "),
+      ...(finding.previousShot ? { shotId: finding.previousShot } : {}),
+    });
+    parts.get("continuity")!.checked = true;
   }
 
   // Continuity across the scene: the same person, seen with other hair in another picture of the scene.
