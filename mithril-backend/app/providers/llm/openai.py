@@ -54,7 +54,15 @@ class OpenAIRequestError(ValueError):
 
 
 class OpenAIReplyError(ValueError):
-    """The model answered (and was billed) but the reply is unusable: refused, cut off, not JSON or not the schema."""
+    """The model answered (and was billed) but the reply is unusable: refused, cut off, not JSON or not the schema.
+
+    ``usage`` (the billed tokens) and ``raw_text`` (the reply as sent) ride along, so a caller books and records the
+    call whatever its reply (#1014: a call is billed whether or not its reply passes)."""
+
+    def __init__(self, message: str, *, usage: Usage | None = None, raw_text: str | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
+        self.raw_text = raw_text
 
 
 # Keys whose value is a map of name -> schema (a property may be called anything, even "type" or "nullable").
@@ -104,13 +112,11 @@ def _with_null(node: dict[str, Any]) -> dict[str, Any]:
     if _accepts_null(node):
         return node
     kind = node.get("type")
-    if isinstance(kind, str):
-        out = {**node, "type": [kind, "null"]}
-        if "enum" in out:
-            out["enum"] = [*out["enum"], None]
+    if isinstance(kind, str | list):
+        out = {**node, "type": [*(kind if isinstance(kind, list) else [kind]), "null"]}
+        if isinstance(out.get("enum"), list) and None not in out["enum"]:
+            out["enum"] = [*out["enum"], None]  # an enum without null would still refuse the null the type allows
         return out
-    if isinstance(kind, list):
-        return {**node, "type": [*kind, "null"]}
     if "anyOf" in node:
         return {**node, "anyOf": [*node["anyOf"], {"type": "null"}]}
     return {"anyOf": [node, {"type": "null"}]}
@@ -230,6 +236,16 @@ def drop_optional_nulls(value: Any, schema: Any, root: dict[str, Any] | None = N
     return value
 
 
+_FENCE = re.compile(r"^```[a-zA-Z]*\s*\n?(.*?)\n?\s*```$", re.DOTALL)
+
+
+def _unfence(text: str) -> str:
+    """``text`` without a Markdown code fence around the whole of it (a fence inside is kept)."""
+    stripped = text.strip()
+    match = _FENCE.match(stripped)
+    return match.group(1).strip() if match else stripped
+
+
 def _validate(reply: Any, schema: dict[str, Any]) -> list[str]:
     """Schema errors of a non-strict reply (empty when it matches)."""
     from jsonschema import Draft202012Validator
@@ -272,10 +288,16 @@ def _inline_part(data: Any, mime: str) -> dict[str, Any]:
         "(a video needs the Gemini provider)")
 
 
+# Gemini Files API uploads: readable only with the Gemini key, so OpenAI would fetch nothing.
+_GEMINI_FILE_HOSTS = ("generativelanguage.googleapis.com",)
+
+
 def _file_part(file_data: Any) -> dict[str, Any]:
     uri = str(_field(file_data, "file_uri", "fileUri") or "")
     mime = str(_field(file_data, "mime_type", "mimeType") or "").lower()
-    if uri.startswith("https://") and (mime.startswith("image/") or not mime):
+    host = uri.split("://", 1)[-1].split("/", 1)[0].lower()
+    gemini_file = any(host == h or host.endswith("." + h) for h in _GEMINI_FILE_HOSTS)
+    if uri.startswith("https://") and not gemini_file and (mime.startswith("image/") or not mime):
         return _image_part(uri)
     raise OpenAIRequestError(
         f"OpenAI cannot read the file {uri[:80]!r} ({mime or 'unknown type'}): a Gemini file upload or a non-picture "
@@ -475,7 +497,7 @@ class OpenAILLMProvider(LLMProvider):
                                error=problem, error_kind="invalid_reply", http_status=200)
                 log_ai_call(stage=stage, prompt_version=prompt_version, model=model,
                             latency_ms=(time.monotonic() - t_start) * 1000, status="error", error=problem)
-                raise OpenAIReplyError(f"OpenAI {model}: {problem}")
+                raise OpenAIReplyError(f"OpenAI {model}: {problem}", usage=usage, raw_text=text or refusal or None)
             record_attempt(attempts, provider="openai", model=model, started_at=started_at, usage=usage,
                            http_status=200)
             log_ai_call(stage=stage, prompt_version=prompt_version, model=model,
@@ -500,8 +522,13 @@ class OpenAILLMProvider(LLMProvider):
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
         reasoning_effort: str | None = None,
+        validate_reply: bool = True,
         **_ignored: Any,  # Gemini-only options (schema_format)
     ) -> tuple[Any, Usage]:
+        """``validate_reply=False``: a non-strict reply is returned as parsed, unchecked, for a caller that checks it
+        itself (RC3's validator, as on Gemini), so a reply that fails the schema still comes back with its usage.
+        A refusal, a cut-off reply or one that is not JSON raises ``OpenAIReplyError`` carrying ``usage`` and
+        ``raw_text`` either way."""
         if file_uri is not None:
             raise OpenAIRequestError(
                 "OpenAI cannot read an uploaded file (file_uri); send the file's text in the prompt instead.")
@@ -526,14 +553,16 @@ class OpenAILLMProvider(LLMProvider):
             initial_delay_ms=initial_delay_ms,
             meta=meta,
         )
-        cleaned = text.replace("```json", "").replace("```", "").strip()
+        # A strict reply is JSON as sent (a backtick inside a string is content); otherwise only a fence around the
+        # whole reply is taken off.
+        cleaned = text.strip() if strict is not None else _unfence(text)
         try:
             result = json.loads(cleaned)
             if strict is not None:
                 drop_optional_nulls(result, original)
                 errors: list[str] = []
             else:
-                errors = _validate(result, original)
+                errors = _validate(result, original) if validate_reply else []
         except json.JSONDecodeError as exc:
             errors = [f"not JSON: {exc}"]
         if errors:
@@ -541,7 +570,8 @@ class OpenAILLMProvider(LLMProvider):
             if attempts:
                 attempts[-1].update({"status": "failed", "error_kind": "invalid_reply",
                                      "error": "Reply does not match the schema: " + "; ".join(errors)})
-            raise OpenAIReplyError(f"OpenAI {model} reply does not match the schema: " + "; ".join(errors))
+            raise OpenAIReplyError(f"OpenAI {model} reply does not match the schema: " + "; ".join(errors),
+                                   usage=usage, raw_text=text)
         if wrapped:
             result = result.get(_ARRAY_WRAP_KEY)
         return result, usage

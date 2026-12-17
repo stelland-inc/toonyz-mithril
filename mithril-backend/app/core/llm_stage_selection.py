@@ -79,7 +79,7 @@ def resolve_stage_route(
         # e.g. "gemini" on a job while the stage routes to OpenAI: the deploy's own Gemini model, as before routing
         return Route(base.task, default_provider, default_model, None, None)
     if override_provider == "openai" and entry is not None:
-        return route_on(entry[0], "openai")
+        return route_on(entry[0], "openai", legacy=entry[1])  # the stage's own pins, never another stage's
     preset_model = _STAGE_PROVIDER_MODELS.get(stage, {}).get(override_provider)
     if not preset_model:
         raise ValueError(f"No preset model for stage={stage!r} provider={override_provider!r}")
