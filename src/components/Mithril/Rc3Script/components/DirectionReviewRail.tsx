@@ -32,6 +32,7 @@ import { SHOT_BUDGET } from "../utils/directionReading";
 import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
+import { DurationAdviceNote } from "./DurationAdviceNote";
 
 /** The codes and paths behind a sentence, one click away. */
 export function TechnicalDetails({ label, children }: { label: string; children: ReactNode }) {
@@ -551,6 +552,10 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
           </div>
         )}
 
+        {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
+        {direction.direction && (
+          <DurationAdviceNote projectId={projectId} runId={run.id} directionId={direction.id} refreshKey={`${direction.status}:${direction.direction?.shots?.length ?? 0}`} testId="direction-duration-advice" />
+        )}
         <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
         <ReviewContinue
           kind="direction"

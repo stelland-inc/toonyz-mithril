@@ -32,6 +32,9 @@ vi.mock("@/lib/rc3/useRc3Config", () => ({ useRc3Config: () => config.value }));
 import { RunDetail } from "./RunDetail";
 import { toRc3Run, toRc3SemanticReview } from "../../services/firestore/rc3Runs";
 
+// The length suggestion makes its own read; it is tested on its own (DurationAdviceNote.test.tsx).
+vi.mock("./DurationAdviceNote", () => ({ DurationAdviceNote: () => null }));
+
 const t = (key: Parameters<typeof translate>[0]) => translate(key, "ko");
 const at = (seconds: number) => ({ seconds }) as Rc3SemanticReview["createdAt"];
 const now = () => Math.floor(Date.now() / 1000);

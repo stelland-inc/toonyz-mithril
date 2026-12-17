@@ -40,6 +40,7 @@ import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewIt
 import { blockedReason } from "../utils/blockedRun";
 import { runDisplay, runErrorStage, runErrorText } from "../utils/runDisplay";
 import { DirectionSection } from "./DirectionSection";
+import { DurationAdviceNote } from "./DurationAdviceNote";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 import { NextBlockedNote } from "../../StudioChrome";
@@ -177,6 +178,11 @@ export function RunDetail({
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
   const activeView = view === "review" || (view === "edit" && !canEdit) ? "story" : view;
+  // Production overhaul 12-18: an optional length suggestion; read again after an edit (the script's digest).
+  const durationNote =
+    projectId && run.status === "ready" && run.script ? (
+      <DurationAdviceNote projectId={projectId} runId={run.id} refreshKey={run.views?.scriptDigest ?? null} testId="script-duration-advice" />
+    ) : null;
   const outdated = sourceMatch === "outdated";
   const canApprove = run.status === "ready" && run.views !== null && !approved && !outdated;
   const gaps = useMemo(
@@ -606,6 +612,8 @@ export function RunDetail({
 
         {/* Review and what the model did: one scroll for the column. */}
         <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
+          {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
+          {durationNote}
           {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
           {showsStoryPlanPanel(run.narrativePlan) && (
             <Panel title={t("rc3_story_plan_title")} icon={BookOpen} className="xl:shrink-0">
@@ -680,6 +688,7 @@ export function RunDetail({
 
         {/* Checks, the decision, and what the model did */}
         <aside className="min-w-0 space-y-4">
+          {durationNote}
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
               <div className="space-y-4">
