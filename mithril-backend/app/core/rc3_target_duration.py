@@ -17,6 +17,8 @@ from typing import Any
 TARGET_DURATION_CHOICES_SEC: tuple[int, ...] = (30, 60, 90, 120, 180)
 MIN_TARGET_DURATION_SEC = 1
 MAX_TARGET_DURATION_SEC = 180
+# The refusal's ``detail.code`` (the Script page words it in the producer's language).
+TARGET_DURATION_OUT_OF_RANGE = "target_duration_out_of_range"
 
 
 def target_duration_problem(brief: Any) -> str | None:

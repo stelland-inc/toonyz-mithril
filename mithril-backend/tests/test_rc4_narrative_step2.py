@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import rc3_script, rc3_script_step
+from app.core.model_routing import Route
 from app.core.rc3_switches import ScriptSwitches
 from app.models.job import JobStatus, JobType
 from app.prompts.rc3_script_narrative import (
@@ -31,7 +32,7 @@ from app.services.rc4_narrative import analysis, store
 from app.services.rc4_narrative.schema import NarrativePlan
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
-from tests.rc4_narrative_support import STORIES, load, script_from_plan
+from tests.rc4_narrative_support import STORIES, drop_beat, load, script_from_plan
 
 BASE_PAYLOAD_KEYS = ["brief", "StoryPack", "editorial_contract", "source", "timing_feedback"]
 
@@ -115,7 +116,8 @@ async def test_on_the_02_request_carries_the_plan(name):
     assert any(b["part"] == "resolution" for b in view["on_screen"])
     system = sent["template"].render()
     assert system.endswith(RC3_SCRIPT_NARRATIVE_RULES)
-    assert "결말(part가 resolution인 비트)은 반드시 실제 beats로 존재해야 한다" in system
+    assert "결말(narrative_plan.resolution_beat_ids의 비트)은 반드시 실제 beats로 존재해야 한다" in system
+    assert view["resolution_beat_ids"] == [b for b in plan.structure.resolution if b in {x["beat_id"] for x in view["on_screen"]}]
     # Everything the base sends is still sent, the same; only required_events gains the critical beats' events.
     for key in ("brief", "StoryPack", "source", "timing_feedback"):
         assert payload[key] == off["payload"][key]
@@ -185,6 +187,9 @@ class PlanDoc:
     def __init__(self):
         self.data = None
 
+    async def delete(self):
+        self.data = None
+
     async def set(self, data):
         self.data = copy.deepcopy(data)
 
@@ -250,7 +255,8 @@ def env(monkeypatch):
         monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
         monkeypatch.setattr(handler, "get_llm_provider", lambda provider_id: state.provider)
         monkeypatch.setattr("app.providers.llm.get_llm_provider", lambda provider_id: state.provider)
-        monkeypatch.setattr(analysis, "resolve_route", lambda s: ("gemini", "gemini-narrative-test"))
+        monkeypatch.setattr(analysis, "resolve_route",
+                            lambda s: Route(analysis.TASK, "gemini", "gemini-narrative-test", None, None))
         monkeypatch.setattr(handler.settings, "story_adaptation_llm_provider", "gemini")
         monkeypatch.setattr(handler.settings, "story_adaptation_llm_model", "gemini-test-pro")
         monkeypatch.setattr(handler.settings, "gemini_api_key", "key")
@@ -335,8 +341,7 @@ async def test_a_failed_analysis_sends_02_exactly_as_off(env, monkeypatch, failu
     if failure == "provider":
         middle = [RuntimeError("provider down")]
     else:
-        bad = copy.deepcopy(state.doc["plan"])
-        bad["adaptation"]["allocation"][0]["seconds"] += 20
+        bad = drop_beat(state.doc["plan"], state.doc["plan"]["climax"]["beat_id"], None)
         middle = [bad, bad]
     result = await _run(state, [story, *middle, script], True, monkeypatch)
     assert result["run_status"] == "ready" and state.runs.doc["status"] == "ready"
@@ -356,7 +361,8 @@ async def test_a_repaired_plan_is_used(env, monkeypatch):
     state = env("nonlinear_letter_coat_60s")
     story, script = _replies(state.doc)
     bad = copy.deepcopy(state.doc["plan"])
-    bad["adaptation"]["total_sec"] = 45
+    climax = next(b for b in bad["beats"] if b["beat_id"] == bad["climax"]["beat_id"])
+    climax["narrative_role"] = "turning_point"  # (a wrong total alone is now set right without a repair)
     result = await _run(state, [story, bad, state.doc["plan"], script], True, monkeypatch)
     assert result["run_status"] == "ready"
     record = state.runs.doc["narrativePlan"]
@@ -373,3 +379,104 @@ async def test_a_trailer_gets_no_plan_and_no_call(env, monkeypatch):
     await _run(state, [story, script], True, monkeypatch)
     assert len(state.provider.calls) == 2
     assert state.runs.doc["narrativePlan"]["status"] == "skipped" and state.runs.doc["narrativePlan"]["reason"] == "trailer"
+
+
+# --- round 2: the handler ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_job_pays_for_no_analysis(env, monkeypatch):
+    state = env("action_bridge_60s")
+    state.job.cancellation_requested = True
+    story, script = _replies(state.doc)
+    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert result["status"] == "cancelled"
+    assert len(state.provider.calls) == 1 and len(state.rows) == 1, "only 01 ran"
+    assert "narrativePlan" not in state.runs.doc and state.runs.plan_doc.data is None
+
+
+@pytest.mark.asyncio
+async def test_the_analysis_is_sent_the_locked_lines_and_must_keep_moments(env, monkeypatch):
+    from app.core import rc3_fidelity
+
+    fidelity = {"locked_dialogue": [{"text": "Hold the rope.", "speaker": "x", "source_ref": "P0002"}],
+                "must_keep_source_refs": [{"source_refs": ["P0003"], "moment": "The crossing."}]}
+    seen = []
+
+    def editorial_inputs(contract):
+        seen.append(contract)
+        return fidelity
+
+    monkeypatch.setattr(rc3_fidelity, "editorial_inputs", editorial_inputs)
+    state = env("action_bridge_60s")
+    story, script = _replies(state.doc)
+    await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    sent = json.loads(state.provider.calls[1]["prompt"])
+    assert sent["fidelity"] == fidelity and seen and all(c is None for c in seen)
+    assert sent["limits"] == {"max_beats": 40}
+
+
+@pytest.mark.asyncio
+async def test_without_a_contract_the_analysis_gets_no_fidelity_field(env, monkeypatch):
+    state = env("action_bridge_60s")
+    story, script = _replies(state.doc)
+    await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert "fidelity" not in json.loads(state.provider.calls[1]["prompt"])
+
+
+@pytest.mark.asyncio
+async def test_a_long_source_asks_for_up_to_60_beats(env, monkeypatch):
+    state = env("long_road_mapmaker_120s")
+    story, script = _replies(state.doc)
+    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert result["run_status"] == "ready"
+    assert json.loads(state.provider.calls[1]["prompt"])["limits"] == {"max_beats": 60}
+
+
+@pytest.mark.asyncio
+async def test_a_candidate_run_keeps_no_plan(env, monkeypatch):
+    import app.prompts.rc3_script_narrative as narrative
+
+    monkeypatch.setattr(narrative, "narrative_script_template", lambda template: None)
+    state = env("action_bridge_60s")
+    story, script = _replies(state.doc)
+    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert result["run_status"] == "ready"
+    record = state.runs.doc["narrativePlan"]
+    assert record["sentToScript"] is False and record["notSentReason"] == "candidate"
+    assert state.runs.plan_doc.data is None, "the stored plan is not this run's script's plan"
+    assert await store.load_narrative_plan("proj-1", "job-1") is None
+    assert "narrativeCheck" not in state.runs.doc
+    assert "narrative_plan" not in json.loads(state.provider.calls[2]["prompt"])
+
+
+@pytest.mark.asyncio
+async def test_a_record_that_cannot_be_written_sends_02_without_the_plan(env, monkeypatch):
+    state = env("action_bridge_60s")
+    original = state.runs.update_run
+
+    async def update_run(project_id, run_id, fields):
+        if "narrativePlan" in fields:
+            raise RuntimeError("firestore down")
+        await original(project_id, run_id, fields)
+
+    state.runs.update_run = update_run
+    story, script = _replies(state.doc)
+    result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert result["run_status"] == "ready"
+    assert state.runs.plan_doc.data is None
+    assert "narrative_plan" not in json.loads(state.provider.calls[2]["prompt"])
+    assert "narrativeCheck" not in state.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_falls_back_leaves_no_earlier_plan(env, monkeypatch):
+    state = env("action_bridge_60s")
+    story, script = _replies(state.doc)
+    await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
+    assert state.runs.plan_doc.data is not None
+    state.runs.doc = {}
+    await _run(state, [story, RuntimeError("provider down"), script], True, monkeypatch)
+    assert state.runs.doc["narrativePlan"]["status"] == "fallback"
+    assert state.runs.plan_doc.data is None
+    assert await store.load_narrative_plan("proj-1", "job-1") is None

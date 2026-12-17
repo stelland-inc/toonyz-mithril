@@ -32,9 +32,18 @@ def make_plan(beats: list[dict[str, Any]], target: int, characters: list[tuple[s
     dropped_ids = {d["beat_id"] for d in dropped or []}
     kept = [b for b in beats if b["id"] not in dropped_ids]
     raw = sum(b["sec"] for b in kept)
+    # Scaled to the target, with Stream B's floor of 2 s per on-screen beat where it fits: a short beat is raised to
+    # 2 s and the longest kept beat gives up the difference, so the total stays on the target.
+    scaled = {b["id"]: round(b["sec"] * target / raw, 3) for b in kept}
+    short = {k: 2.0 - v for k, v in scaled.items() if v < 2.0}
+    # A target too short for the floor (the tests of a skipped allocation) keeps the plain scaling.
+    if short and 2.0 * len(scaled) <= target:
+        longest = max(scaled, key=scaled.get)
+        scaled = {k: max(v, 2.0) for k, v in scaled.items()}
+        scaled[longest] = round(scaled[longest] - sum(short.values()), 3)
     out_beats = []
     for b in beats:
-        sec = 0.0 if b["id"] in dropped_ids else round(b["sec"] * target / raw, 3)
+        sec = 0.0 if b["id"] in dropped_ids else scaled[b["id"]]
         out_beats.append({
             "beat_id": b["id"], "scene_id": b.get("scene"), "event": b.get("event", f"Event of {b['id']}."),
             "narrative_role": b["role"], "importance": b["importance"],

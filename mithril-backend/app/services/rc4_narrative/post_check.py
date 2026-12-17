@@ -3,9 +3,10 @@
 Deterministic, no model call. 02 tags each scene with the plan beats it shows (``narrative_beat_ids``, taken off the
 script by ``scene_tags.pop_tags``): a plan beat some scene is tagged with is shown by those scenes (``beatSources``
 "tagged"). A beat no scene is tagged with, or every beat when 02 tagged nothing, is matched by where it happens in the
-source (``"matched"``): a script beat that cites one of the plan beat's paragraphs (``source_refs``) shows it; a plan
-beat with no paragraphs falls back to its StoryPack events (``event_refs``). A plan beat with neither cannot be checked
-and is listed as such, never as missing. A tag naming an unknown beat or a scene the script no longer has is ignored.
+source (``"matched"``): a scene that cites a paragraph only this plan beat cites shows it; when every paragraph of the
+beat is shared with another beat, the scene must also cite one of the beat's StoryPack events (``event_refs``); a plan
+beat with no paragraphs falls back to its events. A plan beat that cannot be told apart this way (shared paragraphs and
+no events, or no refs at all) is listed as unchecked, never as missing. A tag naming an unknown beat or a scene the script no longer has is ignored.
 
 Checked:
 - every critical or must-preserve on-screen beat appears (``BEAT_MISSING``);
@@ -67,19 +68,32 @@ def beat_scenes(
     found: dict[str, list[str]] = {}
     unknown: list[str] = []
     sources: dict[str, str] = {}
+    cited_by: dict[str, int] = {}
+    for beat in plan.beats:
+        for ref in set(beat.source_refs):
+            cited_by[ref] = cited_by.get(ref, 0) + 1
     for beat in plan.beats:
         if beat.beat_id in tagged:
             found[beat.beat_id] = tagged[beat.beat_id]
             sources[beat.beat_id] = "tagged"
             continue
-        if beat.source_refs:
-            wanted, index = set(beat.source_refs), 1
-        elif beat.event_refs:
-            wanted, index = set(beat.event_refs), 2
+        own = {r for r in beat.source_refs if cited_by.get(r, 0) == 1}
+        shared = set(beat.source_refs) - own
+        events = set(beat.event_refs)
+        if own:
+            # A paragraph only this beat cites: a scene citing it shows this beat.
+            found[beat.beat_id] = [sid for sid, paras, _ in scenes if paras & own]
+        elif shared and events:
+            # Every paragraph is shared with another beat: the scene must also cite one of this beat's events.
+            found[beat.beat_id] = [sid for sid, paras, evs in scenes if paras & shared and evs & events]
+        elif shared:
+            unknown.append(beat.beat_id)  # cannot be told from its neighbours without a tag or an event
+            continue
+        elif events:
+            found[beat.beat_id] = [sid for sid, _, evs in scenes if evs & events]
         else:
             unknown.append(beat.beat_id)
             continue
-        found[beat.beat_id] = [s[0] for s in scenes if s[index] & wanted]
         sources[beat.beat_id] = "matched"
     return found, unknown, sources
 

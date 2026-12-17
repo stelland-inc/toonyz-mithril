@@ -197,6 +197,12 @@ def validate_plan(plan: NarrativePlan, *, target_duration_sec: int | None = None
     resolution beat is kept; a critical or must-preserve beat is kept, compressed, or dropped with a kept carrier;
     a dropped beat has 0 seconds and a kept one more than 0; the allocation sums to the target (within tolerance) and
     equals the kept beats' seconds; a kept beat's causal dependencies are kept, compressed or carried.
+
+    Added 2026-12-17 (Stream B round 2, ``_allocation_problems`` / ``_tradeoff_problems``): every on-screen beat sits in
+    exactly one part and no dropped beat in any; no part is listed twice; each part's seconds are its beats' seconds;
+    the climax beat is in the climax part and has the climax role; the kept resolution beats are in the resolution
+    part; every on-screen beat has at least ``MIN_BEAT_SEC``; and the trade-offs name at least one cost per dropped
+    critical or major beat and per compressed critical beat.
     """
     problems: list[str] = []
     ids = [b.beat_id for b in plan.beats]
@@ -267,6 +273,9 @@ def validate_plan(plan: NarrativePlan, *, target_duration_sec: int | None = None
                 if dep not in on_screen and not carried:
                     problems.append(f"kept beat {bid} depends on {dep}, which is gone with nothing carrying it")
 
+    problems.extend(_allocation_problems(plan, on_screen, set(dropped)))
+    problems.extend(_tradeoff_problems(plan, by_id))
+
     target = target_duration_sec if target_duration_sec is not None else a.target_duration_sec
     alloc_total = sum(c.seconds for c in a.allocation)
     if abs(alloc_total - target) > DURATION_TOLERANCE_SEC:
@@ -277,3 +286,75 @@ def validate_plan(plan: NarrativePlan, *, target_duration_sec: int | None = None
     if abs(beat_total - alloc_total) > DURATION_TOLERANCE_SEC:
         problems.append(f"kept beats take {beat_total:g}s but the allocation is {alloc_total:g}s")
     return problems
+
+
+MIN_BEAT_SEC = 2.0  # one readable action or line; the prompt asks for whole seconds
+PART_TOLERANCE_SEC = 0.5
+
+
+def _allocation_problems(plan: NarrativePlan, on_screen: set[str], dropped: set[str]) -> list[str]:
+    """The per-part allocation: where each beat sits and what each part takes."""
+    problems: list[str] = []
+    a = plan.adaptation
+    by_id = {b.beat_id: b for b in plan.beats}
+    sections = [c.section for c in a.allocation]
+    repeated = sorted({x for x in sections if sections.count(x) > 1})
+    if repeated:
+        problems.append(f"allocation lists a part more than once: {repeated}")
+    placed: dict[str, list[str]] = {}
+    for c in a.allocation:
+        for bid in c.beat_ids:
+            placed.setdefault(bid, []).append(c.section)
+    for bid in sorted(on_screen):
+        if bid not in by_id:
+            continue
+        parts = placed.get(bid, [])
+        if not parts:
+            problems.append(f"on-screen beat {bid} is in no part of the allocation")
+        elif len(parts) > 1:
+            problems.append(f"beat {bid} is in more than one part: {parts}")
+    for bid in sorted(dropped & set(placed)):
+        problems.append(f"dropped beat {bid} is in the allocation ({placed[bid][0]})")
+    for c in a.allocation:
+        beats_sec = sum(by_id[b].estimated_duration_sec for b in c.beat_ids if b in by_id and b in on_screen)
+        if abs(beats_sec - c.seconds) > PART_TOLERANCE_SEC:
+            problems.append(f"part {c.section} takes {c.seconds:g}s but its beats take {beats_sec:g}s")
+    climax = plan.climax.beat_id
+    if climax in by_id:
+        if climax in on_screen and "climax" not in placed.get(climax, []):
+            problems.append(f"the climax beat {climax} is not in the climax part")
+        if by_id[climax].narrative_role != "climax":
+            problems.append(f"the climax beat {climax} has the role {by_id[climax].narrative_role}, not climax")
+    for bid in plan.structure.resolution:
+        if bid in on_screen and bid in placed and "resolution" not in placed[bid]:
+            problems.append(f"resolution beat {bid} is not in the resolution part")
+    for bid in sorted(on_screen):
+        beat = by_id.get(bid)
+        if beat is not None and beat.estimated_duration_sec < MIN_BEAT_SEC:
+            problems.append(f"on-screen beat {bid} has {beat.estimated_duration_sec:g}s, under {MIN_BEAT_SEC:g}s")
+    return problems
+
+
+def _tradeoff_problems(plan: NarrativePlan, by_id: dict[str, Beat]) -> list[str]:
+    """One trade-off line per important loss: each dropped critical or major beat, and each compression that merges a
+    critical beat (one line per merged moment: the merge is the loss, not each beat in it)."""
+    a = plan.adaptation
+    losses = [d.beat_id for d in a.dropped
+              if d.beat_id in by_id and by_id[d.beat_id].importance in ("critical", "major")]
+    losses += ["+".join(c.beat_ids) for c in a.compressed
+               if any(b in by_id and by_id[b].importance == "critical" for b in c.beat_ids)]
+    lines = [t for t in a.tradeoffs if t.strip()]
+    if len(lines) < len(losses):
+        return [f"tradeoffs has {len(lines)} line(s) for {len(losses)} important losses ({', '.join(losses)}): "
+                "write one line for each dropped critical or major beat and each merge of a critical beat"]
+    return []
+
+
+def plan_warnings(plan: NarrativePlan) -> list[str]:
+    """What is allowed but worth saying (never a repair reason): more on-screen beats than about one per 3 s."""
+    target = plan.adaptation.target_duration_sec
+    a = plan.adaptation
+    on_screen = set(a.kept_beat_ids) | {b for c in a.compressed for b in c.beat_ids}
+    if target > 0 and len(on_screen) > target / 3:
+        return [f"{len(on_screen)} beats on screen for {target}s (more than one per 3s)"]
+    return []

@@ -26,7 +26,8 @@ from tests.rc4_narrative_support import (
 
 
 def test_the_set_covers_every_kind_and_length():
-    assert len(STORIES) == 10
+    assert len(STORIES) == 12
+    assert any(sum(len(p["text"]) for p in load(s)["story"]["paragraphs"]) > 30_000 for s in STORIES), "a long source"
     targets = {load(s)["brief"]["target_duration_sec"] for s in STORIES}
     assert targets == {30, 60, 90, 120, 180}
     kinds = {load(s)["plan"]["climax"]["kind"] for s in STORIES}
@@ -139,7 +140,8 @@ def test_a_script_that_follows_the_plan_has_no_warning(name):
     script = script_from_plan(doc["plan"], doc["story"]["story_pack"])
     result = post_check.check(plan, script, doc["brief"]["target_duration_sec"], "digest")
     assert result["warnings"] == []
-    assert result["unchecked"] == []
+    # Only a beat that shares every paragraph with another beat and has no event of its own cannot be checked.
+    assert result["unchecked"] == (["B007"] if name == "shared_paragraphs_kiln_60s" else [])
     assert result["beatScenes"][plan.climax.beat_id]
     assert result["scriptDigest"] == "digest" and result["planDigest"]
 
@@ -242,11 +244,33 @@ def test_tagged_replies_are_checked_like_the_package_ones():
     reply = {"status": "ready", "payload": script_from_plan(doc["plan"], doc["story"]["story_pack"], tags=True),
              "issues": []}
     assert scene_tags.validate_tagged(reply) == []
-    reply["payload"]["scenes"][0]["narrative_beat_ids"] = "B001"
     reply["payload"]["scenes"][1]["extra"] = 1
     errors = scene_tags.validate_tagged(reply)
-    assert "SCHEMA:$.payload.scenes[0].narrative_beat_ids" in errors
     assert any(e.startswith("SCHEMA:$.payload.scenes[1]") for e in errors), "other extra fields are still refused"
+
+
+@pytest.mark.parametrize("bad", ["B001", ["B001", ""], [3], None, {"B001": 1}, ["", ""]])
+def test_a_malformed_tag_is_never_an_error(bad):
+    """Round 2 (B1): the tag is optional help for the check; one bad tag must not fail the whole script."""
+    from app.services.rc4_narrative import scene_tags
+
+    doc = load("action_bridge_60s")
+    reply = {"status": "ready", "payload": script_from_plan(doc["plan"], doc["story"]["story_pack"], tags=True),
+             "issues": []}
+    reply["payload"]["scenes"][0]["narrative_beat_ids"] = bad
+    assert scene_tags.validate_tagged(reply) == []
+    tags = scene_tags.pop_tags(reply["payload"])
+    assert "narrative_beat_ids" not in reply["payload"]["scenes"][0]
+    assert set(tags.get("SC1", [])) <= {"B001"}
+
+
+@pytest.mark.parametrize("provider_id", ["gemini", "openai"])
+def test_the_tag_schema_asks_for_no_minimum_length(provider_id):
+    from app.services.rc4_narrative import scene_tags
+
+    schema = scene_tags.tagged_schema(provider_id)
+    field = scene_tags._scene_items(schema)["properties"][scene_tags.TAG_FIELD]
+    assert field["items"] == {"type": "string"}
 
 
 def test_tags_come_off_the_script():

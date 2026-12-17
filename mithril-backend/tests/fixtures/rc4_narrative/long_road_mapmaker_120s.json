@@ -1,0 +1,886 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Unfinished Map",
+ "brief": {
+  "target_duration_sec": 120,
+  "purpose": "series_final"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Yuna, an apprentice mapmaker, inherits her teacher's unfinished map of the coast and his debt to the harbour guild."
+   },
+   {
+    "id": "P0002",
+    "text": "The guild gives her one month to deliver the finished map to the harbour, or it takes the workshop."
+   },
+   {
+    "id": "P0003",
+    "text": "Day 3 of the road. Yuna and the old mapmaker Ode passed the salt flats under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0004",
+    "text": "Day 4 of the road. Yuna and the old mapmaker Ode passed the pine ridge under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0005",
+    "text": "Day 5 of the road. Yuna and the old mapmaker Ode passed the river ford under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0006",
+    "text": "Day 6 of the road. Yuna and the old mapmaker Ode passed the burned mill under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0007",
+    "text": "Day 7 of the road. Yuna and the old mapmaker Ode passed the stone bridge under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0008",
+    "text": "Day 8 of the road. Yuna and the old mapmaker Ode passed the market town under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0009",
+    "text": "Day 9 of the road. Yuna and the old mapmaker Ode passed the empty inn under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0010",
+    "text": "Day 10 of the road. Yuna and the old mapmaker Ode passed the lighthouse road under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0011",
+    "text": "Day 11 of the road. Yuna and the old mapmaker Ode passed the marsh path under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0012",
+    "text": "Day 12 of the road. Yuna and the old mapmaker Ode passed the quarry under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0013",
+    "text": "Day 13 of the road. Yuna and the old mapmaker Ode passed the salt flats under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0014",
+    "text": "Day 14 of the road. Yuna and the old mapmaker Ode passed the pine ridge under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0015",
+    "text": "Day 15 of the road. Yuna and the old mapmaker Ode passed the river ford under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0016",
+    "text": "Day 16 of the road. Yuna and the old mapmaker Ode passed the burned mill under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0017",
+    "text": "Day 17 of the road. Yuna and the old mapmaker Ode passed the stone bridge under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0018",
+    "text": "Day 18 of the road. Yuna and the old mapmaker Ode passed the market town under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0019",
+    "text": "Day 19 of the road. Yuna and the old mapmaker Ode passed the empty inn under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0020",
+    "text": "Day 20 of the road. Yuna and the old mapmaker Ode passed the lighthouse road under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0021",
+    "text": "Day 21 of the road. Yuna and the old mapmaker Ode passed the marsh path under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0022",
+    "text": "Day 22 of the road. Yuna and the old mapmaker Ode passed the quarry under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0023",
+    "text": "Day 23 of the road. Yuna and the old mapmaker Ode passed the salt flats under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0024",
+    "text": "Day 24 of the road. Yuna and the old mapmaker Ode passed the pine ridge under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0025",
+    "text": "Day 25 of the road. Yuna and the old mapmaker Ode passed the river ford under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0026",
+    "text": "Day 26 of the road. Yuna and the old mapmaker Ode passed the burned mill under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0027",
+    "text": "Day 27 of the road. Yuna and the old mapmaker Ode passed the stone bridge under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0028",
+    "text": "Day 28 of the road. Yuna and the old mapmaker Ode passed the market town under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0029",
+    "text": "Day 29 of the road. Yuna and the old mapmaker Ode passed the empty inn under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0030",
+    "text": "Day 30 of the road. Yuna and the old mapmaker Ode passed the lighthouse road under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0031",
+    "text": "Day 31 of the road. Yuna and the old mapmaker Ode passed the marsh path under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0032",
+    "text": "Day 32 of the road. Yuna and the old mapmaker Ode passed the quarry under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0033",
+    "text": "At the market town Yuna learns that the guild means to use the map to drain the fishing marsh for salt pans."
+   },
+   {
+    "id": "P0034",
+    "text": "Ode admits he knew the guild's plan from the start and came only to make sure the map was finished."
+   },
+   {
+    "id": "P0035",
+    "text": "Day 33 of the road. Yuna and the old mapmaker Ode passed the salt flats under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0036",
+    "text": "Day 34 of the road. Yuna and the old mapmaker Ode passed the pine ridge under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0037",
+    "text": "Day 35 of the road. Yuna and the old mapmaker Ode passed the river ford under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0038",
+    "text": "Day 36 of the road. Yuna and the old mapmaker Ode passed the burned mill under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0039",
+    "text": "Day 37 of the road. Yuna and the old mapmaker Ode passed the stone bridge under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0040",
+    "text": "Day 38 of the road. Yuna and the old mapmaker Ode passed the market town under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0041",
+    "text": "Day 39 of the road. Yuna and the old mapmaker Ode passed the empty inn under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0042",
+    "text": "Day 40 of the road. Yuna and the old mapmaker Ode passed the lighthouse road under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0043",
+    "text": "Day 41 of the road. Yuna and the old mapmaker Ode passed the marsh path under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0044",
+    "text": "Day 42 of the road. Yuna and the old mapmaker Ode passed the quarry under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0045",
+    "text": "Day 43 of the road. Yuna and the old mapmaker Ode passed the salt flats under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0046",
+    "text": "Day 44 of the road. Yuna and the old mapmaker Ode passed the pine ridge under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0047",
+    "text": "Day 45 of the road. Yuna and the old mapmaker Ode passed the river ford under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0048",
+    "text": "Day 46 of the road. Yuna and the old mapmaker Ode passed the burned mill under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0049",
+    "text": "Day 47 of the road. Yuna and the old mapmaker Ode passed the stone bridge under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0050",
+    "text": "Day 48 of the road. Yuna and the old mapmaker Ode passed the market town under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0051",
+    "text": "Day 49 of the road. Yuna and the old mapmaker Ode passed the empty inn under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0052",
+    "text": "Day 50 of the road. Yuna and the old mapmaker Ode passed the lighthouse road under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0053",
+    "text": "Day 51 of the road. Yuna and the old mapmaker Ode passed the marsh path under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0054",
+    "text": "Day 52 of the road. Yuna and the old mapmaker Ode passed the quarry under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0055",
+    "text": "Day 53 of the road. Yuna and the old mapmaker Ode passed the salt flats under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0056",
+    "text": "Day 54 of the road. Yuna and the old mapmaker Ode passed the pine ridge under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0057",
+    "text": "Day 55 of the road. Yuna and the old mapmaker Ode passed the river ford under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0058",
+    "text": "Day 56 of the road. Yuna and the old mapmaker Ode passed the burned mill under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0059",
+    "text": "Day 57 of the road. Yuna and the old mapmaker Ode passed the stone bridge under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0060",
+    "text": "Day 58 of the road. Yuna and the old mapmaker Ode passed the market town under a dry wind that tasted of iron. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0061",
+    "text": "Day 59 of the road. Yuna and the old mapmaker Ode passed the empty inn under rain that came sideways off the hills. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0062",
+    "text": "Day 60 of the road. Yuna and the old mapmaker Ode passed the lighthouse road under fog thick enough to hide the cart. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0063",
+    "text": "Day 61 of the road. Yuna and the old mapmaker Ode passed the marsh path under a pale sun that gave no warmth. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0064",
+    "text": "Day 62 of the road. Yuna and the old mapmaker Ode passed the quarry under snow that melted as it landed. They walked beside the cart to spare the mule, counted the milestones aloud, and stopped once to mend a strap that had worn through. Ode named every hill they passed and Yuna wrote the names in the margin of the unfinished map, the same way she had written them the day before. At dusk they made a small fire, shared bread gone hard, and slept with the map case between them so the damp would not reach it. Nothing on the road that day changed what either of them meant to do when they reached the coast."
+   },
+   {
+    "id": "P0065",
+    "text": "At the harbour Yuna unrolls the finished map before the guild and, in front of them, draws the marsh as open water, which no one can drain."
+   },
+   {
+    "id": "P0066",
+    "text": "The guild refuses the map and takes the workshop. Yuna gives the true map to the marsh villagers instead."
+   },
+   {
+    "id": "P0067",
+    "text": "Ode stays on with the villagers to teach Yuna's map to their children; Yuna starts a new map of the coast road."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "yuna",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "An apprentice mapmaker.",
+     "display_name": "Yuna"
+    },
+    {
+     "entity_id": "ode",
+     "source_refs": [
+      "P0003"
+     ],
+     "facts": "An old mapmaker on the road with her.",
+     "display_name": "Ode"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "Yuna inherits the map and the debt.",
+     "result": "She must deliver in a month.",
+     "knowledge_state": "Yuna knows the deadline."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003",
+      "P0004",
+      "P0005"
+     ],
+     "cause": "The road begins.",
+     "result": "They travel and map the hills.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0033"
+     ],
+     "cause": "The market town.",
+     "result": "Yuna learns the guild's plan.",
+     "knowledge_state": "Yuna learns the marsh will be drained."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0034"
+     ],
+     "cause": "Ode admits.",
+     "result": "Ode knew all along.",
+     "knowledge_state": "Yuna learns Ode knew."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0035",
+      "P0036",
+      "P0037"
+     ],
+     "cause": "The road goes on.",
+     "result": "They reach the coast.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E06",
+     "source_refs": [
+      "P0065"
+     ],
+     "cause": "Yuna draws the marsh as water.",
+     "result": "The guild cannot use the map.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E07",
+     "source_refs": [
+      "P0066",
+      "P0067"
+     ],
+     "cause": "The guild refuses.",
+     "result": "Yuna loses the workshop and gives the map away.",
+     "knowledge_state": "The villagers learn the truth."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "An apprentice mapmaker must finish her teacher's map for a guild that means to drain a fishing marsh, and chooses to draw the marsh as water.",
+  "central_conflict": "Yuna's debt and workshop depend on a map that would destroy the marsh villagers' home.",
+  "protagonist_ids": [
+   "yuna"
+  ],
+  "characters": [
+   {
+    "id": "yuna",
+    "name": "Yuna",
+    "motivation": "She wants to finish her teacher's map and keep his workshop.",
+    "relationships": [
+     {
+      "with_id": "ode",
+      "relation": "travelling companion"
+     }
+    ],
+    "arc": "From keeping the workshop to keeping the marsh."
+   },
+   {
+    "id": "ode",
+    "name": "Ode",
+    "motivation": "He wants the map finished, for reasons he hides at first.",
+    "relationships": [
+     {
+      "with_id": "yuna",
+      "relation": "older guide"
+     }
+    ],
+    "arc": "From the guild's man to the villagers' teacher."
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Yuna inherits her teacher's unfinished coast map and his debt.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "yuna"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The inheritance and the debt in one moment.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "The guild gives her a month to deliver the map or lose the workshop.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "yuna"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The deadline needs one clear line.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Weeks on the road with Ode: the hills named and mapped, the cart mended, the same nights by the fire.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 3,
+     "emotion": 2,
+     "conflict": 1,
+     "causal": 2,
+     "climax_relevance": 2,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "yuna",
+     "ode"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "Thirty days of road merged into one montage.",
+    "source_refs": [
+     "P0003",
+     "P0004",
+     "P0005",
+     "P0006",
+     "P0007",
+     "P0008",
+     "P0009",
+     "P0010",
+     "P0011",
+     "P0012",
+     "P0013",
+     "P0014",
+     "P0015",
+     "P0016",
+     "P0017",
+     "P0018",
+     "P0019",
+     "P0020",
+     "P0021",
+     "P0022",
+     "P0023",
+     "P0024",
+     "P0025",
+     "P0026",
+     "P0027",
+     "P0028",
+     "P0029",
+     "P0030",
+     "P0031",
+     "P0032"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "In the market town Yuna learns the guild will drain the marsh with her map.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yuna"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "yuna",
+      "learns": "The guild will use the map to drain the marsh."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 16,
+    "reason_for_duration": "The discovery turns the story.",
+    "source_refs": [
+     "P0033"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Ode admits he knew the guild's plan from the start.",
+    "narrative_role": "turning_point",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 4,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yuna",
+     "ode"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "yuna",
+      "learns": "Ode knew all along."
+     }
+    ],
+    "must_preserve": false,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "His confession needs a reaction.",
+    "source_refs": [
+     "P0034"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "The last weeks to the coast, the map nearly finished.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 1,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "yuna",
+     "ode"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Repetition of the first road.",
+    "source_refs": [
+     "P0035",
+     "P0036",
+     "P0037",
+     "P0038",
+     "P0039",
+     "P0040",
+     "P0041",
+     "P0042",
+     "P0043",
+     "P0044",
+     "P0045",
+     "P0046",
+     "P0047",
+     "P0048",
+     "P0049",
+     "P0050",
+     "P0051",
+     "P0052",
+     "P0053",
+     "P0054",
+     "P0055",
+     "P0056",
+     "P0057",
+     "P0058",
+     "P0059",
+     "P0060",
+     "P0061",
+     "P0062",
+     "P0063",
+     "P0064"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Before the guild Yuna draws the marsh as open water that no one can drain.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yuna"
+    ],
+    "causal_dependencies": [
+     "B004",
+     "B005"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 24,
+    "reason_for_duration": "The quiet choice is the turn; it needs her hand and the room's silence.",
+    "source_refs": [
+     "P0065"
+    ],
+    "event_refs": [
+     "E06"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "The guild refuses the map and takes the workshop; Yuna gives the true map to the villagers.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 2,
+     "climax_relevance": 4,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yuna"
+    ],
+    "causal_dependencies": [
+     "B007"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 18,
+    "reason_for_duration": "The cost and the gift close the conflict.",
+    "source_refs": [
+     "P0066"
+    ],
+    "event_refs": [
+     "E07"
+    ]
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "Ode stays to teach the map; Yuna starts a new map of the coast road.",
+    "narrative_role": "resolution",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 2,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "yuna",
+     "ode"
+    ],
+    "causal_dependencies": [
+     "B008"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "A last image of what goes on.",
+    "source_refs": [
+     "P0067"
+    ],
+    "event_refs": [
+     "E07"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B003",
+    "B006"
+   ],
+   "turning_points": [
+    "B004",
+    "B005"
+   ],
+   "climax": "B007",
+   "falling_action": [],
+   "resolution": [
+    "B008",
+    "B009"
+   ]
+  },
+  "climax": {
+   "beat_id": "B007",
+   "kind": "decision",
+   "reason": "The guild's refusal is louder, but Yuna's choice to draw the marsh as water is where she gives up the workshop for the marsh."
+  },
+  "adaptation": {
+   "target_duration_sec": 120,
+   "strategy": "The two long stretches of road become one montage; the discovery and Ode's admission each land; the drawing of the water gets a fifth of the film.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B005",
+    "B007",
+    "B008",
+    "B009"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B006",
+     "reason": "The second half of the road repeats the first.",
+     "function_carried_by": "B003"
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 10,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 10,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 44,
+     "beat_ids": [
+      "B003",
+      "B004",
+      "B005"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 24,
+     "beat_ids": [
+      "B007"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 32,
+     "beat_ids": [
+      "B008",
+      "B009"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 120,
+   "tradeoffs": []
+  }
+ }
+}
