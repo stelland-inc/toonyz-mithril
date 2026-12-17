@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone
 from functools import partial
 
@@ -378,22 +379,34 @@ async def _stage_generate(
         )
     # 12-17: the Gemini path draws with OpenAI for the text-to-video flow's sheets; book it under that name
     if provider_id == "gemini":
-        provider_id = draw_provider_id(text_to_video=_text_to_video(job))
+        provider_id = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
     # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
     mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
     try:
+        from app.services import cost_ledger
         from app.services.credits import get_credit_cost, get_credits_service
-        from app.workers.handlers.rc3_calls import image_call
+        from app.workers.handlers.rc3_calls import image_call, image_ledger
 
         # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
-        _cost = image_call()["costUsd"] if provider_id in ("gemini", "openai") else get_credit_cost(job.type.value, provider_id)
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id,
-            job_id=job.id, job_type=job.type.value,
-            provider_id=provider_id, cost_usd=_cost,
-        )
+        _drawn = provider_id in ("gemini", "openai")
+        _call = image_call() if _drawn else None
+        _cost = _call["costUsd"] if _call is not None else get_credit_cost(job.type.value, provider_id)
+        # 12-17 (cost ledger): the model and usage of the drawn sheet; a vendor sheet at its flat price.
+        # A fresh key per paid draw (a style retry draws again under the same job and prop: a new charge).
+        _ctx = cost_ledger.CostContext.from_job(job, task="character_sheet_image",
+                                                call_key=f"{getattr(job, 'prop_id', None)}#{uuid.uuid4().hex}")
+        _ledger = (image_ledger(job, provider_id, task="character_sheet_image", call=_call, ctx=_ctx) if _drawn
+                   else cost_ledger.priced_record(_ctx, provider=provider_id, model=None, cost_usd=_cost,
+                                                  estimated=True, task="character_sheet_image",
+                                                  cost_source=cost_ledger.FLAT_ESTIMATE, source="flat_image"))
+        with cost_ledger.ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id=provider_id, cost_usd=_cost,
+            )
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
@@ -441,6 +454,11 @@ OBJECT_ONLY = (
 )
 
 
+def _draw_task(job: JobDocument) -> str:
+    """12-17: the routed picture task of this sheet (``app.core.model_routing``): a character sheet or a prop sheet."""
+    return "character_sheet_image" if getattr(job, "prop_category", None) == "character" else "prop_image"
+
+
 def _text_to_video(job: JobDocument) -> bool:
     """Whether the text-to-video flow asked for this sheet: only those sheets may be drawn by OpenAI (12-17)."""
     return getattr(job, "draw_flow", None) == TEXT_TO_VIDEO
@@ -486,7 +504,7 @@ async def _generate_with_gemini(
             correction=job.edit_correction or "",
         )
         prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
-    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job)) == "openai":
+    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) == "openai":
         prompt = object_only(prompt)
 
     request = ImageGenerateRequest(
@@ -502,13 +520,13 @@ async def _generate_with_gemini(
         aspect_ratio=job.aspect_ratio,
         subject_is_character=job.prop_category == "character",
     )
-    validation_error = draw_provider(gemini_image_provider, text_to_video=_text_to_video(job)).validate_request(request)
+    validation_error = draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).validate_request(request)
     if validation_error:
         raise VideoJobError.invalid_request(validation_error)
 
     logger.info(f"[PROP-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job)).generate_image(request, api_key)
+        image_bytes = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).generate_image(request, api_key)
         logger.info(f"[PROP-GEN] {job.id} - ✓ Gemini generated: {len(image_bytes)} bytes")
         return image_bytes
     except Exception as e:
@@ -544,20 +562,26 @@ async def _stage_head_crop(
         stage="prop_head_crop",
     )
     try:
-        edited = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job)).generate_image(request, api_key)
+        edited = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).generate_image(request, api_key)
     except Exception as e:
         # An optional post-process must never fail the job.
         logger.warning(f"[PROP-GEN] {job.id} - head crop pass failed, keeping original: {type(e).__name__}: {e}")
         return None, f"error: {type(e).__name__}"
     try:
         # Audit P2.2 (VIS-24): this second image call was never booked.
+        from app.services import cost_ledger
         from app.services.credits import get_credits_service
-        from app.workers.handlers.rc3_calls import image_call
+        from app.workers.handlers.rc3_calls import image_call, image_ledger
 
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,
-            provider_id=draw_provider_id(text_to_video=_text_to_video(job)), cost_usd=image_call()["costUsd"],
-        )
+        _provider = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
+        _call = image_call()
+        _ledger = image_ledger(job, _provider, task="character_sheet_head_crop", call=_call,
+                               call_key=f"{getattr(job, 'prop_id', None)}#{uuid.uuid4().hex}")
+        with cost_ledger.ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,
+                provider_id=_provider, cost_usd=_call["costUsd"],
+            )
     except Exception:
         logger.warning(f"Failed to record the head crop credit for job {job.id}", exc_info=True)
 

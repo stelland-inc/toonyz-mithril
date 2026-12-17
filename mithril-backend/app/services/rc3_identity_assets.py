@@ -35,11 +35,14 @@ async def crop_reply(job: Any, s3_prefix: str, name: str, file_name: str, image:
     failed. Booked on the ledger through ``job`` and recorded under ``s3_prefix``/``file_name``. Shared by the sheet crops
     (``crops_for``) and CC-10's drift metric, which asks the same prompt about a drawn keyframe (``stage`` names it)."""
     from app.config import get_settings
+    from app.core.model_routing import route_for_call
     from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
     from app.providers.llm import get_llm_provider
     from app.workers.handlers.rc3_calls import CallRecorder, call_stage
 
     settings = get_settings()
+    # 12-17: task visual_qa_character (Terra on OpenAI; today's rc3_visual_qa_model on Gemini).
+    route = route_for_call("visual_qa_character", "gemini", settings.rc3_visual_qa_model)
 
     async def keep(_: dict[str, Any]) -> None:
         return None
@@ -51,9 +54,10 @@ async def crop_reply(job: Any, s3_prefix: str, name: str, file_name: str, image:
         try:
             return await call_stage(
                 recorder,
-                provider=get_llm_provider("gemini"),
-                provider_id="gemini",
-                model=settings.rc3_visual_qa_model,
+                provider=get_llm_provider(route.provider),
+                provider_id=route.provider,
+                model=route.model,
+                task=route.task,
                 api_key=api_key,
                 template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
                 stage=stage,

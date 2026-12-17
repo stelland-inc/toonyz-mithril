@@ -430,6 +430,14 @@ SWITCHES: tuple[S, ...] = (
       "person sent a face crop is found in it by the identity crop call, embedded and compared with that crop; the "
       "frame records identityScore and never blocks, redraws or gates",
       needs=("rc3_identity_assets_enabled",)),
+    S("rc4_beat_shot_allocation_enabled", "C", "OpenAI migration Stream C: 03 and its editor get beat_plan (seconds, "
+      "shots and lengths per scene by beat importance, before/now/next/why per shot, the climax); Step 6 sizes, fills "
+      "and trims shots from the direction's beatAllocation, minor first, never the climax or resolution"),
+    S("rc4_continuity_checks_enabled", "C", "OpenAI migration Stream C: 03 and its editor get story_continuity "
+      "(knowledge timeline, emotion per beat, scene transitions, setups); the direction records continuity warnings"),
+    S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
+      "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
+      "and the script is checked against it, warn-only"),
 )
 
 
@@ -441,6 +449,12 @@ SWITCHES: tuple[S, ...] = (
 # list when a driven request starts to read it; a new switch with an empty footprint is added here.
 # ``test_the_switches_no_driven_request_reaches_are_declared`` keeps this list equal to the golden.
 NOT_REACHED: frozenset[str] = frozenset({
+    # Stream C (2026-12-17): both read the run's narrative plan in the direction handler (not driven) and act only when
+    # one is stored; the 06 request reads rc4_beat_shot_allocation_enabled but only acts on a direction that stored a
+    # beatAllocation, which the matrix's episode does not have. Off-baseline and on: tests/test_rc4_beat_allocation.py
+    # and tests/test_rc4_continuity.py.
+    "rc4_beat_shot_allocation_enabled",
+    "rc4_continuity_checks_enabled",
     "rc3_abilities_enabled",
     "rc3_alignment_enabled",
     "rc3_assembly_enabled",
@@ -576,4 +590,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # #1121: read only by the page, through the config answer; no backend request reads it. Its test is
     # tests/test_rc3_background_set_text_switch.py.
     "rc3_background_set_text_enabled",
+    # Stream B (2026-12-17): read only by the script job's handler (rc3_script_generation._narrative_plan), which the
+    # matrix does not drive; the 02 request the matrix builds from recorded inputs has no plan, so it is unchanged. Off
+    # and on: tests/test_rc4_narrative_step2.py (the 02 request byte-identical off; the plan, its template and the
+    # check on).
+    "rc4_narrative_plan_enabled",
 })

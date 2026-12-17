@@ -28,6 +28,13 @@ STUCK_AFTER = timedelta(hours=2)
 MAX_CLIP_SEC = 15.0
 
 
+def _narrative_plan_on() -> bool:
+    """12-17: Step 2 makes one more call with the narrative plan on (``credit_limit.NARRATIVE_PLAN_USD``)."""
+    from app.config import get_settings
+
+    return bool(get_settings().rc4_narrative_plan_enabled)
+
+
 def _started(job: dict[str, Any]) -> datetime | None:
     """The job's ``created_at`` as an aware datetime, whether stored as a timestamp or ISO text."""
     value = job.get("created_at")
@@ -129,6 +136,8 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
         counted.append(job)
         if job_type == "rc3_clip":
             total += credit_limit.estimate_usd(job_type, {"duration_sec": await _clip_duration(job, plans)})
+        elif job_type == "rc3_script":
+            total += credit_limit.estimate_usd(job_type, {"narrative_plan": _narrative_plan_on()})
         else:
             total += credit_limit.estimate_usd(job_type)
     total += credit_limit.estimate_usd("rc3_frame") * await _chain_pictures(counted)

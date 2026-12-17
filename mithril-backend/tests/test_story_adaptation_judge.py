@@ -205,7 +205,12 @@ def test_usage_dataclass_is_unpacked_not_dropped() -> None:
     from app.providers.llm.base import Usage
 
     out = _usage_to_dict(Usage(input_tokens=400, output_tokens=100, total_tokens=500))
-    assert out == {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500, "thinking_tokens": 0}
+    # 12-17: Usage also carries the provider's breakdown (cached, reasoning, image tokens, provider, model, request
+    # id) for the cost ledger; the counts this test is about are unchanged.
+    assert {k: out[k] for k in ("input_tokens", "output_tokens", "total_tokens", "thinking_tokens")} == {
+        "input_tokens": 400, "output_tokens": 100, "total_tokens": 500, "thinking_tokens": 0
+    }
+    assert out["cached_input_tokens"] == out["reasoning_tokens"] == 0
 
 
 def test_usage_accepts_plain_dict_and_degrades_on_anything_else() -> None:

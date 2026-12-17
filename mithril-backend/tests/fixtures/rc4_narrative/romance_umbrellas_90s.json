@@ -1,0 +1,734 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "Two Umbrellas",
+ "brief": {
+  "target_duration_sec": 90,
+  "purpose": "series_final"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Hana repairs old books in a shop by the station. On rainy days Theo, a letter carrier, shelters under her awning."
+   },
+   {
+    "id": "P0002",
+    "text": "He never carries an umbrella, so she starts leaving a spare one in the stand by the door."
+   },
+   {
+    "id": "P0003",
+    "text": "One day he returns the umbrella with a pressed violet tucked into the handle."
+   },
+   {
+    "id": "P0004",
+    "text": "Hana's shop will close at the end of the month. She has told no one."
+   },
+   {
+    "id": "P0005",
+    "text": "Theo asks her to repair his late mother's diary; its last pages are stuck together."
+   },
+   {
+    "id": "P0006",
+    "text": "Separating the pages, Hana reads his mother's last entry: she wished her son would stop waiting for the perfect moment."
+   },
+   {
+    "id": "P0007",
+    "text": "Hana's friend Sol asks her to leave the city with her."
+   },
+   {
+    "id": "P0008",
+    "text": "Hana packs the shop. The umbrella stand is empty."
+   },
+   {
+    "id": "P0009",
+    "text": "On the last rainy day Theo comes without an umbrella, and Hana tells him the shop is closing."
+   },
+   {
+    "id": "P0010",
+    "text": "Theo confesses he never forgot his umbrella: he left it at home every rainy day to see her."
+   },
+   {
+    "id": "P0011",
+    "text": "Hana gives him the repaired diary, tells him she is staying, and opens a small stall at the station."
+   },
+   {
+    "id": "P0012",
+    "text": "Months later, two umbrellas stand side by side in the stall's stand."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "hana",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A bookbinder.",
+     "display_name": "Hana"
+    },
+    {
+     "entity_id": "theo",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A letter carrier.",
+     "display_name": "Theo"
+    },
+    {
+     "entity_id": "sol",
+     "source_refs": [
+      "P0007"
+     ],
+     "facts": "Hana's friend.",
+     "display_name": "Sol"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002",
+      "P0003"
+     ],
+     "cause": "Rain brings Theo to the awning.",
+     "result": "Hana and Theo grow close.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0004"
+     ],
+     "cause": "The shop is failing.",
+     "result": "It will close.",
+     "knowledge_state": "Only Hana knows."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0005",
+      "P0006"
+     ],
+     "cause": "Theo brings the diary.",
+     "result": "Hana reads the last entry.",
+     "knowledge_state": "Hana knows his mother's wish."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0009",
+      "P0010"
+     ],
+     "cause": "Hana says the shop closes.",
+     "result": "Theo confesses.",
+     "knowledge_state": "Theo knows; Hana knows he came for her."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0011",
+      "P0012"
+     ],
+     "cause": "Hana decides to stay.",
+     "result": "They are together.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A bookbinder about to close her shop learns that the letter carrier who sheltered under her awning came every rainy day to see her.",
+  "central_conflict": "Hana and Theo both wait for a perfect moment that the shop's closing is about to take away.",
+  "protagonist_ids": [
+   "hana",
+   "theo"
+  ],
+  "characters": [
+   {
+    "id": "hana",
+    "name": "Hana",
+    "motivation": "She wants to keep her quiet life, and hides the shop's failure.",
+    "relationships": [
+     {
+      "with_id": "theo",
+      "relation": "the man she is falling for"
+     },
+     {
+      "with_id": "sol",
+      "relation": "friend"
+     }
+    ],
+    "arc": "From hiding to choosing to stay."
+   },
+   {
+    "id": "theo",
+    "name": "Theo",
+    "motivation": "He wants to see Hana but cannot say so.",
+    "relationships": [
+     {
+      "with_id": "hana",
+      "relation": "the woman he loves"
+     }
+    ],
+    "arc": "From waiting to speaking."
+   },
+   {
+    "id": "sol",
+    "name": "Sol",
+    "motivation": "She wants Hana to come away with her.",
+    "relationships": [
+     {
+      "with_id": "hana",
+      "relation": "friend"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Theo shelters from the rain under Hana's awning.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "hana",
+     "theo"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "Rain and awning set the ritual.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Hana starts leaving a spare umbrella in the stand.",
+    "narrative_role": "setup",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 1,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "The umbrella is the story's object.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Theo returns the umbrella with a pressed violet in the handle.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "hana",
+     "theo"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The violet says what neither says.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Hana's shop will close at month's end; she tells no one.",
+    "narrative_role": "rising_action",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The deadline is the conflict.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Theo asks Hana to repair his late mother's diary.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "hana",
+     "theo"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "The diary carries his mother's wish.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Hana reads his mother's wish that he stop waiting for the perfect moment.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [
+     "B005"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "hana",
+      "learns": "Theo's mother wished he would stop waiting for the perfect moment."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The wish must be read on screen.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Sol asks Hana to leave the city with her.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 3,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 3,
+     "causal": 2,
+     "climax_relevance": 2,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "sol",
+     "hana"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Hana packs the shop; the umbrella stand is empty.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 2,
+     "emotion": 3,
+     "conflict": 1,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "Theo comes without an umbrella and Hana tells him the shop is closing.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "theo"
+    ],
+    "causal_dependencies": [
+     "B004",
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "theo",
+      "learns": "The shop is closing."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "His face receives the news.",
+    "source_refs": [
+     "P0009"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B010",
+    "scene_id": null,
+    "event": "Theo confesses he left his umbrella at home every rainy day to see her.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "theo"
+    ],
+    "causal_dependencies": [
+     "B009",
+     "B006"
+    ],
+    "pays_off": [
+     "B001",
+     "B006"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "hana",
+      "learns": "Theo came every rainy day to see her."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 16,
+    "reason_for_duration": "The confession is the story; it needs silence after it.",
+    "source_refs": [
+     "P0010"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B011",
+    "scene_id": null,
+    "event": "Hana gives him the diary, says she is staying, and opens a stall at the station.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 2,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "theo"
+    ],
+    "causal_dependencies": [
+     "B010"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "Her answer to his confession.",
+    "source_refs": [
+     "P0011"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B012",
+    "scene_id": null,
+    "event": "Two umbrellas stand side by side in the stall's stand.",
+    "narrative_role": "resolution",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 2,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 1,
+     "causal": 0,
+     "climax_relevance": 2,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [],
+    "causal_dependencies": [
+     "B011"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 9,
+    "reason_for_duration": "The closing image pays off the umbrella.",
+    "source_refs": [
+     "P0012"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001",
+    "B002"
+   ],
+   "inciting_incident": "B003",
+   "rising_action": [
+    "B004",
+    "B005",
+    "B007",
+    "B008"
+   ],
+   "turning_points": [
+    "B006",
+    "B009"
+   ],
+   "climax": "B010",
+   "falling_action": [],
+   "resolution": [
+    "B011",
+    "B012"
+   ]
+  },
+  "climax": {
+   "beat_id": "B010",
+   "kind": "confession",
+   "reason": "Nothing dramatic happens: a man admits why he never carried an umbrella. That admission decides both their futures."
+  },
+  "adaptation": {
+   "target_duration_sec": 90,
+   "strategy": "Spend the first third on the rain ritual so the umbrella means something, keep the diary as the hinge, and give the confession and her answer the most time.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B005",
+    "B006",
+    "B009",
+    "B010",
+    "B011",
+    "B012"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B007",
+     "reason": "Sol's offer adds a choice the shop's closing already forces.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B008",
+     "reason": "The empty stand is shown in the confession scene.",
+     "function_carried_by": "B009"
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 12,
+     "beat_ids": [
+      "B001",
+      "B002"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 8,
+     "beat_ids": [
+      "B003"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 33,
+     "beat_ids": [
+      "B004",
+      "B005",
+      "B006",
+      "B009"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 16,
+     "beat_ids": [
+      "B010"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 21,
+     "beat_ids": [
+      "B011",
+      "B012"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 90,
+   "tradeoffs": [
+    "Sol, who pulls Hana toward leaving, is cut, so the choice to stay is less contested on screen."
+   ]
+  }
+ }
+}

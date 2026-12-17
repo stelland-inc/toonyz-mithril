@@ -68,12 +68,42 @@ export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
   productionConditions: '',
 };
 
-/** Story setup's video length ("30s", "60s", "90s", "180s") in seconds, or null when unset/unknown. */
+/**
+ * The video lengths Story setup offers, in seconds. 180 s is also the longest a script may ask for: the final cut's
+ * music track cannot be longer (backend `RC3_MUSIC_MAX_SEC`; `app/core/rc3_target_duration.py` refuses a longer
+ * script before anything is paid for). Old projects keep whatever length they saved.
+ */
+export const RC3_TARGET_DURATIONS = [30, 60, 90, 120, 180] as const;
+export const RC3_MAX_TARGET_DURATION_SEC = 180;
+
+/** The page's wording for a refused Script submit (`code` from the server); null to show the server's message. */
+export function submitRefusalKey(
+  code: string | undefined | null
+): 'rc3_script_refused_preparing' | 'rc3_script_refused_length' | null {
+  if (code === 'source_preparing') return 'rc3_script_refused_preparing';
+  if (code === 'target_duration_out_of_range') return 'rc3_script_refused_length';
+  return null;
+}
+
+/** Story setup's choices as its saved values ("30s" ... "180s"). */
+export const STORY_SETUP_DURATION_OPTIONS = RC3_TARGET_DURATIONS.map((seconds) => `${seconds}s` as const);
+
+/** A length typed on the Script page, kept within 1 s .. the longest a script may ask for. */
+export function clampTargetDuration(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(RC3_MAX_TARGET_DURATION_SEC, Math.max(1, Math.round(value)));
+}
+
+/**
+ * Story setup's video length ("30s" ... "180s") in seconds, or null when unset/unknown. An older project may have
+ * saved a longer length (240s); it reads as the longest a script may ask for, so the page never sends one the server
+ * refuses.
+ */
 export function durationSecondsFromSetting(value: string | undefined | null): number | null {
   const match = /^\s*(\d+)\s*s?\s*$/i.exec(value ?? '');
   if (!match) return null;
   const seconds = Number(match[1]);
-  return seconds > 0 ? seconds : null;
+  return seconds > 0 ? clampTargetDuration(seconds) : null;
 }
 
 /**
@@ -210,7 +240,8 @@ export function readSavedBrief(value: unknown): Partial<Rc3SavedBrief> | null {
   const raw = value as Record<string, unknown>;
   const saved: Partial<Rc3SavedBrief> = {};
   if (typeof raw.targetDurationSec === 'number' && Number.isFinite(raw.targetDurationSec) && raw.targetDurationSec >= 1) {
-    saved.targetDurationSec = Math.round(raw.targetDurationSec);
+    // An older project's saved length above today's longest (240 s) reads as the longest.
+    saved.targetDurationSec = clampTargetDuration(raw.targetDurationSec);
   }
   if (typeof raw.style === 'string') saved.style = raw.style;
   if (typeof raw.productionConditions === 'string') saved.productionConditions = raw.productionConditions;

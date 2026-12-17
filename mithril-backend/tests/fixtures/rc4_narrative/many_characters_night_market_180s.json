@@ -1,0 +1,1132 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Night Market Council",
+ "brief": {
+  "target_duration_sec": 180,
+  "purpose": "series_final"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Yun sells noodles at the night market her late father started."
+   },
+   {
+    "id": "P0002",
+    "text": "The market council meets in Grandma Ok's tea stall: Teo the lantern maker, Rina the fortune teller, Chef Dara and Bao the dumpling seller."
+   },
+   {
+    "id": "P0003",
+    "text": "Mr. Lim, the landlord's agent, announces that the lot will be sold for a car park."
+   },
+   {
+    "id": "P0004",
+    "text": "The council argues. Teo wants to fight, Dara wants to move, Rina reads bad omens."
+   },
+   {
+    "id": "P0005",
+    "text": "Rina reads a tourist's palm and promises her a long journey."
+   },
+   {
+    "id": "P0006",
+    "text": "Kai, a pickpocket boy, steals Mr. Lim's folder."
+   },
+   {
+    "id": "P0007",
+    "text": "Yun takes the folder from Kai and reads it: the sale is legal only if the market has no permit."
+   },
+   {
+    "id": "P0008",
+    "text": "Yun learns that her father's permit lapsed after he died; she had kept his papers unopened."
+   },
+   {
+    "id": "P0009",
+    "text": "Teo builds lanterns for a protest."
+   },
+   {
+    "id": "P0010",
+    "text": "Officer Hwan warns that a protest will close the market for good."
+   },
+   {
+    "id": "P0011",
+    "text": "Chef Dara cooks a feast to rally the vendors."
+   },
+   {
+    "id": "P0012",
+    "text": "Bao and his twin argue over the last dumpling."
+   },
+   {
+    "id": "P0013",
+    "text": "Grandma Ok tells Yun that her father chose the market over a safer life."
+   },
+   {
+    "id": "P0014",
+    "text": "Mr. Lim offers Yun a stall in the new mall if she signs over her father's papers."
+   },
+   {
+    "id": "P0015",
+    "text": "At the council, Yun confesses that the permit lapsed because she never opened her father's papers, and asks the vendors to apply together as a cooperative."
+   },
+   {
+    "id": "P0016",
+    "text": "The vendors sign one by one; Kai signs with an X."
+   },
+   {
+    "id": "P0017",
+    "text": "Officer Hwan stamps the cooperative's application."
+   },
+   {
+    "id": "P0018",
+    "text": "The market opens again under Teo's new lanterns, and Yun cooks at her father's burner."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "yun",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "Noodle seller.",
+     "display_name": "Yun"
+    },
+    {
+     "entity_id": "grandma_ok",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "Council elder.",
+     "display_name": "Grandma Ok"
+    },
+    {
+     "entity_id": "teo",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "Lantern maker.",
+     "display_name": "Teo"
+    },
+    {
+     "entity_id": "rina",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "Fortune teller.",
+     "display_name": "Rina"
+    },
+    {
+     "entity_id": "dara",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "Chef.",
+     "display_name": "Dara"
+    },
+    {
+     "entity_id": "bao",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "Dumpling seller.",
+     "display_name": "Bao"
+    },
+    {
+     "entity_id": "mr_lim",
+     "source_refs": [
+      "P0003"
+     ],
+     "facts": "The landlord's agent.",
+     "display_name": "Mr. Lim"
+    },
+    {
+     "entity_id": "kai",
+     "source_refs": [
+      "P0006"
+     ],
+     "facts": "A pickpocket boy.",
+     "display_name": "Kai"
+    },
+    {
+     "entity_id": "officer_hwan",
+     "source_refs": [
+      "P0010"
+     ],
+     "facts": "A police officer.",
+     "display_name": "Officer Hwan"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002",
+      "P0003",
+      "P0004"
+     ],
+     "cause": "The lot is to be sold.",
+     "result": "The council argues.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0006",
+      "P0007",
+      "P0008"
+     ],
+     "cause": "Kai steals the folder.",
+     "result": "Yun learns about the permit.",
+     "knowledge_state": "Yun knows the permit lapsed."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0010",
+      "P0013",
+      "P0014"
+     ],
+     "cause": "Pressure from Hwan and Lim.",
+     "result": "Yun learns her father's choice.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0015",
+      "P0016",
+      "P0017"
+     ],
+     "cause": "Yun confesses and proposes a cooperative.",
+     "result": "The application is stamped.",
+     "knowledge_state": "Everyone knows the permit lapsed."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0018"
+     ],
+     "cause": "The market reopens.",
+     "result": "Yun cooks at her father's burner.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A noodle seller saves her late father's night market by confessing that she let its permit lapse and asking the vendors to apply together.",
+  "central_conflict": "Yun must save the market from a sale made possible by her own neglect, among vendors who disagree on everything.",
+  "protagonist_ids": [
+   "yun"
+  ],
+  "characters": [
+   {
+    "id": "yun",
+    "name": "Yun",
+    "motivation": "She wants to keep her father's market alive while hiding her guilt.",
+    "relationships": [
+     {
+      "with_id": "grandma_ok",
+      "relation": "elder who knew her father"
+     },
+     {
+      "with_id": "mr_lim",
+      "relation": "the agent who tempts her"
+     }
+    ],
+    "arc": "From hiding her mistake to leading the vendors."
+   },
+   {
+    "id": "grandma_ok",
+    "name": "Grandma Ok",
+    "motivation": "She wants the market to stay a family.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "her friend's daughter"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "teo",
+    "name": "Teo",
+    "motivation": "He wants to fight the sale.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "fellow vendor"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "rina",
+    "name": "Rina",
+    "motivation": "She wants to read the future, not change it.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "fellow vendor"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "dara",
+    "name": "Dara",
+    "motivation": "She wants to move somewhere safer.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "fellow vendor"
+     }
+    ],
+    "arc": "She signs with the others."
+   },
+   {
+    "id": "bao",
+    "name": "Bao",
+    "motivation": "He wants his stall to survive.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "fellow vendor"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "mr_lim",
+    "name": "Mr. Lim",
+    "motivation": "He wants the sale closed.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "the vendor he tries to buy"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "kai",
+    "name": "Kai",
+    "motivation": "He wants to belong somewhere.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "the vendor who catches him"
+     }
+    ],
+    "arc": "He joins the market."
+   },
+   {
+    "id": "officer_hwan",
+    "name": "Officer Hwan",
+    "motivation": "He wants order.",
+    "relationships": [
+     {
+      "with_id": "yun",
+      "relation": "vendor he warns"
+     }
+    ],
+    "arc": "He helps the market lawfully."
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Yun sells noodles at her late father's night market.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "yun"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The market and her father's legacy.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "The council gathers in Grandma Ok's tea stall.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 2,
+     "character": 4,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "grandma_ok",
+     "teo",
+     "rina",
+     "dara",
+     "bao"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "Introduce the vendors in one room.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Mr. Lim announces the lot will be sold for a car park.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 2,
+     "emotion": 3,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "mr_lim"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The threat.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "The council argues: fight, move, or read the omens.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 2,
+     "conflict": 4,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "teo",
+     "dara",
+     "rina"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "Shows the divided vendors the climax must unite.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Rina reads a tourist's palm.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 0,
+     "character": 2,
+     "emotion": 1,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "rina"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Colour only.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Kai steals Mr. Lim's folder.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 3,
+     "character": 3,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "kai",
+     "mr_lim"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "Brings the folder to Yun.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Yun reads the folder: the sale is legal only without a permit.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yun",
+     "kai"
+    ],
+    "causal_dependencies": [
+     "B006"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "yun",
+      "learns": "The sale is legal only if the market has no permit."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "The rule must be clear.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Yun learns the permit lapsed because she left her father's papers unopened.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yun"
+    ],
+    "causal_dependencies": [
+     "B007"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "yun",
+      "learns": "The permit lapsed because she never opened her father's papers."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "Her guilt is the heart of the story.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "Teo builds lanterns for a protest.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 2,
+     "emotion": 1,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "teo"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Carried by the final lanterns.",
+    "source_refs": [
+     "P0009"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B010",
+    "scene_id": null,
+    "event": "Officer Hwan warns that a protest will close the market for good.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 4,
+     "causal": 4,
+     "climax_relevance": 4,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "officer_hwan"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "Rules out the fight.",
+    "source_refs": [
+     "P0010"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B011",
+    "scene_id": null,
+    "event": "Chef Dara cooks a feast for the vendors.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 1,
+     "causal": 0,
+     "climax_relevance": 1,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "dara"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Colour.",
+    "source_refs": [
+     "P0011"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B012",
+    "scene_id": null,
+    "event": "Bao and his twin argue over a dumpling.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 0,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "bao"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Comic relief.",
+    "source_refs": [
+     "P0012"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B013",
+    "scene_id": null,
+    "event": "Grandma Ok tells Yun her father chose the market over a safer life.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 3,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "grandma_ok",
+     "yun"
+    ],
+    "causal_dependencies": [
+     "B008"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "yun",
+      "learns": "Her father chose the market over a safer life."
+     }
+    ],
+    "must_preserve": false,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "Gives Yun the reason to speak.",
+    "source_refs": [
+     "P0013"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B014",
+    "scene_id": null,
+    "event": "Mr. Lim offers Yun a mall stall for her father's papers.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "mr_lim",
+     "yun"
+    ],
+    "causal_dependencies": [
+     "B008"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "The temptation sharpens her choice.",
+    "source_refs": [
+     "P0014"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B015",
+    "scene_id": null,
+    "event": "Yun confesses the lapsed permit to the council and asks them to apply as a cooperative.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yun",
+     "grandma_ok",
+     "teo",
+     "rina",
+     "dara",
+     "bao"
+    ],
+    "causal_dependencies": [
+     "B013",
+     "B014",
+     "B010"
+    ],
+    "pays_off": [
+     "B008",
+     "B004"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "grandma_ok",
+      "learns": "Yun let the permit lapse."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 28,
+    "reason_for_duration": "Her confession and the room's silence carry the film.",
+    "source_refs": [
+     "P0015"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B016",
+    "scene_id": null,
+    "event": "The vendors sign one by one; Kai signs with an X.",
+    "narrative_role": "falling_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "kai",
+     "dara",
+     "teo"
+    ],
+    "causal_dependencies": [
+     "B015"
+    ],
+    "pays_off": [
+     "B006"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "The divided council unites.",
+    "source_refs": [
+     "P0016"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B017",
+    "scene_id": null,
+    "event": "Officer Hwan stamps the application.",
+    "narrative_role": "falling_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 3,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 2,
+     "climax_relevance": 2,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "officer_hwan"
+    ],
+    "causal_dependencies": [
+     "B016"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "Merged with the signing.",
+    "source_refs": [
+     "P0017"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B018",
+    "scene_id": null,
+    "event": "The market reopens under Teo's lanterns; Yun cooks at her father's burner.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 5,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "yun",
+     "teo"
+    ],
+    "causal_dependencies": [
+     "B017"
+    ],
+    "pays_off": [
+     "B001"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 18,
+    "reason_for_duration": "The last image returns to the first.",
+    "source_refs": [
+     "P0018"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001",
+    "B002"
+   ],
+   "inciting_incident": "B003",
+   "rising_action": [
+    "B004",
+    "B005",
+    "B006",
+    "B009",
+    "B010",
+    "B011",
+    "B012",
+    "B013",
+    "B014"
+   ],
+   "turning_points": [
+    "B007",
+    "B008"
+   ],
+   "climax": "B015",
+   "falling_action": [
+    "B016",
+    "B017"
+   ],
+   "resolution": [
+    "B018"
+   ]
+  },
+  "climax": {
+   "beat_id": "B015",
+   "kind": "confession",
+   "reason": "There is no fight with Mr. Lim; the market is saved in the moment Yun admits her own failure and asks for help."
+  },
+  "adaptation": {
+   "target_duration_sec": 180,
+   "strategy": "Three minutes allow the council to be a real group: each vendor gets a voice in the argument, the folder and the lapsed permit get their own beats, and the confession is held long enough for the room to answer.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B006",
+    "B007",
+    "B008",
+    "B010",
+    "B013",
+    "B014",
+    "B015",
+    "B016",
+    "B017",
+    "B018"
+   ],
+   "compressed": [
+    {
+     "beat_ids": [
+      "B016",
+      "B017"
+     ],
+     "into": "The vendors sign one by one and Officer Hwan stamps the form.",
+     "reason": "The stamp only completes the signing."
+    }
+   ],
+   "dropped": [
+    {
+     "beat_id": "B005",
+     "reason": "Colour; Rina is shown in the argument.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B009",
+     "reason": "The lanterns appear in the reopening.",
+     "function_carried_by": "B018"
+    },
+    {
+     "beat_id": "B011",
+     "reason": "Colour; the vendors' unity is shown in the signing.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B012",
+     "reason": "Comic relief only.",
+     "function_carried_by": null
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 22,
+     "beat_ids": [
+      "B001",
+      "B002"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 10,
+     "beat_ids": [
+      "B003"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 84,
+     "beat_ids": [
+      "B004",
+      "B006",
+      "B007",
+      "B008",
+      "B010",
+      "B013",
+      "B014"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 28,
+     "beat_ids": [
+      "B015"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 36,
+     "beat_ids": [
+      "B016",
+      "B017",
+      "B018"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 180,
+   "tradeoffs": [
+    "The protest preparations are cut, so Teo's anger shows only in the argument and the final lanterns.",
+    "Rina, Dara and Bao have one line each."
+   ]
+  }
+ }
+}

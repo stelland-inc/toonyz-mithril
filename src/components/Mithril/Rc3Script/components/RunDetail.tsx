@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BadgeCheck, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
+import { BadgeCheck, BookOpen, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
@@ -33,6 +33,7 @@ import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "
 import { GlossaryGaps } from "./GlossaryGaps";
 import { SemanticReview } from "./SemanticReview";
 import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
+import { StoryPlanSummary, showsStoryPlanPanel } from "./StoryPlanSummary";
 import { CheckActionButtons, ReviewList, ReviewSummary, checkCardActions, checkTitleKey, useLocationLabel, type CheckCardActions } from "./ReviewPanel";
 import { everyErrorAllowsReason, reasonCanApprove } from "../utils/scriptRepairs";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
@@ -605,6 +606,12 @@ export function RunDetail({
 
         {/* Review and what the model did: one scroll for the column. */}
         <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
+          {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
+          {showsStoryPlanPanel(run.narrativePlan) && (
+            <Panel title={t("rc3_story_plan_title")} icon={BookOpen} className="xl:shrink-0">
+              <StoryPlanSummary plan={run.narrativePlan} check={run.narrativeCheck} scriptDigest={run.views?.scriptDigest} />
+            </Panel>
+          )}
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
               <ReviewSummary counts={counts} noScript={Boolean(blocked)} />
@@ -719,6 +726,14 @@ export function RunDetail({
                   script={run.script}
                   storyPack={run.storyPack}
                 />
+
+                {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
+                {showsStoryPlanPanel(run.narrativePlan) && (
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-ink">{t("rc3_story_plan_title")}</h3>
+                    <StoryPlanSummary plan={run.narrativePlan} check={run.narrativeCheck} scriptDigest={run.views?.scriptDigest} />
+                  </div>
+                )}
 
                 {/* #1059: advisory. */}
                 <SemanticReview run={run} projectId={projectId} enabled={config?.semanticReview === true} />

@@ -84,13 +84,15 @@ def _snap(share: float, durations: list[int]) -> int:
 
 
 def shot_lengths(
-    script: dict[str, Any], direction: dict[str, Any], durations: list[int] | None = None
+    script: dict[str, Any], direction: dict[str, Any], durations: list[int] | None = None,
+    shares: dict[str, float] | None = None,
 ) -> dict[str, int]:
     """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3).
 
-    Without ``durations`` this is the 5/8/10 grid; with them (batch 2) the nearest allowed length.
+    Without ``durations`` this is the 5/8/10 grid; with them (batch 2) the nearest allowed length. ``shares`` (Stream C,
+    the beat allocation's per-shot seconds) replaces the script's split; None is exactly the split as before.
     """
-    shares = shot_shares(script, direction)
+    shares = shot_shares(script, direction) if shares is None else shares
     if not durations:
         return {shot_id: snap_to_grid(share) for shot_id, share in shares.items()}
     return {shot_id: _snap(share, durations) for shot_id, share in shares.items()}

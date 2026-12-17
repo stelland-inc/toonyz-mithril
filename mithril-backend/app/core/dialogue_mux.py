@@ -463,16 +463,22 @@ async def mux_cached_audio(
 
 async def record_tts_credit(job: JobDocument, character_count: int) -> None:
     try:
+        from app.services import cost_ledger
         from app.services.credits import get_credits_service, get_tts_cost
 
-        await get_credits_service().record_credit(
-            user_id=job.user_id,
-            project_id=job.project_id,
-            job_id=job.id,
-            job_type=job.type.value,
-            provider_id="elevenlabs",
-            cost_usd=get_tts_cost(character_count),
-        )
+        cost = get_tts_cost(character_count)
+        # 12-17 (cost ledger): ElevenLabs bills characters; the rate is the plan's blended in-plan price (an estimate).
+        ledger = cost_ledger.job_record(job, provider="elevenlabs", model=None, task="tts", cost_usd=cost,
+                                        estimated=True, characters=character_count, source="tts")
+        with cost_ledger.ledger_scope(ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id,
+                project_id=job.project_id,
+                job_id=job.id,
+                job_type=job.type.value,
+                provider_id="elevenlabs",
+                cost_usd=cost,
+            )
     except Exception:
         logger.warning(f"Failed to record TTS credit for job {job.id}", exc_info=True)
 

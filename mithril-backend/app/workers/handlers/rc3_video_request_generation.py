@@ -58,6 +58,7 @@ from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_video_plan_look as rc4_video_plan_look_service
+from app.services.rc4_continuity import step6 as beat_step6
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
@@ -77,6 +78,7 @@ from app.workers.handlers.rc3_calls import (
     call_stage,
     carry_clips,
     direction_changed_since,
+    ledger_scope,
     script_changed_since,
     storyboard_changed_since,
 )
@@ -99,7 +101,13 @@ NO_ELEVENLABS_KEY_MESSAGE = "ElevenLabs key missing"
 async def _book_stt(job: Any, seconds: float) -> None:
     """#1057 stage 7 follow-up: STT and alignment while measuring lines are paid per audio hour;
     booked as an estimate, as the clip handler books its own (they were never booked here)."""
-    await book_rc3_cost(job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True)
+    from app.services import cost_ledger
+
+    cost = seconds / 3600 * settings.elevenlabs_stt_usd_per_hour
+    with ledger_scope(cost_ledger.job_record(
+            job, provider="elevenlabs", model=settings.elevenlabs_stt_model, task="transcription", cost_usd=cost,
+            estimated=True, seconds=seconds, source="rc3_stt")):
+        await book_rc3_cost(job, "elevenlabs_stt", cost, estimated=True)
 
 
 async def measure_dialogue(
@@ -294,7 +302,18 @@ async def process_rc3_video_request(job_id: str) -> dict:
         brief = rc3_video.brief_overlay(
             run.get("brief"), plan_doc.get("budgetUsd") or 0, durations
         )
-        lengths = rc3_video.shot_lengths(script, direction, durations)
+        # Stream C (rc4_beat_shot_allocation_enabled): a direction made with the beat allocation sizes its shots from the
+        # seconds it allocated per scene, and the fill and trim below go by beat importance. A direction without one, or
+        # the switch off: the script's split and the fill exactly as before.
+        allocation = direction_doc.get("beatAllocation") if settings.rc4_beat_shot_allocation_enabled else None
+        beat_roles: dict[str, dict[str, Any]] | None = None
+        shares = rc3_video.shot_shares(script, direction)
+        if beat_step6.usable(allocation):
+            shares = beat_step6.shares(script, direction, allocation, shares)
+            beat_roles = beat_step6.shot_roles(direction, allocation)
+            lengths = rc3_video.shot_lengths(script, direction, durations, shares)
+        else:
+            lengths = rc3_video.shot_lengths(script, direction, durations)
         voice_fields: dict[str, Any] = {}
         voice_errors: list[str] = []
         # CC-7 (rc4_record_voices_enabled): the voice gate and the line measurement read the speakers' approved Step 3
@@ -410,16 +429,15 @@ async def process_rc3_video_request(job_id: str) -> dict:
             lengths, _ = rc3_video.apply_dialogue_minimums(lengths, dialogue_minimum)
         duration: dict[str, Any] | None = None
         duration_errors: list[str] = []
+        beat_fit: dict[str, Any] | None = None
         if planner:
             # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
             # E2E 2026-11-18 (L-1): a voiced plan sizes each dialogue shot so its clip can lip-sync the line.
             lipsync_stretch = settings.lipsync_stretch_max if not silent else None
-            duration = rc3_duration.solve(
-                rc3_duration.needs(
-                    direction, script, measured, rc3_video.shot_shares(script, direction), stretch_max=lipsync_stretch
-                ),
-                brief.get("target_duration_sec"),
-            )
+            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch)
+            if beat_roles is not None:
+                shot_needs = beat_step6.weigh_needs(shot_needs, beat_roles)  # Stream C: minor first, climax kept
+            duration = rc3_duration.solve(shot_needs, brief.get("target_duration_sec"))
             lengths, lengths_filled = rc3_duration.lengths(duration), {}
             duration_errors, duration_warnings = rc3_duration.plan_codes(duration)
             estimated = [s["shotId"] for s in duration["shots"] if s["speechSource"] == "estimate"]
@@ -430,6 +448,19 @@ async def process_rc3_video_request(job_id: str) -> dict:
             elif estimated:
                 duration_warnings.append("SPEECH_ESTIMATED")
             speech_warnings = speech_warnings + duration_warnings
+        elif beat_roles is not None:
+            # Stream C: fill to the target by importance, and trim back to it, minor first, never the climax or
+            # resolution, never below a line's need or the target.
+            before_total = sum(lengths.values())
+            # Every spoken line's need is a floor (measured, the #1030 minimum, else its text estimate); a silent draft
+            # voices no line, so only the measured and #1030 floors (none) apply.
+            floors = beat_step6.speech_floors(
+                measured, durations, settings.lipsync_stretch_max, dialogue_minimum,
+                **({} if silent else {"direction": direction, "script": script}))
+            lengths, lengths_filled, lengths_trimmed, held = beat_step6.fit(
+                lengths, shares, beat_roles, brief.get("target_duration_sec"), durations, floors)
+            beat_fit = beat_step6.fit_record(before_total, lengths, brief.get("target_duration_sec"), lengths_filled,
+                                             lengths_trimmed, held, beat_roles)
         else:
             lengths, lengths_filled = rc3_video.fill_to_target(
                 lengths,
@@ -496,6 +527,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "frameRefDropped": dropped,
                 **speech_fields,
                 **({"duration": duration} if duration is not None else {}),
+                # Stream C: how the plan was brought to the target by beat importance (with the beat allocation only).
+                **({"beatFit": beat_fit} if beat_fit is not None else {}),
                 **voice_fields,
                 # Audio V6: who speaks each line, to whom, on screen or not, and how its clip plays it.
                 **(

@@ -4,6 +4,8 @@ import { useReducer, useCallback, useEffect, useRef, useMemo, useState } from 'r
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { useMithril } from '../../MithrilContext';
+import { getProjectTypeConfig } from '../../config/projectTypes';
+import { withAdultHeader } from '@/lib/ai/adultRequest';
 import { useProject } from '@/contexts/ProjectContext';
 import { resolveStyle } from '@/lib/ai/directing-style';
 import { scriptWriterReducer, initialState } from './reducer';
@@ -77,7 +79,9 @@ function toSaveI2VClipInput(clip: Continuity): SaveI2VClipInput {
 }
 
 export function useScriptWriter() {
-  const { getStageResult, setStageResult, currentProjectId, customApiKey } = useMithril();
+  const { getStageResult, setStageResult, currentProjectId, customApiKey, projectType } = useMithril();
+  // 12-17: an adult (NSFW) project's frame split stays on Gemini (X-Mithril-Adult header; the body is unchanged).
+  const isNsfw = getProjectTypeConfig(projectType).isNsfw;
   const { currentProject } = useProject();
   const [state, dispatch] = useReducer(scriptWriterReducer, initialState);
   const [loadedStage1Pages, setLoadedStage1Pages] = useState<MangaPage[]>([]);
@@ -711,7 +715,7 @@ export function useScriptWriter() {
 
       const response = await fetch('/api/manga/split-start-end', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withAdultHeader({ 'Content-Type': 'application/json' }, isNsfw),
         body: JSON.stringify({ scenes: lightScenes, apiKey: customApiKey }),
         signal,
       });
@@ -776,7 +780,7 @@ export function useScriptWriter() {
       abortControllerRef.current = null;
       throw error;
     }
-  }, [setStageResult, currentProjectId]);
+  }, [setStageResult, currentProjectId, isNsfw]);
 
   // Clear all data
   const clear = useCallback(async () => {

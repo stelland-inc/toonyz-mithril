@@ -36,6 +36,7 @@ from app.providers.image.gemini import (
     IMAGE_USAGE,
     build_parts,
 )
+from app.providers.llm.base import Usage, now_iso, record_attempt
 from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
@@ -76,11 +77,27 @@ def layout(request: ImageGenerateRequest) -> tuple[str, list[tuple[bytes, str]]]
     return "\n\n".join(texts), images
 
 
+def image_usage(usage: dict[str, Any], model: str, request_id: str | None) -> Usage:
+    """The Images API's ``usage`` as a ``Usage`` (picture and cached input are parts of ``input_tokens``)."""
+    details = usage.get("input_tokens_details") or {}
+    input_tokens = int(usage.get("input_tokens") or 0)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    return Usage(input_tokens=input_tokens, output_tokens=output_tokens,
+                 total_tokens=int(usage.get("total_tokens") or input_tokens + output_tokens),
+                 cached_input_tokens=int(details.get("cached_tokens") or 0),
+                 input_image_tokens=int(details.get("image_tokens") or 0),
+                 provider="openai", model=model, request_id=request_id)
+
+
 def _extension(mime: str) -> str:
     return {"image/jpeg": "jpg", "image/webp": "webp"}.get(mime, "png")
 
 
 class OpenAIImageProvider(ImageProvider):
+    def __init__(self, model: str | None = None) -> None:
+        # A task's ``<TASK>_MODEL`` may name another OpenAI image model (``draw_provider``); the default is the owner's.
+        self._model = model or OPENAI_IMAGE_MODEL
+
     @property
     def id(self) -> str:
         return "openai"
@@ -95,14 +112,17 @@ class OpenAIImageProvider(ImageProvider):
 
     @property
     def model_name(self) -> str:
-        return OPENAI_IMAGE_MODEL
+        return self._model
 
     def get_constraints(self) -> ImageProviderConstraints:
         # the same limits as Gemini, so every request is composed exactly as before
         return GEMINI_IMAGE_CONSTRAINTS
 
     async def generate_image(self, request: ImageGenerateRequest, api_key: str) -> bytes:
-        """One picture. ``api_key`` is the caller's Gemini key and is not used: the OpenAI key is the setting's."""
+        """One picture. ``api_key`` is the caller's Gemini key and is not used: the OpenAI key is the setting's.
+
+        CONTRACTS §6: the attempt (one: no retry here) is in ``IMAGE_USAGE["attempts"]``, set on success and on failure,
+        with the usage the API returned, its request id, the HTTP status and the error kind."""
         IMAGE_MODEL_USED.set(None)
         IMAGE_USAGE.set(None)
         problem = self.validate_request(request)
@@ -116,34 +136,65 @@ class OpenAIImageProvider(ImageProvider):
         form = {"model": self.model_name, "prompt": prompt, "n": "1", "size": SIZES[request.aspect_ratio],
                 "quality": settings.openai_image_quality, "output_format": "png"}
         started = time.monotonic()
-        async with distributed_rate_limit("openai_image"), _SEMAPHORE:
-            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-                if images:
-                    files = [("image[]", (f"input_{k}.{_extension(mime)}", data, mime))
-                             for k, (data, mime) in enumerate(images, 1)]
-                    reply = await client.post(f"{API}/edits", headers={"Authorization": f"Bearer {key}"},
-                                              data=form, files=files)
-                else:
-                    reply = await client.post(f"{API}/generations", headers={"Authorization": f"Bearer {key}"},
-                                              json={**form, "n": 1})  # JSON wants a number
+        started_at = now_iso()
+        attempts: list[dict[str, Any]] = []
+        try:
+            async with distributed_rate_limit("openai_image"), _SEMAPHORE:
+                async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+                    if images:
+                        files = [("image[]", (f"input_{k}.{_extension(mime)}", data, mime))
+                                 for k, (data, mime) in enumerate(images, 1)]
+                        reply = await client.post(f"{API}/edits", headers={"Authorization": f"Bearer {key}"},
+                                                  data=form, files=files)
+                    else:
+                        reply = await client.post(f"{API}/generations", headers={"Authorization": f"Bearer {key}"},
+                                                  json={**form, "n": 1})  # JSON wants a number
+        except Exception as exc:
+            # Sent and never answered (a timeout, a dropped connection): whether it was billed is unknown.
+            record_attempt(attempts, provider="openai", model=self.model_name, started_at=started_at, error=exc)
+            IMAGE_USAGE.set(self._failed_usage(attempts, None))
+            raise
         latency_ms = (time.monotonic() - started) * 1000
+        request_id = reply.headers.get("x-request-id")
         if reply.status_code != 200:
+            record_attempt(attempts, provider="openai", model=self.model_name, started_at=started_at,
+                           error=f"HTTP {reply.status_code}: {reply.text[:300]}", error_kind="http",
+                           http_status=reply.status_code, request_id=request_id)
+            IMAGE_USAGE.set(self._failed_usage(attempts, request_id))
             self._fail(reply, request, latency_ms)
         body = reply.json()
+        usage = body.get("usage") or {}
+        token_usage = image_usage(usage, self.model_name, request_id)
         data = (body.get("data") or [{}])[0].get("b64_json")
         if not data:
+            record_attempt(attempts, provider="openai", model=self.model_name, started_at=started_at,
+                           usage=token_usage, error="no image in the reply", error_kind="invalid_reply",
+                           http_status=200, request_id=request_id)
+            IMAGE_USAGE.set({**self._usage_fields(usage, request_id), "attempts": attempts})
             raise RuntimeError(f"No image returned from {self.model_name}")
-        usage = body.get("usage") or {}
+        record_attempt(attempts, provider="openai", model=self.model_name, started_at=started_at, usage=token_usage,
+                       http_status=200, request_id=request_id)
         log_ai_call(stage=getattr(request, "stage", "image_generation"),
                     prompt_version=request.prompt_version or ACTIVE_IMAGE_PROMPT.version, model=self.model_name,
                     latency_ms=latency_ms, status="success")
         IMAGE_MODEL_USED.set(self.model_name)
-        IMAGE_USAGE.set({"model": self.model_name, "inputTokens": usage.get("input_tokens"),
-                         "outputTokens": usage.get("output_tokens"), "thoughtTokens": None,
-                         "requestId": reply.headers.get("x-request-id")})
+        IMAGE_USAGE.set({**self._usage_fields(usage, request_id), "attempts": attempts})
         logger.info(f"[OPENAI-IMAGE] drew {SIZES[request.aspect_ratio]} with {len(images)} pictures "
                     f"({usage.get('input_tokens')} in, {usage.get('output_tokens')} out)")
         return base64.b64decode(data)
+
+    def _usage_fields(self, usage: dict[str, Any], request_id: str | None) -> dict[str, Any]:
+        """``IMAGE_USAGE``: the model, the token counts the ledger prices, and the input split when the API gives it."""
+        details = usage.get("input_tokens_details") or {}
+        return {"model": self.model_name, "inputTokens": usage.get("input_tokens"),
+                "outputTokens": usage.get("output_tokens"), "thoughtTokens": None, "requestId": request_id,
+                "inputTextTokens": details.get("text_tokens"), "inputImageTokens": details.get("image_tokens"),
+                "cachedInputTokens": details.get("cached_tokens")}
+
+    def _failed_usage(self, attempts: list[dict[str, Any]], request_id: str | None) -> dict[str, Any]:
+        return {"model": self.model_name, "inputTokens": None, "outputTokens": None, "thoughtTokens": None,
+                "requestId": request_id, "inputTextTokens": None, "inputImageTokens": None,
+                "cachedInputTokens": None, "attempts": attempts, "failed": True}
 
     def _fail(self, reply: httpx.Response, request: ImageGenerateRequest, latency_ms: float) -> None:
         try:
@@ -171,33 +222,45 @@ openai_image_provider = OpenAIImageProvider()
 
 
 # 12-17 (owner: "ganti ke openAI khusus untuk generate image untuk keseluruhan step 1-7 hanya untuk alur text to video"):
-# OpenAI draws only the text-to-video flow's pictures (the RC3 Steps 1-7: sheets, places, props, states, views, keyframes).
-# Every other tool keeps Gemini. A job a page submits for that flow carries ``draw_flow`` = TEXT_TO_VIDEO.
+# OpenAI drew only the text-to-video flow's pictures. 12-17 migration (owner's newer brief: backgrounds, thumbnails and
+# image tools move too): each picture now names its task (``app.core.model_routing``: keyframe_image,
+# character_sheet_image, location_image, prop_image, background_image, thumbnail_image, final_asset_image) and goes where
+# the task routes. ``draw_flow`` still counts: a job a page submits for another flow (``text_to_video`` False, e.g. the
+# Prop Designer tool) keeps Gemini, as before.
 TEXT_TO_VIDEO = "text_to_video"
+DEFAULT_TASK = "final_asset_image"
+_PROVIDERS_BY_MODEL: dict[str, OpenAIImageProvider] = {}
 
 
-def draws_with_openai(text_to_video: bool = True) -> bool:
-    """Whether OpenAI draws a picture of the text-to-video flow (``text_to_video``; never for any other flow):
-    ``image_draw_provider`` "openai" (always) or "gemini" (never); anything else ("auto", the default) draws with OpenAI
-    when its key is set, so a server without the key keeps drawing with Gemini."""
+def draws_with_openai(text_to_video: bool = True, task: str = DEFAULT_TASK) -> bool:
+    """Whether OpenAI draws a picture of ``task`` (never one outside the text-to-video flow, ``text_to_video`` False):
+    ``<TASK>_PROVIDER``, then a non-"auto" ``image_draw_provider`` ("openai" always, "gemini" never), then
+    ``ai_default_provider`` ("auto": OpenAI when its key is set, so a server without the key keeps Gemini)."""
     if not text_to_video:
         return False
-    settings = get_settings()
-    choice = (settings.image_draw_provider or "").strip().lower()
-    if choice in ("openai", "gemini"):
-        return choice == "openai"
-    return bool(settings.openai_api_key)
+    from app.core.model_routing import route_for
+
+    return route_for(task, settings=get_settings()).provider == "openai"
 
 
-def draw_provider(default: ImageProvider, text_to_video: bool = True) -> ImageProvider:
-    """The provider a picture is drawn with: OpenAI when it draws (``draws_with_openai``), else ``default`` (the
-    caller's Gemini provider, so a test's stand-in stays in place). Only the text-to-video flow's modules call it."""
-    return openai_image_provider if draws_with_openai(text_to_video) else default
+def draw_provider(default: ImageProvider, text_to_video: bool = True, task: str = DEFAULT_TASK) -> ImageProvider:
+    """The provider a picture of ``task`` is drawn with: OpenAI (with the task's model) when it draws
+    (``draws_with_openai``), else ``default`` (the caller's Gemini provider, so a test's stand-in stays in place)."""
+    if not draws_with_openai(text_to_video, task):
+        return default
+    from app.core.model_routing import route_for
+
+    model = route_for(task, settings=get_settings()).model
+    if model == OPENAI_IMAGE_MODEL:
+        return openai_image_provider
+    if model not in _PROVIDERS_BY_MODEL:
+        _PROVIDERS_BY_MODEL[model] = OpenAIImageProvider(model)
+    return _PROVIDERS_BY_MODEL[model]
 
 
-def draw_provider_id(default: str = "gemini", text_to_video: bool = True) -> str:
+def draw_provider_id(default: str = "gemini", text_to_video: bool = True, task: str = DEFAULT_TASK) -> str:
     """The ledger's provider id for a flat-priced picture: "openai" when OpenAI draws, else ``default``."""
-    return "openai" if draws_with_openai(text_to_video) else default
+    return "openai" if draws_with_openai(text_to_video, task) else default
 
 
 def drawn_cost() -> float:

@@ -179,8 +179,13 @@ ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()} | {
 # them. Sandbox registered them without listing them here (this test failed on origin/sandbox 333534d59); added at the
 # 2026-12-16 sandbox sync.
 OPTIMIZER_TEMPLATES = {"rc3_opt_reflect", "rc3_opt_merge", "rc3_opt_conflict"}
+# OpenAI migration Stream B (2026-12-17): the narrative plan's analysis and repair prompts and the two 02 templates that
+# follow the plan (their English siblings are in ENGLISH_1122_TEMPLATES); only with rc4_narrative_plan_enabled (off).
+NARRATIVE_TEMPLATES = {
+    "rc4_narrative_analysis", "rc4_narrative_repair", "rc3_adaptation_script_narrative", "rc3_adaptation_script_canon_narrative",
+}
 LATER_TEMPLATES = (
-    ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
+    ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | NARRATIVE_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
     | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES

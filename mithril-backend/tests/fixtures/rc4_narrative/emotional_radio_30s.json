@@ -1,0 +1,438 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "Grandmother's Radio",
+ "brief": {
+  "target_duration_sec": 30,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Sora visits her grandmother, who no longer recognises her, and finds her fiddling with an old radio."
+   },
+   {
+    "id": "P0002",
+    "text": "The radio is broken, yet Gran tunes it every evening at seven."
+   },
+   {
+    "id": "P0003",
+    "text": "A neighbour tells Sora that decades ago, at seven, Gran's husband sang on the town's radio show."
+   },
+   {
+    "id": "P0004",
+    "text": "Sora repairs the radio, but no station plays that song any more."
+   },
+   {
+    "id": "P0005",
+    "text": "At seven Sora sits beside Gran and softly sings her grandfather's song into the silent radio."
+   },
+   {
+    "id": "P0006",
+    "text": "Gran turns, calls Sora by the nickname her husband used for their granddaughter, and hums along."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "sora",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The granddaughter.",
+     "display_name": "Sora"
+    },
+    {
+     "entity_id": "gran",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "Sora's grandmother, with dementia.",
+     "display_name": "Gran"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "Gran's memory fails.",
+     "result": "She tunes a broken radio each evening.",
+     "knowledge_state": "Sora does not know why."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003"
+     ],
+     "cause": "The neighbour remembers.",
+     "result": "Sora learns about the radio show.",
+     "knowledge_state": "Sora now knows."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0004",
+      "P0005",
+      "P0006"
+     ],
+     "cause": "Sora sings the song.",
+     "result": "Gran recognises her.",
+     "knowledge_state": "Gran remembers Sora."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A granddaughter whom her grandmother no longer recognises reaches her by singing the song her grandfather once sang on the radio.",
+  "central_conflict": "Sora wants to be known again by a grandmother whose memory is gone.",
+  "protagonist_ids": [
+   "sora"
+  ],
+  "characters": [
+   {
+    "id": "sora",
+    "name": "Sora",
+    "motivation": "She wants her grandmother to know her again.",
+    "relationships": [
+     {
+      "with_id": "gran",
+      "relation": "grandmother"
+     }
+    ],
+    "arc": "From visitor to granddaughter again."
+   },
+   {
+    "id": "gran",
+    "name": "Gran",
+    "motivation": "She waits every evening for a voice from the radio.",
+    "relationships": [
+     {
+      "with_id": "sora",
+      "relation": "granddaughter she does not recognise"
+     }
+    ],
+    "arc": "She recognises Sora for a moment."
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Gran does not recognise Sora and fiddles with an old radio.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "sora",
+     "gran"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "One look of non-recognition is enough.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Gran tunes the broken radio at seven every evening.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "gran"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "The ritual is the mystery.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "A neighbour tells Sora that her grandfather sang on the radio at seven.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "sora"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "sora",
+      "learns": "Her grandfather sang on the radio at seven."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The answer needs one clear line.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Sora repairs the radio, but no station plays the song.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 2,
+     "climax_relevance": 2,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "sora"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped for length.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Sora sings her grandfather's song softly into the silent radio.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "sora",
+     "gran"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The song needs time to be heard.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Gran calls Sora by her old nickname and hums along.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 3,
+     "causal": 2,
+     "climax_relevance": 4,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "sora",
+     "gran"
+    ],
+    "causal_dependencies": [
+     "B005"
+    ],
+    "pays_off": [
+     "B001"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "gran",
+      "learns": "The girl beside her is her granddaughter."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "Recognition must land on Sora's face.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B004"
+   ],
+   "turning_points": [
+    "B003"
+   ],
+   "climax": "B005",
+   "falling_action": [],
+   "resolution": [
+    "B006"
+   ]
+  },
+  "climax": {
+   "beat_id": "B005",
+   "kind": "relationship_change",
+   "reason": "Nothing happens but a song; it is the moment Sora stops being a stranger, which is what the story is about."
+  },
+  "adaptation": {
+   "target_duration_sec": 30,
+   "strategy": "Three short beats explain the seven o'clock ritual; the song gets a third of the film and the recognition closes it.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B005",
+    "B006"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B004",
+     "reason": "The repair only shows that the radio cannot help; the song itself carries that.",
+     "function_carried_by": "B005"
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 4,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 4,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 6,
+     "beat_ids": [
+      "B003"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 10,
+     "beat_ids": [
+      "B005"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 6,
+     "beat_ids": [
+      "B006"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 30,
+   "tradeoffs": [
+    "Sora's attempt to fix the radio is gone, so her decision to sing comes faster."
+   ]
+  }
+ }
+}

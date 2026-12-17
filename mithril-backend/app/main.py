@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from taskiq import TaskiqState
 
-from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs, audio_tts, bg_jobs, character_labeling_jobs, credits, direction_analysis_jobs, examples, gpu_eval_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
+from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs, audio_tts, bg_jobs, character_labeling_jobs, cost_report, credits, direction_analysis_jobs, examples, gpu_eval_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
 from app.api.pipeline_a import pipeline_a_guard
 from app.api.rc3_gate import include_rc3_routers
 from app.config import get_settings
@@ -129,6 +129,7 @@ app.include_router(panorama.router, prefix="/api/v1")
 app.include_router(anime_bg.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(credits.router, prefix="/api/v1")
+app.include_router(cost_report.router, prefix="/api/v1")  # 12-17: the cost ledger's report
 app.include_router(monitoring.router, prefix="/api/v1")
 app.include_router(qa_review.router, prefix="/api/v1")
 app.include_router(series_video_guide.router, prefix="/api/v1", dependencies=_PIPELINE_A)

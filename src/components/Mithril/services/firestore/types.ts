@@ -3646,6 +3646,58 @@ export interface Rc3DirectionFactCheck {
   stagingStale?: boolean;
 }
 
+/**
+ * Stream C: one story flow note (backend `rc4_continuity`, `continuity.warnings`). Advice only, never blocks approval.
+ * Stored loosely: read it through `readStoryFlow` (`Rc3Script/utils/storyFlow.ts`), never directly.
+ */
+export interface Rc3StoryFlowWarning {
+  code: string;
+  level?: 'warning';
+  /** A script beat id, a shot id, a plan beat id or a scene id, by code. */
+  ref?: string | null;
+  detail?: Record<string, unknown>;
+  /** The backend's own sentence, in Korean and English. */
+  message?: { ko?: string; en?: string };
+}
+
+/** Stream C: the direction's story flow record (`rc4_continuity_checks_enabled` only). */
+export interface Rc3StoryFlow {
+  version?: string;
+  warnings?: Rc3StoryFlowWarning[];
+  emotions?: Array<{ beatId?: string; sceneIds?: string[] }>;
+  [key: string]: unknown;
+}
+
+/** Stream C: one planned shot of the beat-weighted allocation. */
+export interface Rc3BeatAllocationShot {
+  slot: string;
+  sceneId: string;
+  seconds: number;
+  beatIds?: string[];
+  now?: string;
+  why?: string;
+  climax?: boolean;
+}
+
+/**
+ * Stream C: time per shot from the story plan (`rc4_beat_shot_allocation_enabled` only). `skipped` is set, and the rest
+ * absent, when the script has more scenes than the target can hold. Read through `readBeatAllocation`.
+ */
+export interface Rc3BeatAllocation {
+  version?: string;
+  skipped?: string;
+  targetSec?: number;
+  totalSec?: number;
+  toleranceSec?: number;
+  verdict?: 'fits' | 'over' | 'under';
+  sceneCount?: number;
+  neededSec?: number;
+  shots?: Rc3BeatAllocationShot[];
+  beats?: Array<{ beatId: string; role?: string; importance?: string; event?: string; sceneIds?: string[] }>;
+  climax?: { beatId?: string; sceneIds?: string[] } | null;
+  [key: string]: unknown;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
@@ -3674,6 +3726,10 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
+  /** Stream C: story flow notes from the story plan (advice only; read through `readStoryFlow`). */
+  continuity?: Rc3StoryFlow | null;
+  /** Stream C: time per shot from the story plan (read through `readBeatAllocation`). */
+  beatAllocation?: Rc3BeatAllocation | null;
   /** Slice 3: where the camera stands in a shot, as the owner chose it (shot id → zone or person id). */
   viewpoints?: Record<string, { stand: string; by?: string; at?: string }> | null;
   /** Slice 3: the digest of `viewpoints`; an approval made with other camera sides no longer counts. */
@@ -4805,6 +4861,41 @@ export interface Rc3SemanticReview {
   finishedAt: Timestamp | null;
 }
 
+/** Stream B: the five parts of the story a plan gives time to. */
+export type Rc3NarrativePart = 'setup' | 'inciting_incident' | 'rising_action' | 'climax' | 'resolution';
+
+/**
+ * Stream B: the run doc's `narrativePlan` (backend `rc4_narrative/prompt_view.summary` plus the stage's status). With
+ * `status` `fallback` or `skipped` only `status` and `reason` are set: the script was written as without a plan.
+ */
+export interface Rc3NarrativePlanSummary {
+  status: 'ready' | 'repaired' | 'fallback' | 'skipped';
+  reason?: string | null;
+  targetDurationSec?: number;
+  premise?: string;
+  centralConflict?: string;
+  climax?: { beatId: string; kind: string; event: string; reason: string };
+  strategy?: string;
+  beatCount?: number;
+  onScreenCount?: number;
+  compressed?: { events: string[]; into: string }[];
+  dropped?: { event: string; reason: string; carriedBy: string | null }[];
+  parts?: { part: Rc3NarrativePart; seconds: number }[];
+  tradeoffs?: string[];
+  /** False when the plan was made but the script used a test prompt without it. */
+  sentToScript?: boolean;
+}
+
+/** Stream B: the run doc's `narrativeCheck` (backend `rc4_narrative/post_check.check`). */
+export interface Rc3NarrativeCheck {
+  version: number;
+  scriptDigest: string | null;
+  warnings: { code: string; beatId?: string; event?: string; carrierEvent?: string; totalSec?: number; targetSec?: number }[];
+  beatScenes?: Record<string, string[]>;
+  totalSec?: number;
+  targetSec?: number | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
@@ -4861,6 +4952,13 @@ export interface Rc3Run {
    * `rc3_source_checks_enabled` is on, and on runs made before it.
    */
   sourceChecks?: Rc3SourceChecks | null;
+  /**
+   * Stream B: how the whole story was read and planned for the chosen length before the script was written (backend
+   * `rc4_narrative_plan_enabled`). Absent with the switch off and on older runs.
+   */
+  narrativePlan?: Rc3NarrativePlanSummary | null;
+  /** Stream B: the script compared with that plan. Warn-only; never blocks approval. Absent without a plan. */
+  narrativeCheck?: Rc3NarrativeCheck | null;
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

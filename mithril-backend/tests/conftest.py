@@ -32,6 +32,9 @@ os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"] = ""
 # 12-17: pictures default to OpenAI whenever an OpenAI key is set ("auto"), and ``mithril-backend/.env`` may hold one.
 # Tests draw with the Gemini stand-ins they patch, never with OpenAI; a test that needs OpenAI patches the settings.
 os.environ["IMAGE_DRAW_PROVIDER"] = "gemini"
+# 12-17 (OpenAI migration): every routed AI task (``app.core.model_routing``) defaults to OpenAI under "auto" whenever an
+# OpenAI key is set. Tests answer with Gemini stand-ins, never OpenAI; a test that routes to OpenAI patches the settings.
+os.environ["AI_DEFAULT_PROVIDER"] = "gemini"
 os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
 os.environ["CLOUDSDK_CONFIG"] = os.path.join(tempfile.gettempdir(), f"mithril-tests-without-gcloud-login-{os.getpid()}")
 

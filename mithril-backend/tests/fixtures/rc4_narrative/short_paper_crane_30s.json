@@ -1,0 +1,451 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Paper Crane",
+ "brief": {
+  "target_duration_sec": 30,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Mina, a nurse on the night shift, folds a paper crane for every patient she loses. Her locker holds ninety-nine."
+   },
+   {
+    "id": "P0002",
+    "text": "Jun, a boy admitted with a failing heart, asks her to teach him to fold cranes."
+   },
+   {
+    "id": "P0003",
+    "text": "Each night they fold one together, and Jun says the hundredth crane will be hers."
+   },
+   {
+    "id": "P0004",
+    "text": "Jun's surgery is moved up. Before they wheel him in, he gives her a crane he has not finished."
+   },
+   {
+    "id": "P0005",
+    "text": "Mina does not close the crane for him. She tells Jun he has to finish it himself when he wakes."
+   },
+   {
+    "id": "P0006",
+    "text": "At dawn Jun wakes and finishes the crane with shaking hands. Mina puts it on his window, not in her locker."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "mina",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A night-shift nurse who folds cranes for lost patients.",
+     "display_name": "Mina"
+    },
+    {
+     "entity_id": "jun",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "A boy with a failing heart.",
+     "display_name": "Jun"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001"
+     ],
+     "cause": "Mina loses patients.",
+     "result": "She folds a crane for each one.",
+     "knowledge_state": "Only Mina knows."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0002",
+      "P0003"
+     ],
+     "cause": "Jun asks to learn.",
+     "result": "They fold cranes together each night.",
+     "knowledge_state": "Jun promises her the hundredth."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0004"
+     ],
+     "cause": "The surgery is moved up.",
+     "result": "Jun leaves an unfinished crane.",
+     "knowledge_state": "Both fear he may not wake."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0005",
+      "P0006"
+     ],
+     "cause": "Mina refuses to finish it.",
+     "result": "Jun finishes it after waking.",
+     "knowledge_state": "Mina chooses hope."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A nurse who folds a crane for every patient she loses refuses to finish a boy's crane before his surgery, and he wakes to finish it himself.",
+  "central_conflict": "Mina has learned to prepare for loss; Jun's surgery asks her to hope instead.",
+  "protagonist_ids": [
+   "mina"
+  ],
+  "characters": [
+   {
+    "id": "mina",
+    "name": "Mina",
+    "motivation": "She wants to stop being hurt by each loss, so she marks every death with a crane.",
+    "relationships": [
+     {
+      "with_id": "jun",
+      "relation": "patient she grows close to"
+     }
+    ],
+    "arc": "From marking deaths to waiting for a life."
+   },
+   {
+    "id": "jun",
+    "name": "Jun",
+    "motivation": "He wants the hundredth crane to belong to the living, not the dead.",
+    "relationships": [
+     {
+      "with_id": "mina",
+      "relation": "nurse who teaches him"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Mina keeps ninety-nine cranes, one for each patient she lost.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 5,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "mina"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "One image of the locker sets up her habit.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Jun asks Mina to teach him to fold cranes.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "mina",
+     "jun"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "The request starts their bond.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Night after night they fold together; Jun promises her the hundredth crane.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 1,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "mina",
+     "jun"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 3,
+    "reason_for_duration": "Merged into the request as one montage.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Before his early surgery Jun gives Mina an unfinished crane.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 3,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "mina",
+     "jun"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "mina",
+      "learns": "Jun's surgery is earlier and riskier than planned."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "The unfinished crane must be seen in her hands.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Mina refuses to close the crane and tells Jun he must finish it himself when he wakes.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "mina",
+     "jun"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [
+     "B001"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "Her choice is quiet; it needs her face and one line.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Jun wakes and finishes the crane; Mina puts it on his window, not in her locker.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 5,
+     "conflict": 3,
+     "causal": 2,
+     "climax_relevance": 4,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "mina",
+     "jun"
+    ],
+    "causal_dependencies": [
+     "B005"
+    ],
+    "pays_off": [
+     "B001",
+     "B005"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The window, not the locker, closes the story.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B003"
+   ],
+   "turning_points": [
+    "B004"
+   ],
+   "climax": "B005",
+   "falling_action": [],
+   "resolution": [
+    "B006"
+   ]
+  },
+  "climax": {
+   "beat_id": "B005",
+   "kind": "decision",
+   "reason": "The surgery is the danger, but Mina's refusal to finish the crane is where she stops preparing for loss."
+  },
+  "adaptation": {
+   "target_duration_sec": 30,
+   "strategy": "Open on the locker of cranes, fold the lessons into one montage, then hold on the unfinished crane and Mina's refusal before the dawn image.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B005",
+    "B006"
+   ],
+   "compressed": [
+    {
+     "beat_ids": [
+      "B002",
+      "B003"
+     ],
+     "into": "Jun's request becomes a short montage of nights spent folding.",
+     "reason": "The lessons repeat one idea."
+    }
+   ],
+   "dropped": [],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 4,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 4,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 8,
+     "beat_ids": [
+      "B003",
+      "B004"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 8,
+     "beat_ids": [
+      "B005"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 6,
+     "beat_ids": [
+      "B006"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 30,
+   "tradeoffs": [
+    "Their friendship is a single montage; there is no time for Jun's own fear."
+   ]
+  }
+ }
+}

@@ -154,11 +154,17 @@ def needs(
 def _bounds(shot: dict[str, Any]) -> tuple[int, int]:
     low = min(max(RENDER_MIN, int(shot["needSec"])), RENDER_MAX)
     high = RENDER_MAX if shot["kind"] == "dialogue" else max(low, ACTION_MAX)
+    if shot.get("floorSec"):
+        # Stream C (rc4_beat_shot_allocation_enabled): a climax or resolution shot is never cut below its share.
+        low = min(max(low, int(shot["floorSec"])), high)
     return low, high
 
 
 def _cost(shot: dict[str, Any], seconds: int) -> float:
-    return abs(seconds - shot["desiredSec"]) + 0.5 * max(0, seconds - TESTED_MAX)
+    # Stream C: ``weight`` (only with the beat allocation) makes a more important shot's deviation cost more, so the
+    # solver takes seconds from minor shots first. Absent, the cost is exactly as before.
+    weight = shot.get("weight", 1.0)
+    return weight * abs(seconds - shot["desiredSec"]) + 0.5 * max(0, seconds - TESTED_MAX)
 
 
 def solve(shots: list[dict[str, Any]], target: Any) -> dict[str, Any]:

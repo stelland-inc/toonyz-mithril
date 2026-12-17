@@ -313,7 +313,8 @@ async def test_missing_run_model_fails_before_calling_provider(env):
 
 @pytest.mark.asyncio
 async def test_unsupported_provider_fails(env):
-    env.runs.run["model"] = {"provider": "openai", "model": "gpt"}
+    # 12-17 (OpenAI migration): OpenAI is an RC3 provider now; a provider outside the list still fails before a call.
+    env.runs.run["model"] = {"provider": "mistral", "model": "m"}
     result = await _process(env, [])
 
     assert result["status"] == "failed" and env.provider.calls == []

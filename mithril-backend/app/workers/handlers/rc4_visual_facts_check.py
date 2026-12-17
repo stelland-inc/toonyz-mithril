@@ -19,10 +19,11 @@ from typing import Any
 from app.config import get_settings
 from app.core import rc3_visual_qa
 from app.core import rc4_visual_facts as vf
+from app.core.model_routing import Route
 from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.providers.llm import get_llm_provider
 from app.workers.handlers.rc3_calls import CallRecorder, call_stage
-from app.workers.handlers.rc3_visual_qa_check import _call_fields
+from app.workers.handlers.rc3_visual_qa_check import _call_fields, check_route, escalation_route
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -38,7 +39,7 @@ def enabled() -> bool:
 
 def stamp() -> dict[str, Any]:
     """What a calibration must have measured to let a fact kind act: this check's model and prompt version."""
-    return {"model": settings.rc3_visual_qa_model, "promptId": ACTIVE_RC4_VISUAL_FACTS_PROMPT.id,
+    return {"model": check_route().model, "promptId": ACTIVE_RC4_VISUAL_FACTS_PROMPT.id,
             "promptVersion": ACTIVE_RC4_VISUAL_FACTS_PROMPT.version}
 
 
@@ -81,10 +82,22 @@ def reference_pictures(contract: dict[str, Any], references: list[dict[str, Any]
     return out
 
 
+def _route_of(model: str) -> Route:
+    """The route whose model ``model`` is (12-17: ``check_route`` = task visual_qa, ``escalation_route`` =
+    visual_qa_critical); a model of neither is asked on Gemini, as before."""
+    for route in (check_route(), escalation_route()):
+        if route is not None and route.model == model:
+            return route
+    return Route("visual_qa", "gemini", model, None, None)
+
+
 async def _ask(recorder: Any, model: str, items: list[dict[str, Any]], labels: list[str],
                media: list[tuple[bytes, str]], file_name: str) -> dict[str, Any]:
+    """One call on ``model``'s route (``_route_of``)."""
+    route = _route_of(model)
     return await call_stage(
-        recorder, provider=get_llm_provider("gemini"), provider_id="gemini", model=model,
+        recorder, provider=get_llm_provider(route.provider), provider_id=route.provider, model=route.model,
+        task=route.task,
         api_key=settings.gemini_api_key or "", template=ACTIVE_RC4_VISUAL_FACTS_PROMPT, stage="rc4_visual_facts",
         schema_name="visual_facts", file_name=file_name, payload=vf.payload(items, labels),
         schema=vf.reply_schema(), validator=vf.reply_errors, media=media)
@@ -96,9 +109,10 @@ async def _escalate(recorder: Any, verdict: dict[str, Any], items: list[dict[str
     allowed set or the count): it then moves to ``unverified`` (``overruledBy``). One it confirms, or answers unsure,
     off its options or not at all, stands (review 1: an escalation that cannot see is never a pass). Changes
     ``verdict`` in place. An error keeps the findings (fail closed)."""
-    model = settings.rc3_visual_qa_escalation_model
+    second = escalation_route()
+    model = second.model if second is not None else None
     hard = [f for f in verdict["findings"] if f.get("severity") == rc3_visual_qa.HARD]
-    if not hard or not model or model == settings.rc3_visual_qa_model:
+    if not hard or not model or model == check_route().model:
         return None
     ids = {f["id"] for f in hard}
     asked = [it for it in items if it["id"] in ids]
@@ -189,7 +203,8 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         if size > rc3_visual_qa.MAX_INLINE_BYTES:
             await write(vf.UNCHECKED, error=f"too large to check inline ({size // (1024 * 1024)} MB)")
             return False
-        if not settings.gemini_api_key:
+        route = check_route()
+        if route.provider == "gemini" and not settings.gemini_api_key:
             await write(vf.UNCHECKED, error="no Gemini API key configured")
             return False
         calls: list[dict[str, Any]] = []
@@ -204,7 +219,7 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         media = [*((b, rc3_visual_qa.image_mime(b)) for _, b in pictures),
                  (image_bytes, rc3_visual_qa.image_mime(image_bytes))]
         file_name = f"visual_facts_{shot_id}_{job.id}.json"
-        model = settings.rc3_visual_qa_model
+        model = route.model
         try:
             reply = await _ask(recorder, model, items, labels, media, file_name)
         except Exception as exc:  # noqa: BLE001 - the check could not run: unchecked, never a pass

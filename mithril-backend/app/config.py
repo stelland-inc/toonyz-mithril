@@ -215,15 +215,107 @@ class Settings(BaseSettings):
     # video"): which model draws the text-to-video flow's pictures (RC3 Steps 1-7: keyframes, character and prop sheets
     # the flow asks for, place sheets, states and views, effects). "auto" (default): OpenAI
     # (``app.core.image_models.OPENAI_IMAGE_MODEL``) when ``openai_api_key`` is set, Gemini when it is not; "openai":
-    # always OpenAI; "gemini": always Gemini. Every other tool keeps Gemini whatever this says (image and background
-    # generators, anime backgrounds, 3D render, manga, colorizer, inpaint, storyboard-editor, webtoon-reframe), and
-    # text and vision checks stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
+    # always OpenAI; "gemini": always Gemini. 12-17 (migration): it is now the legacy switch of every routed picture
+    # task (``app/core/model_routing.py``: keyframes, sheets, places, props, backgrounds, thumbnails, final assets, the
+    # image and background generators, anime backgrounds, 3D render): "openai"/"gemini" pin them all, "auto" leaves
+    # each to its ``<TASK>_PROVIDER`` and then ``ai_default_provider``. Manga, colorizer, inpaint, storyboard-editor and
+    # webtoon-reframe stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
     image_draw_provider: str = "auto"
     # OpenAI image quality when it draws: "low", "medium", "high" (the benchmark's).
     openai_image_quality: str = "high"
 
     # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
     anthropic_api_key: str = ""
+
+    # 12-17 OpenAI migration (CONTRACTS §1, ``app/core/model_routing.py``): which provider answers each AI task.
+    # "auto" (default): OpenAI when ``openai_api_key`` is set, Gemini when it is not; "openai", "gemini" or "anthropic"
+    # pin every task that has no setting of its own. Never a fallback: a task runs on the provider it resolves to or
+    # fails. An explicit, non-default ``*_LLM_PROVIDER``/``*_LLM_MODEL`` (and a non-"auto" ``image_draw_provider`` for
+    # pictures) still wins over this.
+    ai_default_provider: str = "auto"
+
+    @field_validator("ai_default_provider", mode="before")
+    @classmethod
+    def _known_default_provider(cls, v):
+        # A typo stops the process at startup instead of failing every AI call (auto, openai, gemini, anthropic).
+        from app.core.model_routing import check_default_provider
+
+        return check_default_provider(v) if isinstance(v, str) else v
+    # Per task (env ``<TASK>_PROVIDER``, ``<TASK>_MODEL``, ``<TASK>_REASONING_EFFORT``): empty = the routing default
+    # (the owner's model and effort on OpenAI, today's model on Gemini). The effort applies to OpenAI only and is
+    # checked against what the model accepts; a value it does not accept stops the call before it is sent.
+    story_understanding_provider: str = ""
+    story_understanding_model: str = ""
+    story_understanding_reasoning_effort: str = ""
+    story_adaptation_provider: str = ""
+    story_adaptation_model: str = ""
+    story_adaptation_reasoning_effort: str = ""
+    narrative_analysis_provider: str = ""
+    narrative_analysis_model: str = ""
+    narrative_analysis_reasoning_effort: str = ""
+    storyboard_writing_provider: str = ""
+    storyboard_writing_model: str = ""
+    storyboard_writing_reasoning_effort: str = ""
+    direction_analysis_provider: str = ""
+    direction_analysis_model: str = ""
+    direction_analysis_reasoning_effort: str = ""
+    story_reasoning_provider: str = ""
+    story_reasoning_model: str = ""
+    story_reasoning_reasoning_effort: str = ""
+    visual_qa_provider: str = ""
+    visual_qa_model: str = ""
+    visual_qa_reasoning_effort: str = ""
+    visual_qa_character_provider: str = ""
+    visual_qa_character_model: str = ""
+    visual_qa_character_reasoning_effort: str = ""
+    visual_qa_location_provider: str = ""
+    visual_qa_location_model: str = ""
+    visual_qa_location_reasoning_effort: str = ""
+    visual_qa_critical_provider: str = ""
+    visual_qa_critical_model: str = ""
+    visual_qa_critical_reasoning_effort: str = ""
+    visual_qa_secondary_provider: str = ""
+    visual_qa_secondary_model: str = ""
+    visual_qa_secondary_reasoning_effort: str = ""
+    keyframe_image_provider: str = ""
+    keyframe_image_model: str = ""
+    keyframe_image_reasoning_effort: str = ""
+    character_sheet_image_provider: str = ""
+    character_sheet_image_model: str = ""
+    character_sheet_image_reasoning_effort: str = ""
+    location_image_provider: str = ""
+    location_image_model: str = ""
+    location_image_reasoning_effort: str = ""
+    prop_image_provider: str = ""
+    prop_image_model: str = ""
+    prop_image_reasoning_effort: str = ""
+    background_image_provider: str = ""
+    background_image_model: str = ""
+    background_image_reasoning_effort: str = ""
+    thumbnail_image_provider: str = ""
+    thumbnail_image_model: str = ""
+    thumbnail_image_reasoning_effort: str = ""
+    final_asset_image_provider: str = ""
+    final_asset_image_model: str = ""
+    final_asset_image_reasoning_effort: str = ""
+    id_conversion_provider: str = ""
+    id_conversion_model: str = ""
+    id_conversion_reasoning_effort: str = ""
+    story_splitting_provider: str = ""
+    story_splitting_model: str = ""
+    story_splitting_reasoning_effort: str = ""
+    content_review_provider: str = ""
+    content_review_model: str = ""
+    content_review_reasoning_effort: str = ""
+    judge_provider: str = ""
+    judge_model: str = ""
+    judge_reasoning_effort: str = ""
+    series_guide_provider: str = ""
+    series_guide_model: str = ""
+    series_guide_reasoning_effort: str = ""
+    scene_tagging_provider: str = ""
+    scene_tagging_model: str = ""
+    scene_tagging_reasoning_effort: str = ""
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
@@ -1527,6 +1619,21 @@ class Settings(BaseSettings):
     rc3_step3_session_ref_key: str = ""
     rc3_step3_session_ref_key_id: str = "k1"
 
+    # --- OpenAI migration, Stream C · shots, duration and story continuity (2026-12-17). Both read the run's narrative
+    # plan (Stream B, rc4_narrative); a run without one is directed and planned exactly as before. ----------------------
+    # Beat-weighted shot allocation (app/services/rc4_continuity/allocation.py): Direction (03) and its editor are sent
+    # ``beat_plan`` (seconds, shot count and shot lengths per scene from the plan's beat importance; per shot what came
+    # before, what happens, what comes next, why it is needed, and the climax), with a block replacing the flat
+    # "target / 5" guidance; the direction records ``beatAllocation``. Step 6 then sizes shots from it and fills or trims
+    # by importance (minor first; the climax and resolution never cut). Off: byte-identical requests and plans.
+    rc4_beat_shot_allocation_enabled: bool = False
+    # Story continuity (app/services/rc4_continuity/continuity.py): 03 and its editor are sent ``story_continuity``
+    # (who learns what and where, the emotion per beat and its cause, why each scene follows the last, setups and their
+    # pay-offs); the direction records ``continuity`` with warnings (a character knowing a fact before learning it, a
+    # pay-off without its setup, an emotion jump with no cause, a scene with no link to the story). Warnings only, never
+    # a check error. Off: nothing is read, sent or written.
+    rc4_continuity_checks_enabled: bool = False
+
     # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
     # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
     # E-02 (roadmap SC-1, decision D9, the 03 part): Direction (03) is also sent the source paragraphs its scenes cite
@@ -1574,6 +1681,30 @@ class Settings(BaseSettings):
     # from (``visualQa.recordQuestions``). Not in rc3_env_config.EXTRA_KEYS: it changes no generation request directly.
     # Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
     rc4_record_check_questions_enabled: bool = False
+
+    # --- OpenAI migration Stream B · story intelligence (2026-12-17, CONTRACTS §3, §7). Append-only; off by default, and
+    # off sends byte-identical Step 2 requests and writes no new run field (tests/test_rc4_narrative_step2.py). --------
+    # With it on, the RC3 script job reads the whole story once more after 01, before 02 (``narrative_analysis``,
+    # app/services/rc4_narrative/analysis.py): characters, conflict, beats scored by narrative function, the climax and
+    # how to tell it in brief.target_duration_sec (kept, compressed, dropped with what carries it, seconds per part,
+    # trade-offs). The plan is checked (``validate_plan``), repaired once, and stored on the run
+    # (rc3Runs/{run}/narrative/plan, a summary in ``narrativePlan``). 02 is then sent the plan and its block, and the
+    # script is checked against it (``narrativeCheck``, warn-only). A plan that fails twice, or a failed call, leaves 02
+    # exactly as with the switch off, with the reason recorded; it never stops the run. In no quality profile.
+    rc4_narrative_plan_enabled: bool = False
+    # Legacy pins of the narrative analysis (``analysis.resolve_route``). ``route_for("narrative_analysis")`` decides
+    # (NARRATIVE_ANALYSIS_PROVIDER/_MODEL/_REASONING_EFFORT, else gpt-6.2-sol at medium on OpenAI under
+    # AI_DEFAULT_PROVIDER). A provider set here explicitly, or other than "gemini", pins the call to it, as A treats
+    # *_LLM_PROVIDER; the model is the one used whenever the call runs on Gemini (Step 2's writing model, not the
+    # routing table's smaller story-reasoning helper).
+    narrative_analysis_llm_provider: str = "gemini"
+    narrative_analysis_llm_model: str = "gemini-3.8-flash"
+    # Largest source sent whole to the narrative analysis, in characters: a ceiling over each model family's own limit
+    # (``analysis.max_source_chars``: OpenAI 200K, Gemini 400K, Anthropic 120K, unknown 60K). Korean runs about one token per character on
+    # OpenAI's tokenizer, so 200K characters plus the StoryPack stays under gpt-6.2-sol's 272K-token price step (input
+    # price doubles above it) and far under its 922K-token input limit. A longer source is not cut (a cut story would
+    # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.
+    narrative_analysis_max_source_chars: int = 200_000
 
 
 @lru_cache

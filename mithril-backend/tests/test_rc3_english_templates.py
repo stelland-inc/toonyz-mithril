@@ -93,8 +93,9 @@ def test_every_template_with_a_korean_block_has_an_english_sibling():
     carrying = {t.id for t in _BASE_TEMPLATES if _has_korean_block(t)}
     assert carrying == set(ENGLISH_TEMPLATES)
     # 61 on sandbox; 73 after the 2026-12-16 sandbox sync: integration's twelve hands-off door-block templates
-    # (rc3_door_hands_off_enabled, off) carry the block, so each gets its English sibling.
-    assert len(carrying) == 73
+    # (rc3_door_hands_off_enabled, off) carry the block, so each gets its English sibling. 75 with Stream B's two 02
+    # templates with the narrative plan block (rc4_narrative_plan_enabled, off).
+    assert len(carrying) == 75
     registered = {t.id for t in ALL_PROMPT_TEMPLATES}
     assert {f"{base}_en" for base in carrying} <= registered
 

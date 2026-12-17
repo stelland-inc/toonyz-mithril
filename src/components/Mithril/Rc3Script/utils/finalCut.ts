@@ -172,6 +172,18 @@ export function rc3TimelineSeconds(clips: TimelineClip[]): number {
   return clips.reduce((sum, c) => sum + (c.trimOut - c.trimIn) / (c.playbackRate || 1), 0);
 }
 
+/** The longest music bed the server composes (RC3_MUSIC_MAX_SEC in mithril-backend/app/models/job.py). */
+export const RC3_MUSIC_MAX_SEC = 180;
+
+/**
+ * The music length to ask for: the timeline's length to one decimal, at least 0.1 s and at most the server's cap.
+ * A timeline a little longer than 180 s (fixed clip lengths add up past the target) used to be refused outright.
+ */
+export function rc3MusicLengthSec(timelineSec: number): number {
+  const rounded = Math.round(timelineSec * 10) / 10;
+  return Math.min(RC3_MUSIC_MAX_SEC, Math.max(0.1, Number.isFinite(rounded) ? rounded : 0.1));
+}
+
 /** Shot ids of the clips with the bed muted. A split or copy (`SH1#a`) counts as its shot. */
 export function rc3MutedShotIds(clips: TimelineClip[]): string[] {
   return [...new Set(clips.filter((c) => c.musicMuted).map((c) => c.id.split('#')[0]))].sort();

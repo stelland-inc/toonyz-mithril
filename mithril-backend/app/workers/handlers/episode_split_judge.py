@@ -16,9 +16,9 @@ import logging
 from typing import Any
 
 from app.config import get_settings
+from app.observability import bind_job_context
 from app.prompts.episode_split_judge import ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
-from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,9 @@ def _build_prompt(episodes: list[dict]) -> str:
 async def _judge_fn(job_id: str) -> dict[str, Any]:
     from google import genai
 
+    from app.core.llm_stage_selection import with_effort
+    from app.core.model_routing import route_for_call
+    from app.providers.llm import get_llm_provider
     from app.providers.llm.gemini import MODEL_NAME
     from app.services.firestore import get_job_queue_service
     from app.services.gemini import call_gemini
@@ -85,21 +88,39 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     sampled_episodes = episodes[:max_episodes]
 
     api_key = settings.gemini_api_key or ""
-    if not api_key:
+    if not api_key and route_for_call("judge", "gemini", MODEL_NAME).provider == "gemini":
         return {"verdict": "error", "reason": "no gemini api key configured", "model": None}
 
-    client = genai.Client(api_key=api_key)
-    result, _usage = await call_gemini(
-        client,
-        _build_prompt(sampled_episodes),
-        _response_schema(),
-        max_output_tokens=4096,
-        meta={
-            "stage": "gate2_episode_curiosity_judge",
-            "job_id": job_id,
-            "prompt_version": ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT.version,
-        },
-    )
+    # 12-17: task judge (``app.core.model_routing``; Sol on OpenAI). With Gemini, exactly today's call.
+    route = route_for_call("judge", "gemini", MODEL_NAME)
+    prompt = _build_prompt(sampled_episodes)
+    if route.provider == "gemini":
+        client = genai.Client(api_key=api_key)
+        result, _usage = await call_gemini(
+            client,
+            prompt,
+            _response_schema(),
+            max_output_tokens=4096,
+            meta={
+                "stage": "gate2_episode_curiosity_judge",
+                "job_id": job_id,
+                "prompt_version": ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT.version,
+            },
+        )
+    else:
+        provider = with_effort(get_llm_provider(route.provider), route.reasoning_effort)
+        result, _usage = await provider.generate_structured(
+            route.model,
+            prompt,
+            _response_schema(),
+            api_key=api_key,
+            max_output_tokens=4096,
+            meta={
+                "stage": "gate2_episode_curiosity_judge",
+                "job_id": job_id,
+                "prompt_version": ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT.version,
+            },
+        )
 
     verdict = str(result.get("verdict") or "pass")
     weak = result.get("weak_endings") or []
@@ -115,7 +136,7 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     return {
         "verdict": verdict,
         "reason": reason or "every episode ending creates curiosity",
-        "model": MODEL_NAME,
+        "model": route.model,
         "details": {
             "weak_endings": weak,
             "episodes_judged": len(sampled_episodes),

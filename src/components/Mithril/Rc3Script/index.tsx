@@ -29,6 +29,7 @@ import {
   applySavedBrief,
   applySetupToForm,
   buildBrief,
+  clampTargetDuration,
   DEFAULT_BRIEF_FORM,
   durationSecondsFromSetting,
   formFromRunBrief,
@@ -38,9 +39,11 @@ import {
   savedBriefDiffers,
   savedBriefOf,
   startingPurpose,
+  submitRefusalKey,
   type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
+  RC3_MAX_TARGET_DURATION_SEC,
 } from "./utils/brief";
 import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
 import { toWorkGenreId } from "../config/workGenres";
@@ -330,8 +333,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     });
     setSubmitting(false);
     if (!response.success) {
-      // Audit N3: a new story still being prepared is said in the producer's language.
-      setSubmitError(response.code === "source_preparing" ? t("rc3_script_refused_preparing") : response.error ?? "");
+      // Audit N3: a new story still being prepared, or a length beyond what a script may ask for (an older project's
+      // saved length), is said in the producer's language.
+      const refusal = submitRefusalKey(response.code);
+      setSubmitError(refusal ? t(refusal) : response.error ?? "");
       return;
     }
     if (response.jobId) setSelectedRunId(response.jobId);
@@ -414,12 +419,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             <Input
               type="number"
               min={1}
+              max={RC3_MAX_TARGET_DURATION_SEC}
               className="h-10 px-3.5 text-small tabular-nums"
               value={form.targetDurationSec}
               onChange={(event) => {
                 briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
                 setBriefFromSetup(false);
-                editBrief({ targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+                // Stream B: at most 180 s, the longest the final cut's music can be (the server refuses longer).
+                editBrief({ targetDurationSec: clampTargetDuration(Number(event.target.value) || 1) });
               }}
             />
           </Field>

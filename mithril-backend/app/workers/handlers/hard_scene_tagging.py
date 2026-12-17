@@ -61,14 +61,19 @@ async def _tag_batch(
     batch: list[tuple[str, str]], api_key: str, disabled: set[str],
 ) -> dict[str, TextAssessment]:
     """Tag `(clip_key, text)` pairs in one call. A failed call withholds every text in it."""
+    from app.core.llm_stage_selection import with_effort
+    from app.core.model_routing import route_for_call
     from app.providers.llm.registry import get_llm_provider
 
     settings = get_settings()
     prompt = build_prompt([{"clip_key": key, "prompt": text} for key, text in batch])
     started = time.monotonic()
     try:
-        raw, _usage = await get_llm_provider(settings.hard_scene_llm_provider).generate_structured(
-            settings.hard_scene_llm_model, prompt, RESPONSE_SCHEMA, api_key=api_key, temperature=0.0,
+        # 12-17: task scene_tagging (an explicit HARD_SCENE_LLM_* still wins).
+        route = route_for_call("scene_tagging", settings.hard_scene_llm_provider, settings.hard_scene_llm_model,
+                               legacy=("hard_scene_llm_provider", "hard_scene_llm_model"))
+        raw, _usage = await with_effort(get_llm_provider(route.provider), route.reasoning_effort).generate_structured(
+            route.model, prompt, RESPONSE_SCHEMA, api_key=api_key, temperature=0.0,
             meta={"stage": "hard_scene_tagging", "prompt_version": ACTIVE_HARD_SCENE_TAGGING_PROMPT.version},
         )
     except Exception as exc:  # noqa: BLE001 - every failure is a withheld reason, never a crash
@@ -96,7 +101,7 @@ def _assessment_doc(by_text: dict[str, TextAssessment], assessed_at: str, job_id
     return HardSceneAssessment(
         policy_version=settings.hard_scene_policy_version,
         prompt_version=ACTIVE_HARD_SCENE_TAGGING_PROMPT.version,
-        model=settings.hard_scene_llm_model,
+        model=_tagging_model(settings),
         assessed_at=assessed_at,
         da_job_id=job_id,
         by_text=by_text,
@@ -180,7 +185,7 @@ async def run_hard_scene_tagging(job_id: str) -> dict:
         "sampled": True,
         "verdict": None,
         "reason": None,
-        "model": settings.hard_scene_llm_model,
+        "model": _tagging_model(settings),
         "details": {
             "clips": len(clip_hashes),
             "texts": len(pending),
@@ -198,3 +203,11 @@ async def run_hard_scene_tagging(job_id: str) -> dict:
     logger.info("[HARD-SCENE] %s clips=%d texts=%d writes=%s states=%s",
                 job_id, len(clip_hashes), len(pending), dict(outcomes), dict(states))
     return {"job_id": job_id, "status": "tagged", "clips": len(clip_hashes), "writes": dict(outcomes)}
+
+
+def _tagging_model(settings) -> str:
+    """12-17: the model the tagging calls run on (task scene_tagging), recorded with the assessment."""
+    from app.core.model_routing import route_for_call
+
+    return route_for_call("scene_tagging", settings.hard_scene_llm_provider, settings.hard_scene_llm_model,
+                          legacy=("hard_scene_llm_provider", "hard_scene_llm_model")).model

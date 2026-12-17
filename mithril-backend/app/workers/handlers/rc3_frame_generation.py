@@ -94,7 +94,10 @@ from app.workers.handlers.rc3_calls import (
     ability_parts,
     SHOT_INPUTS_CHANGED_MESSAGE,
     book_rc3_cost,
+    book_rc3_image_failures,
     image_call,
+    image_ledger,
+    ledger_scope,
     direction_changed_since,
     frame_inputs_changed,
     per_shot_storyboard,
@@ -1102,7 +1105,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
         )
-        validation_error = draw_provider(gemini_image_provider).validate_request(image_request)
+        validation_error = draw_provider(gemini_image_provider, task="keyframe_image").validate_request(image_request)
         if validation_error:
             return await fail("invalid_request", validation_error)
 
@@ -1179,13 +1182,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
-            image_bytes = await draw_provider(gemini_image_provider).generate_image(image_request, api_key)
+            image_bytes = await draw_provider(gemini_image_provider, task="keyframe_image").generate_image(image_request, api_key)
             # Audit P2.2 (VIS-24): the model that drew it, at its price.
             call = image_call()
-            await book_rc3_cost(job, draw_provider_id(), call["costUsd"])
+            with ledger_scope(image_ledger(job, draw_provider_id(task="keyframe_image"), task="keyframe_image", call=call)):
+                await book_rc3_cost(job, draw_provider_id(task="keyframe_image"), call["costUsd"])
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
+            # 12-17 (cost ledger): the provider's failed attempts, each with its charged/uncharged status.
+            await book_rc3_image_failures(job, draw_provider_id(task="keyframe_image"), task="keyframe_image")
             return await retry_or_fail(
                 "provider_error",
                 f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",

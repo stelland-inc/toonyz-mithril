@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 import * as Sentry from "@sentry/nextjs";
+
+const MODEL = "gemini-3.8-flash";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "character_analysis";
+
 interface RepairRequest {
   sourceText: string;
   adaptedScenes: { sceneTitle: string; narrativeBeat: string; charactersFeatured: string[] }[];
@@ -10,9 +16,15 @@ interface RepairRequest {
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
+  // Routing and the key are checked inside a try, so a routing setting that cannot be followed answers JSON 500.
+  try {
+    if (!textApiKey(TASK, MODEL)) {
+      return NextResponse.json({ error: textKeyMissingMessage(TASK, MODEL) }, { status: 500 });
+    }
+  } catch (err) {
+    Sentry.captureException(err);
+    console.error("[datasets] AI routing error:", err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : "AI routing error" }, { status: 500 });
   }
 
   const body: RepairRequest = await request.json();
@@ -21,8 +33,6 @@ export async function POST(request: NextRequest) {
   if (characters.length === 0) {
     return NextResponse.json({ repairs: [] });
   }
-
-  const ai = new GoogleGenAI({ apiKey });
 
   const systemInstruction = `You are fixing character arc fields in a storyboard dataset.
 
@@ -74,18 +84,26 @@ Return corrected want and need for each character.`;
   };
 
   try {
-    const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema,
+    // One attempt, as the direct SDK call made before the move.
+    const { response, route, usage, attempts } = await callText(TASK, {
+      params: {
+        model: MODEL,
+        contents,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema,
+        },
       },
+      maxRetries: 1,
+      meta: { stage: "dataset_repair", routeKind: "direct" },
     });
 
     await recordTextCredit({
-      model: "gemini-3.8-flash",
+      model: route.model,
+      providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "dataset_repair",
     });
@@ -99,7 +117,7 @@ Return corrected want and need for each character.`;
     return NextResponse.json({ repairs: data.repairs ?? [] });
   } catch (err) {
     Sentry.captureException(err);
-    console.error("[datasets/repair] Gemini error:", err);
+    console.error("[datasets/repair] AI error:", err);
     return NextResponse.json({ error: "Repair failed" }, { status: 500 });
   }
 }

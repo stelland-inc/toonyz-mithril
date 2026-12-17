@@ -104,6 +104,50 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     # Not an override preset: the gate-4 judge (config.judge_gate4_model_b_model)
     # and scripts/llm_provider_parity.py still run gpt-4o.
     "gpt-4o": (2.50, 10.00),  # verified against OpenAI pricing
+    # 12-17 (cost ledger, OPENAI_MODELS.md §1a, Standard tier, prompts up to 272K input tokens): the owner's three text
+    # models. Cached input and the long-context tier are in the two tables below; reasoning tokens are part of output.
+    "gpt-6.2-sol": (2.00, 10.00),
+    "gpt-6.3-astra": (8.00, 40.00),
+    "gpt-6.1-terra": (1.00, 5.00),
+}
+
+# 12-17: the price of an input token read from the provider's prompt cache, $/1M (OPENAI_MODELS.md §1a). A model not
+# listed here has no cached rate: its cached tokens are priced as ordinary input (never below the real bill).
+CACHED_INPUT_PRICING: dict[str, float] = {
+    "gpt-6.2-sol": 0.10,
+    "gpt-6.3-astra": 0.40,
+    "gpt-6.1-terra": 0.05,
+}
+
+# 12-17: the long-context tier, applied to the whole request when its input passes the threshold:
+# model -> (input-token threshold, input $/1M, cached input $/1M, output $/1M).
+# - gpt-6.3-astra: the model page lists $16 / $0.80 / $60 over 272K input.
+# - gpt-6.2-sol: "input and cache rates x2, output x1.5" over 272K.
+# - gpt-6.1-terra: no long-context rate is documented, so it has no row (the standard rate applies, noted per record).
+LONG_CONTEXT_PRICING: dict[str, tuple[int, float, float, float]] = {
+    "gpt-6.3-astra": (272_000, 16.00, 0.80, 60.00),
+    "gpt-6.2-sol": (272_000, 4.00, 0.20, 15.00),
+}
+
+# 12-17: OpenAI image models bill text and picture input apart (OPENAI_MODELS.md §1a), $/1M tokens.
+OPENAI_IMAGE_TOKEN_PRICING: dict[str, dict[str, float]] = {
+    "gpt-image-2.6-sunburst": {
+        "text_input": 5.00, "cached_text_input": 1.25,
+        "image_input": 8.00, "cached_image_input": 2.00,
+        "output": 30.00,
+    },
+}
+
+# 12-17: the version of each provider's price table, written on every cost-ledger record so a past record can be
+# re-priced or explained after a price change. Bump the provider's entry whenever one of its prices changes.
+PRICING_VERSIONS: dict[str, str] = {
+    "openai": "openai-2026-12-17",
+    "gemini": "gemini-2026-11-18",  # text rates read 2026-11-17, image rates 2026-11-18
+    "anthropic": "anthropic-2026-11-17",
+    "seedance": "seedance-2026-12-17",  # $5.6/1M tokens; per-second fallback measured in production
+    "elevenlabs": "elevenlabs-2026-12-17",  # settings: elevenlabs_cost_per_char, STT/music/SFX/voice-design rates
+    "video_flat": "video-flat-2026-12-17",  # VIDEO_COST_PER_SECOND
+    "image_flat": "image-flat-2026-12-17",  # IMAGE_COST_TABLE and OPENAI_IMAGE_FLAT_USD
 }
 
 # Seedance token-based pricing: USD per 1M tokens
@@ -275,9 +319,11 @@ class CreditsService:
         cost_usd: float,
         update_job_doc: bool = True,
         estimated: bool = False,
-    ) -> None:
+        ledger: Any = None,
+    ) -> bool:
         """
-        Record a credit transaction for a successful provider API call.
+        Record a credit transaction for a successful provider API call. True when it was charged; False when the
+        same operation's earlier booking stands (nothing charged again).
 
         Writes a transaction document, atomically increments user total, and
         updates the job document with the incurred cost. ``estimated`` marks a
@@ -286,11 +332,44 @@ class CreditsService:
 
         Phase 0 P0-4k (SR-34): every booking goes through here, so a cost that is negative or not a finite number is
         refused here, before any write, whoever the caller is (``bookable_usd``).
+
+        12-17 (cost ledger): every booking also writes one ``cost_ledger`` record, first. ``ledger`` is the caller's
+        detailed record (``cost_ledger.CostRecord``: model, usage, task, shot, attempt, request id), or the one of an
+        enclosing ``cost_ledger.ledger_scope``; a caller with neither gets a plain record built from these arguments,
+        so no booking path is left out of the ledger. The
+        record's id is its operation id, written create-if-absent. When it already exists, the earlier booking is read
+        (``cost_ledger.earlier_charge``): its credit row exists, or it is still being written, and nothing is charged
+        again (a warning says so); or it was cut off between its ledger record and its credit row (a crash), and the
+        charge is finished here under the credit row id the record names. A ledger write that fails for any other
+        reason is logged and the booking goes on (the ledger never breaks a job).
         """
         if not bookable_usd(cost_usd):
             raise ValueError("a booked cost must be a finite, non-negative number")
         now = datetime.now(timezone.utc).isoformat()
         transaction_id = str(uuid.uuid4())
+
+        from app.services import cost_ledger
+
+        detail = ledger if ledger is not None else cost_ledger.take_pending()
+        record = cost_ledger.bind_credit(
+            detail if detail is not None else cost_ledger.record_for_credit(
+                provider_id=provider_id, job_type=job_type, cost_usd=cost_usd, estimated=estimated
+            ),
+            user_id=user_id, project_id=project_id, job_id=job_id, job_type=job_type,
+            booked_usd=cost_usd, credit_transaction_id=transaction_id,
+        )
+        if await cost_ledger.record_operation(record, db=self.db) == cost_ledger.DUPLICATE:
+            state, earlier_tx = await cost_ledger.earlier_charge(record.operation_id, db=self.db)
+            if state != cost_ledger.CHARGE_LOST or not earlier_tx:
+                logger.warning(
+                    f"[CREDITS] operation {record.operation_id} was already booked ({state}); not charged again "
+                    f"(job={job_id}, ${cost_usd:.4f})"
+                )
+                return False
+            # The earlier booking wrote its ledger record and never its credit row: finish it, under its row id.
+            logger.warning(f"[CREDITS] operation {record.operation_id}: its earlier booking never wrote credit row "
+                           f"{earlier_tx}; charging it now (job={job_id})")
+            transaction_id = earlier_tx
 
         transaction_data = {
             "id": transaction_id,
@@ -301,6 +380,8 @@ class CreditsService:
             "provider_id": provider_id,
             "cost_usd": cost_usd,
             "created_at": now,
+            # 12-17: the cost-ledger record of this charge (model, usage, task, attempt, request id)
+            "operation_id": record.operation_id,
         }
         if estimated:
             transaction_data["estimated"] = True
@@ -381,6 +462,7 @@ class CreditsService:
             f"Recorded credit: user={user_id} job={job_id} "
             f"type={job_type} provider={provider_id} cost=${cost_usd:.4f}"
         )
+        return True
 
     async def is_admin(self, user_id: str) -> bool:
         """True when ``mithrilUsers/{uid}.role == "admin"``; a missing doc is a non-admin (S10a)."""

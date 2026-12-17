@@ -105,8 +105,11 @@ async def _generate_gemini(
     prompt: str,
     aspect_ratio: str,
     api_key: str,
+    own_key: bool = False,
 ) -> bytes:
-    """Generate anime image via Gemini provider."""
+    """Generate anime image via the routed picture provider (12-17: task background_image, OpenAI under
+    AI_DEFAULT_PROVIDER=auto with a key). A request that brings its own Gemini key (``own_key``) pays Gemini with it,
+    so it stays on Gemini."""
     reference_images: list[bytes] = [source_bytes]
     if ref_bytes:
         reference_images.append(ref_bytes)
@@ -118,7 +121,11 @@ async def _generate_gemini(
         reference_images=reference_images,
         aspect_ratio=aspect_ratio,
     )
-    return await gemini_image_provider.generate_image(request, api_key)
+    if own_key:
+        return await gemini_image_provider.generate_image(request, api_key)
+    from app.providers.image.openai import draw_provider
+
+    return await draw_provider(gemini_image_provider, task="background_image").generate_image(request, api_key)
 
 
 async def _generate_grok(
@@ -242,10 +249,20 @@ async def enhance_image(
                 prompt=request.prompt,
                 aspect_ratio=request.aspect_ratio,
                 api_key=effective_key,
+                own_key=bool(request.api_key),
             )
     except Exception as e:
         logger.error(f"[ANIME-BG] {request.provider} generation failed: {e}")
         raise HTTPException(500, f"Image generation failed: {e}")
+    # 12-17 (cost ledger): this tool charges no credits; its draw is recorded so its cost is known.
+    from app.services import cost_ledger
+    from app.services.credits import get_credit_cost
+
+    await cost_ledger.record_tool_image(
+        user_id=user.uid, job_type="anime_bg", task="anime_bg_image", provider=request.provider,
+        caller_key=bool(request.api_key),
+        flat_usd=get_credit_cost("panel", "grok") if request.provider == "grok" else None,
+    )
 
     # Upload result to S3
     session_id = request.session_id or "default"

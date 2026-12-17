@@ -138,23 +138,30 @@ async def draw_view(
         prompt=prompt, reference_images=images, reference_labels=labels,
         reference_roles=["background"] * len(images), aspect_ratio="16:9", allow_fallback=False,
     )
-    problem = draw_provider(gemini_image_provider).validate_request(request)
+    problem = draw_provider(gemini_image_provider, task="location_image").validate_request(request)
     if problem:
         raise BackgroundViewError("invalid_request", problem, 422)
     try:
-        image = await draw_provider(gemini_image_provider).generate_image(request, api_key)
+        image = await draw_provider(gemini_image_provider, task="location_image").generate_image(request, api_key)
     except Exception as exc:
         logger.warning(f"[RC3-VIEWS] view {name} of {background_id} failed", exc_info=True)
         raise BackgroundViewError("provider_error", f"{type(exc).__name__}: {exc}"[:300], 502) from exc
-    from app.workers.handlers.rc3_calls import image_call
+    from app.services import cost_ledger
+    from app.workers.handlers.rc3_calls import image_call, image_ledger
 
     # Audit P2.2 (VIS-24): the model that drew it, at its price.
-    cost = image_call()["costUsd"]
+    call = image_call()
+    cost = call["costUsd"]
+    # 12-17 (cost ledger): the model and usage of this view
+    ledger = image_ledger(None, draw_provider_id(task="location_image"), task="background_image", call=call, ctx=cost_ledger.CostContext(
+        project_id=project_id, user_id=user_id, job_type=VIEW_JOB_TYPE, task="background_image",
+        call_key=f"{background_id}/{name}/{uuid.uuid4().hex}"))
     try:
-        await get_credits_service().record_credit(
-            user_id=user_id, project_id=project_id, job_id="", job_type=VIEW_JOB_TYPE, provider_id=draw_provider_id(),
-            cost_usd=cost, update_job_doc=False,
-        )
+        with cost_ledger.ledger_scope(ledger):
+            await get_credits_service().record_credit(
+                user_id=user_id, project_id=project_id, job_id="", job_type=VIEW_JOB_TYPE, provider_id=draw_provider_id(task="location_image"),
+                cost_usd=cost, update_job_doc=False,
+            )
     except Exception:  # record-only, like every RC3 booking
         logger.warning(f"[RC3-VIEWS] could not book a view for {project_id}", exc_info=True)
     validate_image_output(image)

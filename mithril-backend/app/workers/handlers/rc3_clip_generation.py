@@ -134,6 +134,7 @@ from app.workers.handlers.rc3_calls import (
     book_rc3_cost,
     clip_inputs_changed,
     direction_changed_since,
+    ledger_scope,
     per_shot_storyboard,
     script_changed_since,
     shot_frame_changed_since,
@@ -314,6 +315,55 @@ def _job_error_code(code: str) -> str:
         rc4_fact_gate.ERROR,  # Fact authority: held before anything was paid
         rc4_step3_staleness.STEP3_CHANGED,  # Phase B review M-4: refused before anything was paid
     ) else "provider_error"
+
+
+def _render_ledger(job: Any, tokens: int | None, task_id: str | None, duration_sec: Any) -> Any:
+    """12-17 (cost ledger): the record of one Seedance render, keyed on its task id (not on the job's execution: a
+    resumed job polling the same task books it once). None when it cannot be built (the booking keeps a plain one)."""
+    try:
+        from app.services import cost_ledger
+
+        ctx = cost_ledger.CostContext.from_job(job, task="video_render")
+        if task_id:
+            ctx = ctx.replace(job_execution=None)
+        seconds = float(duration_sec) if isinstance(duration_sec, int | float) else None
+        return cost_ledger.video_record(ctx, provider="seedance", model=SEEDANCE_MODEL, tokens=tokens, seconds=seconds,
+                                        call_key=task_id, source="rc3_clip")
+    except Exception:
+        logger.warning("[RC3-CLIP] could not build the render's ledger record", exc_info=True)
+        return None
+
+
+def _stt_ledger(job: Any, seconds: float) -> Any:
+    """12-17 (cost ledger): one ElevenLabs transcription or alignment, by audio seconds (an estimate)."""
+    try:
+        import uuid as _uuid
+
+        from app.services import cost_ledger
+
+        ctx = cost_ledger.CostContext.from_job(job, task="transcription")
+        return cost_ledger.priced_record(
+            ctx, provider="elevenlabs", model=settings.elevenlabs_stt_model,
+            cost_usd=seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True, task="transcription",
+            seconds=seconds, call_key=_uuid.uuid4().hex, source="rc3_stt")
+    except Exception:
+        logger.warning("[RC3-CLIP] could not build the transcription's ledger record", exc_info=True)
+        return None
+
+
+async def _record_failed_render(job: Any, task_id: str | None, error: str) -> None:
+    """12-17 (cost ledger): a Seedance task that was accepted but did not finish, written to the ledger alone as
+    ``failed_unknown`` (no usage came back; nothing is charged to the user). Never raises."""
+    try:
+        from app.services import cost_ledger
+
+        ctx = cost_ledger.CostContext.from_job(job, task="video_render").replace(job_execution=None)
+        record = cost_ledger.records_from_attempts(
+            ctx, [{"attempt": 1, "status": "failed", "error": error[:300], "request_id": task_id}],
+            provider="seedance", model=SEEDANCE_MODEL, call_key=task_id, source="rc3_clip")[0]
+        await cost_ledger.record_operation(record)
+    except Exception:
+        logger.warning("[RC3-CLIP] could not record the failed render", exc_info=True)
 
 
 def _seedance_slot(job: Any, project_id: str, update_clip: Any):
@@ -1167,9 +1217,10 @@ async def _generate_in(
 
     async def book_stt(seconds: float) -> None:
         """Audio V0: STT is paid per audio hour; booked as an estimate (it was never booked)."""
-        await book_rc3_cost(
-            job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
-        )
+        with ledger_scope(_stt_ledger(job, seconds)):
+            await book_rc3_cost(
+                job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
+            )
 
     await progress.mark(job, "voicing", update_clip)
     # E2E 2026-11-18 (L-3): a silent draft renders without voice (Audit P0.1), so it prepares no line: no TTS, no
@@ -1644,17 +1695,21 @@ async def _generate_in(
     # Audio V4: renders made with every mouth closed (a refused-audio render, or the fallback's).
     closed_renders: set[str] = set()
 
-    async def book_render(tokens: int | None) -> None:
-        """#1014: one ledger row per completed render; fail-open, never touches the clip doc."""
-        if tokens is not None:
-            await book_rc3_cost(job, "seedance", get_seedance_token_cost(tokens))
-        else:
-            await book_rc3_cost(
-                job,
-                "seedance",
-                request["durationSec"] * SEEDANCE_ESTIMATE_PER_SECOND,
-                estimated=True,
-            )
+    async def book_render(tokens: int | None, task_id: str | None = None) -> None:
+        """#1014: one ledger row per completed render; fail-open, never touches the clip doc.
+
+        12-17 (cost ledger): the record keys on the Seedance task id, so a resumed job that polls the same task again
+        is not charged twice; it carries the billed tokens and the clip's seconds."""
+        with ledger_scope(_render_ledger(job, tokens, task_id, request["durationSec"])):
+            if tokens is not None:
+                await book_rc3_cost(job, "seedance", get_seedance_token_cost(tokens))
+            else:
+                await book_rc3_cost(
+                    job,
+                    "seedance",
+                    request["durationSec"] * SEEDANCE_ESTIMATE_PER_SECOND,
+                    estimated=True,
+                )
 
     async def render(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
         """One render inside a Seedance slot (audit P2.1)."""
@@ -1688,9 +1743,11 @@ async def _generate_in(
         except ClipStopped as stop:
             if stop.code == CANCELLED:
                 raise
+            # 12-17 (cost ledger): a submitted render that did not finish; whether Seedance bills it is not known.
+            await _record_failed_render(job, task.job_id, str(stop))
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
         tokens = status.total_tokens
-        await book_render(tokens)
+        await book_render(tokens, task.job_id)
         data = await provider.download_video(task.job_id, api_key)
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
@@ -1940,7 +1997,7 @@ async def _generate_in(
                         raise RetryScheduled() from exc
                 raise
         total_tokens = completed.total_tokens
-        await book_render(total_tokens)
+        await book_render(total_tokens, task_id)
         renders.append(
             {
                 "taskId": task_id,
@@ -2469,9 +2526,10 @@ async def _revoice_in(
         await record_tts_credit(job, characters)
 
     async def book_stt(seconds: float) -> None:
-        await book_rc3_cost(
-            job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
-        )
+        with ledger_scope(_stt_ledger(job, seconds)):
+            await book_rc3_cost(
+                job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True
+            )
 
     run_doc = await runs.get_run(project_id, run_id) or {}
     prepared = await rc3_lipsync.prepare(

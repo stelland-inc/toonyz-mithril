@@ -48,6 +48,7 @@ import { parseCsvData, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
+import { withAdultHeader } from "@/lib/ai/adultRequest";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -847,9 +848,10 @@ export default function NsfwImageGenerator() {
 
 
         // Call API
+        // 12-17: this page is always adult (NSFW); the mark keeps its pictures on Gemini (OpenAI refuses them).
         const response = await fetch("/api/nano_banana", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAdultHeader({ "Content-Type": "application/json" }, true),
           body: JSON.stringify({
             prompt: fullPrompt,
             references: references.backgrounds.length > 0 || references.characters.length > 0 ? references : undefined,

@@ -14,6 +14,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_visual_qa
+from app.core.model_routing import Route, route_for_call
 from app.prompts.rc3_visual_qa import (
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
@@ -31,11 +32,32 @@ CALIBRATION_TTL_SEC = 300.0
 _calibration: dict[str, Any] = {"at": None, "doc": None, "reason": None}
 
 
+def check_route(video: bool = False) -> Route:
+    """12-17: the first-pass check's route (task ``visual_qa``: Terra on OpenAI, ``rc3_visual_qa_model`` on Gemini).
+
+    A clip (``video``) stays on Gemini: Chat Completions takes no video. Proposed alternative, not built: check frames
+    taken from the clip on OpenAI."""
+    if video:
+        return Route("visual_qa", "gemini", settings.rc3_visual_qa_model, None, None)
+    return route_for_call("visual_qa", "gemini", settings.rc3_visual_qa_model)
+
+
+def escalation_route(video: bool = False) -> Route | None:
+    """The escalation's route (task ``visual_qa_critical``: Astra on OpenAI, ``rc3_visual_qa_escalation_model`` on
+    Gemini), or None when no escalation model is set."""
+    if not settings.rc3_visual_qa_escalation_model:
+        return None
+    if video:
+        return Route("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model, None, None)
+    return route_for_call("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model)
+
+
 def calibration_expected() -> dict[str, Any]:
     """D-03: what a calibration must have measured to decide for the checks this process makes now. With the
-    calibration switch on, ``run_check`` asks the structured prompt of ``rc3_visual_qa_model``."""
+    calibration switch on, ``run_check`` asks the structured prompt of the check's model (``check_route``; 12-17: a
+    calibration measured on another model lets no kind act until it is measured again)."""
     template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
-    return {"model": settings.rc3_visual_qa_model, "promptId": template.id, "promptVersion": template.version}
+    return {"model": check_route().model, "promptId": template.id, "promptVersion": template.version}
 
 
 async def acting_kinds() -> set[str]:
@@ -168,7 +190,9 @@ async def run_check(
     ``record_questions`` (D-04): the record of the check's questions from approved Step 3 records, kept as
     ``recordQuestions`` whatever the outcome; None (the switch off) stores exactly what is stored today.
     """
-    model = settings.rc3_visual_qa_model
+    video = str(target[1]).startswith("video/")
+    route = check_route(video)
+    model = route.model
     structured = settings.rc3_qa_calibration_enabled
     template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT if structured else ACTIVE_RC3_VISUAL_QA_PROMPT
     base: dict[str, Any] = {
@@ -186,7 +210,7 @@ async def run_check(
     if size > rc3_visual_qa.MAX_INLINE_BYTES:
         return {**base, "error": f"too large to check inline ({size // (1024 * 1024)} MB)"}
     api_key = settings.gemini_api_key or ""
-    if not api_key:
+    if route.provider == "gemini" and not api_key:
         return {**base, "error": "no Gemini API key configured"}
 
     calls: list[dict[str, Any]] = []
@@ -200,12 +224,13 @@ async def run_check(
     attached = [*((image, rc3_visual_qa.image_mime(image)) for _, image in sheets), target]
     labels = [label for label, _ in sheets]
 
-    async def ask(ask_model: str, ask_items: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    async def ask(ask_route: Route, ask_items: list[dict[str, Any]], name: str) -> dict[str, Any]:
         return await call_stage(
             recorder,
-            provider=get_llm_provider("gemini"),
-            provider_id="gemini",
-            model=ask_model,
+            provider=get_llm_provider(ask_route.provider),
+            provider_id=ask_route.provider,
+            model=ask_route.model,
+            task=ask_route.task,
             api_key=api_key,
             template=template,
             stage="rc3_visual_qa",
@@ -218,7 +243,7 @@ async def run_check(
         )
 
     try:
-        reply = await ask(model, items, file_name)
+        reply = await ask(route, items, file_name)
     except Exception as exc:
         logger.warning(f"[RC3-QA] {media} check failed: {exc}")
         error = str(exc) or type(exc).__name__
@@ -226,11 +251,11 @@ async def run_check(
     verdict = rc3_visual_qa.judge(items, reply, structured=structured)
     fields = _call_fields(calls, model)
     escalation = None
-    escalation_model = settings.rc3_visual_qa_escalation_model
+    second = escalation_route(video)
     hard = [f for f in verdict["findings"] if f["severity"] == rc3_visual_qa.HARD]
-    if structured and hard and escalation_model and escalation_model != model:
+    if structured and hard and second is not None and second.model != model:
         # Audit P2.3 (VIS-19): a hard finding stands only if the escalation model sees it too.
-        escalation = await _escalate(ask, items, verdict, hard, escalation_model, file_name, calls)
+        escalation = await _escalate(ask, items, verdict, hard, second, file_name, calls)
     return {**base, **verdict, "answers": reply.get("answers") or [], **fields,
             **({"escalation": escalation} if escalation else {})}
 
@@ -240,17 +265,18 @@ async def _escalate(
     items: list[dict[str, Any]],
     verdict: dict[str, Any],
     hard: list[dict[str, Any]],
-    escalation_model: str,
+    escalation: Route,
     file_name: str,
     calls: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Ask the hard findings' questions again of ``escalation_model``; a finding it does not confirm
+    """Ask the hard findings' questions again on ``escalation`` (its model); a finding it does not confirm
     becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings."""
+    escalation_model = escalation.model
     ids = {f["id"] for f in hard}
     asked = [it for it in items if it["id"] in ids]
     stem, dot, ext = file_name.rpartition(".")
     try:
-        reply = await ask(escalation_model, asked, f"{stem}_escalated{dot}{ext}" if dot else f"{file_name}_escalated")
+        reply = await ask(escalation, asked, f"{stem}_escalated{dot}{ext}" if dot else f"{file_name}_escalated")
     except Exception as exc:
         logger.warning(f"[RC3-QA] escalation failed; the findings stand: {exc}")
         return {"model": escalation_model, "asked": sorted(ids), "confirmed": None,

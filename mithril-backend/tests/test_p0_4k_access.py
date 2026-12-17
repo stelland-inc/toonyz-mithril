@@ -922,6 +922,10 @@ class _Ref:
     async def update(self, data):
         self.ledger.writes.append(("update", self.path, data, False))
 
+    async def create(self, data):
+        # 12-17 (cost ledger): record_credit writes its cost_ledger record create-if-absent first.
+        self.ledger.writes.append(("create", self.path, data, False))
+
 
 @pytest.fixture
 def ledger(monkeypatch):
@@ -979,6 +983,9 @@ def test_a_booking_writes_its_row_the_users_total_and_the_projects_counter(ledge
     else:
         assert [r.getMessage() for r in caplog.records] == [
             "[CREDITS] balance transaction failed, falling back to batch (user=u1 job=j1): no transaction"]
+    [(_, path, record, _)] = [w for w in writes if w[0] == "create"]
+    assert path == ("cost_ledger", "credit-id-1") and record["credit_transaction_id"] == "id-1"
+    assert row[2]["operation_id"] == "credit-id-1" and record["booked_usd"] == 0.25
 
 
 def test_a_booking_counts_in_the_global_stats_by_provider_and_stage(ledger):

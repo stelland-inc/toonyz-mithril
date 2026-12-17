@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { nsfwRevisePromptSystemV1, nsfwRevisePromptUserV1 } from '@/lib/ai/prompts/misc';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -7,14 +8,17 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "nsfw_prompt_rewrite";
 const STAGE = "nsfw-revise-prompt";
 
 // Two templates are rendered into one call (system + user). Both ran, so
 // both are recorded — attributing the output to one of them would make the
 // ledger wrong in the way it exists to prevent (#712).
-const PROMPT_PROVENANCE = [
-  buildPromptProvenance(nsfwRevisePromptSystemV1, MODEL, STAGE),
-  buildPromptProvenance(nsfwRevisePromptUserV1, MODEL, STAGE),
+// 12-17: built per call, because the model that answered depends on the task's routing.
+const promptProvenanceFor = (model: string) => [
+  buildPromptProvenance(nsfwRevisePromptSystemV1, model, STAGE),
+  buildPromptProvenance(nsfwRevisePromptUserV1, model, STAGE),
 ];
 
 interface RequestBody {
@@ -33,17 +37,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing imageUrl, currentPrompt, or variant" }, { status: 400 });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL);
     if (!apiKey) {
-      return NextResponse.json({ error: "GEMINI_API_KEY not configured" }, { status: 500 });
+      return NextResponse.json({ error: textKeyMissingMessage(TASK, MODEL) }, { status: 500 });
     }
 
     const { base64, mimeType } = await fetchImageAsBase64(imageUrl);
 
     const systemInstruction = nsfwRevisePromptSystemV1.render({ variant });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
       params: {
         model: MODEL,
         config: { systemInstruction },
@@ -73,7 +76,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       revisedPrompt: revised,
-      promptProvenance: PROMPT_PROVENANCE,
+      promptProvenance: promptProvenanceFor(route.model),
     });
   } catch (err: unknown) {
     console.error("[revise-prompt]", err);
