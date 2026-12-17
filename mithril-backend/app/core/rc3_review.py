@@ -40,7 +40,7 @@ def refusal(kind: str, doc: dict[str, Any] | None) -> str | None:
     """Why ``doc`` can't be continued, or ``None`` when it can.
 
     Only a ``review`` document with a result and no deterministic check errors qualifies:
-    - direction: ``direction`` present, ``checkErrors`` empty;
+    - direction: ``direction`` present, ``checkErrors`` empty or all approvable with a reason (12-17);
     - storyboard: ``storyboard`` present, ``checkErrors`` empty;
     - video plan: ``plan`` and ``generation`` present, ``planChecks`` empty.
     """
@@ -55,9 +55,19 @@ def refusal(kind: str, doc: dict[str, Any] | None) -> str | None:
         result, errors = doc.get("plan") and doc.get("generation"), doc.get("planChecks")
     if not result:
         return NO_RESULT
-    if errors:
+    if errors and not (kind == KIND_DIRECTION and _all_overridable(errors)):
         return HAS_CHECK_ERRORS
     return None
+
+
+def _all_overridable(errors: Any) -> bool:
+    """12-17 (real-output proof): a direction the model sent to review whose check errors can all be approved with a
+    written reason (``rc3_workflow.REPAIRS``, e.g. ``SHOT_BUDGET``) may go on past the review: the approval still
+    asks for that reason. Before this it could not be continued nor approved, and a re-run of the same script gives
+    the same review. A code only a re-run or an edit clears still refuses."""
+    from app.core.rc3_workflow import overridable
+
+    return isinstance(errors, list) and all(isinstance(code, str) and overridable(code) for code in errors)
 
 
 def override_fields(

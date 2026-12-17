@@ -163,3 +163,22 @@ describe('choosing where the camera stands', () => {
     expect(screen.queryByTestId('viewpoint-choice')).toBeNull();
   });
 });
+
+// 12-17 (real-output proof): a direction the model sent to review with only errors an approval clears with a reason
+// (here the shot count, SHOT_BUDGET) offers to go on with a reason; one with any other error still says fix it first.
+describe('going on past a review (12-17)', () => {
+  beforeEach(() => vi.stubEnv('NEXT_PUBLIC_RC3_REVIEW_OVERRIDE_ENABLED', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('offers to continue with a reason when every error can be approved with one', () => {
+    show(direction({ status: 'review', checkErrors: ['SHOT_BUDGET'], factCheck: undefined }));
+    expect(screen.getByTestId('direction-review-open')).toBeTruthy();
+    expect(screen.queryByTestId('direction-review-unavailable')).toBeNull();
+  });
+
+  it('still asks to fix first when an error cannot be approved with a reason', () => {
+    show(direction({ status: 'review', checkErrors: ['SHOT_BUDGET', 'ACTING_SCOPE'], factCheck: undefined }));
+    expect(screen.queryByTestId('direction-review-open')).toBeNull();
+    expect(screen.getByTestId('direction-review-unavailable').textContent).toContain('1');
+  });
+});
