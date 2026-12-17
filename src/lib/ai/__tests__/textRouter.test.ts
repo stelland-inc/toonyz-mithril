@@ -36,7 +36,7 @@ function chatReply(content: string | null, extra: Record<string, unknown> = {}) 
 }
 
 function stubFetch(status: number, body: unknown, headers: Record<string, string> = { 'x-request-id': 'req_1' }) {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status, headers }));
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status, headers }));
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }

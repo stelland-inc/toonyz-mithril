@@ -86,23 +86,38 @@ function extension(mimeType: string): string {
   return mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/webp' ? 'webp' : 'png';
 }
 
+/** The Images API `usage`: text and picture input tokens, and the output (picture) tokens. */
+export interface OpenAIImageUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+  input_tokens_details?: { text_tokens?: number; image_tokens?: number };
+}
+
 export interface GeminiShapedImageReply {
   candidates: { content: { parts: { inlineData: { data: string; mimeType: string } }[] }; finishReason: string }[];
   usageMetadata: { promptTokenCount?: number; candidatesTokenCount?: number };
   modelVersion: string;
+  /** 12-17 (cost ledger): OpenAI's own usage and request id, for booking the picture at its real cost. */
+  openaiUsage?: OpenAIImageUsage;
+  requestId?: string | null;
 }
 
 /** One OpenAI picture for a Gemini-shaped request; the reply has Gemini's shape. Throws "OpenAI image <status> ..." on
  *  an error, so the routes' own checks (429, 503, quota) read it as before. */
-export async function callOpenAIImage(params: {
-  contents?: unknown;
-  config?: { imageConfig?: { aspectRatio?: string }; systemInstruction?: unknown } & Record<string, unknown>;
-}): Promise<GeminiShapedImageReply> {
+export async function callOpenAIImage(
+  params: {
+    contents?: unknown;
+    config?: { imageConfig?: { aspectRatio?: string }; systemInstruction?: unknown } & Record<string, unknown>;
+  },
+  // 12-17 (migration): the per-task switch may name another model through `<TASK>_MODEL`.
+  model: string = OPENAI_IMAGE_MODEL
+): Promise<GeminiShapedImageReply> {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error('OPENAI_API_KEY is not set: OpenAI cannot draw the text-to-video picture.');
   const { prompt, images } = layoutRequest(params.contents, params.config?.systemInstruction);
   const fields: Record<string, string> = {
-    model: OPENAI_IMAGE_MODEL,
+    model,
     prompt,
     n: '1',
     size: sizeFor(params.config?.imageConfig?.aspectRatio),
@@ -128,7 +143,7 @@ export async function callOpenAIImage(params: {
   }
   const body = (await reply.json().catch(() => ({}))) as {
     data?: { b64_json?: string }[];
-    usage?: { input_tokens?: number; output_tokens?: number };
+    usage?: OpenAIImageUsage;
     error?: { code?: string; type?: string; message?: string };
   };
   if (!reply.ok) {
@@ -139,10 +154,12 @@ export async function callOpenAIImage(params: {
     );
   }
   const data = body.data?.[0]?.b64_json;
-  if (!data) throw new Error(`No image returned from ${OPENAI_IMAGE_MODEL}`);
+  if (!data) throw new Error(`No image returned from ${model}`);
   return {
     candidates: [{ content: { parts: [{ inlineData: { data, mimeType: 'image/png' } }] }, finishReason: 'STOP' }],
     usageMetadata: { promptTokenCount: body.usage?.input_tokens, candidatesTokenCount: body.usage?.output_tokens },
-    modelVersion: OPENAI_IMAGE_MODEL,
+    modelVersion: model,
+    openaiUsage: body.usage,
+    requestId: reply.headers?.get?.('x-request-id') ?? null,
   };
 }

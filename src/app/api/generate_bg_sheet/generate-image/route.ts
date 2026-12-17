@@ -3,10 +3,17 @@ import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
-import { callOpenAIImage, drawsWithOpenAI, FLOW_HEADER, OPENAI_IMAGE_MODEL } from "@/lib/ai/openaiImage";
+import { callImage } from "@/lib/ai/imageRouter";
+import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
+import { resolveImageRoute } from "@/lib/ai/routing";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
+// 12-17 (OpenAI migration): the text-to-video flow's place sheets are the `location_image` task; its switch
+// (LOCATION_IMAGE_PROVIDER, then IMAGE_DRAW_PROVIDER, then AI_DEFAULT_PROVIDER; auto = OpenAI when its key is set)
+// says whether OpenAI draws them. Every other caller, and the flow when the switch says Gemini, keeps z-image-turbo
+// as before: this route never draws with Gemini.
+const FLOW_TASK = "location_image";
 // Poll often: a 5s step rounded every image up to the next 5s boundary. Total wait stays 120s.
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_ATTEMPTS = 60;
@@ -121,16 +128,21 @@ export async function POST(request: NextRequest) {
     // 12-17: the text-to-video flow's place sheets are drawn by OpenAI (only that flow: its page sends the
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
-    if (drawsWithOpenAI(request.headers.get(FLOW_HEADER))) {
-      const reply = await callOpenAIImage({
-        contents: `${prompt}\n\nDo not include any of these: ${negatives}`,
-        config: { imageConfig: { aspectRatio } },
+    if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider === "openai") {
+      const { response, route } = await callImage(FLOW_TASK, {
+        params: {
+          model: MODEL_ID,
+          contents: `${prompt}\n\nDo not include any of these: ${negatives}`,
+          config: { imageConfig: { aspectRatio } },
+        },
+        meta: { stage: "bg-generate-image", routeKind: "direct", promptVersion: bgGenerateImageNegativeV1.version },
       });
-      const imageBase64 = reply.candidates[0].content.parts[0].inlineData.data;
-      await recordImageCredit({ jobType: "background", providerId: "openai" });
+      const imageBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!imageBase64) throw new Error(`No image returned from ${route.model}`);
+      await recordImageCredit({ jobType: "background", providerId: route.provider });
       return NextResponse.json({
         imageBase64,
-        promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, OPENAI_IMAGE_MODEL, 'bg-generate-image'),
+        promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, route.model, 'bg-generate-image'),
       });
     }
 

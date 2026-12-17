@@ -79,9 +79,7 @@ const PENDING_MIGRATION: ReadonlySet<string> = new Set([]);
  * Unversioned *and* unlogged. Closing criterion of #719 is that this set
  * reaches empty; the guard exists so it cannot grow in the meantime.
  */
-const BYPASSING_ROUTES: ReadonlySet<string> = new Set([
-  'generate_prop_sheet/generate-image/route.ts',
-]);
+const BYPASSING_ROUTES: ReadonlySet<string> = new Set([]);
 
 /**
  * 12-17 (OpenAI migration): routes that sat on BYPASSING_ROUTES because they built `new GoogleGenAI` themselves. They
@@ -92,6 +90,7 @@ const BYPASSING_ROUTES: ReadonlySet<string> = new Set([
 const UNVERSIONED_FORMER_BYPASS: ReadonlySet<string> = new Set([
   'datasets/evaluate/route.ts',
   'datasets/repair/route.ts',
+  'generate_prop_sheet/generate-image/route.ts',
 ]);
 
 function listRouteFiles(dir: string): string[] {
