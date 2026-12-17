@@ -963,16 +963,23 @@ def acting_kinds(
     return {k for k in configured if kind_ready(scores.get(k))}
 
 
-def blocking_findings(check: dict[str, Any] | None, kinds: set[str]) -> list[dict[str, Any]]:
+def blocking_findings(
+    check: dict[str, Any] | None, kinds: set[str], guard: bool | None = None
+) -> list[dict[str, Any]]:
     """Hard findings of a kind calibrated to act (design §11.1: extra or missing people, text).
 
-    12-18 (story severity): a finding whose ``likelySource`` is upstream (the Direction, the storyboard, the reference
-    delivery or the prompt already says the wrong thing) never redraws: the same instructions would be paid for again.
-    A finding without ``likelySource`` (the switch off, or an older check) acts as before."""
+    12-18 (story severity, ``guard``; None reads ``rc4_qa_story_severity_enabled``): a finding whose ``likelySource``
+    is upstream (the Direction, the storyboard, the reference delivery or the prompt already says the wrong thing)
+    never redraws: the same instructions would be paid for again. With the switch off (review 12) every hard finding
+    of an acting kind acts as before, also one stored while the switch was on."""
     if not check or not kinds:
         return []
+    if guard is None:
+        from app.config import get_settings
+
+        guard = bool(get_settings().rc4_qa_story_severity_enabled)
     return [f for f in check.get("findings") or [] if f.get("severity") == HARD and f.get("kind") in kinds
-            and f.get("likelySource") not in UPSTREAM_SOURCES]
+            and not (guard and f.get("likelySource") in UPSTREAM_SOURCES)]
 
 
 def correction_block(corrections: list[str]) -> str:
@@ -998,6 +1005,7 @@ IMPACTS = (CRITICAL, MAJOR, MINOR, ACCEPTABLE)  # worst first
 STORY = "story"
 PICTURE = "picture"
 UNVERIFIED = "unverified"  # a critical question answered unsure or not at all: never a pass
+NOT_CHECKED = "unchecked"  # review 10: the check could not run: never "OK"
 
 # Where a critical or major finding most likely comes from. Every source but ``image`` is upstream of the draw: the
 # instruction already says the wrong thing (or the reference was never sent), so the same draw would fail again.
@@ -1065,14 +1073,26 @@ def worst(impacts: list[str]) -> str:
 # --- likely source: does the instruction itself already say the wrong thing? ---------------------------------------
 
 _SENTENCE = re.compile(r"[.\n;!?]+")
-_OPEN_WORDS = ("open", "opens", "opened", "ajar")
-_CLOSED_WORDS = ("closed", "closes", "shut", "shuts", "locked")
+_OPEN_WORDS = ("open", "opens", "opened", "ajar", "열린", "열려", "열어", "열림", "연다", "열고")
+_CLOSED_WORDS = ("closed", "closes", "shut", "shuts", "locked", "닫힌", "닫혀", "닫아", "닫힘", "닫는다", "닫고", "잠긴",
+                 "잠겨")
+_CLAUSE = re.compile(r"[,:—–]|\bbut\b|\bwhile\b|\bthough\b|지만|는데")
+_ARTICLE = r"(?:^|(?<![a-z])(?:the|a|an|this|that|its|his|her|their|our|my|your)\s+)"
+# A person's place on the screen, never a hand, a side of the body or a direction they face
+_SCREEN_SIDE = re.compile(r"\bscreen[- ](left|right)\b|\bframe[- ](left|right)\b|\b(?:on|at|to) the (left|right)"
+                          r"(?!\s*(?:hand|arm|leg|foot|shoulder|eye|ear|cheek|wrist))\b|\b(left|right) (?:side of the "
+                          r"(?:frame|image|picture|screen)|half|of (?:the )?frame)\b|화면 (왼|오른)쪽", re.I)
 _STATE_OF = re.compile(r"^Is (?:the )?(?P<what>.+?) (?P<value>open|closed|ajar|shut|locked)\?$", re.I)
 _WHO = re.compile(r"^(?:Is|Does|By the end of the clip, does|At the end of the clip, is|During the clip, does) "
-                  r"(?P<who>[^?']+?)(?:'s\b| on the | holding | wearing | visible| show)", re.I)
+                  r"(?P<who>[^?':,]+?)(?:'s\b| on the | holding | wearing | wears? | looks? | visible| shows?\b| uses? |"
+                  r" stays? | ha(?:s|ve) )", re.I)
 _SIDE_OF = re.compile(r" on the (left|right) half of the image\?$")
-_LETTERING_ASKED = re.compile(r"\b(?:caption|speech bubble|sound effect|onomatopoeia|written text|text reading|"
-                              r"the words?|lettering|title card|subtitle)s?\b", re.I)
+_LETTERING_ASKED = re.compile(r"\b(?:caption|speech bubble|sound[- ]effect text|onomatopoeia|written text|text reading|"
+                              r"lettering|title card|subtitle)s?\b", re.I)
+# A sentence that forbids or denies something (the no-lettering rule itself: "No lettering anywhere in the picture: no
+# captions, speech bubbles …") never asks for it. English and Korean.
+_FORBIDS = re.compile(r"\b(?:no|not|never|nor|without|avoid|none|free of|leave out|remove|don't|do not|must not|"
+                      r"isn't|aren't|doesn't|won't)\b|n't\b|없|금지|않|말 것|말고|빼", re.I)
 
 
 def _sentences(text: str | None) -> list[str]:
@@ -1084,10 +1104,35 @@ def _has(sentence: str, words: tuple[str, ...] | list[str]) -> bool:
     return any(re.search(rf"(?<![a-z]){re.escape(w.lower())}(?![a-z])", low) for w in words)
 
 
+def _clauses(sentence: str) -> list[str]:
+    return [c.strip() for c in _CLAUSE.split(sentence) if c.strip()]
+
+
+def _says(clause: str, words: tuple[str, ...] | list[str]) -> bool:
+    """``clause`` says one of ``words`` and does not deny it ("is not closed", "닫혀 있지 않다", "does not open yet")."""
+    return _has(clause, words) and not _FORBIDS.search(clause)
+
+
+def _names_opening(clause: str, label: str) -> bool:
+    """The clause names this very opening: its whole label ("front door"), never another one ("the bathroom door");
+    a one-word label ("door") only with nothing but an article before it; a Korean label as written."""
+    label = re.sub(r"^(?:the|a|an)\s+", "", label.strip(), flags=re.I)
+    if not label:
+        return False
+    if not label.isascii():
+        return label in clause
+    words = label.split()
+    if len(words) > 1:
+        return re.search(rf"(?<![a-z]){re.escape(label.lower())}(?![a-z])", clause.lower()) is not None
+    return re.search(rf"{_ARTICLE}{re.escape(label.lower())}(?![a-z])", clause.lower()) is not None
+
+
 def who_of(item: dict[str, Any] | None) -> str | None:
     """The person a question is about, from its own words ("Is Mira's hair …", "Is Mira holding …"), or None."""
     m = _WHO.match(str((item or {}).get("question") or ""))
-    return m.group("who").strip() if m else None
+    who = m.group("who").strip() if m else ""
+    # review 9: a name is a few words; anything longer was read past the name (unsure: no person, no source rule)
+    return who if who and len(who.split()) <= 4 else None
 
 
 def contradicts(item: dict[str, Any] | None, text: str | None) -> bool:
@@ -1105,19 +1150,27 @@ def contradicts(item: dict[str, Any] | None, text: str | None) -> bool:
             return False
         closed = m.group("value").lower() in ("closed", "shut", "locked")
         right, wrong = (_CLOSED_WORDS, _OPEN_WORDS) if closed else (_OPEN_WORDS, _CLOSED_WORDS)
-        noun = m.group("what").split()[-1]  # "the front door" → door
-        return any(_has(s, (noun,)) and _has(s, wrong) and not _has(s, right) for s in sentences)
+        # review 8: this very opening, said (not denied) to be in the other state, in one clause; anything unsure: no
+        return any(_names_opening(c, m.group("what")) and _says(c, wrong) and not _says(c, right)
+                   for s in sentences for c in _clauses(s))
     if kind == "screen":
         m, who = _SIDE_OF.search(question), who_of(item)
         if not m or not who:
             return False
-        other = "right" if m.group(1) == "left" else "left"
-        return any(who.lower() in s.lower() and _has(s, (other,)) and not _has(s, (m.group(1),)) for s in sentences)
+        for s in sentences:
+            for c in _clauses(s):
+                if who.lower() not in c.lower() or _FORBIDS.search(c):
+                    continue
+                sides = {next(g for g in p.groups() if g) for p in _SCREEN_SIDE.finditer(c)}
+                sides = {"left" if x in ("left", "왼") else "right" for x in sides}
+                if sides == {"right" if m.group(1) == "left" else "left"}:
+                    return True
+        return False
     if item.get("hair"):
         who = who_of(item)
         return any(who and who.lower() in s.lower() and hair_contradicts(item["hair"], s) for s in sentences)
     if kind == "text":
-        return any(_LETTERING_ASKED.search(s) for s in sentences)
+        return any(_LETTERING_ASKED.search(s) and not _FORBIDS.search(s) for s in sentences)
     return False
 
 
@@ -1173,10 +1226,11 @@ def grade(items: list[dict[str, Any]], verdict: dict[str, Any], reply: dict[str,
         dimension, impact = impact_of(it)
         if it["id"] in found or dimension != STORY or impact != CRITICAL or it.get("unsure_ok"):
             continue
-        value = (answers.get(it["id"]) or {}).get("answer")
+        answer = answers.get(it["id"]) or {}
+        # review 11: the structured answer decides as in ``judge`` (a crowd question answered with its count alone)
+        value = _structured_value(it, answer, answer.get("answer"))
         if value in ("yes", "no"):
             continue
-        answer = answers.get(it["id"]) or {}
         verdict["findings"].append({
             "id": it["id"], "kind": it["kind"], "severity": SOFT, "unsure": True, "unverified": True,
             "question": it["question"], "expected": it["expect"],
@@ -1194,6 +1248,12 @@ def overrules(item: dict[str, Any], answer: dict[str, Any] | None) -> bool:
     answer = answer or {}
     value = _structured_value(item, answer, answer.get("answer"))
     return value in ("yes", "no") and value == item["expect"]
+
+
+def not_checked_summary() -> dict[str, Any]:
+    """Review 10: the story verdict of a check that could not run (an error, no key, too large, nothing answered):
+    not checked, so the owner looks; never "acceptable"."""
+    return {"storySeverity": NOT_CHECKED, "storyReview": True, "storyUnverified": [], "pictureNotes": []}
 
 
 def story_summary(findings: list[dict[str, Any]]) -> dict[str, Any]:

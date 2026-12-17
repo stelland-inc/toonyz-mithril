@@ -7,6 +7,7 @@ import type { Rc3StoryGrade, Rc3StoryVerdict } from "../../services/firestore/ty
 
 const LABEL: Record<NonNullable<Rc3StoryVerdict["storySeverity"]>, TranslationKey> = {
   critical: "rc3_story_label_critical",
+  unchecked: "rc3_story_label_unchecked",
   unverified: "rc3_story_label_unverified",
   major: "rc3_story_label_major",
   minor: "rc3_story_label_minor",
@@ -15,6 +16,7 @@ const LABEL: Record<NonNullable<Rc3StoryVerdict["storySeverity"]>, TranslationKe
 
 const TONE: Record<NonNullable<Rc3StoryVerdict["storySeverity"]>, string> = {
   critical: "border-status-failed/40 bg-status-failed/10 text-status-failed",
+  unchecked: "border-status-failed/40 bg-status-failed/10 text-status-failed",
   unverified: "border-status-failed/40 bg-status-failed/10 text-status-failed",
   major: "border-status-draft/40 bg-status-draft/10 text-status-draft",
   minor: "border-line text-ink-muted",

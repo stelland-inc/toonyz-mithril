@@ -207,9 +207,9 @@ def test_likely_source_reads_the_instruction_before_blaming_the_picture():
     door = item(1, "opening", "Is the front door closed?")
     finding = {"kind": "opening"}
     assert qa.likely_source(finding, door, prompt="Mira waits. The front door is closed behind her.") == qa.SOURCE_IMAGE
-    assert qa.likely_source(finding, door, direction="Mira opens the door and steps in.") == qa.SOURCE_DIRECTION
-    assert qa.likely_source(finding, door, storyboard="The door stands open.") == qa.SOURCE_STORYBOARD
-    assert qa.likely_source(finding, door, prompt="SET: the door is ajar") == qa.SOURCE_PROMPT
+    assert qa.likely_source(finding, door, direction="Mira opens the front door and steps in.") == qa.SOURCE_DIRECTION
+    assert qa.likely_source(finding, door, storyboard="The front door stands open.") == qa.SOURCE_STORYBOARD
+    assert qa.likely_source(finding, door, prompt="SET: the front door is ajar") == qa.SOURCE_PROMPT
     screen = item(2, "screen", "Is Mira on the left half of the image?")
     assert qa.likely_source({"kind": "screen"}, screen, prompt="Mira stands at screen right.") == qa.SOURCE_PROMPT
     hair = item(3, "identity", "Is Mira's hair the same colour and style as on Mira's sheet?",
@@ -223,10 +223,10 @@ def test_likely_source_reads_the_instruction_before_blaming_the_picture():
 def test_no_automatic_redraw_when_the_likely_source_is_upstream():
     items = [item(1, "opening", "Is the front door closed?"), item(2, "crowd", "Are there exactly 2 people?",
                                                                     severity=qa.HARD)]
-    verdict = graded(items, {"q1": "no", "q2": "no"}, texts={"direction": "Mira opens the door."})
+    verdict = graded(items, {"q1": "no", "q2": "no"}, texts={"direction": "Mira opens the front door."})
     by_id = {f["id"]: f for f in verdict["findings"]}
     assert by_id["q1"]["likelySource"] == qa.SOURCE_DIRECTION and by_id["q2"]["likelySource"] == qa.SOURCE_IMAGE
-    blocking = qa.blocking_findings(verdict, {"opening", "crowd"})
+    blocking = qa.blocking_findings(verdict, {"opening", "crowd"}, guard=True)
     assert [f["id"] for f in blocking] == ["q2"]  # the door finding waits for the owner
     # an older check (no likelySource) acts as before
     old = {"findings": [{"id": "q1", "kind": "opening", "severity": qa.HARD}]}
@@ -307,3 +307,121 @@ async def test_the_plan_check_reads_what_the_frame_was_told(monkeypatch):
     assert await check.instruction_texts(job) == {"direction": "staging", "storyboard": "board", "prompt": "sent"}
     assert seen == [("p", "r", "d", "s", "SH")]
     assert await check.instruction_texts(SimpleNamespace(project_id="p")) == {}  # no ids: nothing read
+
+
+# --- review fixes (integration review of 46b173738) -------------------------------------------------------------------
+
+
+def test_the_no_lettering_rule_never_counts_as_asking_for_lettering():  # review 7
+    from app.prompts.rc3_shot_rules import NO_LETTERING
+
+    text = item(1, "text", "Is there any lettering drawn over the picture?", expect="no", severity=qa.HARD)
+    assert not qa.contradicts(text, f"Mira waits by the door. {NO_LETTERING}")
+    assert not qa.contradicts(text, "Mina reads the words on the letter.")
+    assert not qa.contradicts(text, "글자, 말풍선은 넣지 않는다. Draw it without any caption.")
+    assert qa.contradicts(text, "A caption reads 'BANG' across the top.")
+    verdict = graded([text], {"q1": "yes"}, texts={"prompt": f"Mira waits. {NO_LETTERING}"})
+    assert verdict["findings"][0]["likelySource"] == qa.SOURCE_IMAGE
+    assert [f["id"] for f in qa.blocking_findings(verdict, {"text"})] == ["q1"]  # the lettering redraw acts
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("The front door is open. The bathroom door is closed.", False),  # another door
+    ("The door is not closed.", False),  # denied
+    ("Do not show the door shut.", False),
+    ("The door does not open yet, and Mira waits.", False),
+    ("The front door is closed behind her.", True),
+    ("Mira shuts the front door.", True),
+    ("The door is closed.", False),  # one word "door" for "front door": unsure, the picture is blamed
+])
+def test_an_opening_counts_only_when_this_door_is_said_to_be_in_the_other_state(text, want):  # review 8
+    assert qa.contradicts(item(1, "opening", "Is the front door open?"), text) is want
+
+
+def test_an_opening_in_korean_and_a_one_word_label():  # review 8
+    ko = item(1, "opening", "Is 현관문 open?")
+    assert qa.contradicts(ko, "현관문이 닫혀 있다.")
+    assert not qa.contradicts(ko, "현관문이 닫혀 있지 않다.")
+    assert not qa.contradicts(ko, "욕실 문이 닫혀 있다.")
+    door = item(2, "opening", "Is the door closed?")
+    assert qa.contradicts(door, "Mira opens the door.")
+    assert not qa.contradicts(door, "Mira opens the bathroom door.")
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("Mira stands at the left, her right hand on the table.", False),
+    ("Mira, on the left, faces right toward Joon.", False),
+    ("Mira faces right toward Joon.", False),  # a direction she faces, not her place on the screen
+    ("Mira stands at screen right.", True),
+    ("Mira is not on the right.", False),
+])
+def test_a_screen_side_counts_only_as_a_place_on_the_screen(text, want):  # review 8
+    assert qa.contradicts(item(1, "screen", "Is Mira on the left half of the image?"), text) is want
+
+
+@pytest.mark.parametrize("question", [
+    "Does Mira wear this: a navy coat with a badge on the left lapel?",
+    "Does Mira wear this throughout the clip: a navy coat?",
+    "Is Mira wearing this: a navy coat?",
+    "Does Mira's hair look like this: long black hair?",
+    "Does Mira show these marks: a scar? (unsure if that part of Mira is not in view)",
+])
+def test_the_person_of_a_record_question_is_their_name(question):  # review 9
+    assert qa.who_of({"question": question}) == "Mira"
+    outfit = {"kind": "record_outfit", "question": question}
+    assert qa.likely_source({"kind": "record_outfit"}, outfit, references=["Mira (face)", "Mira"]) == qa.SOURCE_IMAGE
+    assert qa.likely_source({"kind": "record_outfit"}, outfit, references=["Joon"]) == qa.SOURCE_REFERENCE
+
+
+def test_an_unreadable_name_is_no_person():  # review 9: unsure, so no reference blame
+    long = {"kind": "identity", "question": "Is the tall woman by the window near the door hair right?"}
+    assert qa.who_of(long) is None
+    assert qa.likely_source({"kind": "identity"}, long, references=[]) == qa.SOURCE_IMAGE
+
+
+@pytest.mark.parametrize("status", [vf.UNCHECKED])
+def test_an_unchecked_fact_check_is_not_checked_never_ok(status):  # review 10
+    record = vf.record(contract={"contractId": "c"}, image_key="i", job_id="j", attempt=0, items=[], answers=None,
+                       verdict=None, status=status, error="no Gemini API key configured", acting=set(), max_redraws=2,
+                       stamp={}, story=True)
+    assert record["storySeverity"] == qa.NOT_CHECKED and record["storyReview"] is True
+
+
+@pytest.mark.asyncio
+async def test_check_frame_that_cannot_run_records_not_checked(monkeypatch):  # review 10
+    from app.workers.handlers import rc4_visual_facts_check as handler
+
+    monkeypatch.setattr(handler.settings, "rc4_qa_story_severity_enabled", True)
+    _out, record, asked = await _check(monkeypatch, answers={}, contract={"contractId": "c-1"})  # no basis
+    assert record["status"] == vf.UNCHECKED and record["storySeverity"] == qa.NOT_CHECKED and asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_plan_check_that_cannot_run_is_not_checked(calls, monkeypatch):  # noqa: F811  review 10
+    monkeypatch.setattr(check.settings, "gemini_api_key", "")
+    monkeypatch.setattr(check, "check_route", lambda video=False: check.Route("visual_qa", "gemini", "m", None, None))
+    monkeypatch.setattr(check.settings, "rc4_qa_story_severity_enabled", True)
+    result = await check.run_check(job=_job(), media="keyframe", items=DOOR, target=(b"x", "image/png"), sheets=[],
+                                   s3_prefix="rc3/p1/r1/qa", file_name="k.json")
+    assert result["error"] and result["level"] is None and result["storySeverity"] == qa.NOT_CHECKED
+
+
+def test_a_crowd_question_answered_by_its_count_alone_is_answered():  # review 11
+    crowd = [item(1, "crowd", "Are there exactly 2 people?", severity=qa.HARD, count=2, report="count")]
+    r = {"answers": [{"id": "q1", "count": 2, "seen": "two people"}]}
+    verdict = qa.grade(crowd, qa.judge(crowd, r, structured=True), r)
+    assert verdict["findings"] == [] and verdict["level"] == "ok"
+    wrong = {"answers": [{"id": "q1", "count": 3, "seen": "three"}]}
+    verdict = qa.grade(crowd, qa.judge(crowd, wrong, structured=True), wrong)
+    (finding,) = verdict["findings"]
+    assert finding["impact"] == qa.CRITICAL and not finding.get("unverified")
+
+
+def test_the_redraw_guard_follows_the_switch(monkeypatch):  # review 12
+    from app.config import get_settings
+
+    stored = {"findings": [{"id": "q1", "kind": "opening", "severity": qa.HARD, "likelySource": qa.SOURCE_DIRECTION}]}
+    monkeypatch.setattr(get_settings(), "rc4_qa_story_severity_enabled", False)
+    assert qa.blocking_findings(stored, {"opening"}) == stored["findings"]  # stored while on, acted on now it is off
+    monkeypatch.setattr(get_settings(), "rc4_qa_story_severity_enabled", True)
+    assert qa.blocking_findings(stored, {"opening"}) == []

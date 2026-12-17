@@ -681,7 +681,7 @@ def record(*, contract: dict[str, Any] | None, image_key: str, job_id: str, atte
     """The frame's ``visualFacts``: every key written (a merge never keeps another draw's). ``story`` (12-18): also
     ``storySeverity``, ``storyReview``, ``storyUnverified`` and ``pictureNotes`` (``story_summary``)."""
     verdict = verdict or {"findings": [], "unverified": [], "asked": len(items), "passed": 0}
-    summary = story_summary(verdict) if story else {}
+    summary = ({} if not story else vq.not_checked_summary() if status == UNCHECKED else story_summary(verdict))
     return {
         "schema": SCHEMA, "imageKey": image_key, "jobId": job_id, "attempt": attempt,
         "contractId": (contract or {}).get("contractId"), "factsDigest": (contract or {}).get("factsDigest"),

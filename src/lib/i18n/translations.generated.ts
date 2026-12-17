@@ -6540,6 +6540,7 @@ export const TRANSLATIONS = {
   rc4_story_reasoning_lines: { ko: "대본 줄: {beats}", en: "Script lines: {beats}" },
   rc4_story_reasoning_stale: { ko: "연출을 고치기 전에 한 검토입니다.", en: "This review was made before the latest Direction edit." },
   rc4_story_reasoning_failed: { ko: "이야기 검토를 하지 못했습니다. 연출은 그대로 쓸 수 있습니다.", en: "The story review could not run. The Direction can still be used." },
+  rc3_story_label_unchecked: { ko: "이야기: 점검 못 함", en: "Story: not checked" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
