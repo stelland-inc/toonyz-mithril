@@ -46,6 +46,7 @@ from app.core import (
     rc4_place_names,
     rc4_identity_drift,
     rc4_render_contract,
+    rc4_shot_contract,
     rc4_visual_facts,
     story_abilities,
 )
@@ -222,7 +223,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             fact_gate = rc4_fact_gate_service.shot(
                 direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
                 keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
-                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=fact_gate_rooms)
+                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=fact_gate_rooms,
+                contract=settings.rc4_shot_contract_enabled)  # the shot contract (rc4_shot_contract), with its switch
         live_sources = sources
         # #1027 S13: the frame as #1027 builds it from the live sheets, before the RC4 parts change it; the
         # per-shot input check rebuilds the same shape.
@@ -1163,8 +1165,17 @@ async def process_rc3_frame(job_id: str) -> dict:
         if fact_gate is not None:
             # Fact authority: the list as sent traces to the pictures checked before anything was paid (a crop by its
             # sheet); a picture that does not holds the frame here, with no image call.
+            contract_last: list[dict[str, Any]] = []
+            if settings.rc4_shot_contract_enabled:
+                # Shot contract: the exact text and pictures about to be sent, one last time (two moments for one named
+                # person, a door swung against the approved place, an approved person in frame with no picture).
+                contract_last = rc4_shot_contract.last_pass(
+                    image_request.prompt, shot_id, direction_doc=direction_doc, frame=frame, rooms=fact_gate_rooms,
+                    spec=shot_spec, package=built, references=references, approvals=fact_gate.get("approvals"),
+                    no_picture=face_hidden | no_expression, already=fact_gate.get("findings"))
             fact_gate = rc4_fact_gate.with_findings(
-                fact_gate, [*fact_gate_notes, *rc4_fact_gate.final_findings(references, fact_gate_approved, shot_id)])
+                fact_gate, [*fact_gate_notes, *rc4_fact_gate.final_findings(references, fact_gate_approved, shot_id),
+                            *contract_last])
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
