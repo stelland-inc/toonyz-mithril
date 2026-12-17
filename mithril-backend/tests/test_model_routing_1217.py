@@ -306,3 +306,37 @@ def test_an_explicit_effort_for_a_model_outside_the_table_is_refused(use):
         route_for("story_adaptation")
     with pytest.raises(ValueError):
         routing.check_reasoning_effort("gpt-4o", "low")
+
+
+# --- 12-17 night: a legacy provider setting of "auto" hands the task to routing ------------------------------------------
+# Found on the proof stack: a deploy env with DIRECTION_ANALYSIS_LLM_PROVIDER=auto next to an explicit
+# DIRECTION_ANALYSIS_LLM_MODEL=gemini-3.8-flash made route_for raise "provider 'auto' is not one of ...".
+
+
+def test_a_legacy_provider_of_auto_with_an_explicit_gemini_model_routes_by_the_default(use):
+    use(openai_api_key="sk-test-not-real", direction_analysis_llm_provider="auto",
+        direction_analysis_llm_model="gemini-3.8-flash")
+    assert (route_for("direction_analysis").provider, route_for("direction_analysis").model) == ("openai", ASTRA)
+    use(openai_api_key="sk-test-not-real", ai_default_provider="gemini", direction_analysis_llm_provider="auto",
+        direction_analysis_llm_model="gemini-3.8-flash")
+    assert (route_for("direction_analysis").provider, route_for("direction_analysis").model) == (
+        "gemini", "gemini-3.8-flash")
+
+
+def test_route_for_call_treats_a_call_site_provider_of_auto_as_todays_unpinned_call(use):
+    use(openai_api_key="sk-test-not-real", story_splitter_llm_provider="auto", story_splitter_llm_model="gemini-3.8-flash")
+    route = route_for_call("story_splitting", "auto", "gemini-3.8-flash",
+                           legacy=("story_splitter_llm_provider", "story_splitter_llm_model"))
+    assert (route.provider, route.model) == ("openai", SOL)
+    use(ai_default_provider="gemini", story_splitter_llm_provider="auto", story_splitter_llm_model="gemini-3.8-flash")
+    route = route_for_call("story_splitting", "auto", "gemini-3.8-flash",
+                           legacy=("story_splitter_llm_provider", "story_splitter_llm_model"))
+    assert (route.provider, route.model) == ("gemini", "gemini-3.8-flash")
+
+
+def test_an_explicit_gemini_legacy_provider_still_pins(use):
+    # Unchanged: an explicit "gemini" keeps the task on Gemini under auto (deploys opt in by removing the line or "auto").
+    use(openai_api_key="sk-test-not-real", direction_analysis_llm_provider="gemini",
+        direction_analysis_llm_model="gemini-3.8-flash")
+    assert (route_for("direction_analysis").provider, route_for("direction_analysis").model) == (
+        "gemini", "gemini-3.8-flash")

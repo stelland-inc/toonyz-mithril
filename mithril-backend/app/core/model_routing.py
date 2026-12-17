@@ -192,7 +192,11 @@ def _explicitly_set(settings: Any, attr: str) -> bool:
 def _pinned(settings: Any, attrs: tuple[str | None, ...]) -> bool:
     """Whether any of the legacy settings ``attrs`` pins its task: set explicitly (an explicit
     ``STORY_ADAPTATION_LLM_PROVIDER=gemini`` keeps the task on Gemini under auto) or to a non-default value. "auto"
-    (the picture switch's own default meaning) never pins."""
+    (the picture switch's own default meaning) never pins, and a pair whose provider setting is "auto" does not pin
+    through its model setting either: ``DIRECTION_ANALYSIS_LLM_PROVIDER=auto`` next to an explicit
+    ``DIRECTION_ANALYSIS_LLM_MODEL=gemini-3.8-flash`` leaves the task to routing (the model is used only on Gemini)."""
+    if attrs and attrs[0] and _value(settings, attrs[0]).lower() == "auto":
+        return False
     for attr in attrs:
         if not attr:
             continue
@@ -375,7 +379,7 @@ def route_for(task: str, *, settings: Any | None = None) -> Route:
 
     provider = _explicit_provider(settings, task, spec)
     if not provider and spec.legacy_provider and _pinned(settings, legacy):
-        provider = _value(settings, spec.legacy_provider).lower()
+        provider = (_value(settings, spec.legacy_provider) or str(_field_default(spec.legacy_provider) or "gemini")).lower()
     if not provider:
         provider = _default_for(settings, spec)
     _check_provider(task, spec, provider)
@@ -412,6 +416,9 @@ def route_for_call(task: str, provider: str, model: str, *, legacy: tuple[str, .
     """
     settings = _settings()
     spec = _spec(task)
+    if str(provider or "").strip().lower() == "auto":
+        # A legacy provider setting of "auto" hands the call to routing: treated as today's Gemini call, unpinned.
+        provider = "gemini"
     target = _explicit_provider(settings, task, spec)
     if not target:
         if _pinned(settings, tuple(legacy)) or provider != "gemini":
