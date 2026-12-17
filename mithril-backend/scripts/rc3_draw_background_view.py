@@ -47,9 +47,11 @@ async def needed(args: argparse.Namespace) -> int:
     """The fewest cameras that clear the direction's "no approved picture looks this way" holds. Free."""
     from app.config import get_settings
     from app.core import rc3_posed_view as posed
+    from app.core import rc3_state_v2
     from app.services import rc4_fact_gate as gate
     from app.services.firestore import get_rc3_run_service
 
+    rc3_state_v2.register_readers()  # as the worker's start does: a script has no start of its own
     runs = get_rc3_run_service()
     direction = await runs.get_direction(args.project, args.run, args.needed)
     if not direction:

@@ -34,6 +34,7 @@ _SIDE = 0.9
 # film set, and the picture is drawn from ``_FULL`` away.
 _NEAR, _FULL = 2.0, 3.2
 _SQUARE = math.cos(math.radians(20.0))  # the camera looks at most this far off square to the wall taken away
+_SMALL = 0.0005  # the least share of the frame a thing named in the words has (a ceiling lamp far off); less is a speck
 _SLIVER = 0.4  # a thing with less than this share of its width in the frame is a sliver: nobody can tell what it is
 
 
@@ -84,8 +85,9 @@ def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None) -> 
     wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show."""
     at, states = checked_pose(record, room_id, pose), checked_doors(record, doors)
     stage, camera, back = _stepped_back(record, room_id, at)
-    return {"pose": {**at, **({"back": round(back, 3)} if back else {})}, "camera": {**camera, "room": room_id}, "doors": states, "placed": {}, "stage": stage,
-            "view": wm.view(stage, camera, {}, states, ASPECT)}
+    return {"pose": {**at, **({"back": round(back, 3)} if back else {})}, "camera": {**camera, "room": room_id},
+            "doors": states, "placed": {}, "stage": stage,
+            "view": wm.view(stage, camera, {}, states, ASPECT, _SMALL)}
 
 
 def _reach(polygon: list[list[float]], at: dict[str, float], yaw: float) -> tuple[float, int] | None:
@@ -189,10 +191,11 @@ def guide(record: dict[str, Any], view_plan: dict[str, Any]) -> bytes:
 
 
 def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str], list[str]]:
-    """``(in view left to right, not in view)``: the camera's room's fixed things, each door once."""
+    """``(in view left to right, not in view)``: the camera's room's fixed things, each door once. One that the draft
+    shows as a speck is in neither: the words never deny what image 1 shows."""
     room = view_plan["camera"]["room"]
-    seen = {it["id"] for it in view_plan["view"]["items"]}
-    seen |= {it["doorOf"] for it in view_plan["view"]["items"] if it.get("doorOf")}
+    shown = wm.view(view_plan.get("stage") or record, view_plan["camera"], {}, view_plan["doors"], ASPECT, 0.0)["items"]
+    seen = {it["id"] for it in shown} | {it["doorOf"] for it in shown if it.get("doorOf")}
     inside, outside = [], []
     for it in view_plan["view"]["items"]:
         if it["kind"] == "opening":

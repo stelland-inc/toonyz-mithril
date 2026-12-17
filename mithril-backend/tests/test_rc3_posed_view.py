@@ -492,6 +492,19 @@ def test_a_place_with_everything_in_view_has_no_not_in_this_picture_line():
     assert "NOT in this picture" not in text
 
 
+def test_a_small_thing_the_draft_shows_is_named_and_never_denied():
+    """The corridor's ceiling lamp: drawn in image 1, while the words said it was not in the picture."""
+    pose = {"x": 2.0, "y": 0.5, "yaw": 0.0}
+    for size, named in ((0.2, True), (0.03, False)):
+        rec = _room([[0, 0], [4, 0], [4, 5], [0, 5]])
+        rec["objects"] = [{"objectId": "lamp", "label": "ceiling lamp", "room": "R", "look": "",
+                           "box": [2.0, 4.0, 2.0 + size, 4.0 + size], "z": [2.4 - size / 4, 2.4]}]
+        shown = posed.plan(rec, "R", pose)
+        assert wm.view(rec, shown["camera"], {}, {}, posed.ASPECT)["items"] == []  # too small for the gate's own view
+        inside, outside = posed._things(rec, shown)
+        assert (inside, outside) == (["ceiling lamp"] if named else [], [])
+
+
 def test_an_archway_is_open_and_called_a_doorway():
     rec = record()
     rec["openings"][0]["kind"] = "opening"
