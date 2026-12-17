@@ -1076,7 +1076,8 @@ _SCREEN_SIDE = re.compile(r"\bscreen[- ](left|right)\b|\bframe[- ](left|right)\b
                           r"(?:frame|image|picture|screen)|half|of (?:the )?frame)\b|화면 (왼|오른)쪽", re.I)
 _STATE_OF = re.compile(r"^Is (?:the )?(?P<what>.+?) (?P<value>open|closed|ajar|shut|locked)\?$", re.I)
 _WHO = re.compile(r"^(?:Is|Does|By the end of the clip, does|At the end of the clip, is|During the clip, does) "
-                  r"(?P<who>[^?']+?)(?:'s\b| on the | holding | wearing | visible| show)", re.I)
+                  r"(?P<who>[^?':,]+?)(?:'s\b| on the | holding | wearing | wears? | looks? | visible| shows?\b| uses? |"
+                  r" stays? | ha(?:s|ve) )", re.I)
 _SIDE_OF = re.compile(r" on the (left|right) half of the image\?$")
 _LETTERING_ASKED = re.compile(r"\b(?:caption|speech bubble|sound[- ]effect text|onomatopoeia|written text|text reading|"
                               r"lettering|title card|subtitle)s?\b", re.I)
@@ -1121,7 +1122,9 @@ def _names_opening(clause: str, label: str) -> bool:
 def who_of(item: dict[str, Any] | None) -> str | None:
     """The person a question is about, from its own words ("Is Mira's hair …", "Is Mira holding …"), or None."""
     m = _WHO.match(str((item or {}).get("question") or ""))
-    return m.group("who").strip() if m else None
+    who = m.group("who").strip() if m else ""
+    # review 9: a name is a few words; anything longer was read past the name (unsure: no person, no source rule)
+    return who if who and len(who.split()) <= 4 else None
 
 
 def contradicts(item: dict[str, Any] | None, text: str | None) -> bool:

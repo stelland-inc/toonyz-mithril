@@ -357,3 +357,23 @@ def test_an_opening_in_korean_and_a_one_word_label():  # review 8
 ])
 def test_a_screen_side_counts_only_as_a_place_on_the_screen(text, want):  # review 8
     assert qa.contradicts(item(1, "screen", "Is Mira on the left half of the image?"), text) is want
+
+
+@pytest.mark.parametrize("question", [
+    "Does Mira wear this: a navy coat with a badge on the left lapel?",
+    "Does Mira wear this throughout the clip: a navy coat?",
+    "Is Mira wearing this: a navy coat?",
+    "Does Mira's hair look like this: long black hair?",
+    "Does Mira show these marks: a scar? (unsure if that part of Mira is not in view)",
+])
+def test_the_person_of_a_record_question_is_their_name(question):  # review 9
+    assert qa.who_of({"question": question}) == "Mira"
+    outfit = {"kind": "record_outfit", "question": question}
+    assert qa.likely_source({"kind": "record_outfit"}, outfit, references=["Mira (face)", "Mira"]) == qa.SOURCE_IMAGE
+    assert qa.likely_source({"kind": "record_outfit"}, outfit, references=["Joon"]) == qa.SOURCE_REFERENCE
+
+
+def test_an_unreadable_name_is_no_person():  # review 9: unsure, so no reference blame
+    long = {"kind": "identity", "question": "Is the tall woman by the window near the door hair right?"}
+    assert qa.who_of(long) is None
+    assert qa.likely_source({"kind": "identity"}, long, references=[]) == qa.SOURCE_IMAGE
