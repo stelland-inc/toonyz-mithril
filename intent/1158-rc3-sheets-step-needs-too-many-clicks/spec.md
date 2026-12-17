@@ -45,11 +45,11 @@ Part 2: a "Draw all remaining (n)" button that queues the existing per-entry dra
 | D4 | The count becomes `{drawn}/{total} drawn` / `{drawn}/{total} 완성`. | Intent D4. Same style as `rc3_video_progress_done`. |
 | D5 | "Remaining" = has a `docId`, has no `imageRef`, is not drawing now. Failed entries without a picture count. | Never replaces a picture or draws one twice. |
 | D6 | Entries with a series offer are left out and counted in the confirmation. | Intent D5, fact 9. |
-| D7 | The button sits in the toolbar beside the count. It is hidden while entries need preparing or when nothing remains. | One clear action at a time. |
+| D7 | The button sits in the toolbar beside the count. It is hidden while entries need preparing or when it has nothing to draw. Its number is what it would draw, without the entries left out by D6, D11 and D12. | One clear action at a time, and the number matches the confirmation. |
 | D8 | A `ConfirmDialog` lists the split by kind, says each picture is a paid generation, and asks to keep the page open. It warns when there is neither a style text nor style images. | Cost, fact 5, and the existing no-style hint. |
 | D9 | At most 3 entries of the batch draw at once. | Fact 10: leaves room for others, and Stop still has an effect. |
 | D10 | Each entry goes through `sheets.draw(row, identity.forDraw)`, as its own button does. | The same request, checks and errors. |
-| D11 | A linked character waits until its base has a picture. If the base fails or is stopped, it is not drawn, and the result says so. | Fact 6: drawing it anyway pays for a face that may not match. |
+| D11 | A linked character waits until its base has a picture. If the base fails or is stopped, it is not drawn, and the result says so. Right before the draw, the base's picture is confirmed on the list that draw then uses. A character whose base gets no sheet here at all is left out, and the confirmation says so. | Fact 6: drawing it anyway pays for a face that may not match. |
 | D12 | With `variantBases`, a character whose base has no approved face is left out, and the confirmation says so. | Fact 7: the batch cannot approve a crop. |
 | D13 | If the identity list cannot be read, characters known to be linked are not drawn. With no list at all, Draw all does not start and says why. | The order is unknown without it. Only applies with identity assets on. |
 | D14 | While running, the button becomes Stop. Stop starts nothing new; entries already drawing finish. | No cancel exists for a started drawing (out of scope). |
@@ -93,7 +93,7 @@ Part 2
 - R9. A linked character starts only after its base has a picture, also across a chain of links.
 - R10. If the base fails, its linked characters are not drawn and are named. Unrelated entries continue.
 - R11. After Stop, no new drawing starts.
-- R12. Entries left out (D6, D12) are shown in the confirmation.
+- R12. Entries left out (D6, D11, D12) are shown in the confirmation.
 - R13. The no-style warning shows only with no style text and no style images.
 - R14. The single Draw and Redraw buttons behave as before.
 - R15. `npm run i18n:check` and `npm run i18n:generate -- --check` pass.

@@ -581,6 +581,63 @@ describe('RC3 stepper steps', () => {
     });
   });
 
+  describe('sheets step draw all (#1158)', () => {
+    const mock = sheetsMock as Record<string, unknown>;
+    const draw = vi.fn(async () => {});
+    const prepared = [
+      { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' },
+      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: 'b1' },
+      { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'p2' },
+      { ...sheetRow, kind: 'item', id: 'I_CAKE', label: 'Cake', docId: 'p3', imageRef: 'https://cdn/cake.png' },
+    ];
+    const drawAll = (count: number) => interpolate(t('rc3_sheets_draw_all'), { count });
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+      mock.rows = prepared;
+      mock.draw = draw;
+      sheetsMock.states = {};
+      draw.mockClear();
+    });
+    afterEach(() => {
+      for (const key of ['rows', 'draw', 'styleText']) delete mock[key];
+      sheetsMock.states = {};
+    });
+
+    it('is not offered while an entry still needs preparing, nor when nothing remains', () => {
+      mock.rows = [...prepared, { ...sheetRow, kind: 'item', id: 'I_NEW', label: 'New', docId: null }];
+      const view = wrap(<Rc3SheetsStep />);
+      expect(screen.queryByText(drawAll(3))).toBeNull();
+      view.unmount();
+      mock.rows = [prepared[3]];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByText(drawAll(0))).toBeNull();
+    });
+
+    it('asks first, with the split and the cost, then draws only the entries without a picture', async () => {
+      wrap(<Rc3SheetsStep />);
+      fireEvent.click(screen.getByText(drawAll(3)));
+      const details = await screen.findByTestId('draw-all-details');
+      expect(details.textContent).toContain(interpolate(t('rc3_sheets_draw_all_split'), { characters: 1, places: 1, props: 1 }));
+      expect(details.textContent).toContain(t('rc3_sheets_draw_all_cost'));
+      expect(details.textContent).not.toContain(t('rc3_sheets_draw_all_no_style'));
+      expect(draw).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByText(t('rc3_sheets_draw')));
+      await waitFor(() => expect(draw).toHaveBeenCalledTimes(3));
+      const drawn = (draw.mock.calls as unknown as Array<[{ id: string }]>).map(([r]) => r.id);
+      expect(drawn.sort()).toEqual(['C_MINA', 'I_SWORD', 'L_CAFE']);
+    });
+
+    it('draws nothing when cancelled, and warns when no style is set', async () => {
+      mock.styleText = '';
+      wrap(<Rc3SheetsStep />);
+      fireEvent.click(screen.getByText(drawAll(3)));
+      expect((await screen.findByTestId('draw-all-details')).textContent).toContain(t('rc3_sheets_draw_all_no_style'));
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByText(t('cancel')));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(draw).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sheets step room review (RC4 E2-3)', () => {
     const rowsMock = sheetsMock as Record<string, unknown>;
     afterEach(() => {

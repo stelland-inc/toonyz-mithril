@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ImageIcon, Loader2, Users } from 'lucide-react';
-import { Button as UiButton, ProgressBar, cn } from '@/ui';
+import { Button as UiButton, ConfirmDialog, ProgressBar, cn } from '@/ui';
 import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
 import { variantWord } from '../components/variantWord';
 import { step3CardNames, step3IdNames, step3SpelledName, step3VersionWord } from '../utils/step3Names';
@@ -14,6 +14,7 @@ import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useDrawAll } from '../hooks/useDrawAll';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
 import { LookSuggestion } from '../components/LookSuggestion';
@@ -130,6 +131,19 @@ export default function Rc3SheetsStep() {
     Boolean(config?.seriesAssets),
     sheets.rows.map((row) => `${row.id}:${row.imageRef ?? ''}`).join('|')
   );
+  // #1158: after `useRc3Identity`, whose re-read for a new picture a linked character's draw waits for.
+  const drawAll = useDrawAll({
+    projectId: step.enabled ? step.projectId : null,
+    runId: up.run?.id ?? null,
+    sheets,
+    identity: identityOn
+      ? { list: identity.listProject === step.projectId ? identity.list : null, forDraw: identity.forDraw }
+      : null,
+    reusable: (row) => {
+      const offer = series.offerFor(row.id);
+      return Boolean(offer && offerRowKind(offer) === row.kind);
+    },
+  });
   // VC (P-1..P-3): one listener on the Voice Bible for the step; each character card shows its own
   // profile, and the series section lists the rest.
   const voiceBibleOn = isRc3VoiceBibleEnabled();
@@ -350,6 +364,20 @@ export default function Rc3SheetsStep() {
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
               {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
+              {drawAll.running ? (
+                <UiButton size="sm" variant="secondary" onClick={drawAll.stop} disabled={drawAll.finishing}>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {drawAll.finishing ? t('rc3_sheets_draw_all_stopping') : t('rc3_sheets_draw_all_stop')}
+                </UiButton>
+              ) : (
+                // #1158: one clear action at a time, so not before every entry is prepared.
+                !sheets.loading && !sheets.creating && unprepared === 0 && drawAll.plan.draw.length > 0 && (
+                  <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking}>
+                    {drawAll.checking && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {interpolate(t('rc3_sheets_draw_all'), { count: drawAll.plan.draw.length })}
+                  </UiButton>
+                )
+              )}
             </>
           )
         }
@@ -371,6 +399,59 @@ export default function Rc3SheetsStep() {
 
       {up.run && (
         <>
+          {drawAll.asking && (
+            <ConfirmDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) drawAll.cancel();
+              }}
+              tone="default"
+              title={interpolate(t('rc3_sheets_draw_all_title'), { count: drawAll.asking.draw.length })}
+              description={
+                <span className="block space-y-2" data-testid="draw-all-details">
+                  <span className="block font-medium text-ink">
+                    {interpolate(t('rc3_sheets_draw_all_split'), {
+                      characters: drawAll.asking.draw.filter((row) => row.kind === 'character').length,
+                      places: drawAll.asking.draw.filter((row) => row.kind === 'background').length,
+                      props: drawAll.asking.draw.filter((row) => row.kind === 'item').length,
+                    })}
+                  </span>
+                  <span className="block">{t('rc3_sheets_draw_all_cost')}</span>
+                  {!sheets.styleText && !hasStyleImages && (
+                    <span className="block text-status-draft">{t('rc3_sheets_draw_all_no_style')}</span>
+                  )}
+                  {drawAll.asking.series.length > 0 && (
+                    <span className="block">
+                      {interpolate(t('rc3_sheets_draw_all_series'), { count: drawAll.asking.series.length })}
+                    </span>
+                  )}
+                  {drawAll.asking.unapproved.length > 0 && (
+                    <span className="block">
+                      {interpolate(t('rc3_sheets_draw_all_unapproved'), { names: drawAll.asking.unapproved.map(nameOf).join(', ') })}
+                    </span>
+                  )}
+                  {drawAll.asking.blocked.length > 0 && (
+                    <span className="block">
+                      {interpolate(t('rc3_sheets_draw_all_skipped'), { names: drawAll.asking.blocked.map(nameOf).join(', ') })}
+                    </span>
+                  )}
+                </span>
+              }
+              confirmLabel={t('rc3_sheets_draw')}
+              cancelLabel={t('cancel')}
+              onConfirm={drawAll.confirm}
+            />
+          )}
+          {drawAll.linksFailed && (
+            <p role="status" className="px-1 text-sm text-status-failed">{t('rc3_sheets_draw_all_no_links')}</p>
+          )}
+          {drawAll.skipped.length > 0 && (
+            <p role="status" className="px-1 text-sm text-status-draft">
+              {interpolate(t('rc3_sheets_draw_all_skipped'), {
+                names: sheets.rows.filter((row) => drawAll.skipped.includes(rowKey(row))).map(nameOf).join(', '),
+              })}
+            </p>
+          )}
           {(sheets.creating || (!sheets.loading && unprepared > 0)) && (
             // #1158: the first thing to do here, so it comes first. Only while some entries still need a sheet slot.
             <section
