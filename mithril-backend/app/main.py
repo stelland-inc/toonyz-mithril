@@ -13,6 +13,7 @@ from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs,
 from app.api.pipeline_a import pipeline_a_guard
 from app.api.rc3_gate import include_rc3_routers
 from app.config import get_settings
+from app.core.idempotency import IdempotencyMiddleware
 from app.observability import (
     CorrelationIdMiddleware,
     init_sentry,
@@ -86,6 +87,9 @@ app = FastAPI(
 # Correlation ID middleware. Added before CORS so it wraps it — every response,
 # including CORS preflight failures, carries the ID back.
 app.add_middleware(CorrelationIdMiddleware)
+
+# UI/UX handoff P0-2: a paid submit with an Idempotency-Key already seen is refused (409).
+app.add_middleware(IdempotencyMiddleware)
 
 # CORS middleware
 app.add_middleware(

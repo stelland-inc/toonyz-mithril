@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Play, TriangleAlert } from "lucide-react";
+import { ArrowRight, Play, TriangleAlert } from "lucide-react";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { Input } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -27,6 +28,11 @@ export function Step3GateNotice({
   const { t } = useLanguage();
   const [reason, setReason] = useState("");
   const names = step3Names(gate.required, nameOf);
+  const fixTargets: { id: string; name: string }[] = [];
+  for (const item of gate.required) {
+    const name = nameOf(item.ids[0]);
+    if (item.ids[0] && !fixTargets.some((f) => f.name === name)) fixTargets.push({ id: item.ids[0], name });
+  }
   return (
     <section
       role="alert"
@@ -41,6 +47,23 @@ export function Step3GateNotice({
         <p className="text-sm font-medium text-ink" data-testid="step3-gate-names">
           {names.join(", ")}
         </p>
+      )}
+      {/* Handoff §4.4: each name opens its own card in Characters & Places, so the way forward is one click. */}
+      {fixTargets.length > 0 && (
+        <ul className="flex flex-wrap gap-2" data-testid="step3-gate-fix">
+          {fixTargets.map(({ id, name }) => (
+            <li key={id}>
+              <button
+                type="button"
+                onClick={() => requestFix({ stage: 41, id: `sheet:${id}` })}
+                className="inline-flex items-center gap-1.5 rounded-full border border-status-draft/40 bg-status-draft/10 px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-status-draft hover:bg-status-draft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+              >
+                {interpolate(t("fix_open_named"), { name })}
+                <ArrowRight aria-hidden className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
       <p className="text-sm text-ink-muted">{t(gate.failed ? "rc3_step3_gate_failed_hint" : "rc3_step3_gate_hint")}</p>
       <div className="flex flex-wrap items-center gap-2">

@@ -241,7 +241,7 @@ describe('RunDetail', () => {
       const onApprove = renderScripted();
       fireEvent.click(screen.getByText(needsSheets(3)));
       const line = await screen.findByRole('status');
-      expect(line.textContent).toBe(t('rc3_direction_waits_for_sheets').replace('{count}', '3'));
+      expect(line.textContent).toContain(t('rc3_direction_waits_for_sheets').replace('{count}', '3'));
       expect(onApprove).toHaveBeenCalledTimes(1);
       // A free read (length advice) may run; no paid submit does.
       expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/orchestrator/submit'))).toBe(false);

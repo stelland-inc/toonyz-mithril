@@ -30,6 +30,7 @@ import { RoomRecordPage } from '../components/roomRecords/RoomRecordPage';
 import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
 import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
+import { onFixReveal } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -193,6 +194,20 @@ export default function Rc3SheetsStep() {
     // Rows that have not arrived yet: keep the focus until they do. An unknown ID is dropped.
     if (node || sheets.rows.length > 0) setSelection({ focusVoice: null });
   }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
+
+  // "Fix this" (handoff §4.4): a blocker on another step names a sheet; open its tab and card.
+  const sheetRows = sheets.rows;
+  useEffect(
+    () =>
+      onFixReveal((id) => {
+        if (!id.startsWith('sheet:')) return;
+        const row = sheetRows.find((r) => r.id === id.slice('sheet:'.length));
+        if (!row) return;
+        setKindTab(row.kind);
+        setSelectedByKind((prev) => (prev[row.kind] === rowKey(row) ? prev : { ...prev, [row.kind]: rowKey(row) }));
+      }),
+    [sheetRows]
+  );
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -442,7 +457,7 @@ export default function Rc3SheetsStep() {
               )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
-              <nav
+              <nav data-fix-id="sheets-library"
                 aria-label={t('rc3_sheets_title')}
                 className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
               >
@@ -483,6 +498,7 @@ export default function Rc3SheetsStep() {
                   return (
                     <article
                       key={key}
+                      data-fix-id={`sheet:${row.id}`}
                       className={cn(
                         'min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card',
                         key !== activeKey && 'hidden'

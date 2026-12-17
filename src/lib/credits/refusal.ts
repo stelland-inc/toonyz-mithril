@@ -76,5 +76,31 @@ export function submitFailureText(
   const refusal = spendRefusalText(data, language);
   if (refusal) return refusal;
   if (data.code === STEP3_CHANGED) return translate('rc3_job_refused_step3_changed', language);
-  return typeof data.error === 'string' && data.error ? data.error : fallback;
+  const known = typeof data.code === 'string' ? FRIENDLY_CODE_KEYS[data.code] : undefined;
+  if (known) return translate(known, language);
+  if (typeof data.error === 'string' && data.error && !looksTechnical(data.error)) return data.error;
+  // Handoff §4.3: never a bare technical line; the generic sentence says what happened and what to do.
+  return fallback && !looksTechnical(fallback) ? fallback : translate('error_not_started_generic', language);
+}
+
+/**
+ * Codes that have a plain sentence of their own (handoff §6 error-copy table). The backend's own
+ * sentences are kept for every other refusal: they name the item that changed and what to do.
+ */
+export const FRIENDLY_CODE_KEYS: Record<string, TranslationKey> = {
+  duplicate_request: 'paid_in_progress_notice',
+  paid_action_in_progress: 'paid_in_progress_notice',
+  paid_action_cancelled: 'paid_cancelled_notice',
+  paid_action_unconfirmed: 'paid_cancelled_notice',
+  already_started: 'error_already_running',
+  network_error: 'error_network',
+};
+
+/** A developer's line (fallbacks such as "Failed to submit RC3 frame job", HTTP codes, stack traces). */
+export function looksTechnical(text: string): boolean {
+  return (
+    /^Failed to (submit|start|fetch)\b/i.test(text) ||
+    /\b(RC3|HTTP|status code|Traceback|Exception|TypeError|undefined|null)\b/.test(text) ||
+    /^[a-z]+(_[a-z]+)+$/.test(text.trim())
+  );
 }

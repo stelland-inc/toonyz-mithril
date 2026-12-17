@@ -6575,6 +6575,14 @@ export const TRANSLATIONS = {
   paid_cancel: { ko: "취소", en: "Not now" },
   paid_cancelled_notice: { ko: "시작하지 않았습니다. 비용은 들지 않았습니다.", en: "Not started. Nothing was charged." },
   paid_in_progress_notice: { ko: "이미 시작하는 중입니다. 끝날 때까지 기다려 주세요.", en: "This is already starting. Wait for it to finish." },
+  error_not_started_generic: { ko: "시작하지 못했습니다. 비용은 들지 않았습니다. 잠시 후 다시 시도해 주세요.", en: "Couldn't start. Nothing was charged. Try again in a moment." },
+  error_already_running: { ko: "이미 진행 중입니다. 끝나면 결과가 여기에 나타납니다.", en: "This is already running. The result will show here when it's done." },
+  error_network: { ko: "연결이 끊겼습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.", en: "The connection dropped. Check your internet and try again." },
+  error_technical_details: { ko: "기술 정보", en: "Technical details" },
+  error_try_again: { ko: "다시 시도", en: "Try again" },
+  fix_open_named: { ko: "{name} 고치러 가기", en: "Fix {name}" },
+  fix_this: { ko: "바로 고치기", en: "Fix this" },
+  fix_open_characters_places: { ko: "캐릭터 & 장소 열기", en: "Open Characters & Places" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

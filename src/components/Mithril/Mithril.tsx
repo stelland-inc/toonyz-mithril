@@ -61,6 +61,7 @@ import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, isRc3ProjectType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { BalanceChip } from "./shared/BalanceChip";
 import { PaidActionConfirmProvider } from "./shared/PaidActionConfirm";
+import { onFixRequest, revealWhenReady } from "@/lib/nav/fixTarget";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail from "./StageRail";
 import { rc3NextBlock } from "./storySetup/stageCompletion";
@@ -659,7 +660,16 @@ function MithrilModeSwitch() {
 
 /** Every paid request on the page waits for the user's yes (handoff §4.1). */
 function PaidGate({ children }: { children: React.ReactNode }) {
-  const { currentProjectId } = useMithril();
+  const { currentProjectId, setCurrentStage } = useMithril();
+  // "Fix this" (handoff §4.4): open the stage that owns the blocker, then show the item itself.
+  useEffect(
+    () =>
+      onFixRequest((target) => {
+        setCurrentStage(target.stage);
+        void revealWhenReady(target.id);
+      }),
+    [setCurrentStage]
+  );
   return <PaidActionConfirmProvider projectId={currentProjectId}>{children}</PaidActionConfirmProvider>;
 }
 

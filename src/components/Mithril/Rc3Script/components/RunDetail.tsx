@@ -28,6 +28,7 @@ import { approvalLabels, docVersions } from "../utils/revision";
 import { glossaryGaps } from "../utils/sheets";
 import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
@@ -370,6 +371,15 @@ export function RunDetail({
           {waitingCount > 0
             ? interpolate(t("rc3_direction_waits_for_sheets"), { count: waitingCount })
             : t("rc3_auto_start_waits_for_sheets")}
+          {/* Handoff §4.4: the way forward, one click away. */}
+          <button
+            type="button"
+            onClick={() => requestFix({ stage: 41, id: "sheets-library" })}
+            className="ml-2 font-medium text-brand-strong underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+            data-testid="direction-waits-open-sheets"
+          >
+            {t("fix_open_characters_places")}
+          </button>
         </span>
       )}
       {autoError && (

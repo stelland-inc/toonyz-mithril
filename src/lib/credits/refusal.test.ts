@@ -32,6 +32,17 @@ describe('submitFailureText', () => {
     expect(submitFailureText({ error: 'raw' }, 'fb')).toBe('raw');
     expect(submitFailureText({}, 'fb')).toBe('fb');
   });
+
+  it('says known codes in plain words and never shows a developer line (handoff 4.3)', () => {
+    expect(submitFailureText({ code: 'duplicate_request', error: 'x' }, 'fb', 'en')).toBe(
+      'This is already starting. Wait for it to finish.'
+    );
+    expect(submitFailureText({}, 'Failed to submit RC3 frame job', 'en')).not.toContain('RC3');
+    expect(submitFailureText({ error: 'script_not_approved' }, '', 'en')).not.toBe('script_not_approved');
+    expect(submitFailureText({ error: 'The story changed. Reload the page.' }, 'fb', 'en')).toBe(
+      'The story changed. Reload the page.'
+    );
+  });
 });
 
 describe('rc3AutoStartErrorText', () => {

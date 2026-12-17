@@ -44,6 +44,7 @@ import { ShotTimePanel, StoryFlowPanel } from "./StoryFlowPanel";
 import { ShotView, shotBeats } from "./ShotView";
 import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { STEP3_NOT_READY, parseStep3Gate, step3OverrideIds, step3RefusalText, type Rc3Step3Gate } from "../utils/step3Gate";
@@ -818,6 +819,22 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           <IdList title={t("rc3_direction_missing_characters")} ids={sheetsNeeded.characters} nameOf={storyName} />
           <IdList title={t("rc3_direction_missing_locations")} ids={sheetsNeeded.locations} nameOf={storyName} />
           <IdList title={t("rc3_direction_link_backgrounds")} ids={sheetsNeeded.unlinked} />
+          {/* Handoff §4.4: each missing sheet opens its own card in Characters & Places. */}
+          {[...sheetsNeeded.characters, ...sheetsNeeded.locations].length > 0 && (
+            <ul className="flex flex-wrap gap-2" data-testid="direction-sheets-fix">
+              {[...sheetsNeeded.characters, ...sheetsNeeded.locations].map((id) => (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() => requestFix({ stage: 41, id: `sheet:${id}` })}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-status-draft/40 bg-status-draft/10 px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-status-draft hover:bg-status-draft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+                  >
+                    {interpolate(t("fix_open_named"), { name: storyName(id) })}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {onGoToSheets && (
             <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={onGoToSheets}>
               {t("rc3_direction_go_to_sheets")}
