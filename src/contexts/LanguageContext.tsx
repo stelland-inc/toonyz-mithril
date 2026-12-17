@@ -1,6 +1,7 @@
 "use client"
 // contexts/LanguageContext.tsx
 import React, { createContext, useState, useContext, ReactNode, useEffect, useCallback } from 'react';
+import { setActiveLanguage } from '@/lib/i18n/activeLanguage';
 import { Language, Dictionary } from "@/components/Types"
 import { DICTIONARY, translate, type Translate, type TranslationKey } from '@/lib/i18n';
 
@@ -39,6 +40,11 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
   const isRtl = RTL_LANGUAGES.includes(language) ? "rtl" : "ltr";
 
   const t = useCallback<Translate>((key: TranslationKey) => translate(key, language), [language]);
+
+  // Text built outside React (hook error lines) follows the page's language, not only a stored override.
+  useEffect(() => {
+    setActiveLanguage(language);
+  }, [language]);
 
   useEffect(() => {
     const override = localStorage.getItem('language_override');

@@ -62,6 +62,7 @@ import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVide
 import { BalanceChip } from "./shared/BalanceChip";
 import { PaidActionConfirmProvider } from "./shared/PaidActionConfirm";
 import { JobActivity } from "./shared/JobActivity";
+import { WhatsLeft } from "./shared/WhatsLeft";
 import { onFixRequest, revealWhenReady } from "@/lib/nav/fixTarget";
 import SidebarAssetSection from "./SidebarAssetSection";
 import StageRail, { type StageRailStatus } from "./StageRail";
@@ -307,6 +308,11 @@ function MithrilContent() {
   // #1053 S13: the live balance chip sits in the title row on every RC3 stage.
   const balanceChip = isRc3ProjectType(projectType) ? (
     <div className="flex items-center gap-2">
+      <WhatsLeft
+        overview={rc3StepOverview}
+        current={rc3StepKeyOf(currentStage)}
+        stepLabel={(stage) => stages.find((s) => s.id === stage)?.label ?? ""}
+      />
       <JobActivity />
       <BalanceChip projectId={currentProjectId} />
     </div>
@@ -716,7 +722,7 @@ function PaidGate({ children }: { children: React.ReactNode }) {
     () =>
       onFixRequest((target) => {
         setCurrentStage(target.stage);
-        void revealWhenReady(target.id);
+        if (target.id) void revealWhenReady(target.id);
       }),
     [setCurrentStage]
   );

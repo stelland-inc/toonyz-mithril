@@ -498,3 +498,41 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
 
   return { status, prerequisite, episodeComplete: status.finalCut?.state === "complete" };
 }
+
+// ── What's left ──────────────────────────────────────────────────────────────────────────────────────────
+
+export interface Rc3ChecklistItem {
+  step: Rc3StepKey;
+  stage: number;
+  /** Complete, or (Characters & Places) ready. */
+  done: boolean;
+  /** The step on screen. */
+  current: boolean;
+  state: Rc3StepState;
+  reason: TranslationKey;
+  params?: Record<string, string | number>;
+}
+
+/**
+ * The step on screen and every step before it, each with its real state (handoff P1-2). Built only from
+ * `rc3StepOverview`, so the list, the rail and Next never disagree. Steps still loading are left out.
+ */
+export function rc3WhatsLeft(overview: Rc3StepOverview, current: Rc3StepKey): Rc3ChecklistItem[] {
+  const upTo = RC3_STEP_ORDER.indexOf(current);
+  if (upTo < 0) return [];
+  const items: Rc3ChecklistItem[] = [];
+  for (const step of RC3_STEP_ORDER.slice(0, upTo + 1)) {
+    const status = overview.status[step];
+    if (!status) continue;
+    items.push({
+      step,
+      stage: RC3_STEP_STAGE_IDS[step],
+      done: status.state === "complete" || status.state === "ready",
+      current: step === current,
+      state: status.state,
+      reason: status.reason,
+      params: status.params,
+    });
+  }
+  return items;
+}

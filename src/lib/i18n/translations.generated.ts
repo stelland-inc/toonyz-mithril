@@ -3194,8 +3194,8 @@ export const TRANSLATIONS = {
   rc3_status_script_outdated: { ko: "승인한 대본이 바뀌기 전 원작으로 쓰였습니다. 새 대본을 쓰거나 승인해 주세요.", en: "The approved script was written from an earlier version of the story. Write or approve a new one." },
   rc3_status_script_failed: { ko: "마지막 대본이 끝나지 못했습니다. 다시 써 주세요.", en: "The last script did not finish. Write it again." },
   rc3_status_script_none: { ko: "아직 대본이 없습니다.", en: "No script yet." },
-  rc3_status_sheets_missing: { ko: "대본에 나오는 캐릭터·배경 {n}개에 아직 설정화가 없습니다.", en: "{n} characters or places in the script still need a sheet." },
-  rc3_status_sheets_ready: { ko: "대본에 나오는 모든 캐릭터·배경에 설정화가 있습니다.", en: "Every character and place in the script has a sheet." },
+  rc3_status_sheets_missing: { ko: "장면에 등장하는 캐릭터·배경 {n}개에 아직 설정화가 없습니다.", en: "{n} characters or places seen in the scenes still need a sheet." },
+  rc3_status_sheets_ready: { ko: "장면에 등장하는 모든 캐릭터·배경에 설정화가 있습니다. 이름만 나오는 인물은 선택입니다.", en: "Every character and place seen in the scenes has a sheet. People only mentioned by name are optional." },
   rc3_status_direction_complete: { ko: "이 대본에 맞는 승인한 연출이 있습니다.", en: "A direction is approved for this script." },
   rc3_status_direction_running: { ko: "연출을 만들고 있습니다.", en: "A direction is being made." },
   rc3_status_direction_waiting: { ko: "연출이 승인을 기다리고 있습니다.", en: "A direction is waiting for your approval." },
@@ -6672,6 +6672,13 @@ export const TRANSLATIONS = {
   activity_state_refused: { ko: "시작되지 않음", en: "Not started" },
   activity_state_cancelled: { ko: "취소함 · 비용 없음", en: "Cancelled · nothing charged" },
   activity_state_unknown: { ko: "시작 여부 확인 필요 · 해당 단계에서 상태를 확인하세요", en: "Status unknown · check its step before trying again" },
+  whats_left_title: { ko: "남은 일", en: "What's left" },
+  whats_left_hint: { ko: "이 단계와 앞 단계의 실제 상태입니다. 끝나지 않은 단계를 바로 열 수 있습니다.", en: "The real state of this step and the steps before it. Open any step that is not finished." },
+  whats_left_count: { ko: "남은 일 {n}개", en: "{n} left" },
+  whats_left_all_done: { ko: "모두 끝남", en: "All done" },
+  whats_left_open: { ko: "열기", en: "Open" },
+  whats_left_here: { ko: "지금 단계", en: "You are here" },
+  rc3_storyboard_check_errors_plain: { ko: "스토리보드 자동 검사 중 {n}개를 통과하지 못했습니다. 스토리보드를 다시 만들어 주세요. 기술 정보에 실패한 항목이 있습니다.", en: "{n} of the storyboard's automatic checks did not pass. Make the storyboard again; the technical details list what failed." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

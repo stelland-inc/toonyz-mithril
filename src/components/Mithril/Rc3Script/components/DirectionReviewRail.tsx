@@ -45,7 +45,8 @@ export function TechnicalDetails({ label, children }: { label: string; children:
   );
 }
 
-function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
+/** Review notes: the sentence first, the codes and paths folded under "details" (handoff: no raw codes up front). */
+export function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
   const { t } = useLanguage();
   if (issues.length === 0) return null;
   return (

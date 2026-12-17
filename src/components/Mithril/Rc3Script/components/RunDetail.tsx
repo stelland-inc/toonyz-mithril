@@ -46,29 +46,13 @@ import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 import { NextBlockedNote } from "../../StudioChrome";
 import { scenesOf } from "../utils/screenplay";
+import { IssueList } from "./DirectionReviewRail";
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
   rc3_story_understanding: "rc3_script_call_story",
   rc3_adaptation_script: "rc3_script_call_script",
 };
 
-function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
-  if (issues.length === 0) return null;
-  return (
-    <section className="space-y-2">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-draft">{title}</h4>
-      <ul className="space-y-2 text-sm text-ink-muted">
-        {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5">
-            <span className="font-mono text-xs font-semibold text-status-draft">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>
-            <div className="mt-1 leading-relaxed text-ink">{issue.message}</div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function approvedAtLabel(run: Rc3Run): string {
   const at = run.approval?.approvedAt;

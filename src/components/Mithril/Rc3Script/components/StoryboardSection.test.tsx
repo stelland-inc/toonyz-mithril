@@ -431,7 +431,9 @@ describe('StoryboardSection', () => {
     renderSection();
 
     expect(screen.getByText('ISSUE MSG')).toBeTruthy();
-    expect(screen.getByText('owner-x')).toBeTruthy();
+    // The sentence leads; codes, paths and owners are folded under "Technical details".
+    expect(screen.getByText(/ISSUE_CODE · frames\[0\] · owner-x/)).toBeTruthy();
+    expect(document.body.textContent).toContain(t('rc3_storyboard_check_errors_plain').replace('{n}', '1'));
     expect(screen.getByText('FRAME_COVERAGE_OR_ORDER')).toBeTruthy();
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
   });

@@ -11,8 +11,8 @@
 export interface FixTarget {
   /** RC3 stage id: 1, 40, 41, 42, 43, 44, 45. */
   stage: number;
-  /** The `data-fix-id` of the element to show, e.g. `sheet:C_HERO`. */
-  id: string;
+  /** The `data-fix-id` of the element to show, e.g. `sheet:C_HERO`. Leave out to open the step only. */
+  id?: string;
 }
 
 const FIX_EVENT = 'mithril:fix-request';

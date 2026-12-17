@@ -15,6 +15,7 @@ import {
   rc3ScriptFacts,
   rc3SheetsFacts,
   rc3StepKeyOf,
+  rc3WhatsLeft,
   rc3StepOverview,
   rc3StoryboardFacts,
   rc3VideoFacts,
@@ -471,5 +472,29 @@ describe("rc3FinalCutFacts", () => {
       deliverableExport: false,
       exportProblem: true,
     });
+  });
+});
+
+describe("rc3WhatsLeft", () => {
+  it("lists the step on screen and the steps before it, with nothing left on a finished episode", () => {
+    const items = rc3WhatsLeft(rc3StepOverview(allDone()), "video");
+    expect(items.map((i) => i.step)).toEqual(["setup", "script", "sheets", "direction", "storyboard", "video"]);
+    expect(items.every((i) => i.done)).toBe(true);
+    expect(items.filter((i) => i.current).map((i) => i.step)).toEqual(["video"]);
+  });
+
+  it("marks the unfinished earlier step with its own reason, and the steps it holds back with the prerequisite", () => {
+    const overview = rc3StepOverview(allDone({ storyboard: storyboard({ approvedCurrent: false, framesFailed: 12 }) }));
+    const items = rc3WhatsLeft(overview, "finalCut");
+    const board = items.find((i) => i.step === "storyboard")!;
+    expect(board).toMatchObject({ done: false, state: "needs_attention", reason: "rc3_status_storyboard_frames_failed", stage: 43 });
+    expect(items.find((i) => i.step === "video")).toMatchObject({ done: false, reason: "rc3_prereq_storyboard" });
+    expect(items.find((i) => i.step === "direction")?.done).toBe(true);
+  });
+
+  it("counts Characters & Places as done when ready, and leaves out steps still loading", () => {
+    const items = rc3WhatsLeft(rc3StepOverview(allDone({ direction: null })), "direction");
+    expect(items.find((i) => i.step === "sheets")).toMatchObject({ done: true, state: "ready" });
+    expect(items.some((i) => i.step === "direction")).toBe(false);
   });
 });

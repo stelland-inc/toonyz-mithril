@@ -83,6 +83,7 @@ import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from 
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
+import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -121,24 +122,6 @@ const ASPECT_SOURCE_KEYS: Record<Rc3ImageSettings["aspectSource"], TranslationKe
 // #1120: with the server's reasons on the card, it words these itself (and may have dropped one for this picture).
 const REASON_WARNINGS = ["STAGING_NOT_SENT", "BACKGROUND_PEOPLE_CHECK_FAILED", "FAR_SIDE_HAS_NO_PICTURE"];
 
-function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
-  if (issues.length === 0) return null;
-  return (
-    <section className="space-y-2">
-      <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-draft">{title}</h5>
-      <ul className="space-y-2 text-sm text-ink-muted">
-        {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5">
-            <span className="font-mono text-xs font-semibold text-status-draft">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>{" "}
-            <span className="font-mono text-xs text-ink-subtle">{issue.repair_owner}</span>
-            <div className="mt-1 leading-relaxed text-ink">{issue.message}</div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function approvedAtLabel(frame: Rc3Frame): string {
   const at = frame.approval?.approvedAt;
@@ -1097,13 +1080,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
-                <ul className="flex flex-wrap gap-1.5">
-                  {shownCheckErrors.map((code) => (
-                    <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
-                      {code}
-                    </li>
-                  ))}
-                </ul>
+                <div className="rounded-xl border border-status-failed/25 bg-status-failed/10 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+                  <p>{interpolate(t("rc3_storyboard_check_errors_plain"), { n: shownCheckErrors.length })}</p>
+                  <TechnicalDetails label={t("rc3_state_review_details")}>{shownCheckErrors.join(" · ")}</TechnicalDetails>
+                </div>
               </section>
             ) : (
               <p className="flex items-center gap-2 text-sm font-medium text-status-completed">

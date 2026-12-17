@@ -1,6 +1,7 @@
 import type { Language } from '@/components/Types';
 import { interpolate, translate, type Translate, type TranslationKey } from '@/lib/i18n';
 import { formatSpend } from './format';
+import { getActiveLanguage } from '@/lib/i18n/activeLanguage';
 
 /**
  * Spend refusals (#1053 S16). The backend answers 402 `{code, message, balanceUsd, estimateUsd}`;
@@ -18,11 +19,11 @@ export function isSpendRefusalCode(code: unknown): code is 'no_credits' | 'balan
   return typeof code === 'string' && code in SPEND_REFUSAL_KEYS;
 }
 
-/** Same resolution as `LanguageProvider` (stored override, else Korean) for code outside React. */
+/** The page's language for code outside React: a stored override, else what the page shows, else Korean. */
 export function readStoredLanguage(): Language {
   try {
     const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem('language_override');
-    return (stored as Language | null) || 'ko';
+    return (stored as Language | null) || getActiveLanguage() || 'ko';
   } catch {
     return 'ko';
   }

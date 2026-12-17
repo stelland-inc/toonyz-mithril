@@ -353,7 +353,7 @@ describe('VideoSection', () => {
     ]);
     renderSection();
 
-    expect(screen.getByText('NEEDS_LOOK')).toBeTruthy();
+    expect(screen.getByText(/NEEDS_LOOK/)).toBeTruthy();
     expect(screen.queryByText(t('rc3_video_generate'))).toBeNull();
   });
 
