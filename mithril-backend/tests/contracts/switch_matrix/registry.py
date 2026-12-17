@@ -438,6 +438,20 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
       "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
       "and the script is checked against it, warn-only"),
+    S("rc4_shot_contract_enabled", "C", "Shot contract (2026-12-18): inside the fact gate, one shot's own instructions "
+      "are compared with each other (a person asleep and alert, a closed door crossed, a start already out of date, a "
+      "door swung against the approved place, a person in frame sent no picture) and held before the paid keyframe "
+      "draw; unclear wording is a note",
+      needs=("rc4_fact_gate_enabled",),
+      # It acts only inside the fact gate (its need turns the gate on), so in the local set, where the gate holds every
+      # shot, this flip and its pairs equal the gate's footprint and reach no on-path of its own; the on-paths are
+      # tested in tests/test_rc4_shot_contract.py.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_record_voices_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
 )
 
 
