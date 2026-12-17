@@ -6,6 +6,7 @@ recorder only needs an `update` callable and an S3 prefix, so both handlers shar
 schema / provider-fallback switch.
 """
 
+import contextlib
 import json
 import logging
 import time
@@ -17,6 +18,7 @@ from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
 from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
+from app.services.cost_ledger import ledger_scope as cost_ledger_scope
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.firestore import get_rc3_run_service
 from app.services.s3 import upload_json_object
@@ -84,55 +86,207 @@ async def stage_template(recorder: "CallRecorder", template: Any) -> Any:
     return sibling
 
 
+# 12-17 (cost ledger): ``with ledger_scope(record): await book_rc3_cost(...)`` books with ``record`` (see
+# ``cost_ledger.ledger_scope``: a scope, so the many tests that stand in for ``book_rc3_cost`` keep working unchanged).
+ledger_scope = cost_ledger_scope
+
+
+async def _book_record(job: Any, provider_id: str, record: Any) -> None:
+    """Book one charged record through ``book_rc3_cost`` with the call shape the callers have always used."""
+    with ledger_scope(record):
+        if record.is_estimate:
+            await book_rc3_cost(job, provider_id, record.cost_usd, estimated=True)
+        else:
+            await book_rc3_cost(job, provider_id, record.cost_usd)
+
+
 async def book_rc3_cost(
     job: Any,
     provider_id: str,
     cost_usd: float,
     *,
     estimated: bool = False,
+    ledger: Any = None,
 ) -> None:
     """#1014: book one paid RC3 call on the credits ledger. Never raises.
 
     Record-only and fail-open: a ledger error is logged and swallowed so it can never fail
     or change the job it is measuring.
+
+    12-17 (cost ledger): ``ledger`` is the call's ``cost_ledger.CostRecord`` (model, usage, task, shot, attempt);
+    ``record_credit`` writes it, and charges nothing when the same operation was already booked. Without it the
+    record of the enclosing ``ledger_scope`` is used, else the booking still gets a plain ledger record.
     """
+    scope = cost_ledger_scope(ledger) if ledger is not None else contextlib.nullcontext()
     try:
-        await get_credits_service().record_credit(
-            user_id=job.user_id,
-            project_id=job.project_id,
-            job_id=job.id,
-            job_type=job.type.value,
-            provider_id=provider_id,
-            cost_usd=cost_usd,
-            estimated=estimated,
-            # A person's own action pays with no job document: updating one failed after the ledger was already written,
-            # and the log said the cost was not booked (Guardians ep.1, identity crops).
-            **({"update_job_doc": False} if getattr(job, "has_document", True) is False else {}),
-        )
+        with scope:
+            await get_credits_service().record_credit(
+                user_id=job.user_id,
+                project_id=job.project_id,
+                job_id=job.id,
+                job_type=job.type.value,
+                provider_id=provider_id,
+                cost_usd=cost_usd,
+                estimated=estimated,
+                # A person's own action pays with no job document: updating one failed after the ledger was already
+                # written, and the log said the cost was not booked (Guardians ep.1, identity crops).
+                **({"update_job_doc": False} if getattr(job, "has_document", True) is False else {}),
+            )
     except Exception:
         logger.warning(
             f"[RC3] failed to book credit for job {getattr(job, 'id', None)}", exc_info=True
         )
 
 
+async def book_rc3_records(job: Any, records: list[Any], booking_provider_id: str | None = None) -> None:
+    """12-17: book each ``cost_ledger`` record of one call: a charged one on the credits (with its ledger record), an
+    uncharged or unknown one on the ledger alone. Never raises."""
+    from app.services import cost_ledger
+
+    for record in records:
+        try:
+            if record.charged:
+                await _book_record(job, booking_provider_id or record.provider, record)
+            else:
+                await cost_ledger.record_operation(record)
+        except Exception:
+            logger.warning(f"[RC3] failed to book {getattr(record, 'operation_id', None)}", exc_info=True)
+
+
+async def book_rc3_call(
+    job: Any,
+    *,
+    provider_id: str,
+    model: str,
+    task: str,
+    usage: Any,
+    attempts: list[dict[str, Any]] | None = None,
+    call_key: str | None = None,
+    scene_id: str | None = None,
+    shot_id: str | None = None,
+) -> None:
+    """12-17 (cost ledger, CONTRACTS §6): book one RC3 text or vision call, one ledger record per attempt.
+
+    ``attempts`` is the provider's ``meta["attempts"]`` list (retries, the Gemini JSON repair and failed attempts
+    each a record; a failed attempt is charged only by the ledger's failure rule). Without it the single call is
+    booked from ``usage`` exactly as before (nothing when there is no usage). Credits are booked under
+    ``"{provider}_text"`` at the record's cost. ``call_key`` tells apart two calls of the same stage in one job (the
+    recorder's S3 key is a good one). Never raises."""
+    from app.services import cost_ledger
+
+    if job is None:
+        return
+    try:
+        ctx = cost_ledger.CostContext.from_job(job, task=task, call_key=call_key, scene_id=scene_id, shot_id=shot_id)
+        listed = [dict(a) for a in attempts or [] if isinstance(a, dict)]
+        completed = [a for a in listed if a.get("status") == "completed"]
+        if usage is not None and completed and not any(a.get("usage") is not None for a in completed):
+            completed[-1]["usage"] = usage  # the call's usage is its completed attempt's
+        records = cost_ledger.records_from_attempts(
+            ctx, listed, provider=provider_id, model=model, task=task, source="rc3_call"
+        )
+        if usage is not None and not any(r.charged and r.input_tokens is not None for r in records):
+            # No attempt carried the usage (a provider that does not report attempts): book the call as before.
+            number = max([r.attempt for r in records], default=0) + 1 if records else 1
+            records.append(cost_ledger.text_record(
+                ctx, provider=provider_id, model=model, usage=usage, task=task, attempt=number, source="rc3_call"
+            ))
+    except Exception:
+        logger.warning(f"[RC3] could not build the ledger records of {task}", exc_info=True)
+        if usage is not None:
+            u = cost_ledger.token_usage(usage)
+            await book_rc3_cost(job, f"{provider_id}_text",
+                                get_text_cost(model, u.input_tokens, u.output_tokens, u.thinking_tokens))
+        return
+    for record in records:
+        if record.charged:
+            await _book_record(job, f"{record.provider}_text", record)
+        else:
+            await cost_ledger.record_operation(record)
+
+
 def image_call() -> dict[str, Any]:
     """Audit P2.2 (VIS-24): the last image call's model, token usage and real cost, for the ledger and
-    the doc. Read right after ``generate_image`` in the same task."""
+    the doc. Read right after ``generate_image`` in the same task.
+
+    12-17 (cost ledger): the cost comes from ``cost_ledger.image_quote`` (OpenAI's text and picture input priced
+    apart when the provider reports the split). The provider's request id, the input split and its attempt list
+    are added only when the provider reported them, so a Gemini call's dict keeps its shape."""
     from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
     from app.providers.image.gemini import IMAGE_MODEL_USED, IMAGE_USAGE
-    from app.services.credits import image_call_cost
+    from app.services import cost_ledger
+    from app.services.credits import OPENAI_IMAGE_TOKEN_PRICING, image_call_cost
 
     usage = IMAGE_USAGE.get() or {}
     model = usage.get("model") or IMAGE_MODEL_USED.get() or GEMINI_IMAGE_PRO_MODEL
-    return {
+    call: dict[str, Any] = {
         "model": model,
         "inputTokens": usage.get("inputTokens"),
         "outputTokens": usage.get("outputTokens"),
         "thoughtTokens": usage.get("thoughtTokens"),
-        # 12-17: OpenAI's provider books its own exact cost (text and picture input are priced apart)
-        "costUsd": usage["costUsd"] if usage.get("costUsd") is not None else image_call_cost(
-            model, usage.get("inputTokens"), usage.get("outputTokens"), usage.get("thoughtTokens")),
     }
+    for key in ("inputTextTokens", "inputImageTokens", "cachedInputTokens", "requestId", "size"):
+        if usage.get(key) is not None:
+            call[key] = usage[key]
+    # 12-17: OpenAI's provider may book its own exact cost; else an OpenAI picture is priced with its text and picture
+    # input apart (``image_quote``), and any other model exactly as before (``image_call_cost``).
+    if usage.get("costUsd") is not None:
+        call["costUsd"] = usage["costUsd"]
+    elif model in OPENAI_IMAGE_TOKEN_PRICING:
+        call["costUsd"] = cost_ledger.image_quote(model, {**usage, **call}).cost_usd
+    else:
+        call["costUsd"] = image_call_cost(
+            model, usage.get("inputTokens"), usage.get("outputTokens"), usage.get("thoughtTokens"))
+    if isinstance(usage.get("attempts"), list):
+        call["attempts"] = usage["attempts"]
+    return call
+
+
+def image_ledger(job: Any, provider_id: str, *, task: str, call: dict[str, Any] | None = None,
+                 call_key: str | None = None, shot_id: str | None = None, ctx: Any = None) -> Any:
+    """12-17: the ``cost_ledger`` record of the image call just drawn (``image_call()``), for a ``ledger=`` argument
+    of a booking that charges ``call["costUsd"]``. Its attempt is the completed one; None when it cannot be built
+    (the booking then keeps its plain record)."""
+    from app.services import cost_ledger
+
+    try:
+        call = call if call is not None else image_call()
+        context = ctx or cost_ledger.CostContext.from_job(job, task=task, call_key=call_key, shot_id=shot_id)
+        records = cost_ledger.image_records(context, call, provider=provider_id.split("_")[0], task=task,
+                                            call_key=call_key, source="image_call")
+        done = [r for r in records if r.charged]
+        if not done:
+            return None
+        record = done[-1]
+        # the booking charges the provider's own figure when it gave one
+        if call.get("costUsd") is not None and record.actual_cost_usd is not None:
+            record.actual_cost_usd = record.estimated_cost_usd = float(call["costUsd"])
+        return record
+    except Exception:
+        logger.warning("[RC3] could not build the image ledger record", exc_info=True)
+        return None
+
+
+async def book_rc3_image_failures(job: Any, provider_id: str, *, task: str, call_key: str | None = None) -> None:
+    """12-17: after a failed draw, write the provider's failed attempts (``IMAGE_USAGE["attempts"]``) to the ledger;
+    one charged by the failure rule (usage returned) is booked. Nothing when the provider listed no attempts. A stale
+    attempt of an earlier draw in the same task has the same operation id, so it is never written twice. Never
+    raises."""
+    from app.providers.image.gemini import IMAGE_USAGE
+    from app.services import cost_ledger
+
+    try:
+        usage = IMAGE_USAGE.get() or {}
+        attempts = [a for a in (usage.get("attempts") or []) if isinstance(a, dict) and a.get("status") != "completed"]
+        if not attempts:
+            return
+        ctx = cost_ledger.CostContext.from_job(job, task=task, call_key=call_key)
+        records = cost_ledger.image_records(ctx, {**usage, "attempts": attempts}, provider=provider_id.split("_")[0],
+                                            task=task, call_key=call_key, source="image_call")
+    except Exception:
+        logger.warning("[RC3] could not read the failed image attempts", exc_info=True)
+        return
+    await book_rc3_records(job, records, booking_provider_id=provider_id)
 
 
 class CallRecorder:

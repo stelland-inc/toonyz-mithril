@@ -246,6 +246,15 @@ async def enhance_image(
     except Exception as e:
         logger.error(f"[ANIME-BG] {request.provider} generation failed: {e}")
         raise HTTPException(500, f"Image generation failed: {e}")
+    # 12-17 (cost ledger): this tool charges no credits; its draw is recorded so its cost is known.
+    from app.services import cost_ledger
+    from app.services.credits import get_credit_cost
+
+    await cost_ledger.record_tool_image(
+        user_id=user.uid, job_type="anime_bg", task="anime_bg_image", provider=request.provider,
+        caller_key=bool(request.api_key),
+        flat_usd=get_credit_cost("panel", "grok") if request.provider == "grok" else None,
+    )
 
     # Upload result to S3
     session_id = request.session_id or "default"

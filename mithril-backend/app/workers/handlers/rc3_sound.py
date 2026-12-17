@@ -21,8 +21,8 @@ from app.config import get_settings
 from app.core import video_cut
 from app.core.http_retry import send_with_retries
 from app.core.rate_limiter import distributed_rate_limit
-from app.services import s3
-from app.workers.handlers.rc3_calls import book_rc3_cost
+from app.services import cost_ledger, s3
+from app.workers.handlers.rc3_calls import book_rc3_cost, ledger_scope
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,11 @@ async def lay_sound(
                 data = await render_music(prompt, int(length), api_key)
                 cost = length * settings.rc3_music_usd_per_sec
             await s3.upload_binary_object(key, data, content_type="audio/mpeg")
-            await book_rc3_cost(job, "elevenlabs", cost, estimated=True)
+            seconds = BED_SEC if kind == "bed" else FOLEY_SEC if kind == "foley" else length
+            with ledger_scope(cost_ledger.job_record(
+                    job, provider="elevenlabs", model=None, task=f"sound_{kind}", cost_usd=cost, estimated=True,
+                    seconds=seconds, source="rc3_sound")):
+                await book_rc3_cost(job, "elevenlabs", cost, estimated=True)
             report["rendered"] += 1
             report["costUsd"] = round(report["costUsd"] + cost, 4)
         else:
