@@ -3760,6 +3760,8 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
+  /** Production overhaul (12-18): the Story Reasoning review of the whole plan (advice only; read through `readStoryReasoning`). */
+  storyReasoning?: unknown;
   /** Stream C: story flow notes from the story plan (advice only; read through `readStoryFlow`). */
   continuity?: Rc3StoryFlow | null;
   /** Stream C: time per shot from the story plan (read through `readBeatAllocation`). */

@@ -43,6 +43,7 @@ RC3_STAGE_TASKS: dict[str, str] = {
     "rc3_direction": "direction_analysis",
     "rc3_direction_editor": "direction_analysis",
     "rc3_staging": "direction_analysis",
+    "rc3_story_reasoning": "story_reasoning",
     "rc3_storyboard": "storyboard_writing",
     "rc3_video_request": "storyboard_writing",
     "rc3_semantic_review": "content_review",
