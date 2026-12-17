@@ -1181,9 +1181,7 @@ async def process_rc3_direction(job_id: str) -> dict:
         # reading never discards the paid shots (it is handled below, as advice).
         reading_on = rc3_direction_reading.is_marked(direction_doc)
         shot_rules = rc3_direction_editor.shot_rules(direction_doc)
-        package_schema = (
-            rc3_script.gemini_schema("direction") if provider_id == "gemini" else rc3_script.full_schema("direction")
-        )
+        package_schema = rc3_script.request_schema("direction", provider_id)
         reading_call: dict[str, Any] = (
             {
                 "schema": extend_direction_schema(package_schema),

@@ -670,10 +670,8 @@ async def ask_stage(
         schema = (
             {k: v for k, v in schema.items() if k != "$schema"} if provider_id == "gemini" else schema
         )
-    elif provider_id == "gemini":
-        schema = rc3_script.gemini_schema(schema_name)
     else:
-        schema = rc3_script.full_schema(schema_name)
+        schema = rc3_script.request_schema(schema_name, provider_id)
     request = {
         "provider": provider_id,
         "model": model,
