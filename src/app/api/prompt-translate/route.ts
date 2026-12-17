@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText } from "@/lib/ai/gemini";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import { promptTranslateV1, promptTranslateEnKoV1 } from "@/lib/ai/prompts/prompt-translate";
 import {
   containsHangul,
@@ -14,6 +14,9 @@ import {
   setCachedPromptTranslation,
 } from "@/components/Mithril/services/firestore/promptTranslationCache";
 
+// 12-17 (OpenAI migration): both directions are one AI task; src/lib/ai/routing.ts picks its provider and model.
+// The templates' `model` stays the Gemini model this route used before the move.
+const TASK = "prompt_translation";
 const STAGE = "prompt-translate";
 const STAGE_EN_KO = "prompt-translate-en-ko";
 
@@ -127,8 +130,7 @@ export async function POST(req: NextRequest) {
   });
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
+    if (!textApiKey(TASK, promptTranslateV1.model)) {
       // No key configured — treat as a translation-layer failure, never 500.
       return NextResponse.json(passthrough("no_api_key"));
     }
@@ -157,8 +159,7 @@ export async function POST(req: NextRequest) {
       console.warn("[prompt-translate] unmaskable tokens present:", skipped.join(", "));
     }
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response } = await callText(TASK, {
       params: {
         model: promptTranslateV1.model,
         contents: [
@@ -219,8 +220,7 @@ interface EnKoResultItem {
 async function handleEnKoBatch(body: EnKoRequestBody) {
   const { projectId, texts, kind } = body;
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!textApiKey(TASK, promptTranslateEnKoV1.model)) {
     return NextResponse.json({
       results: texts.map<EnKoResultItem>((text) => ({
         text,
@@ -258,7 +258,7 @@ async function handleEnKoBatch(body: EnKoRequestBody) {
  * one request, but there is no batch-in-one-call translation API, so the route
  * still makes one model call per uncached text. Firing all ~20 at once is the
  * rate-limit burst the client-side batching exists to avoid — each 429 silently
- * degrades a cell to English, and `callGeminiText` runs with `maxRetries: 1`.
+ * degrades a cell to English, and `callText` makes one attempt (`maxRetries: 1`).
  * A small pool keeps the burst flat without serializing the batch.
  */
 async function mapWithConcurrency<T, R>(
@@ -309,8 +309,7 @@ async function translateOneEnKo(
     const tokens = buildTokenList(glossaryDoc?.glossary, text);
     const { masked, placeholders } = maskVerbatimTokens(text, tokens);
 
-    const response = await callGeminiText({
-      apiKey: process.env.GEMINI_API_KEY!,
+    const { response, route } = await callText(TASK, {
       params: {
         model: promptTranslateEnKoV1.model,
         contents: [
@@ -342,7 +341,7 @@ async function translateOneEnKo(
       await setCachedPromptTranslation(projectId, hash, {
         en: text,
         ko: restored,
-        model: promptTranslateEnKoV1.model,
+        model: route.model,
         promptVersion: promptTranslateEnKoV1.version,
       });
     } catch (err) {

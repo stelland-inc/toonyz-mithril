@@ -60,12 +60,23 @@ export interface CallGeminiTextOptions {
   initialDelayMs?: number;
   meta?: GeminiCallMeta;
   correlationId?: string;
+  /** Told about every attempt, retries included, so each can be booked (12-17, CONTRACTS §6). */
+  onAttempt?: (attempt: GeminiAttempt) => void;
+}
+
+/** One provider call inside `callGeminiText`: its 1-based number, the reply or the error, and when it ran. */
+export interface GeminiAttempt {
+  attempt: number;
+  response?: Awaited<ReturnType<InstanceType<typeof GoogleGenAI>['models']['generateContent']>>;
+  error?: unknown;
+  startedAt: Date;
+  endedAt: Date;
 }
 
 export async function callGeminiText(
   options: CallGeminiTextOptions
 ): Promise<Awaited<ReturnType<InstanceType<typeof GoogleGenAI>['models']['generateContent']>>> {
-  const { apiKey, params, maxRetries = 3, initialDelayMs = 2000, meta, correlationId } = options;
+  const { apiKey, params, maxRetries = 3, initialDelayMs = 2000, meta, correlationId, onAttempt } = options;
   const ai = new GoogleGenAI({ apiKey });
   const callId = generateCorrelationId();
   const resolvedCorrelationId = correlationId ?? '';
@@ -75,8 +86,10 @@ export async function callGeminiText(
   let delay = initialDelayMs;
 
   for (let i = 0; i < maxRetries; i++) {
+    const attemptStart = new Date();
     try {
       const response = await ai.models.generateContent(params);
+      onAttempt?.({ attempt: i + 1, response, startedAt: attemptStart, endedAt: new Date() });
       logAICall({
         callId,
         correlationId: resolvedCorrelationId,
@@ -93,6 +106,7 @@ export async function callGeminiText(
       return response;
     } catch (error: unknown) {
       lastError = error;
+      onAttempt?.({ attempt: i + 1, error, startedAt: attemptStart, endedAt: new Date() });
 
       if (isRetryableGeminiError(error)) {
         if (i < maxRetries - 1) {

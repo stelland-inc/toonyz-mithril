@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
+import { normalizeGeminiError } from "@/lib/ai/gemini";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { propNameV1 } from "@/lib/ai/prompts/prop-name";
 
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "prompt_rewrite";
 const STAGE = "generate-prop-name";
 const MAX_LENGTH = 10;
 
@@ -33,15 +36,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "category must be 'character', 'object' or 'background'" }, { status: 400 });
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
     }
 
     const prompt = propNameV1.render({ description, category, language: language === "ko" || language === "en" ? language : undefined });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
+      geminiApiKey: customApiKey,
       params: {
         model: MODEL,
         contents: { parts: [{ text: prompt }] },
@@ -55,7 +58,8 @@ export async function POST(request: NextRequest) {
     });
 
     await recordTextCredit({
-      model: MODEL,
+      model: route.model,
+      providerId: route.provider,
       usageMetadata: response.usageMetadata,
       jobType: category === "background" ? "bg_generate_name" : "prop_generate_name",
     });

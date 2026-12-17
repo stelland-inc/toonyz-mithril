@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { resolveTextRoute } from "@/lib/ai/routing";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { mangaGenerateStoryboardV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -7,6 +9,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model passed to the SDK and the model reported as
 // resolved in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "storyboard_writing";
 const STAGE = "manga-generate-storyboard";
 
 interface MangaPanel {
@@ -133,15 +137,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
-    if (!apiKey) {
+    if (!textApiKey(TASK, MODEL, customApiKey)) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
         { status: 500 }
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
     const totalPanels = panels.length;
     const requiredClipCount = extractRequiredClipCount(sourceText || '') ?? totalPanels;
 
@@ -257,15 +259,21 @@ export async function POST(request: NextRequest) {
     while (attempt < MAX_RETRIES) {
       attempt++;
       try {
-        const response = await ai.models.generateContent({
-          model: MODEL,
-          contents: {
-            parts: parts,
+        // One provider attempt per pass: this loop is the route's only retry layer, as before the move.
+        const { response } = await callText(TASK, {
+          geminiApiKey: customApiKey,
+          params: {
+            model: MODEL,
+            contents: {
+              parts: parts,
+            },
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: responseSchema,
+            },
           },
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: responseSchema,
-          },
+          maxRetries: 1,
+          meta: { stage: STAGE, routeKind: "direct", promptVersion: mangaGenerateStoryboardV1.version },
         });
 
         const responseText = response.text?.trim();
@@ -286,11 +294,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({
           ...result,
-          // This route calls @google/genai directly rather than the
-          // @/lib/ai/gemini wrapper (#719 has it queued for a move), so there
-          // is no call `meta` to carry a version. The ledger entry is the only
-          // record that this prompt ran.
-          promptProvenance: buildPromptProvenance(mangaGenerateStoryboardV1, MODEL, STAGE),
+          promptProvenance: buildPromptProvenance(mangaGenerateStoryboardV1, resolveTextRoute(TASK, MODEL).model, STAGE),
         });
       } catch (error: unknown) {
         const errorMessage = String(error);

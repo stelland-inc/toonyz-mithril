@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey } from '@/lib/ai/textRouter';
 import { characterDetectModesV1 } from "@/lib/ai/prompts/character-sheet";
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "character_analysis";
 const STAGE = "character-detect-modes";
 
 interface DetectModesRequest {
@@ -78,7 +81,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -88,8 +91,7 @@ export async function POST(request: NextRequest) {
 
     const prompt = characterDetectModesV1.render({ characterName, text });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
       params: {
         model: MODEL,
         contents: prompt,
@@ -112,7 +114,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ...result,
-      promptProvenance: buildPromptProvenance(characterDetectModesV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(characterDetectModesV1, route.model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error in generate_character_sheet/detect-modes API:", error);

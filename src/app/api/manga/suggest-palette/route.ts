@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
+import { normalizeGeminiError } from "@/lib/ai/gemini";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaSuggestPaletteV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -8,6 +9,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.1-pro-preview";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "image_analysis";
 const STAGE = "manga-suggest-palette";
 
 interface SuggestPaletteCharacter {
@@ -101,7 +104,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -129,8 +132,8 @@ export async function POST(request: NextRequest) {
 
     parts.push({ text: prompt });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
+      geminiApiKey: customApiKey,
       params: {
         model: MODEL,
         contents: { parts },
@@ -148,7 +151,8 @@ export async function POST(request: NextRequest) {
     });
 
     await recordTextCredit({
-      model: MODEL,
+      model: route.model,
+      providerId: route.provider,
       usageMetadata: response.usageMetadata,
       jobType: "i2v_suggest_palette",
     });
@@ -194,7 +198,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       palettes,
-      promptProvenance: buildPromptProvenance(mangaSuggestPaletteV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(mangaSuggestPaletteV1, route.model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error suggesting palette:", error);

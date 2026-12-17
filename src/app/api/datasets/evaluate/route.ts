@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import type { CharacterEvaluation } from "@/components/Mithril/services/datasets/types";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 import * as Sentry from "@sentry/nextjs";
+
+const MODEL = "gemini-3.8-flash";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "judge";
+
 interface EvaluateRequest {
   sourceText: string;
   adaptedScenes: { sceneTitle: string; narrativeBeat: string; charactersFeatured: string[] }[];
@@ -11,8 +17,7 @@ interface EvaluateRequest {
 }
 
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  if (!textApiKey(TASK, MODEL)) {
     return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
   }
 
@@ -22,8 +27,6 @@ export async function POST(request: NextRequest) {
   if (characters.length === 0) {
     return NextResponse.json({ perCharacter: [] });
   }
-
-  const ai = new GoogleGenAI({ apiKey });
 
   const systemInstruction = `You are a dataset quality evaluator for AI-generated storyboard scripts. Your job is to check whether character arc fields (want, need) accurately reflect the source text.
 
@@ -78,18 +81,24 @@ Evaluate each character's want and need fields. Return JSON.`;
   };
 
   try {
-    const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema,
+    // One attempt, as the direct SDK call made before the move.
+    const { response, route } = await callText(TASK, {
+      params: {
+        model: MODEL,
+        contents,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema,
+        },
       },
+      maxRetries: 1,
+      meta: { stage: "dataset_evaluate", routeKind: "direct" },
     });
 
     await recordTextCredit({
-      model: "gemini-3.8-flash",
+      model: route.model,
+      providerId: route.provider,
       usageMetadata: response.usageMetadata,
       jobType: "dataset_evaluate",
     });

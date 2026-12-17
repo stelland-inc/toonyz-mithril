@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey } from '@/lib/ai/textRouter';
 import { characterStyleLockV1 } from "@/lib/ai/prompts/character-sheet";
 import { normalizeStyleLock } from "@/lib/ai/styleLock";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "prompt_rewrite";
 const STAGE = "character-style-lock";
 
 interface StyleLockRequest {
@@ -29,7 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -37,14 +40,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
+      geminiApiKey: customApiKey,
       params: { model: MODEL, contents: characterStyleLockV1.render({ text }) },
       meta: { stage: STAGE, routeKind: 'direct', promptVersion: characterStyleLockV1.version },
     });
 
     await recordTextCredit({
-      model: MODEL,
+      model: route.model,
+      providerId: route.provider,
       usageMetadata: response.usageMetadata,
       jobType: "character_style_lock",
     });

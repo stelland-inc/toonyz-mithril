@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
+import { normalizeGeminiError } from "@/lib/ai/gemini";
+import { resolveTextRoute } from '@/lib/ai/routing';
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaExtractCharactersV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -8,6 +10,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.1-pro-preview";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "image_analysis";
 const STAGE = "manga-extract-characters";
 
 // The client sends one window (~12 panels) per request, so each call is a single
@@ -139,7 +143,7 @@ async function resolvePanel(panel: InputPanel): Promise<ResolvedPanel | null> {
 }
 
 async function processWindow(
-  apiKey: string,
+  geminiApiKey: string | undefined,
   rosterSoFar: RosterMember[],
   panels: ResolvedPanel[]
 ): Promise<WindowResult> {
@@ -161,8 +165,8 @@ async function processWindow(
 
   parts.push({ text: prompt });
 
-  const response = await callGeminiText({
-    apiKey,
+  const { response, route } = await callText(TASK, {
+    geminiApiKey,
     params: {
       model: MODEL,
       contents: { parts },
@@ -180,7 +184,8 @@ async function processWindow(
   });
 
   await recordTextCredit({
-    model: MODEL,
+    model: route.model,
+    providerId: route.provider,
     usageMetadata: response.usageMetadata,
     jobType: "i2v_extract_characters",
   });
@@ -211,7 +216,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -243,7 +248,7 @@ export async function POST(request: NextRequest) {
 
     for (let i = 0; i < resolved.length; i += WINDOW_SIZE) {
       const window = resolved.slice(i, i + WINDOW_SIZE);
-      const result = await processWindow(apiKey, currentRoster, window);
+      const result = await processWindow(customApiKey, currentRoster, window);
 
       currentRoster = result.roster;
 
@@ -275,7 +280,7 @@ export async function POST(request: NextRequest) {
       success: true,
       roster: currentRoster,
       panel_assignments: deduped,
-      promptProvenance: buildPromptProvenance(mangaExtractCharactersV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(mangaExtractCharactersV1, resolveTextRoute(TASK, MODEL).model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error extracting characters:", error);
