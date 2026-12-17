@@ -239,7 +239,7 @@ async def test_the_caller_books_and_records_each_call(booked):
     assert provider.calls[0]["system_instruction"] == ACTIVE_RC4_NARRATIVE_ANALYSIS_PROMPT.render()
     assert [(r["provider_id"], r["job_id"]) for r in booked] == [("gemini_text", "job-1")]
     assert booked[0]["cost_usd"] > 0
-    assert recorder.recorded[0]["status"] == "ok" and recorder.recorded[0]["prompt_version"] == "v2"
+    assert recorder.recorded[0]["status"] == "ok" and recorder.recorded[0]["prompt_version"] == "v3"
     assert recorder.updates == []
     # Round 2: on Gemini this call thinks more than Step 2's other calls (which ask for the least, 0).
     assert provider.calls[0]["thinking_budget"] == analysis.GEMINI_THINKING_BUDGET

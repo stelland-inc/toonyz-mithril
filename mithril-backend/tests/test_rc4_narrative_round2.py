@@ -392,7 +392,7 @@ def test_the_analysis_is_sent_the_contract_and_the_beat_limit():
 def test_the_prompt_asks_for_the_round_2_rules():
     template = ACTIVE_RC4_NARRATIVE_ANALYSIS_PROMPT
     text = template.render()
-    assert template.version == "v2" and ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT.version == "v2"
+    assert template.version == "v3" and ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT.version == "v3"
     assert ("Use whole seconds. First fix the five parts' seconds so they add up to the target, then split each part "
             "among its beats; `total_sec` is the target.") in text
     assert "series_regular" in text and "limits.max_beats" in text and "must_preserve" in text

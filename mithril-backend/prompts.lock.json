@@ -1596,12 +1596,12 @@
     "version": "v1"
   },
   "rc4_narrative_analysis": {
-    "hash": "3df1c80e7e4c",
-    "version": "v2"
+    "hash": "9c2eb337301c",
+    "version": "v3"
   },
   "rc4_narrative_repair": {
-    "hash": "66914b87e973",
-    "version": "v2"
+    "hash": "f9bc0c8407b0",
+    "version": "v3"
   },
   "rc4_visual_facts": {
     "hash": "4698d8a4fff9",
