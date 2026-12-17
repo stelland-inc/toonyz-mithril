@@ -1,0 +1,429 @@
+{
+ "version": "rc4.narrative.v1",
+ "premise": "A lighthouse keeper discovers that his missing sister helped arrange the sale of their island, then keeps the light burning for the buyer's supply boat before his sister follows it home.",
+ "central_conflict": "Ren believes Ama abandoned him because their father sold the island. Learning that Ama proposed the sale forces him to reconsider whom he blames; the storm gives him a chance to act on that change.",
+ "protagonist_ids": [
+  "ren"
+ ],
+ "characters": [
+  {
+   "id": "ren",
+   "name": "Ren",
+   "motivation": "He wants to understand why his missing sister left and confronts the buyer he blames for the sale.",
+   "relationships": [
+    {
+     "with_id": "ama",
+     "relation": "missing sister"
+    },
+    {
+     "with_id": "tess",
+     "relation": "island buyer he blames"
+    },
+    {
+     "with_id": "father",
+     "relation": "father who sold the island"
+    }
+   ],
+   "arc": "He goes from feeling abandoned and blaming Tess to understanding Ama's choice and helping Tess when it matters."
+  },
+  {
+   "id": "ama",
+   "name": "Ama",
+   "motivation": "She proposes selling the island to pay her father's debts.",
+   "relationships": [
+    {
+     "with_id": "ren",
+     "relation": "brother"
+    },
+    {
+     "with_id": "father",
+     "relation": "father whose debts she wants to pay"
+    }
+   ],
+   "arc": "Her absence first reads as abandonment to Ren; the truth changes his understanding of her before she comes home."
+  },
+  {
+   "id": "tess",
+   "name": "Tess",
+   "motivation": "The soft-spoken engineer answers Ren's accusation with the truth about the sale; her supply boat needs to land safely.",
+   "relationships": [
+    {
+     "with_id": "ren",
+     "relation": "lighthouse keeper who blames her"
+    }
+   ],
+   "arc": "Unchanged; Ren's view of her changes."
+  },
+  {
+   "id": "father",
+   "name": "Ren and Ama's father",
+   "motivation": "He sells the island under Ama's plan to pay his debts.",
+   "relationships": [
+    {
+     "with_id": "ren",
+     "relation": "son"
+    },
+    {
+     "with_id": "ama",
+     "relation": "daughter who proposed the sale"
+    },
+    {
+     "with_id": "tess",
+     "relation": "buyer of his island"
+    }
+   ],
+   "arc": "Unchanged; he remains offscreen."
+  }
+ ],
+ "beats": [
+  {
+   "beat_id": "B001",
+   "scene_id": null,
+   "event": "Ren, the lighthouse keeper, finds a letter from his missing sister, Ama, hidden in the lamp room.",
+   "narrative_role": "setup",
+   "importance": "major",
+   "importance_scores": {
+    "plot": 4,
+    "character": 4,
+    "emotion": 3,
+    "conflict": 3,
+    "causal": 5,
+    "climax_relevance": 3,
+    "resolution_relevance": 5
+   },
+   "emotional_impact": "medium",
+   "characters_involved": [
+    "ren",
+    "ama"
+   ],
+   "causal_dependencies": [],
+   "pays_off": [],
+   "knowledge_changes": [
+    {
+     "character_id": "ren",
+     "learns": "Ama left a letter in the lamp room."
+    }
+   ],
+   "must_preserve": true,
+   "estimated_duration_sec": 3,
+   "reason_for_duration": "One discovery establishes the lighthouse, the letter, and Ren's connection to Ama."
+  },
+  {
+   "beat_id": "B002",
+   "scene_id": null,
+   "event": "Ama's letter says she left because their father sold the island.",
+   "narrative_role": "inciting_incident",
+   "importance": "critical",
+   "importance_scores": {
+    "plot": 5,
+    "character": 4,
+    "emotion": 4,
+    "conflict": 5,
+    "causal": 5,
+    "climax_relevance": 4,
+    "resolution_relevance": 4
+   },
+   "emotional_impact": "medium",
+   "characters_involved": [
+    "ren",
+    "ama",
+    "father"
+   ],
+   "causal_dependencies": [
+    "B001"
+   ],
+   "pays_off": [
+    "B001"
+   ],
+   "knowledge_changes": [
+    {
+     "character_id": "ren",
+     "learns": "Ama says she left because their father sold the island."
+    }
+   ],
+   "must_preserve": true,
+   "estimated_duration_sec": 4,
+   "reason_for_duration": "A short fragment from the letter gives Ren a reason to confront Tess."
+  },
+  {
+   "beat_id": "B003",
+   "scene_id": null,
+   "event": "Ren confronts Tess, the soft-spoken engineer who bought the island.",
+   "narrative_role": "rising_action",
+   "importance": "major",
+   "importance_scores": {
+    "plot": 4,
+    "character": 4,
+    "emotion": 3,
+    "conflict": 5,
+    "causal": 4,
+    "climax_relevance": 5,
+    "resolution_relevance": 2
+   },
+   "emotional_impact": "medium",
+   "characters_involved": [
+    "ren",
+    "tess"
+   ],
+   "causal_dependencies": [
+    "B002"
+   ],
+   "pays_off": [],
+   "knowledge_changes": [],
+   "must_preserve": true,
+   "estimated_duration_sec": 3,
+   "reason_for_duration": "One accusation establishes whom Ren blames."
+  },
+  {
+   "beat_id": "B004",
+   "scene_id": null,
+   "event": "Tess reveals that selling the island was Ama's idea, meant to pay their father's debts.",
+   "narrative_role": "turning_point",
+   "importance": "critical",
+   "importance_scores": {
+    "plot": 5,
+    "character": 5,
+    "emotion": 4,
+    "conflict": 5,
+    "causal": 5,
+    "climax_relevance": 5,
+    "resolution_relevance": 4
+   },
+   "emotional_impact": "high",
+   "characters_involved": [
+    "ren",
+    "tess",
+    "ama",
+    "father"
+   ],
+   "causal_dependencies": [
+    "B002",
+    "B003"
+   ],
+   "pays_off": [
+    "B002",
+    "B003"
+   ],
+   "knowledge_changes": [
+    {
+     "character_id": "ren",
+     "learns": "Ama proposed the sale to pay their father's debts."
+    }
+   ],
+   "must_preserve": true,
+   "estimated_duration_sec": 5,
+   "reason_for_duration": "Give Tess's quiet reply time to land; both Ama's agency and her reason matter."
+  },
+  {
+   "beat_id": "B005",
+   "scene_id": null,
+   "event": "Ren realizes Ama never abandoned him.",
+   "narrative_role": "turning_point",
+   "importance": "critical",
+   "importance_scores": {
+    "plot": 4,
+    "character": 5,
+    "emotion": 5,
+    "conflict": 4,
+    "causal": 5,
+    "climax_relevance": 5,
+    "resolution_relevance": 5
+   },
+   "emotional_impact": "high",
+   "characters_involved": [
+    "ren",
+    "ama"
+   ],
+   "causal_dependencies": [
+    "B004"
+   ],
+   "pays_off": [
+    "B001",
+    "B002"
+   ],
+   "knowledge_changes": [
+    {
+     "character_id": "ren",
+     "learns": "Ama's departure was not an abandonment of him."
+    }
+   ],
+   "must_preserve": true,
+   "estimated_duration_sec": 2,
+   "reason_for_duration": "Hold on Ren after Tess's reply rather than explaining his realization aloud."
+  },
+  {
+   "beat_id": "B006",
+   "scene_id": null,
+   "event": "During the storm, Ren chooses to keep the lighthouse burning so Tess's supply boat can land.",
+   "narrative_role": "climax",
+   "importance": "critical",
+   "importance_scores": {
+    "plot": 5,
+    "character": 5,
+    "emotion": 5,
+    "conflict": 5,
+    "causal": 5,
+    "climax_relevance": 5,
+    "resolution_relevance": 5
+   },
+   "emotional_impact": "high",
+   "characters_involved": [
+    "ren",
+    "tess"
+   ],
+   "causal_dependencies": [
+    "B003",
+    "B005"
+   ],
+   "pays_off": [
+    "B001",
+    "B003",
+    "B005"
+   ],
+   "knowledge_changes": [],
+   "must_preserve": true,
+   "estimated_duration_sec": 7,
+   "reason_for_duration": "Make clear whose boat needs the light, then give Ren's choice room to register."
+  },
+  {
+   "beat_id": "B007",
+   "scene_id": null,
+   "event": "At dawn, Ama's boat follows the light home.",
+   "narrative_role": "resolution",
+   "importance": "critical",
+   "importance_scores": {
+    "plot": 5,
+    "character": 4,
+    "emotion": 5,
+    "conflict": 3,
+    "causal": 0,
+    "climax_relevance": 3,
+    "resolution_relevance": 5
+   },
+   "emotional_impact": "high",
+   "characters_involved": [
+    "ren",
+    "ama"
+   ],
+   "causal_dependencies": [
+    "B001",
+    "B005",
+    "B006"
+   ],
+   "pays_off": [
+    "B001",
+    "B005",
+    "B006"
+   ],
+   "knowledge_changes": [],
+   "must_preserve": true,
+   "estimated_duration_sec": 6,
+   "reason_for_duration": "Hold the dawn image long enough to distinguish Ama's boat from the supply boat and let her return sink in."
+  }
+ ],
+ "structure": {
+  "setup": [
+   "B001"
+  ],
+  "inciting_incident": "B002",
+  "rising_action": [
+   "B003"
+  ],
+  "turning_points": [
+   "B004",
+   "B005"
+  ],
+  "climax": "B006",
+  "falling_action": [],
+  "resolution": [
+   "B007"
+  ]
+ },
+ "climax": {
+  "beat_id": "B006",
+  "kind": "decision",
+  "reason": "Tess's revelation changes what Ren believes, but keeping the light on for the person he blamed shows what he does with that knowledge. Ama's return is the payoff, not the choice."
+ },
+ "adaptation": {
+  "target_duration_sec": 30,
+  "strategy": "Open on the hidden letter, then cut straight from Ama's explanation to Ren confronting Tess. Put the sale and its motive in one quiet reply, hold on Ren's reaction, then carry the lighthouse beam from the storm to Ama's return at dawn.",
+  "kept_beat_ids": [
+   "B001",
+   "B002",
+   "B003",
+   "B004",
+   "B005",
+   "B006",
+   "B007"
+  ],
+  "compressed": [
+   {
+    "beat_ids": [
+     "B001",
+     "B002"
+    ],
+    "into": "In the lamp room, Ren discovers Ama's hidden letter and reads the line linking her departure to the sale.",
+    "reason": "The discovery and its consequence fit in one opening moment."
+   },
+   {
+    "beat_ids": [
+     "B003",
+     "B004",
+     "B005"
+    ],
+    "into": "Ren's accusation draws a quiet correction from Tess, followed by a brief hold on his changed expression.",
+    "reason": "One exchange establishes the blame, overturns it, and lets the audience see Ren take in the truth."
+   }
+  ],
+  "dropped": [],
+  "allocation": [
+   {
+    "section": "setup",
+    "seconds": 3,
+    "beat_ids": [
+     "B001"
+    ],
+    "reason": "Establish Ren, the lamp room, and the hidden letter."
+   },
+   {
+    "section": "inciting_incident",
+    "seconds": 4,
+    "beat_ids": [
+     "B002"
+    ],
+    "reason": "Make Ama's stated reason for leaving clear."
+   },
+   {
+    "section": "rising_action",
+    "seconds": 10,
+    "beat_ids": [
+     "B003",
+     "B004",
+     "B005"
+    ],
+    "reason": "Move from accusation through revelation to Ren's realization."
+   },
+   {
+    "section": "climax",
+    "seconds": 7,
+    "beat_ids": [
+     "B006"
+    ],
+    "reason": "Show Ren keeping the light on for Tess's supply boat."
+   },
+   {
+    "section": "resolution",
+    "seconds": 6,
+    "beat_ids": [
+     "B007"
+    ],
+    "reason": "Let Ama's boat following the same light home close the story."
+   }
+  ],
+  "total_sec": 30,
+  "tradeoffs": [
+   "Tess's engineering background and the family's history get little screen time.",
+   "Ren's realization must read in his reaction and his next action; there is no time for a spoken reconciliation."
+  ]
+ }
+}

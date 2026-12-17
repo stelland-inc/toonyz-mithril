@@ -23,6 +23,16 @@ class Usage:
     output_tokens: int
     total_tokens: int
     thinking_tokens: int = 0
+    # 12-17 (cost ledger contract): the provider's own breakdown, when it reports one. ``cached_input_tokens`` and
+    # ``input_image_tokens`` are parts of ``input_tokens``; ``reasoning_tokens`` is part of ``output_tokens`` (OpenAI,
+    # Anthropic) — unlike Gemini's ``thinking_tokens``, which are billed on top. ``provider``/``model`` name what
+    # actually answered; ``request_id`` is the provider's id for the call, for reconciliation with its bill.
+    cached_input_tokens: int = 0
+    reasoning_tokens: int = 0
+    input_image_tokens: int = 0
+    provider: str | None = None
+    model: str | None = None
+    request_id: str | None = None
 
     @classmethod
     def from_gemini(cls, usage_metadata: Any) -> "Usage":
@@ -57,7 +67,22 @@ class Usage:
         prompt = getattr(usage, "prompt_tokens", 0) or 0
         output = getattr(usage, "completion_tokens", 0) or 0
         total = getattr(usage, "total_tokens", 0) or (prompt + output)
-        return cls(input_tokens=prompt, output_tokens=output, total_tokens=total)
+        prompt_details = getattr(usage, "prompt_tokens_details", None)
+        output_details = getattr(usage, "completion_tokens_details", None)
+
+        def _int(obj: Any, name: str) -> int:
+            value = getattr(obj, name, 0) if obj is not None else 0
+            return value if isinstance(value, int) else 0
+
+        return cls(
+            input_tokens=prompt,
+            output_tokens=output,
+            total_tokens=total,
+            cached_input_tokens=_int(prompt_details, "cached_tokens"),
+            reasoning_tokens=_int(output_details, "reasoning_tokens"),
+            input_image_tokens=_int(prompt_details, "image_tokens"),
+            provider="openai",
+        )
 
 
 class LLMProvider(ABC):
