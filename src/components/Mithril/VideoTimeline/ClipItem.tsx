@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
 import { Copy, Trash2, Blend, GripHorizontal, Music } from "lucide-react";
 import { NativeSelect, cn } from "@/ui";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { TimelineClip } from "./mockClips";
 import { clampTrimIn, clampTrimOut } from "./useTimelinePlayback";
 import { buildTrimSnapPoints, resolveSnap } from "./snapping";
@@ -63,6 +64,7 @@ export default function ClipItem({
   canDelete,
   onReorderCommit,
 }: ClipItemProps) {
+  const { t } = useLanguage();
   const dragControls = useDragControls();
   const [previewTrim, setPreviewTrim] = useState<TrimValues | null>(null);
   const effectiveTrim = previewTrim ?? { trimIn: clip.trimIn, trimOut: clip.trimOut };
@@ -112,8 +114,8 @@ export default function ClipItem({
           onDuplicate(clip.id);
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        title="Duplicate clip"
-        aria-label="Duplicate clip"
+        title={t("video_timeline_duplicate")}
+        aria-label={t("video_timeline_duplicate")}
         className={cn(clipButton, "absolute right-0.5 top-0.5 z-20")}
       >
         <Copy size={10} />
@@ -128,8 +130,8 @@ export default function ClipItem({
               onFadeToggle(clip.id);
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            title="Fade in/out"
-            aria-label="Fade in/out"
+            title={t("video_timeline_fade")}
+            aria-label={t("video_timeline_fade")}
             aria-pressed={fadeOn}
             className={cn(clipButton, fadeOn && "bg-brand/40 text-ink hover:bg-brand/50 hover:text-ink")}
           >
@@ -143,8 +145,8 @@ export default function ClipItem({
                 onMusicMuteToggle(clip.id);
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              title={clip.musicMuted ? "Music is off on this clip" : "Music plays on this clip"}
-              aria-label="Music on this clip"
+              title={clip.musicMuted ? t("video_timeline_music_off") : t("video_timeline_music_on")}
+              aria-label={t("video_timeline_music_clip")}
               aria-pressed={!clip.musicMuted}
               className={`flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-white/20 ${
                 clip.musicMuted ? "text-white/40 line-through hover:text-white" : "bg-[#619CD1]/40 text-white"
@@ -161,8 +163,8 @@ export default function ClipItem({
               onDelete(clip.id);
             }}
             onPointerDown={(e) => e.stopPropagation()}
-            title="Delete clip"
-            aria-label="Delete clip"
+            title={t("video_timeline_delete")}
+            aria-label={t("video_timeline_delete")}
             className={cn(
               clipButton,
               "hover:bg-status-failed/30 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-subtle"
@@ -186,7 +188,8 @@ export default function ClipItem({
               value={rate}
               onChange={(e) => onRateChange(clip.id, Number(e.target.value))}
               onPointerDown={(e) => e.stopPropagation()}
-              title="Playback speed"
+              title={t("video_timeline_speed")}
+              aria-label={t("video_timeline_speed")}
               className={clipSelect}
               wrapperClassName={clipSelectWrapper}
             >
@@ -203,13 +206,14 @@ export default function ClipItem({
               value={volume}
               onChange={(e) => onVolumeChange(clip.id, Number(e.target.value))}
               onPointerDown={(e) => e.stopPropagation()}
-              title="Volume"
+              title={t("video_timeline_volume")}
+              aria-label={t("video_timeline_volume")}
               className={clipSelect}
               wrapperClassName={clipSelectWrapper}
             >
               {VOLUME_OPTIONS.map((v) => (
                 <option key={v} value={v}>
-                  {v === 0 ? "Mute" : `${Math.round(v * 100)}%`}
+                  {v === 0 ? t("video_timeline_mute") : `${Math.round(v * 100)}%`}
                 </option>
               ))}
             </NativeSelect>
