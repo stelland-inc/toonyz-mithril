@@ -141,6 +141,7 @@ async def test_no_pictures_goes_to_generations(openai_on):
                                                                    aspect_ratio="9:16"), api_key="")
     sent = _Client.sent[0]
     assert sent["url"].endswith("/images/generations") and sent["json"]["size"] == "768x1376"
+    assert sent["json"]["n"] == 1  # a number, not the form's text
 
 
 @pytest.mark.asyncio

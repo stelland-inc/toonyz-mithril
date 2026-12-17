@@ -125,7 +125,7 @@ class OpenAIImageProvider(ImageProvider):
                                               data=form, files=files)
                 else:
                     reply = await client.post(f"{API}/generations", headers={"Authorization": f"Bearer {key}"},
-                                              json=form)
+                                              json={**form, "n": 1})  # JSON wants a number
         latency_ms = (time.monotonic() - started) * 1000
         if reply.status_code != 200:
             self._fail(reply, request, latency_ms)

@@ -106,7 +106,8 @@ export async function callOpenAIImage(params: {
     reply = await fetch(`${API}/generations`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(fields),
+      // JSON wants a number for n (a form field is text; the edits path above sends it as one)
+      body: JSON.stringify({ ...fields, n: 1 }),
     });
   }
   const body = (await reply.json().catch(() => ({}))) as {

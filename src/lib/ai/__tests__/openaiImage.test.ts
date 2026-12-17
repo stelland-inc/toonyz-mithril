@@ -89,6 +89,21 @@ describe('openaiImage', () => {
     expect(reply.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data).toBe(PNG_B64);
   });
 
+  it('a request with no pictures goes to generations as JSON, with n a number', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: [{ b64_json: PNG_B64 }], usage: {} }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    await callGeminiImage({ apiKey: 'k', params: { model: 'm', contents: 'a kitchen', config: {} } });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
+    expect(url).toBe('https://api.openai.com/v1/images/generations');
+    const sent = JSON.parse(init.body);
+    expect(sent.n).toBe(1);
+    expect(sent.prompt).toBe('a kitchen');
+  });
+
   it('an error names the status and is not retried', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: false,
