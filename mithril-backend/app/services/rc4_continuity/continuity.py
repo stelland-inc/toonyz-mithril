@@ -261,7 +261,8 @@ class Reader:
             return []
         hits = _knowledge_hits(character, text, position[1], self.timeline, self.beats, self.name_words)
         return [_warning(KNOWLEDGE_BEFORE_LEARNED, ref, {
-            "characterId": character, "fact": h["learns"], "learnedIn": h["beatId"], "sceneId": scene_id,
+            "characterId": character, "name": self.names.get(character, character), "fact": h["learns"],
+            "learnedIn": h["beatId"], "learnedInSceneIds": list(h["sceneIds"]), "sceneId": scene_id,
             "words": h["words"], "source": source,
         }, name=self.names.get(character, character), fact=h["learns"], scene=self.numbers.get(scene_id, scene_id))
             for h in hits]
@@ -303,12 +304,13 @@ class Reader:
                     continue  # validate_plan names unknown ids; nothing to say here
                 index, setup = raw[target]
                 words = {"setup": story._attr(setup, "event") or target, "payoff": beat.event}
+                # The events too, so the page words the sentence itself; the scenes say where the pay-off is.
+                detail = {"setup": target, "payoff": beat.beat_id, "setupEvent": words["setup"],
+                          "payoffEvent": words["payoff"], "sceneIds": list(beat.scene_ids)}
                 if index > beat.index:
-                    out.append(_warning(PAYOFF_BEFORE_SETUP, beat.beat_id, {"setup": target, "payoff": beat.beat_id},
-                                        **words))
+                    out.append(_warning(PAYOFF_BEFORE_SETUP, beat.beat_id, detail, **words))
                 elif target not in shown and target not in carried:
-                    out.append(_warning(PAYOFF_SETUP_MISSING, beat.beat_id, {"setup": target, "payoff": beat.beat_id},
-                                        **words))
+                    out.append(_warning(PAYOFF_SETUP_MISSING, beat.beat_id, detail, **words))
         return out
 
     def emotions(self) -> list[dict[str, Any]]:
@@ -335,7 +337,9 @@ class Reader:
 
     def check_emotions(self) -> list[dict[str, Any]]:
         lookup = {b.beat_id: b for b in self.beats}
-        return [_warning(EMOTION_WITHOUT_CAUSE, e["beatId"], {"beatId": e["beatId"]}, event=lookup[e["beatId"]].event)
+        return [_warning(EMOTION_WITHOUT_CAUSE, e["beatId"], {
+            "beatId": e["beatId"], "event": lookup[e["beatId"]].event, "sceneIds": list(e["sceneIds"])},
+            event=lookup[e["beatId"]].event)
                 for e in self.emotions() if e["_jump"] and not e["_supported"]]
 
     def transitions(self) -> list[dict[str, Any]]:
