@@ -94,6 +94,7 @@ import { FramesNeedLook } from "./FramesNeedLook";
 import { VisualQaLine } from "./VisualQaLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { IssueList } from "./DirectionReviewRail";
+import { jobFailureText } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -1081,7 +1082,7 @@ function PlanDetail({
 
   const handleJobUpdate = useCallback((update: Rc3ClipJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setClipError(`${update.shotId ?? ""}: ${update.error ?? update.status}`);
+      setClipError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${jobFailureText(update.error ?? update.status)}`);
     }
   }, []);
 
@@ -1181,7 +1182,7 @@ function PlanDetail({
     setClipError(null);
     const response = await submitJob(shotId, false);
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(`${shotId}: ${response.error ?? ""}`);
+    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${response.error ?? ""}`);
   };
 
   // CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video; the server checks
@@ -1201,7 +1202,7 @@ function PlanDetail({
     setClipError(null);
     const response = await submitJob(shotId, false, { reason: "re-voiced by the PD" });
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(`${shotId}: ${response.error ?? ""}`);
+    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${response.error ?? ""}`);
   };
 
   // Play-in-order: the current clips of the plan, in direction order, in one player (R8).
@@ -1814,7 +1815,7 @@ export function VideoSection({
 
   const handleJobUpdate = useCallback((update: Rc3VideoRequestJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setJobError(update.error ?? update.status);
+      setJobError(jobFailureText(update.error ?? update.status));
     }
   }, []);
 

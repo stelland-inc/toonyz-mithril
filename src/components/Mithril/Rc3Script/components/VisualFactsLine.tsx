@@ -6,6 +6,7 @@ import { interpolate } from "@/lib/i18n";
 import { Button } from "@/features/studio/StudioButton";
 import type { Rc3VisualFacts } from "../../services/firestore/types";
 import { StoryGradeNote, StoryVerdictLabel } from "./StoryVerdictLabel";
+import { jobFailureText } from "@/lib/credits/refusal";
 
 /**
  * Fact authority, Slice 5: the keyframe checked against the approved facts (door swing and hinge, camera angle, hair
@@ -53,7 +54,7 @@ export function VisualFactsLine({
     facts.status === "redraw"
       ? t("rc3_facts_check_redraw")
       : facts.status === "unchecked"
-        ? interpolate(t("rc3_facts_check_unchecked"), { error: facts.error ?? "" })
+        ? interpolate(t("rc3_facts_check_unchecked"), { error: jobFailureText(facts.error) })
         : interpolate(t("rc3_facts_check_failed"), { n: String(findings.length) });
   const submit = async () => {
     if (!onAccept || !reason.trim()) return;

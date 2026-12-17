@@ -84,6 +84,7 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
+import { jobFailureText } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -313,7 +314,7 @@ function FrameCard({
         )}
         {status === "done" && frame?.previousShot?.shotId && (
           <span className="text-xs text-ink-muted" data-testid={`frame-after-${shotId}`}>
-            {interpolate(t("rc3_storyboard_drawn_after"), { shot: frame.previousShot.shotId })}
+            {interpolate(t("rc3_storyboard_drawn_after"), { shot: shotLabel(t, frame.previousShot.shotId) })}
           </span>
         )}
         {busy && <Loader2 className="h-3 w-3 animate-spin text-brand-strong" />}
@@ -443,11 +444,11 @@ function FrameCard({
                   className="gap-2"
                   onClick={() => onRedraw(shotId, true)}
                   disabled={busy || redrawing || heldBy.length > 0 || onHold}
-                  title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.join(", ") })}
+                  title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.map((id) => shotLabel(t, id)).join(", ") })}
                   data-testid={`frame-redraw-following-${shotId}`}
                 >
                   <RefreshCw className="h-4 w-4" />
-                  {interpolate(t("rc3_storyboard_redraw_following"), { last: laterShots[laterShots.length - 1] })}
+                  {interpolate(t("rc3_storyboard_redraw_following"), { last: shotLabel(t, laterShots[laterShots.length - 1]) })}
                   {costOf(1 + laterShots.length)}
                 </Button>
               )}
@@ -530,8 +531,7 @@ function FrameCard({
             <h5 className={sectionTitle}>{t("rc3_storyboard_frame_beats")}</h5>
             <ul className="space-y-2">
               {shot.primary_beat_ids.map((beatId) => (
-                <li key={beatId} className="rounded-xl border-l-2 border-brand-strong/50 bg-white/[0.03] px-4 py-2.5 text-sm leading-relaxed text-ink">
-                  <span className="mr-2 font-mono text-[10px] text-ink-subtle">{beatId}</span>
+                <li key={beatId} title={beatId} className="rounded-xl border-l-2 border-brand-strong/50 bg-white/[0.03] px-4 py-2.5 text-sm leading-relaxed text-ink">
                   {beatTexts[beatId] ?? ""}
                 </li>
               ))}
@@ -743,7 +743,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     if (update.status === "failed" || update.status === "cancelled") {
       // Fact authority (review M6): a fact hold is named in plain words (its tasks show on the shot's card).
       const held = String(update.error ?? "").startsWith("FACT_GATE_HOLD");
-      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : (update.error ?? update.status)}`);
+      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : jobFailureText(update.error ?? update.status)}`);
     }
   }, [t]);
 
@@ -767,7 +767,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     setFrameError(null);
     const response = following ? await submitJob(shotId, { redrawFollowing: true }) : await submitJob(shotId);
     setSubmittingShot(null);
-    if (!response.success) setFrameError(`${shotId}: ${response.error ?? ""}`);
+    if (!response.success) setFrameError(`${shotLabel(t, shotId)}: ${response.error ?? ""}`);
   };
 
   // #1120: what keeps each frame from the video plan, read from the server.
@@ -1382,7 +1382,7 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
 
   const handleJobUpdate = useCallback((update: Rc3StoryboardJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setJobError(update.error ?? update.status);
+      setJobError(jobFailureText(update.error ?? update.status));
     }
   }, []);
 

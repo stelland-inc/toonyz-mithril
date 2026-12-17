@@ -70,3 +70,18 @@ describe('CC-3 (Phase A review M-3): a job refused because Step 3 changed', () =
     expect(submitFailureText({ error: '' }, 'fallback', 'ko')).toBe('fallback');
   });
 });
+
+describe('jobFailureText', () => {
+  it('says a provider limit and a time-out in plain words, and hides developer lines', async () => {
+    const { jobFailureText } = await import('./refusal');
+    expect(jobFailureText('RuntimeError: Quota exceeded. Please check your API usage.', 'en')).toBe(
+      'The drawing or video service reached its usage limit, so this was not finished. Try again later.'
+    );
+    expect(jobFailureText('deadline exceeded after 600s', 'en')).toMatch(/took too long/);
+    expect(jobFailureText('KeyError: shot_facts', 'en')).toBe('This could not be finished. Try again.');
+    expect(jobFailureText('failed', 'en')).toBe('This could not be finished. Try again.');
+    expect(jobFailureText('The door is shut in this shot but open in the last one.', 'en')).toBe(
+      'The door is shut in this shot but open in the last one.'
+    );
+  });
+});

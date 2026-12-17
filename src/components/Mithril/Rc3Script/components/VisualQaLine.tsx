@@ -4,6 +4,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { Rc3VisualQa } from "../../services/firestore/types";
 import { StoryGradeNote, StoryVerdictLabel } from "./StoryVerdictLabel";
+import { jobFailureText } from "@/lib/credits/refusal";
 
 /**
  * Batch 6 (warn-only): what the vision model found when it checked a keyframe or a clip against
@@ -15,7 +16,7 @@ export function VisualQaLine({ check, testId }: { check: Rc3VisualQa | null | un
   if (check.level === null || check.error) {
     return (
       <p className="text-xs text-ink-muted" data-testid={testId}>
-        {interpolate(t("rc3_visual_qa_not_run"), { error: check.error ?? "" })}
+        {interpolate(t("rc3_visual_qa_not_run"), { error: jobFailureText(check.error) })}
       </p>
     );
   }

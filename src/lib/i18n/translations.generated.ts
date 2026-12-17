@@ -6679,6 +6679,9 @@ export const TRANSLATIONS = {
   whats_left_open: { ko: "열기", en: "Open" },
   whats_left_here: { ko: "지금 단계", en: "You are here" },
   rc3_storyboard_check_errors_plain: { ko: "스토리보드 자동 검사 중 {n}개를 통과하지 못했습니다. 스토리보드를 다시 만들어 주세요. 기술 정보에 실패한 항목이 있습니다.", en: "{n} of the storyboard's automatic checks did not pass. Make the storyboard again; the technical details list what failed." },
+  error_job_failed_generic: { ko: "이 작업을 끝내지 못했습니다. 다시 시도해 주세요.", en: "This could not be finished. Try again." },
+  error_provider_quota: { ko: "그림·영상 서비스의 사용 한도에 걸려 끝내지 못했습니다. 잠시 후 다시 시도해 주세요.", en: "The drawing or video service reached its usage limit, so this was not finished. Try again later." },
+  error_provider_timeout: { ko: "서비스 응답이 너무 늦어 끝내지 못했습니다. 다시 시도해 주세요.", en: "The service took too long to answer, so this was not finished. Try again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

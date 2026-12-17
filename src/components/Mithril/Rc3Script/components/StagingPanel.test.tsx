@@ -173,7 +173,7 @@ describe('StagingPanel (batch 3)', () => {
     };
     show(doc);
     expect(screen.getByTestId('staging-vocal-S03').textContent).toBe(
-      ` — ${interpolate(t('rc3_staging_sound_vocal'), { cues: `S03_SH010 C_NARIN ${t('rc3_vocal_kind_gasp')}` })}`
+      ` — ${interpolate(t('rc3_staging_sound_vocal'), { cues: `${interpolate(t('rc3_shot_label'), { scene: '3', shot: '10' })} Narin ${t('rc3_vocal_kind_gasp')}` })}`
     );
   });
 
@@ -203,7 +203,7 @@ describe('StagingPanel (batch 3)', () => {
     expect(screen.getByTestId('staging-sound-S03').textContent).toBe(
       interpolate(t('rc3_staging_sound'), { where: 'a narrow wet alley, night', music: 'ominous and tense' }) +
         ' — ' +
-        interpolate(t('rc3_staging_sound_foley'), { cues: 'S03_SH010 a rusted back door opening' })
+        interpolate(t('rc3_staging_sound_foley'), { cues: `${interpolate(t('rc3_shot_label'), { scene: '3', shot: '10' })} a rusted back door opening` })
     );
     cleanup();
     show(direction({ soundPlan: sound, sceneGraphDigest: 'old' }));

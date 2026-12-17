@@ -27,8 +27,9 @@ import { StateReviewBlock, type StateReviewContext } from "./StateReviewBlock";
 import { SceneStartLine } from "./SceneStartLine";
 import { CheckLine } from "./CheckLine";
 import { sceneStartMode } from "@/lib/rc3/sceneStart";
-import { sceneLabel } from "../utils/shotLabels";
+import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { sceneOrder } from "../utils/stagePlan";
+import { spellId } from "../utils/entityLabels";
 
 /**
  * A scene's readable names, from its own entry and geography (characters, props, zones, openings). `labelOf`: the page's
@@ -73,7 +74,7 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
       {sound.foley.length > 0 && (
         <span>
           {" "}
-          — {interpolate(t("rc3_staging_sound_foley"), { cues: sound.foley.map((f) => `${f.shot_id} ${f.prompt}`).join("; ") })}
+          — {interpolate(t("rc3_staging_sound_foley"), { cues: sound.foley.map((f) => `${shotLabel(t, f.shot_id)} ${f.prompt}`).join("; ") })}
         </span>
       )}
       {(sound.vocal ?? []).length > 0 && (
@@ -82,7 +83,7 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
           —{" "}
           {interpolate(t("rc3_staging_sound_vocal"), {
             cues: (sound.vocal ?? [])
-              .map((v) => `${v.shot_id} ${v.entity_id} ${t(VOCAL_KIND_KEYS[v.kind] ?? "rc3_vocal_kind_gasp")}`)
+              .map((v) => `${shotLabel(t, v.shot_id)} ${spellId(v.entity_id)} ${t(VOCAL_KIND_KEYS[v.kind] ?? "rc3_vocal_kind_gasp")}`)
               .join("; "),
           })}
         </span>

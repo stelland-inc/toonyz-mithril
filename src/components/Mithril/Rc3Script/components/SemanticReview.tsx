@@ -11,6 +11,7 @@ import type { Rc3ReviewRepairStage, Rc3ReviewSeverity, Rc3Run, Rc3SemanticFindin
 import { useRc3SemanticReview, type SemanticReviewStartError } from "../hooks/useRc3SemanticReview";
 import { findLocations, groupFindings, semanticReviewView, type SemanticReviewView } from "../utils/semanticReview";
 import { useLocationLabel } from "./ReviewPanel";
+import { TechnicalDetails } from "./DirectionReviewRail";
 
 const SEVERITY_KEYS: Record<Rc3ReviewSeverity, TranslationKey> = {
   critical: "rc3_semantic_review_severity_critical",
@@ -221,7 +222,6 @@ function Finding({
   const places = useMemo(() => findLocations(script, finding.location), [script, finding.location]);
   return (
     <li className="space-y-1 rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5 text-sm">
-      <p className="text-xs text-ink-subtle">{finding.location}</p>
       <p className="leading-relaxed text-ink">{finding.observation}</p>
       <p className="text-xs leading-relaxed text-ink-muted">
         {interpolate(t("rc3_semantic_review_fix"), { fix: finding.suggested_fix })}
@@ -244,6 +244,7 @@ function Finding({
           ))}
         </div>
       )}
+      {finding.location && <TechnicalDetails label={t("rc3_state_review_details")}>{finding.location}</TechnicalDetails>}
     </li>
   );
 }
