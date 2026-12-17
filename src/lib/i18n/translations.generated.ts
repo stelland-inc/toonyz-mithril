@@ -2799,7 +2799,6 @@ export const TRANSLATIONS = {
   rc3_script_source_part: { ko: "파트 {n}", en: "Part {n}" },
   rc3_script_no_source: { ko: "아직 원작 글이 없습니다. 먼저 ‘원작 준비’ 단계에서 원작을 올려 주세요.", en: "There is no story text yet. Upload the story in the Story setup step first." },
   rc3_script_target_duration: { ko: "길이(초)", en: "Length (seconds)" },
-  rc3_script_style: { ko: "화풍", en: "Art style" },
   rc3_script_conditions: { ko: "작성 지침", en: "Notes for the writer" },
   rc3_script_conditions_hint: { ko: "꼭 들어갈 사건, 숨길 내용, 넣으면 안 되는 내용을 평범한 문장으로 적어 주세요.", en: "In plain sentences: what must happen, what stays secret, and what must not be added." },
   rc3_script_allow_voiceover: { ko: "내레이션 허용", en: "Allow narration" },
@@ -3233,7 +3232,7 @@ export const TRANSLATIONS = {
   rc3_sheets_draw: { ko: "그리기", en: "Draw" },
   rc3_sheets_redraw: { ko: "다시 그리기", en: "Redraw" },
   rc3_sheets_draw_new: { ko: "새로 그리기", en: "Draw new" },
-  rc3_sheets_no_style_hint: { ko: "아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다. 위 ‘화풍 기준’에 기준 이미지를 올려 주세요.", en: "No art style is set, so drawings may look like photos. Upload reference images under “Art style” above." },
+  rc3_sheets_no_style_hint: { ko: "아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다. 위 ‘화풍 기준’에 기준 이미지를 올리거나 ‘그림 스타일’을 입력해 주세요.", en: "No art style is set, so drawings may look like photos. Upload reference images under “Art style” above, or enter a drawing style." },
   rc3_sheets_drawing: { ko: "그리는 중…", en: "Drawing…" },
   rc3_sheets_characters: { ko: "캐릭터", en: "Characters" },
   rc3_sheets_backgrounds: { ko: "배경", en: "Places" },
@@ -6351,6 +6350,13 @@ export const TRANSLATIONS = {
   mithril_output_language_keep_en: { ko: "영어 유지", en: "Keep English" },
   mithril_output_language_switch_ko: { ko: "한국어로 변경", en: "Switch to Korean" },
   mithril_output_language_switch_en: { ko: "영어로 변경", en: "Switch to English" },
+  rc3_script_genre: { ko: "장르", en: "Genre" },
+  rc3_script_genre_none: { ko: "선택한 장르가 없습니다", en: "No genre chosen" },
+  rc3_script_genre_change: { ko: "원작 준비에서 변경", en: "Change in Story setup" },
+  rc3_sheets_art_style: { ko: "그림 스타일", en: "Drawing style" },
+  rc3_sheets_art_style_hint: { ko: "설정화와 콘티 그림에 함께 쓰입니다. 바꾸면 다음에 그리는 설정화와 새로 만드는 콘티부터 적용됩니다.", en: "Used for both sheets and storyboard frames. A change applies to the next sheet you draw and the next new storyboard." },
+  rc3_sheets_art_style_apply: { ko: "적용", en: "Apply" },
+  rc3_sheets_art_style_failed: { ko: "저장하지 못했습니다. 다시 시도해 주세요.", en: "Couldn't save. Please try again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

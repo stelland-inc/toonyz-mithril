@@ -43,6 +43,7 @@ import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
+import ArtStyleField from '../components/ArtStyleField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -382,6 +383,15 @@ export default function Rc3SheetsStep() {
       {up.run && (
         <>
           <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
+          {step.projectId && (
+            // Keyed: typed, unsaved text never carries over to another project.
+            <ArtStyleField
+              key={step.projectId}
+              saved={step.artStyle ?? ''}
+              effective={sheets.styleText ?? ''}
+              onSave={step.saveArtStyle}
+            />
+          )}
           {step.projectId && (
             <StyleProfilePanel
               projectId={step.projectId}

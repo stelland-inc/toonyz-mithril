@@ -2987,6 +2987,7 @@ class JobQueueService:
             await runs.get_image_gen_settings(request.project_id),
             await runs.get_project(request.project_id),
             run.get("brief"),
+            art_style=await runs.get_rc3_art_style(request.project_id),
         )
         # #1023: an auto-start claims its per-version lock last, after every refusal and read.
         lock_key = None
@@ -7958,6 +7959,21 @@ class Rc3RunService:
             .get()
         )
         return snapshot.to_dict() if snapshot.exists else None
+
+    async def get_rc3_art_style(self, project_id: str) -> str:
+        """``rc3ArtStyle`` from ``settings/pipeline`` (#1156), "" when not set. Read only.
+
+        A failed read raises: falling back would pay for a storyboard in the wrong style.
+        """
+        snapshot = await (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("settings")
+            .document("pipeline")
+            .get()
+        )
+        value = (snapshot.to_dict() or {}).get("rc3ArtStyle") if snapshot.exists else None
+        return value if isinstance(value, str) else ""
 
     async def get_project(self, project_id: str) -> dict | None:
         """The project doc. Read only."""
