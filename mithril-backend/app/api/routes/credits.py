@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AdminUser, AuthenticatedUser
 from app.api.video_key_access import has_project_access
-from app.services.credits import get_credit_cost, get_credits_service, get_text_cost
+from app.services import cost_ledger
+from app.services.credits import get_credit_cost, get_credits_service
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,42 @@ OTHER_LABEL = "other"
 MAX_GRANT_USD = 10_000.0
 
 
+_COUNT = Field(default=None, ge=0, le=MAX_REPORTED_TOKENS)
+
+
+class AttemptUsage(BaseModel):
+    """12-17: one attempt's usage as the frontend reports it (``AiUsage``, CONTRACTS §2): cached and picture input are
+    parts of ``input_tokens``, OpenAI reasoning is part of ``output_tokens``, Gemini thoughts are billed on top."""
+
+    input_tokens: int | None = _COUNT
+    output_tokens: int | None = _COUNT
+    total_tokens: int | None = Field(default=None, ge=0, le=3 * MAX_REPORTED_TOKENS)
+    thinking_tokens: int | None = _COUNT
+    cached_input_tokens: int | None = _COUNT
+    reasoning_tokens: int | None = _COUNT
+    input_image_tokens: int | None = _COUNT
+    input_text_tokens: int | None = _COUNT
+    provider: str | None = Field(default=None, pattern=_LABEL)
+    model: str | None = Field(default=None, max_length=128)
+    request_id: str | None = Field(default=None, max_length=200)
+
+
+class ReportedAttempt(BaseModel):
+    """12-17: one provider attempt (CONTRACTS §6) of the reported call, retries and failures included."""
+
+    attempt: int = Field(ge=1, le=100)
+    provider: str | None = Field(default=None, pattern=_LABEL)
+    model: str | None = Field(default=None, max_length=128)
+    status: Literal["completed", "failed"]
+    usage: AttemptUsage | None = None
+    error: str | None = Field(default=None, max_length=500)
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    error_kind: Literal["timeout", "connection", "http", "invalid_reply", "refused"] | None = None
+    request_id: str | None = Field(default=None, max_length=200)
+    started_at: str | None = Field(default=None, max_length=40)
+    ended_at: str | None = Field(default=None, max_length=40)
+
+
 class RecordCreditRequest(BaseModel):
     """Phase 0 P0-4k (SR-34): every count is a whole number from 0 to ``MAX_REPORTED_TOKENS``, so the cost computed from
     them is never negative (a negative count booked a negative cost, which raised the caller's own balance)."""
@@ -67,11 +104,36 @@ class RecordCreditRequest(BaseModel):
     thinking_tokens: int = Field(default=0, ge=0, le=MAX_REPORTED_TOKENS)
     job_type: str = Field(pattern=_LABEL)
     provider_id: str = Field(default="gemini", pattern=_LABEL)
+    # 12-17: the provider that really answered when the frontend's router says (``AiUsage.provider``); the ledger
+    # record and the booking's provider follow it (through the closed set), the call site's ``provider_id`` otherwise.
+    provider: str | None = Field(default=None, pattern=_LABEL)
     project_id: str | None = Field(default=None, max_length=128)
     # "text" (default, token-based via get_text_cost) or "image" (flat
     # per-image cost via get_credit_cost, same table the job-queue image
     # handlers use) — direct synchronous image routes have no token usage.
     cost_kind: Literal["text", "image"] = "text"
+    # 12-17 (cost ledger), all optional so today's callers send the same body. The provider's own usage breakdown:
+    # cached and picture input are parts of ``input_tokens`` (OpenAI), reasoning is part of ``output_tokens``.
+    cached_input_tokens: int = Field(default=0, ge=0, le=MAX_REPORTED_TOKENS)
+    reasoning_tokens: int = Field(default=0, ge=0, le=MAX_REPORTED_TOKENS)
+    input_image_tokens: int | None = Field(default=None, ge=0, le=MAX_REPORTED_TOKENS)
+    input_text_tokens: int | None = Field(default=None, ge=0, le=MAX_REPORTED_TOKENS)
+    # An image call with token usage (OpenAI): priced from it, not from the flat per-image table.
+    image_input_tokens_total: int | None = Field(default=None, ge=0, le=MAX_REPORTED_TOKENS)
+    image_output_tokens: int | None = Field(default=None, ge=0, le=MAX_REPORTED_TOKENS)
+    # What the call was for (a free word, kept on the ledger record only, never a stats key).
+    task_type: str | None = Field(default=None, pattern=_LABEL)
+    request_id: str | None = Field(default=None, max_length=200)
+    # The caller's id for this call (with ``attempt``): a repeated report of the same call is booked once.
+    operation_key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:-]{1,128}$")
+    attempt: int = Field(default=1, ge=1, le=100)
+    # A failed call: "failed" with no usage is recorded on the ledger only (never charged); with usage it is charged.
+    status: Literal["completed", "failed"] = "completed"
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    error_kind: Literal["timeout", "connection", "http", "invalid_reply", "refused"] | None = None
+    # Every attempt of the call (CONTRACTS §6): one ledger record each; the completed and billed ones are charged, the
+    # others recorded only. Without it the body is one attempt, as before.
+    attempts: list[ReportedAttempt] | None = Field(default=None, max_length=10)
 
 
 class GrantRequest(BaseModel):
@@ -362,24 +424,149 @@ async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUse
     Spend-gate slice A6 (P4k-SW-1): the cost is computed from the labels as sent (so it is the base's), and the row is
     booked under them only when they are in ``DIRECT_CREDIT_LABELS``; any other label is booked as ``OTHER_LABEL``.
     """
-    cost = (
-        get_credit_cost(body.job_type, body.provider_id)
-        if body.cost_kind == "image"
-        else get_text_cost(body.model, body.input_tokens, body.output_tokens, body.thinking_tokens)
-    )
     project_id = body.project_id if body.project_id and await has_project_access(body.project_id, user) else "unknown"
     job_type, provider_id = _closed_label("job_type", body.job_type), _closed_label("provider_id", body.provider_id)
+    if body.provider and body.provider != body.provider_id:
+        provider_id = _closed_label("provider_id", body.provider)
+    job_id = f"direct-{uuid.uuid4()}"
+    records = (_attempt_records(body, user.uid, project_id, job_id, job_type) if body.attempts
+               else [_direct_record(body, user.uid, project_id, job_id, job_type)])
+    # Text: the usage priced as before (``get_text_cost``), with OpenAI's cached input at its own rate when reported;
+    # an unpriced model is booked at its provider's dearest known rate, flagged unknown (no longer a silent $0.01).
+    # Image: the flat per-image price as before, unless the caller reports the call's token usage.
+    total = 0.0
     credits_service = get_credits_service()
-    await credits_service.record_credit(
-        user_id=user.uid,
-        project_id=project_id,
-        job_id=f"direct-{uuid.uuid4()}",
-        job_type=job_type,
-        provider_id=provider_id,
-        cost_usd=cost,
-        update_job_doc=False,
+    for record in records:
+        if not record.charged:
+            # 12-17: a failed attempt that returned no usage: on the ledger only, never charged.
+            await cost_ledger.record_operation(record)
+            continue
+        cost = record.cost_usd
+        total += cost
+        with cost_ledger.ledger_scope(record):
+            await credits_service.record_credit(
+                user_id=user.uid,
+                project_id=project_id,
+                job_id=job_id,
+                job_type=job_type,
+                provider_id=provider_id,
+                cost_usd=cost,
+                update_job_doc=False,
+            )
+    return {"recorded": True, "cost_usd": round(total, 6)}
+
+
+def _attempt_records(body: RecordCreditRequest, uid: str, project_id: str, job_id: str,
+                     job_type: str) -> list[cost_ledger.CostRecord]:
+    """12-17: one record per reported attempt (CONTRACTS §6). A completed attempt that carries no usage of its own takes
+    the body's usage (the call's), so a caller that reports usage once is still priced from it."""
+    task = body.task_type or body.job_type
+    ctx = cost_ledger.CostContext(
+        project_id=project_id, user_id=uid, job_type=job_type, task=task,
+        call_key=f"{uid}:{body.operation_key}" if body.operation_key else uuid.uuid4().hex,
     )
-    return {"recorded": True, "cost_usd": round(cost, 6)}
+    body_usage = _body_usage(body)
+    has_body_usage = (body.input_tokens + body.output_tokens + body.thinking_tokens) > 0 or bool(
+        body.image_output_tokens)
+    model = body.model or None
+    records: list[cost_ledger.CostRecord] = []
+    for reported in body.attempts or []:
+        attempt = reported.model_dump()
+        if attempt["usage"] is not None:
+            attempt["usage"] = {k: v for k, v in attempt["usage"].items() if v is not None}
+        elif reported.status == "completed" and has_body_usage:
+            attempt["usage"] = body_usage
+        a_model = reported.model or model
+        if body.cost_kind == "image":
+            if reported.status == "completed" and attempt["usage"] is None:
+                record = _direct_image_record(body, ctx.replace(attempt=reported.attempt), task)
+                record.operation_id = cost_ledger.operation_id(ctx, task=task, call_key=ctx.call_key,
+                                                               attempt=reported.attempt,
+                                                               request_id=reported.request_id)
+            else:
+                call = cost_ledger.image_call_from_usage(attempt["usage"] or {}, a_model)
+                [record] = cost_ledger.image_records(ctx, {**call, "attempts": [attempt]},
+                                                     provider=reported.provider or body.provider or body.provider_id, task=task,
+                                                     source="frontend")
+        else:
+            [record] = cost_ledger.records_from_attempts(ctx, [attempt], provider=body.provider or body.provider_id,
+                                                         model=a_model,
+                                                         task=task, source="frontend")
+        record.job_id = job_id
+        records.append(record)
+    return records
+
+
+def _body_usage(body: RecordCreditRequest) -> dict:
+    """The body's own counts as one usage dict (the ledger's snake_case shape)."""
+    if body.cost_kind == "image" and body.image_output_tokens is not None:
+        usage = {"input_tokens": body.image_input_tokens_total or 0, "output_tokens": body.image_output_tokens}
+        if body.input_image_tokens is not None:
+            usage["input_image_tokens"] = body.input_image_tokens
+        if body.input_text_tokens is not None:
+            usage["input_text_tokens"] = body.input_text_tokens
+    else:
+        usage = {"input_tokens": body.input_tokens, "output_tokens": body.output_tokens,
+                 "thinking_tokens": body.thinking_tokens, "reasoning_tokens": body.reasoning_tokens,
+                 "input_image_tokens": body.input_image_tokens or 0}
+    usage["cached_input_tokens"] = body.cached_input_tokens
+    if body.request_id:
+        usage["request_id"] = body.request_id
+    return usage
+
+
+def _direct_record(body: RecordCreditRequest, uid: str, project_id: str, job_id: str,
+                   job_type: str) -> cost_ledger.CostRecord:
+    """12-17 (cost ledger): the record of one call the frontend reports. With ``operation_key`` its id depends only on
+    the caller, the key and the attempt, so a repeated report is booked once; without it every report is new."""
+    task = body.task_type or body.job_type
+    ctx = cost_ledger.CostContext(
+        project_id=project_id, user_id=uid, job_type=job_type, task=task,
+        call_key=f"{uid}:{body.operation_key}" if body.operation_key else uuid.uuid4().hex,
+    )
+    usage = {"input_tokens": body.input_tokens, "output_tokens": body.output_tokens,
+             "thinking_tokens": body.thinking_tokens, "cached_input_tokens": body.cached_input_tokens,
+             "reasoning_tokens": body.reasoning_tokens, "input_image_tokens": body.input_image_tokens or 0,
+             "request_id": body.request_id}
+    has_usage = (body.input_tokens + body.output_tokens + body.thinking_tokens) > 0 or body.image_output_tokens
+    if body.status == "failed" and not has_usage:
+        attempt = {"attempt": body.attempt, "status": "failed", "http_status": body.http_status,
+                   "error_kind": body.error_kind, "request_id": body.request_id}
+        [record] = cost_ledger.records_from_attempts(ctx, [attempt], provider=body.provider or body.provider_id,
+                                                     model=body.model or None, task=task, source="frontend")
+    elif body.cost_kind == "image":
+        record = _direct_image_record(body, ctx, task)
+    else:
+        record = cost_ledger.text_record(ctx, provider=body.provider or body.provider_id, model=body.model or None,
+                                         usage=usage,
+                                         task=task, attempt=body.attempt, source="frontend")
+    if body.status == "failed" and record.status == cost_ledger.COMPLETED:
+        record.status = cost_ledger.FAILED_CHARGED  # a failed call that still returned usage was billed for it
+    record.job_id = job_id
+    record.provider_request_id = body.request_id or record.provider_request_id
+    record.http_status = body.http_status
+    record.error_kind = body.error_kind
+    return record
+
+
+def _direct_image_record(body: RecordCreditRequest, ctx: cost_ledger.CostContext, task: str) -> cost_ledger.CostRecord:
+    """An image call: priced from its token usage when the caller sends it (``image_output_tokens``), else at the
+    flat per-image price of its (job type, provider), exactly as before."""
+    model = body.model or None
+    served = body.provider or body.provider_id
+    if body.image_output_tokens is not None and model:
+        call = cost_ledger.image_call_from_usage(_body_usage(body), model)
+        records = cost_ledger.image_records(ctx.replace(attempt=body.attempt), {**call, "attempts": [
+            {"attempt": body.attempt, "status": "completed", "request_id": body.request_id}]},
+            provider=body.provider or body.provider_id, task=task, source="frontend")
+        return records[0]
+    record = cost_ledger.priced_record(
+        ctx.replace(attempt=body.attempt), provider=body.provider or body.provider_id, model=model,
+        cost_usd=get_credit_cost(body.job_type, served), estimated=True, task=task,
+        cost_source=cost_ledger.flat_image_quote(body.job_type, served).source, source="frontend",
+        request_id=body.request_id)
+    record.output_images = 1
+    return record
 
 
 def _closed_label(field: str, label: str) -> str:

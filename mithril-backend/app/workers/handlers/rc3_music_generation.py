@@ -23,10 +23,9 @@ from app.observability import bind_job_context
 from app.prompts.rc3_music import ACTIVE_RC3_MUSIC_BRIEF_PROMPT as BRIEF_PROMPT
 from app.prompts.rc3_music import RESPONSE_SCHEMA
 from app.providers.llm import get_llm_provider
-from app.services import elevenlabs_music, s3
-from app.services.credits import get_text_cost
+from app.services import cost_ledger, elevenlabs_music, s3
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
-from app.workers.handlers.rc3_calls import book_rc3_cost
+from app.workers.handlers.rc3_calls import book_rc3_cost, ledger_scope
 
 logger = logging.getLogger(__name__)
 
@@ -119,11 +118,11 @@ async def process_rc3_music(job_id: str) -> dict:
             reply, usage = await _write_brief(purposes, length_sec, settings.gemini_api_key)
         except Exception as exc:  # noqa: BLE001
             raise MusicFailedError("provider_error", f"Music brief failed: {type(exc).__name__}: {exc}") from exc
-        await book_rc3_cost(
-            job,
-            "gemini_text",
-            get_text_cost(BRIEF_PROMPT.model, usage.input_tokens, usage.output_tokens),
-        )
+        # 12-17 (cost ledger): one record with the brief's model and usage, booked as "gemini_text" as before.
+        brief = cost_ledger.text_record(cost_ledger.CostContext.from_job(job, task="rc3_music_brief"),
+                                        provider="gemini", model=BRIEF_PROMPT.model, usage=usage, source="rc3_music")
+        with ledger_scope(brief):
+            await book_rc3_cost(job, "gemini_text", brief.cost_usd)
         try:
             prompt, moods = rc3_music.parse_brief(reply if isinstance(reply, str) else _as_json(reply))
         except rc3_music.BriefError as exc:
@@ -145,7 +144,10 @@ async def process_rc3_music(job_id: str) -> dict:
         url = await s3.upload_binary_object(key, audio, content_type="audio/mpeg")
 
         cost = rc3_music.music_cost_usd(length_sec, settings.elevenlabs_music_cost_per_min)
-        await book_rc3_cost(job, "elevenlabs_music", cost)
+        with ledger_scope(cost_ledger.job_record(
+                job, provider="elevenlabs", model=rc3_music.MUSIC_MODEL_ID, task="music", cost_usd=cost,
+                estimated=True, seconds=length_sec, source="rc3_music")):
+            await book_rc3_cost(job, "elevenlabs_music", cost)
         latency_ms = int((time.monotonic() - started) * 1000)
         await update_track(
             {

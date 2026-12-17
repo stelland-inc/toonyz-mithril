@@ -1,6 +1,8 @@
 """Story Splitter generation task handler."""
 
 import logging
+import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -181,6 +183,9 @@ async def process_story_splitter(
         # It is OR'd, never AND'd: a job that asks for episode mode always gets it,
         # rather than silently falling back to a fixed part count.
         use_episode_mode = settings.episode_auto_split_enabled or bool(job.auto_episodes)
+        # 12-17 (cost ledger): the pass-2 analyses and batch summaries keep their usage here; they were never booked.
+        pass_usages: list[tuple[str, object]] = []
+        _PASS_USAGES.set(pass_usages)
 
         episode_outcome: _EpisodeSplitOutcome | None = None
         selection = None
@@ -229,6 +234,7 @@ async def process_story_splitter(
                 )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+        await _book_pass_usages(job, pass_usages)
 
         # Check for cancellation after AI call
         await check_cancellation(job_id)
@@ -692,6 +698,35 @@ async def _extract_candidates(
 
 
 
+# 12-17 (cost ledger): pass 2 (``_analyze_part``) and the batch summaries (``_summarize_batch_end``) return no usage to
+# their callers, so their paid calls were never booked. Each notes its usage in the job's list (set once per job by
+# ``process_story_splitter``; ``asyncio.gather`` copies the context, so concurrent analyses append to the same list),
+# and the job books them after its own calls.
+_PASS_USAGES: ContextVar[list[tuple[str, object]] | None] = ContextVar("story_splitter_pass_usages", default=None)
+
+
+def _note_pass_usage(stage: str, usage: object) -> None:
+    usages = _PASS_USAGES.get()
+    if usages is not None and usage is not None:
+        usages.append((stage, usage))
+
+
+async def _book_pass_usages(job: object, pass_usages: list[tuple[str, object]]) -> None:
+    """Book each noted pass call with its ledger record (``gemini_text``, as the job's other calls). Never raises."""
+    from app.services import cost_ledger
+
+    provider = settings.story_splitter_llm_provider
+    for stage, usage in pass_usages:
+        try:
+            ctx = cost_ledger.CostContext.from_job(job, task=stage)
+            record = cost_ledger.text_record(ctx, provider=provider, model=settings.story_splitter_llm_model,
+                                             usage=usage, task=stage, call_key=uuid.uuid4().hex,
+                                             source="story_splitter")
+            await cost_ledger.book(record, booking_provider_id=f"{provider}_text")
+        except Exception:
+            logger.warning(f"[STORY-SPLITTER] could not book a {stage} call", exc_info=True)
+
+
 async def _analyze_part(
     job_id: str,
     api_key: str,
@@ -734,7 +769,7 @@ async def _analyze_part(
 
     prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
     provider = get_llm_provider(settings.story_splitter_llm_provider)
-    result, _usage = await provider.generate_structured(
+    result, usage = await provider.generate_structured(
         settings.story_splitter_llm_model,
         prompt,
         response_schema,
@@ -745,6 +780,7 @@ async def _analyze_part(
             "prompt_version": ACTIVE_STORY_SPLITTER_PASS2_PROMPT.version,
         },
     )
+    _note_pass_usage("story_splitter_pass2", usage)
     try:
         await record_prompt_call(
             get_job_queue_service(), job_id,
@@ -1079,7 +1115,7 @@ async def _summarize_batch_end(
     prompt = f"다음은 방금 읽은 배치의 마지막 부분입니다:\n\n---\n{tail_text}\n---"
     try:
         provider = get_llm_provider(settings.story_splitter_llm_provider)
-        result, _usage = await provider.generate_structured(
+        result, usage = await provider.generate_structured(
             settings.story_splitter_llm_model,
             prompt,
             BATCH_SUMMARY_RESPONSE_SCHEMA,
@@ -1093,6 +1129,7 @@ async def _summarize_batch_end(
     except Exception:
         logger.warning("[STORY-SPLITTER] Batch continuity summary failed", exc_info=True)
         return previous_summary
+    _note_pass_usage("episode_batch_summary", usage)
 
     try:
         await record_prompt_call(

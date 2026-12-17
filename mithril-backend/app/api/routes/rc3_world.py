@@ -424,7 +424,8 @@ def _closest_aspect(image: bytes) -> str:
 
 
 async def _book_state_sheet(user_id: str, project_id: str, cost: float) -> None:
-    """Book one image edit. Never fails the request: the sheet exists."""
+    """Book one image edit. Never fails the request: the sheet exists. 12-17: the caller's ``ledger_scope`` gives the
+    cost-ledger record its model and usage."""
     try:
         from app.services.credits import get_credits_service
 
@@ -469,8 +470,13 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
     from app.workers.handlers.rc3_calls import image_call
 
-    cost = image_call()["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
-    await _book_state_sheet(user.uid, request.project_id, cost)
+    call = image_call()
+    cost = call["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
+    from app.services import cost_ledger
+
+    with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, STATE_SHEET_JOB_TYPE,
+                                                "state_sheet_image", call)):
+        await _book_state_sheet(user.uid, request.project_id, cost)
     validate_image_output(image)
     import uuid
 
@@ -592,8 +598,22 @@ def _profile_fields(raw: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def _image_ledger(user_id: str, project_id: str, job_type: str, task: str, call: dict[str, Any] | None) -> Any:
+    """12-17: the cost-ledger record of a picture this route drew (None without ``call``)."""
+    if call is None:
+        return None
+    import uuid as _uuid
+
+    from app.services import cost_ledger
+    from app.workers.handlers.rc3_calls import image_ledger
+
+    return image_ledger(None, draw_provider_id(), task=task, call=call, ctx=cost_ledger.CostContext(
+        project_id=project_id, user_id=user_id, job_type=job_type, task=task, call_key=_uuid.uuid4().hex))
+
+
 async def _book_effect(user_id: str, project_id: str, cost: float) -> None:
-    """Book one effect image. Never fails the request: the image exists."""
+    """Book one effect image. Never fails the request: the image exists. 12-17: the caller's ``ledger_scope`` gives
+    the cost-ledger record its model and usage."""
     try:
         from app.services.credits import get_credits_service
 
@@ -684,8 +704,12 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
     from app.workers.handlers.rc3_calls import image_call
 
-    cost = image_call()["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
-    await _book_effect(user.uid, request.project_id, cost)
+    call = image_call()
+    cost = call["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
+    from app.services import cost_ledger
+
+    with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, EFFECT_JOB_TYPE, "effect_image", call)):
+        await _book_effect(user.uid, request.project_id, cost)
     validate_image_output(image)
     key = f"rc3/{request.project_id}/abilities/{profile['abilityId']}/{uuid.uuid4().hex}.png"
     url = await upload_with_retry(lambda: upload_image(image, key, "image/png"), job_id=key, what="the picture")

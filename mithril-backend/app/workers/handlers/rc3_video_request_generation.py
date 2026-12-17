@@ -78,6 +78,7 @@ from app.workers.handlers.rc3_calls import (
     call_stage,
     carry_clips,
     direction_changed_since,
+    ledger_scope,
     script_changed_since,
     storyboard_changed_since,
 )
@@ -100,7 +101,13 @@ NO_ELEVENLABS_KEY_MESSAGE = "ElevenLabs key missing"
 async def _book_stt(job: Any, seconds: float) -> None:
     """#1057 stage 7 follow-up: STT and alignment while measuring lines are paid per audio hour;
     booked as an estimate, as the clip handler books its own (they were never booked here)."""
-    await book_rc3_cost(job, "elevenlabs_stt", seconds / 3600 * settings.elevenlabs_stt_usd_per_hour, estimated=True)
+    from app.services import cost_ledger
+
+    cost = seconds / 3600 * settings.elevenlabs_stt_usd_per_hour
+    with ledger_scope(cost_ledger.job_record(
+            job, provider="elevenlabs", model=settings.elevenlabs_stt_model, task="transcription", cost_usd=cost,
+            estimated=True, seconds=seconds, source="rc3_stt")):
+        await book_rc3_cost(job, "elevenlabs_stt", cost, estimated=True)
 
 
 async def measure_dialogue(

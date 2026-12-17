@@ -268,13 +268,24 @@ async def _stage_generate(
     mark_paid_output(state_machine, provider="gemini", image_bytes=len(image_bytes))
 
     try:
+        import uuid
+
         from app.services.credits import get_credit_cost, get_credits_service
+        from app.workers.handlers.rc3_calls import image_ledger, ledger_scope
         _cost = get_credit_cost(job.type.value, "gemini")
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id,
-            job_id=job.id, job_type=job.type.value,
-            provider_id="gemini", cost_usd=_cost,
-        )
+        # 12-17 (cost ledger): the draw's own usage when the provider reported it (its real cost, not the flat
+        # per-image price); the flat price and a plain record otherwise, as before.
+        _ledger = image_ledger(job, "gemini", task="background_image", call_key=uuid.uuid4().hex)
+        if _ledger is not None and _ledger.actual_cost_usd is not None:
+            _cost = _ledger.cost_usd
+        else:
+            _ledger = None
+        with ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id="gemini", cost_usd=_cost,
+            )
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
