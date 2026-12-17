@@ -470,6 +470,43 @@ def arrangements(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_f
 GAP_STEPS = (0.1, 0.2, 0.3, 0.4, 0.5)  # how far along the wall someone framed through an ajar door may stand
 
 
+def _gap_door(record: dict[str, Any], doors: dict[str, str], camera_room: str,
+              person: dict[str, Any]) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """The ajar door between the camera's room and ``person``'s, as (its hinge, the unit step along its wall away from
+    the hinge), or None."""
+    o = next((o for o in record.get("openings") or [] if o.get("kind") == "door" and o.get("hinge")
+              and doors.get(o["openingId"]) == "ajar" and set(o["rooms"]) == {camera_room, person["room"]}), None)
+    if o is None:
+        return None
+    hinge, free = o["hinge"], next(p for p in o["span"] if not _close(tuple(p), tuple(o["hinge"])))
+    width = math.hypot(free[0] - hinge[0], free[1] - hinge[1])
+    return (float(hinge[0]), float(hinge[1])), ((free[0] - hinge[0]) / width, (free[1] - hinge[1]) / width)
+
+
+def gap_positions(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
+                  doors: dict[str, str], camera_room: str) -> list[dict[str, dict[str, Any]]]:
+    """The other places someone framed through an ajar door may stand: along the door's wall, away from the hinge, by
+    each of ``GAP_STEPS`` where there is room to stand. A zone point in front of a door that is only ajar is seen
+    through the narrow gap from up close or not at all (the widest lens a step from the leaf, Guardians ep.1
+    S03_SH12); a step towards the gap lets a camera stand back. One person moves at a time; ``shot_plan`` keeps a
+    move only when it is clearly better."""
+    out: list[dict[str, dict[str, Any]]] = []
+    for f in in_frame:
+        entity = str(f.get("entity_id") or f.get("entityId"))
+        person = placed.get(entity)
+        if person is None or person["room"] == camera_room or person["lying"]:
+            continue
+        door = _gap_door(record, doors, camera_room, person)
+        if door is None:
+            continue
+        here, (ux, uy) = (person["x"], person["y"]), door[1]
+        for s in GAP_STEPS:
+            p = (here[0] + ux * s, here[1] + uy * s)
+            if _room_to_stand(record, person["room"], here, p, doors):
+                out.append({**placed, entity: {**person, "x": p[0], "y": p[1]}})
+    return out
+
+
 def _cannot_see(camera: dict[str, Any]) -> bool:
     """The solved camera left the room staging puts it in, or someone in frame is hidden from it."""
     return any(n == "camera_room" or n.endswith(":blocked") for n in camera.get("notes") or [])
@@ -1285,7 +1322,9 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     if camera.get("solved"):
         usual_room = camera["room"]
         fewest = misses(camera, placed)
-        for other in arrangements(record, placed, in_frame, doors) if fewest > OTHER_ORDER else []:
+        others = [*arrangements(record, placed, in_frame, doors),
+                  *gap_positions(record, placed, in_frame, doors, usual_room)] if fewest > OTHER_ORDER else []
+        for other in others:
             again = solve(other)
             if again.get("solved") and misses(again, other) + OTHER_ORDER < fewest:
                 fewest, placed, camera = misses(again, other) + OTHER_ORDER, other, again

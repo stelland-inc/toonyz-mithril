@@ -261,3 +261,33 @@ def test_only_a_label_rc3_composed_may_be_long():
 
     assert len(sanitize_label("x" * 900)) == MAX_LABEL_CHARS == 80
     assert len(sanitize_label("x" * 900, MAX_COMPOSED_LABEL_CHARS)) == MAX_COMPOSED_LABEL_CHARS == 600
+
+
+# --- seen through an ajar door ---------------------------------------------------------------------------------------
+
+THROUGH = [{"entityId": "C_ABE", "name": "Abe", "zone": "zone_hall", "posture": "standing"},
+           {"entityId": "C_MINA", "name": "Mina", "zone": "zone_entry", "posture": "standing"}]
+THROUGH_SIDES = [{"entity_id": "C_MINA", "screen": "left", "depth": "mid"},
+                 {"entity_id": "C_ABE", "screen": "right", "depth": "fore"}]
+
+
+def test_someone_seen_through_an_ajar_door_steps_towards_its_gap_so_the_camera_can_stand_back():
+    shot = {"shotId": "SH", "camera": {"size": "MS", "angle": "eye", "toward": "door_front"},
+            "inFrame": THROUGH_SIDES, "people": THROUGH, "doors": {"door_front": "ajar"}, "cameraZone": "zone_hall"}
+    plan = wm.shot_plan(copy.deepcopy(CORRIDOR), shot)
+    assert _missed(plan) == [] and plan["camera"]["hfov"] < wm.MAX_HFOV and plan["camera"]["distance"] >= 1.9
+    mina = plan["placed"]["C_MINA"]
+    assert mina["x"] == 2.4 and 0.4 < mina["y"] < 0.85  # along the wall, towards the gap at the free jamb
+    assert plan["placed"]["C_ABE"]["x"] == 3.6  # who stands in the camera's room does not move
+
+
+def test_gap_positions():
+    placed, _ = wm.place_people(CORRIDOR, THROUGH)
+    ways = wm.gap_positions(CORRIDOR, placed, THROUGH_SIDES, {"door_front": "ajar"}, "room_hall")
+    assert [round(w["C_MINA"]["y"], 2) for w in ways] == [0.75, 0.65, 0.55, 0.45, 0.35]
+    assert all(w["C_ABE"] == placed["C_ABE"] and w["C_MINA"]["x"] == 2.4 for w in ways)
+    assert wm.gap_positions(CORRIDOR, placed, THROUGH_SIDES, {"door_front": "open"}, "room_hall") == []
+    assert wm.gap_positions(CORRIDOR, placed, THROUGH_SIDES, {"door_front": "ajar"}, "room_flat") == []
+    assert wm.gap_positions(CORRIDOR, placed, [THROUGH_SIDES[1]], {"door_front": "ajar"}, "room_hall") == []
+    lying = {**placed, "C_MINA": {**placed["C_MINA"], "lying": True}}
+    assert wm.gap_positions(CORRIDOR, lying, THROUGH_SIDES, {"door_front": "ajar"}, "room_hall") == []
