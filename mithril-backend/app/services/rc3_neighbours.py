@@ -200,11 +200,14 @@ async def gather(
 
 
 async def busy_neighbours(
-    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], shot_id: str
+    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], shot_id: str,
+    *, live: Callable[[str], Awaitable[bool]],
 ) -> list[str]:
-    """The neighbours of ``shot_id`` in its scene that are being drawn (the neighbour lock)."""
+    """The neighbours of ``shot_id`` in its scene that are being drawn (the neighbour lock). ``live``: whether a frame's
+    job is still at work; a lost one is drawing nothing."""
     out: list[str] = []
     for neighbour in neighbours(direction_doc, shot_id):
-        if neighbour and busy(await runs.get_frame(*ids, neighbour)):
+        frame = await runs.get_frame(*ids, neighbour) if neighbour else None
+        if busy(frame) and (not frame.get("jobId") or await live(frame["jobId"])):
             out.append(neighbour)
     return out

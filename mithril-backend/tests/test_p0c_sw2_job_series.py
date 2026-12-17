@@ -203,7 +203,7 @@ class Queue:
         self.failed.append((job_id, code, message, retryable))
 
     async def begin_frame_job(self, job_id):
-        return True  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
+        return "run"  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
 
     def _create(self, kind, request, user_id, **extra):
         job_id = f"{kind}-{len(self.created) + 1}"

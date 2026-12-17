@@ -128,7 +128,8 @@ async def _escalate(recorder: Any, verdict: dict[str, Any], items: list[dict[str
 async def _queue_redraw(job: Any, ids: tuple, corrections: list[str]) -> str:
     """The automatic redraw, with the corrections on its job: a full draw through the same contract."""
     from app.models.job import Rc3FrameJobSubmitRequest
-    from app.services.firestore import get_job_queue_service
+    from app.services import rc3_keyframe_start as keyframes
+    from app.services.firestore import get_job_queue_service, get_rc3_run_service
     from app.workers.handlers.rc3_frame_generation import enqueue_frame
 
     project_id, run_id, direction_id, storyboard_id, shot_id = ids
@@ -136,9 +137,13 @@ async def _queue_redraw(job: Any, ids: tuple, corrections: list[str]) -> str:
         project_id=project_id, run_id=run_id, direction_id=direction_id, storyboard_id=storyboard_id,
         shot_id=shot_id, chain=bool(getattr(job, "rc3_chain", False)),
         redraw_following=bool(getattr(job, "rc3_chain_redraw", False)))
-    next_job = await get_job_queue_service().create_rc3_frame_job(
+    queue = get_job_queue_service()
+    next_job = await queue.create_rc3_frame_job(
         request, job.user_id, auto_redraw={"of": job.id, "corrections": corrections})
-    await enqueue_frame(next_job.id)
+    # Not queued: the frame shows its picture again, and the caller leaves it to the owner.
+    error = await keyframes.enqueue_or_end(queue, get_rc3_run_service(), ids[:4], shot_id, next_job.id, enqueue_frame)
+    if error is not None:
+        raise error
     return str(next_job.id)
 
 

@@ -151,6 +151,8 @@ interface FrameCardProps {
   beatTexts: Record<string, string>;
   approver: { id: string; name: string } | null;
   redrawing: boolean;
+  /** The job this frame was drawn by, when it is known to be gone (the server's readiness). */
+  lostJobId?: string;
   /** #996 D7: the storyboard was made from an older direction; frames can be read, not changed. */
   stale: boolean;
   /** #997: the edit API when the PD may edit frame text (D1, D7), else null. */
@@ -199,6 +201,11 @@ const isRedrawnInOrder = (frame: Rc3Frame | undefined): boolean =>
   (frame?.status === "queued" && frame.waitingFor === "previous_shot") ||
   (Boolean(frame?.imageKey) && frame?.waitingFor !== "facts");
 
+/** A frame being drawn: "drawing", or "queued" for a job. Not when its job is known to be gone (`lostJobId`). */
+const isFrameBusy = (frame: Rc3Frame | undefined, lostJobId?: string): boolean =>
+  (frame?.status === "drawing" || (frame?.status === "queued" && Boolean(frame.jobId))) &&
+  !(lostJobId && frame?.jobId === lostJobId);
+
 function FrameCard({
   storyboardFrame,
   frame,
@@ -207,6 +214,7 @@ function FrameCard({
   beatTexts,
   approver,
   redrawing,
+  lostJobId,
   stale,
   edit,
   restore,
@@ -238,9 +246,13 @@ function FrameCard({
   const shotId = storyboardFrame.shot_id;
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
-  const busy = status === "drawing" || (status === "queued" && Boolean(frame?.jobId));
+  const busy = isFrameBusy(frame, lostJobId);
   // Nobody started this shot: it waits for nothing, so it is not "waiting".
-  const statusText = t(status === "queued" && !busy && !frame?.waitingFor ? "rc3_storyboard_frame_not_started" : FRAME_STATUS_KEYS[status]);
+  const lost = Boolean(lostJobId) && frame?.jobId === lostJobId && !busy;
+  const statusText = t(
+    lost ? "rc3_storyboard_frame_lost"
+      : status === "queued" && !busy && !frame?.waitingFor ? "rc3_storyboard_frame_not_started" : FRAME_STATUS_KEYS[status]
+  );
   const costOf = (pictures: number) =>
     typeof frameUsd === "number"
       ? interpolate(t("rc3_storyboard_redraw_cost"), { n: pictures, cost: formatSpendLabel(frameUsd * pictures, t("credit_unit")) })
@@ -849,6 +861,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       .map((f) => `${f.shotId}:${f.status}:${f.jobId ?? ""}:${f.imageKey ?? ""}`)
       .join(",")}`,
   });
+  const lostJobOf = (shotId: string) => keyframes.readiness?.shots.find((shot) => shot.shotId === shotId)?.lostJobId;
   const onHold = (shotId: string): boolean =>
     keyframes.readiness
       ? keyframes.readiness.shots.some((shot) => shot.shotId === shotId && shot.state === "held")
@@ -873,17 +886,14 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   // backend's own lock, mirrored so the button says why instead of failing).
   const heldBy = (shotId: string): string[] => {
     if (!config?.neighbourRedraw || !frameOf(shotId)?.imageKey) return [];
-    return sceneNeighbours(direction, shotId).filter((id) => {
-      const neighbour = frameOf(id);
-      return neighbour?.status === "drawing" || (neighbour?.status === "queued" && Boolean(neighbour.jobId));
-    });
+    return sceneNeighbours(direction, shotId).filter((id) => isFrameBusy(frameOf(id), lostJobOf(id)));
   };
   type FrameState = "approved" | "review" | "failed" | "busy" | "waiting";
   const frameState = (shotId: string): FrameState => {
     const frame = frameOf(shotId);
     if (!frame) return "waiting";
     if (frame.status === "failed") return "failed";
-    if (frame.status === "drawing" || (frame.status === "queued" && frame.jobId)) return "busy";
+    if (isFrameBusy(frame, lostJobOf(shotId))) return "busy";
     // Judged as the card judges it: a frame drawn from an older sheet or text is not approved (#1027 S11, #1037 D9).
     if (frame.status === "done")
       return isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) && !lookFrames.includes(frame)
@@ -1209,6 +1219,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   beatTexts={beatTexts}
                   approver={approver}
                   redrawing={submittingShot === storyboardFrame.shot_id}
+                  lostJobId={lostJobOf(storyboardFrame.shot_id)}
                   stale={stale}
                   edit={editable ? editApi : null}
                   restore={restoreApi}

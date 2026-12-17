@@ -185,15 +185,16 @@ def takes(frame: dict[str, Any] | None, redraw: bool) -> bool:
 def pictures_ahead(direction: dict[str, Any] | None, frames: dict[str, dict[str, Any]], shot_id: str, redraw: bool
                    ) -> list[str]:
     """The shots a chain at ``shot_id`` will still draw after it, as the frames are now."""
-    return [s for s in _path(direction, shot_id, redraw) if takes(frames.get(s), redraw)]
+    return [s for s in path(direction, shot_id, redraw) if takes(frames.get(s), redraw)]
 
 
-def _path(direction: dict[str, Any] | None, shot_id: str, redraw: bool) -> list[str]:
-    path, seen = [], {shot_id}
+def path(direction: dict[str, Any] | None, shot_id: str, redraw: bool) -> list[str]:
+    """Every shot a chain at ``shot_id`` will come to, drawn by it or not."""
+    out, seen = [], {shot_id}
     while (shot_id := follower(direction, shot_id, redraw)) and shot_id not in seen:
         seen.add(shot_id)
-        path.append(shot_id)
-    return path
+        out.append(shot_id)
+    return out
 
 
 async def redraw_count(runs: Any, project_id: str, run_id: str, direction_id: str, storyboard_id: str, shot_id: str) -> int:
@@ -231,7 +232,7 @@ async def _busy(queue: Any, direction: dict[str, Any], shot_ids: list[str], fram
         if frames[shot_id].get("status") in JobQueueService.LIVE_FRAME:
             busy.add(shot_id)
         if getattr(job, "rc3_chain", False):
-            reached |= {shot_id, *_path(direction, shot_id, bool(getattr(job, "rc3_chain_redraw", False)))}
+            reached |= {shot_id, *path(direction, shot_id, bool(getattr(job, "rc3_chain_redraw", False)))}
     busy |= {s for s in reached if (frames.get(s) or {}).get("status") == "queued"
              and frames[s].get("waitingFor") == PREVIOUS_SHOT}
     return busy, reached
@@ -240,14 +241,17 @@ async def _busy(queue: Any, direction: dict[str, Any], shot_ids: list[str], fram
 async def enqueue_or_end(queue: Any, runs: Any, ids: tuple[str, str, str, str], shot_id: str, job_id: str,
                          enqueue: Callable[[str], Awaitable[None]]) -> Exception | None:
     """Hand a created job to the workers. When that fails nobody will ever run it, so it is ended and the shot is free
-    again: a shot with a picture goes back to showing it, another is failed with the reason. Returns the error."""
+    again: a shot with a picture goes back to showing it, another is failed with the reason. Returns the error. A queue
+    can take a message and still answer with an error; a job a worker has taken is at work, so it is left alone."""
     try:
         await enqueue(job_id)
         return None
     except Exception as exc:  # noqa: BLE001 - reported on the shot and to the caller
         logger.exception(f"[RC3-KEYFRAMES] could not queue the job of {shot_id}")
         reason = str(exc)
-        await queue.fail_job(job_id, "internal_error", f"Could not be queued: {reason}", retryable=False)
+        if not await queue.end_unstarted_job(job_id, f"Could not be queued: {reason}"):
+            logger.info(f"[RC3-KEYFRAMES] the job of {shot_id} was taken although the queue answered with an error")
+            return None
 
         def ended(frame: dict[str, Any] | None) -> dict[str, Any] | None:
             if (frame or {}).get("jobId") != job_id:
@@ -306,7 +310,11 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
         else:
             reasons = _reasons(facts.get(shot_id), shot_refusal(run, direction, storyboard, shot_id))
             state = HELD if reasons else READY
-        shots.append({"shotId": shot_id, "order": order[shot_id], "state": state, "reasons": reasons})
+        frame = frames.get(shot_id) or {}
+        # The frame still says it is being drawn, for a job that is gone: the page must not wait for it.
+        lost = state != DRAWING and frame.get("status") in JobQueueService.LIVE_FRAME and frame.get("jobId")
+        shots.append({"shotId": shot_id, "order": order[shot_id], "state": state, "reasons": reasons,
+                      **({"lostJobId": frame["jobId"]} if lost else {})})
     return {"direction": direction.get("direction"), "shot_ids": shot_ids, "frames": frames, "facts": facts,
             "reached": reached, "readiness": _summary(storyboard, shots)}
 

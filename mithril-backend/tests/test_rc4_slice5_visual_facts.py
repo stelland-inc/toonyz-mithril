@@ -716,6 +716,7 @@ async def test_queue_redraw_creates_the_auto_redraw_job(monkeypatch):
         enqueued.append(job_id)
 
     monkeypatch.setattr(fs, "get_job_queue_service", lambda: Queue())
+    monkeypatch.setattr(fs, "get_rc3_run_service", lambda: None)
     monkeypatch.setattr(handler, "enqueue_frame", enqueue)
     job = SimpleNamespace(id="j1", user_id="u1", rc3_chain=True, rc3_chain_redraw=False)
     out = await check._queue_redraw(job, ("p", "r", "d", "s", "SH"), ["fix it"])

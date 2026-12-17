@@ -1643,14 +1643,22 @@ async def enqueue_frame(job_id: str) -> None:
     await process_rc3_frame_job.kiq(job_id)
 
 
+async def go_on_after_frame(job_id: str) -> None:
+    """The chain after a frame whose picture was stored by a run that ended before it could go on."""
+    queue = get_job_queue_service()
+    job = await queue.get_job(job_id)
+    if job is not None and getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled:
+        await _start_next_frame(job, get_rc3_run_service(), queue)
+
+
 async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None:
     """Batch 3: queue the next shot of this frame's scene, drawn or failed alike, so a failure
     never stalls the scene.
 
     A first drawing queues only the shots a person started and that wait their turn (``waitingFor: previous_shot``,
     ``rc3_keyframe_start``). It passes over the others: a shot that has its picture, one held by its facts, one nobody
-    asked to draw, and one being drawn on its own. It stops at a shot another chain is drawing: that one goes on from
-    there.
+    asked to draw, and one being drawn on its own. Shots another chain is at or will come to are left to that one; it
+    stops there unless shots further on are nobody's.
 
     A redraw chain (``rc3_chain_redraw``, intent rc3-redraws-run-out-of-order) redraws a next frame
     that is done too, so "redraw from here" goes down the scene one shot at a time, each drawn from
@@ -1663,7 +1671,7 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
     redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
         direction = (await runs.get_direction(*ids) or {}).get("direction")
-        shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
+        shot_id, seen, others = job.rc3_shot_id, {job.rc3_shot_id}, set()
         while True:
             after = keyframes.follower(direction, shot_id, redraw)
             if not after or after in seen:
@@ -1673,8 +1681,8 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
             existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
             live = await keyframes.live_job(job_queue_service, existing)
             if live is not None and getattr(live, "rc3_chain", False):
-                return
-            if live is not None or not keyframes.takes(existing, redraw):
+                others |= {after, *keyframes.path(direction, after, bool(getattr(live, "rc3_chain_redraw", False)))}
+            if live is not None or after in others or not keyframes.takes(existing, redraw):
                 continue
             try:
                 await keyframes.refuse_held(runs, *ids, job.rc3_storyboard_id, after)

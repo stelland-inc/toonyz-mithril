@@ -760,15 +760,15 @@ async def test_a_job_with_no_times_and_one_that_is_gone(world):
 async def test_a_delivered_job_is_taken_once(world):
     job = await world.queue.create_rc3_frame_job(_ask(world.open[0]), "u1")
     taken = await asyncio.gather(world.queue.begin_frame_job(job.id), world.queue.begin_frame_job(job.id))
-    assert sorted(taken) == [False, True]
+    assert sorted(taken) == ["run", "skip"]
     assert world.db.get(f"job_queue/{job.id}")["status"] == JobStatus.PREPARING.value
     for status in ("generating", "completed", "failed", "cancelled"):
         _age(world, job.id, 0, status=status)
-        assert await world.queue.begin_frame_job(job.id) is False
+        assert await world.queue.begin_frame_job(job.id) == "skip"
         assert world.db.get(f"job_queue/{job.id}")["status"] == status
     _age(world, job.id, 0, status="pending")  # the runtime scheduled it again
-    assert await world.queue.begin_frame_job(job.id) is True
-    assert await world.queue.begin_frame_job("no-such-job") is True  # its handler says it is not found
+    assert await world.queue.begin_frame_job(job.id) == "run"
+    assert await world.queue.begin_frame_job("no-such-job") == "run"  # its handler says it is not found
 
 
 @pytest.mark.asyncio
@@ -778,19 +778,42 @@ async def test_a_lost_job_that_turns_up_late_does_not_draw_over_the_new_one(worl
     _age(world, old.id, 3)
     await _start(world, [shot])
     frame = _frame(world, shot)
-    assert frame["jobId"] != old.id and await world.queue.begin_frame_job(old.id) is False
+    assert frame["jobId"] != old.id and await world.queue.begin_frame_job(old.id) == "skip"
     ended = world.db.get(f"job_queue/{old.id}")
     assert (ended["status"], ended["error_message"]) == ("failed", "Another job draws this shot now")
-    assert _frame(world, shot) == frame and await world.queue.begin_frame_job(frame["jobId"]) is True
+    assert _frame(world, shot) == frame and await world.queue.begin_frame_job(frame["jobId"]) == "run"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("taken", [True, False])
-async def test_the_task_runs_only_a_job_it_took(monkeypatch, taken):
+async def test_a_picture_stored_before_the_worker_died_is_not_drawn_again(world):
+    """The worker died while it checked a stored picture and the runtime put the job back to pending. Its picture is the
+    result: drawing again would pay twice and replace, under the same key, a picture somebody may have approved."""
+    shot = world.open[0]
+    job = await world.queue.create_rc3_frame_job(_ask(shot), "u1")
+    key = f"rc3/p1/r1/storyboard/s1/frames/{shot}/{job.id}.png"
+    stored = {**_frame(world, shot), "status": "done", "imageKey": key, "approval": {"imageKey": key}}
+    _put(world, shot, **stored)
+    assert await world.queue.begin_frame_job(job.id) == "drawn"
+    assert world.db.get(f"job_queue/{job.id}")["status"] == JobStatus.COMPLETED.value and _frame(world, shot) == stored
+    assert await world.queue.begin_frame_job(job.id) == "skip"  # its chain goes on once
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over", [{"status": "drawing"}, {"imageKey": "rc3/frames/an-earlier-job.png"}])
+async def test_a_retry_with_no_picture_of_its_own_draws(world, over):
+    shot = world.open[0]
+    job = await world.queue.create_rc3_frame_job(_ask(shot), "u1")
+    _put(world, shot, **{**_frame(world, shot), "status": "done", "imageKey": f"x/{job.id}.png", **over})
+    assert await world.queue.begin_frame_job(job.id) == "run"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("taken, ran, went_on", [("run", ["j1"], []), ("drawn", [], ["j1"]), ("skip", [], [])])
+async def test_the_task_runs_only_a_job_it_took(monkeypatch, taken, ran, went_on):
     from app.workers import rc3_job_access, tasks
     from app.workers.handlers import rc3_frame_generation as handler
 
-    ran = []
+    did, chained = [], []
 
     async def may_run(_job_id):
         return True
@@ -799,14 +822,119 @@ async def test_the_task_runs_only_a_job_it_took(monkeypatch, taken):
         return taken
 
     async def run(job_id):
-        ran.append(job_id)
+        did.append(job_id)
         return {"job_id": job_id, "status": "completed"}
+
+    async def go_on(job_id):
+        chained.append(job_id)
 
     monkeypatch.setattr(rc3_job_access, "may_run", may_run)
     monkeypatch.setattr(handler, "process_rc3_frame", run)
+    monkeypatch.setattr(handler, "go_on_after_frame", go_on)
     monkeypatch.setattr(fs, "get_job_queue_service", lambda: SimpleNamespace(begin_frame_job=begin))
     result = await tasks.process_rc3_frame_job.original_func("j1")
-    assert (ran, result["status"]) == ((["j1"], "completed") if taken else ([], "skipped"))
+    assert (did, chained, result["status"]) == (ran, went_on, "completed" if ran else "skipped")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chain, sequential_on, queued", [(True, True, ["B"]), (False, True, []), (True, False, [])])
+async def test_the_chain_goes_on_after_a_stored_picture(scene, chain, sequential_on, queued):
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    async def enqueue(job_id):
+        scene.enqueued.append(job_id)
+
+    scene.monkeypatch.setattr(handler, "enqueue_frame", enqueue)
+    scene.monkeypatch.setattr(handler, "get_job_queue_service", lambda: scene.queue)
+    scene.monkeypatch.setattr(handler, "get_rc3_run_service", lambda: scene.runs)
+    await _start(scene, ["A", "B"])
+    job_id = _frame(scene, "A")["jobId"]
+    _put(scene, "A", **{**_frame(scene, "A"), "status": "done", "imageKey": f"x/{job_id}.png"})
+    scene.db.put(f"job_queue/{job_id}", {**scene.db.get(f"job_queue/{job_id}"), "rc3_chain": chain})
+    assert await scene.queue.begin_frame_job(job_id) == "drawn"
+    scene.monkeypatch.setattr(scene.settings, "rc3_sequential_keyframes_enabled", sequential_on)
+    await handler.go_on_after_frame(job_id)
+    await handler.go_on_after_frame("no-such-job")
+    assert _queued_now(scene) == queued
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age, lost", [(0.1, False), (3, True)])
+async def test_a_lost_redraw_of_a_drawn_shot_frees_it_and_its_neighbours(scene, age, lost):
+    """Its job died, so the frame says "drawing" for ever. After two hours the page is told which job is gone, the shot
+    beside it may be redrawn, and an earlier picture of it may be put back."""
+    from app.core import rc3_storyboard
+
+    scene.monkeypatch.setattr(scene.settings, "rc3_neighbour_redraw_enabled", True)
+    for shot in SCENE:
+        _put(scene, shot, status="done", imageKey=f"{shot}.png")
+    job = await scene.queue.create_rc3_frame_job(_ask("B"), "u1")
+    _put(scene, "B", **{**_frame(scene, "B"), "status": "drawing"})
+    _age(scene, job.id, age, status="generating")
+    found = _state(await _readiness(scene), "B")
+    assert (found["state"], found.get("lostJobId")) == (("drawn", job.id) if lost else ("drawing", None))
+    assert "lostJobId" not in _state(await _readiness(scene), "A")
+    scene.monkeypatch.setattr(rc3_storyboard, "frame_prompt", lambda _frame: "the text")
+    scene.monkeypatch.setattr(rc3_storyboard, "restore_frame", lambda *a, **kw: {"status": "done", "imageKey": "old.png"})
+    if lost:
+        assert await scene.runs.restore_frame(*IDS, "B", "old.png", "B.png") == "old.png"
+        _put(scene, "B", **{**_frame(scene, "B"), "status": "drawing", "jobId": job.id})
+        assert await scene.queue.create_rc3_frame_job(_ask("A"), "u1")
+    else:
+        for refused_as, ask in (("frame_busy", scene.runs.restore_frame(*IDS, "B", "old.png", "B.png")),
+                                ("neighbour_drawing", scene.queue.create_rc3_frame_job(_ask("A"), "u1"))):
+            with pytest.raises(fs.Rc3StoryboardRefused) as refused:
+                await ask
+            assert refused.value.reason == refused_as
+
+
+@pytest.mark.asyncio
+async def test_a_queue_error_after_a_worker_took_the_job_does_not_end_it(world):
+    """The message arrived and the answer was lost. Ending the job would free the shot for a second paid picture."""
+    shot = world.open[0]
+    job = await world.queue.create_rc3_frame_job(_ask(shot), "u1")
+
+    async def enqueue(job_id):
+        assert await world.queue.begin_frame_job(job_id) == "run"
+        raise ConnectionError("reply lost")
+
+    assert await keyframes.enqueue_or_end(world.queue, world.runs, IDS, shot, job.id, enqueue) is None
+    assert world.db.get(f"job_queue/{job.id}")["status"] == JobStatus.PREPARING.value
+    assert _frame(world, shot)["status"] == "queued" and _state(await _readiness(world), shot)["state"] == "drawing"
+
+
+@pytest.mark.asyncio
+async def test_the_fact_checks_redraw_that_cannot_be_queued_leaves_the_picture_to_the_owner(world):
+    from app.workers.handlers import rc3_frame_generation as handler
+    from app.workers.handlers import rc4_visual_facts_check as check
+
+    async def down(_job_id):
+        raise ConnectionError("the queue is down")
+
+    world.monkeypatch.setattr(handler, "enqueue_frame", down)
+    world.monkeypatch.setattr(fs, "get_job_queue_service", lambda: world.queue)
+    shot = world.open[0]
+    _put(world, shot, status="done", imageKey="first.png", jobId="j0")
+    with pytest.raises(ConnectionError):  # check_frame then records "owner review"
+        await check._queue_redraw(SimpleNamespace(id="j0", user_id="u1"), (*IDS, shot), ["fix it"])
+    frame = _frame(world, shot)
+    assert (frame["status"], frame["imageKey"]) == ("done", "first.png") and [j["status"] for j in _jobs(world)] == ["failed"]
+
+
+@pytest.mark.asyncio
+async def test_a_chain_leaves_another_chains_shots_and_goes_on_to_its_own(scene):
+    """B is redrawn "from here" and that ends with its scene. A's chain must still reach C and D in the next scene."""
+    for shot in scene.direction["direction"]["shots"][2:]:
+        shot["scene_id"] = "SC_NEXT"
+    scene.db.put("projects/p1/rc3Runs/r1/directions/d1", scene.direction)
+    scene.monkeypatch.setattr(scene.settings, "rc3_world_model_enabled", True)
+    _put(scene, "B", status="done", imageKey="B.png")
+    await _start(scene, ["A", "C", "D"])
+    await scene.queue.create_rc3_frame_job(_ask("B", redraw_following=True), "u1")
+    await _finish(scene, "A")
+    assert _queued_now(scene) == ["C"]
+    await _finish(scene, "C")
+    assert _queued_now(scene) == ["D"] and _drawn_jobs(scene) == ["A", "B", "C", "D"]
 
 
 # --- a held shot, whoever asks -----------------------------------------------------------------------------------------------

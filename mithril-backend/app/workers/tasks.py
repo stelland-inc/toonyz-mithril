@@ -1619,7 +1619,7 @@ async def process_rc3_storyboard_job(job_id: str) -> dict:
 @isolate_job_scope
 async def process_rc3_frame_job(job_id: str) -> dict:
     """RC3 task: draw one shot's first frame."""
-    from app.workers.handlers.rc3_frame_generation import process_rc3_frame
+    from app.workers.handlers.rc3_frame_generation import go_on_after_frame, process_rc3_frame
 
     logger.info(f"[RC3-FRAME-TASK] Starting RC3 frame job {job_id}")
 
@@ -1637,9 +1637,12 @@ async def process_rc3_frame_job(job_id: str) -> dict:
         from app.services import rc4_cast_context
 
         # Each run is a paid picture: a message delivered twice, or a job that ended or lost its shot, is not run.
-        from app.services.firestore import get_job_queue_service
+        from app.services.firestore import JobQueueService, get_job_queue_service
 
-        if not await get_job_queue_service().begin_frame_job(job_id):
+        taken = await get_job_queue_service().begin_frame_job(job_id)
+        if taken == JobQueueService.FRAME_DRAWN:
+            await go_on_after_frame(job_id)
+        if taken != JobQueueService.FRAME_RUN:
             return {"job_id": job_id, "status": "skipped"}
         with rc4_cast_context.job_scope():
             async with job_lease(job_id):

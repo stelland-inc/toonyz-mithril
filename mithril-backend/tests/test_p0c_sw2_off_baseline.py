@@ -297,7 +297,7 @@ async def test_worker_job_check(world, monkeypatch, task, project_id, user_id):
         yield
 
     async def begin_frame_job(job_id):
-        return True  # this delivery takes the job: a step of its own (tests/test_rc3_keyframe_start.py)
+        return "run"  # this delivery takes the job: a step of its own (tests/test_rc3_keyframe_start.py)
 
     monkeypatch.setattr(firestore, "get_job_queue_service", lambda: SimpleNamespace(
         get_job=get_job, fail_job=fail_job, begin_frame_job=begin_frame_job))

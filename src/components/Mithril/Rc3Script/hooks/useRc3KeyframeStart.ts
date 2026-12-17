@@ -9,6 +9,8 @@ export interface Rc3ShotReadiness {
   shotId: string;
   order: number;
   state: 'ready' | 'held' | 'drawn' | 'drawing';
+  /** The frame still says it is being drawn, for this job that is gone: nobody is drawing it. */
+  lostJobId?: string;
   /** Why a held shot is held: fact tasks, or a rule about the shot itself (`code` and `message` only). */
   reasons: Array<Partial<Rc3FactGateTask> & { code: string; message: string }>;
 }

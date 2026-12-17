@@ -637,6 +637,24 @@ describe('StoryboardSection', () => {
     expect(screen.getByTestId('frame-SH2').textContent).not.toContain(t('rc3_storyboard_frame_status_queued'));
   });
 
+  it('a shot whose drawing job is gone can be drawn again, and locks neither itself nor its neighbour', () => {
+    mockConfig.value = { sequentialKeyframes: false, neighbourRedraw: true, frameUsd: 0.17 };
+    const redraw = (shotId: string) => screen.getByTestId(`frame-redraw-${shotId}`) as HTMLButtonElement;
+    const shown = [frame('SH1', 0, { status: 'drawing', jobId: 'dead' }), frame('SH2', 1)];
+    const readiness = (lostJobId?: string) => ({
+      storyboardDigest: 'sd1', estimateUsd: 0, autoRedrawsUsd: 0, counts: { ready: 0, held: 0, drawn: 2, drawing: 0 },
+      shots: [{ shotId: 'SH1', order: 0, state: 'drawn', reasons: [], lostJobId }, { shotId: 'SH2', order: 1, state: 'drawn', reasons: [] }],
+    });
+    for (const [lostJobId, locked] of [[undefined, true], ['an-earlier-job', true], ['dead', false]] as const) {
+      mockKeyframes.readiness = readiness(lostJobId);
+      show([storyboard()], shown);
+      renderSection();
+      expect([redraw('SH1').disabled, redraw('SH2').disabled]).toEqual([locked, locked]);
+      expect(screen.getByTestId('frame-SH1').textContent?.includes(t('rc3_storyboard_frame_lost'))).toBe(!locked);
+      cleanup();
+    }
+  });
+
   it('offers redraw-in-order only where the server draws frames in order (R-1)', () => {
     mockConfig.value = { sequentialKeyframes: false, neighbourRedraw: false };
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);

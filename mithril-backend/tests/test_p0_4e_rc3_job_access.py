@@ -371,7 +371,7 @@ class _Queue:
         self.failed.append((job_id, error_code, error_message, retryable))
 
     async def begin_frame_job(self, job_id):
-        return True  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
+        return "run"  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
 
 
 def _job(user_id, project_id="mine", status=JobStatus.PENDING, **ids):
