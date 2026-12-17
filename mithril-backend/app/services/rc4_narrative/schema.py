@@ -288,6 +288,7 @@ def validate_plan(plan: NarrativePlan, *, target_duration_sec: int | None = None
     return problems
 
 
+AFTERMATH_ROLES = ("falling_action", "resolution")  # what follows the climax; never the climax itself
 MIN_BEAT_SEC = 2.0  # one readable action or line; the prompt asks for whole seconds
 PART_TOLERANCE_SEC = 0.5
 
@@ -323,8 +324,17 @@ def _allocation_problems(plan: NarrativePlan, on_screen: set[str], dropped: set[
     if climax in by_id:
         if climax in on_screen and "climax" not in placed.get(climax, []):
             problems.append(f"the climax beat {climax} is not in the climax part")
-        if by_id[climax].narrative_role != "climax":
-            problems.append(f"the climax beat {climax} has the role {by_id[climax].narrative_role}, not climax")
+        role = by_id[climax].narrative_role
+        if role in AFTERMATH_ROLES:
+            problems.append(f"the climax beat {climax} has the role {role}: that is a consequence of the climax, not the "
+                            "turning moment; make the turning moment before it the climax")
+        elif role != "climax":
+            problems.append(f"the climax beat {climax} has the role {role}, not climax")
+    aftermath = [name for name, ids in (("falling_action", plan.structure.falling_action),
+                                        ("resolution", plan.structure.resolution)) if climax in ids]
+    if aftermath:
+        problems.append(f"the climax beat {climax} is also listed in structure.{aftermath[0]}: the climax is the turning "
+                        "moment, not its consequence")
     for bid in plan.structure.resolution:
         if bid in on_screen and bid in placed and "resolution" not in placed[bid]:
             problems.append(f"resolution beat {bid} is not in the resolution part")
