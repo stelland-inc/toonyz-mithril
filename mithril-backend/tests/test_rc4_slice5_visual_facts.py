@@ -22,11 +22,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.model_routing import Route
-
 from app.core import rc3_visual_qa as vq
 from app.core import rc3_world_model as wm
 from app.core import rc4_visual_facts as vf
+from app.core.model_routing import Route
 
 # --- the contract's basis ------------------------------------------------------------------------------------------
 

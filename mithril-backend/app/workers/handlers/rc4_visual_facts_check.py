@@ -161,6 +161,19 @@ async def _queue_redraw(job: Any, ids: tuple, corrections: list[str]) -> str:
     return str(next_job.id)
 
 
+async def instruction_texts(runs: Any, ids: tuple) -> dict[str, str | None]:
+    """12-18: what the keyframe just checked was told, from its frame (written before the check): the Direction's
+    staging block, the storyboard's shot prompt and the whole sent prompt. {} when unreadable (fail open: the picture
+    is then every finding's likely source)."""
+    try:
+        frame = await runs.get_frame(*ids) or {}
+    except Exception:  # noqa: BLE001
+        logger.warning("[RC4-VF] could not read the frame's instructions for the likely source", exc_info=True)
+        return {}
+    return {"direction": frame.get("stagingBlock"), "storyboard": frame.get("imagePrompt"),
+            "prompt": frame.get("sentPrompt")}
+
+
 async def write_current(runs: Any, ids: tuple, image_key: str, write_frame: Any, fields: dict[str, Any]) -> bool:
     """Merge ``fields`` onto the frame only while ``image_key`` is its picture, in one transaction (review 4). A store
     without transactions (the test stores) reads, compares and writes. True when written."""
@@ -182,6 +195,7 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
     shot_id = ids[-1]
     attempt = vf.attempt_of(before, bool(getattr(job, "rc3_auto_redraw_of", None)))
     max_redraws = int(settings.rc4_visual_facts_max_redraws)
+    story = bool(settings.rc4_qa_story_severity_enabled)  # 12-18: story severity, apart from the picture
     base = {**stamp(), "checkedAt": datetime.now(UTC).isoformat()}
     items: list[dict[str, Any]] = []
 
@@ -191,7 +205,7 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         return await write_current(runs, ids, image_key, write_frame, {"visualFacts": vf.record(
             contract=contract, image_key=image_key, job_id=job.id, attempt=attempt, items=items, answers=answers,
             verdict=verdict, status=status, error=error, acting=acting or set(), max_redraws=max_redraws, stamp=base,
-            calls=calls_fields, escalation=escalation, redraw_job=redraw_job)})
+            calls=calls_fields, escalation=escalation, redraw_job=redraw_job, story=story)})
 
     try:
         items = vf.checklist(contract)
@@ -230,10 +244,12 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         verdict = vf.judge(items, reply)
         calls_fields = _call_fields(calls, model)
         escalation = await _escalate(recorder, verdict, items, labels, media, file_name, calls)
+        if story:
+            vf.grade(items, verdict, texts=await instruction_texts(runs, ids), references=labels)
         acting = await acting_kinds(runs)
         answered = verdict["passed"] + len(verdict["findings"])
         status = vf.decide(verdict["findings"], error=None, acting=acting, attempt=attempt, max_redraws=max_redraws,
-                           answered=answered, unverified=verdict["unverified"])
+                           answered=answered, unverified=verdict["unverified"], story=story)
         done = dict(error="the check verified no question (every answer unsure or missing)" if not answered
                     else None, answers=reply.get("answers") or [], verdict=verdict, acting=acting,
                     calls_fields=calls_fields, escalation=escalation)

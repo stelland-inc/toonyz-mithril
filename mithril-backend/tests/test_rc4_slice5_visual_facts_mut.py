@@ -18,10 +18,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.model_routing import Route
-
 from app.core import rc3_visual_qa as vq
 from app.core import rc4_visual_facts as vf
+from app.core.model_routing import Route
 from tests.test_rc4_fact_gate import registered  # noqa: F401
 from tests.test_rc4_slice5_visual_facts import _contract, _door, _frame, _reply
 

@@ -5,6 +5,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { Button } from "@/features/studio/StudioButton";
 import type { Rc3VisualFacts } from "../../services/firestore/types";
+import { StoryGradeNote, StoryVerdictLabel } from "./StoryVerdictLabel";
 
 /**
  * Fact authority, Slice 5: the keyframe checked against the approved facts (door swing and hinge, camera angle, hair
@@ -37,12 +38,15 @@ export function VisualFactsLine({
       </p>
     );
   }
+  // 12-18: the story verdict, apart from the picture notes (only when the check recorded one)
+  const story = <StoryVerdictLabel verdict={facts} testId={`${testId}-verdict`} />;
   if (facts.status === "passed") {
-    return (
+    const passed = (
       <p className="text-xs text-ink-muted" data-testid={testId} data-status="passed">
         {t("rc3_facts_check_passed")}
       </p>
     );
+    return facts.storySeverity ? <div className="space-y-1">{story}{passed}</div> : passed;
   }
   const findings = facts.findings ?? [];
   const title =
@@ -65,6 +69,7 @@ export function VisualFactsLine({
       data-testid={testId}
       data-status={facts.status}
     >
+      {story}
       <div className="font-bold">{title}</div>
       {findings.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-4">
@@ -72,6 +77,7 @@ export function VisualFactsLine({
             <li key={f.id} data-kind={f.kind}>
               {f.seen ? interpolate(t("rc3_facts_check_seen"), { seen: f.seen }) : f.question}
               {f.correction ? <> {interpolate(t("rc3_visual_qa_fix"), { fix: f.correction })}</> : null}
+              <StoryGradeNote grade={f} />
             </li>
           ))}
         </ul>
