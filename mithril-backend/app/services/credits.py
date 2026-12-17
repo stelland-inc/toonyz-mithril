@@ -93,6 +93,10 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
     "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
+    # 12-18: Gemini 4, paid Standard rates from ai.google.dev/gemini-api/docs/pricing (flat over the 1M context;
+    # thinking billed as output). Read for the owner's Direction trial.
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-4-neon": (3.00, 15.00),
     # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)
     "gpt-4.1": (2.00, 8.00),  # verified against OpenAI pricing
     "gpt-4.1-mini": (0.40, 1.60),  # verified against OpenAI pricing

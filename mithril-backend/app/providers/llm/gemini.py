@@ -30,6 +30,10 @@ MODEL_NAME = "gemini-3.8-flash"
 LEAST_THINKING_LEVEL: dict[str, str] = {
     "gemini-3.8-flash": "MEDIUM",
     "gemini-3.5-flash-lite": "MINIMAL",
+    # 12-18 (owner's Direction trial run card): the Gemini 4 text models think at the level 3.8 Flash uses, so the
+    # comparison asks each model for the same depth.
+    "gemini-4-hydrogen": "MEDIUM",
+    "gemini-4-neon": "MEDIUM",
 }
 
 
