@@ -316,6 +316,24 @@ describe("Story setup: settings", () => {
   });
 });
 
+describe("Story setup: video length (Stream B)", () => {
+  it("offers 30 to 180 seconds in plain words and saves 120 seconds", async () => {
+    renderStage();
+    const choices = ["30초", "60초", "90초", "120초", "180초"];
+    for (const label of choices) expect(await screen.findByRole("button", { name: label })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "120초" }));
+
+    await waitFor(
+      () =>
+        expect(mithril.state.setPipelineSettings as ReturnType<typeof vi.fn>).toHaveBeenCalledWith(
+          expect.objectContaining({ targetDuration: "120s" })
+        ),
+      { timeout: 2000 }
+    );
+  });
+});
+
 describe("Story setup: continue and reset", () => {
   it("Continue follows the shared gate", async () => {
     const view = renderStage();
