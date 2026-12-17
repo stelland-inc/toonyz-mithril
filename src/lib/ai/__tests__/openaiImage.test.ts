@@ -1,9 +1,7 @@
 /** 12-17: IMAGE_DRAW_PROVIDER=openai draws every frontend picture with OpenAI. No network: fetch is a stand-in. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { callGeminiImage } from '@/lib/ai/gemini';
-import { drawProvider, flattenParts, layoutRequest, sizeFor } from '@/lib/ai/openaiImage';
-import { imageProviderId } from '@/lib/ai/recordCredit';
+import { callOpenAIImage, drawProvider, drawsWithOpenAI, flattenParts, layoutRequest, sizeFor, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
 
 vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
 vi.mock('@/lib/mithrilAuth', () => ({ getCurrentSession: vi.fn() }));
@@ -21,18 +19,27 @@ describe('openaiImage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('reads the switch, default gemini', () => {
+  it('reads the switch; by default OpenAI when its key is set', () => {
     expect(drawProvider()).toBe('openai');
     delete process.env.IMAGE_DRAW_PROVIDER;
+    expect(drawProvider()).toBe('openai');
+    delete process.env.OPENAI_API_KEY;
+    expect(drawProvider()).toBe('gemini');
+    process.env.IMAGE_DRAW_PROVIDER = 'auto';
+    expect(drawProvider()).toBe('gemini');
+    process.env.IMAGE_DRAW_PROVIDER = 'OpenAI';
+    expect(drawProvider()).toBe('openai');
+    process.env.OPENAI_API_KEY = 'sk-test-not-real';
+    process.env.IMAGE_DRAW_PROVIDER = 'gemini';
     expect(drawProvider()).toBe('gemini');
   });
 
-  it('books a picture under the provider that drew it', () => {
-    expect(imageProviderId('gemini')).toBe('openai');
-    expect(imageProviderId(undefined)).toBe('openai');
-    expect(imageProviderId('z_image_turbo')).toBe('z_image_turbo');
+  it('draws with OpenAI only for the text-to-video flow', () => {
+    expect(drawsWithOpenAI(TEXT_TO_VIDEO)).toBe(true);
+    expect(drawsWithOpenAI(undefined)).toBe(false);
+    expect(drawsWithOpenAI('manga')).toBe(false);
     process.env.IMAGE_DRAW_PROVIDER = 'gemini';
-    expect(imageProviderId('gemini')).toBe('gemini');
+    expect(drawsWithOpenAI(TEXT_TO_VIDEO)).toBe(false);
   });
 
   it('flattens every contents shape in order', () => {
@@ -64,20 +71,16 @@ describe('openaiImage', () => {
     expect(sizeFor(undefined)).toBe('1024x1024');
   });
 
-  it('callGeminiImage sends to OpenAI and returns a Gemini-shaped reply, once', async () => {
+  it('sends to OpenAI and returns a Gemini-shaped reply, once', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
       json: async () => ({ data: [{ b64_json: PNG_B64 }], usage: { input_tokens: 10, output_tokens: 20 } }),
     }));
     vi.stubGlobal('fetch', fetchMock);
-    const reply = await callGeminiImage({
-      apiKey: 'gemini-key-unused',
-      params: {
-        model: 'gemini-3-pro-image',
-        contents: { parts: [{ text: 'x' }, { inlineData: { data: PNG_B64, mimeType: 'image/png' } }] },
-        config: { imageConfig: { aspectRatio: '16:9' } },
-      },
+    const reply = await callOpenAIImage({
+      contents: { parts: [{ text: 'x' }, { inlineData: { data: PNG_B64, mimeType: 'image/png' } }] },
+      config: { imageConfig: { aspectRatio: '16:9' } },
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: FormData; headers: Record<string, string> }];
@@ -96,7 +99,7 @@ describe('openaiImage', () => {
       json: async () => ({ data: [{ b64_json: PNG_B64 }], usage: {} }),
     }));
     vi.stubGlobal('fetch', fetchMock);
-    await callGeminiImage({ apiKey: 'k', params: { model: 'm', contents: 'a kitchen', config: {} } });
+    await callOpenAIImage({ contents: 'a kitchen', config: {} });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
     expect(url).toBe('https://api.openai.com/v1/images/generations');
     const sent = JSON.parse(init.body);
@@ -112,7 +115,7 @@ describe('openaiImage', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
     await expect(
-      callGeminiImage({ apiKey: 'k', params: { model: 'm', contents: 'x', config: {} } })
+      callOpenAIImage({ contents: 'x', config: {} })
     ).rejects.toThrow(/OpenAI image 429 insufficient_quota: quota exceeded/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

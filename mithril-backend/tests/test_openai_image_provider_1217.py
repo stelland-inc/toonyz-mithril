@@ -94,10 +94,23 @@ def test_the_switch_picks_the_provider(monkeypatch, openai_on):
     assert openai_mod.draw_provider_id() == "gemini"
 
 
-def test_default_setting_is_gemini():
+def test_default_is_openai_when_its_key_is_set(openai_on):
     from app.config import Settings
 
-    assert Settings.model_fields["image_draw_provider"].default == "gemini"
+    assert Settings.model_fields["image_draw_provider"].default == "auto"
+    openai_on.image_draw_provider = "auto"
+    assert openai_mod.draws_with_openai() and openai_mod.draw_provider_id() == "openai"
+    openai_on.openai_api_key = ""  # a server without the key keeps drawing with Gemini
+    assert not openai_mod.draws_with_openai()
+    assert openai_mod.draw_provider(gemini_image_provider) is gemini_image_provider
+    openai_on.image_draw_provider = "OpenAI"  # the explicit choice wins, key or not
+    assert openai_mod.draws_with_openai()
+
+
+def test_tests_draw_with_gemini_whatever_the_env_file_says():
+    import os
+
+    assert os.environ["IMAGE_DRAW_PROVIDER"] == "gemini"
 
 
 def test_layout_keeps_every_text_in_order_and_binds_labels_to_pictures():
@@ -186,36 +199,62 @@ def test_flat_price_for_openai():
     assert get_credit_cost("background", "openai") == OPENAI_IMAGE_FLAT_USD
 
 
-# Every picture the Step 1–7 pipeline draws goes through the switch: no module draws with the Gemini provider directly.
+# The text-to-video flow's drawing modules (owner 12-17: OpenAI only for that flow, Steps 1-7). Every draw in them goes
+# through the switch; the prop sheet handler, shared with other pages, passes whether the job came from the flow.
 DRAWING_MODULES = [
     "workers/handlers/rc3_frame_generation.py",
-    "workers/handlers/image_generation.py",
-    "workers/handlers/bg_generation.py",
     "workers/handlers/prop_design_sheet_generation.py",
     "services/rc3_bible_views.py",
     "services/rc3_background_views.py",
     "api/routes/rc3_world.py",
+]
+# Other tools keep Gemini: they never call the switch.
+GEMINI_ONLY_MODULES = [
+    "workers/handlers/image_generation.py",
+    "workers/handlers/bg_generation.py",
     "api/routes/render_3d.py",
     "api/routes/anime_bg.py",
     "core/lighting_panels.py",
 ]
+_DIRECT = r"(?<!draw_provider\()gemini_image_provider\.generate_image\("
 
 
 @pytest.mark.parametrize("module", DRAWING_MODULES)
-def test_every_draw_goes_through_the_switch(module):
+def test_every_draw_of_the_flow_goes_through_the_switch(module):
     text = (APP / module).read_text()
-    assert "draw_provider(gemini_image_provider).generate_image(" in text
-    assert re.search(r"(?<!draw_provider\()gemini_image_provider\.generate_image\(", text) is None
+    assert re.search(r"draw_provider\(gemini_image_provider(, text_to_video=_text_to_video\(job\))?\)\.generate_image\(", text)
+    assert re.search(_DIRECT, text) is None
 
 
-def test_no_other_module_draws_with_the_gemini_provider_directly():
-    found = []
-    for path in APP.rglob("*.py"):
-        if path.name in ("gemini.py", "openai.py") and path.parent.name == "image":
-            continue
-        if re.search(r"(?<!draw_provider\()gemini_image_provider\.generate_image\(", path.read_text()):
-            found.append(str(path.relative_to(APP)))
-    assert found == []
+@pytest.mark.parametrize("module", GEMINI_ONLY_MODULES)
+def test_other_tools_keep_gemini(module):
+    text = (APP / module).read_text()
+    assert "draw_provider" not in text and "providers.image.openai" not in text
+
+
+def test_the_switch_is_off_outside_the_flow(openai_on):
+    assert openai_mod.draws_with_openai() and not openai_mod.draws_with_openai(text_to_video=False)
+    assert openai_mod.draw_provider(gemini_image_provider, text_to_video=False) is gemini_image_provider
+    assert openai_mod.draw_provider_id(text_to_video=False) == "gemini"
+
+
+def test_a_prop_sheet_is_drawn_by_openai_only_for_the_flow(openai_on):
+    from app.workers.handlers.prop_design_sheet_generation import _text_to_video
+
+    assert _text_to_video(SimpleNamespace(draw_flow="text_to_video"))
+    assert not _text_to_video(SimpleNamespace(draw_flow=None)) and not _text_to_video(SimpleNamespace())
+
+
+def test_the_flow_mark_travels_from_the_request_to_the_job():
+    from app.models.job import PropDesignSheetJobSubmitRequest
+
+    base = dict(project_id="p", prop_id="x", prop_name="cup", category="object", prompt="a cup")
+    assert PropDesignSheetJobSubmitRequest(**base, draw_flow="text_to_video").draw_flow == "text_to_video"
+    assert PropDesignSheetJobSubmitRequest(**base).draw_flow is None
+    with pytest.raises(ValueError):
+        PropDesignSheetJobSubmitRequest(**base, draw_flow="manga")
+    src = (APP / "services/firestore.py").read_text()
+    assert '"style_text", "draw_flow")' in src
 
 
 def test_object_sheets_drawn_by_openai_show_the_object_alone():
@@ -242,11 +281,12 @@ async def test_the_object_rule_is_added_only_when_openai_draws(monkeypatch):
             sent.append(request.prompt)
             return PNG
 
-    monkeypatch.setattr(handler, "draw_provider", lambda default: _Provider())
-    job = SimpleNamespace(id="j", prop_category="object", aspect_ratio="16:9", prompt="product sheet of a cup, "
+    monkeypatch.setattr(handler, "draw_provider", lambda default, text_to_video=True: _Provider())
+    job = SimpleNamespace(id="j", prop_category="object", aspect_ratio="16:9", draw_flow="text_to_video",
+                          prompt="product sheet of a cup, "
                           "character design sheet style")
     for provider in ("gemini", "openai"):
-        monkeypatch.setattr(handler, "draw_provider_id", lambda: provider)
+        monkeypatch.setattr(handler, "draw_provider_id", lambda text_to_video=True: provider)
         await handler._generate_with_gemini(job, [], [], [], [], "k")
     assert sent[0] == job.prompt  # the Gemini path sends the prompt as it was
     assert sent[1] == handler.object_only(job.prompt)

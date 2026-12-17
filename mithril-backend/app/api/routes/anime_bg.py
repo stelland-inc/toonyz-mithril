@@ -15,7 +15,6 @@ from pydantic import BaseModel
 from app.api.deps import AuthenticatedUser
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import gemini_image_provider
-from app.providers.image.openai import draw_provider
 from app.services.s3 import download_image, upload_image
 
 logger = logging.getLogger(__name__)
@@ -119,7 +118,7 @@ async def _generate_gemini(
         reference_images=reference_images,
         aspect_ratio=aspect_ratio,
     )
-    return await draw_provider(gemini_image_provider).generate_image(request, api_key)
+    return await gemini_image_provider.generate_image(request, api_key)
 
 
 async def _generate_grok(

@@ -185,7 +185,6 @@ async def _enhance_single(
     """Pass a single render through Gemini for AI stylization."""
     from app.config import get_settings
     from app.providers.image import gemini_image_provider
-    from app.providers.image.openai import draw_provider
     from app.providers.image.base import ImageGenerateRequest
 
     settings = get_settings()
@@ -202,7 +201,7 @@ async def _enhance_single(
             reference_images=[png_bytes],
             aspect_ratio="16:9",
         )
-        return await draw_provider(gemini_image_provider).generate_image(request, effective_key)
+        return await gemini_image_provider.generate_image(request, effective_key)
     except Exception as e:
         logger.warning(f"[RENDER-3D] Enhancement failed: {e}. Using raw render.")
         return png_bytes

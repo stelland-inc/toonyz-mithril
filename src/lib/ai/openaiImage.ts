@@ -1,8 +1,9 @@
 /**
- * OpenAI drawing for the frontend's image routes (12-17, owner: "semua draw image termasuk di step 3 gunakan juga dari
- * openAI"). With IMAGE_DRAW_PROVIDER=openai, `callGeminiImage` sends its request here: the same texts and pictures in
- * the same order, laid out for the Images API (one prompt, an ordered list of pictures), and returns a reply shaped
- * like Gemini's so every route reads it unchanged. Mirrors `mithril-backend/app/providers/image/openai.py`.
+ * OpenAI drawing for the text-to-video flow's pictures (12-17, owner: "ganti ke openAI khusus untuk generate image
+ * untuk keseluruhan step 1-7 hanya untuk alur text to video"). A route sends a request here only when the flow's page
+ * marked it (the X-Mithril-Flow header, `drawsWithOpenAI`): the same texts and pictures in the same order, laid out
+ * for the Images API (one prompt, an ordered list of pictures), and returns a reply shaped like Gemini's so the route
+ * reads it unchanged. Every other page keeps Gemini. Mirrors `mithril-backend/app/providers/image/openai.py`.
  *
  * - Every text part, in order, joined with blank lines; a picture is marked " [input image k]" after the text before
  *   it, so a label stays bound to its picture.
@@ -16,8 +17,23 @@ const API = 'https://api.openai.com/v1/images';
 const LONG_SIDE = 1376;
 
 /** "openai" when IMAGE_DRAW_PROVIDER says so, else "gemini" (as before). Read on every call (server only). */
+/** 12-17 (owner): OpenAI draws only the text-to-video flow's pictures (the RC3 Steps 1-7); every other page keeps
+ * Gemini. The flow's pages send this mark with each picture request. */
+export const TEXT_TO_VIDEO = 'text_to_video';
+/** The request header that carries the mark (a header, so the request bodies stay as they were). */
+export const FLOW_HEADER = 'X-Mithril-Flow';
+
+/** Whether OpenAI draws this picture: only for the text-to-video flow, and only when the switch says OpenAI. */
+export function drawsWithOpenAI(flow: unknown): boolean {
+  return flow === TEXT_TO_VIDEO && drawProvider() === 'openai';
+}
+
 export function drawProvider(): 'openai' | 'gemini' {
-  return (process.env.IMAGE_DRAW_PROVIDER || '').trim().toLowerCase() === 'openai' ? 'openai' : 'gemini';
+  // "openai" or "gemini" when set; otherwise ("auto", the default) OpenAI whenever its key is set, so a server without
+  // the key keeps drawing with Gemini (12-17, owner: rc4-redesign draws with OpenAI).
+  const choice = (process.env.IMAGE_DRAW_PROVIDER || '').trim().toLowerCase();
+  if (choice === 'openai' || choice === 'gemini') return choice;
+  return process.env.OPENAI_API_KEY ? 'openai' : 'gemini';
 }
 
 interface InlinePart {
@@ -83,7 +99,7 @@ export async function callOpenAIImage(params: {
   config?: { imageConfig?: { aspectRatio?: string }; systemInstruction?: unknown } & Record<string, unknown>;
 }): Promise<GeminiShapedImageReply> {
   const key = process.env.OPENAI_API_KEY;
-  if (!key) throw new Error('OPENAI_API_KEY is not set: OpenAI cannot draw (IMAGE_DRAW_PROVIDER is "openai").');
+  if (!key) throw new Error('OPENAI_API_KEY is not set: OpenAI cannot draw the text-to-video picture.');
   const { prompt, images } = layoutRequest(params.contents, params.config?.systemInstruction);
   const fields: Record<string, string> = {
     model: OPENAI_IMAGE_MODEL,

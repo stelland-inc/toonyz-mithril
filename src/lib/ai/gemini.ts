@@ -1,6 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
 import { logAICall, generateCorrelationId } from "@/lib/ai/logger";
-import { callOpenAIImage, drawProvider, OPENAI_IMAGE_MODEL } from "@/lib/ai/openaiImage";
 
 export interface GeminiCallMeta {
   stage?: string;
@@ -155,17 +154,9 @@ export async function callGeminiImage(
   const resolvedCorrelationId = correlationId ?? '';
   const startMs = Date.now();
 
-  // 12-17: IMAGE_DRAW_PROVIDER=openai draws with OpenAI (same texts and pictures, a Gemini-shaped reply).
-  const openai = drawProvider() === 'openai';
-  const model = openai ? OPENAI_IMAGE_MODEL : typeof params.model === 'string' ? params.model : undefined;
-
   // No retry, no error normalization — caller (nano_banana) handles fallback and error shaping.
   try {
-    const response = openai
-      ? ((await callOpenAIImage(params as Parameters<typeof callOpenAIImage>[0])) as unknown as Awaited<
-          ReturnType<InstanceType<typeof GoogleGenAI>['models']['generateContent']>
-        >)
-      : await ai.models.generateContent(params);
+    const response = await ai.models.generateContent(params);
     logAICall({
       callId,
       correlationId: resolvedCorrelationId,
@@ -173,7 +164,7 @@ export async function callGeminiImage(
       sessionId: meta?.sessionId,
       stage: meta?.stage,
       promptVersion: meta?.promptVersion,
-      model,
+      model: typeof params.model === 'string' ? params.model : undefined,
       latencyMs: Date.now() - startMs,
       inputTokens: response.usageMetadata?.promptTokenCount ?? undefined,
       outputTokens: response.usageMetadata?.candidatesTokenCount ?? undefined,
@@ -188,7 +179,7 @@ export async function callGeminiImage(
       sessionId: meta?.sessionId,
       stage: meta?.stage,
       promptVersion: meta?.promptVersion,
-      model,
+      model: typeof params.model === 'string' ? params.model : undefined,
       latencyMs: Date.now() - startMs,
       status: 'error',
       error: normalizeGeminiError(error),

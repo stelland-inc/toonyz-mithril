@@ -170,15 +170,34 @@ class OpenAIImageProvider(ImageProvider):
 openai_image_provider = OpenAIImageProvider()
 
 
-def draw_provider(default: ImageProvider) -> ImageProvider:
-    """The provider a picture is drawn with: ``default`` (the caller's Gemini provider, so a test's stand-in stays in
-    place), or OpenAI when ``image_draw_provider`` is "openai"."""
-    return openai_image_provider if get_settings().image_draw_provider == "openai" else default
+# 12-17 (owner: "ganti ke openAI khusus untuk generate image untuk keseluruhan step 1-7 hanya untuk alur text to video"):
+# OpenAI draws only the text-to-video flow's pictures (the RC3 Steps 1-7: sheets, places, props, states, views, keyframes).
+# Every other tool keeps Gemini. A job a page submits for that flow carries ``draw_flow`` = TEXT_TO_VIDEO.
+TEXT_TO_VIDEO = "text_to_video"
 
 
-def draw_provider_id(default: str = "gemini") -> str:
-    """The ledger's provider id for a flat-priced picture: ``default``, or "openai"."""
-    return "openai" if get_settings().image_draw_provider == "openai" else default
+def draws_with_openai(text_to_video: bool = True) -> bool:
+    """Whether OpenAI draws a picture of the text-to-video flow (``text_to_video``; never for any other flow):
+    ``image_draw_provider`` "openai" (always) or "gemini" (never); anything else ("auto", the default) draws with OpenAI
+    when its key is set, so a server without the key keeps drawing with Gemini."""
+    if not text_to_video:
+        return False
+    settings = get_settings()
+    choice = (settings.image_draw_provider or "").strip().lower()
+    if choice in ("openai", "gemini"):
+        return choice == "openai"
+    return bool(settings.openai_api_key)
+
+
+def draw_provider(default: ImageProvider, text_to_video: bool = True) -> ImageProvider:
+    """The provider a picture is drawn with: OpenAI when it draws (``draws_with_openai``), else ``default`` (the
+    caller's Gemini provider, so a test's stand-in stays in place). Only the text-to-video flow's modules call it."""
+    return openai_image_provider if draws_with_openai(text_to_video) else default
+
+
+def draw_provider_id(default: str = "gemini", text_to_video: bool = True) -> str:
+    """The ledger's provider id for a flat-priced picture: "openai" when OpenAI draws, else ``default``."""
+    return "openai" if draws_with_openai(text_to_video) else default
 
 
 def drawn_cost() -> float:

@@ -965,7 +965,7 @@ class JobQueueService:
         # #1071: a redraw after a text change edits the current picture.
         edit_fields = {
             name: value
-            for name in ("edit_base_url", "edit_before", "edit_after", "style_text")
+            for name in ("edit_base_url", "edit_before", "edit_after", "style_text", "draw_flow")
             if (value := getattr(request, name))
         }
 

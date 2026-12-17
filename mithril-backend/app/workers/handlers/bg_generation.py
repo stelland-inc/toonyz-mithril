@@ -25,7 +25,6 @@ from app.workers.completion_guard import (
 )
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
-from app.providers.image.openai import draw_provider, draw_provider_id, drawn_cost
 from app.providers.image.base import ImageGenerateRequest
 from app.core.person_exclusion import find_person_assoc, person_assoc_message
 from app.services.firestore import get_job_queue_service, get_bg_angle_service
@@ -251,7 +250,7 @@ async def _stage_generate(
     logger.info(f"[BG-GEN] {job.id} - Request built: prompt_len={len(job.prompt)}, refs={len(reference_images)}, ratio={job.aspect_ratio}")
 
     # Validate
-    validation_error = draw_provider(gemini_image_provider).validate_request(request)
+    validation_error = gemini_image_provider.validate_request(request)
     if validation_error:
         logger.error(f"[BG-GEN] {job.id} - Validation failed: {validation_error}")
         raise VideoJobError.invalid_request(validation_error)
@@ -260,21 +259,21 @@ async def _stage_generate(
     # Generate image
     logger.info(f"[BG-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await draw_provider(gemini_image_provider).generate_image(request, api_key)
+        image_bytes = await gemini_image_provider.generate_image(request, api_key)
         logger.info(f"[BG-GEN] {job.id} - Image generated successfully: {len(image_bytes)} bytes")
     except Exception as e:
         logger.error(f"[BG-GEN] {job.id} - Gemini API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
     # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay Gemini again).
-    mark_paid_output(state_machine, provider=draw_provider_id(), image_bytes=len(image_bytes))
+    mark_paid_output(state_machine, provider="gemini", image_bytes=len(image_bytes))
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
-        _cost = drawn_cost() if draw_provider_id() == "openai" else get_credit_cost(job.type.value, "gemini")
+        _cost = get_credit_cost(job.type.value, "gemini")
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id,
             job_id=job.id, job_type=job.type.value,
-            provider_id=draw_provider_id(), cost_usd=_cost,
+            provider_id="gemini", cost_usd=_cost,
         )
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)

@@ -2,7 +2,6 @@ import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
-import { callOpenAIImage, drawProvider } from "@/lib/ai/openaiImage";
 
 interface GenerateImageRequest {
   prompt: string;
@@ -122,7 +121,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
     // Add final prompt
     parts.push({ text: `Final Request: ${finalPrompt}` });
 
-    const imageRequest = {
+    const response = await ai.models.generateContent({
       model: GEMINI_IMAGE_PRO_MODEL,
       contents: { parts },
       config: {
@@ -131,10 +130,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
           imageSize: "2K",
         },
       },
-    };
-    // 12-17: IMAGE_DRAW_PROVIDER=openai draws the sheet with OpenAI (same texts and pictures, a Gemini-shaped reply)
-    const response =
-      drawProvider() === "openai" ? await callOpenAIImage(imageRequest) : await ai.models.generateContent(imageRequest);
+    });
 
     // Extract image from response
     for (const candidate of response.candidates || []) {
