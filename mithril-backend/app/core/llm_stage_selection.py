@@ -148,6 +148,7 @@ _MODEL_MAX_OUTPUT_TOKENS: dict[str, int] = {
     # 1,050,000 context / 128,000 max output, so the 65536 request passes through.
     "gpt-5.6-terra": 128000,
     "gpt-5.6-luna": 128000,
+    "claude-opus-5-5": 128000,
     "claude-sonnet-5-5": 128000,
     "claude-haiku-5-5": 128000,
 }

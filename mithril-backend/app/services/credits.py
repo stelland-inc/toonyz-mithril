@@ -98,6 +98,7 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gpt-4.1-mini": (0.40, 1.60),  # verified against OpenAI pricing
     "gpt-5.6-terra": (2.00, 12.00),  # verified against OpenAI pricing
     "gpt-5.6-luna": (0.20, 1.20),  # verified against OpenAI pricing
+    "claude-opus-5-5": (4.00, 20.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     # Tiered: $0.50 / $2.50 beyond 100K-token prompts; this flat table holds the base tier.
     "claude-haiku-5-5": (0.10, 0.50),
@@ -117,6 +118,7 @@ CACHED_INPUT_PRICING: dict[str, float] = {
     "gpt-6.2-sol": 0.10,
     "gpt-6.3-astra": 0.40,
     "gpt-6.1-terra": 0.05,
+    "claude-opus-5-5": 0.20,
 }
 
 # 12-17: the long-context tier, applied to the whole request when its input passes the threshold:
