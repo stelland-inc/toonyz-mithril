@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
     if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider === "openai") {
-      const { response, route } = await callImage(FLOW_TASK, {
+      const { response, route, usage, attempts } = await callImage(FLOW_TASK, {
         params: {
           model: MODEL_ID,
           contents: `${prompt}\n\nDo not include any of these: ${negatives}`,
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
       });
       const imageBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!imageBase64) throw new Error(`No image returned from ${route.model}`);
-      await recordImageCredit({ jobType: "background", providerId: route.provider });
+      await recordImageCredit({ jobType: "background", providerId: route.provider, usage, attempts });
       return NextResponse.json({
         imageBase64,
         promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, route.model, 'bg-generate-image'),

@@ -20,6 +20,7 @@ from app.providers.image.base import (
     ImageProvider,
     ImageProviderConstraints,
 )
+from app.providers.llm.base import now_iso
 from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
@@ -356,6 +357,8 @@ class GeminiImageProvider(ImageProvider):
         # Build parts array (``build_parts``: also what ``sent_text`` reads, so the request record digests exactly this)
         parts = build_parts(request, full_prompt, types.Part)
 
+        response = None
+        started_at = now_iso()
         try:
             # The only attempt: request.model, else the provider's Pro image model
             # This model supports both text-to-image and image-to-image (editing)
@@ -452,12 +455,14 @@ class GeminiImageProvider(ImageProvider):
             logger.error(f"[GEMINI-IMAGE] No image data found in response (finish_reason={finish_reason})")
             raise RuntimeError(f"No image returned from {model_name}")
 
-        except ContentPolicyBlockedError:
+        except ContentPolicyBlockedError as e:
             # Already a clear, typed error — don't let the string-matching fallback
             # logic below reclassify it as a generic retryable RuntimeError.
+            _record_failure(model_name, started_at, e, response, refused=True)
             raise
 
         except Exception as e:
+            _record_failure(model_name, started_at, e, response)
             error_msg = str(e)
             logger.error(f"[GEMINI-IMAGE] ✗✗✗ Model error ({model_name}): {type(e).__name__}: {error_msg}")
 
@@ -466,6 +471,33 @@ class GeminiImageProvider(ImageProvider):
             # raised like any other error.
             _handle_common_errors(e)
             raise
+
+
+def _record_failure(model_name: str, started_at: str, error: BaseException, response: Any, *,
+                    refused: bool = False) -> None:
+    """12-17 (cost ledger, CONTRACTS §6): a failed draw's attempt in ``IMAGE_USAGE["attempts"]``, the shape the OpenAI
+    image provider writes, so ``book_rc3_image_failures`` records it. The usage Gemini returned with a reply it then
+    refused or that held no picture is kept (it billed those tokens); a refusal with no usage is uncharged. Only on
+    failure: a drawn picture's ``IMAGE_USAGE`` keeps its shape. Never raises."""
+    try:
+        from app.providers.llm.base import Usage, record_attempt
+
+        meta = getattr(response, "usage_metadata", None) if response is not None else None
+        prompt = getattr(meta, "prompt_token_count", None)
+        output = getattr(meta, "candidates_token_count", None)
+        thoughts = getattr(meta, "thoughts_token_count", None)
+        counts = [c if isinstance(c, int) and not isinstance(c, bool) else 0 for c in (prompt, output, thoughts)]
+        usage = (Usage(input_tokens=counts[0], output_tokens=counts[1], total_tokens=sum(counts),
+                       thinking_tokens=counts[2], provider="gemini", model=model_name)
+                 if any(counts) else None)
+        attempts: list[dict[str, Any]] = []
+        record_attempt(attempts, provider="gemini", model=model_name, started_at=started_at, usage=usage, error=error,
+                       error_kind="refused" if refused and usage is None else None)
+        IMAGE_USAGE.set({"model": model_name, "inputTokens": prompt if usage else None,
+                         "outputTokens": output if usage else None, "thoughtTokens": thoughts if usage else None,
+                         "attempts": attempts, "failed": True})
+    except Exception:
+        logger.debug("[GEMINI-IMAGE] could not record the failed attempt", exc_info=True)
 
 
 def _detect_mime_type(image_bytes: bytes) -> str:

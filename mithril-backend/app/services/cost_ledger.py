@@ -18,12 +18,15 @@ How a record gets written (exactly one per attempt):
 - ``book`` is the one entry point for new code: a charged record (``completed``, ``failed_charged``) goes through
   ``record_credit`` (ledger record + balance), an uncharged or unknown one is written to the ledger alone.
 
-Duplicates: a record's document id is its ``operation_id``, a hash of the job (and its execution), run, task, scene,
-shot, the call key, the provider's request id when there is one, and the attempt number. It is written with
-``create`` (create-if-absent), which Firestore applies atomically across processes: a second write of the same
-operation (a repeated booking, a resumed job polling the same Seedance task, two workers holding the same job) fails
-with ``AlreadyExists``, and ``record_credit`` then charges nothing. A new attempt has a new number, so retries are
-always separate records.
+Duplicates: a record's document id is its ``operation_id``. It is deterministic only where an external id names the
+call: the provider's request id (OpenAI ``x-request-id``, a Seedance task id), the bible's ``request_id`` or the
+frontend's ``operation_key`` (as the record's call key). Any other paid call gets a fresh call key (a uuid), so two
+real draws are never taken for one: a Gemini draw has no request id, and job identity alone (a style retry, a job
+the reaper requeued) does not tell two paid calls apart. The record is written with ``create`` (create-if-absent),
+which Firestore applies atomically across processes: a second write of the same operation fails with
+``AlreadyExists`` (only that error; ``Aborted`` is contention, not a duplicate), and ``record_credit`` then charges
+nothing if the first booking's credit row exists. A new attempt has a new number, so retries are always separate
+records.
 
 Failure rule (``attempt_status``), for an attempt that did not complete:
 - usage returned by the provider: ``failed_charged`` (it billed those tokens; they are booked);
@@ -49,6 +52,7 @@ import dataclasses
 import hashlib
 import logging
 import re
+import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -94,7 +98,6 @@ COST_SOURCES = (PROVIDER_USAGE, PRICE_TABLE, FLAT_ESTIMATE, UNKNOWN)
 OPENAI_STANDARD_INPUT_LIMIT = 272_000
 _SHOT = re.compile(r"^(S\d+)_SH\d+")
 _SLUG = re.compile(r"[^A-Za-z0-9_.-]+")
-_TIMEOUT_WORDS = ("timeout", "timed out", "deadline", "connection", "disconnect", "reset by peer", "broken pipe")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -116,8 +119,9 @@ class CostContext:
     task: str | None = None
     attempt: int = 1
     call_key: str | None = None
-    # The job's execution (``retry_count``): a job re-run after a crash pays again, so its calls are new operations.
-    job_execution: int | None = None
+    # The job's execution (``retry_count``, the reaper's ``reclaim_count`` and the worker): a job re-run after a crash
+    # pays again, so its calls are new operations.
+    job_execution: str | None = None
 
     @classmethod
     def from_job(
@@ -136,7 +140,7 @@ class CostContext:
                        shot_id=shot_id)
         job_type = getattr(job, "type", None)
         shot = shot_id or _text(getattr(job, "rc3_shot_id", None))
-        execution = getattr(job, "retry_count", None)
+        execution = _execution(job)
         return cls(
             job_id=_text(getattr(job, "id", None)),
             project_id=_text(getattr(job, "project_id", None)),
@@ -147,11 +151,22 @@ class CostContext:
             shot_id=shot,
             task=task,
             call_key=call_key,
-            job_execution=execution if isinstance(execution, int) and not isinstance(execution, bool) else None,
+            job_execution=execution,
         )
 
     def replace(self, **changes: Any) -> CostContext:
         return dataclasses.replace(self, **changes)
+
+
+def _execution(job: Any) -> str | None:
+    """One execution of ``job``: its retry count, the reaper's reclaim count and the worker that holds it."""
+    parts = []
+    for name in ("retry_count", "reclaim_count", "worker_id"):
+        value = getattr(job, name, None)
+        if value is None and name == "reclaim_count":
+            value = 0  # a job never reclaimed (every job written before the reaper) is its first execution
+        parts.append("" if value is None or isinstance(value, bool) else str(value))
+    return ".".join(parts) if any(parts) else None
 
 
 def _text(value: Any) -> str | None:
@@ -246,12 +261,18 @@ class CostRecord:
 
 
 def operation_id(ctx: CostContext, *, task: str | None, call_key: str | None, attempt: int,
-                 request_id: str | None = None) -> str:
-    """The deterministic id of one attempt of one operation: the same inputs give the same id in any process."""
-    parts = [
-        ctx.job_id or "", ctx.run_id or "", str(ctx.job_execution or 0), task or "", ctx.scene_id or "",
-        ctx.shot_id or "", call_key or "", request_id or "", str(attempt),
-    ]
+                 request_id: str | None = None, discriminator: str | None = None) -> str:
+    """The id of one attempt of one operation. With the provider's ``request_id`` it is that id's (the same in any
+    process, whatever the job); else the call key's within the job's execution. Without either, a fresh one: nothing
+    names the call, so it is never taken for another. ``discriminator`` keeps two records of one external id apart
+    (a Seedance task's failure and its later completion)."""
+    if request_id:
+        parts = ["request", request_id, discriminator or ""]
+    else:
+        parts = [
+            ctx.job_id or "", ctx.run_id or "", ctx.job_execution or "", task or "", ctx.scene_id or "",
+            ctx.shot_id or "", call_key or uuid.uuid4().hex, str(attempt), discriminator or "",
+        ]
     digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:32]
     slug = _SLUG.sub("_", task or "call")[:40]
     return f"{slug}-{digest}-a{attempt}"
@@ -289,25 +310,46 @@ def pricing_version(provider: str | None) -> str | None:
 
 @dataclass(frozen=True)
 class TokenUsage:
-    """A text or vision call's usage, normalised from a ``Usage``, a recorder dict or an attempt's ``usage``."""
+    """A text or vision call's usage, normalised from a ``Usage``, a recorder dict or an attempt's ``usage``. A count
+    the provider did not report is None, never 0 by guess."""
 
-    input_tokens: int = 0
-    output_tokens: int = 0
-    thinking_tokens: int = 0
-    cached_input_tokens: int = 0
-    reasoning_tokens: int = 0
-    input_image_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    thinking_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    input_image_tokens: int | None = None
     request_id: str | None = None
     provider: str | None = None
     model: str | None = None
 
     @property
     def billable(self) -> bool:
-        return (self.input_tokens + self.output_tokens + self.thinking_tokens) > 0
+        """The provider reported some billed tokens."""
+        return ((self.input_tokens or 0) + (self.output_tokens or 0) + (self.thinking_tokens or 0)) > 0
 
 
 def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _count(value: Any) -> int | None:
+    """A reported count (a whole number, 0 or more); None when it was not reported."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+# The breakdown counts a provider-neutral ``Usage`` defaults to 0 whether or not the provider reported them.
+_BREAKDOWN = ("thinking_tokens", "cached_input_tokens", "reasoning_tokens", "input_image_tokens")
+
+
+def _reported(counts: dict[str, int | None], provider: str | None, *, named: bool) -> dict[str, int | None]:
+    """The breakdown counts with each 0 its provider does not report as None. A ``Usage`` (and the frontend's
+    ``AiUsage``, a dict that names its provider) holds 0 for those; OpenAI reports its breakdown, 0 included. A dict
+    that names no provider is taken as given."""
+    if named and provider is None:
+        return counts
+    return {name: None if value == 0 and not (provider == "openai" and name != "thinking_tokens") else value
+            for name, value in counts.items()}
 
 
 def token_usage(usage: Any) -> TokenUsage | None:
@@ -323,27 +365,29 @@ def token_usage(usage: Any) -> TokenUsage | None:
                     return usage[name]
             return None
 
+        provider = _text(get("provider"))
         return TokenUsage(
-            input_tokens=_int(get("input_tokens", "inputTokens")),
-            output_tokens=_int(get("output_tokens", "outputTokens")),
-            thinking_tokens=_int(get("thinking_tokens", "thinkingTokens", "thoughtTokens")),
-            cached_input_tokens=_int(get("cached_input_tokens", "cachedInputTokens")),
-            reasoning_tokens=_int(get("reasoning_tokens", "reasoningTokens")),
-            input_image_tokens=_int(get("input_image_tokens", "inputImageTokens")),
+            input_tokens=_count(get("input_tokens", "inputTokens")),
+            output_tokens=_count(get("output_tokens", "outputTokens")),
             request_id=_text(get("request_id", "requestId")),
-            provider=_text(get("provider")),
+            provider=provider,
             model=_text(get("model")),
+            **_reported({
+                "thinking_tokens": _count(get("thinking_tokens", "thinkingTokens", "thoughtTokens")),
+                "cached_input_tokens": _count(get("cached_input_tokens", "cachedInputTokens")),
+                "reasoning_tokens": _count(get("reasoning_tokens", "reasoningTokens")),
+                "input_image_tokens": _count(get("input_image_tokens", "inputImageTokens")),
+            }, provider, named=True),
         )
+    provider = _text(getattr(usage, "provider", None))
+    counts = _reported({name: _count(getattr(usage, name, None)) for name in _BREAKDOWN}, provider, named=False)
     return TokenUsage(
-        input_tokens=_int(getattr(usage, "input_tokens", 0)),
-        output_tokens=_int(getattr(usage, "output_tokens", 0)),
-        thinking_tokens=_int(getattr(usage, "thinking_tokens", 0)),
-        cached_input_tokens=_int(getattr(usage, "cached_input_tokens", 0)),
-        reasoning_tokens=_int(getattr(usage, "reasoning_tokens", 0)),
-        input_image_tokens=_int(getattr(usage, "input_image_tokens", 0)),
+        input_tokens=_count(getattr(usage, "input_tokens", None)),
+        output_tokens=_count(getattr(usage, "output_tokens", None)),
         request_id=_text(getattr(usage, "request_id", None)),
-        provider=_text(getattr(usage, "provider", None)),
+        provider=provider,
         model=_text(getattr(usage, "model", None)),
+        **counts,
     )
 
 
@@ -366,30 +410,31 @@ def text_quote(model: str | None, usage: TokenUsage) -> Quote:
     version = pricing_version(provider)
     notes: list[str] = []
     price = TOKEN_PRICING.get(model or "")
+    inputs, outputs = usage.input_tokens or 0, (usage.output_tokens or 0) + (usage.thinking_tokens or 0)
     if price is None:
         in_rate, out_rate = _ceiling_text_rates(provider)
-        cost = (usage.input_tokens * in_rate + (usage.output_tokens + usage.thinking_tokens) * out_rate) / 1_000_000
+        cost = (inputs * in_rate + outputs * out_rate) / 1_000_000
         if not usage.billable:
             cost = DEFAULT_COST_USD
         notes.append(f"no price for model {model!r}: estimated at the dearest known rate of its provider")
         return Quote(cost, UNKNOWN, version, False, tuple(notes))
+    if not usage.billable:
+        # No usage reported (a stand-in, a frontend that sent zeros): what it cost is not known; never "actual".
+        notes.append("no usage reported: the cost is not known")
+        return Quote(0.0, UNKNOWN, version, False, tuple(notes))
     in_rate, out_rate = price
     cached_rate = CACHED_INPUT_PRICING.get(model or "")
     tier = LONG_CONTEXT_PRICING.get(model or "")
-    if tier is not None and usage.input_tokens > tier[0]:
+    if tier is not None and inputs > tier[0]:
         _, in_rate, cached_rate, out_rate = tier
         notes.append(f"long-context rate (input over {tier[0]:,} tokens)")
-    elif provider == "openai" and usage.input_tokens > OPENAI_STANDARD_INPUT_LIMIT:
+    elif provider == "openai" and inputs > OPENAI_STANDARD_INPUT_LIMIT:
         notes.append("input over 272K tokens: no long-context rate is documented for this model; standard rate used")
-    cached = min(usage.cached_input_tokens, usage.input_tokens)
+    cached = min(usage.cached_input_tokens or 0, inputs)
     if cached and cached_rate is None:
         cached_rate = in_rate
         notes.append("cached input has no separate rate for this model: priced as ordinary input")
-    cost = (
-        (usage.input_tokens - cached) * in_rate
-        + cached * (cached_rate or 0.0)
-        + (usage.output_tokens + usage.thinking_tokens) * out_rate
-    ) / 1_000_000
+    cost = ((inputs - cached) * in_rate + cached * (cached_rate or 0.0) + outputs * out_rate) / 1_000_000
     return Quote(cost, PROVIDER_USAGE, version, True, tuple(notes))
 
 
@@ -406,16 +451,24 @@ def image_quote(model: str | None, call: dict[str, Any] | None, images: int = 1)
     notes: list[str] = []
     table = OPENAI_IMAGE_TOKEN_PRICING.get(model or "")
     if table is not None and isinstance(out_tokens, int) and isinstance(in_tokens, int):
-        text_in, image_in = call.get("inputTextTokens"), call.get("inputImageTokens")
-        if isinstance(text_in, int) and isinstance(image_in, int):
-            input_cost = text_in * table["text_input"] + image_in * table["image_input"]
-        else:
-            input_cost = in_tokens * table["image_input"]
-            notes.append("input text/picture split not reported: all input priced at the picture rate (upper bound)")
-        if _int(call.get("cachedInputTokens")):
-            notes.append("cached input split not reported: priced at the uncached rate (upper bound)")
-        cost = (input_cost + out_tokens * table["output"]) / 1_000_000
-        return Quote(cost, PROVIDER_USAGE, version, True, tuple(notes))
+        text_in, image_in = _count(call.get("inputTextTokens")), _count(call.get("inputImageTokens"))
+        cached = min(_count(call.get("cachedInputTokens")) or 0, in_tokens)
+        if text_in is not None and image_in is not None:
+            # Cached input is part of the input; which part is not said, so it comes off the text first (the prompt
+            # prefix is what repeats), then the pictures, each at its own cached rate.
+            cached_text = min(cached, text_in)
+            cached_image = min(cached - cached_text, image_in)
+            input_cost = ((text_in - cached_text) * table["text_input"] + cached_text * table["cached_text_input"]
+                          + (image_in - cached_image) * table["image_input"]
+                          + cached_image * table["cached_image_input"])
+            if cached:
+                notes.append("cached input priced at the cached text rate first, then the cached picture rate")
+            cost = (input_cost + out_tokens * table["output"]) / 1_000_000
+            return Quote(cost, PROVIDER_USAGE, version, True, tuple(notes))
+        # No text/picture split: all input at the picture rate. An upper bound, so an estimate, not the actual cost.
+        notes.append("input text/picture split not reported: all input priced at the picture rate (upper bound)")
+        cost = (in_tokens * table["image_input"] + out_tokens * table["output"]) / 1_000_000
+        return Quote(cost, PRICE_TABLE, version, False, tuple(notes))
     pricing = IMAGE_MODEL_PRICING.get(model or "")
     if pricing is None:
         ceiling = max(p[2] for p in IMAGE_MODEL_PRICING.values()) * max(images, 1)
@@ -536,9 +589,6 @@ def attempt_status(attempt: dict[str, Any]) -> str:
     http = attempt.get("http_status")
     if isinstance(http, int) and not isinstance(http, bool) and 400 <= http < 600:
         return FAILED_UNCHARGED
-    error = str(attempt.get("error") or "").lower()
-    if any(word in error for word in _TIMEOUT_WORDS):
-        return FAILED_UNKNOWN
     return FAILED_UNKNOWN
 
 
@@ -548,14 +598,17 @@ def attempt_status(attempt: dict[str, Any]) -> str:
 
 
 def _base(ctx: CostContext, *, provider: str, model: str | None, task: str | None, attempt: int,
-          call_key: str | None, request_id: str | None, status: str, source: str) -> CostRecord:
+          call_key: str | None, request_id: str | None, status: str, source: str,
+          discriminator: str | None = None) -> CostRecord:
     task = task or ctx.task
+    # A call nothing names (no request id, no call key) gets a fresh key: it is a paid call of its own.
+    key = call_key or ctx.call_key or (None if request_id else uuid.uuid4().hex)
     return CostRecord(
-        operation_id=operation_id(ctx, task=task, call_key=call_key or ctx.call_key, attempt=attempt,
-                                  request_id=request_id),
+        operation_id=operation_id(ctx, task=task, call_key=key, attempt=attempt, request_id=request_id,
+                                  discriminator=discriminator),
         provider=provider, model=model, task_type=task, status=status, attempt=attempt,
         job_id=ctx.job_id, project_id=ctx.project_id, user_id=ctx.user_id, job_type=ctx.job_type, run_id=ctx.run_id,
-        scene_id=ctx.scene_id, shot_id=ctx.shot_id, call_key=call_key or ctx.call_key,
+        scene_id=ctx.scene_id, shot_id=ctx.shot_id, call_key=key,
         provider_request_id=request_id, source=source,
     )
 
@@ -590,6 +643,12 @@ def text_record(ctx: CostContext, *, provider: str, model: str | None, usage: An
     return _apply_quote(record, text_quote(record.model, tokens))
 
 
+def _failed(status: str) -> str | None:
+    """A failed attempt's records are told apart from a completion under the same external id (a Seedance task that
+    failed to poll and later finished)."""
+    return None if status == COMPLETED else status
+
+
 def records_from_attempts(ctx: CostContext, attempts: list[dict[str, Any]], *, provider: str, model: str | None,
                           task: str | None = None, call_key: str | None = None,
                           source: str = "text_call") -> list[CostRecord]:
@@ -609,10 +668,10 @@ def records_from_attempts(ctx: CostContext, attempts: list[dict[str, Any]], *, p
                                  call_key=call_key, status=status, source=source)
             record.provider_request_id = request_id
             record.operation_id = operation_id(ctx, task=record.task_type, call_key=record.call_key,
-                                               attempt=number, request_id=request_id)
+                                               attempt=number, request_id=request_id, discriminator=_failed(status))
         else:
             record = _base(ctx, provider=a_provider, model=a_model, task=task, attempt=number, call_key=call_key,
-                           request_id=request_id, status=status, source=source)
+                           request_id=request_id, status=status, source=source, discriminator=_failed(status))
             record.pricing_version = pricing_version(a_provider) or pricing_version(provider_of_model(a_model))
             record.cost_source = PROVIDER_USAGE if status == FAILED_UNCHARGED else UNKNOWN
             record.estimated_cost_usd = 0.0 if status == FAILED_UNCHARGED else None
@@ -646,7 +705,7 @@ def image_records(ctx: CostContext, call: dict[str, Any], *, provider: str, task
         request_id = _text(attempt.get("request_id")) or _text(call.get("requestId"))
         record = _base(ctx, provider=_text(attempt.get("provider")) or provider,
                        model=_text(attempt.get("model")) or model, task=task, attempt=number, call_key=call_key,
-                       request_id=request_id, status=status, source=source)
+                       request_id=request_id, status=status, source=source, discriminator=_failed(status))
         if status == COMPLETED:
             record.input_tokens = call.get("inputTokens") if isinstance(call.get("inputTokens"), int) else None
             record.output_tokens = call.get("outputTokens") if isinstance(call.get("outputTokens"), int) else None
@@ -659,7 +718,11 @@ def image_records(ctx: CostContext, call: dict[str, Any], *, provider: str, task
             record.resolution = _text(call.get("size"))
             _apply_quote(record, image_quote(record.model, call))
         elif status == FAILED_CHARGED:
-            _apply_quote(record, image_quote(record.model, image_call_from_usage(attempt.get("usage"), record.model)))
+            # The provider's call-level usage (``IMAGE_USAGE``) belongs to its last attempt and carries the input split
+            # a ``Usage`` cannot (a ``Usage`` holds 0 for "not reported"); an earlier attempt has only its own usage.
+            last = index == len(attempts) and isinstance(call.get("inputTokens"), int)
+            _apply_quote(record, image_quote(record.model, call if last else
+                                             image_call_from_usage(attempt.get("usage"), record.model)))
         else:
             record.pricing_version = pricing_version(record.provider)
             record.cost_source = PROVIDER_USAGE if status == FAILED_UNCHARGED else UNKNOWN
@@ -764,10 +827,43 @@ def take_pending() -> CostRecord | None:
 
 def _already_exists(exc: Exception) -> bool:
     try:
-        from google.api_core.exceptions import AlreadyExists, Conflict
+        from google.api_core.exceptions import AlreadyExists
     except Exception:  # pragma: no cover - the SDK is a dependency
         return False
-    return isinstance(exc, AlreadyExists | Conflict)
+    # Only a create of an existing document. ``Aborted`` (contention) is a ``Conflict`` too, and is not a duplicate.
+    return isinstance(exc, AlreadyExists)
+
+
+# ``earlier_charge`` states
+CHARGED, CHARGE_IN_FLIGHT, CHARGE_LOST, CHARGE_UNREADABLE = "charged", "in_flight", "lost", "unreadable"
+# How long a booking may take between its ledger record and its credit row before a missing row means it was cut off.
+CHARGE_GRACE_SECONDS = 120
+
+
+async def earlier_charge(operation_id: str, *, db: Any = None, now: datetime | None = None) -> tuple[str, str | None]:
+    """What became of the earlier booking of ``operation_id`` (its ledger record exists): ``CHARGED`` (its credit row
+    exists, or it was recorded on the ledger alone, uncharged on purpose), ``CHARGE_IN_FLIGHT`` (no row yet, the record
+    is younger than ``CHARGE_GRACE_SECONDS``: another worker is writing it), ``CHARGE_LOST`` (no row, older: the booking
+    was cut off; the row id is returned so the charge can be finished under it) or ``CHARGE_UNREADABLE`` (a read
+    failed: nothing is charged, never twice). Never raises."""
+    try:
+        from app.services.credits import CreditsService
+
+        client = db if db is not None else get_db()
+        snap = await client.collection(COLLECTION).document(operation_id).get()
+        doc = (snap.to_dict() or {}) if snap.exists else {}
+        tx = doc.get("credit_transaction_id")
+        if not tx:
+            return CHARGED, None
+        row = await client.collection(CreditsService.TRANSACTIONS_COLLECTION).document(tx).get()
+        if row.exists:
+            return CHARGED, tx
+        created = datetime.fromisoformat(str(doc.get("created_at")))
+        age = ((now or datetime.now(UTC)) - created).total_seconds()
+        return (CHARGE_LOST if age > CHARGE_GRACE_SECONDS else CHARGE_IN_FLIGHT), tx
+    except Exception:
+        logger.warning(f"[COST-LEDGER] could not read the earlier booking of {operation_id}", exc_info=True)
+        return CHARGE_UNREADABLE, None
 
 
 async def record_operation(record: CostRecord, *, db: Any = None) -> str:
@@ -792,14 +888,15 @@ async def book(record: CostRecord, *, credits: Any = None, update_job_doc: bool 
                booking_provider_id: str | None = None) -> str:
     """The one entry point for a paid call's record: a charged record is booked on the user's credits by
     ``record_credit`` (which writes this record to the ledger first), anything else is written to the ledger alone.
-    Never raises. Returns "booked", or ``record_operation``'s outcome."""
+    Never raises. Returns "booked", ``DUPLICATE`` (the operation's earlier booking stands), or ``record_operation``'s
+    outcome."""
     try:
         if record.charged and record.user_id and record.job_id:
             from app.services.credits import get_credits_service
 
             service = credits if credits is not None else get_credits_service()
             with ledger_scope(record):
-                await service.record_credit(
+                charged = await service.record_credit(
                     user_id=record.user_id,
                     project_id=record.project_id or "unknown",
                     job_id=record.job_id,
@@ -809,7 +906,7 @@ async def book(record: CostRecord, *, credits: Any = None, update_job_doc: bool 
                     update_job_doc=update_job_doc,
                     estimated=record.is_estimate,
                 )
-            return "booked"
+            return DUPLICATE if charged is False else "booked"
         if record.charged:
             record.notes.append("no user or job to charge: recorded in the ledger only")
         return await record_operation(record)

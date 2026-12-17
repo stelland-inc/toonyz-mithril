@@ -11,7 +11,7 @@ vi.mock('@/lib/ai/gemini', async (importOriginal) => ({
 const logger = vi.hoisted(() => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
 vi.mock('@/lib/ai/logger', () => logger);
 
-import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
+import { callImage, imageApiKey, imageKeyMissingMessage, openaiImageUsage } from '@/lib/ai/imageRouter';
 import type { AiAttempt } from '@/lib/ai/textRouter';
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -57,6 +57,7 @@ describe('callImage', () => {
     expect(route).toEqual({ task: 'keyframe_image', provider: 'openai', model: 'gpt-image-2.6-sunburst' });
     expect(response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data).toBe(PNG_B64);
     expect(usage).toMatchObject({ input_tokens: 900, input_image_tokens: 800, output_tokens: 4000, provider: 'openai', request_id: 'req_img' });
+    expect(usage.input_text_tokens).toBe(100);
     expect(attempts).toEqual([expect.objectContaining({ status: 'completed', provider: 'openai', model: 'gpt-image-2.6-sunburst' })]);
     expect(gemini.callGeminiImage).not.toHaveBeenCalled();
   });
@@ -119,3 +120,12 @@ describe('review fixes (12-17)', () => {
   });
 });
 
+
+describe('openaiImageUsage', () => {
+  it('reports picture and text input as null, not 0, when the reply has no breakdown', () => {
+    const usage = openaiImageUsage({ input_tokens: 300, output_tokens: 6000 }, 'gpt-image-2.6-sunburst', 'req_1');
+    expect(usage.input_image_tokens).toBeNull();
+    expect(usage.input_text_tokens).toBeNull();
+    expect(usage).toMatchObject({ input_tokens: 300, output_tokens: 6000, request_id: 'req_1' });
+  });
+});

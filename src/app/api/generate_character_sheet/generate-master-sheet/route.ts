@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
     parts.push({ text: characterMasterSheetV1.render({ characterName, characterDetails: appendStyleLock(prompt, styleLock) }) });
 
 
-    const { response, route } = await callImage(TASK, {
+    const { response, route, usage, attempts } = await callImage(TASK, {
       geminiApiKey: customApiKey,
       params: {
         model: MODEL,
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          await recordImageCredit({ jobType: "character_sheet_master", providerId: route.provider });
+          await recordImageCredit({ jobType: "character_sheet_master", providerId: route.provider, usage, attempts });
           return NextResponse.json({
             imageBase64,
             promptProvenance: buildPromptProvenance(characterMasterSheetV1, route.model, STAGE),

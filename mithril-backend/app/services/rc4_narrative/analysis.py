@@ -13,8 +13,8 @@ Flow, run by the script job after 01 (StoryPack) and before 02:
    records why (``status: "fallback"``). The stage never raises and never stops the run.
 5. A usable plan is stored (``store.save_narrative_plan``); the run doc gets the page's summary.
 
-Every call is booked like the other Step 2 calls (``book_rc3_cost`` at the call's token usage, also when the reply is
-unusable) and recorded in the run's ``calls`` with its request and reply in S3. Unlike ``call_stage`` a failed call does
+Every call is booked like the other Step 2 calls (``book_rc3_call``: one ledger record per attempt, at the call's token
+usage, also when the reply is unusable) and recorded in the run's ``calls`` with its request and reply in S3. Unlike ``call_stage`` a failed call does
 not mark the run failed: this stage is optional.
 """
 
@@ -233,11 +233,10 @@ def api_key_for(provider_id: str, settings: Any) -> str:
 def make_caller(recorder: Any, *, provider: Any, provider_id: str, model: str, api_key: str) -> Caller:
     """A ``Caller`` that books and records each call as the other Step 2 calls do, and never raises.
 
-    Booking mirrors ``rc3_calls.call_stage`` (``book_rc3_cost`` at the call's tokens, whether or not the reply is usable).
-    When the ledger work (Stream D) changes how ``call_stage`` books, this is the one other place to change.
+    Booking mirrors ``rc3_calls.call_stage`` (``book_rc3_call``: one ledger record per attempt, charged at the call's
+    tokens whether or not the reply is usable).
     """
-    from app.services.credits import get_text_cost
-    from app.workers.handlers.rc3_calls import ask_stage, book_rc3_cost
+    from app.workers.handlers.rc3_calls import ask_stage, book_rc3_call
 
     schema = strict_json_schema()
 
@@ -256,12 +255,11 @@ def make_caller(recorder: Any, *, provider: Any, provider_id: str, model: str, a
             validator=shape_errors,
         )
         usage = result.usage
-        if usage is not None and recorder.job is not None:
-            await book_rc3_cost(
-                recorder.job,
-                f"{provider_id}_text",
-                get_text_cost(model, usage["inputTokens"], usage["outputTokens"], usage["thinkingTokens"]),
-            )
+        if recorder.job is not None:
+            # 12-17 (cost ledger): one record per attempt, as call_stage; no attempts: booked from usage as before.
+            await book_rc3_call(recorder.job, provider_id=result.provider_id or provider_id,
+                                model=result.model or model, task=stage, usage=usage, attempts=result.attempts,
+                                call_key=f"{getattr(recorder, 's3_prefix', '')}/{file_name}")
         try:
             await recorder.record_call(
                 stage=stage,

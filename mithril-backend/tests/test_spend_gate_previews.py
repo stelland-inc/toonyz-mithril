@@ -397,7 +397,35 @@ def _resolve(expr: str, source: str, where: str) -> set[str]:
         found = re.findall(rf"""\bconst {expr}\s*=\s*["']([^"']*)["']""", source)
         assert len(found) == 1, f"{where}: cannot resolve {expr!r}"
         return set(found)
+    if expr == "route.provider":
+        return _router_providers(source, where)
     raise AssertionError(f"{where}: cannot read the label {expr!r}; add a reader or a literal")
+
+
+# 12-17 (OpenAI migration): the frontend AI router (``src/lib/ai/routing.ts``) and the closed set of providers it can
+# return, read from its ``AiProvider`` type. Not under ``REPO``: the call-site copies of the mutation tests hold no
+# router, and the router is the same whatever call site is read.
+ROUTER = Path(__file__).resolve().parents[2] / "src" / "lib" / "ai" / "routing.ts"
+
+
+def _router_providers(source: str, where: str) -> set[str]:
+    """``route.provider``: the provider the router chose for this call. Read only when every ``route`` this file binds
+    is a router result (``const { ..., route, ... } = await callText(`` or ``callImage(``); its labels are every
+    provider the router's ``AiProvider`` type names."""
+    bindings = re.findall(r"\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*([^;\n]*)", source)
+    routes = [rhs for target, rhs in bindings
+              if re.fullmatch(r"route", target) or re.search(r"[{,]\s*route\s*[,}:]", target)]
+    assert routes, f"{where}: 'route.provider' with no 'route' bound in the file"
+    for rhs in routes:
+        assert re.match(r"await\s+call(?:Text|Image)\s*\(", rhs.strip()), (
+            f"{where}: a 'route' that is not the router's (callText/callImage) result: {rhs.strip()[:60]!r}")
+    for target, _ in bindings:
+        assert not re.search(r"\broute\s*:", target), f"{where}: 'route' is renamed where it is bound"
+    declared = re.findall(r"export type AiProvider\s*=\s*([^;]+);", ROUTER.read_text(encoding="utf-8"))
+    assert len(declared) == 1, f"{ROUTER}: no single 'AiProvider' type to read the router's providers from"
+    providers = set(re.findall(r"""['"]([^'"]+)['"]""", declared[0]))
+    assert providers, f"{ROUTER}: the 'AiProvider' type names no provider"
+    return providers
 
 
 def _object_at(source: str, start: int, where: str) -> str:
@@ -542,6 +570,17 @@ _SHAPES = [
                                             '"bg_analyze" }); }\n'),
     ("shorthand job type", ".ts", _IMPORT_LINE + 'export async function f(jobType) { await recordTextCredit({ jobType '
                                                  '}); }\n'),
+    # 12-17: ``route.provider`` is read only as the router's result.
+    ("route not from the router", ".ts", _IMPORT_LINE + 'export async function f() { const route = { provider: '
+                                                        '"rogue" }; await recordTextCredit({ jobType: "bg_analyze", '
+                                                        'providerId: route.provider }); }\n'),
+    ("route renamed from the router", ".ts", _IMPORT_LINE + 'export async function f() { const { route: r } = await '
+                                                            'callText("t", {}); const route = r; await '
+                                                            'recordTextCredit({ jobType: "bg_analyze", providerId: '
+                                                            'route.provider }); }\n'),
+    ("router label on a new job type", ".ts", _IMPORT_LINE + 'export async function f() { const { route } = await '
+                                                             'callText("t", {}); await recordTextCredit({ jobType: '
+                                                             '"router_label", providerId: route.provider }); }\n'),
 ]
 
 

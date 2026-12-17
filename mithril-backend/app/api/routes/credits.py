@@ -442,9 +442,8 @@ async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUse
             await cost_ledger.record_operation(record)
             continue
         cost = record.cost_usd
-        total += cost
         with cost_ledger.ledger_scope(record):
-            await credits_service.record_credit(
+            charged = await credits_service.record_credit(
                 user_id=user.uid,
                 project_id=project_id,
                 job_id=job_id,
@@ -453,6 +452,8 @@ async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUse
                 cost_usd=cost,
                 update_job_doc=False,
             )
+        if charged is not False:  # a duplicate report of an operation already booked adds nothing
+            total += cost
     return {"recorded": True, "cost_usd": round(total, 6)}
 
 
@@ -479,15 +480,13 @@ def _attempt_records(body: RecordCreditRequest, uid: str, project_id: str, job_i
         a_model = reported.model or model
         if body.cost_kind == "image":
             if reported.status == "completed" and attempt["usage"] is None:
-                record = _direct_image_record(body, ctx.replace(attempt=reported.attempt), task)
-                record.operation_id = cost_ledger.operation_id(ctx, task=task, call_key=ctx.call_key,
-                                                               attempt=reported.attempt,
-                                                               request_id=reported.request_id)
+                record = _direct_image_record(body, ctx, task, attempt=reported.attempt,
+                                              request_id=reported.request_id)
             else:
                 call = cost_ledger.image_call_from_usage(attempt["usage"] or {}, a_model)
-                [record] = cost_ledger.image_records(ctx, {**call, "attempts": [attempt]},
-                                                     provider=reported.provider or body.provider or body.provider_id, task=task,
-                                                     source="frontend")
+                [record] = cost_ledger.image_records(
+                    ctx, {**call, "attempts": [attempt]},
+                    provider=reported.provider or body.provider or body.provider_id, task=task, source="frontend")
         else:
             [record] = cost_ledger.records_from_attempts(ctx, [attempt], provider=body.provider or body.provider_id,
                                                          model=a_model,
@@ -495,6 +494,11 @@ def _attempt_records(body: RecordCreditRequest, uid: str, project_id: str, job_i
         record.job_id = job_id
         records.append(record)
     return records
+
+
+def _sent(body: RecordCreditRequest, name: str) -> int | None:
+    """A breakdown count the caller sent, else None: the field's default 0 is not a count the provider reported."""
+    return getattr(body, name) if name in body.model_fields_set else None
 
 
 def _body_usage(body: RecordCreditRequest) -> dict:
@@ -507,9 +511,9 @@ def _body_usage(body: RecordCreditRequest) -> dict:
             usage["input_text_tokens"] = body.input_text_tokens
     else:
         usage = {"input_tokens": body.input_tokens, "output_tokens": body.output_tokens,
-                 "thinking_tokens": body.thinking_tokens, "reasoning_tokens": body.reasoning_tokens,
-                 "input_image_tokens": body.input_image_tokens or 0}
-    usage["cached_input_tokens"] = body.cached_input_tokens
+                 "thinking_tokens": body.thinking_tokens, "reasoning_tokens": _sent(body, "reasoning_tokens"),
+                 "input_image_tokens": body.input_image_tokens}  # None when not reported: never a guessed 0
+    usage["cached_input_tokens"] = _sent(body, "cached_input_tokens")
     if body.request_id:
         usage["request_id"] = body.request_id
     return usage
@@ -525,8 +529,8 @@ def _direct_record(body: RecordCreditRequest, uid: str, project_id: str, job_id:
         call_key=f"{uid}:{body.operation_key}" if body.operation_key else uuid.uuid4().hex,
     )
     usage = {"input_tokens": body.input_tokens, "output_tokens": body.output_tokens,
-             "thinking_tokens": body.thinking_tokens, "cached_input_tokens": body.cached_input_tokens,
-             "reasoning_tokens": body.reasoning_tokens, "input_image_tokens": body.input_image_tokens or 0,
+             "thinking_tokens": body.thinking_tokens, "cached_input_tokens": _sent(body, "cached_input_tokens"),
+             "reasoning_tokens": _sent(body, "reasoning_tokens"), "input_image_tokens": body.input_image_tokens,
              "request_id": body.request_id}
     has_usage = (body.input_tokens + body.output_tokens + body.thinking_tokens) > 0 or body.image_output_tokens
     if body.status == "failed" and not has_usage:
@@ -549,22 +553,26 @@ def _direct_record(body: RecordCreditRequest, uid: str, project_id: str, job_id:
     return record
 
 
-def _direct_image_record(body: RecordCreditRequest, ctx: cost_ledger.CostContext, task: str) -> cost_ledger.CostRecord:
+def _direct_image_record(body: RecordCreditRequest, ctx: cost_ledger.CostContext, task: str, *,
+                         attempt: int | None = None, request_id: str | None = None) -> cost_ledger.CostRecord:
     """An image call: priced from its token usage when the caller sends it (``image_output_tokens``), else at the
-    flat per-image price of its (job type, provider), exactly as before."""
+    flat per-image price of its (job type, provider), exactly as before. ``attempt``/``request_id``: the reported
+    attempt's (else the body's)."""
     model = body.model or None
     served = body.provider or body.provider_id
+    number = attempt or body.attempt
+    request = request_id or body.request_id
     if body.image_output_tokens is not None and model:
         call = cost_ledger.image_call_from_usage(_body_usage(body), model)
-        records = cost_ledger.image_records(ctx.replace(attempt=body.attempt), {**call, "attempts": [
-            {"attempt": body.attempt, "status": "completed", "request_id": body.request_id}]},
-            provider=body.provider or body.provider_id, task=task, source="frontend")
+        records = cost_ledger.image_records(ctx.replace(attempt=number), {**call, "attempts": [
+            {"attempt": number, "status": "completed", "request_id": request}]},
+            provider=served, task=task, source="frontend")
         return records[0]
     record = cost_ledger.priced_record(
-        ctx.replace(attempt=body.attempt), provider=body.provider or body.provider_id, model=model,
+        ctx.replace(attempt=number), provider=served, model=model,
         cost_usd=get_credit_cost(body.job_type, served), estimated=True, task=task,
         cost_source=cost_ledger.flat_image_quote(body.job_type, served).source, source="frontend",
-        request_id=body.request_id)
+        request_id=request)
     record.output_images = 1
     return record
 

@@ -32,7 +32,10 @@ export interface AiUsage {
   thinking_tokens: number;
   cached_input_tokens: number;
   reasoning_tokens: number;
-  input_image_tokens: number;
+  /** Part of `input_tokens`; null when the provider gave no breakdown (never a guessed 0). */
+  input_image_tokens: number | null;
+  /** Images only: the text part of `input_tokens`, when the provider gave the breakdown. */
+  input_text_tokens?: number | null;
   provider: AiProvider;
   model: string;
   request_id: string | null;

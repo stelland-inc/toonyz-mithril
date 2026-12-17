@@ -147,7 +147,7 @@ async function generateStructuredArrayWithRetry(
     const contents = attempt === 1 ? prompt : `${prompt}\n\n${JSON_OUTPUT_RETRY_INSTRUCTION}`;
     // maxRetries: 1 is a single attempt (it counts total attempts), so the 2-attempt JSON
     // repair loop below stays the only retry layer, as before the move.
-    const { response, route } = await callText(task, {
+    const { response, route, usage, attempts } = await callText(task, {
       geminiApiKey,
       params: {
         model: MODEL,
@@ -164,6 +164,8 @@ async function generateStructuredArrayWithRetry(
     await recordTextCredit({
       model: route.model,
       providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: STAGE,
     });

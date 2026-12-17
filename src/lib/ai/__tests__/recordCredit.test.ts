@@ -21,14 +21,20 @@ describe('recordCredit', () => {
 
   const sent = () => JSON.parse(fetchMock.mock.calls[0][1].body as string);
 
-  it('sends the same text body as before when only the old arguments are given', async () => {
+  it('sends the old text body for the old arguments, plus thinking_tokens on purpose when Gemini reports thoughts', async () => {
     await recordTextCredit({ model: 'gemini-3.8-flash', jobType: 'prop_detect',
       usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 } });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/v1\/credits\/record$/);
     expect(fetchMock.mock.calls[0][1].headers['X-User-Id']).toBe('u-test');
+    // Without thoughts: byte for byte the body sent before 12-17.
     expect(sent()).toEqual({ model: 'gemini-3.8-flash', input_tokens: 1000, output_tokens: 200,
       job_type: 'prop_detect', provider_id: 'gemini' });
+    // With thoughts: the one deliberate change. Gemini bills thoughts at the output rate, and the old body dropped them.
+    await recordTextCredit({ model: 'gemini-3.8-flash', jobType: 'prop_detect',
+      usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 350 } });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ model: 'gemini-3.8-flash',
+      input_tokens: 1000, output_tokens: 200, thinking_tokens: 350, job_type: 'prop_detect', provider_id: 'gemini' });
   });
 
   it('adds Gemini thoughts and the OpenAI breakdown only when the call reported them', () => {

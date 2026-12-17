@@ -49,7 +49,9 @@ export function openaiImageUsage(usage: OpenAIImageUsage | undefined, model: str
     thinking_tokens: 0,
     cached_input_tokens: 0,
     reasoning_tokens: 0,
-    input_image_tokens: usage?.input_tokens_details?.image_tokens ?? 0,
+    // null without a breakdown: 0 would read as "all text input" and price the pictures at the text rate.
+    input_image_tokens: usage?.input_tokens_details?.image_tokens ?? null,
+    input_text_tokens: usage?.input_tokens_details?.text_tokens ?? null,
     provider: 'openai',
     model,
     request_id: requestId,

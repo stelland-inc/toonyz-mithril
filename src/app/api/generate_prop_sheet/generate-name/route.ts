@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     const prompt = propNameV1.render({ description, category, language: language === "ko" || language === "en" ? language : undefined });
 
-    const { response, route } = await callText(TASK, {
+    const { response, route, usage, attempts } = await callText(TASK, {
       geminiApiKey: customApiKey,
       params: {
         model: MODEL,
@@ -60,6 +60,8 @@ export async function POST(request: NextRequest) {
     await recordTextCredit({
       model: route.model,
       providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: category === "background" ? "bg_generate_name" : "prop_generate_name",
     });

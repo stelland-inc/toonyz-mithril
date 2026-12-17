@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { response, route } = await callText(TASK, {
+    const { response, route, usage, attempts } = await callText(TASK, {
       geminiApiKey: customApiKey,
       params: { model: MODEL, contents: characterStyleLockV1.render({ text }) },
       meta: { stage: STAGE, routeKind: 'direct', promptVersion: characterStyleLockV1.version },
@@ -49,6 +49,8 @@ export async function POST(request: NextRequest) {
     await recordTextCredit({
       model: route.model,
       providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "character_style_lock",
     });
