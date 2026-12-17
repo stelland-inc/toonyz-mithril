@@ -99,10 +99,12 @@ export function PackEditor({ projectId, page, records, busy, onStart, onSet }: P
   };
   const picture = () => {
     const [x, y, z, yaw, hfov] = ["px", "py", "pz", "pyaw", "phfov"].map((k) => num(v(k)));
-    if (!ok(x, y, z, yaw, hfov) || !v("pref").trim()) return;
+    // A view drawn from further back than its camera: without this the record would say it shows less than it does.
+    const back = v("pback").trim() ? num(v("pback")) : 0;
+    if (!ok(x, y, z, yaw, hfov, back) || !v("pref").trim()) return;
     onSet("views", {
       viewId: newId("v"), imageRef: v("pref").trim(), baseImageRef: null, role: v("prole") || "view", faces: null,
-      pose: { x, y, z, yaw, hfov }, size: null, crops: {}, lookOnly: false, peopleCheck: null,
+      pose: { x, y, z, yaw, hfov, ...(back ? { back } : {}) }, size: null, crops: {}, lookOnly: false, peopleCheck: null,
     });
   };
   const doorway = () => {
@@ -181,6 +183,7 @@ export function PackEditor({ projectId, page, records, busy, onStart, onSet }: P
         {field("pz", "rc4_pack_f_cam_z")}
         {field("pyaw", "rc4_pack_f_facing")}
         {field("phfov", "rc4_pack_f_view_width")}
+        {field("pback", "rc4_pack_f_stepped_back")}
         <Button size="sm" disabled={busy} onClick={picture} data-testid="pack-edit-picture-save">{t("rc4_pack_edit_save")}</Button>
       </Form>
       <Form title={t("rc4_pack_edit_doorway")}>

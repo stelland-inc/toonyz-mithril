@@ -1139,6 +1139,8 @@ def test_the_door_check_reads_05_only_when_there_is_a_frame(monkeypatch):
     ("정장 구두에 흰 셔츠", {"shirt"}, {"suit", "tie", "trousers"}), ("검은 정장", {"suit", "jacket"}, set()),
     ("a white shirt, never without a coat", {"shirt", "coat"}, set()),
     ("a white shirt, never a coat", {"shirt"}, {"coat"}), ("a white shirt without a coat", {"shirt"}, {"coat"}),
+    ("재킷과 넥타이 없이 흰 셔츠", {"shirt"}, {"jacket", "tie"}), ("흰 셔츠에 재킷과 넥타이", {"shirt", "jacket", "tie"}, set()),
+    ("재킷, 넥타이 없이", {"jacket"}, {"tie"}), ("재킷과 흰 셔츠, 넥타이 없이", {"jacket", "shirt"}, {"tie"}),
 ])
 def test_an_approved_outfit_names_only_its_own_garments(outfit, has, lacks):
     families = g._families(outfit)
@@ -1151,6 +1153,15 @@ def test_an_approved_outfit_names_only_its_own_garments(outfit, has, lacks):
     ("미나는 코트를 입고 싶어 한다.", set()), ("미나는 코트를 걸치고 싶다.", set()),
     ("미나가 같이 코트를 입고 나간다.", {("C_MINA", "coat")}),  # an adverb, not another subject
     ("미나는 코트를 입고 있다.", {("C_MINA", "coat")}),
+    ("미나는 코트를 입고 있지 않다.", set()), ("미나는 코트를 걸치고 있지는 않다.", set()), ("미나는 코트를 입고 있지 못했다.", set()),
+    ("미나는 코트를 입고 가고 싶다.", set()), ("미나는 코트를 입었으면 한다.", set()), ("미나는 코트를 입었다.", {("C_MINA", "coat")}),
+    ("미나는 엄마는 코트를 입고 있다고 느낀다.", set()), ("미나는 민수도 코트를 입고 있다고 느낀다.", set()),
+    ("엄마는 미나가 입던 코트를 입고 있다.", set()), ("민수도 미나가 아끼는 코트를 입고 있다.", set()),
+    ("미나는 아직도 코트를 입고 있다.", {("C_MINA", "coat")}), ("미나가 사 준 코트를 입고 엄마가 웃는다.", set()),
+    # A part of the garment or the body, or the weather, wears nothing.
+    ("미나는 소매가 긴 드레스를 입고 있다.", {("C_MINA", "dress")}),
+    ("미나는 어깨가 드러난 드레스를 입고 있다.", {("C_MINA", "dress")}),
+    ("미나가 날씨가 추워 코트를 입고 있다.", {("C_MINA", "coat")}),
 ])
 def test_a_garment_another_subject_wears_or_one_only_wished_for_is_not_hers(text, said):
     assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said

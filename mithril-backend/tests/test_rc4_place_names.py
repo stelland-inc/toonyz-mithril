@@ -97,6 +97,15 @@ def test_the_owner_s_note_in_brackets_is_no_part_of_the_name(label, name):
     assert place_names._name(label) == name
 
 
+@pytest.mark.parametrize("entry, hall, names", [
+    ("안쪽 (현관)", "안쪽  (복도)", ("안쪽 (현관)", "안쪽 (복도)")),  # only the note tells them apart
+    ("안쪽 (현관)", "복도 (2층)", ("안쪽", "복도")),
+])
+def test_two_zones_never_get_one_name(entry, hall, names):
+    given = place_names.named(_doc(), _rooms(entry=entry, hall=hall))[sg.PLACE_NAMES]["SCENE_03"]
+    assert (given["zone_entry"], given["zone_hallway"]) == names
+
+
 @pytest.mark.parametrize("change", [{}, {"viewpoints": {SHOT: {"stand": "zone_entry", "by": "owner:x", "at": "t"}}}])
 @pytest.mark.parametrize("named", [False, True])
 def test_the_camera_gate_reads_the_shot_with_the_owner_s_words_on_it(change, named):

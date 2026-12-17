@@ -40,7 +40,13 @@ def zone_names(direction_doc: dict[str, Any] | None, rooms: dict[str, dict[str, 
             if pack.get("frameId") in frames:
                 for z in pack.get("zones") or []:
                     if z.get("point") is not None and _name(z.get("label")):
-                        said.setdefault(str(z["zoneId"]), set()).add(_name(z["label"]))
+                        said.setdefault(str(z["zoneId"]), set()).add(str(z["label"]))
+        # Where only the note tells two zones apart ("안쪽 (현관)", "안쪽 (거실)"), it is part of the name.
+        short = {label: _name(label) for labels in said.values() for label in labels}
+        shared = {n for n in short.values()
+                  if sum(1 for labels in said.values() if n in {short[label] for label in labels}) > 1}
+        said = {z: {" ".join(label.split()) if short[label] in shared else short[label] for label in labels}
+                for z, labels in said.items()}
         names = {z: next(iter(n)) for z, n in said.items() if len(n) == 1}
         if names:
             out[scene["scene_id"]] = names

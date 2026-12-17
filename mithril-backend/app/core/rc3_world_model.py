@@ -1381,6 +1381,14 @@ def storyboard_report(record: dict[str, Any], plans: list[dict[str, Any]]) -> di
 
 _SAYS_WINDOW = re.compile(r"\bwindows?\b|창문|유리창", re.I)
 _SAYS_DOOR = re.compile(r"\bdoor|(?<!창)문", re.I)
+_PLACED = re.compile(r"[,;:(]|\b(?:beside|between|next\s+to|near|by|in|on|at|of|to|from|with|above|below|opposite)\b", re.I)
+_WINDOW_KO = re.compile(r"창(?:문)?$")
+
+
+def _only_window(description: str) -> bool:
+    """An opening described as a window: the thing it is ("window beside the door", "문 옆 창문"), not what is near it."""
+    head = _PLACED.split(description.strip(" ."))[0].strip()
+    return bool(_WINDOW_KO.search(head) or (_SAYS_WINDOW.search(head) and not _SAYS_DOOR.search(head)))
 
 
 def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
@@ -1416,7 +1424,7 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
     for oid, o in sg._openings(scene).items():
         between = list((o or {}).get("between") or [])
         said = str((o or {}).get("description") or "")
-        if _SAYS_WINDOW.search(said) and not _SAYS_DOOR.search(said):
+        if _only_window(said):
             continue  # a window between two zones is not their doorway
         door_zones[oid] = {"between": between, "labels": [labels.get(z) for z in between]}
     props = sorted(pid for pid, p in (state.get("props") or {}).items() if (p or {}).get("holder"))

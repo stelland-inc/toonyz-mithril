@@ -5981,6 +5981,7 @@ export const TRANSLATIONS = {
   rc4_pack_f_cam_z: { ko: "카메라 높이 (m)", en: "camera height (m)" },
   rc4_pack_f_facing: { ko: "보는 방향 (도, 0 = 위쪽 벽)", en: "facing (degrees, 0 = top wall)" },
   rc4_pack_f_view_width: { ko: "보이는 폭 (도)", en: "view width (degrees)" },
+  rc4_pack_f_stepped_back: { ko: "뒤로 물러난 거리 (미터, 있을 때만)", en: "stepped back (metres, if any)" },
   rc4_pack_f_name: { ko: "이름", en: "name" },
   rc4_pack_f_kind: { ko: "종류", en: "kind" },
   rc4_pack_kind_door: { ko: "문", en: "door" },

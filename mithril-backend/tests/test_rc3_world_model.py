@@ -595,7 +595,8 @@ def test_the_shots_inputs_name_the_zones_each_door_joins(registered):
 
 @pytest.mark.parametrize("said, is_doorway", [
     ("The wide window between the flat and the corridor", False), ("복도 쪽 창문", False),
-    ("A glass door beside the window", True), ("현관문", True), (None, True),
+    ("A glass door beside the window", True), ("현관문", True), (None, True), ("창문이 있는 문", True),
+    ("A window beside the door", False), ("Window in the doorway wall.", False), ("문 옆 창문", False), ("미닫이 창", False),
 ])
 def test_a_window_between_two_zones_is_not_their_doorway(registered, said, is_doorway):
     """Matched by its zones, an open window opened the front door."""

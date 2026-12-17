@@ -298,25 +298,28 @@ def _angle_item(facts: dict[str, Any], qa: dict[str, Any]) -> dict[str, Any]:
 
 # The label's own noun is the door: "the bathroom door", "a door to the roof", never "the intercom by the front door",
 # "a wardrobe with sliding doors" or a door of a piece of furniture. One counted wrongly lets an invented door pass.
-_HEAD_ENDS = re.compile(r"[,;:(]|\b(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside|behind|above|below|under|"
+_HEAD_ENDS = re.compile(r"[,;:(/]|(?<![-\w])(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside|behind|above|below|under|"
                         r"opposite|that|which|from|leading)\b", re.I)
-_DOOR_HEAD = re.compile(r"\bdoors?$", re.I)
+_NOTES = re.compile(r"[(\[][^()\[\]]*[)\]]")
+# The label's parts: a place may come before the door ("entrance: front door"), its state or number after ("Door 2").
+_PLACE_THEN_THING = re.compile(r":|\s[-–—]\s")
+_DOOR_HEAD = re.compile(r"\bdoors?(?:\s+(?:lea(?:f|ves)|panels?|unit|no\.?\s*\d+|\d+\w?|[A-Z]))?$", re.I)
 _NOT_A_ROOM_DOOR = re.compile(r"\b(?:fridge|refrigerator|freezer|oven|microwave|washer|washing\s+machine|dishwasher|car|"
-                              r"locker|cabinet|cupboard|wardrobe|dresser|drawer|shelf|safe|stove)\b|"
-                              r"(?:냉장고|냉동고|오븐|전자레인지|세탁기|옷장|장롱|찬장|캐비닛|신발장|서랍장|자동차|차)\s*문$", re.I)
-_DOOR_KO = re.compile(r"(?:^|\s|현관|방|욕실|화장실|옆|뒷|앞|대|중|쪽|철|유리|나무|출입|미닫이|여닫이|비상|베란다)문$")
+                              r"locker|cabinet|cupboard|wardrobe|dresser|drawer|shelf|safe|stove|bookcase|stand)\s+doors?\b|"
+                              r"(?:냉장고|냉동고|오븐|전자레인지|세탁기|옷장|장롱|찬장|캐비닛|신발장|서랍장|싱크대|책장|자동차|차)\s*문$", re.I)
+_DOOR_KO = re.compile(r"(?:^|\s|현관|방|욕실|화장실|옆|뒷|앞|대|중|쪽|철|유리|나무|출입|미닫이|여닫이|비상|베란다|정|자동|방화)문$")
 
 
 def is_door(label: Any, object_id: Any) -> bool:
     """An approved object that is a door, by its label (English, or Korean: "욕실 문", "현관문"; 창문 is a window) or its
     ID's words."""
-    label = str(label or "").strip()
-    head = next((p for p in _HEAD_ENDS.split(label) if p.strip()), "").strip(" .")
-    if re.search(r"\bdoors?\b", label, re.I) or _DOOR_KO.search(label):  # the label says it; an ID only where it does not
-        return not _NOT_A_ROOM_DOOR.search(head) and bool(_DOOR_HEAD.search(head) or _DOOR_KO.search(label))
-    words = str(object_id or "").rsplit(".", 1)[-1].replace("_", " ").strip()
-    return not _NOT_A_ROOM_DOOR.search(f"{words} {label}") and bool(re.search(r"(?:^doors?\b(?!\s*(?:mat|handle|knob|"
-                                                                           r"bell|lock|stop|step))|\bdoors?$)", words, re.I))
+    label = " ".join(_NOTES.sub(" ", str(label or "")).split())
+    heads = [next((p for p in _HEAD_ENDS.split(part) if p.strip()), "").strip(" .") for part in _PLACE_THEN_THING.split(label)]
+    if re.search(r"\bdoors?\b", label, re.I) or any(_DOOR_KO.search(h) for h in heads):  # the label says it; an ID only
+        return any(bool(_DOOR_HEAD.search(h) or _DOOR_KO.search(h)) and not _NOT_A_ROOM_DOOR.search(h) for h in heads)
+    words = str(object_id or "").rsplit(".", 1)[-1].replace("_", " ").strip()  # ... where it does not
+    return not _NOT_A_ROOM_DOOR.search(words) and bool(re.search(r"(?:^doors?\b(?!\s*(?:mat|handle|knob|"
+                                                                  r"bell|lock|stop|step))|\bdoors?(?:\s+\d+)?$)", words, re.I))
 
 
 _WINDOW_KO = re.compile(r"(?:창문|유리창|통창|전창|(?:^|\s|큰|작은|긴)창)$")

@@ -107,8 +107,9 @@ def test_the_owner_s_stand_decides_the_side():
     assert _unseen(_doc(jun="mid", stand="zone_hallway")) == {"C_MINA": "door_front"}
 
 
-def test_with_everyone_hidden_the_place_is_the_camera_s_side_of_the_door():
-    doc = _doc(stand="zone_hallway")
+@pytest.mark.parametrize("stand", ["zone_hallway", "C_JUN"])  # a zone, or the person whose place the camera takes
+def test_with_everyone_hidden_the_place_is_the_camera_s_side_of_the_door(stand):
+    doc = _doc(stand=stand)
     shot = doc["sceneGraphs"]["SCENE_03"]["graph"]["scene"]["shots"][0]
     shot["in_frame"] = [f for f in shot["in_frame"] if f["entity_id"] == "C_MINA"]
     block = sg.staging_for_shot(doc, SHOT, {}, first_frame=True, handoff=True, split_place=True)

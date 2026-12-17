@@ -1187,6 +1187,23 @@ async def test_batch6_redraws_count_with_the_fact_check_s(monkeypatch, attempt, 
     assert created == ([{"of": "j1", "corrections": ["fix"]}] if queued else [])
 
 
+@pytest.mark.parametrize("label, object_id, door", [
+    *((label, "R.o", True) for label in (
+        "Door 2", "front door 2", "Door A", "Door 302", "front door - closed", "front door [closed]", "bathroom door / closed",
+        "entrance: front door", "apartment 302 - front door", "door leaf", "front door panel", "locker room door",
+        "walk-in closet door", "front door, closed", "현관문 (안쪽)", "욕실 문, 흰색", "정문", "자동문", "방화문")),
+    *((label, "R.o", False) for label in (
+        "bookcase door", "TV stand door", "fridge door", "wardrobe by the door", "door handle", "doormat", "싱크대 문",
+        "책장 문", "옷장 문", "shelf - door side", "창문 (현관문 옆)")),
+    ("object", "R.obj_door_1", True), ("object", "R.door_2", True), ("object", "R.door_handle_2", False),
+    ("object", "R.fridge_door", False), ("", "R.obj_desk_1", False),
+])
+def test_a_door_is_known_by_what_its_label_names(label, object_id, door):
+    """A missed door makes a correct picture fail ("add no door") and be drawn again; furniture doors hide an invented
+    one."""
+    assert vf.is_door(label, object_id) is door
+
+
 @pytest.mark.parametrize("label, window", [
     ("큰 창문", True), ("창문", True), ("거실 큰창", True), ("유리창", True), ("창", True), ("window", True),
     ("창고", False), ("창가 의자", False), ("현관문", False), ("곱창", False), (None, False),

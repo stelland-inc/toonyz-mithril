@@ -521,11 +521,21 @@ _KO_GENDER = {"남자": "male", "남성": "male", "사내": "male", "소년": "m
 _PRONOUNS = frozenset({"he", "his", "him", "she", "her", "그녀"})  # the named person themself; a noun is someone else
 _KO_ADJECTIVE = re.compile(r"^[가-힣]+(?:한|운|은|던|된|란|른|색|빛)$")
 _KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|걸쳤|차림)")
-_KO_PREDICATE = re.compile(r"^(?:을|를)?\s*(?:(?:입|걸치)고(?!\s*(?:있[는던]|싶))|(?:입었|걸쳤)(?!던)|"
+# Not "입고 있는/있던" (that describes the word after it), "입고 있지 않다", "입고 (가고) 싶다", "입었으면".
+_KO_PREDICATE = re.compile(r"^(?:을|를)?\s*(?:(?:입|걸치)고(?!\s*(?:있[는던]|있지(?:는|도)?\s*(?:않|못)|(?:[가-힣]+고\s+)?싶))|"
+                           r"(?:입었|걸쳤)(?!던|으면)|"
                            r"차림(?:이다|입니다|이며|이고|으로|\s*[.,]|$))")
 # Another subject between the name and the garment, or right before the name, wears it ("나린은 엄마가 코트를 입고 있다고
 # 느낀다", "엄마가 나린이 입던 코트를 입고 있다"): whose coat it is cannot be read, so nothing is said of the named person.
-_KO_SUBJECT = re.compile(r"[가-힣]+(?:가|께서|(?<![같많깊높없굳])이)(?=\s)")
+_KO_SUBJECT = re.compile(r"(?<![가-힣])([가-힣]+)(?:가|께서|(?<![같많깊높없굳])이)(?=\s)")
+# ... but not a part of the garment or the body, or the weather ("소매가 긴 드레스", "날씨가 추워 코트를").
+_KO_NO_WEARER = frozenset({"소매", "어깨", "등", "목", "허리", "길이", "기장", "단추", "주머니", "모자", "후드", "무늬", "색", "색깔",
+                           "색상", "품", "깃", "자수", "레이스", "장식", "날씨", "비", "눈", "바람", "몸", "공기", "추위", "밤"})
+# A person marked as the topic, or with "too": "엄마는", "민수도" (not the adverbs "아직도", "오늘도").
+_KO_OTHER = re.compile(r"(?<![가-힣])(?:(?:엄마|아빠|어머니|아버지|할머니|할아버지|언니|오빠|누나|형|동생|친구|선생님?|아저씨|아주머니|아줌마)"
+                       r"(?:은|는|도|의)|(?!(?:아직|오늘|지금|그래|이번에|밤에|낮에|집에서|여기서|거기서|어제|내일|항상)도)[가-힣]{2,}도)(?=\s)")
+# "나린이 사 준 코트": the named person gave it; who wears it is not said of them.
+_KO_GIVEN = re.compile(r"(?:^|\s)(?:준|주신)\s+$")
 _KO_PERSON = re.compile(r"사람|인물|누군가|남자|여자|남성|여성|소년|소녀|아이|청년|사내|행인|손님")
 _CLAUSES = re.compile(r"[.;!?\n。]+")
 
@@ -539,6 +549,34 @@ _EN_POSSESSIVE = re.compile(r"^(?:'s|’s)?\s+(?:(?!(?:a|an|the|on|in|at|of|to|w
                             r"[\w'-]+\s+){0,2}$", re.I)
 
 
+def _someone_else(between: str, before: str) -> bool:
+    """Whether another person than the named one may be the garment's wearer, by the words between the name and the
+    garment, and the word right before the name."""
+    if _KO_PERSON.search(between) or _KO_GIVEN.search(between) or _KO_OTHER.search(between):
+        return True
+    if any(m.group(1) not in _KO_NO_WEARER for m in _KO_SUBJECT.finditer(between)):
+        return True
+    last = re.search(r"\S+\s+$", before)
+    said = last.group(0) if last else ""
+    subject = _KO_SUBJECT.match(said)
+    return bool(subject and subject.group(1) not in _KO_NO_WEARER or _KO_OTHER.match(said))
+
+
+_KO_AND = re.compile(r"^\s*(?:과|와|이나|나|이랑|랑|하고|및)\s*$")
+
+
+def _ko_approved(text: str) -> set[str]:
+    """The Korean garments an approved outfit says are worn: not "코트 없이", nor the first of "재킷과 넥타이 없이"."""
+    worn, refused, found = set(), False, _ko_garments(text)
+    for n in range(len(found) - 1, -1, -1):
+        _start, end, family = found[n]
+        refused = bool(_KO_NOT_WORN.match(text[end:])) or (
+            refused and n + 1 < len(found) and bool(_KO_AND.match(text[end:found[n + 1][0]])))
+        if not refused:
+            worn.add(family)
+    return worn
+
+
 def _families(text: str) -> set[str]:
     """The garment families an approved outfit names, with the ones each of them stands for and its parts. The outfit is
     read in English and in Korean: an owner may write it in Korean (in the record's ``en`` slot), and a Korean outfit
@@ -546,7 +584,7 @@ def _families(text: str) -> set[str]:
     says is not worn is not approved."""
     text = text or ""
     have = {m.lastgroup for m in _EN_GARMENT.finditer(text) if not _EN_OUTFIT_NOT.search(text[:m.start()])}
-    have |= {family for _start, end, family in _ko_garments(text) if not _KO_NOT_WORN.match(text[end:])}
+    have |= _ko_approved(text)
     have |= {k for k, (_, _, also) in _GARMENTS.items() if set(also) & have}
     return have | {part for k in have for part in _PARTS.get(k, ())}
 
@@ -641,8 +679,7 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
                 continue
             between = re.sub(r"^(?:이|가|은|는)", "", clause[subject[-1][1]:g_start])
             before = clause[:subject[-1][0]]
-            if _KO_PREDICATE.match(tail) and not _KO_PERSON.search(between) and not _KO_SUBJECT.search(between) \
-                    and not re.search(_KO_SUBJECT.pattern[:-len(r"(?=\s)")] + r"\s+$", before):
+            if _KO_PREDICATE.match(tail) and not _someone_else(between, before):
                 out.append((subject[-1][2], family, clause[subject[-1][0]:worn_to]))
     seen: set[tuple[str, str]] = set()
     unique = []

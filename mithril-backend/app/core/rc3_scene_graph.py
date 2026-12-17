@@ -642,9 +642,11 @@ def _on_screen(
     if first_frame and any((state["characters"].get(i.get("entity_id")) or {}).get("unseenBehind")
                            for i in shot.get("in_frame") or []):
         # Everyone in the frame is still hidden by the door the shot opens: the place is the camera's side of it.
+        # The stand is a zone, or a person whose place the camera takes (their zone).
         stand = (shot.get("camera") or {}).get("stand")
-        if stand in zones:
-            return in_frame, shown, stand
+        side = stand if stand in zones else (state["characters"].get(stand) or {}).get("zone")
+        if side in zones:
+            return in_frame, shown, side
     return in_frame, shown, next(iter(zones), None)
 
 

@@ -455,6 +455,20 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     await waitFor(() => expect(posts()).toHaveLength(2));
     expect(posts()[1].body).toMatchObject({ kind: 'views', value: { imageRef: 'https://cdn.example/mithril/p1/b/south.webp',
       role: 'view', pose: { x: 2, y: 2.7, z: 1.4, yaw: 180, hfov: 70 }, peopleCheck: null } });
+    expect(posts()[1].body.value.pose).not.toHaveProperty('back');
+  });
+
+  it('keeps how far behind its camera a picture was drawn from', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    await openPage();
+    routes.post = [ok({ ok: true })];
+    fireEvent.change(screen.getByTestId('pack-edit-pref'), { target: { value: 'https://cdn.example/mithril/p1/b/south.webp' } });
+    for (const [k, val] of [['px', '4.1'], ['py', '1.35'], ['pz', '1.4'], ['pyaw', '180'], ['phfov', '75'], ['pback', '2.05']]) {
+      fireEvent.change(screen.getByTestId(`pack-edit-${k}`), { target: { value: val } });
+    }
+    fireEvent.click(screen.getByTestId('pack-edit-picture-save'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body.value.pose).toEqual({ x: 4.1, y: 1.35, z: 1.4, yaw: 180, hfov: 75, back: 2.05 });
   });
 
   it('sends nothing for an incomplete form', async () => {
