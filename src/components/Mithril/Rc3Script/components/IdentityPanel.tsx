@@ -128,6 +128,7 @@ export function IdentityPanel({
   nameOf: pageName,
   spellName = spellId,
   faceHiddenInStory = false,
+  cropsInStep3 = false,
 }: {
   entityId: string;
   drawn: boolean;
@@ -153,6 +154,11 @@ export function IdentityPanel({
    * box in the form) and saves, as with any change here. Absent or false (the guard off): nothing is suggested.
    */
   faceHiddenInStory?: boolean;
+  /**
+   * CC-2 phase review L-b: with the approved crops on, drawing uses only the crops approved on the Step 3 card of each
+   * approved look, so this panel's crops (the shared cache) are not shown or decided here.
+   */
+  cropsInStep3?: boolean;
 }) {
   const { t } = useLanguage();
   const row = identity.list?.rows.find((r) => r.entityId === entityId) ?? null;
@@ -351,7 +357,13 @@ export function IdentityPanel({
         </div>
       </header>
 
-      {drawn && (
+      {drawn && cropsInStep3 && (
+        <p className="text-xs leading-snug text-ink-muted" data-testid={`identity-crops-in-step3-${entityId}`}>
+          {t('rc3_identity_crops_in_step3')}
+        </p>
+      )}
+
+      {drawn && !cropsInStep3 && (
         <div className="space-y-3">
           {crops ? (
             <>

@@ -43,6 +43,7 @@ import json
 import re
 from typing import Any
 
+from app.core import rc3_door_hands_off as _hands_off
 from app.core import rc3_handoff_carry as _carry
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_step5_request_fixes as _fixes
@@ -2608,18 +2609,24 @@ def names_for_shot_v2(direction_doc: dict[str, Any] | None, shot_id: str) -> dic
     graph, _index = _stamped_graph_for(direction_doc, shot_id, "names_for_shot")
     reader = reader_context(graph)
     _require_walked(reader, "names_for_shot")
+    return _entry_names(reader, "names_for_shot")
+
+
+def _entry_names(reader: dict[str, Any], what: str) -> dict[str, str]:
+    """Entity ID to name for every character of the stamp's **verified entry** (``names_for_shot_v2``; also the hands-off
+    door's cast, D-6). An empty or missing name is skipped; fails closed for a malformed mapping, character or name."""
     characters = reader["entry"].get("characters") if isinstance(reader["entry"], dict) else None
     if not isinstance(characters, dict):
-        raise StampedGraphError("names_for_shot: the verified entry's characters are malformed")
+        raise StampedGraphError(f"{what}: the verified entry's characters are malformed")
     names: dict[str, str] = {}
     for cid, c in characters.items():
         if not isinstance(c, dict):
-            raise StampedGraphError(f"names_for_shot: character {cid!r} is malformed")
+            raise StampedGraphError(f"{what}: character {cid!r} is malformed")
         name = c.get("name")
         if name is None or name == "":
             continue
         if not isinstance(name, str):
-            raise StampedGraphError(f"names_for_shot: the name of {cid!r} is not text: {name!r}")
+            raise StampedGraphError(f"{what}: the name of {cid!r} is not text: {name!r}")
         names[cid] = name
     return names
 
@@ -3023,6 +3030,11 @@ def _applied_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[st
     head (reblocks, and an outfit change opening a skip shot: D8 R1, R8), and either raising no integrity finding or
     accepted by the owner where acceptable (OD-1). Read from the re-walk's own items and answers, never re-decided here."""
     _states, _exit, ctx, _reader = _rewalk(graph)
+    return _applied_in(ctx, reader, shot)
+
+
+def _applied_in(ctx: _Ctx | None, reader: dict[str, Any], shot: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """``_applied_events`` with the re-walk's ``ctx`` given (one re-walk for many shots: ``_hands_off_how``)."""
     events = shot.get("events") or []
     out = []
     for j in range(_cut_time_head(events, (shot.get("transition_in") or {}).get("kind")), len(events)):
@@ -3034,6 +3046,48 @@ def _applied_events(graph: dict[str, Any], reader: dict[str, Any], shot: dict[st
                 continue  # rejected, or awaiting the owner's answer: not a fact
         out.append((j, events[j]))
     return out
+
+
+def _hands_off_how(graph: dict[str, Any], reader: dict[str, Any], index: int, opening_id: Any, blocker: Any,
+                   position: Any) -> str | None:
+    """Hands off the door (``rc3_door_hands_off``, active only): how ``blocker`` blocks ``opening_id`` at the start of
+    shot ``index`` (``FOOT``, ``BODY`` or None), from the events the verified walk applied (review M-1: a rejected or
+    pending event is no fact), their targets resolved, each clause credited to whoever the verified entry's names say
+    does it (D-6); None unless the door is ajar there, or the scene was not walked. Off, or not ajar: no walk at all.
+
+    D-7 (owner 2026-12-15): the walk, the names and each answer are kept in the active hands-off record
+    (``rc3_step5_request_fixes.hands_off_cache``) under the graph's content digest, so a scene is walked once per job,
+    not once per blocked door at each of the four call sites (STAGING, the keyframe check, the facts' start and end)."""
+    if not _hands_off.active() or position != "ajar" or not blocker:
+        return None
+    cache = _fixes.hands_off_cache()
+    key = _graph_digest(graph)
+    answer_key = ("how", key, index, opening_id, blocker)
+    if cache is not None and answer_key in cache:
+        return cache[answer_key]
+    walked = cache.get(("walk", key)) if cache is not None else None
+    if walked is None:
+        _states, _exit, ctx, _reader = _rewalk(graph)
+        walked = (ctx, _entry_names(reader, "hands off the door") if ctx is not None else {})
+        if cache is not None:
+            cache[("walk", key)] = walked
+    ctx, names = walked
+    if ctx is None:
+        how = None
+    else:
+        geo = reader["geo"]
+        how = _hands_off.instrument(sg._scene(graph), index, opening_id, blocker,
+                                    applied=lambda shot: [e for _j, e in _applied_in(ctx, reader, shot)],
+                                    resolve=lambda target: resolve_opening(geo, target)[0], names=names)
+    if cache is not None:
+        cache[answer_key] = how
+    return how
+
+
+def _graph_digest(graph: dict[str, Any]) -> str:
+    """The graph's content, as a key (D-7): the same scene read twice in a job is walked once; a changed graph, never
+    a stale walk."""
+    return hashlib.sha256(json.dumps(graph, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
 
 
 _OBJECT_OR_PLACE = {"damage": "is damaged", "destroy": "is destroyed", "repair": "is repaired", "burn": "catches fire",
@@ -3293,8 +3347,31 @@ def _carry_through(positions: dict[str, Any], zones: dict[str, Any], openings: d
     return out
 
 
+# Slice 3 (owner brief 2026-12-11, S03_SH07): where the camera stands, as the owner decided it at Step 4, is kept on the
+# Direction doc as ``viewpoints[shot_id] = {stand: zone ID | entity ID, by, at}``. Only the viewpoint route writes it
+# (with ``rc4_fact_gate_enabled``); a Direction without it reads exactly as before.
+VIEWPOINTS = "viewpoints"
+
+
+def declared_viewpoint(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
+    """The stand (a zone ID or a person's entity ID) the owner declared for ``shot_id``, or None
+    (``rc3_scene_graph.viewpoint_stands``)."""
+    return sg.viewpoint_stands(direction_doc).get(shot_id)
+
+
+def _declared_zone(declared: str, characters: dict[str, Any], zones: dict[str, Any]) -> str | None:
+    """The zone a declared stand names: a zone of the scene's geography, or the zone of a person present at the shot's
+    first frame (the camera takes their place: a point-of-view or over-the-shoulder shot). None: it names neither."""
+    if declared in zones:
+        return declared
+    person = characters.get(declared)
+    if isinstance(person, dict) and person.get("present") and person.get("zone") in zones:
+        return person["zone"]
+    return None
+
+
 def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any], openings: dict[str, Any],
-                  door_name: Any, beyond: dict[str, Any]) -> dict[str, Any] | None:
+                  door_name: Any, beyond: dict[str, Any], declared: str | None = None) -> dict[str, Any] | None:
     """CD-105 F-4a (STAGING's through lines, FRAMING, the clip's STAGING): ``{zone, opening, line}`` for the side of a
     door the camera stands on, or None. From the shot's raw ``in_frame`` (present characters), **before** the close-up
     rule (``first_frame_cast``) drops the foreground partner of an over-the-shoulder close-up: every foreground
@@ -3306,10 +3383,22 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
     characters = state["characters"]
     raw = [i for i in shot.get("in_frame") or []  # a list of dicts: every reader checks it first (Q-B2-3d)
            if i.get("entity_id") in characters and characters[i["entity_id"]]["present"]]
-    fore = {characters[i["entity_id"]]["zone"] for i in raw if i.get("depth") == "fore"}
-    if len(fore) != 1:
-        return None
-    zone = next(iter(fore))
+    if declared is None:  # Slice 3: the stand the graph carries for this shot (``rc3_scene_graph.with_stands``)
+        stand = (shot.get("camera") or {}).get("stand")
+        declared = stand if isinstance(stand, str) and stand else None
+    if declared is not None:
+        # Slice 3: the owner's stand wins over the foreground rule. A person named as the stand is where the camera is,
+        # so they are no datum of what the frame shows. A stand that names no zone or present person gives no camera
+        # (the gate reports it as unknown; nothing is guessed).
+        zone = _declared_zone(declared, characters, zones)
+        if zone is None:
+            return None
+        raw = [i for i in raw if i.get("entity_id") != declared]
+    else:
+        fore = {characters[i["entity_id"]]["zone"] for i in raw if i.get("depth") == "fore"}
+        if len(fore) != 1:
+            return None
+        zone = next(iter(fore))
     seen = {characters[i["entity_id"]]["zone"] for i in raw}
     toward = (shot.get("camera") or {}).get("toward")
     subject = characters.get(toward) if isinstance(toward, str) else None
@@ -3332,8 +3421,62 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
                 bare = _carry_mid(door)
                 looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith("'s") else f"the closed {bare}"
             line = f"Camera: {_carry_at(_carry.described(zones, zone))}, {where}, looking toward {looking}."
-            return {"zone": zone, "opening": opening_id, "line": line}
+            return {"zone": zone, "opening": opening_id, "line": line,
+                    **({"declared": declared} if declared is not None else {})}
+    if declared is not None:
+        # Slice 3: a declared stand that does not look across a door still places the camera (in that zone's room).
+        where = _carry.described(zones, zone)
+        line = f"Camera: {_carry_at(where)}." if where else None
+        return {"zone": zone, "opening": None, "line": line, "declared": declared}
     return None
+
+
+def _viewpoint_need(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any],
+                    relevant: list[tuple[str, str, str]], camera: dict[str, Any] | None,
+                    declared: str | None) -> dict[str, Any]:
+    """Slice 3 (fail closed, never inferred): ``{declared, zone, needed, unknown, candidates}`` for a shot. ``needed``:
+    no camera side is known (no declared stand, no single foreground zone) while people present at the first frame
+    stand on both sides of one door the scene describes and the frame shows only one side: the camera could stand on
+    either, and the solver would otherwise take the side of whoever it frames (S03_SH07: the corridor). A split shot
+    (both sides in frame) is CD-109's threshold rule, not this. ``unknown``: a declared stand names no zone of the
+    scene's layout and no person present. ``candidates``: each side of such a door with the people standing there, a
+    proposal the owner chooses from (never applied)."""
+    characters = state.get("characters") or {}
+    present = {eid: c for eid, c in characters.items() if isinstance(c, dict) and c.get("present") and c.get("zone")}
+    framed = {characters[i["entity_id"]]["zone"] for i in shot.get("in_frame") or []
+              if isinstance(i, dict) and i.get("entity_id") in present}
+    toward = (shot.get("camera") or {}).get("toward")
+    if isinstance(toward, str) and toward in present:
+        framed.add(present[toward]["zone"])
+    unknown = declared is not None and _declared_zone(declared, characters, zones) is None
+    fore = {characters[i["entity_id"]]["zone"] for i in shot.get("in_frame") or []
+            if isinstance(i, dict) and i.get("entity_id") in present and i.get("depth") == "fore"}
+    candidates: list[dict[str, Any]] = []
+    needed = False
+    # The camera's side is known from the owner's stand, or from the one zone everyone in the foreground stands in
+    # (``_carry_camera``'s rule, also when the shot does not look across the door).
+    if camera is None and not unknown and declared is None and len(fore) != 1:
+        for opening_id, a, b in relevant:
+            if state.get("openings", {}).get(opening_id) not in _carry.OPEN_POSITIONS:
+                continue  # review M5: through a closed door the camera can only stand on the side the frame shows
+            sides = {z: sorted(str(c.get("name") or eid) for eid, c in present.items() if c["zone"] == z) for z in (a, b)}
+            if not (sides[a] and sides[b]) or (a in framed and b in framed) or not ({a, b} & framed):
+                continue
+            needed = True
+            for z in (a, b):
+                members = sorted(({"entityId": eid, "name": str(c.get("name") or eid)} for eid, c in present.items()
+                                  if c["zone"] == z), key=lambda m: m["entityId"])
+                entry = {"zone": z, "label": _carry.described(zones, z), "people": [m["name"] for m in members],
+                         "entities": [m["entityId"] for m in members], "members": members}
+                if entry not in candidates:
+                    candidates.append(entry)
+    stand_zone = (camera or {}).get("zone")
+    if stand_zone is None and len(fore) == 1:
+        stand_zone = next(iter(fore))  # the foreground's side, also when the shot does not look across a door
+    return {"declared": declared, "zone": (camera or {}).get("zone"), "side": stand_zone, "needed": needed,
+            "unknown": unknown, "candidates": candidates,
+            "present": [{"entityId": eid, "name": str(c.get("name") or eid), "zone": c["zone"],
+                         "label": _carry.described(zones, c["zone"])} for eid, c in sorted(present.items())]}
 
 
 def _carry_partners(state: dict[str, Any], shot: dict[str, Any], openings: dict[str, Any],
@@ -3377,17 +3520,23 @@ def _carry_where(zone: Any, zones: dict[str, Any], openings: dict[str, Any], doo
     return _carry_at(text) if text else None
 
 
-def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any) -> list[dict[str, Any]]:
-    """CD-106 F-6: each named door's ``{door, position, held_by}`` in a (v1-shaped) state; "ajar" glossed (L-6)."""
+def _carry_doors(state: dict[str, Any], names: dict[str, str], door_name: Any,
+                 how: Any = None) -> list[dict[str, Any]]:
+    """CD-106 F-6: each named door's ``{door, position, held_by}`` in a (v1-shaped) state; "ajar" glossed (L-6).
+    Hands off the door (``rc3_door_hands_off``, active): a named blocker's ``blocked_with`` (``foot`` or ``body``) when
+    ``how(opening_id, blocker, position)`` gives one."""
     out = []
     for opening_id, value in state["openings"].items():
         door = door_name(opening_id)
         if door:
             holder = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+            named = names.get(holder) if isinstance(holder, str) else None
             out.append({"door": door, "position": _carry.AJAR_GLOSS if value == "ajar" else value,
                         # S2-A A2: "blocked_by" with the fixes on
-                        _fixes.BLOCKED_BY if _fixes.active() else "held_by":
-                            names.get(holder) if isinstance(holder, str) else None})
+                        _fixes.BLOCKED_BY if _fixes.active() else "held_by": named})
+            with_ = how(opening_id, holder, value) if named and how is not None and _hands_off.active() else None
+            if with_:
+                out[-1][_hands_off.FACTS_KEY] = with_
     return out
 
 
@@ -3480,11 +3629,16 @@ def _carry_shot_facts(graph: dict[str, Any], index: int, shot: dict[str, Any], s
             "not_in_frame": [{"ref": e, "name": c.get("name") or e, "where": where(e)}
                              for e, c in characters.items() if c["present"] and e not in seen],
             "lying": lying,
-            "doors": _carry_doors(state, names, door_of),
+            "doors": _carry_doors(state, names, door_of,
+                                  lambda opening_id, blocker, position: _hands_off_how(graph, reader, index, opening_id,
+                                                                                       blocker, position)),
             "camera": (_carry_camera(state, shot, zones, openings, door_of, beyond) or {}).get("line"),
         },
         "during_shot_after_start_frame": sentences,
-        "doors_at_end_of_shot": _carry_doors(project_v1(_shot_end_state(graph, index)), names, door_of),
+        "doors_at_end_of_shot": _carry_doors(
+            project_v1(_shot_end_state(graph, index)), names, door_of,
+            lambda opening_id, blocker, position: _hands_off_how(graph, reader, index + 1, opening_id, blocker,
+                                                                 position)),
     }
     return facts, partners
 
@@ -3613,9 +3767,13 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
             continue  # neither staging nor the Bible names it: never an ID
         look = _door_look(opening_id, door, geo)  # E2E 2026-11-18: one door in every picture
         line = f"{door[0].upper() + door[1:]}{f' ({look})' if look else ''} is {value} at the start"
-        holder = names.get(((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy"))
+        blocker = ((state.get("openingsV2") or {}).get(opening_id) or {}).get("blockedBy")
+        holder = names.get(blocker)
         if holder:
-            line += _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}"  # S2-A A2
+            # Hands off the door (rc3_door_hands_off_enabled, with S2-A): a foot or body block, by staging's own words.
+            how = _hands_off_how(graph, reader, index, opening_id, blocker, value)
+            line += (_hands_off.clause(holder, how) if how else
+                     _fixes.blocked_clause(holder) if _fixes.active() else f", held by {holder}")  # S2-A A2
         glossed.add(len(lines))
         lines.append(line + ".")
     door_of = lambda opening_id: _door_name(opening_id, openings, geo)  # noqa: E731
@@ -3736,7 +3894,8 @@ def compile_staging_v2(graph: dict[str, Any], shot_id: str, names: dict[str, str
 
 def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = True,
                      shot_facts: bool = False, partners: bool = False, consistency: bool = False,
-                     performance: bool = False, face_hidden: set[str] | None = None) -> dict[str, Any]:
+                     performance: bool = False, face_hidden: set[str] | None = None,
+                     viewpoint: bool = False) -> dict[str, Any]:
     """CD-105: what a keyframe and its clip carry for one shot of a stamped graph, from the shot's verified first frame
     (``walk_v2``); the registered v2 reader ``handoff_facts``, asked through ``rc3_handoff_carry.facts_for_shot``. Fails
     closed as every per-shot reader does. ``first_frame`` (as STAGING's): who is shown is the keyframe's cast (a
@@ -3790,16 +3949,17 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     door_of = lambda opening_id: _door_name(opening_id, openings, geo)  # noqa: E731
     in_frame, shown_zones, zone_id = sg._on_screen(state, shot, zones, first_frame)
     shown = set(shown_zones) or ({zone_id} if zone_id else set())
-    camera = _carry_camera(state, shot, zones, openings, door_of, beyond)
+    declared = declared_viewpoint(direction_doc, shot_id)
+    camera = _carry_camera(state, shot, zones, openings, door_of, beyond, declared)
     relevant = _carry.relevant_openings(zones, openings)
     outside_set = None
     all_beyond = bool(shown) and shown <= set(beyond)
     if camera and camera["zone"] in beyond:
-        outside_set = {"camera": True, "door": door_of(camera["opening"])}
+        outside_set = {"camera": True, "door": door_of(camera["opening"]) if camera["opening"] else None}
     elif camera is None and all_beyond:
         opening_id = next(o for o, a, b in relevant if a in shown or b in shown)
         outside_set = {"camera": False, "door": door_of(opening_id)}
-    elif camera and all_beyond and state["openings"].get(camera["opening"]) in _carry.OPEN_POSITIONS:
+    elif camera and camera["opening"] and all_beyond and state["openings"].get(camera["opening"]) in _carry.OPEN_POSITIONS:
         outside_set = {"camera": False, "doorway": True, "door": door_of(camera["opening"]),
                        **({"ajar": True} if state["openings"].get(camera["opening"]) == "ajar" else {})}  # S-3
     far_side: list[dict[str, Any]] = []
@@ -3824,6 +3984,8 @@ def handoff_facts_v2(direction_doc: dict[str, Any] | None, shot_id: str, first_f
     out = {"roomless": roomless, "beyond": sorted(beyond), "shown": sorted(z for z in shown if isinstance(z, str)),
            "camera": camera, "set": outside_set, "farSide": far_side,
            "farShownOnly": bool(shown) and shown <= far_zones, "sides": sides}
+    if viewpoint:
+        out["viewpoint"] = _viewpoint_need(state, shot, zones, relevant, camera, declared)
     if consistency:
         # CD-109 (review): a state reader fails closed (no keyframe is drawn on facts it could not read), unlike the
         # partner read below; the failure carries its own code into the frame's error (``StampedGraphError``: the
@@ -4612,11 +4774,16 @@ def keyframe_checklist_v2(
             continue
         what = vq._clean(door)
         items.append(vq._item("opening", vq.SOFT, f"Is {what} {value}?", "yes", f"redraw with {what} {value}"))
-        _blocked_by, holder = _holder(state, opening_id, who_names)
+        blocked_by, holder = _holder(state, opening_id, who_names)
         if holder:
             question, correction = (_fixes.blocking_item(holder, what) if _fixes.active() else  # S2-A A2
                                     (f"Is {holder} holding {what} open?", f"redraw with {holder} holding {what} open"))
             items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
+            # Hands off the door (rc3_door_hands_off_enabled, with S2-A): STAGING's foot or body line, asked.
+            how = _hands_off_how(graph, reader, index, opening_id, blocked_by, value)
+            if how:
+                question, correction = _hands_off.hands_off_item(holder, what, how)
+                items.append(vq._item("opening", vq.SOFT, question, "yes", correction))
     for p in shot.get("performances") or []:
         if p.get("entity_id") not in frame_ids or (no_expression and p.get("entity_id") in no_expression):  # C-01
             continue

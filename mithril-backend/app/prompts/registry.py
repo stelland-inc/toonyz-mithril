@@ -98,6 +98,7 @@ from app.prompts.rc3_templates import (
     DIRECTION_SOURCE_TEMPLATES,
 )
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT, ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
+from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
 from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
@@ -112,6 +113,7 @@ from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
 from app.prompts.rc3_shot_facts import (
     DOOR_BLOCK_PROMPTS,
+    HANDS_OFF_PROMPTS,
     STORYBOARD_FACTS_PROMPTS,
     STORYBOARD_FRAMING_PROMPTS,
     VIDEO_FACTS_PROMPTS,
@@ -241,8 +243,12 @@ _BASE_TEMPLATES: list[PromptTemplate] = [
     *STORYBOARD_FRAMING_PROMPTS.values(),
     # S2-A fix pass M-4: the 05 and 06 facts templates with the door-block block, only with rc3_step5_request_fixes_enabled.
     *DOOR_BLOCK_PROMPTS.values(),
+    # Hands off the door: the door-block templates with the hands-off block, only with rc3_door_hands_off_enabled and
+    # facts that carry blocked_with.
+    *HANDS_OFF_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
+    ACTIVE_RC4_VISUAL_FACTS_PROMPT,
     ACTIVE_RC3_SHEET_CARD_PROMPT,
     ACTIVE_RC3_SHEET_EDIT_PROMPT,
     ACTIVE_RC3_IDENTITY_CROP_PROMPT,

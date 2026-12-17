@@ -1,0 +1,4 @@
+{
+  "_comment": "CC-5 (character consistency audit 2026-12-11, G-17): the look fields a person's version needs before it may be drawn (Step 3 proposal 5.5), in the page's order. One list for the server and the page: app/core/rc3_step3_readiness.REQUIRED reads this file, and with rc4_step3_outfit_states_enabled the server refuses to approve a version that lacks one (rc3_step3_readiness.missing_for_approval); the character page (src/components/Mithril/Rc3Script/utils/step3Records.ts, REQUIRED_FIELDS) imports it to say what a version still needs. Change it here only.",
+  "required": ["apparentAge", "hairColour", "hairStyle", "eyes", "build", "outfit"]
+}

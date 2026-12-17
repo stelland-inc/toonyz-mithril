@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { STEP3_CHANGED } from "@/lib/credits/refusal";
 import { Rc3Progress } from "./Rc3Progress";
 import { AlertCircle, AlertTriangle, CheckCircle, Clock, Cpu, ExternalLink, ImageIcon, LayoutGrid, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { cn } from "@/ui";
@@ -44,6 +45,9 @@ import { usePromptReadingTranslation, type PromptReadingTranslation } from "../.
 import { useRc3StoryboardEdit } from "../hooks/useRc3StoryboardEdit";
 import { useRc3StoryboardBinding } from "../hooks/useRc3StoryboardBinding";
 import { BackgroundBindingPanel } from "./BackgroundBindingPanel";
+import { FactGateTasks, textHeldAtStep5 } from "./FactGateTasks";
+import { FactSyncPanel } from "./FactSyncPanel";
+import { ContractRemovedLine } from "./ContractRemovedLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { FrameReasonsList } from "./FrameReasonsList";
 import { useRc3FrameReasons } from "../hooks/useRc3FrameReasons";
@@ -159,6 +163,8 @@ interface FrameCardProps {
   laterShots: string[];
   /** R-1: "redraw from here, in order" only where the server draws frames in order. */
   showFollowing: boolean;
+  /** Slice 4: the server compiles requests as a render contract, so a frame can be rewritten from the Direction. */
+  canRecompile?: boolean;
   /** R-2: the neighbours being drawn; a redraw waits for them, because it is sent them. */
   heldBy: string[];
   /** #1120: `changed` when the server found a reason the card had not shown; nothing was approved. */
@@ -197,6 +203,7 @@ function FrameCard({
   onRedraw,
   laterShots,
   showFollowing,
+  canRecompile = false,
   heldBy,
   onApprove,
   shotReasons,
@@ -306,15 +313,35 @@ function FrameCard({
           ) : (
             <div className="flex aspect-video items-center justify-center rounded-2xl border border-dashed border-line-strong bg-black/40 px-4 text-center text-sm text-ink-muted">
               {status === "failed" && frame?.error ? (
-                <span className="text-status-failed">{frame.error}</span>
+                <span className="text-status-failed">
+                  {frame.factGate?.status === "hold"
+                    ? t("rc3_fact_frame_held")
+                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
+                </span>
               ) : (
                 t(FRAME_STATUS_KEYS[status])
               )}
             </div>
           )}
-          {frame?.imageUrl && status === "failed" && frame.error && (
-            <div className="text-sm text-status-failed">{frame.error}</div>
+          {frame?.imageUrl && status === "failed" && frame.error && frame.factGate?.status !== "hold" && (
+            <div className="text-sm text-status-failed">
+              {frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
+            </div>
           )}
+          {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
+          {status === "failed" && frame?.factGate?.status === "hold" && <FactGateTasks gate={frame.factGate} />}
+          {status === "failed" && edit && !editing && canRecompile && textHeldAtStep5(frame?.factGate) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => edit.recompile(shotId)}
+              disabled={edit.pending}
+              data-testid={`frame-recompile-held-${shotId}`}
+            >
+              {t("rc3_storyboard_recompile")}
+            </Button>
+          )}
+          {status === "done" && <ContractRemovedLine contract={frame?.renderContract} shotId={shotId} />}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
           {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} hide={shotReasons ? REASON_WARNINGS : undefined} />}
           {status === "done" && <FrameReasonsList reasons={reasons} testId={`frame-reasons-${shotId}`} />}
@@ -342,6 +369,18 @@ function FrameCard({
                   data-testid={`frame-keep-${shotId}`}
                 >
                   {t("rc3_storyboard_keep")}
+                </Button>
+              )}
+              {edit && !editing && canRecompile && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="ml-2"
+                  onClick={() => edit.recompile(shotId)}
+                  disabled={edit.pending}
+                  data-testid={`frame-recompile-${shotId}`}
+                >
+                  {t("rc3_storyboard_recompile")}
                 </Button>
               )}
             </div>
@@ -591,6 +630,9 @@ function FrameCard({
   );
 }
 
+/** Slice 6: the outputs the storyboard page lists (the clips and finished videos are listed with the video plan). */
+const STORYBOARD_SYNC_LAYERS = ["direction", "frame", "keyframe"] as const;
+
 interface StoryboardDetailProps {
   projectId: string;
   run: Rc3Run;
@@ -656,9 +698,11 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
   const handleJobUpdate = useCallback((update: Rc3FrameJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setFrameError(`${update.shotId ?? ""}: ${update.error ?? update.status}`);
+      // Fact authority (review M6): a fact hold is named in plain words (its tasks show on the shot's card).
+      const held = String(update.error ?? "").startsWith("FACT_GATE_HOLD");
+      setFrameError(`${update.shotId ? shotLabel(t, update.shotId) : ""}: ${held ? t("rc3_fact_frame_held") : (update.error ?? update.status)}`);
     }
-  }, []);
+  }, [t]);
 
   const { submitJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3FrameOrchestrator({
     projectId,
@@ -849,8 +893,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   };
 
   // The review panel only when it has something to say; a clean storyboard gets one line in the summary.
+  // Fact authority: the fact check's tasks replace its raw codes in the checks list (the codes stay in the task's fold).
+  const factTasks = storyboard.factGate?.tasks ?? [];
+  const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
   const reviewHasContent = Boolean(
     autoError ||
+      factTasks.length > 0 ||
       storyboard.error ||
       storyboard.issues.length > 0 ||
       storyboard.checkErrors.length > 0 ||
@@ -912,6 +960,19 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       {/* E-04c (AC-R4): made from other approved character details than its direction; only while the switch is on. */}
       <Step3StoryboardMark step3Planning={storyboard.step3Planning} nameOf={nameOf} />
 
+      {/* Slice 6: what here was made from approved details that changed since; only while the switch is on. */}
+      <FactSyncPanel
+        enabled={Boolean(config?.factSync)}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        layers={STORYBOARD_SYNC_LAYERS}
+        refresh={`${storyboard.storyboardDigest ?? ""}|${frames.map((frame) => `${frame.shotId}:${frame.imageKey ?? ""}`).join(",")}`}
+        onResync={editApi.resync}
+        testId="storyboard-fact-sync"
+      />
+
       {/* Review: problems, notes and the way past a review */}
       {reviewHasContent && (
       <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
@@ -924,15 +985,17 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
           {storyboard.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
               <span className="font-semibold">{t("rc3_script_error")}</span>
-              {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}: {storyboard.error.message}
+              {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}:{" "}
+              {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : storyboard.error.message}
             </div>
           )}
+          <FactGateTasks gate={storyboard.factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />
           {storyboard.storyboard &&
-            (storyboard.checkErrors.length > 0 ? (
+            (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
                 <ul className="flex flex-wrap gap-1.5">
-                  {storyboard.checkErrors.map((code) => (
+                  {shownCheckErrors.map((code) => (
                     <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
                       {code}
                     </li>
@@ -1079,6 +1142,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   onRedraw={handleRedraw}
                   laterShots={laterShotsInScene(direction, storyboardFrame.shot_id)}
                   showFollowing={Boolean(config?.sequentialKeyframes)}
+                  canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onApprove={handleApprove}
                   shotReasons={reasonsApi.of(frameOf(storyboardFrame.shot_id))}
@@ -1140,7 +1204,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       )}
 
       {nested && showGrid && !stale && (
-        <VideoSection projectId={projectId} run={run} direction={direction} storyboard={storyboard} frames={frames} approver={approver} />
+        <VideoSection projectId={projectId} run={run} direction={direction} storyboard={storyboard} frames={frames}
+          approver={approver} />
       )}
 
       {(storyboard.calls.length > 0 || storyboard.model || settings) && (

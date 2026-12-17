@@ -835,6 +835,50 @@ describe('sheets step: earlier sheets (#1020)', () => {
     expect(screen.queryByTestId('sheet-current-record-C_MINA')).toBeNull();
   });
 
+  it('CC-14: with picture pins on, a sheet drawn from an older approved version than the one approved now says so', async () => {
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    const list = (approvedVersion: number) => ({
+      records: [{ recordKey: 'rec_1', readable: true, changeable: true, content: null, approvedVersion, pendingVersion: null,
+        decisions: 2, waiting: [], approvedParts: [] }],
+      more: false, questions: [], available: { read: true, change: false, approve: false, answer: false, start: false },
+    });
+    const answer = (approvedVersion: number) =>
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (String(url).startsWith('/api/rc3-step3-records') && !String(url).includes('/cast') ? list(approvedVersion) : { pins: [], scenes: [], results: [] }),
+      }));
+    sheets.rows = [mina({ currentDraw: { ...draw('https://cdn/cur.webp', 'x'), fromRecord } })];
+    rc3Config.value = { step3Foundation: true, step3Records: true, picturePins: true };
+    vi.stubGlobal('fetch', answer(4));
+    wrap(<Rc3SheetsStep />);
+    expect((await screen.findByTestId('sheet-current-record-older-C_MINA')).textContent).toBe(
+      interpolate(t('rc3_s3fx_sheet_older_version'), { version: '3', now: '4' })
+    );
+    cleanup();
+    // The same version: no line. Pins off (the switch off): no line either, whatever the record says.
+    vi.stubGlobal('fetch', answer(3));
+    wrap(<Rc3SheetsStep />);
+    await screen.findByTestId('step3-records');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('sheet-current-record-older-C_MINA')).toBeNull();
+    cleanup();
+    rc3Config.value = { step3Foundation: true, step3Records: true };
+    vi.stubGlobal('fetch', answer(4));
+    wrap(<Rc3SheetsStep />);
+    await screen.findByTestId('step3-records');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('sheet-current-record-older-C_MINA')).toBeNull();
+    expect(screen.getByTestId('sheet-current-record-C_MINA')).toBeTruthy();
+  });
+
   it('shows the restore error on its own row only', () => {
     sheets.rows = [mina(), mina({ id: 'C_JUN', label: 'Jun', docId: 'p2' })];
     sheets.restoreError = { rowKey: 'character:C_JUN', code: 'sheet_changed' };

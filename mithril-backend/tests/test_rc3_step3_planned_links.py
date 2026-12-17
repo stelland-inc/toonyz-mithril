@@ -395,7 +395,7 @@ def test_plr1_code_of_rules_2_refuses_a_place_free_episode_that_rules_3_wrote_an
     client, store = a_store()
     assert store_resolve(store, 1, qa.RUN_1).outcome == S.WRITTEN  # people only: no place link
     assert not episode(client).places and {d["meta"]["rules"] for d in client.docs.values()
-                                            if isinstance(d, dict) and "meta" in d} == {3}
+                                            if isinstance(d, dict) and "meta" in d} == {P.RULES}  # 3 or later
     before = copy.deepcopy(client.docs)
     monkeypatch.setattr(P, "RULES", 2)  # a rollback, or a second backend at rules 2 on the same Firestore
     with pytest.raises(P.PlanError) as refused:

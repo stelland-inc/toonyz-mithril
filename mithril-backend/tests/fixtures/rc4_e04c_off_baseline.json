@@ -2,8 +2,9 @@
  "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
-   "config": "57ab7d5e667690fb39b3a4650cee17afbbe964ef7ba01c52f12598b10d6c6578",
+   "config": "2f3824ba3a38c51e024511e37825b3725e2ca995c11ff4c699f2b4f0a5a8a0ee",
    "keys": [
+    "backgroundSetText",
     "clipCost",
     "correctionSignals",
     "durationPlanner",
@@ -36,8 +37,9 @@
    ]
   },
   "config:records": {
-   "config": "8b19ffcd8f0e7d519649c96b738ad7757865062a6029ee6ef18b66dfed870088",
+   "config": "c1dca54730acdf658fe81cb0decb78079a179d56fab58c0f1fa8e10800ad7847",
    "keys": [
+    "backgroundSetText",
     "clipCost",
     "correctionSignals",
     "durationPlanner",
@@ -102,7 +104,7 @@
      "status"
     ]
    ],
-   "writes": "7e80ba5b70e46179f93626244961467ff2d0ed429bafd75eb226ff3d42ab20e0"
+   "writes": "f6877890fe51fd92426d2e137c699f7c514855ca3ee1495a9d917049bd60c446"
   },
   "storyboard:storyboard_records_on": {
    "checks": [],
@@ -137,7 +139,7 @@
      "status"
     ]
    ],
-   "writes": "a4672800b78742af2f225957ed0b7d3992c0a37b9a202a71e017333cab9501d2"
+   "writes": "b858dc540548e7d15ceb8d4f70682b5da6d3d80db2d2f81c56c948d339ed97ce"
   },
   "storyboard:storyboard_room_records_on": {
    "checks": [],
@@ -172,7 +174,7 @@
      "status"
     ]
    ],
-   "writes": "8eb746141400b82a670216d9655f2533b022a7130d5fa865fb415b21962e8def"
+   "writes": "05078cfba9262f059893617dd7a419e8173e5ac6e288400e2dc7c4b0370e4486"
   },
   "submit:garbage:auto": {
    "created": 1,

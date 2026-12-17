@@ -75,8 +75,8 @@ export default function Rc3VideoStep() {
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
           seriesId={step.seriesId ?? null}
-          speakerVoices={speakerVoices}
           approver={step.approver}
+          speakerVoices={speakerVoices}
           onGoStoryboard={() => {
             const storyboardStage = step.stageIdOf('rc3-storyboard');
             if (storyboardStage !== undefined) step.goToStage(storyboardStage);

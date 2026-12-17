@@ -37,6 +37,7 @@ from app.core import (
     rc3_state_refs,
     rc3_vocal_plan,
     rc3_vocal_state,
+    rc3_world_model,
     story_abilities,
     story_checks,
 )
@@ -65,6 +66,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_episode_state.py::episode_end_state": (V2, "via:end_state_from_graphs", "rc3EndState (F.c-2b)"),
     C + "rc3_handoff_carry.py::facts_for_shot": (V2, "self", "handoff_facts reader (CD-105); an unstamped graph has "
                                                              "no facts"),
+    C + "rc3_world_model.py::shot_inputs": (V2, "sg", "walk, dispatched (world model prototype, 2026-12-10); an "
+                                                      "unstamped graph gives None"),
     C + "rc3_handoff_carry.py::shot_facts": (V2, "via:facts_for_shot", "shot_facts for 05 and 06 (CD-106), through "
                                                                        "the handoff_facts reader"),
     C + "rc3_ledger.py::_shot_events": (V2, "self", "ledger_events reader (F.c-3)"),
@@ -90,6 +93,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "story_checks.py::_destroyed_before": (V2, "calls", "W5 destroyed objects from the verified proposals"),
     # --- consumers: read state only through v2 readers or dispatched functions -------------------------------------
     W + "rc3_calls.py::zone_view_sources": (CONSUMER, None, "places_for_shot, dispatched"),
+    "app/services/rc3_world_model.py::_plan_shot": (CONSUMER, None, "shot_inputs, dispatched (world model)"),
+    "app/services/rc3_world_model.py::plan_only": (CONSUMER, None, "facts_for_shot and shot_inputs, as prepare "
+                                                    "plans (review H4: no references made)"),
+    "app/services/rc3_world_model.py::prepare": (CONSUMER, None, "facts_for_shot and shot_inputs (world model); a "
+                                                                 "stamped failure is re-raised, never drawn around"),
     W + "rc3_clip_generation.py::_check_clip": (CONSUMER, None, "clip checklist"),
     W + "rc3_clip_generation.py::_generate": (CONSUMER, None, "clip job"),
     W + "rc3_clip_generation.py::_generate_in": (CONSUMER, None, "STAGING, PERFORMANCE, names, shot spec, lipsync"),
@@ -134,6 +142,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                                 "(P4-D-4d, AS-15)"),
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
+    W + "rc3_frame_generation.py::_shot_angle": (CONSUMER, None, "the camera angle, for Slice 5's limit and check"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
                                                           "(caught: P4-C reporting), never v1 state"),
     W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
@@ -180,12 +189,63 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_lipsync.py::find_line": (ACTING, None, "in_frame"),
     W + "rc3_clip_generation.py::_speaker_on_screen": (ACTING, None, "in_frame: L-2, E2E 2026-11-18"),
     W + "rc3_lipsync.py::performance_tag": (ACTING, None, "performance"),
+    # CC-13: the line a first-frame voiced clip's re-voice will lay, through find_line (in_frame); no state of its own.
+    W + "rc4_voice_after.py::plan": (ACTING, None, "in_frame through find_line"),
+    # Hands off the door (rc3_door_hands_off_enabled, with S2-A): the blocker's own performance intent and cues in a
+    # block's shot; the block events are the verified walk's applied ones, handed in by rc3_state_v2._hands_off_how
+    # (``applied``); no walk of its own.
+    C + "rc3_door_hands_off.py::_evidence": (ACTING, None, "a blocker's performance intent and cues"),
+    C + "rc3_door_hands_off.py::instrument": (ACTING, None, "the walk's applied block events, through _evidence"),
     # CD-109 (Step 4 gate): STAGING's camera (size, angle) of the current graph's shot, against 05's prose; every state
     # fact it compares (doors, who is where) comes from the shot_facts the handoff_facts reader built.
     C + "rc3_step45_consistency.py::_staging_shot": (ACTING, None, "a staged shot's camera (framing)"),
     C + "rc3_step45_consistency.py::after_storyboard": (ACTING, None, "the staged camera through _staging_shot"),
     # CD-110: the same staged camera (size, angle) handed to 05 as each shot's framing, through _staging_shot.
     C + "rc3_step45_consistency.py::framing": (ACTING, None, "the staged camera through _staging_shot"),
+    # Fact authority Slice 1 (rc4_fact_gate_enabled): the gate reads the shot spec and the hand-off facts through their
+    # registered readers (shot_spec, handoff_facts), and CD-109's door checks through shot_facts; no walk of its own.
+    C + "rc4_fact_gate.py::door_conflicts": (CONSUMER, None, "shot_facts and CD-109's before/after_storyboard"),
+    "app/services/rc4_fact_gate.py::shot": (CONSUMER, None, "shot_spec and handoff_facts, dispatched; door_conflicts"),
+    "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
+    "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
+    "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),
+    "app/services/rc4_fact_gate.py::plan_shots": (CONSUMER, None, "facts_for_shot per shot, then plan_only (review H4: "
+                                                  "every shot planned at 05's gate)"),
+    "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
+    # World builder (section 3): the Step 3 editor's lists of the Direction's spots and doors, read through the scene
+    # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.
+    "app/services/rc4_fact_gate.py::staging_lists": (CONSUMER, None, "the scene graph's readers, per shot of the place"),
+    "app/api/routes/rc4_room_records.py::pack_staging": (CONSUMER, None, "the service's staging_lists"),
+    # Slice 3: the Direction's fact check reads the staged scenes through the gate's own readers.
+    C + "rc4_direction_facts.py::checkable": (CONSUMER, None, "sceneGraphDigest, for the check only (an edit's staging)"),
+    "app/services/rc4_fact_gate.py::_cues": (CONSUMER, None, "the scene graph's shot (performances' cues)"),
+    "app/services/rc4_fact_gate.py::direction_facts": (CONSUMER, None, "shot_spec and facts_for_shot per shot, plan_shots"),
+    "app/workers/handlers/rc3_direction_generation.py::direction_fact_check": (CONSUMER, None,
+                                                                               "the service's direction_facts"),
+    "app/api/routes/rc3_approvals.py::_fact_check_for_approval": (CONSUMER, None, "the service's direction_facts"),
+    "app/api/routes/rc3_approvals.py::approve_rc3_direction": (CONSUMER, None, "_fact_check_for_approval"),
+    "app/api/routes/rc3_direction_jobs.py::_edit_fact_check": (CONSUMER, None, "the service's direction_facts, twice"),
+    "app/api/routes/rc3_direction_jobs.py::edit_rc3_direction": (CONSUMER, None, "_edit_fact_check"),
+    "app/api/routes/rc3_direction_jobs.py::set_rc3_viewpoint": (CONSUMER, None,
+                                                                "facts_for_shot (viewpoint) and direction_facts"),
+    "app/services/rc4_fact_gate.py::base_of": (CONSUMER, None, "shot, for a continuity picture's freshness"),
+    # Slice 4 (rc4_render_contract): the clip's contract and 05's recompile read the shot as the keyframe's gate does
+    "app/services/rc4_render_contract.py::for_clip": (CONSUMER, None, "facts_for_shot and plan_only, as the keyframe"),
+    "app/services/rc4_render_contract.py::recompile_plan": (CONSUMER, None,
+                                                            "facts_for_shot, plan_only and shot_spec for 05's frame"),
+    "app/api/routes/rc3_storyboard_jobs.py::_recompile": (CONSUMER, None, "the service's recompile_plan"),
+    "app/api/routes/rc3_storyboard_jobs.py::edit_rc3_storyboard": (CONSUMER, None, "_recompile (recompile and keep)"),
+    "app/workers/handlers/rc3_clip_generation.py::_base_of": (CONSUMER, None, "the service's base_of (a chained clip)"),
+    # Slice 6 (rc4_fact_sync_enabled): fact synchronisation reads the shots through Slice 1's step6_shots / shot and
+    # Slice 4's compile_now (for_clip's compile, split out so the report compiles the contract as the clip does)
+    "app/services/rc4_render_contract.py::compile_now": (CONSUMER, None, "facts_for_shot and plan_only, as for_clip"),
+    "app/services/rc4_fact_sync.py::_context": (CONSUMER, None, "step6_shots and compile_now, per shot of the storyboard"),
+    "app/services/rc4_fact_sync.py::episode_report": (CONSUMER, None, "_context"),
+    "app/services/rc4_fact_sync.py::cut_refusal": (CONSUMER, None, "_context (the cut's takes)"),
+    "app/services/rc4_fact_sync.py::accept_refusal": (CONSUMER, None, "cut_refusal's _context (the final video)"),
+    "app/services/rc4_fact_sync.py::resync_check": (CONSUMER, None, "the gate service's shot (05's free update)"),
+    "app/api/routes/rc4_fact_sync.py::fact_sync": (CONSUMER, None, "the service's episode_report"),
+    "app/api/routes/rc3_cut_jobs.py::accept_rc3_cut": (CONSUMER, None, "the service's accept_refusal"),
     # SC-2c: the presence check reads a staging reply's in_frame and performances; who is there comes from the engine
     # result stage_scenes passes it (its evaluated states), never from a walk of its own. The repair's scope (SC2C-R-H1)
     # compares the first and the repaired reply's in_frame, performances and reacts_to.
@@ -451,6 +511,7 @@ EXERCISERS = {
     C + "rc3_episode_state.py::episode_end_state": lambda e: rc3_episode_state.episode_end_state(e.doc, SCRIPT),
     C + "rc3_handoff_carry.py::facts_for_shot": lambda e: [rc3_handoff_carry.facts_for_shot(e.doc, sid) for sid in e.shots],
     C + "rc3_handoff_carry.py::shot_facts": lambda e: rc3_handoff_carry.shot_facts(e.doc, e.shots),
+    C + "rc3_world_model.py::shot_inputs": lambda e: [rc3_world_model.shot_inputs(e.doc, sid) for sid in e.shots],
     C + "rc3_ledger.py::_shot_events": lambda e: [rc3_ledger._shot_events(g) for g in (e.s02, e.s03)],
     C + "rc3_ledger.py::proposals_from_graphs":
         lambda e: rc3_ledger.proposals_from_graphs(e.direction, e.graphs, EPISODE, world=True, locations=e.locations),
@@ -490,6 +551,7 @@ EXPECTED = {
     C + "rc3_episode_state.py::episode_end_state": {"episode_end_state"},
     C + "rc3_handoff_carry.py::facts_for_shot": {"handoff_facts"},
     C + "rc3_handoff_carry.py::shot_facts": {"handoff_facts"},
+    C + "rc3_world_model.py::shot_inputs": {"walk"},
     C + "rc3_ledger.py::_shot_events": {"ledger_events"},
     C + "rc3_ledger.py::proposals_from_graphs": {"initial_state", "ledger_events"},
     C + "rc3_ledger.py::contradictions": {"initial_state"},

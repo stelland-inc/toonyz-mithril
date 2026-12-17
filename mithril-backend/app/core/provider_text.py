@@ -13,7 +13,8 @@ Names come, in rising priority, from the StoryPack's ``display_name``s, from "Na
 the text itself (the storyboard writes "Narin (C_NARIN_PRESENT)", in the prompt's language), and
 from the scene graph's cast.
 
-Pure logic: no provider calls, no settings.
+Pure logic: no provider calls, no settings. CC-11: ``label`` reads the job's age words (``rc4_record_names``), set by
+the keyframe and clip handlers only with ``rc4_record_names_enabled``; unset, labels are as before.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core import rc4_record_names
 from app.core.rc3_storyboard import strip_ids
 
 # The same token rc3_storyboard.strip_ids removes, as a whole word.
@@ -106,6 +108,8 @@ def label(text: str | None, names: dict[str, str], asset_id: str | None = None, 
     name = names.get(_bare(asset_id or "")) or next((names[_bare(i)] for i in find_ids(text) if _bare(i) in names), "")
     kind = _kind(asset_id, role)
     if kind == "character":
+        # CC-11 (rc4_record_names_enabled): one person's sheets at two ages say which age (``rc4_record_names.aged``).
+        name = rc4_record_names.aged(_bare(asset_id or ""), name) or name
         return f"{name}'s character sheet" if name else "a character sheet"
     if kind == "item":
         return f"{name} (item)" if name else "an item"

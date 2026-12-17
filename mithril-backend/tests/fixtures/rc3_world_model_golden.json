@@ -1,0 +1,3994 @@
+{
+ "case ajar_door_hall": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking north-east toward Mina.\n- In view, left to right: front door (ajar, hinged on its north edge); through it: the building corridor.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "camera": {
+   "distance": 2.002,
+   "hfov": 50.0,
+   "notes": [
+    "camera_room"
+   ],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 4.0,
+   "x": 1.017,
+   "y": 0.163,
+   "yaw": 57.028,
+   "z": 1.488
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "ajar"
+  },
+  "findings": [
+   {
+    "code": "WORLD_CAMERA_ROOM",
+    "got": "flat",
+    "want": "hall"
+   },
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     52,
+     74,
+     89,
+     107
+    ],
+    "orange": [
+     116,
+     50,
+     131,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.704,
+    "235,140,40": 0.043,
+    "55,55,55": 0.063,
+    "60,110,220": 0.059,
+    "85,135,245": 0.014,
+    "85,85,85": 0.107
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 27.0
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.2116,
+      "depth": 1.682,
+      "u0": 0.1933,
+      "u1": 0.5308,
+      "uc": 0.362,
+      "v0": 0.3731,
+      "v1": 2.1861
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.3461,
+      "depth": 2.119,
+      "u0": 0.3446,
+      "u1": 0.6908,
+      "uc": 0.5177,
+      "v0": -0.0055,
+      "v1": 1.8385
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "ajar"
+    },
+    {
+     "box": {
+      "area": 0.1576,
+      "depth": 2.815,
+      "u0": 0.5649,
+      "u1": 0.7673,
+      "uc": 0.6661,
+      "v0": 0.221,
+      "v1": 1.5077
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "case closed_door_high": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 2.1 m above the floor, looking north toward Mina.\n- In view, left to right: single bed; desk; front door (closed, hinged on its north edge).\nSCALE (keep these proportions in this frame):\n- Mina is about 1.60 m tall.\n- The single bed: about 2 m long, its mattress at knee height.\n- The desk is about 0.75 m high: it reaches about Mina's hip.\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 45 cm above Mina's head; its handle is at about Mina's waist.",
+  "camera": {
+   "distance": 1.161,
+   "hfov": 95.0,
+   "notes": [
+    "C_JUN:blocked"
+   ],
+   "pitch": -47.461,
+   "room": "flat",
+   "score": 5.521,
+   "x": 2.752,
+   "y": 0.307,
+   "yaw": 12.259,
+   "z": 2.15
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "findings": [
+   {
+    "code": "WORLD_SUBJECT_BLOCKED",
+    "depth": "mid",
+    "entityId": "C_JUN"
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     58,
+     40,
+     83,
+     79
+    ]
+   },
+   "shares": {
+    "110,110,110": 0.045,
+    "126,126,126": 0.425,
+    "135,135,135": 0.044,
+    "182,182,182": 0.078,
+    "205,205,205": 0.222,
+    "55,55,55": 0.143,
+    "60,110,220": 0.029
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Mina?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 17.7
+   }
+  },
+  "scale": [
+   "Mina is about 1.60 m tall.",
+   "The single bed: about 2 m long, its mattress at knee height.",
+   "The desk is about 0.75 m high: it reaches about Mina's hip.",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 45 cm above Mina's head; its handle is at about Mina's waist."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.1135,
+      "depth": 1.939,
+      "u0": -0.2203,
+      "u1": 0.2098,
+      "uc": 0.1049,
+      "v0": 0.1938,
+      "v1": 0.7348
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.0428,
+      "depth": 2.976,
+      "u0": 0.2223,
+      "u1": 0.3969,
+      "uc": 0.3096,
+      "v0": 0.1013,
+      "v1": 0.3464
+     },
+     "id": "desk",
+     "kind": "object",
+     "label": "desk",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.1803,
+      "depth": 0.954,
+      "u0": 0.208,
+      "u1": 0.4628,
+      "uc": 0.3354,
+      "v0": 0.1188,
+      "v1": 0.8265
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.0986,
+      "depth": 0.567,
+      "u0": 0.4622,
+      "u1": 0.5769,
+      "uc": 0.5195,
+      "v0": -0.284,
+      "v1": 0.859
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "closed"
+    }
+   ],
+   "rooms": [
+    "flat"
+   ]
+  }
+ },
+ "case door_low_cu": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [
+   "single bed"
+  ],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, near the entryway, about 0.8 m above the floor, looking north-east toward the front door.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- Behind the camera, so never in this frame: single bed.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "camera": {
+   "distance": 0.801,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": -28.376,
+   "room": "flat",
+   "score": 0.0,
+   "x": 2.248,
+   "y": 1.176,
+   "yaw": 62.431,
+   "z": 0.75
+  },
+  "cameraNear": "near the entryway",
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     0,
+     0,
+     127,
+     107
+    ],
+    "orange": [
+     140,
+     0,
+     185,
+     41
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.01,
+    "205,205,205": 0.233,
+    "235,140,40": 0.082,
+    "245,245,245": 0.012,
+    "55,55,55": 0.03,
+    "60,110,220": 0.633
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "the front door",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 32.4
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.7644,
+      "depth": 0.204,
+      "u0": -0.5302,
+      "u1": 0.7644,
+      "uc": 0.3822,
+      "v0": -9.5426,
+      "v1": 3.1434
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 1.0,
+      "depth": 0.264,
+      "u0": -0.6953,
+      "u1": 1.1203,
+      "uc": 0.5,
+      "v0": -11.2183,
+      "v1": 1.3353
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.1983,
+      "depth": 0.592,
+      "u0": 0.644,
+      "u1": 1.6131,
+      "uc": 0.822,
+      "v0": -4.736,
+      "v1": 0.557
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "case lying_ecu": {
+  "axis": null,
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 2.2 m above the floor, looking south toward Mina.\n- In view, left to right: single bed.\nSCALE (keep these proportions in this frame):\n- Mina is about 1.60 m tall.\n- The single bed: about 2 m long, its mattress at knee height.",
+  "camera": {
+   "distance": 0.45,
+   "hfov": 46.976,
+   "notes": [],
+   "pitch": -74.384,
+   "room": "flat",
+   "score": 0.042,
+   "x": 0.55,
+   "y": 3.45,
+   "yaw": 180.0,
+   "z": 2.25
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [],
+  "guide": {
+   "figures": {
+    "orange": [
+     68,
+     0,
+     125,
+     107
+    ]
+   },
+   "shares": {
+    "135,135,135": 0.379,
+    "174,174,174": 0.141,
+    "205,205,205": 0.152,
+    "235,140,40": 0.285,
+    "55,55,55": 0.043
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Mina": "orange"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": true,
+    "name": "Mina",
+    "posture": "lying",
+    "room": "flat",
+    "top": 0.75,
+    "x": 0.55,
+    "y": 3.0,
+    "zoneId": "zone_bed"
+   }
+  },
+  "questions": [],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      0,
+      4,
+      7,
+      9
+     ],
+     "id": "bed",
+     "label": "single bed",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [],
+   "whole": null
+  },
+  "scale": [
+   "Mina is about 1.60 m tall.",
+   "The single bed: about 2 m long, its mattress at knee height."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": null,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.2206,
+      "depth": 1.507,
+      "u0": 0.332,
+      "u1": 0.668,
+      "uc": 0.5,
+      "v0": 0.196,
+      "v1": 0.8526
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.8233,
+      "depth": 1.537,
+      "u0": 0.0884,
+      "u1": 0.9116,
+      "uc": 0.5,
+      "v0": -0.4119,
+      "v1": 1.8316
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
+    }
+   ],
+   "rooms": [
+    "flat"
+   ]
+  }
+ },
+ "case sitting_ws": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: single bed.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The single bed: about 2 m long, its mattress at knee height.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 2.722,
+   "hfov": 95.0,
+   "notes": [
+    "C_MINA:screen"
+   ],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 3.521,
+   "x": 2.536,
+   "y": 0.443,
+   "yaw": 314.454,
+   "z": 1.767
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_SCREEN_UNSOLVED",
+    "entityId": "C_MINA",
+    "got": "right",
+    "want": "left"
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     134,
+     90,
+     141,
+     107
+    ],
+    "orange": [
+     114,
+     62,
+     127,
+     107
+    ]
+   },
+   "shares": {
+    "110,110,110": 0.012,
+    "135,135,135": 0.023,
+    "174,174,174": 0.365,
+    "182,182,182": 0.034,
+    "232,232,232": 0.256,
+    "235,140,40": 0.024,
+    "55,55,55": 0.101,
+    "85,85,85": 0.175
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Jun",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.9,
+    "x": 1.175,
+    "y": 2.8,
+    "zoneId": "zone_bed"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "sitting",
+    "room": "flat",
+    "top": 1.152,
+    "x": 1.725,
+    "y": 2.8,
+    "zoneId": "zone_bed"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      0,
+      4,
+      7,
+      9
+     ],
+     "id": "bed",
+     "label": "single bed",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [],
+   "whole": null
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The single bed: about 2 m long, its mattress at knee height.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": -1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.0793,
+      "depth": 2.115,
+      "u0": 0.395,
+      "u1": 0.6998,
+      "uc": 0.5474,
+      "v0": 0.7399,
+      "v1": 1.1803
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.0596,
+      "depth": 2.311,
+      "u0": 0.573,
+      "u1": 0.682,
+      "uc": 0.6275,
+      "v0": 0.4531,
+      "v1": 1.1228
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.0389,
+      "depth": 1.918,
+      "u0": 0.6649,
+      "u1": 0.7933,
+      "uc": 0.7291,
+      "v0": 0.6972,
+      "v1": 1.2502
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    }
+   ],
+   "rooms": [
+    "flat"
+   ]
+  }
+ },
+ "case two_entry_cu_jun": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [
+   "single bed"
+  ],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, near the entryway, about 1.8 m above the floor, looking north-east toward Jun.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- Behind the camera, so never in this frame: single bed.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall.\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "camera": {
+   "distance": 1.281,
+   "hfov": 32.497,
+   "notes": [
+    "C_MINA:out"
+   ],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 2.782,
+   "x": 2.739,
+   "y": 0.909,
+   "yaw": 52.712,
+   "z": 1.767
+  },
+  "cameraNear": "near the entryway",
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_OUT_OF_FRAME",
+    "depth": "mid",
+    "entityId": "C_MINA"
+   },
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {},
+   "shares": {
+    "126,126,126": 0.841,
+    "255,165,65": 0.135,
+    "55,55,55": 0.024
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange"
+  },
+  "lookingAt": "Jun",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 22.7
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall.",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 1.0,
+      "depth": 0.263,
+      "u0": -0.8383,
+      "u1": 1.0596,
+      "uc": 0.5,
+      "v0": -2.7846,
+      "v1": 21.0084
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.5117,
+      "depth": 0.943,
+      "u0": 0.4498,
+      "u1": 1.2711,
+      "uc": 0.7249,
+      "v0": 0.0699,
+      "v1": 6.2142
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "case two_hall_ms": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, near the corridor outside the door, about 1.5 m above the floor, looking north-west toward Mina.\n- In view, left to right: front door (open, hinged on its north edge); through it: the one-room flat; single bed (in the one-room flat, seen through the opening).\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "camera": {
+   "distance": 2.002,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "hall",
+   "score": 0.0,
+   "x": 4.521,
+   "y": 1.102,
+   "yaw": 292.871,
+   "z": 1.488
+  },
+  "cameraNear": "near the corridor outside the door",
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     30,
+     74,
+     55,
+     107
+    ],
+    "orange": [
+     54,
+     32,
+     185,
+     107
+    ]
+   },
+   "shares": {
+    "174,174,174": 0.321,
+    "232,232,232": 0.037,
+    "235,140,40": 0.466,
+    "55,55,55": 0.057,
+    "60,110,220": 0.039,
+    "85,135,245": 0.012,
+    "85,85,85": 0.057
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the left of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door on the left of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the one-room flat through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the one-room flat beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    },
+    {
+     "box": [
+      0,
+      4,
+      7,
+      9
+     ],
+     "id": "bed",
+     "label": "single bed",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": null
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": 1,
+  "view": {
+   "cameraRoom": "hall",
+   "items": [
+    {
+     "box": {
+      "area": 0.1812,
+      "depth": 1.663,
+      "u0": 0.1197,
+      "u1": 0.4081,
+      "uc": 0.2639,
+      "v0": 0.3716,
+      "v1": 2.2055
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.5903,
+      "depth": 1.362,
+      "u0": -0.0395,
+      "u1": 0.5903,
+      "uc": 0.2951,
+      "v0": -0.2867,
+      "v1": 2.5829
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.0802,
+      "depth": 3.501,
+      "u0": 0.2792,
+      "u1": 0.836,
+      "uc": 0.5576,
+      "v0": 0.8559,
+      "v1": 1.3102
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.7717,
+      "depth": 0.419,
+      "u0": 0.2283,
+      "u1": 1.1676,
+      "uc": 0.6142,
+      "v0": -1.3734,
+      "v1": 7.266
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "case two_inside_ms": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking north-east toward Mina.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "camera": {
+   "distance": 2.002,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.0,
+   "x": 1.017,
+   "y": 0.163,
+   "yaw": 57.028,
+   "z": 1.488
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     52,
+     74,
+     89,
+     107
+    ],
+    "orange": [
+     116,
+     50,
+     131,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.554,
+    "174,174,174": 0.01,
+    "235,140,40": 0.043,
+    "55,55,55": 0.077,
+    "60,110,220": 0.059,
+    "85,135,245": 0.014,
+    "85,85,85": 0.233
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 27.0
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "SH",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.2116,
+      "depth": 1.682,
+      "u0": 0.1933,
+      "u1": 0.5308,
+      "uc": 0.362,
+      "v0": 0.3731,
+      "v1": 2.1861
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.3461,
+      "depth": 2.119,
+      "u0": 0.3446,
+      "u1": 0.6908,
+      "uc": 0.5177,
+      "v0": -0.0055,
+      "v1": 1.8385
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.1576,
+      "depth": 2.815,
+      "u0": 0.5649,
+      "u1": 0.7673,
+      "uc": 0.6661,
+      "v0": 0.221,
+      "v1": 1.5077
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S02_SH01": {
+  "axis": null,
+  "behind": [
+   "desk"
+  ],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.1 m above the floor, looking south-west toward Mina.\n- In view, left to right: single bed.\n- Behind the camera, so never in this frame: desk.\nSCALE (keep these proportions in this frame):\n- Mina is about 1.60 m tall.\n- The single bed: about 2 m long, its mattress at knee height.",
+  "camera": {
+   "distance": 1.296,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.0,
+   "x": 1.543,
+   "y": 3.833,
+   "yaw": 220.0,
+   "z": 1.05
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "findings": [],
+  "guide": {
+   "figures": {
+    "orange": [
+     46,
+     86,
+     187,
+     107
+    ]
+   },
+   "shares": {
+    "118,118,118": 0.146,
+    "174,174,174": 0.735,
+    "235,140,40": 0.091,
+    "55,55,55": 0.029
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Mina": "orange"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": true,
+    "name": "Mina",
+    "posture": "lying",
+    "room": "flat",
+    "top": 0.75,
+    "x": 0.55,
+    "y": 3.0,
+    "zoneId": "zone_bed"
+   }
+  },
+  "questions": [],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      0,
+      4,
+      7,
+      9
+     ],
+     "id": "bed",
+     "label": "single bed",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [],
+   "whole": null
+  },
+  "scale": [
+   "Mina is about 1.60 m tall.",
+   "The single bed: about 2 m long, its mattress at knee height."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S02_SH01",
+  "side": null,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.0624,
+      "depth": 0.157,
+      "u0": -0.0326,
+      "u1": 3.5542,
+      "uc": 0.5,
+      "v0": 0.9376,
+      "v1": 13.2628
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.0738,
+      "depth": 0.966,
+      "u0": 0.4303,
+      "u1": 0.9593,
+      "uc": 0.6948,
+      "v0": 0.8605,
+      "v1": 2.571
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    }
+   ],
+   "rooms": [
+    "flat"
+   ]
+  }
+ },
+ "fixture S02_SH02": {
+  "axis": null,
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.1 m above the floor, looking east toward Mina.\n- In view, left to right: front door (closed, hinged on its north edge).\nSCALE (keep these proportions in this frame):\n- Mina is about 1.60 m tall.\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 45 cm above Mina's head; its handle is at about Mina's waist.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 2.764,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.0,
+   "x": 0.156,
+   "y": 2.832,
+   "yaw": 110.0,
+   "z": 1.071
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "findings": [],
+  "guide": {
+   "figures": {
+    "orange": [
+     120,
+     70,
+     145,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.712,
+    "235,140,40": 0.044,
+    "55,55,55": 0.033,
+    "85,85,85": 0.204
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Mina": "orange"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "sitting",
+    "room": "flat",
+    "top": 1.152,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the right of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door on the right of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Mina?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [],
+   "whole": null
+  },
+  "scale": [
+   "Mina is about 1.60 m tall.",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 45 cm above Mina's head; its handle is at about Mina's waist.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S02_SH02",
+  "side": null,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.2781,
+      "depth": 2.991,
+      "u0": 0.4653,
+      "u1": 0.7434,
+      "uc": 0.6043,
+      "v0": -0.1239,
+      "v1": 1.1825
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "closed"
+    },
+    {
+     "box": {
+      "area": 0.1357,
+      "depth": 2.44,
+      "u0": 0.5744,
+      "u1": 0.8153,
+      "uc": 0.6948,
+      "v0": 0.4367,
+      "v1": 1.3366
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    }
+   ],
+   "rooms": [
+    "flat"
+   ]
+  }
+ },
+ "fixture S03_SH01": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [
+   "single bed"
+  ],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, near the entryway, about 0.8 m above the floor, looking east toward Jun.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- Behind the camera, so never in this frame: single bed.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 1.62,
+   "hfov": 40.916,
+   "notes": [],
+   "pitch": 34.474,
+   "room": "flat",
+   "score": 0.134,
+   "x": 2.304,
+   "y": 1.169,
+   "yaw": 68.019,
+   "z": 0.75
+  },
+  "cameraNear": "near the entryway",
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     0,
+     0,
+     103,
+     107
+    ],
+    "orange": [
+     114,
+     88,
+     179,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.13,
+    "232,232,232": 0.21,
+    "235,140,40": 0.062,
+    "255,165,65": 0.03,
+    "55,55,55": 0.037,
+    "60,110,220": 0.53
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Jun",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 38.0
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH01",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.6845,
+      "depth": 0.086,
+      "u0": -4.0061,
+      "u1": 0.6845,
+      "uc": 0.3422,
+      "v0": -2.5902,
+      "v1": 27.2538
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 1.0,
+      "depth": 0.055,
+      "u0": -1.1793,
+      "u1": 10.5958,
+      "uc": 0.5,
+      "v0": -0.9546,
+      "v1": 41.2723
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.3684,
+      "depth": 0.646,
+      "u0": 0.5364,
+      "u1": 1.4509,
+      "uc": 0.7682,
+      "v0": 0.2054,
+      "v1": 5.4907
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH02": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [
+   "single bed"
+  ],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, near the entryway, about 1.8 m above the floor, looking east toward Jun.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- Behind the camera, so never in this frame: single bed.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall.\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 1.601,
+   "hfov": 28.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.416,
+   "x": 2.305,
+   "y": 1.31,
+   "yaw": 77.452,
+   "z": 1.767
+  },
+  "cameraNear": "near the entryway",
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_OUT_OF_FRAME",
+    "depth": "fore",
+    "entityId": "C_MINA"
+   },
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "orange": [
+     94,
+     104,
+     191,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.829,
+    "235,140,40": 0.019,
+    "255,165,65": 0.123,
+    "55,55,55": 0.03
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange"
+  },
+  "lookingAt": "Jun",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": null
+  },
+  "scale": [
+   "Jun is about 1.90 m tall.",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH02",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 1.0,
+      "depth": 0.611,
+      "u0": -0.5565,
+      "u1": 1.9886,
+      "uc": 0.5,
+      "v0": -1.1511,
+      "v1": 10.8095
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.4928,
+      "depth": 1.325,
+      "u0": 0.4256,
+      "u1": 1.0704,
+      "uc": 0.7128,
+      "v0": 0.1421,
+      "v1": 5.2552
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH03": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: single bed (in the one-room flat, seen through the opening); front door (open, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 1.296,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "hall",
+   "score": 0.0,
+   "x": 4.548,
+   "y": 0.327,
+   "yaw": 315.631,
+   "z": 1.767
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     22,
+     98,
+     53,
+     107
+    ],
+    "orange": [
+     114,
+     88,
+     185,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.024,
+    "174,174,174": 0.498,
+    "232,232,232": 0.043,
+    "235,140,40": 0.069,
+    "255,165,65": 0.054,
+    "55,55,55": 0.099,
+    "60,110,220": 0.015,
+    "85,135,245": 0.011,
+    "85,85,85": 0.187
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Jun",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the left of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door on the left of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the one-room flat through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the one-room flat beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    },
+    {
+     "box": [
+      0,
+      4,
+      7,
+      9
+     ],
+     "id": "bed",
+     "label": "single bed",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": null
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH03",
+  "side": 1,
+  "view": {
+   "cameraRoom": "hall",
+   "items": [
+    {
+     "box": {
+      "area": 0.1136,
+      "depth": 1.889,
+      "u0": 0.0342,
+      "u1": 0.3385,
+      "uc": 0.1864,
+      "v0": 0.6268,
+      "v1": 2.2833
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.0439,
+      "depth": 3.607,
+      "u0": -0.0099,
+      "u1": 0.5221,
+      "uc": 0.261,
+      "v0": 0.916,
+      "v1": 1.4338
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.3658,
+      "depth": 1.564,
+      "u0": 0.0639,
+      "u1": 0.4968,
+      "uc": 0.2803,
+      "v0": 0.155,
+      "v1": 2.6542
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.377,
+      "depth": 0.945,
+      "u0": 0.5094,
+      "u1": 1.0391,
+      "uc": 0.7547,
+      "v0": 0.2317,
+      "v1": 4.0651
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH04": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking north-east toward Mina.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 2.002,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.0,
+   "x": 1.017,
+   "y": 0.163,
+   "yaw": 57.028,
+   "z": 1.488
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     52,
+     74,
+     89,
+     107
+    ],
+    "orange": [
+     116,
+     50,
+     131,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.554,
+    "174,174,174": 0.01,
+    "235,140,40": 0.043,
+    "55,55,55": 0.077,
+    "60,110,220": 0.059,
+    "85,135,245": 0.014,
+    "85,85,85": 0.233
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 27.0
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH04",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.2116,
+      "depth": 1.682,
+      "u0": 0.1933,
+      "u1": 0.5308,
+      "uc": 0.362,
+      "v0": 0.3731,
+      "v1": 2.1861
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.3461,
+      "depth": 2.119,
+      "u0": 0.3446,
+      "u1": 0.6908,
+      "uc": 0.5177,
+      "v0": -0.0055,
+      "v1": 1.8385
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.1576,
+      "depth": 2.815,
+      "u0": 0.5649,
+      "u1": 0.7673,
+      "uc": 0.6661,
+      "v0": 0.221,
+      "v1": 1.5077
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH05": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking north-east toward Mina.\n- In view, left to right: front door (open, hinged on its north edge); through it: the building corridor.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 0.801,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.0,
+   "x": 2.343,
+   "y": 0.677,
+   "yaw": 40.359,
+   "z": 1.488
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     0,
+     104,
+     51,
+     107
+    ],
+    "orange": [
+     158,
+     46,
+     185,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.5,
+    "174,174,174": 0.073,
+    "235,140,40": 0.082,
+    "255,165,65": 0.017,
+    "55,55,55": 0.063,
+    "60,110,220": 0.01,
+    "85,135,245": 0.057,
+    "85,85,85": 0.189
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the right of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door on the right of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the building corridor through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the building corridor beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": {
+    "pictureId": "master",
+    "share": 1.0,
+    "yawDiff": 10.4
+   }
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH05",
+  "side": 1,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.4497,
+      "depth": 0.413,
+      "u0": -0.4555,
+      "u1": 0.4497,
+      "uc": 0.2249,
+      "v0": -0.017,
+      "v1": 7.3685
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.6955,
+      "depth": 0.672,
+      "u0": 0.2699,
+      "u1": 0.9654,
+      "uc": 0.6176,
+      "v0": -1.0952,
+      "v1": 4.7236
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.2517,
+      "depth": 1.287,
+      "u0": 0.7483,
+      "u1": 1.1793,
+      "uc": 0.8742,
+      "v0": -0.1101,
+      "v1": 2.7036
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH06": {
+  "axis": [
+   "C_JUN",
+   "C_MINA"
+  ],
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 0.8 m above the floor, looking north-west toward the front door.\n- In view, left to right: front door (open, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 2.002,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 8.165,
+   "room": "hall",
+   "score": 0.0,
+   "x": 4.533,
+   "y": 0.163,
+   "yaw": 312.162,
+   "z": 0.75
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "blue": [
+     54,
+     36,
+     79,
+     107
+    ],
+    "orange": [
+     144,
+     0,
+     191,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.033,
+    "174,174,174": 0.373,
+    "235,140,40": 0.229,
+    "55,55,55": 0.058,
+    "60,110,220": 0.077,
+    "85,85,85": 0.219
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange",
+   "Mina": "blue"
+  },
+  "lookingAt": "the front door",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the center of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door near the middle of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the one-room flat through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the one-room flat beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Jun is about 1.90 m and Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is Jun clearly taller than Mina?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": null
+  },
+  "scale": [
+   "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
+   "Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH06",
+  "side": 1,
+  "view": {
+   "cameraRoom": "hall",
+   "items": [
+    {
+     "box": {
+      "area": 0.3022,
+      "depth": 1.896,
+      "u0": 0.1676,
+      "u1": 0.4706,
+      "uc": 0.3191,
+      "v0": 0.0026,
+      "v1": 1.5353
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    },
+    {
+     "box": {
+      "area": 0.4059,
+      "depth": 1.574,
+      "u0": 0.2217,
+      "u1": 0.6276,
+      "uc": 0.4247,
+      "v0": -0.5684,
+      "v1": 1.6909
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.3437,
+      "depth": 0.905,
+      "u0": 0.6563,
+      "u1": 1.2518,
+      "uc": 0.8281,
+      "v0": -1.1108,
+      "v1": 2.3686
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH07": {
+  "axis": null,
+  "behind": [],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: front door (ajar, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall.\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 1.296,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "hall",
+   "score": 0.0,
+   "x": 4.548,
+   "y": 0.327,
+   "yaw": 330.0,
+   "z": 1.767
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "ajar"
+  },
+  "findings": [
+   {
+    "code": "WORLD_NO_PICTURE",
+    "rooms": [
+     "hall"
+    ]
+   }
+  ],
+  "guide": {
+   "figures": {
+    "orange": [
+     62,
+     88,
+     131,
+     107
+    ]
+   },
+   "shares": {
+    "126,126,126": 0.031,
+    "174,174,174": 0.369,
+    "182,182,182": 0.132,
+    "232,232,232": 0.11,
+    "235,140,40": 0.068,
+    "255,165,65": 0.05,
+    "55,55,55": 0.076,
+    "85,85,85": 0.164
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Jun": "orange"
+  },
+  "lookingAt": "Jun",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the left of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door on the left of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "Show the one-room flat through the front door.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Does the open front door show the one-room flat beyond it?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Jun about 1.90 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Jun?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [
+    "hall"
+   ],
+   "whole": null
+  },
+  "scale": [
+   "Jun is about 1.90 m tall.",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH07",
+  "side": null,
+  "view": {
+   "cameraRoom": "hall",
+   "items": [
+    {
+     "box": {
+      "area": 0.1992,
+      "depth": 1.357,
+      "u0": -0.2935,
+      "u1": 0.2219,
+      "uc": 0.1109,
+      "v0": 0.1024,
+      "v1": 2.9825
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "ajar"
+    },
+    {
+     "box": {
+      "area": 0.3765,
+      "depth": 0.996,
+      "u0": 0.2353,
+      "u1": 0.7342,
+      "uc": 0.4848,
+      "v0": 0.2455,
+      "v1": 3.8818
+     },
+     "id": "C_JUN",
+     "kind": "person",
+     "label": "Jun",
+     "room": "hall"
+    }
+   ],
+   "rooms": [
+    "flat",
+    "hall"
+   ]
+  }
+ },
+ "fixture S03_SH08": {
+  "axis": null,
+  "behind": [
+   "single bed",
+   "desk"
+  ],
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking south toward Mina.\n- In view, left to right: front door (closed, hinged on its north edge).\n- Behind the camera, so never in this frame: single bed, desk.\nSCALE (keep these proportions in this frame):\n- Mina is about 1.60 m tall.\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 45 cm above Mina's head; its handle is at about Mina's waist.\n- The phone is hand-sized, about 15 cm.",
+  "camera": {
+   "distance": 0.801,
+   "hfov": 50.0,
+   "notes": [],
+   "pitch": 0.0,
+   "room": "flat",
+   "score": 0.0,
+   "x": 2.55,
+   "y": 2.251,
+   "yaw": 180.0,
+   "z": 1.488
+  },
+  "cameraNear": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "findings": [],
+  "guide": {
+   "figures": {
+    "blue": [
+     48,
+     98,
+     145,
+     107
+    ]
+   },
+   "shares": {
+    "118,118,118": 0.543,
+    "126,126,126": 0.152,
+    "55,55,55": 0.049,
+    "60,110,220": 0.046,
+    "85,135,245": 0.096,
+    "85,85,85": 0.115
+   },
+   "size": [
+    192,
+    108
+   ]
+  },
+  "guideColours": {
+   "Mina": "blue"
+  },
+  "lookingAt": "Mina",
+  "ok": true,
+  "placed": {
+   "C_JUN": {
+    "entityId": "C_JUN",
+    "height": 1.9,
+    "lying": false,
+    "name": "Jun",
+    "posture": "standing",
+    "room": "hall",
+    "top": 1.9,
+    "x": 3.9,
+    "y": 1.45,
+    "zoneId": "zone_hallway"
+   },
+   "C_MINA": {
+    "entityId": "C_MINA",
+    "height": 1.6,
+    "lying": false,
+    "name": "Mina",
+    "posture": "standing",
+    "room": "flat",
+    "top": 1.6,
+    "x": 2.55,
+    "y": 1.45,
+    "zoneId": "zone_entry"
+   }
+  },
+  "questions": [
+   {
+    "correction": "Put the front door on the left of the frame.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door on the left of the frame?",
+    "severity": "soft"
+   },
+   {
+    "correction": "The front door is about 2.05 m tall; Mina about 1.60 m.",
+    "expect": "yes",
+    "kind": "place",
+    "question": "Is the front door taller than Mina?",
+    "severity": "soft"
+   }
+  ],
+  "record": {
+   "placeKey": "BG:L1",
+   "status": "approved",
+   "version": 3
+  },
+  "references": {
+   "beyond": null,
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
+   "look": null,
+   "missing": [],
+   "whole": null
+  },
+  "scale": [
+   "Mina is about 1.60 m tall.",
+   "The front door is about 2.05 m tall and 0.90 m wide: its top is about 45 cm above Mina's head; its handle is at about Mina's waist.",
+   "The phone is hand-sized, about 15 cm."
+  ],
+  "schema": "rc4.world.v1",
+  "shotId": "S03_SH08",
+  "side": null,
+  "view": {
+   "cameraRoom": "flat",
+   "items": [
+    {
+     "box": {
+      "area": 0.1143,
+      "depth": 0.351,
+      "u0": -0.8747,
+      "u1": 0.1143,
+      "uc": 0.0571,
+      "v0": -2.5521,
+      "v1": 8.5811
+     },
+     "id": "door_front",
+     "kind": "opening",
+     "label": "front door",
+     "rooms": [
+      "flat",
+      "hall"
+     ],
+     "state": "closed"
+    },
+    {
+     "box": {
+      "area": 0.7044,
+      "depth": 0.581,
+      "u0": 0.094,
+      "u1": 0.906,
+      "uc": 0.5,
+      "v0": 0.1325,
+      "v1": 5.382
+     },
+     "id": "C_MINA",
+     "kind": "person",
+     "label": "Mina",
+     "room": "flat"
+    }
+   ],
+   "rooms": [
+    "flat"
+   ]
+  }
+ },
+ "inputs S02_SH01": {
+  "camera": {
+   "angle": "eye",
+   "move": "static",
+   "size": "MCU",
+   "toward": "C_MINA"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "inFrame": [
+   {
+    "depth": "mid",
+    "entity_id": "C_MINA",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "lying",
+    "zone": "zone_bed",
+    "zoneLabel": "corner with the single bed under the window"
+   }
+  ],
+  "props": [],
+  "sceneId": "SCENE_02",
+  "shotId": "S02_SH01"
+ },
+ "inputs S02_SH02": {
+  "camera": {
+   "angle": "eye",
+   "move": "pan",
+   "size": "MLS",
+   "toward": "C_MINA"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "inFrame": [
+   {
+    "depth": "mid",
+    "entity_id": "C_MINA",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "sitting",
+    "zone": "zone_entry",
+    "zoneLabel": "small tiled entrance with a shoe shelf by the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_02",
+  "shotId": "S02_SH02"
+ },
+ "inputs S03_SH01": {
+  "camera": {
+   "angle": "low",
+   "move": "tilt",
+   "size": "MCU",
+   "toward": "C_JUN"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "inFrame": [
+   {
+    "depth": "fore",
+    "entity_id": "C_MINA",
+    "screen": "left"
+   },
+   {
+    "depth": "mid",
+    "entity_id": "C_JUN",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH01"
+ },
+ "inputs S03_SH02": {
+  "camera": {
+   "angle": "eye",
+   "move": "static",
+   "size": "CU",
+   "toward": "C_JUN"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "inFrame": [
+   {
+    "depth": "fore",
+    "entity_id": "C_MINA",
+    "screen": "left"
+   },
+   {
+    "depth": "mid",
+    "entity_id": "C_JUN",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH02"
+ },
+ "inputs S03_SH03": {
+  "camera": {
+   "angle": "eye",
+   "move": "dolly_in",
+   "size": "MCU",
+   "toward": "C_JUN"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "inFrame": [
+   {
+    "depth": "mid",
+    "entity_id": "C_MINA",
+    "screen": "left"
+   },
+   {
+    "depth": "mid",
+    "entity_id": "C_JUN",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH03"
+ },
+ "inputs S03_SH04": {
+  "camera": {
+   "angle": "eye",
+   "move": "dolly_out",
+   "size": "MS",
+   "toward": "C_MINA"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "inFrame": [
+   {
+    "depth": "mid",
+    "entity_id": "C_MINA",
+    "screen": "left"
+   },
+   {
+    "depth": "mid",
+    "entity_id": "C_JUN",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH04"
+ },
+ "inputs S03_SH05": {
+  "camera": {
+   "angle": "eye",
+   "move": "dolly_in",
+   "size": "CU",
+   "toward": "C_MINA"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "inFrame": [
+   {
+    "depth": "fore",
+    "entity_id": "C_MINA",
+    "screen": "left"
+   },
+   {
+    "depth": "back",
+    "entity_id": "C_JUN",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH05"
+ },
+ "inputs S03_SH06": {
+  "camera": {
+   "angle": "low",
+   "move": "static",
+   "size": "MS",
+   "toward": "door_front"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "open"
+  },
+  "inFrame": [
+   {
+    "depth": "mid",
+    "entity_id": "C_MINA",
+    "screen": "left"
+   },
+   {
+    "depth": "fore",
+    "entity_id": "C_JUN",
+    "screen": "right"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH06"
+ },
+ "inputs S03_SH07": {
+  "camera": {
+   "angle": "eye",
+   "move": "static",
+   "size": "MCU",
+   "toward": "C_JUN"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "ajar"
+  },
+  "inFrame": [
+   {
+    "depth": "mid",
+    "entity_id": "C_JUN",
+    "screen": "center"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH07"
+ },
+ "inputs S03_SH08": {
+  "camera": {
+   "angle": "eye",
+   "move": "dolly_in",
+   "size": "CU",
+   "toward": "C_MINA"
+  },
+  "cameraZone": null,
+  "cameraZoneLabel": null,
+  "doors": {
+   "door_front": "closed"
+  },
+  "inFrame": [
+   {
+    "depth": "fore",
+    "entity_id": "C_MINA",
+    "screen": "center"
+   }
+  ],
+  "people": [
+   {
+    "entityId": "C_JUN",
+    "name": "Jun",
+    "posture": "standing",
+    "zone": "zone_hallway",
+    "zoneLabel": "Building corridor outside Mina's front door"
+   },
+   {
+    "entityId": "C_MINA",
+    "name": "Mina",
+    "posture": "standing",
+    "zone": "zone_entry",
+    "zoneLabel": "Tiled entryway inside Mina's flat, just inside the front door"
+   }
+  ],
+  "props": [
+   "prop_phone"
+  ],
+  "sceneId": "SCENE_03",
+  "shotId": "S03_SH08"
+ },
+ "previous S02_SH01": null,
+ "previous S02_SH02": "previous shot, taken from another side: keep its people, clothes and held things; its background is another view of the place, not this one",
+ "previous S03_SH01": null,
+ "previous S03_SH02": null,
+ "previous S03_SH03": "previous shot, taken from another side: keep its people, clothes and held things; its background is another view of the place, not this one",
+ "previous S03_SH04": "previous shot, taken from another side: keep its people, clothes and held things; its background is another view of the place, not this one",
+ "previous S03_SH05": null,
+ "previous S03_SH06": "previous shot, taken from another side: keep its people, clothes and held things; its background is another view of the place, not this one",
+ "previous S03_SH07": null,
+ "previous S03_SH08": "previous shot, taken from another side: keep its people, clothes and held things; its background is another view of the place, not this one",
+ "report": {
+  "findings": [],
+  "perShot": [
+   {
+    "findings": [],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S02_SH01"
+   },
+   {
+    "findings": [],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S02_SH02"
+   },
+   {
+    "findings": [
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S03_SH01"
+   },
+   {
+    "findings": [
+     "WORLD_OUT_OF_FRAME",
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S03_SH02"
+   },
+   {
+    "findings": [
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "hall",
+    "shotId": "S03_SH03"
+   },
+   {
+    "findings": [
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S03_SH04"
+   },
+   {
+    "findings": [
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S03_SH05"
+   },
+   {
+    "findings": [
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "hall",
+    "shotId": "S03_SH06"
+   },
+   {
+    "findings": [
+     "WORLD_NO_PICTURE"
+    ],
+    "ok": true,
+    "room": "hall",
+    "shotId": "S03_SH07"
+   },
+   {
+    "findings": [],
+    "ok": true,
+    "room": "flat",
+    "shotId": "S03_SH08"
+   }
+  ]
+ }
+}

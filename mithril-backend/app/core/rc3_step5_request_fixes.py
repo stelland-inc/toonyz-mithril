@@ -46,12 +46,14 @@ def enabled(settings: Any) -> bool:
 
 
 @contextmanager
-def applied(on: bool) -> Iterator[dict[str, Any] | None]:
-    """The fixes for the block's duration when ``on`` (the record dict, reset after), else nothing (None)."""
+def applied(on: bool, *, hands_off: bool = False) -> Iterator[dict[str, Any] | None]:
+    """The fixes for the block's duration when ``on`` (the record dict, reset after), else nothing (None).
+    ``hands_off`` (``rc3_door_hands_off.enabled``) also words a door blocked by a foot or body as hands off
+    (``rc3_door_hands_off``); it acts only with ``on``."""
     if not on:
         yield None
         return
-    record: dict[str, Any] = {}
+    record: dict[str, Any] = {_HANDS_OFF: True} if hands_off else {}
     token = ACTIVE.set(record)
     try:
         yield record
@@ -61,6 +63,21 @@ def applied(on: bool) -> Iterator[dict[str, Any] | None]:
 
 def active() -> bool:
     return ACTIVE.get() is not None
+
+
+def hands_off_active() -> bool:
+    """Whether the active fixes carry ``rc3_door_hands_off`` (``applied(on, hands_off=True)``)."""
+    return bool((ACTIVE.get() or {}).get(_HANDS_OFF))
+
+
+def hands_off_cache() -> dict[str, Any] | None:
+    """D-7 (owner 2026-12-15): the active hands-off record's cache, which ``rc3_state_v2._hands_off_how`` uses so a
+    scene is walked once per job, not once per blocked door and call site. None unless ``hands_off_active``. It lives
+    and dies with the record (``applied``), and ``prime`` empties it."""
+    record = ACTIVE.get()
+    if not record or not record.get(_HANDS_OFF):
+        return None
+    return record.setdefault(_HANDS_OFF_CACHE, {})
 
 
 def dropped(record: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -79,6 +96,7 @@ def prime(direction_doc: dict[str, Any] | None) -> None:
         return
     record[_DIRECTION] = direction_doc
     record.pop(_CARRY, None)
+    record.pop(_HANDS_OFF_CACHE, None)  # D-7: a walk read before priming is not reused after it
 
 
 def carry_map(record: dict[str, Any], reader: Any) -> dict[str, dict[str, str]]:
@@ -198,6 +216,8 @@ def clip_blocking_items(door: str, now: str | None, then: str | None) -> list[tu
 # kept as it is and reported as unsettled (``settle_report``), never cut into a broken phrase.
 
 _CARRY = "_carry"  # the active record's key for the carry map (``carry_map``)
+_HANDS_OFF = "_hands_off"  # the active record's key: ``rc3_door_hands_off`` applies too (``applied``)
+_HANDS_OFF_CACHE = "_hands_off_cache"  # D-7: the walks ``_hands_off_how`` read in this record (``hands_off_cache``)
 _DIRECTION = "_direction"  # the active record's key for the primed direction (``prime``)
 
 # English. A state word on its own; one that is a state only right after a part of the thing (a screen glowing); two-word

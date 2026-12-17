@@ -10,6 +10,7 @@ Every write needs the project's owner or an admin.
 """
 
 import logging
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
@@ -20,7 +21,9 @@ from app.api.rc3_access import require_project_access, require_project_decider
 from app.config import get_settings
 from app.core import rc3_direction
 from app.core import rc3_identity as identity
+from app.core import rc4_age_variants as age_variants
 from app.services import rc3_identity_assets
+from app.services import rc4_age_variants as age_variants_service
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -73,8 +76,32 @@ async def _sheets(project_id: str) -> dict[str, dict[str, Any]]:
     }
 
 
+_RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+async def _variant_bases(project_id: str, run_id: str | None,
+                         crops_by_entity: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """CC-12 (``rc4_age_variants_enabled``): the variants of the run's approved records, each with its base and the base
+    state's approved face crop (what a variant's sheet is anchored on, in place of ``inheritsFrom``), and the colour
+    findings compared by record. Without a run, or with no package, none (``variantBasesRefused`` says why): the page
+    then anchors no variant's sheet, and never on ``inheritsFrom``."""
+    from app.services import rc4_render_pins
+
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+        return {"variantBases": {}, "findings": [], "variantBasesRefused": "no_run"}
+    try:
+        built, why = await rc4_render_pins.package_for(get_rc3_run_service(), project_id, run_id)
+        if built is None:
+            return {"variantBases": {}, "findings": [], "variantBasesRefused": why}
+        return {"variantBases": await age_variants_service.list_bases(project_id, built),
+                "findings": age_variants.findings(built, crops_by_entity)}
+    except Exception:  # noqa: BLE001 - the list is still read; no variant is anchored
+        logger.warning(f"[RC3-IDENTITY] the variants of {project_id} could not be read", exc_info=True)
+        return {"variantBases": {}, "findings": [], "variantBasesRefused": "read_failed"}
+
+
 @router.get("")
-async def get_rc3_identity(project_id: str, user: AuthenticatedUser) -> dict:
+async def get_rc3_identity(project_id: str, user: AuthenticatedUser, run_id: str | None = None) -> dict:
     _enabled()
     await require_project_access(project_id, user)  # Phase 0 P0-4g (SR-22)
     service = get_rc3_run_service()
@@ -94,6 +121,8 @@ async def get_rc3_identity(project_id: str, user: AuthenticatedUser) -> dict:
             "usable": identity.usable(crops),
             "record": records.get(entity_id),
         })
+    if age_variants_service.page_on(get_settings()):  # review L-3: the config's rule
+        return {"rows": rows, "records": records, **await _variant_bases(project_id, run_id, crops_by_entity)}
     return {"rows": rows, "records": records, "findings": identity.variant_findings(records, crops_by_entity)}
 
 

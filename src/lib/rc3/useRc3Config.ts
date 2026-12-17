@@ -52,6 +52,29 @@ export interface Rc3ServerConfig {
    */
   sheetFromRecord?: boolean;
   /**
+   * CC-1: the owner pins the picture of each approved look (`/api/rc4-picture-pins`). The server sends its switch ANDed
+   * with the foundation and Step 3 records switches. In no profile.
+   */
+  picturePins?: boolean;
+  /** CC-2: the owner cuts and approves the crops of pinned pictures (Step 3). */
+  approvedCrops?: boolean;
+  /** CC-5 (D-CC-1): the owner may add outfits to an age, and approval asks for every field a drawing needs (Step 3). */
+  outfitStates?: boolean;
+  /** CC-12: the server's age switch (`rc4_age_variants_enabled`): variants anchored on their record's base. */
+  ageVariants?: boolean;
+  /**
+   * CC-14: the character-identity switches that run, with the Step 3 records page on, so that page can say what an
+   * approval there changes later (`step3Impact.ts`). Each name is sent only while its switch is on; the whole field only
+   * while one is.
+   */
+  step3Effects?: { staleness?: boolean; voices?: boolean; videoPlanLook?: boolean; labels?: boolean; castIntegrity?: boolean };
+  /** Slice 4: the render contract runs (with the fact gate); a frame can be rewritten from the Direction. Sent only
+   * while on. */
+  renderContract?: boolean;
+  /** Slice 6: fact synchronisation runs (with the fact gate): the episode's out-of-date outputs are listed and a
+   * finished video made from them is refused. Sent only while on. */
+  factSync?: boolean;
+  /**
    * E-04c (E04B-D3): the Step 3 planning switch (`rc3_step3_planning_enabled`). The server sends it only while it is
    * on. On, a direction started past the character approval check and a storyboard whose characters changed since its
    * direction are marked. In no profile.

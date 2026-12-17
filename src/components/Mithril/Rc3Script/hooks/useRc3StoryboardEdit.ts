@@ -128,5 +128,13 @@ export function useRc3StoryboardEdit({
   /** Keep one frame as it is and clear its "direction changed" note (#1027 R5). One `keep` record. */
   const keep = useCallback((shotId: string) => send(shotId, { reset: 'keep' }), [send]);
 
-  return { save, reset, keep, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
+  /** Slice 4: write one frame again from the current Direction and the approved facts (each contradicting sentence
+   * removed; nothing appended). One `recompile` record. */
+  const recompile = useCallback((shotId: string) => send(shotId, { reset: 'recompile' }), [send]);
+
+  /** Slice 6: check one frame's words again against the approved facts now (rewritten first with the contract on) and,
+   * when no sentence contradicts them, mark it made from them. Free: no model is called. One `resync` record. */
+  const resync = useCallback((shotId: string) => send(shotId, { reset: 'resync' }), [send]);
+
+  return { save, reset, keep, recompile, resync, pending: pending || isTranslating, errorCodes, errorShotId, conflict, clearError };
 }

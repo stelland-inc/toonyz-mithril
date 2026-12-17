@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Rc3Progress } from "./Rc3Progress";
 import { variantWord } from "./variantWord";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { FactSyncPanel } from "./FactSyncPanel";
 import { entityLabels, spellId, type StoryEntity } from "../utils/entityLabels";
 import { DurationPlanPanel } from "./DurationPlanPanel";
 import { VoiceGatePanel } from "./VoiceGatePanel";
@@ -18,6 +19,7 @@ import { interpolate } from "@/lib/i18n";
 import { isRc3RevoiceEnabled } from "@/lib/rc3/rc3Audio";
 import { AudioQaLine } from "./AudioQaLine";
 import { DialogueRecordPanel } from "./DialogueRecordPanel";
+import { STEP3_CHANGED } from "@/lib/credits/refusal";
 import type { TranslationKey } from "@/lib/i18n";
 import {
   isRc3ClipCurrent,
@@ -28,6 +30,7 @@ import {
   rc3ShotInputChanged,
   type Rc3ShotInputCause,
   markRc3ClipDraw,
+  markRc3ClipVoiceChecked,
   rc3ChosenDraw,
   rc3CurrentPrompt,
   saveRc3DialogueDelivery,
@@ -308,6 +311,8 @@ interface ShotRowProps {
   onRevoice?: (shotId: string) => void;
   /** #1017 R3: use this draw in the final cut; null returns the shot to its current draw. */
   onPickDraw: (shotId: string, videoKey: string | null) => Promise<void>;
+  /** CC-13 (owner 2026-12-16): the person listened to this render and found its voice right; absent without an approver. */
+  onVoiceChecked?: (shotId: string, videoKey: string) => Promise<void>;
   /** #998: the edit API when the PD may edit prompts (D1, D6), else null. */
   edit: Rc3PromptEditApi | null;
   /** #1010 D8: one reading layer per section; `showOriginal` is the section's toggle. */
@@ -327,6 +332,25 @@ interface ShotRowProps {
   sceneTexts: Record<string, Rc3SceneTexts> | undefined;
   /** #1033: each speaker's voice now; the voice-changed badge needs it. Null while loading. */
   speakerVoices?: Rc3SpeakerVoices | null;
+}
+
+/**
+ * CC-13 (owner, 2026-12-15): the label of a clip whose voice comes after its first frame, about the clip's current
+ * video only: waiting for its voice, held after a failed re-voice (Re-voice tries again), or needing a listen (it keeps
+ * the voice made with the video) until its owner marks the voice checked (owner, 2026-12-16). None once voiced, or for
+ * any other clip. The final cut uses the current video unless the person picked another draw; the cut refuses a held,
+ * waiting or unchecked draw on its own (`voice_after_pending`).
+ */
+export function voiceAfterLabel(clip: Rc3Clip | undefined): TranslationKey | null {
+  const mark = clip?.voiceAfter;
+  if (!mark || !clip?.videoKey || mark.videoKey !== clip.videoKey) return null;
+  if (mark.status === "failed") return "rc3_video_voice_held";
+  if (mark.status === "unavailable") {
+    return clip.voiceChecked?.videoKey === clip.videoKey ? "rc3_video_voice_checked" : "rc3_video_voice_listen";
+  }
+  // The re-voice could not be started: the person starts it (review L-3).
+  if (mark.status === "needed") return mark.queued === false ? "rc3_video_voice_waiting_retry" : "rc3_video_voice_waiting";
+  return null;
 }
 
 /** Owner decision R1: the clip's error in plain words where the code is known, else the server's message. */
@@ -416,6 +440,7 @@ function ShotRow({
   onRedo,
   onRevoice,
   onPickDraw,
+  onVoiceChecked,
   edit,
   reading,
   showOriginal,
@@ -464,6 +489,8 @@ function ShotRow({
       clip?.status === "done" &&
       (clip.rawVideoKey || (voiceIdentity && clip.dialogueAudio !== "voice" && clip.videoKey))
   );
+  const voiceAfterKey = voiceAfterLabel(clip);
+  const [checkingVoice, setCheckingVoice] = useState(false);
   // Owner decision R3: the line was spoken with an older voice than the Voice Bible has now.
   const voiceChange = clip?.dialogueAudio === "voice" ? rc3VoiceChange(singleClipVoice(clip.lipsyncVoice), voiceProfiles) : null;
   // Owner decision R3: what Make again and Re-voice may cost, from the server's rates.
@@ -541,6 +568,42 @@ function ShotRow({
           <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-old-voice-${shotId}`}>
             {t("rc3_video_voice_old")}
           </span>
+        )}
+        {voiceAfterKey && (
+          // CC-13 (owner, 2026-12-15): the clip's voice comes after its first frame.
+          <span
+            className={
+              voiceAfterKey === "rc3_video_voice_held"
+                ? "rounded-full px-2 py-0.5 text-xs font-semibold bg-status-failed/15 text-status-failed"
+                : voiceAfterKey === "rc3_video_voice_checked"
+                  ? "rounded-full px-2 py-0.5 text-xs font-semibold bg-status-completed/15 text-status-completed"
+                  : "rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft"
+            }
+            data-testid={`clip-voice-after-${shotId}`}
+          >
+            {voiceAfterKey === "rc3_video_voice_checked"
+              ? interpolate(t(voiceAfterKey), { name: clip?.voiceChecked?.by.name || "?" })
+              : t(voiceAfterKey)}
+          </span>
+        )}
+        {voiceAfterKey === "rc3_video_voice_listen" && onVoiceChecked && clip?.videoKey && (
+          // CC-13 (owner 2026-12-16): the cut waits until the owner listened and found the voice right.
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={checkingVoice}
+            onClick={async () => {
+              setCheckingVoice(true);
+              try {
+                await onVoiceChecked(shotId, clip.videoKey as string);
+              } finally {
+                setCheckingVoice(false);
+              }
+            }}
+            data-testid={`clip-voice-check-${shotId}`}
+          >
+            {t("rc3_video_voice_check")}
+          </Button>
         )}
         <Rc3LanguageFlag check={clip?.providerTextCheck} testId={`lang-flag-${shotId}`} />
         {clip?.sceneTextCheck?.ok === false && (
@@ -697,7 +760,9 @@ function ShotRow({
                     error:
                       clip.revoice.error?.code === VOICE_PREPARE_FAILED
                         ? t("rc3_video_revoice_error_voice_prepare_failed")
-                        : clip.revoice.error?.message ?? "",
+                        : clip.revoice.error?.code === STEP3_CHANGED
+                          ? t("rc3_job_refused_step3_changed")
+                          : clip.revoice.error?.message ?? "",
                   })
                 : t(
                     clip.revoice.status === "done"
@@ -960,6 +1025,9 @@ function ShotRow({
   );
 }
 
+/** Slice 6: the outputs the video plan lists. */
+const PLAN_SYNC_LAYERS = ["clip", "cut"] as const;
+
 interface PlanDetailProps {
   projectId: string;
   run: Rc3Run;
@@ -972,6 +1040,8 @@ interface PlanDetailProps {
   onShortenLine?: (beatId: string) => void;
   speakerVoices?: Rc3SpeakerVoices | null;
   onChangeVoice?: (variantId: string) => void;
+  /** The session user, recorded by the server as who checked a voice; null hides the voice check. */
+  approver?: { id: string; name: string } | null;
   /** #1120: the shots a clip was refused for; empty once a submit goes through. */
   onNotReady: (notReady: Rc3NotReadyShot[]) => void;
 }
@@ -988,11 +1058,15 @@ function PlanDetail({
   onShortenLine,
   speakerVoices,
   onChangeVoice,
+  approver = null,
   onNotReady,
 }: PlanDetailProps) {
   const { t } = useLanguage();
   // Audit P3.1: the PD directs each lip-synced line when the backend runs voice delivery.
-  const voiceDelivery = Boolean(useRc3Config()?.voiceDelivery);
+  const planConfig = useRc3Config();
+  const voiceDelivery = Boolean(planConfig?.voiceDelivery);
+  // Slice 6: fact synchronisation runs (the server says so only while its switch is on).
+  const factSync = Boolean(planConfig?.factSync);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
   // Owner decision R3: the Voice Bible as it is now, read only when a clip carries a Voice Bible record.
   const voiceProfiles = useRc3VoiceProfiles(projectId, seriesId, clips.some((clip) => singleClipVoice(clip.lipsyncVoice)?.profile));
@@ -1127,6 +1201,18 @@ function PlanDetail({
     if (!response.success && !response.notReady?.length) setClipError(`${shotId}: ${response.error ?? ""}`);
   };
 
+  // CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video; the server checks
+  // they may decide and records who and when.
+  const handleVoiceChecked = async (shotId: string, videoKey: string) => {
+    if (!approver) return;
+    setClipError(null);
+    try {
+      await markRc3ClipVoiceChecked(projectId, run.id, direction.id, storyboard.id, plan.id, shotId, videoKey, approver);
+    } catch (error) {
+      setClipError(`${shotId}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   // Audio V5: the line again, onto the clip's own render; no Seedance call.
   const handleRevoice = async (shotId: string) => {
     setClipError(null);
@@ -1211,6 +1297,18 @@ function PlanDetail({
 
   return (
     <div className="space-y-5" data-testid="video-plan-detail">
+      {/* Slice 6: clips and finished videos made from approved details that changed since; only while the switch is on. */}
+      <FactSyncPanel
+        enabled={factSync}
+        projectId={projectId}
+        runId={run.id}
+        directionId={direction.id}
+        storyboardId={storyboard.id}
+        planId={plan.id}
+        layers={PLAN_SYNC_LAYERS}
+        refresh={clips.map((clip) => `${clip.shotId}:${clip.videoKey ?? ""}:${clip.chosenVideoKey ?? ""}`).join(",")}
+        testId="plan-fact-sync"
+      />
       {/* Where the plan stands, what it costs, and the main actions */}
       <section className="space-y-4 rounded-3xl border border-line bg-surface-raised/30 p-5 shadow-card">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1396,7 +1494,8 @@ function PlanDetail({
           {plan.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
               <span className="font-semibold">{t("rc3_script_error")}</span>
-              {plan.error.stage ? <span className="font-mono text-xs"> ({plan.error.stage})</span> : null}: {plan.error.message}
+              {plan.error.stage ? <span className="font-mono text-xs"> ({plan.error.stage})</span> : null}:{" "}
+              {plan.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : plan.error.message}
             </div>
           )}
           {plan.plan &&
@@ -1568,6 +1667,7 @@ function PlanDetail({
                     onRedo={handleRedo}
                     onRevoice={handleRevoice}
                     onPickDraw={handlePickDraw}
+                    onVoiceChecked={approver ? handleVoiceChecked : undefined}
                     edit={editable ? editApi : null}
                     reading={reading}
                     showOriginal={showOriginal}
@@ -1683,7 +1783,10 @@ interface VideoSectionProps {
   speakerVoices?: Rc3SpeakerVoices | null;
   /** #1033 D12: open this character's row on the Sheets step. */
   onChangeVoice?: (variantId: string) => void;
-  /** #1120: the session user, written as the approver of frames accepted from a refusal. */
+  /**
+   * CC-13 (owner 2026-12-16): the session user, who may mark a clip's voice checked; null or absent hides it. #1120: also
+   * written as the approver of frames accepted from a refusal.
+   */
   approver?: { id: string; name: string } | null;
   /** #1120: the way to the Storyboard step, from a refusal; none where the page is already on it. */
   onGoStoryboard?: () => void;
@@ -1886,6 +1989,7 @@ export function VideoSection({
             onShortenLine={onShortenLine}
             speakerVoices={speakerVoices}
             onChangeVoice={onChangeVoice}
+            approver={approver}
             onNotReady={setNotReady}
           />
         )

@@ -23,8 +23,10 @@ interface Rc3StoryboardEditBody {
   /** The PD's Korean original per edited field, kept as a reading copy (#1010 D6). */
   sourceKo?: Record<string, string | null>;
   reason?: string;
-  /** `keep`: keep this frame as it is and clear its "direction changed" note (#1027). */
-  reset?: "shot" | "all" | "keep";
+  /** `keep`: keep this frame as it is and clear its "direction changed" note (#1027). `recompile` (Slice 4): write
+   * it again from the current Direction and the approved facts. `resync` (Slice 6): check its words again against the
+   * approved facts now and, when they still hold, mark it made from them. */
+  reset?: "shot" | "all" | "keep" | "recompile" | "resync";
 }
 
 export async function POST(request: NextRequest) {

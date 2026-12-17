@@ -43,6 +43,13 @@ prop's ID) stays only while the person holds that prop in every given state; oth
 names one prop that one other person with a look holds in every given state, that person is given it (``HELD``). No
 model is called. The design is ``docs/audit/pv12-f1-2026-12-06/01-design.md``.
 
+**Traits by class (CC-5, G-07/G-16/G-17).** ``TRAIT_CLASSES`` sorts the look fields: ``ANCHOR`` (who the person is at
+every age: gender, eyes, face, skin, hair colour, build, marks, height), ``STATE_ANCHOR`` (what one age fixes: apparent
+age, hairstyle), ``COSTUME`` (what a state wears) and ``SHOT`` (what a shot chooses; never a record's). A look marked
+``classed`` (the service marks it only with ``rc4_trait_classes_enabled``) is said in two lines: the identity line
+(anchors and state anchors) and the wearing line (``"wearing …"``, the costume and carried things), so the line form
+becomes two lines per character. An unmarked look is said exactly as before, byte for byte.
+
 Pure: no I/O, no clock, no settings. The reads are ``app.services.rc4_approved_look``.
 """
 
@@ -77,10 +84,33 @@ BUILD_FAILED = "build_failed"  # the looks could not be made from what was read
 RECORD_KEYS = ("schema", "imageKey", "jobId", "refused", "language", "looks", "fallback", "sent")
 
 # apparentAge, hairColour, hairStyle, eyes, build, outfit, face, skin; then C4's gender (``records.IDENTITY``)
-FIELDS = (*records.APPEARANCE, *records.IDENTITY)
+# World builder (review H1): a height is a fact of the world, never look words: it is read by ``height_of`` and kept
+# out of a look's parts, so a look holding only a gender stays no look (GEN-R-M2), and no line says a height.
+FIELDS = (*records.APPEARANCE, *(f for f in records.IDENTITY if f != records.HEIGHT))
 LISTS = records.APPEARANCE_LISTS  # marks, accessories
 FACE = ("eyes", "face", "marks")
 COSTUME = ("outfit", "accessories")
+# CC-5 (character consistency audit 2026-12-11, section 6.1, G-07): every look fact in one trait class, a constant table
+# and no data migration. ANCHOR: who the person is, the same in every shot (a height is a world fact: never said in a
+# look, read by ``height_of``). STATE_ANCHOR: fixed within one age state, may differ at another age. COSTUME (above):
+# what the person wears, which an outfit state changes. SHOT: what each shot decides and a record never holds.
+ANCHOR = (records.GENDER, "eyes", "face", "skin", "hairColour", "build", "marks", records.HEIGHT)
+STATE_ANCHOR = ("apparentAge", "hairStyle")
+SHOT = ("expression", "pose", "gaze", "camera", "lighting", "position")
+TRAIT_CLASSES = {"anchor": ANCHOR, "stateAnchor": STATE_ANCHOR, "costume": COSTUME, "shot": SHOT}
+# CC-5: a look marked so (``classed``, with ``rc4_trait_classes_enabled``) is said in two lines, its identity (anchors,
+# then state anchors) and what it wears (``body``). An unmarked look is said exactly as before.
+CLASSED = "classed"
+
+
+def trait_class(field: str) -> str | None:
+    """CC-5: the class of one look field (``TRAIT_CLASSES``' name), or None for a field of no class."""
+    return next((name for name, fields in TRAIT_CLASSES.items() if field in fields), None)
+
+
+def classed(look: dict[str, Any]) -> dict[str, Any]:
+    """CC-5: the look marked to be said in two lines by class (a new map; the given look is not changed)."""
+    return {**look, CLASSED: True}
 # PV12-F1: a carried clause given by ``follow_staging`` to the person who holds it now; never a record's field. Said
 # with the costume, left out with it.
 HELD = "held"
@@ -186,25 +216,9 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     member = _member(scene, key)
     if member is None:
         return None, {"id": script_id, "reason": NOT_IN_SCENE}
-    states = entry["states"]
-    # CD-71 (C-12 review C12-R-M1, the keyframe side): an ID whose state modifies another (an outfit, a transformation
-    # or a condition applied by ID) is drawn on top of the age state it names, which supplies everything it does not
-    # change; an age state modifies nothing. The same rule as the sheet (``rc4_sheet_from_record.look_of``).
-    own = states[age]
-    base = own.get("modifies") if isinstance(own, dict) else None
-    if base is not None and (base == age or base not in states):
-        return None, {"id": script_id, "reason": NO_BASE_STATE}
-    def cited(over: str | None) -> list[str]:
-        """The states the scene applies by paragraphs (by moments) that modify ``over``."""
-        return [s for s in member.get("states") or [] if s not in (age, base) and (states.get(s) or {}).get(
-            "appliesTo") == records.BY_MOMENTS and states[s].get("modifies") == over]
-
-    # CD-71 (review CD71-R-M1): a by-ID state is drawn over its base as the base would be drawn in this scene, so a
-    # by-paragraph state of the base (pyjamas on waking) is layered too, before the ID's own state, whose facts win.
-    extra, over_base = cited(age), cited(base) if base is not None else []
-    if len(extra) > 1 or len(over_base) > 1:
-        return None, {"id": script_id, "reason": STATES_AMBIGUOUS}
-    layers = [*([base] if base is not None else []), *over_base, age, *extra]
+    layers, why = _layers(entry, member, age)
+    if layers is None:
+        return None, {"id": script_id, "reason": why}
     parts, why = parts_of(compose(entry, ["shared", *(f"states.{s}" for s in layers)]))
     if parts is None:
         return None, {"id": script_id, "reason": why}
@@ -214,6 +228,59 @@ def look_of(package: dict[str, Any], script_id: str, scene_id: str | None,
     source = {"id": script_id, "recordKey": key, "stateKey": age, "states": layers,
               "version": entry.get("version"), "digest": entry.get("digest"), "faceHidden": hidden}
     return {"parts": parts, "faceHidden": hidden}, source
+
+
+def _layers(entry: dict[str, Any], member: dict[str, Any], age: str) -> tuple[list[str] | None, str | None]:
+    """The states composed for one ID in one scene, least specific first, or ``(None, reason)``."""
+    states = entry["states"]
+    # CD-71 (C-12 review C12-R-M1, the keyframe side): an ID whose state modifies another (an outfit, a transformation
+    # or a condition applied by ID) is drawn on top of the age state it names, which supplies everything it does not
+    # change; an age state modifies nothing. The same rule as the sheet (``rc4_sheet_from_record.look_of``).
+    own = states[age]
+    base = own.get("modifies") if isinstance(own, dict) else None
+    if base is not None and (base == age or base not in states):
+        return None, NO_BASE_STATE
+
+    def cited(over: str | None) -> list[str]:
+        """The states the scene applies by paragraphs (by moments) that modify ``over``."""
+        return [s for s in member.get("states") or [] if s not in (age, base) and (states.get(s) or {}).get(
+            "appliesTo") == records.BY_MOMENTS and states[s].get("modifies") == over]
+
+    # CD-71 (review CD71-R-M1): a by-ID state is drawn over its base as the base would be drawn in this scene, so a
+    # by-paragraph state of the base (pyjamas on waking) is layered too, before the ID's own state, whose facts win.
+    extra, over_base = cited(age), cited(base) if base is not None else []
+    if len(extra) > 1 or len(over_base) > 1:
+        return None, STATES_AMBIGUOUS
+    return [*([base] if base is not None else []), *over_base, age, *extra], None
+
+
+def height_of(package: dict[str, Any], script_id: str, scene_id: str | None) -> str | None:
+    """World builder (W6): one ID's approved height in one scene ("<n> cm"), composed through the same states as its
+    look (a transformation of this scene overrides the shared height), or None: no record, not approved, no height, or
+    states that do not settle (never a guess)."""
+    item = (package.get("lookup") or {}).get(script_id)
+    if not isinstance(item, dict) or item.get("approved") is not True or not item.get("recordKey"):
+        return None
+    entry = (package.get("entries") or {}).get(item["recordKey"])
+    age = item.get("stateKey")
+    if not isinstance(entry, dict) or entry.get("kind") not in records.WITH_STATES or age not in (entry.get("states") or {}):
+        return None
+    scene = (package.get("scenes") or {}).get(scene_id) if isinstance(scene_id, str) else None
+    member = _member(scene, item["recordKey"]) if isinstance(scene, dict) else None
+    if member is None:
+        return None
+    layers, _why = _layers(entry, member, age)
+    if layers is None:
+        return None
+    counted, omitted = entry.get("facts") or {}, set(entry.get("omitted") or [])
+    text: Any = None
+    for layer in ["shared", *(f"states.{s}" for s in layers)]:
+        place = f"{layer}.{records.HEIGHT}"
+        if place in counted:
+            text = counted[place]
+        elif place in omitted:
+            text = None
+    return model_text(text) if text else None
 
 
 def looks_of(package: dict[str, Any], script_ids: Any, scene_id: str | None,
@@ -243,6 +310,8 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
     if not costume:
         for field in (*COSTUME, HELD):
             parts.pop(field, None)
+    if look.get(CLASSED):
+        return "\n".join(line_ for line_ in (_identity(parts), "; ".join(_wearing(parts))) if line_)
     hair = ", ".join(parts[f] for f in ("hairColour", "hairStyle") if parts.get(f))
     # C4: the gender word first, next to the age ("female; age early 20s"); never a face word, so a hidden face keeps it.
     out = [parts[records.GENDER]] if parts.get(records.GENDER) else []
@@ -251,14 +320,32 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
     out += [f"{label} {parts[f]}" for f, label in (("eyes", "eyes"), ("face", "face"), ("skin", "skin"),
                                                    ("build", "build")) if parts.get(f)]
     out += [parts["marks"]] if parts.get("marks") else []  # PV12-F3: a phrase, never "marks …"
-    out += [f"wearing {parts['outfit']}"] if parts.get("outfit") else []
+    return "; ".join(out + _wearing(parts))
+
+
+def _wearing(parts: dict[str, Any]) -> list[str]:
+    """The costume clauses of a look's parts, in the card line's order: the outfit, the other accessories, each carried
+    accessory, then a carried thing staging gave (PV12-F1)."""
+    out = [f"wearing {parts['outfit']}"] if parts.get("outfit") else []
     # PV12-F1: a carried accessory is its own clause, after the others ("accessories a ring; carries a silver sword").
     held = carried(parts.get("accessories"))
     rest = without(parts["accessories"], held) if held else parts.get("accessories")
     out += [f"accessories {rest}"] if rest else []
     out += held
     out += [parts[HELD]] if parts.get(HELD) else []
-    return "; ".join(out)
+    return out
+
+
+# CC-5: the identity line's clauses, anchors first (``ANCHOR``'s order, the height left out), then the state anchors.
+_IDENTITY_WORDS = ((records.GENDER, "{}"), ("hairColour", "hair colour {}"), ("eyes", "eyes {}"), ("face", "face {}"),
+                   ("skin", "skin {}"), ("build", "build {}"), ("marks", "{}"), ("apparentAge", "age {}"),
+                   ("hairStyle", "hairstyle {}"))
+
+
+def _identity(parts: dict[str, Any]) -> str:
+    """CC-5: a classed look's identity line: who the person is in every shot (anchors), then what holds for this age
+    (state anchors). A mark is said as a phrase (PV12-F3); a hidden face's words are already gone."""
+    return "; ".join(words.format(parts[field]) for field, words in _IDENTITY_WORDS if parts.get(field))
 
 
 def line(name: str, look: dict[str, Any], costume: bool = True) -> str:

@@ -80,7 +80,12 @@ APPEARANCE_LISTS = ("marks", "accessories")
 # the page's readiness count.
 GENDER = "gender"
 GENDERS = ({"ko": "여성", "en": "female"}, {"ko": "남성", "en": "male"})
-IDENTITY = (GENDER,)
+# World builder (W6, coordinator decision 2026-12-10): a person's height, an optional fact like gender, shared or a
+# state's own. Every text is "<n> cm" in both languages (``HEIGHT_TEXT``), so the world reads one number; a state that
+# changes a person's size (a ``transformation``) overrides it for the moments it applies to. Never estimated from words.
+HEIGHT = "height"
+HEIGHT_TEXT = re.compile(r"[1-9][0-9]{0,2}(\.[0-9])? cm")
+IDENTITY = (GENDER, HEIGHT)
 BEHAVIOUR = ("personality", "speech")
 GROUP_LOOK = ("who", "dress")
 PROP_LOOK = ("kind", "colour", "material", "sizeClass")
@@ -246,6 +251,30 @@ def _gender_errors(holder: Any, at: str, out: list[str]) -> None:
         out.append(f"GENDER:{at}.{GENDER}")
 
 
+def _height_errors(holder: Any, at: str, out: list[str]) -> None:
+    """W6: every text a height fact holds is "<n> cm", the same in every language."""
+    if not isinstance(holder, dict) or facts.errors(holder.get(HEIGHT)):  # absent is no fact: nothing to check
+        return
+    fact = holder[HEIGHT]
+    texts = [fact["text"], *([fact["override"]["text"]] if fact["override"] else []),
+             *(other["value"]["text"] for other in fact["others"])]
+    for text in texts:
+        if text is None:
+            continue
+        values = set(text.values()) if isinstance(text, dict) else {None}
+        if len(values) != 1 or not all(isinstance(v, str) and HEIGHT_TEXT.fullmatch(v) for v in values):
+            out.append(f"HEIGHT:{at}.{HEIGHT}")
+            return
+
+
+def height_metres(text: Any) -> float | None:
+    """A height fact's text as metres, or None."""
+    value = next(iter(text.values()), None) if isinstance(text, dict) else text
+    if not isinstance(value, str) or not HEIGHT_TEXT.fullmatch(value):
+        return None
+    return float(value[:-3]) / 100
+
+
 def _unique(keys: list[Any], at: str, out: list[str]) -> None:
     """Each key once. Keys that are no keys are reported where they stand."""
     known = [k for k in keys if _is_key(k)]
@@ -302,6 +331,7 @@ def _state_errors(states: list[Any], at: str, out: list[str]) -> None:
                 out.append(f"MODIFIES:{here}.modifies")
         _fact_fields(state["appearance"], (*APPEARANCE, *IDENTITY), APPEARANCE_LISTS, f"{here}.appearance", out)
         _gender_errors(state["appearance"], f"{here}.appearance", out)
+        _height_errors(state["appearance"], f"{here}.appearance", out)
         _sheet_errors(state["sheet"], f"{here}.sheet", out)
 
 
@@ -347,6 +377,7 @@ def record_errors(record: Any) -> list[str]:
             out.append("ROLE:$.role")
         _fact_fields(record["shared"], (*APPEARANCE, *IDENTITY), APPEARANCE_LISTS, "$.shared", out)
         _gender_errors(record["shared"], "$.shared", out)
+        _height_errors(record["shared"], "$.shared", out)
         states = _listed(record["states"], "$.states", out)
         _state_errors(states, "$.states", out)
         keys = [s.get("stateKey") for s in states if isinstance(s, dict)]

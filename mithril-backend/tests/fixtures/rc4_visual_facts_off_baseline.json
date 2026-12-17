@@ -1,0 +1,11 @@
+{
+ "base": "cfbdf2455",
+ "outputs": {
+  "clip S02_SH01 contract=True facts=False": "ee2a4ec9141565990c3bb2c4cd67eb3dd080f644193c05dc6b3feeb8545d9028",
+  "keyframe S02_SH01 contract=False facts=False": "0d17bc714eaca0fb198bd4c8f10c365de8206652dd4d4ec35795e8ac5bc38fdf",
+  "keyframe S02_SH01 contract=False facts=True": "0d17bc714eaca0fb198bd4c8f10c365de8206652dd4d4ec35795e8ac5bc38fdf",
+  "keyframe S02_SH01 contract=True facts=False": "3a2bf0cb1dbffcda6af608f48f9568103246dae9f28e0d91d7457922000b4b54",
+  "keyframe S02_SH02 contract=True facts=False": "73e34e577622f70c61d53f76f4c1f6b8b52ff85225362a8c296864fb1e937b5f",
+  "world model plans": "92117e4f7e1f4feeea950b75ceaa310d2a7116a22b4970ba8dfcdb2763bf9e87"
+ }
+}

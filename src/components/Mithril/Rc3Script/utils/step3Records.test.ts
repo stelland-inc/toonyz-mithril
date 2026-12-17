@@ -1,10 +1,15 @@
 /* eslint-disable mithril/no-raw-hangul -- Korean values stand in for record data (QA-S1 synthetic cast), not UI copy */
+import fs from 'fs';
+import path from 'path';
 import { describe, expect, it } from 'vitest';
 
+import required from '../../../../../mithril-backend/app/core/rc3_step3_required_fields.json';
 import {
   LOOK_FIELDS,
   REQUIRED_FIELDS,
   acceptAllOps,
+  addOutfitOp,
+  ageOf,
   approvalNames,
   approvalOf,
   numberedNames,
@@ -21,6 +26,9 @@ import {
   textIn,
   typedText,
   versionView,
+  HEIGHT_FIELD,
+  heightLooksLikeMetres,
+  heightText,
   type FactRow,
 } from './step3Records';
 import { ageState, fact, person, storyFact } from './step3RecordsFake.testkit';
@@ -258,14 +266,17 @@ describe('one card per person', () => {
   it('lists what is the same at every age once, on the person', () => {
     const record = page(person('chr_a', { ko: 'a' }, [], { shared: { eyes: design('갈색 눈'), skin: suggestion('흰 피부'), marks: [design('점')] } }));
     // C4: the gender row comes first and is always there, so it can be chosen before anything is stated.
+    // World builder (W6): the height row follows it, always there too.
     expect(sharedRows(record).map((r) => [r.where, r.kind])).toEqual([
       ['shared.gender', 'notStated'],
+      ['shared.height', 'notStated'],
       ['shared.eyes', 'design'],
       ['shared.skin', 'suggestion'],
       ['shared.marks[0]', 'design'],
     ]);
     expect(sharedRows({ ...record, content: { ...record.content!, shared: undefined } }).map((r) => [r.where, r.kind])).toEqual([
       ['shared.gender', 'notStated'],
+      ['shared.height', 'notStated'],
     ]);
   });
 });
@@ -363,5 +374,146 @@ describe('questions', () => {
     expect(offers[2].candidates[0]).toMatchObject({ stateKey: 'st_missing', state: null });
     expect(offers[0].question).toBe(question);
     expect(questionOffers([], [hayun])).toEqual([]);
+  });
+});
+
+describe('world builder: the approved height (W6)', () => {
+  it('a height is centimetres, the same in both languages, and nothing else', () => {
+    expect(heightText('158')).toEqual({ ko: '158 cm', en: '158 cm' });
+    expect(heightText(' 15,5 ')).toEqual({ ko: '15.5 cm', en: '15.5 cm' });
+    for (const bad of ['', 'tall', '0', '-3', '1000']) expect(heightText(bad)).toBeNull();
+    // review Low: a height in metres ("1.58") is never read as 1.6 cm; a whole small number stays centimetres
+    for (const metres of ['1.58', '1,9', '0.5']) {
+      expect(heightText(metres)).toBeNull();
+      expect(heightLooksLikeMetres(metres)).toBe(true);
+    }
+    expect(heightText('12')).toEqual({ ko: '12 cm', en: '12 cm' });
+    expect(heightLooksLikeMetres('158')).toBe(false);
+  });
+
+  it('a transformation version is always offered its own height; another version only shows one it has', () => {
+    const tiny = { ...ageState('st_tiny', null), kind: 'transformation' as const };
+    const record = page(person('chr_a', { ko: 'a' }, [tiny], { shared: { height: design('158 cm') } }));
+    const view = versionView(tiny, record);
+    expect(view.rows.find((r) => r.field === HEIGHT_FIELD)?.kind).toBe('shared');
+    const own = { ...tiny, appearance: { height: design('12 cm') } };
+    expect(versionView(own, page(person('chr_a', { ko: 'a' }, [own]))).rows.find((r) => r.field === HEIGHT_FIELD)?.kind).toBe('design');
+    const plain = ageState('st_age', 'child');
+    expect(versionView(plain, page(person('chr_a', { ko: 'a' }, [plain]))).rows.some((r) => r.field === HEIGHT_FIELD)).toBe(false);
+  });
+});
+
+describe('CC-5: outfits of an age (D-CC-1)', () => {
+  const outfit = (appearance: Step3Record['shared'] = {}, modifies = 'st_now') => ({
+    stateKey: 'out_1',
+    kind: 'outfit' as const,
+    label: { ko: '비옷' },
+    ageCategory: null,
+    modifies,
+    appearance: appearance ?? {},
+    appliesTo: 'ids',
+    sheet: null,
+  });
+  const ofAge = (age: Step3Record['shared'], own: Step3Record['shared'] = {}, shared: Step3Record['shared'] = {}) =>
+    page(person('chr_a', { ko: '하윤' }, [ageState('st_now', 'teenager', age ?? {}), outfit(own)], { shared }));
+  const rowOf = (view: ReturnType<typeof versionView>, field: string) => view.rows.find((r) => r.field === field)!;
+
+  it('the required fields are the one list the server reads, with no second copy on the page', () => {
+    expect([...REQUIRED_FIELDS]).toEqual(required.required);
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/components/Mithril/Rc3Script/utils/step3Records.ts'), 'utf8');
+    expect(source).toContain("from '../../../../../mithril-backend/app/core/rc3_step3_required_fields.json'");
+    expect(source).toContain('new Set(required.required as LookField[])');
+    expect(source).not.toContain("'apparentAge',\n  'hairColour'");
+  });
+
+  it('with the switch an outfit takes what it does not say from its age, then from the shared traits', () => {
+    const record = ofAge({ ...complete(), eyes: undefined as never }, { outfit: design('노란 비옷') }, { eyes: design('갈색 눈') });
+    const view = versionView(record.content!.states![1], record, { outfits: true });
+    expect(rowOf(view, 'hairStyle')).toMatchObject({ kind: 'fromAge', counts: true, value: { ko: '긴 생머리' } });
+    expect(rowOf(view, 'hairColour')).toMatchObject({ kind: 'fromAge', counts: true });
+    expect(rowOf(view, 'eyes')).toMatchObject({ kind: 'shared', counts: true, value: { ko: '갈색 눈' } });
+    expect(rowOf(view, 'outfit')).toMatchObject({ kind: 'design', counts: true, value: { ko: '노란 비옷' } });
+    expect(view.readiness).toBe('ready');
+    expect(view.age?.stateKey).toBe('st_now');
+  });
+
+  it("an age's suggestion or disagreement does not count for its outfit, and the shared trait is not read past it", () => {
+    const record = ofAge({ ...complete(), eyes: suggestion('갈색 눈'), build: conflicted() }, { outfit: design('비옷') }, {
+      eyes: design('검은 눈'),
+      build: design('보통'),
+    });
+    const view = versionView(record.content!.states![1], record, { outfits: true });
+    expect(rowOf(view, 'eyes')).toMatchObject({ kind: 'notStated', counts: false });
+    expect(rowOf(view, 'build')).toMatchObject({ kind: 'notStated', counts: false });
+    expect(view.missing).toEqual(['eyes', 'build']);
+    expect(rowActions(rowOf(versionView(ofAge(complete()).content!.states![1], ofAge(complete()), { outfits: true }), 'eyes'))).toEqual(['decide']);
+  });
+
+  it("an age's not-known fact reads the shared trait for its outfit", () => {
+    const record = ofAge({ ...complete(), eyes: unknown() }, {}, { eyes: design('갈색 눈') });
+    expect(rowOf(versionView(record.content!.states![1], record, { outfits: true }), 'eyes')).toMatchObject({ kind: 'shared', counts: true });
+  });
+
+  it('review H-1: an outfit that takes a required field from an age with changes waiting is approved after its age', () => {
+    const base = ofAge(complete(), { outfit: design('비옷') });
+    const at = (waiting: string[]) => versionView(base.content!.states![1], { ...base, waiting }, { outfits: true });
+    expect(at(['state_out_1', 'state_st_now']).ageFirst).toBe(true);
+    expect(at(['state_out_1']).ageFirst).toBe(false);
+    // an outfit that says every required field itself does not wait for its age
+    const own = ofAge(complete(), complete());
+    expect(versionView(own.content!.states![1], { ...own, waiting: ['state_out_1', 'state_st_now'] }, { outfits: true }).ageFirst).toBe(false);
+    // off, and for an age: never
+    expect(versionView(base.content!.states![1], { ...base, waiting: ['state_out_1', 'state_st_now'] }).ageFirst).toBe(false);
+    expect(versionView(base.content!.states![0], { ...base, waiting: ['state_st_now'] }, { outfits: true }).ageFirst).toBe(false);
+  });
+
+  it("spot-check: a version that takes a required field from shared traits with changes waiting waits for the person's approval", () => {
+    const withShared = page(person('chr_a', { ko: '하윤' }, [ageState('st_now', 'teenager', { ...complete(), eyes: undefined as never })],
+      { shared: { eyes: design('갈색 눈') } }));
+    const at = (approvedParts: string[], waiting: string[], outfits = true) =>
+      versionView(withShared.content!.states![0], { ...withShared, approvedParts, waiting }, { outfits }).personFirst;
+    expect(at(['record'], ['record', 'state_st_now'])).toBe(true);
+    expect(at(['record'], ['state_st_now'])).toBe(false); // the shared traits are as approved
+    expect(at([], ['record', 'state_st_now'])).toBe(false); // never approved: approved together with the version
+    expect(at(['record'], ['record', 'state_st_now'], false)).toBe(false); // off
+    const own = ofAge(complete());
+    expect(versionView(own.content!.states![0], { ...own, approvedParts: ['record'], waiting: ['record', 'state_st_now'] },
+      { outfits: true }).personFirst).toBe(false); // says everything itself
+  });
+
+  it('off, an outfit reads only its own facts and the shared traits, as before', () => {
+    const record = ofAge(complete(), { outfit: design('비옷') });
+    const view = versionView(record.content!.states![1], record);
+    expect(rowOf(view, 'hairStyle')).toMatchObject({ kind: 'notStated', counts: false });
+    expect(view.age).toBeNull();
+    expect(personViews([record])[0].versions[1].age).toBeNull();
+    expect(personViews([record], { outfits: true })[0].versions[1].age?.stateKey).toBe('st_now');
+  });
+
+  it('an age has no age of its own, and an outfit of no age it names has none', () => {
+    const record = ofAge(complete());
+    expect(ageOf(record.content!.states![0], record)).toBeNull();
+    const lost = page(person('chr_a', { ko: 'a' }, [ageState('st_now', null), outfit({}, 'st_gone')]));
+    expect(ageOf(lost.content!.states![1], lost)).toBeNull();
+    const ofOutfit = page(person('chr_a', { ko: 'a' }, [ageState('st_now', null), outfit({}), { ...outfit({}, 'out_1'), stateKey: 'out_2' }]));
+    expect(ageOf(ofOutfit.content!.states![2], ofOutfit)).toBeNull();
+    // an age that names another age is still no outfit of it
+    const twoAges = page(person('chr_a', { ko: 'a' }, [ageState('st_now', null), { ...ageState('st_old', 'adult'), modifies: 'st_now' }]));
+    expect(ageOf(twoAges.content!.states![1], twoAges)).toBeNull();
+  });
+
+  it("an outfit's own not-known fact is no value of its own: it takes its age's", () => {
+    const record = ofAge(complete(), { hairStyle: unknown() });
+    expect(rowOf(versionView(record.content!.states![1], record, { outfits: true }), 'hairStyle')).toMatchObject({
+      kind: 'fromAge',
+      counts: true,
+      value: { ko: '긴 생머리' },
+    });
+  });
+
+  it('adding an outfit sends its age, its name and what is worn, and never a key', () => {
+    const age = ageState('st_now', 'teenager');
+    expect(addOutfitOp(age, { ko: '비옷' }, { ko: '노란 비옷' })).toEqual({ op: 'addState', kind: 'outfit', modifies: 'st_now', label: { ko: '비옷' }, outfit: { ko: '노란 비옷' } });
+    expect(addOutfitOp(age, { en: 'pyjamas' }, null)).toEqual({ op: 'addState', kind: 'outfit', modifies: 'st_now', label: { en: 'pyjamas' } });
   });
 });

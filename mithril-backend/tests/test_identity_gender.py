@@ -62,6 +62,8 @@ def episode(name):
             gender = {"op": "design", "where": "shared.gender", "text": FEMALE}
             if name in ("gender_only", "gender_face"):  # review GEN-R-M2: a gender alone, or with face facts only
                 look = [gender, *([design("shared.eyes", "검은 눈", "dark brown")] if name == "gender_face" else [])]
+            elif name == "gender_height":  # world builder review H1: a gender and a height, nothing else
+                look = [gender, design("shared.height", "158 cm", "158 cm")]
             elif name in ("female", "veiled", "blind", "blind_open"):
                 look.append(gender)
             elif name == "suggested":
@@ -122,7 +124,7 @@ def person(**shared):
 
 def test_the_field_is_an_optional_fact_beside_section_5_5_s_look_fields_which_are_unchanged():
     assert records.APPEARANCE == ("apparentAge", "hairColour", "hairStyle", "eyes", "build", "outfit", "face", "skin")
-    assert records.IDENTITY == ("gender",) and records.GENDER == "gender"
+    assert records.IDENTITY == ("gender", "height") and records.GENDER == "gender"  # height: the world builder (W6)
     assert records.GENDERS == ({"ko": "여성", "en": "female"}, {"ko": "남성", "en": "male"})
     assert records.record_errors(person()) == []  # absent: a record as it was
 
@@ -335,3 +337,17 @@ def test_d04_asks_no_gender_question():
     for clip in (False, True):
         assert Q.items("C_HAYUN", "Hayun", with_gender, clip=clip, costume=True, face_asked=False) == Q.items(
             "C_HAYUN", "Hayun", without, clip=clip, costume=True, face_asked=False)
+
+
+def test_a_height_is_never_a_look_part_so_a_gender_with_a_height_is_still_no_look():
+    """World builder review H1: a height is a world fact; a look holding only a gender (and a height) stays no look on
+    every path that draws one (C-06's keyframe LOOK, C-12's sheet, the storyboard's planning), and no line says it."""
+    built = package("gender_height")
+    assert L.look_of(built, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.EMPTY})
+    assert S.look_of(built, "C_HAYUN")[0] is None
+    assert "height" not in L.FIELDS
+    assert L.height_of(built, "C_HAYUN", "SC1") == "158 cm"
+    assert L.height_of(built, "C_HAYUN", "SC_NONE") is None and L.height_of(built, "C_NOBODY", "SC1") is None
+    female = package("female")
+    look, _ = L.look_of(female, "C_HAYUN", "SC1")
+    assert "height" not in look["parts"] and L.height_of(female, "C_HAYUN", "SC1") is None

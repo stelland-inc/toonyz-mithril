@@ -142,6 +142,10 @@ export class FakeStep3Store {
   /** FRR-5: what the list says of the start (`available.start`); FRR-2: what the next start leaves not written. */
   startAllowed = true;
   startLeaves: Step3StartResult['answer']['notWritten'] = { ...NOTHING_LEFT };
+  /** CC-5: approvals refused with 409 `not_ready` (the server's outfit switch: a version that needs information). */
+  refuseNotReady = false;
+  /** CC-5: the keys the server gave the outfits the page added, in order. */
+  readonly outfitKeys: string[] = [];
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -233,7 +237,21 @@ export class FakeStep3Store {
     const held = this.held(body.recordKey, body.decisions);
     const content = clone(held.content);
     const touched = new Set<string>();
-    for (const op of body.ops) touched.add(this.apply(content, op));
+    for (const op of body.ops) {
+      if (op.op === 'addState') {
+        // CC-5: as the route does it: the server names the outfit, and its outfit words are the owner's design.
+        const key = `out_fake${this.outfitKeys.length + 1}`;
+        this.outfitKeys.push(key);
+        content.states = [
+          ...(content.states ?? []),
+          { stateKey: key, kind: 'outfit', label: op.label as Step3Text, ageCategory: null, modifies: String(op.modifies), appearance: {}, appliesTo: 'ids', sheet: null },
+        ];
+        if (op.outfit) touched.add(this.apply(content, { op: 'design', where: `states.${key}.outfit`, text: op.outfit }));
+        touched.add(`state_${key}`);
+        continue;
+      }
+      touched.add(this.apply(content, op));
+    }
     held.content = content;
     if (held.pendingVersion === null) held.pendingVersion = held.lastVersion = held.lastVersion + 1;
     touched.forEach((part) => held.waiting.add(part));
@@ -314,6 +332,7 @@ export class FakeStep3Store {
 
   private approve(body: { recordKey: string; decisions: number; version: number; named: string[] }) {
     if (!this.phase5) throw new Refusal(409, 'not_available_yet');
+    if (this.refuseNotReady) throw new Refusal(409, 'not_ready');
     const held = this.held(body.recordKey, body.decisions);
     if (held.pendingVersion === null || body.version !== held.pendingVersion) throw new Refusal(409, 'not_pending');
     if (body.named.length === 0 || body.named.some((p) => !held.waiting.has(p))) throw new Refusal(409, 'not_waiting');

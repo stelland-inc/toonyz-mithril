@@ -10,7 +10,11 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
 from app.core import rc3_auto_start, rc3_video
@@ -21,7 +25,7 @@ from app.models.job import (
     Rc3ClipJobStatusResponse,
     Rc3ClipJobSubmitRequest,
 )
-from app.services import provider_readiness
+from app.services import provider_readiness, rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc3_clip_job
 
@@ -83,11 +87,13 @@ async def submit_rc3_clip_job(
                 "clip_generating",
                 "script_changed",
                 "sheets_changed",
+                "step3_changed",  # CC-3
                 "direction_changed",
             )
             else status.HTTP_404_NOT_FOUND
         )
-        detail: str | dict = str(refused)
+        # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
+        detail = rc4_step3_staleness.http_detail(refused.reason, str(refused))
         if refused.reason == "storyboard_not_approved" and rc3_video._warn_gate():  # #1120
             detail = rc3_auto_start.refusal_detail(
                 refused.reason, str(refused), None,

@@ -39,7 +39,7 @@ from typing import Any
 from app.config import get_settings
 from app.core import rc3_script_characters as script_characters
 from app.core import rc3_step3_access as step3_access
-from app.core import voice_bible
+from app.core import rc4_record_voice, voice_bible
 from app.core.series_link import match_checked_series
 from app.core.voice_assignment import pick_voice
 from app.services.firestore import get_id_converter_service, get_rc3_run_service
@@ -97,6 +97,27 @@ def speaker_stage(entity: dict[str, Any] | None, speaker: str | None) -> str | N
     return voice_bible.stage_of(entity, speaker)
 
 
+def voice_stage(entity: dict[str, Any] | None, speaker: str | None, facts: dict[str, Any] | None) -> str | None:
+    """CC-7: the life stage whose profile speaks for ``speaker``, the one rule ``resolve`` (the voice that speaks) and
+    ``lookup`` (the plan's voice gate) share (review H-1). ``speaker_stage``, except that a staged speaker takes its
+    approved Step 3 record state's age category (``facts``) when the character already has a profile stage of that age
+    in the glossary; an age the glossary has no stage for never names a new profile."""
+    stage = speaker_stage(entity, speaker)
+    age = (facts or {}).get("ageCategory")
+    if stage is not None and age in voice_bible.stages(entity):
+        return age
+    return stage
+
+
+async def speaker_stages(project_id: str, speakers: Any) -> dict[str, str | None]:
+    """CC-7 (Phase B review L-5): for each speaker, the life stage whose Voice Bible profile speaks (``voice_stage``, with
+    the current job's record facts, ``rc4_record_voice.of``), from one glossary read. None: the character's one profile
+    speaks (a character with one stage, stages off, an unknown age, or a record age the glossary has no stage for).
+    Raises when the glossary cannot be read (the caller says so)."""
+    glossary = await _glossary(project_id)
+    return {s: voice_stage(voice_bible.entity_for(glossary, s), s, rc4_record_voice.of(s)) for s in speakers}
+
+
 async def ensure_profile(
     project_id: str,
     *,
@@ -109,13 +130,16 @@ async def ensure_profile(
     stage: str | None = None,
     script_name: str | None = None,
     same_as: list[str] | None = None,
+    gender: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """(profile, created). Finds the character's profile or creates its draft; ``profiles`` gains
     the new one so a loop over characters sees the voices already taken. The old cast is read
     only when a draft is needed (``cast`` None). ``stage``: the life stage's profile (VS-1).
     ``script_name`` (CD-103): a script-only speaker's draft, shown by this name ("" when the story
     pack gives none: the page then says "an unnamed person", never the ID), marked ``scriptOnly``;
-    ``same_as``: who it may be (``mayBeSameAs``, for the PD to check before approving)."""
+    ``same_as``: who it may be (``mayBeSameAs``, for the PD to check before approving).
+    ``gender`` (CC-7, ``rc4_record_voices_enabled``): the speaker's approved Step 3 gender, which then picks a new draft's
+    pool voice and is its ``genderPresentation`` in place of the glossary's; None: the glossary's, as before."""
     runs = get_rc3_run_service()
     master = voice_bible.match_master(name, masters)
     key = voice_bible.character_key(name, master, stage)
@@ -129,7 +153,10 @@ async def ensure_profile(
                 logger.warning("[RC3-VOICES] could not note a use of %s", key, exc_info=True)
         return profile, False
 
-    gender = voice_bible.entity_gender(entity, speaker)
+    # CC-7 (review M-2): a draft made inside a job that carries the speakers' record facts (the plan's gate drafting a
+    # script speaker, a measurement) takes the record's gender too; outside one (the Voice Bible page), as before.
+    approved_gender = gender or (rc4_record_voice.of(speaker) or {}).get("gender")
+    gender = approved_gender or voice_bible.entity_gender(entity, speaker)
     split = stage is not None or (stages_on() and voice_bible.staged(entity))
     # VS-5: the cast and master voices were picked for the main, present-day character: on a staged
     # character they seed only the oldest stage. Younger stages and the unknown-age base draw a pool voice.
@@ -163,6 +190,8 @@ async def ensure_profile(
         stage=stage,
         variants=variants,
     )
+    if approved_gender:
+        draft["traits"] = {**(draft.get("traits") or {}), "genderPresentation": approved_gender}
     if script_name is not None:
         draft["displayName"] = script_name
         draft["names"] = [script_name] if script_name else []
@@ -210,13 +239,19 @@ async def lookup(project_id: str, speakers: list[str]) -> dict[str, dict[str, An
     for speaker in speakers:
         entity = voice_bible.entity_for(glossary, speaker)
         name = str((entity or {}).get("name") or "").strip() or speaker
-        key = voice_bible.character_key(name, voice_bible.match_master(name, masters), speaker_stage(entity, speaker))
+        # CC-7 (review H-1): the stage the voice that speaks is found by (``resolve``), from the job's record facts.
+        stage = voice_stage(entity, speaker, rc4_record_voice.of(speaker))
+        key = voice_bible.character_key(name, voice_bible.match_master(name, masters), stage)
         out[speaker] = _find_profile(profiles, key, speaker, name, entity)
     return out
 
 
-async def resolve(project_id: str, speaker: str) -> Choice | None:
-    """The speaker's profile voice (a new draft if needed), or None on any error."""
+async def resolve(project_id: str, speaker: str, facts: dict[str, Any] | None = None) -> Choice | None:
+    """The speaker's profile voice (a new draft if needed), or None on any error.
+
+    CC-7 (``facts``, the speaker's approved Step 3 voice facts, ``rc4_record_voice``): a staged character's life stage is
+    the age category of the speaker's record state where the glossary has that stage (``voice_stage``, shared with the
+    gate's ``lookup``), and a new draft takes the record's gender. Without them, as before."""
     try:
         runs = get_rc3_run_service()
         glossary = await _glossary(project_id)
@@ -228,9 +263,13 @@ async def resolve(project_id: str, speaker: str) -> Choice | None:
         profiles = await runs.list_voice_profiles(project_id)
         entity = voice_bible.entity_for(glossary, speaker)
         name = str((entity or {}).get("name") or "").strip() or speaker
+        stage = voice_stage(entity, speaker, facts)
+        extra: dict[str, Any] = {}
+        if facts and facts.get("gender"):
+            extra["gender"] = facts["gender"]
         profile, _ = await ensure_profile(
             project_id, speaker=speaker, entity=entity, name=name, masters=masters, profiles=profiles,
-            stage=speaker_stage(entity, speaker),
+            stage=stage, **extra,
         )
         voice_id = (profile.get("voice") or {}).get("providerVoiceId")
         if not voice_id:
@@ -316,12 +355,17 @@ async def _step3_held(project_id: str, script: Any) -> dict[str, dict[str, list[
     off for the project (the shared rule, asked before a store is made) or the Store keeps its
     records out of reach (a series scope); None when they should be there and could not be read."""
     from app.core import rc3_step3_package as package
+    from app.core import rc4_cast_context
 
     settings = get_settings()
     if not step3_access.enabled(settings) or not step3_access.opted_in(project_id, settings):
         return {}
+    # Phase B review L-2: inside a job that already built the package (its one-package memo), the links are that build's,
+    # the records the job was checked against and its other readers use; otherwise a build of their own, as before.
+    kept = rc4_cast_context.memo_built(project_id)
     try:
-        built = await package.build_for_episode(_step3_store(), f"projects/{project_id}", script=script, paragraphs=[])
+        built = kept if kept is not None else await package.build_for_episode(
+            _step3_store(), f"projects/{project_id}", script=script, paragraphs=[])
     except package.PackageError as err:  # OFF and NOT_OPTED_IN cannot come after the check above
         logger.warning("[RC3-VOICES] no script voice drafted in %s: the Step 3 package was refused (%s)", project_id,
                        err.code)

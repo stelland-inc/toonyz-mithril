@@ -35,6 +35,10 @@ import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
+import { usePicturePins } from '../hooks/usePicturePins';
+import { useStep3Impact } from '../hooks/useStep3Impact';
+import { newerApprovedVersion } from '../utils/step3Downstream';
+import { step3EffectsOf, type Step3DirectionState } from '@/lib/rc4/step3Impact';
 import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
@@ -83,12 +87,41 @@ export default function Rc3SheetsStep() {
   const recordsOn = Boolean(config?.step3Records);
   // CD-103: the run shown here, so the people its script adds to the glossary are asked about too.
   const step3Records = useRc3Step3Records(step.enabled ? step.projectId : null, recordsOn, up.run?.id ?? null);
+  // CC-1: the owner's picture pins for approved looks, only with the picture pins switch (the server ANDs the records).
+  const picturePinsOn = recordsOn && Boolean(config?.picturePins);
+  // CC-5 (D-CC-1): outfits for an age, and approval only once a version holds what a drawing needs.
+  const outfitStatesOn = recordsOn && config?.outfitStates === true;
+  // CC-2: the crops of pinned pictures, only with the approved crops switch (the server ANDs the pins and identity crops).
+  const picturePins = usePicturePins(step.enabled ? step.projectId : null, picturePinsOn, Boolean(config?.approvedCrops));
+  // CC-14: what an approval here changes later, only for the character-identity switches the server says run; with
+  // CC-3's switch on, its verdict on the direction later steps use, read again after each approval or answer.
+  const step3Effects = useMemo(() => step3EffectsOf(config), [config]);
+  // CC-14 review M-1: "no direction yet" only once the directions are read, and an approved direction the later
+  // steps leave out (the script or a design sheet changed after it) is said as such.
+  const step3Direction: Step3DirectionState =
+    up.direction !== null
+      ? 'inUse'
+      : up.directionsLoaded === false
+        ? 'reading'
+        : (up.unavailableDirections ?? []).length > 0
+          ? 'dropped'
+          : 'none';
+  const step3Impact = useStep3Impact(
+    step.enabled ? step.projectId : null,
+    up.run?.id ?? null,
+    up.direction?.id ?? null,
+    // `step3EffectsOf` answers no effect while the records page is off, so this is off with it.
+    step3Effects.staleness,
+    step3Records.decided
+  );
   const characters = sheets.rows.filter((row) => row.kind === 'character');
   // Audit P1.3: crops and identity records, re-read when a character sheet changes.
   const identity = useRc3Identity(
     step.enabled ? step.projectId : null,
     identityOn,
-    characters.map((row) => row.imageRef ?? '').join('|')
+    characters.map((row) => row.imageRef ?? '').join('|'),
+    // CC-12: with the age switch, each variant's sheet is anchored on its record's base, read for the page's run
+    config?.ageVariants === true ? (up.run?.id ?? null) : null
   );
   // Audit P2.5: sheets other episodes of the series drew, re-read when this project's sheets change.
   const series = useRc3SeriesAssets(
@@ -392,9 +425,17 @@ export default function Rc3SheetsStep() {
               {recordsOn && activeKind === 'character' && (
                 <Step3CharacterRecords
                   records={step3Records}
+                  pins={picturePinsOn ? picturePins : undefined}
+                  pictureOf={
+                    picturePinsOn ? (cardId) => sheets.rows.find((row) => row.docId === cardId)?.imageRef ?? null : undefined
+                  }
                   cast={
                     <Step3CastSideBySide records={recordList?.records ?? []} cast={step3Cast} sceneLabels={sceneLabels} />
                   }
+                  effects={step3Effects}
+                  impact={step3Impact}
+                  direction={step3Direction}
+                  outfits={outfitStatesOn}
                 />
               )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
@@ -571,6 +612,19 @@ export default function Rc3SheetsStep() {
                               })}
                             </p>
                           )}
+                          {!generating && step3Effects.pins && (() => {
+                            // CC-14: drawn from an approved version older than the one approved now (with picture pins
+                            // on, a draw and a pin need the look as approved now).
+                            const now = newerApprovedVersion(recordList?.records ?? [], row.currentDraw?.fromRecord?.source);
+                            return now === null ? null : (
+                              <p className="mt-1 text-xs text-status-draft" data-testid={`sheet-current-record-older-${row.id}`}>
+                                {interpolate(t('rc3_s3fx_sheet_older_version'), {
+                                  version: String(drawnFromRecordVersion(row.currentDraw)),
+                                  now: String(now),
+                                })}
+                              </p>
+                            );
+                          })()}
                           {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
                             <p className="mt-2 text-xs text-status-draft" data-testid={`sheet-current-older-${row.id}`}>
                               {t('rc3_sheets_history_current_older_text')}
@@ -710,6 +764,8 @@ export default function Rc3SheetsStep() {
                               {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
                               // S3-004b CP4.3 (O-12): the story says the face is hidden; the panel suggests the box.
                               faceHiddenInStory={sheets.faceHiddenInStory?.(row) ?? false}
+                              // CC-2 phase review L-b: with the approved crops on, crops are decided on the Step 3 card.
+                              cropsInStep3={picturePins.cropsOn}
                             />
                           )}
                           {!config?.roomRecords && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
@@ -731,7 +787,7 @@ export default function Rc3SheetsStep() {
                 })}
                 {config?.roomRecords && activeKind === 'background' && step.projectId && (
                   // S3-302: the project's room page, once, in place of each background's three room panels.
-                  <RoomRecordPage projectId={step.projectId} />
+                  <RoomRecordPage runId={up.run?.id ?? null} projectId={step.projectId} />
                 )}
               </div>
             </div>

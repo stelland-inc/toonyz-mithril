@@ -37,6 +37,7 @@ const page = vi.hoisted(() => ({
   glossary: null as unknown,
   config: null as Record<string, unknown> | null,
   identityList: null as unknown,
+  identityArgs: [] as unknown[][],
   upstream: {} as Record<string, unknown>,
   voiceBible: false,
   voiceProfiles: [] as unknown[],
@@ -46,7 +47,7 @@ vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   return { ...actual, useRc3Config: () => page.config };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
-  useRc3Identity: () => ({
+  useRc3Identity: (...args: unknown[]) => (page.identityArgs.push(args), {
     list: page.identityList,
     busy: [],
     error: null,
@@ -304,5 +305,206 @@ describe('the cast side by side (S3-207, G-03), on the same switch', () => {
     });
     await waitFor(() => expect(answered).toBe(true));
     await waitFor(() => expect(castReads()).toHaveLength(2));
+  });
+});
+
+describe('CC-14: what an approval in Step 3 changes later', () => {
+  const MIRA = {
+    recordKey: 'chr_mira', readable: true, changeable: true, approvedVersion: 1, pendingVersion: null, decisions: 2,
+    waiting: [], approvedParts: ['record', 'state_st_now'],
+    content: {
+      recordKey: 'chr_mira', kind: 'person', names: { display: { ko: '미라', en: 'Mira' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'adult', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+  const impactReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rc4-step3-impact'));
+  let impactAnswer: Record<string, unknown>;
+  let listed: unknown[];
+  let answer: ((address: string, init?: RequestInit) => Response | null) | null;
+  beforeEach(() => {
+    impactAnswer = { status: 'current', changed: [], used: { chr_mira: 1 } };
+    listed = [MIRA];
+    answer = null;
+  });
+
+  function showWith(
+    config: Record<string, unknown> | null,
+    direction: { id: string } | null,
+    more: Partial<typeof page.upstream> = {}
+  ) {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const address = String(url);
+      const own = answer?.(address, init);
+      if (own) return own;
+      if (address.startsWith('/api/rc4-step3-impact')) {
+        return new Response(JSON.stringify(impactAnswer), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      if (address.includes('rc3-step3-records')) {
+        return new Response(
+          JSON.stringify({ records: listed, more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const shown = show(config);
+    page.upstream = { ...page.upstream, directions: direction ? [direction] : [], direction, ...more };
+    shown.rerender(
+      <LanguageProvider>
+        <Rc3SheetsStep />
+      </LanguageProvider>
+    );
+    return shown;
+  }
+
+  it.each([
+    ['records on, no CC switch', serverConfig(false, true)],
+    ['every boolean switch on, but no step3Effects', serverConfig(true, true)],
+    ['CC-3 said, records off', { ...serverConfig(false, false), step3Effects: { staleness: true } }],
+  ])('%s: CC-3 is never asked and no direction line is drawn', async (_name, config) => {
+    showWith(config, { id: 'dir1' });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(impactReads()).toEqual([]);
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(screen.queryByTestId('step3-person-impact')).toBeNull();
+  });
+
+  it('with CC-3 on and a direction in use: its verdict is asked for this run and direction, and said', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    const line = await screen.findByTestId('step3-fx-direction');
+    await waitFor(() => expect(line.dataset.state).toBe('current'));
+    expect(impactReads().map(([url]) => String(url))).toContain('/api/rc4-step3-impact?projectId=proj1&runId=run00001&directionId=dir1');
+    expect(screen.getByTestId('step3-person-impact').dataset.impact).toBe('used');
+  });
+
+  it('with CC-3 on and no direction yet: nothing is asked, and the page says no direction is in use', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null);
+    expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('none');
+    expect(impactReads()).toEqual([]);
+  });
+
+  it('review M-1: while the directions are not read yet, nothing is said about a direction', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null, { directionsLoaded: false });
+    expect(await screen.findByTestId('step3-downstream')).toBeTruthy();
+    expect(screen.queryByTestId('step3-fx-direction')).toBeNull();
+    expect(impactReads()).toEqual([]);
+  });
+
+  it('a changed record the page cannot read is never named, even when it carries a name', async () => {
+    const old = {
+      ...MIRA, recordKey: 'chr_old', readable: false, changeable: false,
+      content: { ...MIRA.content, recordKey: 'chr_old', names: { display: { ko: '옛', en: 'Old' }, aliases: [] } },
+    };
+    listed = [MIRA, old];
+    impactAnswer = { status: 'changed', changed: ['chr_old'], used: { chr_mira: 1, chr_old: 1 } };
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    const names = await screen.findByTestId('step3-fx-direction-names');
+    expect(names.textContent).toBe(t('rc3_s3fx_direction_changed_someone'));
+  });
+
+  it('after an answer or an approval here, the verdict is read again', async () => {
+    const question = {
+      name: '미라', type: 'CHARACTER', role: 'main', from: 'glossary',
+      ids: [{ id: 'C_MIRA_2', ageCategory: 'adult', why: 'SAME_ID_OTHER_NAME', candidates: [{ recordKey: 'chr_mira', stateKey: 'st_now', why: 'same_name' }] }],
+    };
+    let answered = false;
+    answer = (address, init) => {
+      if (address.includes('rc3-step3-records/answer') && init?.method === 'POST') {
+        answered = true;
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records') && !address.includes('/cast')) {
+        return new Response(
+          JSON.stringify({ records: [MIRA], more: false, questions: answered ? [] : [question], available: { read: true, change: true, approve: true, answer: true } }),
+          { status: 200 }
+        );
+      }
+      return null;
+    };
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, { id: 'dir1' });
+    await waitFor(() => expect(impactReads().length).toBeGreaterThan(0));
+    const before = impactReads().length;
+    const panel = await screen.findByTestId('step3-questions');
+    act(() => {
+      within(panel).getByRole('button', { name: t('rc3_s3rec_q_yes') }).click();
+    });
+    await waitFor(() => expect(answered).toBe(true));
+    await waitFor(() => expect(impactReads().length).toBe(before + 1));
+  });
+
+  it('review M-1: an approved direction left out by later steps is said as dropped, and nothing is asked', async () => {
+    showWith({ ...serverConfig(false, true), step3Effects: { staleness: true } }, null, {
+      directionsLoaded: true,
+      unavailableDirections: [{ direction: { id: 'dir_old' } as never, scriptChanged: true, changedSheets: [] }],
+    });
+    expect((await screen.findByTestId('step3-fx-direction')).dataset.state).toBe('dropped');
+    expect(impactReads()).toEqual([]);
+  });
+});
+
+describe('CC-5: the outfit switch (outfitStates) reaches the character page', () => {
+  const RECORD = {
+    recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,
+    waiting: ['record', 'state_st_now'], approvedParts: [],
+    content: {
+      recordKey: 'chr_hayun', kind: 'person', names: { display: { ko: '하윤', en: 'Hayun' }, aliases: [] }, role: null,
+      shared: {}, visualReference: null, behaviour: {},
+      states: [{ stateKey: 'st_now', kind: 'age', label: { en: 'now' }, ageCategory: 'teenager', modifies: null, appearance: {}, appliesTo: 'ids', sheet: null }],
+    },
+  };
+
+  it.each([
+    ['on', true],
+    ['off', false],
+    ['missing', undefined],
+  ])('outfitStates %s', async (_name, outfitStates) => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
+      String(url).includes('rc3-step3-records/cast')
+        ? new Response(JSON.stringify({ scenes: [] }), { status: 200 })
+        : String(url).includes('rc3-step3-records')
+          ? new Response(JSON.stringify({ records: [RECORD], more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } }), { status: 200 })
+          : new Response('{}', { status: 200 })
+    );
+    const config = serverConfig(false, true);
+    if (outfitStates === undefined) delete config.outfitStates;
+    else config.outfitStates = outfitStates;
+    show(config);
+    const card = (await screen.findAllByTestId('step3-person'))[0];
+    expect(Boolean(within(card).queryByTestId('step3-outfit-add'))).toBe(outfitStates === true);
+    // the version lacks every required field: on, it cannot be approved yet, and the page says why
+    expect(Boolean(within(card).queryByTestId('step3-approve-needs-information'))).toBe(outfitStates === true);
+  });
+
+  it('with the records page off, outfitStates alone draws nothing', async () => {
+    const config = serverConfig(false, false);
+    config.outfitStates = true;
+    show(config);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('step3-outfit-add')).toBeNull();
+  });
+});
+
+describe('CC-12: the age switch (ageVariants) asks the identity list for the page run', () => {
+  it.each([
+    ['on', true, 'run00001'],
+    ['off', false, null],
+    ['missing', undefined, null],
+  ])('ageVariants %s', async (_name, ageVariants, runId) => {
+    const config = serverConfig(false, true);
+    if (ageVariants === undefined) delete config.ageVariants;
+    else config.ageVariants = ageVariants;
+    page.identityArgs = [];
+    show(config);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const last = page.identityArgs[page.identityArgs.length - 1];
+    expect(last[3]).toBe(runId);
   });
 });

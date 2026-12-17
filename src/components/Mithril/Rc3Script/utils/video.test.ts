@@ -233,6 +233,13 @@ describe('rc3ClipErrorText (#1053 S9)', () => {
       'Video generation stopped because the balance is too low.'
     );
     expect(rc3ClipErrorText(clip({ code: 'BUDGET_REACHED', message: 'cap hit' }), t)).toBe('cap hit');
+    // Phase B review M-4: CC-3's refusal in the worker reads in the page's words, in either language.
+    expect(rc3ClipErrorText(clip({ code: 'step3_changed', message: 'raw english' }), t)).toBe(
+      translate('rc3_job_refused_step3_changed', 'en')
+    );
+    expect(rc3ClipErrorText(clip({ code: 'step3_changed', message: 'raw english' }), (k: TranslationKey) => translate(k, 'ko'))).toBe(
+      translate('rc3_job_refused_step3_changed', 'ko')
+    );
     expect(rc3ClipErrorText(clip('plain'), t)).toBe('plain');
     expect(rc3ClipErrorText(clip(null), t)).toBeNull();
     expect(rc3ClipErrorText(undefined, t)).toBeNull();

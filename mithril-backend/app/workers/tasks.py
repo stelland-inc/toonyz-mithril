@@ -1602,8 +1602,12 @@ async def process_rc3_storyboard_job(job_id: str) -> dict:
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
-        async with job_lease(job_id):
-            result = await process_rc3_storyboard(job_id)
+        # CC-4 (rc4_cast_context_enabled): the job builds the Step 3 package once, for every reader of the job.
+        from app.services import rc4_cast_context
+
+        with rc4_cast_context.job_scope():
+            async with job_lease(job_id):
+                result = await process_rc3_storyboard(job_id)
         logger.info(f"[RC3-STORYBOARD-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1629,8 +1633,12 @@ async def process_rc3_frame_job(job_id: str) -> dict:
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
-        async with job_lease(job_id):
-            result = await process_rc3_frame(job_id)
+        # CC-4 (rc4_cast_context_enabled): the job builds the Step 3 package once, for every reader of the job.
+        from app.services import rc4_cast_context
+
+        with rc4_cast_context.job_scope():
+            async with job_lease(job_id):
+                result = await process_rc3_frame(job_id)
         logger.info(f"[RC3-FRAME-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1660,8 +1668,12 @@ async def process_rc3_video_request_job(job_id: str) -> dict:
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
-        async with job_lease(job_id):
-            result = await process_rc3_video_request(job_id)
+        # CC-4 (rc4_cast_context_enabled): the job builds the Step 3 package once, for every reader of the job.
+        from app.services import rc4_cast_context
+
+        with rc4_cast_context.job_scope():
+            async with job_lease(job_id):
+                result = await process_rc3_video_request(job_id)
         logger.info(f"[RC3-VIDEO-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:
@@ -1687,8 +1699,12 @@ async def process_rc3_clip_job(job_id: str) -> dict:
         # Audit P0.2: a lease the reaper can see expire if this worker dies.
         from app.runtime.lease import job_lease
 
-        async with job_lease(job_id):
-            result = await process_rc3_clip(job_id)
+        # CC-4 (rc4_cast_context_enabled): the job builds the Step 3 package once, for every reader of the job.
+        from app.services import rc4_cast_context
+
+        with rc4_cast_context.job_scope():
+            async with job_lease(job_id):
+                result = await process_rc3_clip(job_id)
         logger.info(f"[RC3-CLIP-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
         return result
     except Exception as e:

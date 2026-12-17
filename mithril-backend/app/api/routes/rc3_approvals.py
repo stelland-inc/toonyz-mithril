@@ -40,6 +40,8 @@ from app.core import (
     rc3_workflow,
 )
 from app.core import rc3_source_version as sv
+from app.core import rc4_direction_facts as dfacts
+from app.core import rc4_first_frame_voice as first_frame_voice
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.models.job import JobType
 from app.services import firestore as firestore_service
@@ -86,6 +88,20 @@ class Rc3StateReviewAnswerRequest(BaseModel):
     supersedes: str | None = None
 
 
+class Rc3ClipVoiceCheckRequest(BaseModel):
+    """CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video and found it
+    right. Who and when come from the server, never from this body; ``video_key`` is the render that was listened to."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    shot_id: str
+    video_key: str
+    approver_name: str = Field(default="", max_length=200)
+
+
 class Rc3FinalApprovalRequest(BaseModel):
     """#1105: approve one finished cut as its story part's final video."""
 
@@ -124,7 +140,7 @@ def _json(approval: dict[str, Any]) -> dict[str, Any]:
 def _refused(refused: ApprovalRefusedError) -> HTTPException:
     if refused.code == "not_found":
         code = status.HTTP_404_NOT_FOUND
-    elif refused.code == rc3_workflow.SHEETS_UNREADABLE:
+    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE):
         # S3-007 R-M1: the sheets could not be read; nothing was approved, and trying again may succeed.
         code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
@@ -173,6 +189,25 @@ async def approve_rc3_script(request: Rc3ScriptApprovalRequest, user: Authentica
     return {"approval": _json(approval)}
 
 
+@router.post("/clip-voice-check")
+async def check_rc3_clip_voice(request: Rc3ClipVoiceCheckRequest, user: AuthenticatedUser) -> dict:
+    """CC-13 (owner 2026-12-16): mark the voice of a clip that needs a listen as checked, so the cut may use it. The
+    project's owner or an admin only, as every approval; the backend never marks it by itself."""
+    await require_project_decider(request.project_id, user)
+    checker = {"id": user.uid, "name": request.approver_name}
+    try:
+        fields = await get_rc3_run_service().write_clip_voice_check(
+            request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id,
+            request.shot_id,
+            lambda clip: first_frame_voice.check_voice(clip, request.video_key, checker, datetime.now(UTC)),
+        )
+    except first_frame_voice.VoiceCheckRefusedError as refused:
+        raise HTTPException(status_code=refused.status,
+                            detail={"code": refused.code, "message": refused.message}) from refused
+    logger.info(f"[RC3-APPROVAL] voice of clip {request.shot_id} (plan {request.plan_id}) checked by {user.uid}")
+    return {"voiceChecked": _json(fields[first_frame_voice.CHECKED])}
+
+
 async def _changed_sheets_for_approval(
     service: Any, project_id: str, direction: dict[str, Any] | None
 ) -> list[str] | None:
@@ -192,6 +227,49 @@ async def _changed_sheets_for_approval(
         return None
 
 
+async def _fact_check_for_approval(service: Any, project_id: str, run_id: str,
+                                   direction: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Slice 3: the Direction checked against the approved facts now (``rc4_fact_gate.direction_facts``), or None with
+    ``rc4_fact_gate_enabled`` off (the approval is then exactly as before). A gone Direction is left to the approval."""
+    from app.config import get_settings
+
+    if direction is None or not get_settings().rc4_fact_gate_enabled:
+        return None
+    from app.services import rc4_fact_gate as fact_gate
+
+    try:
+        reads = await fact_gate.check_reads(service, project_id, run_id)
+        return fact_gate.direction_facts(direction, **reads, keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except Exception:  # noqa: BLE001 - fail closed: the approval refuses an unchecked Direction
+        logger.warning(f"[RC3-APPROVAL] the fact check of a direction in project {project_id} failed", exc_info=True)
+        return {"failed": True}
+
+
+async def _store_fact_check(service: Any, request: Any, direction: dict[str, Any] | None,
+                            fact_check: dict[str, Any]) -> None:
+    """Slice 3 (review H1): a refused approval stores the check that refused it (``factCheck`` and its ``FACT:``
+    codes), so the page shows what blocks the Direction and the camera-side choice, also for a Direction made before
+    the check existed. A failed write is logged; the refusal stands either way."""
+    if direction is None:
+        return
+    from app.core import rc4_fact_gate as gate
+
+    text, stands = direction.get("directionDigest"), gate.viewpoints_digest(direction)
+    found = [*dfacts.codes(fact_check), *([dfacts.FAILED_CODE] if fact_check.get("failed") else [])]
+
+    def decide(current: dict | None) -> dict | None:
+        # Review N1: only onto the direction that was checked; its other check errors as they are at the write.
+        if not current or current.get("directionDigest") != text or gate.viewpoints_digest(current) != stands:
+            return None
+        errors = [*(e for e in current.get("checkErrors") or [] if not str(e).startswith("FACT:")), *found]
+        return {"factCheck": fact_check, "checkErrors": errors}
+
+    try:
+        await service.transact_direction(request.project_id, request.run_id, request.direction_id, decide)
+    except Exception:  # noqa: BLE001 - the refusal is answered anyway
+        logger.warning(f"[RC3-APPROVAL] the fact check of {request.direction_id} was not stored", exc_info=True)
+
+
 @router.post("/direction")
 async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: AuthenticatedUser) -> dict:
     """Approve a direction."""
@@ -208,16 +286,30 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         logger.warning(f"[RC3-APPROVAL] direction {request.direction_id} could not be read", exc_info=True)
         raise _refused(rc3_workflow.sheets_unreadable_refusal()) from error
     changed = await _changed_sheets_for_approval(service, request.project_id, current)
+    if current is not None:
+        # CC-3 (rc4_step3_staleness_enabled): a direction made before an approved Step 3 record changed is not approved.
+        # Off: nothing is read.
+        from app.services import rc4_step3_staleness
+
+        stale = await rc4_step3_staleness.refusal(service, request.project_id, request.run_id, request.direction_id,
+                                                  current)
+        if stale is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail={"code": rc4_step3_staleness.STEP3_CHANGED, "message": stale, "errors": []})
+    # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
+    fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
         approval = await service.write_approval(
             service.direction_ref(request.project_id, request.run_id, request.direction_id),
             lambda doc: rc3_workflow.approve_direction(
                 doc, request.direction_digest, approver, strict=True,
                 script_current=rc3_script.direction_is_current(run, doc), reason=request.reason,
-                changed_sheets=changed or [], sheets_unreadable=changed is None,
+                changed_sheets=changed or [], sheets_unreadable=changed is None, fact_check=fact_check,
             ),
         )
     except ApprovalRefusedError as refused:
+        if fact_check is not None and refused.code in (dfacts.REFUSED, rc3_workflow.FACTS_UNREADABLE):
+            await _store_fact_check(service, request, current, fact_check)
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
     return {"approval": _json(approval)}
@@ -491,6 +583,34 @@ def _state_review_config(settings: Any) -> dict[str, Any]:
             "notAcceptable": not_acceptable}
 
 
+def _age_variants_page_on(settings: Any) -> bool:
+    """CC-12: the identity list's rule (``rc4_age_variants.page_on``), read where the config is answered."""
+    from app.services import rc4_age_variants
+
+    return rc4_age_variants.page_on(settings)
+
+
+def _step3_effects(settings: Any) -> dict[str, bool]:
+    """CC-14: the character-identity switches that are on (``True`` only; none is listed while off), with the Step 3
+    records page on (the foundation and records switches); ``{}`` otherwise. Each is reported as it runs: the page says
+    what an approval in Step 3 changes later, never what a switch would do if another were on."""
+    if not (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled):
+        return {}
+    switches = {
+        "staleness": "rc4_step3_staleness_enabled",  # CC-3: later steps refuse a Direction made before a re-approval
+        "voices": "rc4_record_voices_enabled",  # CC-7: the approved gender and life stage choose the voice
+        "videoPlanLook": "rc4_video_plan_look_enabled",  # CC-6: the video plan describes people by their approved look
+        "labels": "rc4_record_names_enabled",  # CC-11: an age word in the picture labels of one person at two ages
+        "castIntegrity": "rc4_cast_integrity_enabled",  # CC-8: only the people placed in a shot are drawn in it
+    }
+    on = {name: True for name, switch in switches.items() if getattr(settings, switch) is True}
+    # Review M-3: CC-8 leaves people out of a shot only with the shot spec on (``rc3_frame_generation``); without it the
+    # page would say what does not happen.
+    if settings.rc3_shot_spec_enabled is not True:
+        return {name: True for name in on if name != "castIntegrity"}
+    return on
+
+
 @router.get("/config")
 async def rc3_config(user: AuthenticatedUser) -> dict:
     """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
@@ -526,6 +646,34 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # foundation switch on too (the route it reads asks the opt-in list and the person as well).
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                             and settings.rc4_sheet_from_record_enabled),
+        # CC-1: the owner's picture pins on the character page, only with the records switch, the foundation switch and
+        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so).
+        **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                     and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
+           else {}),
+        # CC-2: the owner's crops of a pinned picture, only where the pins show and the identity crops are used.
+        **({"approvedCrops": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                       and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled
+                                       and settings.rc4_approved_crops_enabled
+                                       and settings.rc3_identity_assets_enabled)
+           else {}),
+        # CC-14: which of the other character-identity switches run, so the Step 3 page says in plain words what an
+        # approval there changes later. Only where the Step 3 records page shows, and only the switches that are on; sent
+        # only while one is: off, the answer is as before.
+        **({"step3Effects": effects} if (effects := _step3_effects(settings)) else {}),
+        # CC-5 (D-CC-1): the owner may add outfits to an age on the Step 3 page, and approval asks for the fields a drawing
+        # needs. Only where the Step 3 records page shows; sent only while on: off, the answer is as before.
+        **({"outfitStates": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
+                                      and settings.rc4_step3_outfit_states_enabled) else {}),
+        # CC-12 (D-CC-2): a variant's sheet is anchored on its record's base, read with the page's run; only where the
+        # Step 3 records can be read (the package); sent only while on, by the identity list's own rule (review L-3).
+        **({"ageVariants": True} if _age_variants_page_on(settings) else {}),
+        # Slice 4: the render contract (05 rewritten from the Direction), only with the fact gate; sent only while on.
+        **({"renderContract": True} if settings.rc4_fact_gate_enabled and settings.rc4_render_contract_enabled
+           else {}),
+        # Slice 6: fact synchronisation (what was made from an older approved version), only with the fact gate; sent
+        # only while on.
+        **({"factSync": True} if settings.rc4_fact_gate_enabled and settings.rc4_fact_sync_enabled else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.

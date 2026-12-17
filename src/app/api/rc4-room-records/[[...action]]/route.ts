@@ -11,7 +11,9 @@ import * as Sentry from "@sentry/nextjs";
  *
  * - `GET  /api/rc4-room-records?project_id=`                → `GET  /api/v1/rc4-room-records`
  * - `GET  /api/rc4-room-records/record?project_id=&room_key=` → `GET  /api/v1/rc4-room-records/record`
- * - `POST /api/rc4-room-records/{import,accept-wall,answer-count,approve,discard}` → the same paths under `/api/v1`
+ * - `GET  /api/rc4-room-records/pack-sources?project_id=`   → `GET  /api/v1/rc4-room-records/pack-sources`
+ * - `POST /api/rc4-room-records/{import,accept-wall,answer-count,pack,pack-import,pack-set,new-space,approve,discard}` →
+ *   the same paths under `/api/v1`
  *
  * The page sends intents, never operations: only the body fields each call reads are forwarded (no `by`, no `ops`,
  * no quote, no free value but the approve or discard reason). The caller's identity comes from the session, sent as
@@ -40,6 +42,15 @@ const POST_FIELDS: Record<string, readonly string[]> = {
   import: ["projectId", "envId", "roomId", "requestId"],
   "accept-wall": [...WRITE, "wall"],
   "answer-count": [...WRITE, "questionId", "keep"],
+  // Slice 2: the owner decides the place pack (accept or remove one entry, or accept every suggestion).
+  pack: [...WRITE, "action", "kind", "entryId"],
+  // Slice 2 (review H5): a measured layout brought in as suggestions, an entry the owner sets, a connected space.
+  "pack-import": [...WRITE, "placeKey", "worldRoomId", "linked"],
+  // World builder review H2: `also`, the entries written in the same change (a design and its placement)
+  "pack-set": [...WRITE, "kind", "value", "also"],
+  "pack-start": [...WRITE, "joinRoomKey"],
+  "pack-confirm": [...WRITE, "viewId"],
+  "new-space": ["projectId", "name", "requestId"],
   approve: [...WRITE, "version", "reason"],
   discard: [...WRITE, "version", "reason"],
 };
@@ -97,16 +108,21 @@ export async function GET(request: NextRequest, context: Context) {
     if ("response" in gate) return gate.response;
     const params = request.nextUrl.searchParams;
     const name = await action(context);
-    if (name !== "" && name !== "record") return notFound();
+    if (name !== "" && name !== "record" && name !== "pack-sources" && name !== "pack-staging") return notFound();
     const projectId = params.get("project_id") || "";
     if (!PROJECT_ID.test(projectId)) return badRequest("project_id must be a plain ID");
     const query = new URLSearchParams({ project_id: projectId });
-    if (name === "record") {
+    if (name === "record" || name === "pack-staging") {
       const roomKey = params.get("room_key") || "";
       if (!ROOM_KEY.test(roomKey)) return badRequest("room_key must be a plain key");
       query.set("room_key", roomKey);
     }
-    const path = name === "record" ? "/record" : "";
+    if (name === "pack-staging") {
+      const runId = params.get("run_id") || "";
+      if (!ROOM_KEY.test(runId)) return badRequest("run_id must be a plain ID");
+      query.set("run_id", runId);
+    }
+    const path = name === "" ? "" : `/${name}`;
     return relay(
       await fetch(`${ORCHESTRATOR_URL}/api/v1/rc4-room-records${path}?${query}`, { headers: headers(gate.session) })
     );

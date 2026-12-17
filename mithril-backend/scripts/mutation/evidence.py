@@ -52,12 +52,15 @@ def summary_text(e: dict) -> str:
         f"target {t.get('name')}: {t.get('module')} at {src.get('commit', src.get('commit_requested'))} "
         f"(module sha256 {t.get('module_sha256')})",
         f"scope {e['mode']['scope']}" + (f" since {e['mode']['since']}" if e["mode"].get("since") else "")
+        + (f" (by {e['mode']['diff']['granularity']})" if (e["mode"].get("diff") or {}).get("granularity") else "")
         + f"; phase-end {'yes' if e['mode']['phase_end'] else 'no'}; jobs {e['mode']['jobs']}; "
         + e["mode"]["cache"]["policy"],
     ]
     if c:
         lines.append(f"{c['killed']} of {c['ran']} mutants killed (tests {c['killed_by_tests']}, collection error "
-                     f"{c.get('killed_by_collection_error', 0)}, guard timeout {c['killed_by_guard_timeout']}, guard "
+                     f"{c.get('killed_by_collection_error', 0)}, "
+                     + (f"import error {c['killed_by_import_error']}, " if c.get("killed_by_import_error") else "")
+                     + f"guard timeout {c['killed_by_guard_timeout']}, guard "
                      f"memory {c['killed_by_guard_memory']}); {c['survived']} survived ({c['survived_unclassified']} "
                      f"unclassified, {c['survived_register']} with a register entry); {c['not_written']} not written; "
                      f"{c['cached']} from the cache; {c.get('infrastructure_reruns', 0)} infrastructure re-runs; "
@@ -65,6 +68,10 @@ def summary_text(e: dict) -> str:
     loaders = [m["label"] for m in e.get("mutants", []) if m.get("by") == "collection"]
     if loaders:  # review XE-stage2 M-1: a mutant that broke loading is not evidence that a test catches the change
         lines.append(f"killed by a load or collection error, not by a test ({len(loaders)}): " + "; ".join(loaders))
+    importers = [m["label"] for m in e.get("mutants", []) if m.get("by") == "import error"]
+    if importers:  # the mutated module failed to import while a conftest loaded it (pytest exit 4); not a test
+        lines.append(f"killed: import error (a conftest could not import the mutated module; not by a test) "
+                     f"({len(importers)}): " + "; ".join(importers))
     reg = e.get("register") or {}
     if reg.get("path"):
         matched = [s["id"] for s in e.get("survivors", []) if s.get("register_entry")]
