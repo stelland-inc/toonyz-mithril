@@ -40,6 +40,7 @@ import { useStage } from "../hooks/useStage";
 import { DirectionEditErrors, DirectionEditLog } from "./DirectionShotEditor";
 import { ApproveButton, DirectionReview, IdList, ReadinessCard, STATUS_TONES, readinessTitle, reviewFindings } from "./DirectionReviewRail";
 import { NavigatorLegend, ShotNavigator } from "./ShotNavigator";
+import { ShotTimePanel, StoryFlowPanel } from "./StoryFlowPanel";
 import { ShotView, shotBeats } from "./ShotView";
 import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
@@ -510,6 +511,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
           )}
 
           <DirectionReview {...context} projectId={projectId} run={run} findings={findings} />
+          <StoryFlowPanel direction={direction} onOpenShot={openShot} />
+          <ShotTimePanel direction={direction} />
 
           {direction.direction && ((editable && direction.edited) || (direction.edits?.length ?? 0) > 0) && (
             <Disclosure title={t("rc3_direction_edits_title")} icon={PencilLine} defaultOpen className="rounded-2xl" bodyClassName="space-y-3 p-4 sm:p-5">

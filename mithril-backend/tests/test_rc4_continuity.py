@@ -51,6 +51,8 @@ def test_a_line_that_knows_a_fact_before_it_is_learnt_is_caught():
     assert w["level"] == "warning" and w["ref"] == "S02_B02"
     assert w["detail"]["learnedIn"] == "B004" and w["detail"]["sceneId"] == "SC2" and w["detail"]["source"] == "script"
     assert set(w["detail"]["words"]) == {"debt", "propos", "sale"}
+    # The page words the sentence itself from these (Step 4 story flow panel).
+    assert w["detail"]["name"] == "Ren" and w["detail"]["learnedInSceneIds"] == ["SC3"]
     assert "Ren" in w["message"]["en"] and "장면 2" in w["message"]["ko"]
 
 
@@ -188,8 +190,11 @@ def test_a_payoff_before_its_setup_or_without_it_is_flagged():
         {"id": "B004", "role": "resolution", "importance": "critical", "sec": 8},
     ]
     plan = make_plan(beats, 26, dropped=[{"beat_id": "B002", "reason": "time", "function_carried_by": None}])
-    codes = _codes(continuity.Reader(plan, script_for([8, 10, 8]), PACK).check_payoffs())
-    assert codes == [continuity.PAYOFF_BEFORE_SETUP, continuity.PAYOFF_SETUP_MISSING]
+    found = continuity.Reader(plan, script_for([8, 10, 8]), PACK).check_payoffs()
+    assert _codes(found) == [continuity.PAYOFF_BEFORE_SETUP, continuity.PAYOFF_SETUP_MISSING]
+    detail = found[0]["detail"]
+    assert detail["setup"] == "B003" and detail["payoff"] == "B001" and detail["sceneIds"]
+    assert detail["setupEvent"] and detail["payoffEvent"] and detail["setupEvent"] != detail["payoffEvent"]
     carried = make_plan(beats, 26, dropped=[{"beat_id": "B002", "reason": "time", "function_carried_by": "B001"}])
     assert _codes(continuity.Reader(carried, script_for([8, 10, 8]), PACK).check_payoffs()) == [
         continuity.PAYOFF_BEFORE_SETUP]
@@ -203,6 +208,8 @@ def test_an_emotion_jump_needs_a_cause():
     ]
     reader = continuity.Reader(make_plan(beats, 26), script_for([8, 10, 8]), PACK)
     assert _codes(reader.check_emotions()) == [continuity.EMOTION_WITHOUT_CAUSE]
+    detail = reader.check_emotions()[0]["detail"]
+    assert detail["beatId"] == "B002" and detail["event"] and detail["sceneIds"]
     beats[1]["deps"] = ["B001"]
     assert continuity.Reader(make_plan(beats, 26), script_for([8, 10, 8]), PACK).check_emotions() == []
     shifts = [e["shift"] for e in reader.emotions()]

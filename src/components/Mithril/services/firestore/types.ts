@@ -3646,6 +3646,58 @@ export interface Rc3DirectionFactCheck {
   stagingStale?: boolean;
 }
 
+/**
+ * Stream C: one story flow note (backend `rc4_continuity`, `continuity.warnings`). Advice only, never blocks approval.
+ * Stored loosely: read it through `readStoryFlow` (`Rc3Script/utils/storyFlow.ts`), never directly.
+ */
+export interface Rc3StoryFlowWarning {
+  code: string;
+  level?: 'warning';
+  /** A script beat id, a shot id, a plan beat id or a scene id, by code. */
+  ref?: string | null;
+  detail?: Record<string, unknown>;
+  /** The backend's own sentence, in Korean and English. */
+  message?: { ko?: string; en?: string };
+}
+
+/** Stream C: the direction's story flow record (`rc4_continuity_checks_enabled` only). */
+export interface Rc3StoryFlow {
+  version?: string;
+  warnings?: Rc3StoryFlowWarning[];
+  emotions?: Array<{ beatId?: string; sceneIds?: string[] }>;
+  [key: string]: unknown;
+}
+
+/** Stream C: one planned shot of the beat-weighted allocation. */
+export interface Rc3BeatAllocationShot {
+  slot: string;
+  sceneId: string;
+  seconds: number;
+  beatIds?: string[];
+  now?: string;
+  why?: string;
+  climax?: boolean;
+}
+
+/**
+ * Stream C: time per shot from the story plan (`rc4_beat_shot_allocation_enabled` only). `skipped` is set, and the rest
+ * absent, when the script has more scenes than the target can hold. Read through `readBeatAllocation`.
+ */
+export interface Rc3BeatAllocation {
+  version?: string;
+  skipped?: string;
+  targetSec?: number;
+  totalSec?: number;
+  toleranceSec?: number;
+  verdict?: 'fits' | 'over' | 'under';
+  sceneCount?: number;
+  neededSec?: number;
+  shots?: Rc3BeatAllocationShot[];
+  beats?: Array<{ beatId: string; role?: string; importance?: string; event?: string; sceneIds?: string[] }>;
+  climax?: { beatId?: string; sceneIds?: string[] } | null;
+  [key: string]: unknown;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
@@ -3674,6 +3726,10 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
+  /** Stream C: story flow notes from the story plan (advice only; read through `readStoryFlow`). */
+  continuity?: Rc3StoryFlow | null;
+  /** Stream C: time per shot from the story plan (read through `readBeatAllocation`). */
+  beatAllocation?: Rc3BeatAllocation | null;
   /** Slice 3: where the camera stands in a shot, as the owner chose it (shot id → zone or person id). */
   viewpoints?: Record<string, { stand: string; by?: string; at?: string }> | null;
   /** Slice 3: the digest of `viewpoints`; an approval made with other camera sides no longer counts. */
