@@ -307,3 +307,19 @@ async def test_the_plan_check_reads_what_the_frame_was_told(monkeypatch):
     assert await check.instruction_texts(job) == {"direction": "staging", "storyboard": "board", "prompt": "sent"}
     assert seen == [("p", "r", "d", "s", "SH")]
     assert await check.instruction_texts(SimpleNamespace(project_id="p")) == {}  # no ids: nothing read
+
+
+# --- review fixes (integration review of 46b173738) -------------------------------------------------------------------
+
+
+def test_the_no_lettering_rule_never_counts_as_asking_for_lettering():  # review 7
+    from app.prompts.rc3_shot_rules import NO_LETTERING
+
+    text = item(1, "text", "Is there any lettering drawn over the picture?", expect="no", severity=qa.HARD)
+    assert not qa.contradicts(text, f"Mira waits by the door. {NO_LETTERING}")
+    assert not qa.contradicts(text, "Mina reads the words on the letter.")
+    assert not qa.contradicts(text, "글자, 말풍선은 넣지 않는다. Draw it without any caption.")
+    assert qa.contradicts(text, "A caption reads 'BANG' across the top.")
+    verdict = graded([text], {"q1": "yes"}, texts={"prompt": f"Mira waits. {NO_LETTERING}"})
+    assert verdict["findings"][0]["likelySource"] == qa.SOURCE_IMAGE
+    assert [f["id"] for f in qa.blocking_findings(verdict, {"text"})] == ["q1"]  # the lettering redraw acts

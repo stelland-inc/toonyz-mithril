@@ -1071,8 +1071,12 @@ _STATE_OF = re.compile(r"^Is (?:the )?(?P<what>.+?) (?P<value>open|closed|ajar|s
 _WHO = re.compile(r"^(?:Is|Does|By the end of the clip, does|At the end of the clip, is|During the clip, does) "
                   r"(?P<who>[^?']+?)(?:'s\b| on the | holding | wearing | visible| show)", re.I)
 _SIDE_OF = re.compile(r" on the (left|right) half of the image\?$")
-_LETTERING_ASKED = re.compile(r"\b(?:caption|speech bubble|sound effect|onomatopoeia|written text|text reading|"
-                              r"the words?|lettering|title card|subtitle)s?\b", re.I)
+_LETTERING_ASKED = re.compile(r"\b(?:caption|speech bubble|sound[- ]effect text|onomatopoeia|written text|text reading|"
+                              r"lettering|title card|subtitle)s?\b", re.I)
+# A sentence that forbids or denies something (the no-lettering rule itself: "No lettering anywhere in the picture: no
+# captions, speech bubbles …") never asks for it. English and Korean.
+_FORBIDS = re.compile(r"\b(?:no|not|never|nor|without|avoid|none|free of|leave out|remove|don't|do not|must not|"
+                      r"isn't|aren't|doesn't|won't)\b|n't\b|없|금지|않|말 것|말고|빼", re.I)
 
 
 def _sentences(text: str | None) -> list[str]:
@@ -1117,7 +1121,7 @@ def contradicts(item: dict[str, Any] | None, text: str | None) -> bool:
         who = who_of(item)
         return any(who and who.lower() in s.lower() and hair_contradicts(item["hair"], s) for s in sentences)
     if kind == "text":
-        return any(_LETTERING_ASKED.search(s) for s in sentences)
+        return any(_LETTERING_ASKED.search(s) and not _FORBIDS.search(s) for s in sentences)
     return False
 
 
