@@ -313,6 +313,15 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setSelectedRunId(null);
     setRc3Selection({ partIndex: next, runId: null, directionId: null, storyboardId: null });
   };
+  // A part kept from an earlier visit that the story no longer has (it was split again into fewer parts): start at
+  // the first part, as a new choice.
+  useEffect(() => {
+    if (splitParts.length > 0 && partIndex >= splitParts.length) {
+      setPartIndex(0);
+      setSelectedRunId(null);
+      setRc3Selection({ partIndex: 0, runId: null, directionId: null, storyboardId: null });
+    }
+  }, [splitParts.length, partIndex, setRc3Selection]);
   // Running or approving on a part also tells later steps which part is in use, for a user who
   // never touched the dropdown.
   const rememberPart = () => {
