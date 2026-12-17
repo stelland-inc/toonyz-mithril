@@ -6,6 +6,7 @@ recorder only needs an `update` callable and an S3 prefix, so both handlers shar
 schema / provider-fallback switch.
 """
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -19,7 +20,7 @@ from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
 from app.core.model_routing import Route, fixed_route, route_for_call, route_on, task_configured
 from app.prompts.registry import ENGLISH_TEMPLATES
-from app.providers.llm.base import CALL_ATTEMPTS
+from app.providers.llm.base import CALL_ATTEMPTS, now_iso, record_attempt
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.cost_ledger import ledger_scope as cost_ledger_scope
 from app.services.credits import get_credits_service, get_text_cost
@@ -715,6 +716,7 @@ async def ask_stage(
     # CONTRACTS §6: the provider records its attempts here (through CALL_ATTEMPTS, so the call's arguments stay exactly
     # as before: the off-baseline goldens hash them).
     attempts_token = CALL_ATTEMPTS.set(attempts)
+    call_started_at = now_iso()
     try:
         if media and provider_id not in MEDIA_PROVIDERS:
             raise ValueError(f"attached media needs the gemini or openai provider, not {provider_id}")
@@ -741,6 +743,16 @@ async def ask_stage(
         if billed is not None and hasattr(billed, "input_tokens"):
             usage = _usage_fields(billed)
             reply = getattr(exc, "raw_text", None)
+    except asyncio.CancelledError as exc:
+        # 12-18: a caller's time limit (``asyncio.wait_for`` around ``call_stage``) or a job cancel stops the call. The
+        # attempts already made were billed and the one in flight may have been: they ride on the cancellation so
+        # ``call_stage`` still books them (the in-flight one as a timeout: no cost, a note that it may be charged).
+        record_attempt(attempts, provider=provider_id, model=model,
+                       started_at=(attempts[-1].get("ended_at") if attempts else None) or call_started_at,
+                       error="cancelled by the caller before the provider answered", error_kind="timeout")
+        exc.rc3_attempts = list(attempts)  # type: ignore[attr-defined]
+        exc.rc3_route = (provider_id, model)  # type: ignore[attr-defined]
+        raise
     finally:
         CALL_ATTEMPTS.reset(attempts_token)
 
@@ -796,20 +808,30 @@ async def call_stage(
             {"status": "failed", "error": {"stage": stage, "message": OUTPUT_LANGUAGE_UNAVAILABLE}}
         )
         raise RunStoppedError(OUTPUT_LANGUAGE_UNAVAILABLE) from exc
-    result = await ask_stage(
-        provider=provider,
-        provider_id=provider_id,
-        model=model,
-        api_key=api_key,
-        template=template,
-        stage=stage,
-        schema_name=schema_name,
-        payload=payload,
-        schema=schema,
-        validator=validator,
-        media=media,
-        task=task,
-    )
+    try:
+        result = await ask_stage(
+            provider=provider,
+            provider_id=provider_id,
+            model=model,
+            api_key=api_key,
+            template=template,
+            stage=stage,
+            schema_name=schema_name,
+            payload=payload,
+            schema=schema,
+            validator=validator,
+            media=media,
+            task=task,
+        )
+    except asyncio.CancelledError as exc:
+        # 12-18: a cancelled call (a time limit around this call, a cancelled job) is still booked, one record per
+        # attempt, before the cancellation goes on (``book_rc3_call`` never raises).
+        attempts = getattr(exc, "rc3_attempts", None)
+        if recorder.job is not None and attempts:
+            ran_on, ran_model = getattr(exc, "rc3_route", (provider_id, model))
+            await book_rc3_call(recorder.job, provider_id=ran_on, model=ran_model, task=stage, usage=None,
+                                attempts=attempts, call_key=f"{getattr(recorder, 's3_prefix', '')}/{file_name}")
+        raise
     usage = result.usage
     # 12-17: the provider and model the call actually ran on (``stage_route`` may differ from the caller's).
     provider_id, model = result.provider_id or provider_id, result.model or model

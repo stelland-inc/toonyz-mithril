@@ -186,6 +186,13 @@ def test_a_story_longer_than_the_longest_video_is_capped_with_low_confidence():
     assert advice["reasons"][-1]["key"] == "over_max"
 
 
+def test_no_advice_when_the_capped_suggestion_is_not_longer_than_the_target():
+    """12-18 review: a story longer than the longest video, with the target already at the longest, must not offer
+    "Use 180 seconds" for 180 seconds, again on every load. Below it, the longest is still a real suggestion."""
+    assert advice_core.advise(talky_script(lines=80), 180) is None
+    assert advice_core.advise(talky_script(lines=80), 175)["recommendedSec"] == 180
+
+
 @pytest.mark.parametrize("message, expected", [
     ("script needs ≈52 s; suggest 45–52 s", (45, 52)),
     ("대본은 약 52초가 필요하므로 45~52초를 권장", (45, 52)),

@@ -246,3 +246,55 @@ def test_an_rc3_openai_run_ignores_the_legacy_handlers_pins(use):
     assert (route.provider, route.model) == ("gemini", "gemini-test-pro")
     use(direction_analysis_llm_provider="openai", direction_analysis_llm_model="gpt-4.1")
     assert stage_route("rc3_direction", "openai", "gpt-6.2-sol").model == NEON  # fixed: the legacy pin is ignored
+
+
+class _SlowAfterABilledAttempt(_Provider):
+    """A first attempt the provider answered (billed), then a retry that never returns."""
+
+    async def generate_structured(self, model, prompt, schema, **kwargs):
+        import asyncio
+
+        from app.providers.llm.base import Usage, attempts_list, now_iso, record_attempt
+
+        record_attempt(attempts_list(kwargs.get("meta")), provider="gemini", model=model, started_at=now_iso(),
+                       usage=Usage(1000, 400, 1400), error="empty reply", error_kind="invalid_reply")
+        await asyncio.sleep(60)
+
+
+@pytest.mark.asyncio
+async def test_a_call_cut_by_a_time_limit_still_books_every_attempt(use, monkeypatch):
+    """12-18 (review of the Story Reasoning hook): ``asyncio.wait_for`` around ``call_stage`` used to drop the billed
+    attempts of a call it cancelled. Now each attempt is booked, the one in flight as a timeout (no cost, a note)."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.services import cost_ledger
+
+    use()
+    booked: list[dict] = []
+
+    async def book(job, **kwargs):
+        booked.append(kwargs)
+
+    async def english_or_korean(recorder, template):
+        return template
+
+    monkeypatch.setattr(rc3_calls, "book_rc3_call", book)
+    monkeypatch.setattr(rc3_calls, "stage_template", english_or_korean)
+
+    async def update(fields):
+        return None
+
+    recorder = rc3_calls.CallRecorder("rc3/p/r", update, job=SimpleNamespace(id="j", user_id="u", project_id="p"))
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(
+            rc3_calls.call_stage(recorder, provider=_SlowAfterABilledAttempt(), provider_id="gemini",
+                                 model="gemini-test-pro", api_key="k", template=_Template(), stage="rc3_story_reasoning",
+                                 task="story_reasoning", schema_name="x", file_name="r.json", payload={},
+                                 schema={"type": "object", "properties": {}}, validator=lambda reply: []),
+            timeout=0.05)
+    assert len(booked) == 1
+    call = booked[0]
+    assert (call["provider_id"], call["model"]) == ("gemini", NEON)  # where the call actually ran (fixed route)
+    statuses = [cost_ledger.attempt_status(a) for a in call["attempts"]]
+    assert statuses == [cost_ledger.FAILED_CHARGED, cost_ledger.FAILED_UNKNOWN]

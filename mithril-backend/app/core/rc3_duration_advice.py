@@ -231,6 +231,10 @@ def advise(
         ))
     low = min(low, MAX_TARGET_DURATION_SEC)
     high = min(max(high, low), MAX_TARGET_DURATION_SEC)
+    if recommended(low, high) <= target:
+        # 12-18 review: capped at the longest video, the suggestion would be the target itself ("Use 180 seconds"
+        # while 180 is set): nothing longer can be offered, so no advice.
+        return None
     return {
         "suggestedLowSec": low,
         "suggestedHighSec": high,
