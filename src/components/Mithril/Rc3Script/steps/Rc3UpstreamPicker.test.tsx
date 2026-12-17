@@ -37,13 +37,13 @@ describe('Rc3UpstreamPicker', () => {
   it('nothing approved: says what to approve and links to that stage', () => {
     const { onGoApprove } = setup([]);
     expect(screen.getByText(t('rc3_step_approve_script_first'))).toBeTruthy();
-    fireEvent.click(screen.getByText(t('rc3_step_go_approve')));
+    fireEvent.click(screen.getByText(t('rc3_go_approve_script')));
     expect(onGoApprove).toHaveBeenCalledWith(40);
   });
 
   it('nothing approved and no stage: message without a link', () => {
     setup([], null);
-    expect(screen.queryByText(t('rc3_step_go_approve'))).toBeNull();
+    expect(screen.queryByText(t('rc3_go_approve_script'))).toBeNull();
   });
 
   it('one approved: shows it, no select', () => {
