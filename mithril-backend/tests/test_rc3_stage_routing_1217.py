@@ -7,7 +7,7 @@ import pytest
 
 from app.config import Settings
 from app.core import model_routing as routing
-from app.core.model_routing import ASTRA, SOL, TERRA
+from app.core.model_routing import FIXED_ROUTES, NEON, SOL, TERRA
 from app.workers.handlers import rc3_calls, rc3_visual_qa_check
 from app.workers.handlers.rc3_calls import RC3_STAGE_TASKS, StageCall, ask_stage, stage_route
 
@@ -27,17 +27,26 @@ def use(monkeypatch):
 
 def test_a_gemini_run_keeps_its_model_on_every_stage(use):
     use(openai_api_key="sk-test-not-real")
-    for stage in RC3_STAGE_TASKS:
+    for stage, task in RC3_STAGE_TASKS.items():
         route = stage_route(stage, "gemini", "gemini-test-pro")
-        assert (route.provider, route.model, route.reasoning_effort) == ("gemini", "gemini-test-pro", None), stage
+        expected = NEON if task in FIXED_ROUTES else "gemini-test-pro"  # 12-18: Direction is fixed on Neon
+        assert (route.provider, route.model, route.reasoning_effort) == ("gemini", expected, None), stage
+
+
+def test_direction_editor_and_staging_run_on_neon_whatever_the_run(use):
+    use(openai_api_key="sk-test-not-real")
+    for stage in ("rc3_direction", "rc3_direction_editor", "rc3_staging"):
+        for provider, model in (("openai", "gpt-6.2-sol"), ("gemini", "gemini-3.8-flash"), ("anthropic", "claude-x")):
+            route = stage_route(stage, provider, model)
+            assert (route.provider, route.model, route.reasoning_effort) == ("gemini", NEON, None), (stage, provider)
 
 
 def test_an_openai_run_gives_each_stage_its_task_model(use):
     use()
     assert (stage_route("rc3_adaptation_script", "openai", "x").model,
             stage_route("rc3_direction", "openai", "x").model,
-            stage_route("rc3_visual_qa", "openai", "x").model) == (SOL, ASTRA, TERRA)
-    assert stage_route("rc3_direction", "openai", "x").reasoning_effort == "medium"
+            stage_route("rc3_visual_qa", "openai", "x").model) == (SOL, NEON, TERRA)
+    assert stage_route("rc3_direction", "openai", "x").reasoning_effort is None
     assert stage_route("rc3_visual_qa", "openai", "x").reasoning_effort == "low"
 
 
@@ -48,8 +57,8 @@ def test_an_unmapped_stage_keeps_the_callers_choice(use):
 
 
 def test_a_task_setting_moves_the_stage_whatever_the_run(use):
-    use(direction_analysis_provider="openai")
-    assert stage_route("rc3_direction", "gemini", "gemini-test-pro").model == ASTRA
+    use(storyboard_writing_provider="openai")
+    assert stage_route("rc3_storyboard", "gemini", "gemini-test-pro").model == SOL
 
 
 class _Template:
@@ -105,7 +114,10 @@ def test_visual_qa_routes(use):
     assert (rc3_visual_qa_check.check_route().provider, rc3_visual_qa_check.check_route().model) == ("openai", TERRA)
     assert rc3_visual_qa_check.check_route(video=True).model == settings.rc3_visual_qa_model
     escalation = rc3_visual_qa_check.escalation_route()
-    assert (escalation.model, escalation.reasoning_effort) == (ASTRA, "medium")
+    assert (escalation.provider, escalation.model, escalation.reasoning_effort) == ("gemini", NEON, None)
+    assert rc3_visual_qa_check.escalation_route(video=True).model == NEON
+    use(openai_api_key="sk-test-not-real", rc3_visual_qa_escalation_model="")
+    assert rc3_visual_qa_check.escalation_route() is None  # the setting is the on/off switch
     use(openai_api_key="sk-test-not-real", ai_default_provider="gemini")
     assert rc3_visual_qa_check.check_route().provider == "gemini"
 
@@ -227,9 +239,10 @@ async def _done():
 
 
 def test_an_rc3_openai_run_ignores_the_legacy_handlers_pins(use):
-    use(direction_analysis_llm_provider="openai", direction_analysis_llm_model="gpt-4.1")
-    assert stage_route("rc3_direction", "openai", "gpt-6.2-sol").model == ASTRA
-    use(direction_analysis_llm_provider="openai", direction_analysis_llm_model="gpt-4.1",
-        direction_analysis_reasoning_effort="high")
-    route = stage_route("rc3_direction", "gemini", "gemini-test-pro")  # the task's own effort setting only
+    use(storyboard_llm_provider="openai", storyboard_llm_model="gpt-4.1")
+    assert stage_route("rc3_storyboard", "openai", "gpt-6.2-sol").model == SOL
+    use(storyboard_llm_provider="openai", storyboard_llm_model="gpt-4.1", storyboard_writing_reasoning_effort="high")
+    route = stage_route("rc3_storyboard", "gemini", "gemini-test-pro")  # the task's own effort setting only
     assert (route.provider, route.model) == ("gemini", "gemini-test-pro")
+    use(direction_analysis_llm_provider="openai", direction_analysis_llm_model="gpt-4.1")
+    assert stage_route("rc3_direction", "openai", "gpt-6.2-sol").model == NEON  # fixed: the legacy pin is ignored

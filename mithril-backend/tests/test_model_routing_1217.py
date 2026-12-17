@@ -11,6 +11,7 @@ from app.config import Settings
 from app.core import model_routing as routing
 from app.core.model_routing import (
     ASTRA,
+    NEON,
     OWNER_MODELS,
     SOL,
     SUNBURST,
@@ -18,6 +19,7 @@ from app.core.model_routing import (
     TERRA,
     route_for,
     route_for_call,
+    route_on,
 )
 
 
@@ -44,12 +46,9 @@ OWNER_TABLE = {
     "story_adaptation": (SOL, "medium"),
     "narrative_analysis": (SOL, "medium"),
     "storyboard_writing": (SOL, "medium"),
-    "direction_analysis": (ASTRA, "medium"),
-    "story_reasoning": (ASTRA, "medium"),
     "visual_qa": (TERRA, "low"),
     "visual_qa_character": (TERRA, "low"),
     "visual_qa_location": (TERRA, "low"),
-    "visual_qa_critical": (ASTRA, "medium"),
     "visual_qa_secondary": (SOL, "low"),
 }
 
@@ -75,7 +74,7 @@ def test_auto_without_a_key_is_todays_gemini(use):
     assert route_for("story_adaptation").model == settings.story_adaptation_llm_model
     assert route_for("narrative_analysis").model == settings.story_adaptation_reasoning_llm_model
     assert route_for("visual_qa").model == settings.rc3_visual_qa_model
-    assert route_for("visual_qa_critical").model == settings.rc3_visual_qa_escalation_model
+    assert route_for("visual_qa_critical").model == NEON  # fixed (12-18), not the escalation setting's model
     assert route_for("story_adaptation").reasoning_effort is None  # Gemini has no effort
     assert route_for("keyframe_image").provider == "gemini"
 
@@ -85,6 +84,49 @@ def test_explicit_default_provider_wins_over_the_key(use):
     assert {route_for(t).provider for t in TASKS} == {"gemini"}
 
 
+# --- 12-18: Direction, Story Reasoning and Critical Visual QA are fixed on Gemini 4 Neon --------------------------------
+
+FIXED = ("direction_analysis", "story_reasoning", "visual_qa_critical")
+
+
+@pytest.mark.parametrize("task", FIXED)
+@pytest.mark.parametrize("env", [
+    {"openai_api_key": "sk-test-not-real"},
+    {"openai_api_key": ""},
+    {"openai_api_key": "sk-test-not-real", "ai_default_provider": "openai"},
+    {"openai_api_key": "sk-test-not-real", "ai_default_provider": "anthropic"},
+    {"openai_api_key": "sk-test-not-real", "direction_analysis_llm_provider": "openai",
+     "direction_analysis_llm_model": "gpt-6.3-astra"},
+    {"direction_analysis_llm_provider": "gemini", "direction_analysis_llm_model": "gemini-3.8-flash",
+     "rc3_visual_qa_escalation_model": "gemini-4-hydrogen"},
+])
+def test_the_high_reasoning_tasks_always_run_on_neon(use, task, env):
+    use(**env)
+    expected = ("gemini", NEON, None)
+    for route in (route_for(task), route_on(task, "openai"), route_for_call(task, "gemini", "gemini-3.8-flash"),
+                  route_for_call(task, "openai", ASTRA, legacy=("direction_analysis_llm_provider",))):
+        assert (route.provider, route.model, route.reasoning_effort) == expected, task
+
+
+@pytest.mark.parametrize("task", FIXED)
+def test_no_other_model_or_provider_can_be_set_for_a_fixed_task(use, task):
+    for env in ({f"{task}_model": "gemini-4-hydrogen"}, {f"{task}_model": "gemini-3.8-flash"},
+                {f"{task}_model": ASTRA}, {f"{task}_provider": "openai"}, {f"{task}_provider": "anthropic"}):
+        use(openai_api_key="sk-test-not-real", **env)
+        with pytest.raises(ValueError, match="always runs on"):
+            route_for(task)
+    use(**{f"{task}_provider": "gemini", f"{task}_model": NEON})
+    assert route_for(task).model == NEON
+
+
+def test_no_active_task_routes_to_astra(use):
+    for env in ({"openai_api_key": "sk-test-not-real"}, {"openai_api_key": ""}, {"ai_default_provider": "openai"}):
+        use(**env)
+        assert all(route_for(t).model != ASTRA for t in TASKS)
+    assert ASTRA not in OWNER_MODELS and NEON in OWNER_MODELS
+    assert routing.FIXED_ROUTES == {t: ("gemini", NEON) for t in FIXED}
+
+
 def test_a_bad_default_provider_raises(use):
     use(ai_default_provider="mistral")
     with pytest.raises(ValueError, match="AI_DEFAULT_PROVIDER"):
@@ -92,10 +134,10 @@ def test_a_bad_default_provider_raises(use):
 
 
 def test_task_env_overrides_provider_model_and_effort(use):
-    use(openai_api_key="sk-test-not-real", direction_analysis_provider="openai", direction_analysis_model=SOL,
-        direction_analysis_reasoning_effort="high", story_adaptation_provider="gemini")
-    route = route_for("direction_analysis")
-    assert (route.provider, route.model, route.reasoning_effort) == ("openai", SOL, "high")
+    use(openai_api_key="sk-test-not-real", storyboard_writing_provider="openai", storyboard_writing_model=TERRA,
+        storyboard_writing_reasoning_effort="high", story_adaptation_provider="gemini")
+    route = route_for("storyboard_writing")
+    assert (route.provider, route.model, route.reasoning_effort) == ("openai", TERRA, "high")
     assert route_for("story_adaptation").provider == "gemini"
 
 
@@ -128,16 +170,16 @@ def test_check_reasoning_effort():
 
 def test_a_pinned_legacy_setting_wins_over_auto(use):
     # An explicit non-default legacy pair keeps that task where the deploy put it.
-    use(openai_api_key="sk-test-not-real", direction_analysis_llm_provider="anthropic")
-    route = route_for("direction_analysis")
+    use(openai_api_key="sk-test-not-real", storyboard_llm_provider="anthropic")
+    route = route_for("storyboard_writing")
     assert route.provider == "anthropic" and route.reasoning_effort is None
     use(openai_api_key="sk-test-not-real", story_splitter_llm_model="gemini-pinned-model")
     route = route_for("story_splitting")
     assert (route.provider, route.model) == ("gemini", "gemini-pinned-model")
     # ... but the task's own setting still beats it.
-    use(openai_api_key="sk-test-not-real", direction_analysis_llm_provider="anthropic",
-        direction_analysis_provider="openai")
-    assert route_for("direction_analysis").provider == "openai"
+    use(openai_api_key="sk-test-not-real", storyboard_llm_provider="anthropic",
+        storyboard_writing_provider="openai")
+    assert route_for("storyboard_writing").provider == "openai"
 
 
 def test_the_legacy_picture_switch_pins_every_picture_task(use):
@@ -314,12 +356,12 @@ def test_an_explicit_effort_for_a_model_outside_the_table_is_refused(use):
 
 
 def test_a_legacy_provider_of_auto_with_an_explicit_gemini_model_routes_by_the_default(use):
-    use(openai_api_key="sk-test-not-real", direction_analysis_llm_provider="auto",
-        direction_analysis_llm_model="gemini-3.8-flash")
-    assert (route_for("direction_analysis").provider, route_for("direction_analysis").model) == ("openai", ASTRA)
-    use(openai_api_key="sk-test-not-real", ai_default_provider="gemini", direction_analysis_llm_provider="auto",
-        direction_analysis_llm_model="gemini-3.8-flash")
-    assert (route_for("direction_analysis").provider, route_for("direction_analysis").model) == (
+    use(openai_api_key="sk-test-not-real", storyboard_llm_provider="auto",
+        storyboard_llm_model="gemini-3.8-flash")
+    assert (route_for("storyboard_writing").provider, route_for("storyboard_writing").model) == ("openai", SOL)
+    use(openai_api_key="sk-test-not-real", ai_default_provider="gemini", storyboard_llm_provider="auto",
+        storyboard_llm_model="gemini-3.8-flash")
+    assert (route_for("storyboard_writing").provider, route_for("storyboard_writing").model) == (
         "gemini", "gemini-3.8-flash")
 
 
@@ -336,7 +378,7 @@ def test_route_for_call_treats_a_call_site_provider_of_auto_as_todays_unpinned_c
 
 def test_an_explicit_gemini_legacy_provider_still_pins(use):
     # Unchanged: an explicit "gemini" keeps the task on Gemini under auto (deploys opt in by removing the line or "auto").
-    use(openai_api_key="sk-test-not-real", direction_analysis_llm_provider="gemini",
-        direction_analysis_llm_model="gemini-3.8-flash")
-    assert (route_for("direction_analysis").provider, route_for("direction_analysis").model) == (
+    use(openai_api_key="sk-test-not-real", storyboard_llm_provider="gemini",
+        storyboard_llm_model="gemini-3.8-flash")
+    assert (route_for("storyboard_writing").provider, route_for("storyboard_writing").model) == (
         "gemini", "gemini-3.8-flash")

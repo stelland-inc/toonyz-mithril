@@ -272,3 +272,15 @@ def test_the_gemini_4_trial_models_think_at_medium_and_have_prices(model, price)
     assert _thinking_budget_for(model) == 0
     assert thinking_config(model, 0).thinking_level.name == "MEDIUM"
     assert TOKEN_PRICING[model] == price
+
+
+def test_neon_thinks_at_medium_even_when_the_caller_sends_no_budget():
+    """12-18: Direction, Story Reasoning and Critical QA run on Neon at the M-7 trial's level (MEDIUM), also from call
+    sites that send no thinking budget (the legacy Direction handler, the visual checks)."""
+    from app.providers.llm import gemini
+
+    assert gemini.effective_thinking_budget("gemini-4-neon", None) == 0
+    assert gemini.thinking_config("gemini-4-neon", 0).thinking_level.name == "MEDIUM"
+    assert gemini.effective_thinking_budget("gemini-4-neon", 2048) == 2048  # an explicit budget is sent as given
+    assert gemini.effective_thinking_budget("gemini-3.8-flash", None) is None  # other models unchanged
+    assert gemini.effective_thinking_budget("gemini-4-hydrogen", None) is None

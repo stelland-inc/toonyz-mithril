@@ -97,13 +97,34 @@ describe('resolveTextRoute', () => {
       model: 'gpt-6.2-sol',
       reasoningEffort: 'medium',
     });
-    expect(resolveTextRoute('direction_analysis', GEMINI_MODEL)).toMatchObject({ model: 'gpt-6.3-astra' });
+    expect(resolveTextRoute('direction_analysis', GEMINI_MODEL)).toEqual({
+      task: 'direction_analysis', provider: 'gemini', model: 'gemini-4-neon',
+    });
     expect(resolveTextRoute('visual_qa_location', GEMINI_MODEL)).toMatchObject({
       model: 'gpt-6.1-terra',
       reasoningEffort: 'low',
     });
-    expect(resolveTextRoute('visual_qa_critical', GEMINI_MODEL)).toMatchObject({ model: 'gpt-6.3-astra' });
+    expect(resolveTextRoute('visual_qa_critical', GEMINI_MODEL)).toMatchObject({ provider: 'gemini', model: 'gemini-4-neon' });
     expect(resolveTextRoute('prompt_translation', GEMINI_MODEL)).toMatchObject({ model: 'gpt-6.2-sol', reasoningEffort: 'low' });
+  });
+
+  it('12-18: Direction, Story Reasoning and Critical QA always run on Gemini 4 Neon, never Astra or another Gemini', () => {
+    for (const task of ['direction_analysis', 'story_reasoning', 'visual_qa_critical']) {
+      for (const env of [{}, { OPENAI_API_KEY: 'sk-test-not-real' }, { AI_DEFAULT_PROVIDER: 'openai' }]) {
+        vi.unstubAllEnvs();
+        for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+        expect(resolveTextRoute(task, 'gemini-3.8-flash')).toEqual({ task, provider: 'gemini', model: 'gemini-4-neon' });
+      }
+      vi.unstubAllEnvs();
+      vi.stubEnv(`${task.toUpperCase()}_MODEL`, 'gemini-4-hydrogen');
+      expect(() => resolveTextRoute(task, 'gemini-3.8-flash')).toThrow(AiRoutingConfigError);
+      vi.unstubAllEnvs();
+      vi.stubEnv(`${task.toUpperCase()}_PROVIDER`, 'openai');
+      expect(() => resolveTextRoute(task, 'gemini-3.8-flash')).toThrow(AiRoutingConfigError);
+      vi.unstubAllEnvs();
+      vi.stubEnv(`${task.toUpperCase()}_MODEL`, 'gemini-4-neon');
+      expect(resolveTextRoute(task, 'gemini-3.8-flash').model).toBe('gemini-4-neon');
+    }
   });
 
   it('AI_DEFAULT_PROVIDER and <TASK>_PROVIDER override auto; the task setting wins', () => {

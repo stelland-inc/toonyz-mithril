@@ -43,12 +43,11 @@ def check_route(video: bool = False) -> Route:
 
 
 def escalation_route(video: bool = False) -> Route | None:
-    """The escalation's route (task ``visual_qa_critical``: Astra on OpenAI, ``rc3_visual_qa_escalation_model`` on
-    Gemini), or None when no escalation model is set."""
+    """The escalation's route (task ``visual_qa_critical``: 12-18, always Gemini 4 Neon, clips included), or None when
+    escalation is off (``rc3_visual_qa_escalation_model`` empty: the setting is now only the switch; its value no
+    longer picks the model)."""
     if not settings.rc3_visual_qa_escalation_model:
         return None
-    if video:
-        return Route("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model, None, None)
     return route_for_call("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model)
 
 

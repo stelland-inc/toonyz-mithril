@@ -13,12 +13,12 @@ Default table (OpenAI column = the owner's models; Gemini column = today's model
 | story_adaptation      | text   | gpt-6.2-sol            | medium | story_adaptation_llm_model                  | story_adaptation_llm_provider / _model                                |
 | narrative_analysis    | text   | gpt-6.2-sol            | medium | story_adaptation_reasoning_llm_model        | story_adaptation_llm_provider / story_adaptation_reasoning_llm_model  |
 | storyboard_writing    | text   | gpt-6.2-sol            | medium | storyboard_llm_model                        | storyboard_llm_provider / _model                                      |
-| direction_analysis    | text   | gpt-6.3-astra          | medium | direction_analysis_llm_model                | direction_analysis_llm_provider / _model                              |
-| story_reasoning       | text   | gpt-6.3-astra          | medium | gemini-3.8-flash                            | -                                                                     |
+| direction_analysis  ! | text   | -                      | -      | gemini-4-neon (fixed)                       | - (ignored)                                                           |
+| story_reasoning     ! | text   | -                      | -      | gemini-4-neon (fixed)                       | -                                                                     |
 | visual_qa             | vision | gpt-6.1-terra          | low    | rc3_visual_qa_model                         | -                                                                     |
 | visual_qa_character   | vision | gpt-6.1-terra          | low    | rc3_visual_qa_model                         | -                                                                     |
 | visual_qa_location    | vision | gpt-6.1-terra          | low    | rc3_visual_qa_model                         | -                                                                     |
-| visual_qa_critical    | vision | gpt-6.3-astra          | medium | rc3_visual_qa_escalation_model              | -                                                                     |
+| visual_qa_critical  ! | vision | -                      | -      | gemini-4-neon (fixed)                       | -                                                                     |
 | visual_qa_secondary   | vision | gpt-6.2-sol            | low    | rc3_visual_qa_model                         | -                                                                     |
 | keyframe_image        | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider ("openai"/"gemini")                               |
 | character_sheet_image | image  | gpt-image-2.6-sunburst | -      | gemini-3-pro-image                          | image_draw_provider                                                   |
@@ -33,6 +33,11 @@ Default table (OpenAI column = the owner's models; Gemini column = today's model
 | judge *               | text   | gpt-6.2-sol            | low    | gemini-3.8-flash                            | -                                                                     |
 | series_guide *        | text   | gpt-6.2-sol            | low    | story_adaptation_reasoning_llm_model        | story_adaptation_llm_provider / story_adaptation_reasoning_llm_model  |
 | scene_tagging *       | text   | gpt-6.2-sol            | low    | hard_scene_llm_model                        | hard_scene_llm_provider / _model                                      |
+
+``!`` = fixed route (owner, 12-18, after the M-7 Direction trial): Gemini 4 Neon on Gemini, thinking at MEDIUM
+(``LEAST_THINKING_LEVEL``), whatever the run's provider, ``AI_DEFAULT_PROVIDER`` or a legacy pin says. No active task
+runs on gpt-6.3-astra any more, and none falls back to Hydrogen, 3.8 Flash or another provider: ``<TASK>_PROVIDER`` or
+``<TASK>_MODEL`` naming anything else is a configuration error, raised before any call.
 
 ``*`` = not in the owner's mapping: the closest owner model, the cheaper one that does the job (Sol for text, Terra
 for vision), pending the owner's confirmation. No task ever defaults to a model outside the owner's four.
@@ -68,10 +73,11 @@ from typing import Any
 from app.core.image_models import GEMINI_IMAGE_PRO_MODEL, OPENAI_IMAGE_MODEL
 
 SOL = "gpt-6.2-sol"
-ASTRA = "gpt-6.3-astra"
+ASTRA = "gpt-6.3-astra"  # retired from routing 12-18 (kept for prices and the effort probe of old records)
 TERRA = "gpt-6.1-terra"
+NEON = "gemini-4-neon"  # the id the M-7 trial sent (job e10a23b5…, booked $1.7788), thinking MEDIUM
 SUNBURST = OPENAI_IMAGE_MODEL
-OWNER_MODELS = frozenset({SOL, ASTRA, TERRA, SUNBURST})
+OWNER_MODELS = frozenset({SOL, TERRA, NEON, SUNBURST})
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
 
 PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
@@ -104,6 +110,7 @@ class _Spec:
     gemini_literal: bool = False
     legacy_provider: str | None = None  # Settings attribute of an explicit pin (``*_llm_provider``)
     legacy_model: str | None = None  # Settings attribute of the pinned model (``*_llm_model``)
+    fixed: tuple[str, str] | None = None  # (provider, model) every call of the task runs on, whatever else is set
 
 
 def _text(openai_model: str, effort: str, gemini: str, *, literal: bool = False,
@@ -114,6 +121,11 @@ def _text(openai_model: str, effort: str, gemini: str, *, literal: bool = False,
 
 def _vision(openai_model: str, effort: str, gemini_attr: str) -> _Spec:
     return _Spec("vision", openai_model, effort, gemini_attr)
+
+
+def _fixed(kind: str) -> _Spec:
+    """A task that always runs on Gemini 4 Neon (see ``FIXED_ROUTES``)."""
+    return _Spec(kind, "", None, NEON, True, fixed=("gemini", NEON))
 
 
 _IMAGE = _Spec("image", SUNBURST, None, GEMINI_IMAGE_PRO_MODEL, True, "image_draw_provider", None)
@@ -128,13 +140,12 @@ TASKS: dict[str, _Spec] = {
     "narrative_analysis": _text(SOL, "medium", "story_adaptation_reasoning_llm_model", legacy=_STORY_REASONING),
     "storyboard_writing": _text(SOL, "medium", "storyboard_llm_model",
                                 legacy=("storyboard_llm_provider", "storyboard_llm_model")),
-    "direction_analysis": _text(ASTRA, "medium", "direction_analysis_llm_model",
-                                legacy=("direction_analysis_llm_provider", "direction_analysis_llm_model")),
-    "story_reasoning": _text(ASTRA, "medium", "gemini-3.8-flash", literal=True),
+    "direction_analysis": _fixed("text"),
+    "story_reasoning": _fixed("text"),
     "visual_qa": _vision(TERRA, "low", "rc3_visual_qa_model"),
     "visual_qa_character": _vision(TERRA, "low", "rc3_visual_qa_model"),
     "visual_qa_location": _vision(TERRA, "low", "rc3_visual_qa_model"),
-    "visual_qa_critical": _vision(ASTRA, "medium", "rc3_visual_qa_escalation_model"),
+    "visual_qa_critical": _fixed("vision"),
     "visual_qa_secondary": _vision(SOL, "low", "rc3_visual_qa_model"),
     "keyframe_image": _IMAGE,
     "character_sheet_image": _IMAGE,
@@ -157,6 +168,7 @@ TASKS: dict[str, _Spec] = {
 }
 
 IMAGE_TASKS = frozenset(t for t, s in TASKS.items() if s.kind == "image")
+FIXED_ROUTES: dict[str, tuple[str, str]] = {t: s.fixed for t, s in TASKS.items() if s.fixed}
 NEEDS_OWNER_CONFIRMATION = frozenset(
     {"id_conversion", "story_splitting", "content_review", "judge", "series_guide", "scene_tagging"})
 
@@ -223,6 +235,25 @@ def _spec(task: str) -> _Spec:
     if spec is None:
         raise ValueError(f"Unknown AI task {task!r}. Known: {sorted(TASKS)}")
     return spec
+
+
+def fixed_route(task: str, settings: Any | None = None) -> Route | None:
+    """The fixed route of ``task`` (``FIXED_ROUTES``), or None for a task that is routed. ``<TASK>_PROVIDER`` /
+    ``<TASK>_MODEL`` may only name the fixed provider and model: anything else raises (never a quiet swap)."""
+    spec = _spec(task)
+    if spec.fixed is None:
+        return None
+    settings = settings or _settings()
+    provider, model = spec.fixed
+    explicit_provider = _task_provider(settings, task)
+    if explicit_provider and explicit_provider != provider:
+        raise ValueError(f"{task} always runs on {provider} ({model}); {task.upper()}_PROVIDER={explicit_provider!r} "
+                         f"is not allowed (owner decision 12-18). Unset it.")
+    explicit_model = _task_setting(settings, task, "model")
+    if explicit_model and explicit_model != model:
+        raise ValueError(f"{task} always runs on {model}; {task.upper()}_MODEL={explicit_model!r} is not allowed "
+                         f"(owner decision 12-18: no Hydrogen, 3.8 Flash or Astra for this task). Unset it.")
+    return Route(task, provider, model, None, None)
 
 
 def check_default_provider(value: str) -> str:
@@ -357,6 +388,9 @@ def route_on(task: str, provider: str, settings: Any | None = None, *,
     ``<TASK>_MODEL`` when it belongs to that provider, else the ``legacy`` model setting (default: the task's own pair;
     ``()`` for none) when it does, else the provider's default for the task."""
     settings = settings or _settings()
+    fixed = fixed_route(task, settings)
+    if fixed is not None:
+        return fixed  # the caller's provider does not move a fixed task
     spec = _spec(task)
     _check_provider(task, spec, provider)
     legacy_pair = (spec.legacy_provider, spec.legacy_model) if legacy is None else (tuple(legacy) + (None, None))[:2]
@@ -374,6 +408,9 @@ def route_for(task: str, *, settings: Any | None = None) -> Route:
 
     ``settings``: the settings object to read (default: the process's ``get_settings()``)."""
     settings = settings or _settings()
+    fixed = fixed_route(task, settings)
+    if fixed is not None:
+        return fixed
     spec = _spec(task)
     legacy = (spec.legacy_provider, spec.legacy_model)
 
@@ -415,6 +452,9 @@ def route_for_call(task: str, provider: str, model: str, *, legacy: tuple[str, .
     Kept calls carry the task's reasoning effort when they run on an owner model on OpenAI.
     """
     settings = _settings()
+    fixed = fixed_route(task, settings)
+    if fixed is not None:
+        return fixed  # neither the call's own (provider, model) nor its legacy pins move a fixed task
     spec = _spec(task)
     if str(provider or "").strip().lower() == "auto":
         # A legacy provider setting of "auto" hands the call to routing: treated as today's Gemini call, unpinned.

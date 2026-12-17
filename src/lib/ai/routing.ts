@@ -18,8 +18,8 @@
  * `AI_DEFAULT_PROVIDER` (when the task accepts it) > auto; pictures `<TASK>_PROVIDER` > the family of `<TASK>_MODEL` >
  * `IMAGE_DRAW_PROVIDER` (unless auto) > `AI_DEFAULT_PROVIDER` (when accepted) > auto.
  *
- * The owner's binding choice (MODEL_MAPPING_OWNER.md): gpt-6.2-sol for story work, gpt-6.3-astra for direction and
- * critical visual checks, gpt-6.1-terra for character/location/initial visual checks, gpt-image-2.6-sunburst for every
+ * The owner's binding choice (MODEL_MAPPING_OWNER.md, 12-18 update): gpt-6.2-sol for story work, gemini-4-neon (fixed,
+ * see `FIXED_TEXT_TASKS`) for direction, story reasoning and critical visual checks, gpt-6.1-terra for character/location/initial visual checks, gpt-image-2.6-sunburst for every
  * picture. A model is never swapped silently: a provider never falls back to the other one on an error (that could pay
  * twice), and a model id that does not belong to the chosen provider is a configuration error, not a quiet swap.
  *
@@ -37,6 +37,19 @@ export type AiProvider = 'openai' | 'gemini';
 export const SOL = 'gpt-6.2-sol';
 export const ASTRA = 'gpt-6.3-astra';
 export const TERRA = 'gpt-6.1-terra';
+/** 12-18: the single high-reasoning model (the M-7 Direction trial's id), on Gemini. */
+export const NEON = 'gemini-4-neon';
+
+/**
+ * Tasks that always run on Gemini 4 Neon (owner, 12-18), as on the backend (`FIXED_ROUTES`): no provider default,
+ * `AI_DEFAULT_PROVIDER` or caller's Gemini model moves them, and `<TASK>_PROVIDER`/`<TASK>_MODEL` naming anything
+ * else is a configuration error (never Astra, Hydrogen or 3.8 Flash in their place).
+ */
+export const FIXED_TEXT_TASKS: Record<string, { provider: AiProvider; model: string }> = {
+  direction_analysis: { provider: 'gemini', model: NEON },
+  story_reasoning: { provider: 'gemini', model: NEON },
+  visual_qa_critical: { provider: 'gemini', model: NEON },
+};
 
 /** Reasoning effort each owner model accepts (API_PROBE.md: Sol and Astra reject "none"; "max" is not accepted). */
 export const REASONING_EFFORTS: Record<string, readonly string[]> = {
@@ -65,12 +78,10 @@ export const TEXT_TASKS: Record<string, TextTaskDefault> = {
   story_adaptation: { model: SOL, effort: 'medium' },
   narrative_analysis: { model: SOL, effort: 'medium' },
   storyboard_writing: { model: SOL, effort: 'medium' },
-  direction_analysis: { model: ASTRA, effort: 'medium' },
-  story_reasoning: { model: ASTRA, effort: 'medium' },
+  // direction_analysis, story_reasoning, visual_qa_critical: fixed on Gemini 4 Neon (FIXED_TEXT_TASKS).
   visual_qa: { model: TERRA, effort: 'low' },
   visual_qa_character: { model: TERRA, effort: 'low' },
   visual_qa_location: { model: TERRA, effort: 'low' },
-  visual_qa_critical: { model: ASTRA, effort: 'medium' },
   visual_qa_secondary: { model: SOL, effort: 'low' },
   // Backend extras that the frontend shares (Stream A's names).
   judge: { model: SOL, effort: 'low' },
@@ -192,6 +203,17 @@ export interface TextRoute {
  * migration; it is the Gemini default for this call.
  */
 export function resolveTextRoute(task: string, geminiModel: string): TextRoute {
+  const fixed = FIXED_TEXT_TASKS[task];
+  if (fixed) {
+    const envProvider = explicitProvider(envKey(task, 'PROVIDER'));
+    const envModel = readEnv(envKey(task, 'MODEL'));
+    if ((envProvider && envProvider !== fixed.provider) || (envModel && envModel !== fixed.model)) {
+      throw new AiRoutingConfigError(
+        `${task} always runs on ${fixed.model} (${fixed.provider}); unset ${envKey(task, 'PROVIDER')} / ${envKey(task, 'MODEL')}.`
+      );
+    }
+    return { task, provider: fixed.provider, model: fixed.model };
+  }
   const spec = TEXT_TASKS[task];
   if (!spec) throw new AiRoutingConfigError(`Unknown AI text task "${task}".`);
   const envModel = readEnv(envKey(task, 'MODEL'));

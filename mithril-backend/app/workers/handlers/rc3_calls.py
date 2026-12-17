@@ -17,7 +17,7 @@ from typing import Any
 
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
-from app.core.model_routing import Route, route_for_call, route_on, task_configured
+from app.core.model_routing import Route, fixed_route, route_for_call, route_on, task_configured
 from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.base import CALL_ATTEMPTS
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
@@ -61,12 +61,17 @@ def stage_route(stage: str, provider_id: str, model: str, task: str | None = Non
 
     The caller's ``(provider_id, model)`` is the run's (or the check's) choice. The stage's task decides only where
     that choice is OpenAI's (each stage then takes its own owner model and effort: Sol writes, Astra directs, Terra
-    checks) or where ``<TASK>_PROVIDER``/``<TASK>_MODEL`` is set. A Gemini or Anthropic run keeps exactly its
+    checks; Direction is fixed on Gemini 4 Neon, ``fixed_route``) or where ``<TASK>_PROVIDER``/``<TASK>_MODEL`` is set. A Gemini or Anthropic run keeps exactly its
     model, so ``AI_DEFAULT_PROVIDER=gemini`` changes nothing and an old run finishes on the provider that started it.
     """
     task = task or RC3_STAGE_TASKS.get(stage)
     if task is None:
         return Route(stage, provider_id, model, None, None)
+    fixed = fixed_route(task)
+    if fixed is not None:
+        # 12-18: Direction (with its editor and staging passes) always runs on Gemini 4 Neon, whatever the run's
+        # provider; an old run started on Astra or 3.8 Flash finishes its remaining Direction calls on Neon.
+        return fixed
     if task_configured(task):
         # The task's own settings decide; the legacy handlers' pins of the same task are another group's (no legacy).
         return route_for_call(task, provider_id, model)
