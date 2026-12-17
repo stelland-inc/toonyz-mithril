@@ -78,6 +78,9 @@ export const TEXT_TASKS: Record<string, TextTaskDefault> = {
   // Pinned to Gemini: this route rewrites prompts for adult video, which OpenAI's usage policy refuses.
   // `NSFW_PROMPT_REWRITE_PROVIDER=openai` moves it.
   nsfw_prompt_rewrite: { model: TERRA, effort: 'low', pinned: 'gemini' },
+  // Pinned to Gemini for the same reason: reading the pages of an adult (NSFW) project. A route whose request is
+  // marked adult (`isAdultRequest`) runs this task instead of its usual one. `NSFW_ANALYSIS_PROVIDER=openai` moves it.
+  nsfw_analysis: { model: TERRA, effort: 'low', pinned: 'gemini' },
 };
 
 /** Picture tasks (CONTRACTS §1); every one draws with gpt-image-2.6-sunburst on OpenAI. */
@@ -174,6 +177,25 @@ export function resolveTextRoute(task: string, geminiModel: string): TextRoute {
   return { task, provider, model, reasoningEffort: allowed?.includes(spec.effort) ? spec.effort : undefined };
 }
 
+/** The env name of a provider's server key, for "not configured" messages that name the provider actually chosen. */
+export function keyEnvName(provider: AiProvider): string {
+  return provider === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY';
+}
+
+/** The header a page of an adult (NSFW) project may send instead of a body flag. */
+export const ADULT_HEADER = 'X-Mithril-Adult';
+
+/**
+ * Whether a request is for an adult (NSFW) project: the body's `isNsfw: true` (the flag the manga pages already
+ * send), or the `X-Mithril-Adult` header set to "1"/"true". OpenAI's usage policy refuses that material, so such a
+ * request runs on a task pinned to Gemini.
+ */
+export function isAdultRequest(headers: Headers | null | undefined, body?: unknown): boolean {
+  if (body && typeof body === 'object' && (body as { isNsfw?: unknown }).isNsfw === true) return true;
+  const value = (headers?.get(ADULT_HEADER) || '').trim().toLowerCase();
+  return value === '1' || value === 'true';
+}
+
 export interface ImageRoute {
   task: ImageTask;
   provider: AiProvider;
@@ -183,14 +205,16 @@ export interface ImageRoute {
 /**
  * The provider and model for a picture task: `<TASK>_PROVIDER`, else `IMAGE_DRAW_PROVIDER` (the switch #1163
  * shipped), else `AI_DEFAULT_PROVIDER` (auto: OpenAI when its key is set). `geminiModel` is the route's model before
- * the migration.
+ * the migration. An adult request follows `NSFW_IMAGE_PROVIDER`, default Gemini.
  */
-export function resolveImageRoute(task: ImageTask, geminiModel: string): ImageRoute {
+export function resolveImageRoute(task: ImageTask, geminiModel: string, adult = false): ImageRoute {
   if (!(IMAGE_TASKS as readonly string[]).includes(task)) {
     throw new AiRoutingConfigError(`Unknown AI image task "${task}".`);
   }
-  const provider =
-    explicitProvider(envKey(task, 'PROVIDER')) ?? explicitProvider('IMAGE_DRAW_PROVIDER') ?? defaultProvider();
+  // An adult (NSFW) project's picture stays on Gemini (OpenAI refuses it) unless `NSFW_IMAGE_PROVIDER` says otherwise.
+  const provider = adult
+    ? explicitProvider('NSFW_IMAGE_PROVIDER') ?? 'gemini'
+    : explicitProvider(envKey(task, 'PROVIDER')) ?? explicitProvider('IMAGE_DRAW_PROVIDER') ?? defaultProvider();
   const modelName = envKey(task, 'MODEL');
   const envModel = readEnv(modelName);
   if (envModel) checkFamily(modelName, envModel, provider);

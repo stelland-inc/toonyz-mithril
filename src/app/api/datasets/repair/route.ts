@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 import * as Sentry from "@sentry/nextjs";
@@ -16,8 +16,15 @@ interface RepairRequest {
 }
 
 export async function POST(request: NextRequest) {
-  if (!textApiKey(TASK, MODEL)) {
-    return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
+  // Routing and the key are checked inside a try, so a routing setting that cannot be followed answers JSON 500.
+  try {
+    if (!textApiKey(TASK, MODEL)) {
+      return NextResponse.json({ error: textKeyMissingMessage(TASK, MODEL) }, { status: 500 });
+    }
+  } catch (err) {
+    Sentry.captureException(err);
+    console.error("[datasets] AI routing error:", err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : "AI routing error" }, { status: 500 });
   }
 
   const body: RepairRequest = await request.json();
@@ -108,7 +115,7 @@ Return corrected want and need for each character.`;
     return NextResponse.json({ repairs: data.repairs ?? [] });
   } catch (err) {
     Sentry.captureException(err);
-    console.error("[datasets/repair] Gemini error:", err);
+    console.error("[datasets/repair] AI error:", err);
     return NextResponse.json({ error: "Repair failed" }, { status: 500 });
   }
 }

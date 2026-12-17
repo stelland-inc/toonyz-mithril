@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
 import { resolveTextRoute } from '@/lib/ai/routing';
-import { callText, textApiKey } from '@/lib/ai/textRouter';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import type { Scene } from "@/components/Mithril/StoryboardGenerator/types";
 import { splitStartEndFramesV1 } from '@/lib/ai/prompts/misc';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -43,7 +43,7 @@ async function splitStartEndFramesWithRetry(
 ): Promise<Scene[]> {
   const apiKey = textApiKey(TASK, MODEL, clientApiKey);
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured. Please provide an API key.");
+    throw new Error(`${textKeyMissingMessage(TASK, MODEL)}. Please provide an API key.`);
   }
 
 

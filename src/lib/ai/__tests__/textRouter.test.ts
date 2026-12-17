@@ -12,8 +12,18 @@ vi.mock('@/lib/ai/gemini', async (importOriginal) => ({
 vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
 
 import { dropOptionalNulls, toOpenAISchema } from '@/lib/ai/jsonSchema';
-import { AiRoutingConfigError, resolveImageRoute, resolveTextRoute, TEXT_TASKS } from '@/lib/ai/routing';
-import { acceptsSampling, buildChatBody, callText, OpenAITextError, textApiKey, toChatMessages, type AiAttempt } from '@/lib/ai/textRouter';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { AiRoutingConfigError, isAdultRequest, resolveImageRoute, resolveTextRoute, TEXT_TASKS } from '@/lib/ai/routing';
+import {
+  acceptsSampling,
+  buildChatBody,
+  callText,
+  OpenAITextError,
+  textApiKey,
+  textKeyMissingMessage,
+  toChatMessages,
+  type AiAttempt,
+} from '@/lib/ai/textRouter';
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -46,7 +56,7 @@ function sentBody(fetchMock: ReturnType<typeof vi.fn>): Record<string, unknown> 
   return JSON.parse(String(init.body)) as Record<string, unknown>;
 }
 
-const ENV_KEYS = ['AI_DEFAULT_PROVIDER', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'IMAGE_DRAW_PROVIDER'];
+const ENV_KEYS = ['AI_DEFAULT_PROVIDER', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'IMAGE_DRAW_PROVIDER', 'NSFW_IMAGE_PROVIDER', 'KEYFRAME_IMAGE_PROVIDER'];
 
 beforeEach(() => {
   for (const key of ENV_KEYS) vi.stubEnv(key, '');
@@ -188,7 +198,7 @@ describe('Gemini schema → strict JSON schema', () => {
     required: ['name', 'note'],
   };
 
-  it('lists every property as required, closes objects, and makes optional ones nullable', () => {
+  it('lists every property as required, closes objects, makes optional ones nullable, keeps optional lists lists', () => {
     const { schema: out, strict, wrapped } = toOpenAISchema(schema);
     expect(strict).toBe(true);
     expect(wrapped).toBe(false);
@@ -198,7 +208,8 @@ describe('Gemini schema → strict JSON schema', () => {
         name: { type: 'string' },
         mood: { type: ['string', 'null'], enum: ['calm', 'tense', null] },
         note: { type: ['string', 'null'] },
-        tags: { type: ['array', 'null'], items: { type: 'string' }, minItems: 1 },
+        // An optional list is a required, non-null list: the model answers [] (a missing list crashes a reader's map).
+        tags: { type: 'array', items: { type: 'string' }, minItems: 1 },
         place: {
           type: ['object', 'null'],
           properties: { label: { type: 'string' }, floor: { type: ['integer', 'null'] } },
@@ -259,7 +270,10 @@ describe('Gemini request → Chat Completions body', () => {
 
   it('omits temperature for gpt-6*, sends reasoning effort and strict json_schema', () => {
     expect(acceptsSampling('gpt-6.2-sol')).toBe(false);
+    expect(acceptsSampling('gpt-5.4-mini')).toBe(false);
+    expect(acceptsSampling('o4-mini')).toBe(false);
     expect(acceptsSampling('gpt-4.1')).toBe(true);
+    expect(acceptsSampling('gpt-4.1', 'low')).toBe(false); // any call that sends a reasoning effort
     const body = buildChatBody(route, {
       model: GEMINI_MODEL,
       contents: 'List the rooms as JSON.',
@@ -281,7 +295,7 @@ describe('Gemini request → Chat Completions body', () => {
           strict: true,
           schema: {
             type: 'object',
-            properties: { rooms: { type: ['array', 'null'], items: { type: 'string' } } },
+            properties: { rooms: { type: 'array', items: { type: 'string' } } },
             required: ['rooms'],
             additionalProperties: false,
           },
@@ -359,7 +373,10 @@ describe('callText on OpenAI', () => {
   it('maps errors with the HTTP status in the message, reports the failed attempt, and never falls back', async () => {
     stubFetch(429, { error: { code: 'rate_limit_exceeded', message: 'slow down' } });
     const attempts: AiAttempt[] = [];
-    const error = await callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, attempts }).catch((e) => e);
+    // One attempt allowed here (maxRetries: 1); the retries themselves are covered under 'review fixes'.
+    const error = await callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, attempts, maxRetries: 1 }).catch(
+      (e) => e
+    );
     expect(error).toBeInstanceOf(OpenAITextError);
     expect(error.message).toBe('OpenAI text 429 rate_limit_exceeded: slow down');
     expect(error.status).toBe(429);
@@ -423,3 +440,104 @@ describe('callText on Gemini', () => {
     expect(gemini.callGeminiText.mock.calls[0][0].params.model).toBe('gemini-3.8-flash');
   });
 });
+
+describe('review fixes (12-17)', () => {
+  it('an optional top-level list (backgrounds, modes, characters) is required and non-null', () => {
+    const { schema } = toOpenAISchema({
+      type: Type.OBJECT,
+      properties: { backgrounds: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { name: { type: Type.STRING } } } } },
+    });
+    expect(schema).toMatchObject({ required: ['backgrounds'], properties: { backgrounds: { type: 'array' } } });
+    // A list the Gemini schema itself marks nullable may still be null.
+    const nullable = toOpenAISchema({ type: Type.OBJECT, properties: { tags: { type: Type.ARRAY, nullable: true, items: { type: Type.STRING } } } });
+    expect((nullable.schema.properties as Record<string, { type: unknown }>).tags.type).toEqual(['array', 'null']);
+  });
+
+  it('a call that sends a reasoning effort never carries temperature, whatever the model', () => {
+    const body = buildChatBody(
+      { task: 'judge', provider: 'openai', model: 'gpt-5.4-mini', reasoningEffort: 'low' },
+      { model: GEMINI_MODEL, contents: 'x', config: { temperature: 0.2, topP: 0.5 } }
+    );
+    expect(body).not.toHaveProperty('temperature');
+    expect(body).not.toHaveProperty('top_p');
+  });
+
+  describe('OpenAI retries like callGeminiText', () => {
+    beforeEach(() => vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real'));
+
+    function sequence(...replies: [number, unknown][]) {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
+        const [status, body] = replies.shift() ?? [500, {}];
+        return new Response(JSON.stringify(body), { status, headers: { 'x-request-id': `req_${replies.length}` } });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
+    it('retries a rate limit and a server error up to maxRetries (default 3), recording each attempt', async () => {
+      const fetchMock = sequence(
+        [429, { error: { code: 'rate_limit_exceeded', message: 'slow' } }],
+        [503, { error: { code: 'server_error', message: 'busy' } }],
+        [200, chatReply('ok')]
+      );
+      const { response, attempts } = await callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, initialDelayMs: 0 });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(response.text).toBe('ok');
+      expect(attempts.map((a) => [a.attempt, a.status, a.http_status])).toEqual([
+        [1, 'failed', 429],
+        [2, 'failed', 503],
+        [3, 'completed', 200],
+      ]);
+    });
+
+    it('stops at maxRetries and throws the last error', async () => {
+      const fetchMock = sequence([503, {}], [503, {}], [503, {}]);
+      const attempts: AiAttempt[] = [];
+      await expect(
+        callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, maxRetries: 2, initialDelayMs: 0, attempts })
+      ).rejects.toThrow(/^OpenAI text 503/);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(attempts.map((a) => a.attempt)).toEqual([1, 2]);
+    });
+
+    it('does not retry an exhausted quota, a bad request or a network error', async () => {
+      let fetchMock = sequence([429, { error: { code: 'insufficient_quota', message: 'pay' } }], [200, chatReply('ok')]);
+      await expect(callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, initialDelayMs: 0 })).rejects.toThrow(/quota/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      fetchMock = sequence([400, { error: { code: 'invalid_request_error', message: 'bad' } }], [200, chatReply('ok')]);
+      await expect(callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, initialDelayMs: 0 })).rejects.toThrow(/400/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const network = vi.fn(async () => { throw new TypeError('reset'); });
+      vi.stubGlobal('fetch', network);
+      await expect(callText('judge', { params: { model: GEMINI_MODEL, contents: 'x' }, initialDelayMs: 0 })).rejects.toThrow(/network/);
+      expect(network).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('adult requests: the body flag or the header; their tasks and pictures stay on Gemini under auto', () => {
+    expect(isAdultRequest(new Headers(), { isNsfw: true })).toBe(true);
+    expect(isAdultRequest(new Headers({ 'X-Mithril-Adult': '1' }), {})).toBe(true);
+    expect(isAdultRequest(new Headers(), { isNsfw: false })).toBe(false);
+    expect(isAdultRequest(null, undefined)).toBe(false);
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    expect(resolveTextRoute('nsfw_analysis', GEMINI_MODEL).provider).toBe('gemini');
+    expect(resolveImageRoute('keyframe_image', 'g', true).provider).toBe('gemini');
+    expect(resolveImageRoute('keyframe_image', 'g', false).provider).toBe('openai');
+    vi.stubEnv('NSFW_IMAGE_PROVIDER', 'openai');
+    expect(resolveImageRoute('keyframe_image', 'g', true).provider).toBe('openai');
+  });
+
+  it('the missing-key message names the provider chosen', () => {
+    expect(textKeyMissingMessage('judge', GEMINI_MODEL)).toBe('GEMINI_API_KEY is not configured');
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'openai');
+    expect(textKeyMissingMessage('judge', GEMINI_MODEL)).toBe('OPENAI_API_KEY is not configured');
+  });
+
+  it('normalizeGeminiError names OpenAI for an OpenAI server error', () => {
+    expect(normalizeGeminiError(new Error('OpenAI text 500 server_error: boom'))).toBe('OpenAI service error. Please try again later.');
+    expect(normalizeGeminiError(new Error('OpenAI image 503 x: y'))).toBe('The AI model is currently overloaded. Please try again later.');
+    expect(normalizeGeminiError(new Error('OpenAI text 400 invalid_request_error: bad'))).toBe('OpenAI text 400 invalid_request_error: bad');
+    expect(normalizeGeminiError(new Error('Internal error 500'))).toBe('Google AI Service Internal Error. Please try again later.');
+  });
+});
+

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { normalizeGeminiError } from "@/lib/ai/gemini";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { isAdultRequest } from "@/lib/ai/routing";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaSuggestPaletteV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -11,6 +12,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 const MODEL = "gemini-3.1-pro-preview";
 // 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
 const TASK = "image_analysis";
+// 12-17: an adult (NSFW) project's pages run on a task pinned to Gemini (OpenAI refuses them); see isAdultRequest.
+const NSFW_TASK = "nsfw_analysis";
 const STAGE = "manga-suggest-palette";
 
 interface SuggestPaletteCharacter {
@@ -21,6 +24,8 @@ interface SuggestPaletteCharacter {
 }
 
 interface SuggestPaletteRequest {
+  /** 12-17: true for an adult (NSFW) project; its pages stay on Gemini. */
+  isNsfw?: boolean;
   characters: SuggestPaletteCharacter[];
   artDirection?: string;
   apiKey?: string;
@@ -86,6 +91,7 @@ const paletteSchema = {
 export async function POST(request: NextRequest) {
   try {
     const body: SuggestPaletteRequest = await request.json();
+    const task = isAdultRequest(request.headers, body) ? NSFW_TASK : TASK;
     const { characters, artDirection, apiKey: customApiKey } = body;
 
     if (!characters || !Array.isArray(characters) || characters.length === 0) {
@@ -104,10 +110,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const apiKey = textApiKey(TASK, MODEL, customApiKey);
+    const apiKey = textApiKey(task, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(task, MODEL) },
         { status: 500 }
       );
     }
@@ -132,7 +138,7 @@ export async function POST(request: NextRequest) {
 
     parts.push({ text: prompt });
 
-    const { response, route } = await callText(TASK, {
+    const { response, route } = await callText(task, {
       geminiApiKey: customApiKey,
       params: {
         model: MODEL,

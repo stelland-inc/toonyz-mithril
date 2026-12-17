@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
-import { callText, textApiKey } from '@/lib/ai/textRouter';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 
 const MODEL = "gemini-3-flash-preview";
 // 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }

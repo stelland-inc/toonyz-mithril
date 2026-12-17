@@ -1,9 +1,13 @@
 /**
- * OpenAI drawing for the text-to-video flow's pictures (12-17, owner: "ganti ke openAI khusus untuk generate image
- * untuk keseluruhan step 1-7 hanya untuk alur text to video"). A route sends a request here only when the flow's page
- * marked it (the X-Mithril-Flow header, `drawsWithOpenAI`): the same texts and pictures in the same order, laid out
- * for the Images API (one prompt, an ordered list of pictures), and returns a reply shaped like Gemini's so the route
- * reads it unchanged. Every other page keeps Gemini. Mirrors `mithril-backend/app/providers/image/openai.py`.
+ * OpenAI drawing for the frontend picture tools (12-17). It began with the text-to-video flow's pictures (owner:
+ * "ganti ke openAI khusus untuk generate image untuk keseluruhan step 1-7 hanya untuk alur text to video", #1163);
+ * since the OpenAI migration every picture tool listed in `imageRouter.ts` (thumbnail, background, prop, character
+ * sheet, location, final asset, keyframe) reaches it through the per-task switch in `routing.ts`. The text-to-video
+ * mark (the X-Mithril-Flow header) still decides the place sheets of `generate_bg_sheet/generate-image`.
+ *
+ * The request is the Gemini one: the same texts and pictures in the same order, laid out for the Images API (one
+ * prompt, an ordered list of pictures), and the reply is shaped like Gemini's so a route reads it unchanged.
+ * Mirrors `mithril-backend/app/providers/image/openai.py`.
  *
  * - Every text part, in order, joined with blank lines; a picture is marked " [input image k]" after the text before
  *   it, so a label stays bound to its picture.
@@ -16,18 +20,19 @@ export const OPENAI_IMAGE_MODEL = 'gpt-image-2.6-sunburst';
 const API = 'https://api.openai.com/v1/images';
 const LONG_SIDE = 1376;
 
-/** "openai" when IMAGE_DRAW_PROVIDER says so, else "gemini" (as before). Read on every call (server only). */
-/** 12-17 (owner): OpenAI draws only the text-to-video flow's pictures (the RC3 Steps 1-7); every other page keeps
- * Gemini. The flow's pages send this mark with each picture request. */
+/** 12-17 (#1163): the text-to-video flow's pages send this mark with each picture request. Since the migration the
+ * other picture tools follow their own task switch (`imageRouter.ts`); the mark still decides the place sheets. */
 export const TEXT_TO_VIDEO = 'text_to_video';
 /** The request header that carries the mark (a header, so the request bodies stay as they were). */
 export const FLOW_HEADER = 'X-Mithril-Flow';
 
-/** Whether OpenAI draws this picture: only for the text-to-video flow, and only when the switch says OpenAI. */
+/** #1163's rule: OpenAI for a text-to-video picture when IMAGE_DRAW_PROVIDER (or auto) says OpenAI. Kept for its
+ *  callers and tests; the routes now use the per-task switch in `routing.ts`. */
 export function drawsWithOpenAI(flow: unknown): boolean {
   return flow === TEXT_TO_VIDEO && drawProvider() === 'openai';
 }
 
+/** "openai" or "gemini" from IMAGE_DRAW_PROVIDER; auto = OpenAI when its key is set. Read on every call (server only). */
 export function drawProvider(): 'openai' | 'gemini' {
   // "openai" or "gemini" when set; otherwise ("auto", the default) OpenAI whenever its key is set, so a server without
   // the key keeps drawing with Gemini (12-17, owner: rc4-redesign draws with OpenAI).

@@ -32,6 +32,12 @@ import { POST as bboxDetect } from '@/app/api/manga/detect-character-bbox/route'
 import { POST as thumbnail } from '@/app/api/thumbnail/generate/route';
 import { POST as profile } from '@/app/api/generate_character_sheet/generate-profile/route';
 import { POST as bgImage } from '@/app/api/generate_bg_sheet/generate-image/route';
+import { POST as datasetRepair } from '@/app/api/datasets/repair/route';
+import { POST as analyzeStoryboard } from '@/app/api/manga/analyze-storyboard/route';
+import { POST as extractCharacters } from '@/app/api/manga/extract-characters/route';
+import { POST as suggestPalette } from '@/app/api/manga/suggest-palette/route';
+import { POST as mangaSplit } from '@/app/api/manga/split-start-end/route';
+import { POST as nanoBanana } from '@/app/api/nano_banana/route';
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const CHAT = 'https://api.openai.com/v1/chat/completions';
@@ -40,6 +46,8 @@ const BOOK = 'http://mock-backend/api/v1/credits/record';
 type Call = { url: string; body: unknown };
 let calls: Call[] = [];
 let chatAnswers: string[] = [];
+/** When set, the chat endpoint answers this status (an error) instead of a reply. */
+let chatStatus: number | null = null;
 
 function chatReply(content: string) {
   return {
@@ -53,6 +61,7 @@ function chatReply(content: string) {
 beforeEach(() => {
   calls = [];
   chatAnswers = [];
+  chatStatus = null;
   vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
   vi.stubEnv('GEMINI_API_KEY', 'g-test-not-real');
   vi.stubEnv('AI_DEFAULT_PROVIDER', 'auto');
@@ -66,6 +75,9 @@ beforeEach(() => {
       const raw = init?.body;
       const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
       calls.push({ url, body });
+      if (url === CHAT && chatStatus) {
+        return new Response(JSON.stringify({ error: { code: 'server_error', message: 'busy' } }), { status: chatStatus });
+      }
       if (url === CHAT) return new Response(JSON.stringify(chatReply(chatAnswers.shift() ?? '{}')), { status: 200, headers: { 'x-request-id': 'req_chat' } });
       if (url.startsWith('https://api.openai.com/v1/images/')) {
         return new Response(JSON.stringify({ data: [{ b64_json: PNG_B64 }], usage: { input_tokens: 50, output_tokens: 1000 } }), { status: 200 });
@@ -187,3 +199,81 @@ describe('picture routes on OpenAI', () => {
     expect(bookings()).toEqual([expect.objectContaining({ job_type: 'background', provider_id: 'openai' })]);
   });
 });
+
+describe('review fixes (12-17)', () => {
+  const geminiText = (text: string) => ({ text, usageMetadata: {}, candidates: [{ content: { parts: [{ text }] } }] });
+
+  it('adult pages: analyze-storyboard with isNsfw stays on Gemini (nsfw_analysis), with no OpenAI call', async () => {
+    genai.generateContent.mockResolvedValue(geminiText(JSON.stringify({ panels: [] })));
+    await post(analyzeStoryboard, { image: PNG_B64, panels: [{ label: 'A', bbox: [0, 0, 1, 1] }], isNsfw: true });
+    expect(genai.generateContent).toHaveBeenCalled();
+    expect(chatCalls()).toHaveLength(0);
+  });
+
+  it('adult pages: extract-characters, suggest-palette and split-start-end honour isNsfw or the X-Mithril-Adult header', async () => {
+    genai.generateContent.mockResolvedValue(geminiText(JSON.stringify({ roster: [], panel_assignments: [], palettes: [] })));
+    await post(extractCharacters, { panels: [{ panel_id: 'p1', crop_image: PNG_B64, script_text: '' }], isNsfw: true });
+    await post(
+      suggestPalette,
+      { characters: [{ id: 'C1', name: 'Haneul', description: 'a ferry clerk', reference_crop: PNG_B64 }] },
+      { 'X-Mithril-Adult': '1' }
+    );
+    genai.generateContent.mockResolvedValue(geminiText('[]'));
+    await post(mangaSplit, { scenes: [{ sceneTitle: 'Pier', clips: [{ imagePrompt: 'Haneul at the pier' }] }], isNsfw: true });
+    expect(genai.generateContent).toHaveBeenCalledTimes(3);
+    expect(chatCalls()).toHaveLength(0);
+    // Without the mark the same route goes to OpenAI.
+    chatAnswers.push(JSON.stringify({ result: [] }));
+    await post(mangaSplit, { scenes: [{ sceneTitle: 'Pier', clips: [{ imagePrompt: 'Haneul at the pier' }] }] });
+    expect(chatCalls()).toHaveLength(1);
+  });
+
+  it('adult pictures: nano_banana with isNsfw draws on Gemini, never the OpenAI images endpoint', async () => {
+    genai.generateContent.mockResolvedValue({
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: PNG_B64 } }] } }],
+      usageMetadata: {},
+    });
+    await post(nanoBanana, { prompt: 'A quiet bedroom at night', aspectRatio: '16:9', isNsfw: true });
+    expect(genai.generateContent).toHaveBeenCalledTimes(1);
+    expect(calls.some((c) => c.url.startsWith('https://api.openai.com/v1/images/'))).toBe(false);
+  });
+
+  it('an optional list stays a required list in the strict schema (bg analyze backgrounds)', async () => {
+    chatAnswers.push(JSON.stringify({ backgrounds: [] }));
+    const out = await post(bgAnalyze, { text: 'Haneul sat alone.' });
+    expect(out.status).toBe(200);
+    const schema = (chatCalls()[0].response_format as { json_schema: { schema: Record<string, unknown> } }).json_schema.schema;
+    expect(schema.required).toContain('backgrounds');
+    expect((schema.properties as Record<string, { type: unknown }>).backgrounds.type).toBe('array');
+  });
+
+  it('OpenAI 503 on a route with its own loop: no more attempts than on Gemini (3 inner x 3 outer)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      chatStatus = 503;
+      const pending = post(mangaSplit, { scenes: [{ sceneTitle: 'Pier', clips: [{ imagePrompt: 'Haneul at the pier' }] }] });
+      await vi.runAllTimersAsync();
+      const out = await pending;
+      expect(out.status).toBe(500);
+      expect(chatCalls()).toHaveLength(9);
+      expect(String(out.data.error)).toMatch(/overloaded/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('datasets: a routing setting that cannot be followed answers JSON 500; the missing key names the provider', async () => {
+    vi.stubEnv('JUDGE_PROVIDER', 'mistral');
+    const bad = await post(datasetEvaluate, { sourceText: 'x', adaptedScenes: [], characters: [] });
+    expect(bad.status).toBe(500);
+    expect(String(bad.data.error)).toMatch(/JUDGE_PROVIDER/);
+    vi.stubEnv('JUDGE_PROVIDER', '');
+    vi.stubEnv('OPENAI_API_KEY', '');
+    vi.stubEnv('AI_DEFAULT_PROVIDER', 'openai');
+    const keyless = await post(datasetRepair, { sourceText: 'x', adaptedScenes: [], characters: [] });
+    expect(keyless).toEqual({ status: 500, data: { error: 'OPENAI_API_KEY is not configured' } });
+    const bg = await post(bgAnalyze, { text: 'x' });
+    expect(bg.data.error).toBe('OPENAI_API_KEY is not configured');
+  });
+});
+

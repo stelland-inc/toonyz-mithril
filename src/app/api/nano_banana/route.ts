@@ -1,7 +1,8 @@
 import type { Part } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
-import { callImage, imageApiKey } from '@/lib/ai/imageRouter';
+import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
+import { isAdultRequest } from '@/lib/ai/routing';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
 
@@ -27,6 +28,8 @@ interface RequestBody {
   references?: ImageReferencesPayload;
   aspectRatio: string;
   customApiKey?: string;
+  /** 12-17: true for an adult (NSFW) project; its pictures stay on Gemini (also the X-Mithril-Adult header). */
+  isNsfw?: boolean;
 }
 
 /**
@@ -37,12 +40,13 @@ async function generateImage(
   prompt: string,
   references: ImageReferencesPayload | undefined,
   aspectRatio: string,
-  customApiKey?: string
+  customApiKey?: string,
+  adult = false
 ): Promise<string> {
   // Use custom API key if provided, otherwise fall back to environment variable
-  const apiKey = imageApiKey(TASK, MODEL, customApiKey);
+  const apiKey = imageApiKey(TASK, MODEL, customApiKey, adult);
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured");
+    throw new Error(imageKeyMissingMessage(TASK, MODEL, adult));
   }
   const parts: Part[] = [];
   const backgrounds = references?.backgrounds || [];
@@ -79,6 +83,7 @@ async function generateImage(
     // This model supports both text-to-image and image-to-image (editing).
     const { response, route } = await callImage(TASK, {
       geminiApiKey: customApiKey,
+      adult,
       params: {
         model: MODEL,
         contents: {
@@ -147,7 +152,8 @@ export async function POST(request: NextRequest) {
       prompt || "",
       references,
       aspectRatio || "16:9",
-      customApiKey
+      customApiKey,
+      isAdultRequest(request.headers, body)
     );
 
     try {

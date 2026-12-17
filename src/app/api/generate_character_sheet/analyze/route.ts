@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
-import { callText, textApiKey } from '@/lib/ai/textRouter';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { ACTIVE_CHARACTER_SHEET_PROMPT, characterAnalyzeV2 } from "@/lib/ai/prompts/character-sheet";
 import { enforceSourceGender } from "@/lib/ai/sourceGender";
 import { findSourceFact, sanitizeSourceFacts } from "@/app/api/generate_prop_sheet/detect/sourceFacts";
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
     const apiKey = textApiKey(TASK, MODEL);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }

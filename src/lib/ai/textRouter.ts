@@ -5,10 +5,11 @@
  * `config.systemInstruction`, `config.responseSchema`, ...). The task's route (`routing.ts`) decides who answers:
  *
  * - Gemini: the same `callGeminiText` call as before, with its retries, so a Gemini server behaves exactly as it did.
- * - OpenAI: one Chat Completions call (no retry; a route that loops already calls again). The request is translated
- *   (system and user messages, pictures as `image_url` data URLs, the schema as strict `json_schema`, reasoning effort,
- *   no temperature for gpt-6*), and the answer comes back as a Gemini `GenerateContentResponse`, so the route reads
- *   `.text`, `.candidates` and `.usageMetadata` unchanged.
+ * - OpenAI: a Chat Completions call, retried on a rate limit or server error exactly as `callGeminiText` retries
+ *   (`maxRetries` attempts, 2 s doubling), so a route's own loop multiplies no further than before. The request is
+ *   translated (system and user messages, pictures as `image_url` data URLs, the schema as strict `json_schema`,
+ *   reasoning effort, no temperature for reasoning models), and the answer comes back as a Gemini
+ *   `GenerateContentResponse`, so the route reads `.text`, `.candidates` and `.usageMetadata` unchanged.
  *
  * Every attempt is reported (`attempts`, CONTRACTS §6) with the provider's own usage breakdown, so cost can be booked
  * per attempt. A provider never falls back to the other one.
@@ -18,7 +19,7 @@ import { GenerateContentResponse, type GenerateContentParameters } from '@google
 import { callGeminiText, normalizeGeminiError, type GeminiCallMeta } from '@/lib/ai/gemini';
 import { dropOptionalNulls, ROOT_KEY, toOpenAISchema } from '@/lib/ai/jsonSchema';
 import { generateCorrelationId, logAICall } from '@/lib/ai/logger';
-import { providerApiKey, resolveTextRoute, type AiProvider, type TextRoute } from '@/lib/ai/routing';
+import { keyEnvName, providerApiKey, resolveTextRoute, type AiProvider, type TextRoute } from '@/lib/ai/routing';
 
 const CHAT_URL = 'https://api.openai.com/v1/chat/completions';
 
@@ -56,7 +57,8 @@ export interface TextRequest {
   params: GenerateContentParameters;
   /** A caller-supplied Gemini key. Used only when the task runs on Gemini (it is never sent to OpenAI). */
   geminiApiKey?: string | null;
-  /** Gemini only: today's retry settings of `callGeminiText`. OpenAI always makes one attempt. */
+  /** `callGeminiText`'s retry settings (attempts in all, default 3; first delay, default 2 s), honoured by both
+   *  providers for rate limits and server errors. */
   maxRetries?: number;
   initialDelayMs?: number;
   meta?: GeminiCallMeta;
@@ -71,7 +73,7 @@ export interface TextResult {
   route: TextRoute;
   /** The usage of the attempt that answered. */
   usage: AiUsage;
-  /** Every attempt this call made, in order (Gemini may retry; OpenAI makes one). */
+  /** Every attempt this call made, in order (retries included). */
   attempts: AiAttempt[];
 }
 
@@ -90,14 +92,23 @@ export class OpenAITextError extends Error {
 
 const QUOTA_CODES = ['insufficient_quota', 'credit_balance_exhausted', 'billing_hard_limit_reached'];
 
-/** Whether the model takes a custom temperature / top_p: gpt-6* (and o-series reasoning models) reject them. */
-export function acceptsSampling(model: string): boolean {
-  return !/^(gpt-6|o\d)/i.test(model);
+/**
+ * Whether a call may carry a custom temperature / top_p. OpenAI's reasoning models reject them (gpt-6* per the live
+ * probe; gpt-5* and the o-series the same way), and so does any call that sends a reasoning effort.
+ */
+export function acceptsSampling(model: string, reasoningEffort?: string): boolean {
+  if (reasoningEffort) return false;
+  return !/^(gpt-5|gpt-6|o\d)/i.test(model);
 }
 
 /** The key the task's provider would use, or undefined when it is missing (the routes check this before calling). */
 export function textApiKey(task: string, geminiModel: string, customGeminiKey?: string | null): string | undefined {
   return providerApiKey(resolveTextRoute(task, geminiModel).provider, customGeminiKey);
+}
+
+/** "<KEY> is not configured" for the provider the task runs on, for a route's missing-key answer. */
+export function textKeyMissingMessage(task: string, geminiModel: string): string {
+  return `${keyEnvName(resolveTextRoute(task, geminiModel).provider)} is not configured`;
 }
 
 /** Send one text task to the provider its route names. Throws the provider's error, as `callGeminiText` did. */
@@ -294,7 +305,7 @@ export function buildChatBody(route: TextRoute, params: GenerateContentParameter
   const messages = toChatMessages(params.contents, config.systemInstruction);
   const body: Record<string, unknown> = { model: route.model, messages };
   if (route.reasoningEffort) body.reasoning_effort = route.reasoningEffort;
-  if (acceptsSampling(route.model)) {
+  if (acceptsSampling(route.model, route.reasoningEffort)) {
     if (typeof config.temperature === 'number') body.temperature = config.temperature;
     if (typeof config.topP === 'number') body.top_p = config.topP;
   }
@@ -392,6 +403,15 @@ function geminiShaped(reply: ChatReply, usage: AiUsage, responseSchema: unknown)
   return response;
 }
 
+/** Whether an OpenAI failure is worth another attempt on the same provider: a rate limit (not an exhausted quota) or
+ *  a server error, the cases `callGeminiText` retries for Gemini. A network error is not retried: the request may
+ *  have been processed, and a second one could be paid twice. */
+export function isRetryableOpenAIError(error: OpenAITextError): boolean {
+  if (error.status === null) return false;
+  if (error.status === 429) return !QUOTA_CODES.includes(error.code || '');
+  return error.status >= 500;
+}
+
 async function callOpenAI(
   route: TextRoute,
   request: TextRequest,
@@ -400,10 +420,10 @@ async function callOpenAI(
 ): Promise<TextResult> {
   const key = providerApiKey('openai');
   if (!key) throw new Error('OPENAI_API_KEY is not set: OpenAI cannot answer this request.');
-  const body = buildChatBody(route, request.params);
+  const body = JSON.stringify(buildChatBody(route, request.params));
   const { meta } = request;
   const callId = generateCorrelationId();
-  const started = new Date();
+  const callStart = Date.now();
   const log = (fields: { status: 'success' | 'error'; error?: string; inputTokens?: number; outputTokens?: number }) =>
     logAICall({
       callId,
@@ -413,64 +433,82 @@ async function callOpenAI(
       stage: meta?.stage,
       promptVersion: meta?.promptVersion,
       model: route.model,
-      latencyMs: Date.now() - started.getTime(),
+      latencyMs: Date.now() - callStart,
       ...fields,
     });
-  const fail = (error: OpenAITextError) => {
-    record({
-      attempt: 1,
-      provider: 'openai',
-      model: route.model,
-      status: 'failed',
-      usage: null,
-      error: error.message,
-      http_status: error.status,
-      request_id: error.requestId,
-      started_at: started.toISOString(),
-      ended_at: new Date().toISOString(),
-    });
-    log({ status: 'error', error: error.message });
-    return error;
-  };
 
-  let reply: Response;
-  try {
-    reply = await fetch(CHAT_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch (error) {
-    throw fail(new OpenAITextError(`OpenAI text network error: ${String((error as Error)?.message ?? error)}`, null, null, null));
+  // The same attempts and backoff as `callGeminiText` (maxRetries counts every attempt, default 3; 2 s doubling), so
+  // a route's own loop around this call multiplies to no more attempts than it made on Gemini.
+  const maxAttempts = Math.max(1, request.maxRetries ?? 3);
+  let delay = request.initialDelayMs ?? 2000;
+  for (let attempt = 1; ; attempt += 1) {
+    const started = new Date();
+    const failed = (error: OpenAITextError): OpenAITextError => {
+      record({
+        attempt,
+        provider: 'openai',
+        model: route.model,
+        status: 'failed',
+        usage: null,
+        error: error.message,
+        http_status: error.status,
+        request_id: error.requestId,
+        started_at: started.toISOString(),
+        ended_at: new Date().toISOString(),
+      });
+      return error;
+    };
+
+    let error: OpenAITextError;
+    try {
+      const reply = await fetch(CHAT_URL, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body,
+      });
+      const requestId = reply.headers.get('x-request-id');
+      const json = (await reply.json().catch(() => ({}))) as ChatReply;
+      if (reply.ok) {
+        const usage = openaiUsage(json, route.model, requestId || json.id || null);
+        record({
+          attempt,
+          provider: 'openai',
+          model: usage.model,
+          status: 'completed',
+          usage,
+          error: null,
+          http_status: reply.status,
+          request_id: usage.request_id,
+          started_at: started.toISOString(),
+          ended_at: new Date().toISOString(),
+        });
+        log({ status: 'success', inputTokens: usage.input_tokens, outputTokens: usage.output_tokens });
+        const config = (request.params.config || {}) as GeminiConfig;
+        return { response: geminiShaped(json, usage, config.responseSchema), route, usage, attempts };
+      }
+      const code = json.error?.code || json.error?.type || String(reply.status);
+      const quota = QUOTA_CODES.includes(code);
+      error = failed(
+        new OpenAITextError(
+          `OpenAI text ${reply.status} ${code}: ${quota ? 'quota exceeded. ' : ''}${(json.error?.message || '').slice(0, 300)}`,
+          reply.status,
+          code,
+          requestId
+        )
+      );
+    } catch (thrown) {
+      error = failed(
+        new OpenAITextError(`OpenAI text network error: ${String((thrown as Error)?.message ?? thrown)}`, null, null, null)
+      );
+    }
+
+    if (attempt >= maxAttempts || !isRetryableOpenAIError(error)) {
+      log({ status: 'error', error: error.message });
+      throw error;
+    }
+    const stageLabel = meta?.stage ? ` [${meta.stage}]` : '';
+    console.warn(`OpenAI${stageLabel}: attempt ${attempt} failed (${error.status}). Retrying in ${delay}ms...`);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay *= 2;
   }
-  const requestId = reply.headers.get('x-request-id');
-  const json = (await reply.json().catch(() => ({}))) as ChatReply;
-  if (!reply.ok) {
-    const code = json.error?.code || json.error?.type || String(reply.status);
-    const quota = QUOTA_CODES.includes(code);
-    throw fail(
-      new OpenAITextError(
-        `OpenAI text ${reply.status} ${code}: ${quota ? 'quota exceeded. ' : ''}${(json.error?.message || '').slice(0, 300)}`,
-        reply.status,
-        code,
-        requestId
-      )
-    );
-  }
-  const usage = openaiUsage(json, route.model, requestId || json.id || null);
-  record({
-    attempt: 1,
-    provider: 'openai',
-    model: usage.model,
-    status: 'completed',
-    usage,
-    error: null,
-    http_status: reply.status,
-    request_id: usage.request_id,
-    started_at: started.toISOString(),
-    ended_at: new Date().toISOString(),
-  });
-  log({ status: 'success', inputTokens: usage.input_tokens, outputTokens: usage.output_tokens });
-  const config = (request.params.config || {}) as GeminiConfig;
-  return { response: geminiShaped(json, usage, config.responseSchema), route, usage, attempts };
 }

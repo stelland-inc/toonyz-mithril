@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import type { CharacterEvaluation } from "@/components/Mithril/services/datasets/types";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
@@ -17,8 +17,15 @@ interface EvaluateRequest {
 }
 
 export async function POST(request: NextRequest) {
-  if (!textApiKey(TASK, MODEL)) {
-    return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
+  // Routing and the key are checked inside a try, so a routing setting that cannot be followed answers JSON 500.
+  try {
+    if (!textApiKey(TASK, MODEL)) {
+      return NextResponse.json({ error: textKeyMissingMessage(TASK, MODEL) }, { status: 500 });
+    }
+  } catch (err) {
+    Sentry.captureException(err);
+    console.error("[datasets] AI routing error:", err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : "AI routing error" }, { status: 500 });
   }
 
   const body: EvaluateRequest = await request.json();
@@ -112,7 +119,7 @@ Evaluate each character's want and need fields. Return JSON.`;
     return NextResponse.json({ perCharacter: data.perCharacter ?? [] });
   } catch (err) {
     Sentry.captureException(err);
-    console.error("[datasets/evaluate] Gemini error:", err);
+    console.error("[datasets/evaluate] AI error:", err);
     return NextResponse.json({ error: "Evaluation failed" }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeGeminiError } from "@/lib/ai/gemini";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { propNameV1 } from "@/lib/ai/prompts/prop-name";
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
 
     const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
-      return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
+      return NextResponse.json({ error: textKeyMissingMessage(TASK, MODEL) }, { status: 500 });
     }
 
     const prompt = propNameV1.render({ description, category, language: language === "ko" || language === "en" ? language : undefined });
