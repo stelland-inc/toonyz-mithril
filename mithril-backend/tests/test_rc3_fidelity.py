@@ -690,3 +690,47 @@ async def test_the_refusal_message_names_each_point(monkeypatch):
         await route.put_rc3_fidelity(_put(route, required_moments=moments), SimpleNamespace(uid="u1"))
     message = caught.value.detail["message"]
     assert "Point 2 (“배신자가 있다”)" in message and "Point 3" in message and "Point 1" not in message
+
+
+# --- a source that writes glossary IDs instead of names (#1147 D13) ---
+
+ID_NAMES = {"C_LEON_PRESENT": "레온", "C_ELISA_PRESENT": "엘리사 오베른", "L_HALL_PRESENT": "연회장"}
+ID_SOURCE = ("“어미가 미안하다, C_LEON_PRESENT.”\n\n“C_ELISA_PRESENT를 L_HALL_PRESENT에서 보았다.”\n\n"
+             "C_LEON_PRESENT은 어미를 고쳐 주고 싶었다.")
+ID_LINES = script(beat("B1", "어미가 미안하다, 레온.", ["P0001"]), beat("B2", "엘리사를 연회장에서 보았다.", ["P0002"]),
+                  beat("B3", "엘리사 오베른을 연회장에서 보았다.", ["P0002"]), beat("B4", "레온은 어미를 고쳐 주고 싶었다.", ["P0003"]),
+                  beat("B5", "어미가 미안하다, 카이든.", ["P0001"]))
+
+
+def test_a_name_the_source_writes_as_an_id_gives_no_warning():
+    paragraphs = [{"id": f"P{n:04d}", "text": t} for n, t in enumerate(ID_SOURCE.split("\n\n"), 1)]
+    found = [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs, ID_NAMES)]
+    # B3 keeps the source's particle (를), so a changed one is still reported, like any changed word. B4 is narration,
+    # B5 another person's name.
+    assert found == ["B3", "B4", "B5"]
+    assert "B1" in [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs)]  # without the names
+
+
+@pytest.mark.asyncio
+async def test_the_page_reads_the_names_of_a_source_with_ids(monkeypatch):
+    from app.api.routes import rc3_fidelity as route
+
+    async def download(key, **_):
+        return ID_SOURCE
+
+    async def get_run(project_id, run_id):
+        return {"source": {"s3Key": "k", "sourceRevision": "rev-2"}, "storyPack": {"entities": []}, "script": ID_LINES}
+
+    async def get_data(project_id):
+        return {"glossary": [{"name": name, "type": "CHARACTER", "variants": [{"id": i}]} for i, name in ID_NAMES.items()]}
+
+    stored = _contract([], [_point(refs=("P0003",))],
+                       story={"sourceRevision": "rev-2", "textDigest": fid.text_digest(ID_SOURCE)})
+    service = _made_up_service(stored)
+    service.get_run = get_run
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    monkeypatch.setattr(route, "get_id_converter_service", lambda: SimpleNamespace(get_data=get_data))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert [x["beat_id"] for x in out["madeUpLines"]] == ["B3", "B4", "B5"]

@@ -156,6 +156,25 @@ def _norm(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFC", text) if c not in _NOISE_CHARS).lower()
 
 
+_SOURCE_ID = re.compile(r"(?<![A-Za-z0-9_])[A-Z]_[A-Z0-9_]*[A-Z0-9]")
+
+
+def writes_ids(text: str | None) -> bool:
+    """Whether the source names its characters and places by glossary ID (``C_LEON_PRESENT``)."""
+    return bool(_SOURCE_ID.search(text or ""))
+
+
+def _with_names(text: str, names: dict[str, str]) -> list[str]:
+    """The text with each known ID written as its name, in the forms a line can use: the whole name, its first word
+    and its last (“엘리사 오베른” is also “엘리사”). An unknown ID stays."""
+    if not names or not writes_ids(text):
+        return [text]
+    forms = (lambda n: n, lambda n: n.split()[0], lambda n: n.split()[-1])
+    return list(dict.fromkeys(
+        _SOURCE_ID.sub(lambda m: form(names[m[0]]) if (names.get(m[0]) or "").strip() else m[0], text)  # noqa: B023
+        for form in forms))
+
+
 def source_quotes(paragraphs: list[dict[str, str]]) -> str:
     """The source's own quoted lines, normalised and joined. The paragraphs are joined first and the quotes read after,
     because a quote can run over several paragraphs (a line break inside a quote is a cut of the source, not its end).
@@ -183,14 +202,19 @@ def _sentences(text: str) -> list[str]:
     return [p for p in parts if p]
 
 
-def made_up_lines(script: dict[str, Any] | None, paragraphs: list[dict[str, str]]) -> list[dict[str, str]]:
+def made_up_lines(
+    script: dict[str, Any] | None, paragraphs: list[dict[str, str]], names: dict[str, str] | None = None
+) -> list[dict[str, str]]:
     """The spoken lines of a script that are not in the source's own quotes: ``[{beat_id, text}]`` (#1147 D13, R12).
 
     A line is the source's own when every sentence of it (cut at sentence ends and at ellipses) is inside one quote of
     the source, so a whole or cut line, and one that runs over several paragraphs, give no warning. A sentence that is
     only a ``…`` or a few characters is skipped: it is a breath, not a claim. Voice-over is not spoken, so it is never
-    listed. Unlike ``DIALOGUE_INVENTED``, a beat whose cited paragraphs have no quote is judged too. Advice only."""
-    quotes = source_quotes(paragraphs).split("|")
+    listed. Unlike ``DIALOGUE_INVENTED``, a beat whose cited paragraphs have no quote is judged too. Advice only.
+
+    ``names`` (ID to name) is for a source that writes IDs: the script says “레온” where it has ``C_LEON_PRESENT``."""
+    joined = "".join(p.get("text") or "" for p in paragraphs)
+    quotes = [q for text in _with_names(joined, names or {}) for q in source_quotes([{"text": text}]).split("|")]
     found = []
     for beat in _beats(script):
         if beat.get("kind") != "dialogue" or beat.get("delivery") != "spoken":

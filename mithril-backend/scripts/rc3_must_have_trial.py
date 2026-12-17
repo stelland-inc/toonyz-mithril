@@ -120,7 +120,7 @@ def reader_text(run: dict[str, Any], points: list[tuple[str, str, str]]) -> str:
 def counts(run: dict[str, Any]) -> dict[str, Any]:
     script = run.get("script")
     calls = run.get("calls") or []
-    new = new_spoken_lines(script, run.get("paragraphs") or [])
+    new = new_spoken_lines(script, run.get("paragraphs") or [], run.get("names"))
     return {
         "status": run.get("status"), "new_spoken_lines": len(new), "new_spoken": new,
         "voiceover_lines": len(voiceover_lines(script)), "check_errors": run.get("checkErrors") or [],
@@ -219,6 +219,7 @@ ARM_SETTINGS = {  # arm -> points, rule, voice-over
 
 async def one_run(datas: dict[str, dict[str, Any]], arm: str, ask: Any) -> dict[str, Any]:
     from app.core import rc3_script_step as step
+    from app.core.rc3_script import glossary_entries
 
     count, rule, voiceover = ARM_SETTINGS[arm]
     story = "second" if arm in SECOND else "first"
@@ -229,6 +230,7 @@ async def one_run(datas: dict[str, dict[str, Any]], arm: str, ask: Any) -> dict[
     if not understood.blocked:
         fields.update((await step.adapt(inputs, prepared, understood, ask)).fields)
     return {"arm": arm, "brief": prepared.brief, "contract": inputs.fidelity_contract, "paragraphs": prepared.paragraphs,
+            "names": {e["id"]: e["name"] for e in glossary_entries(inputs.glossary)},
             "template": inputs.script_template.id, **fields}
 
 

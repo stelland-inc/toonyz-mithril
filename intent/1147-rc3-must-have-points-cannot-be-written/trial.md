@@ -32,6 +32,17 @@ With voice-over allowed, the rule works on this part. With voice-over off, N1 fa
 made-up dialogue). After seeing the result, rafiisakh-io, and joonghoshin-ux as passed on by rafiisakh-io, accepted 1 of 5 in N1
 if the page warns the PD about such lines (spec D13). The rule's text was not changed.
 
+## Second story (prepared 2026-12-17, not run)
+
+- Part 2 of sandbox project `mJAIrIoSgLEMrrXw3yvl`, one point, frozen in `.rc3_eval/second_story/input.json` (git-ignored).
+  Still needed: the PD's confirmation of the point, and a spending cap.
+- The point is said only in narration. The project's saved script (voice-over off, no point) lost half of it and made up a
+  spoken line for the rest.
+- The part is about 16,000 characters; Part 4 is about 1,000. A failure can come from the length, not the rule.
+- That project's runs saved no settings, so the first story's settings are used. The brief and the model are its own.
+- This source writes names as glossary IDs, so the count of new spoken lines now reads them as names. The counts of #1143's
+  saved scripts are unchanged.
+
 ## Limits
 
 - Five scripts per arm is a smoke test. 1 of 5 fits a true rate anywhere from about 1% to 70%.

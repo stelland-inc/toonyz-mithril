@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access
 from app.core import rc3_fidelity, rc3_script
-from app.services.firestore import get_rc3_run_service
+from app.services.firestore import get_id_converter_service, get_rc3_run_service
 from app.services.s3 import download_text_object
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,13 @@ async def _source(run: dict[str, Any]) -> tuple[str | None, list[dict[str, str]]
     return text, rc3_script.split_paragraphs(text, rc3_script.paragraph_split_mode(run))
 
 
+async def _names(project_id: str, run: dict[str, Any]) -> dict[str, str]:
+    """ID to name: the glossary's (places and items too), then the run's own characters."""
+    glossary = ((await get_id_converter_service().get_data(project_id)) or {}).get("glossary") or []
+    return {**{e["id"]: e["name"] for e in rc3_script.glossary_entries(glossary)},
+            **rc3_script.entity_names(run.get("storyPack") or {})}
+
+
 @router.get("")
 async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index: int = 0, run_id: str | None = None) -> dict:
     # SR-3 (Phase 0, P0-5): the answer holds the run's source paragraphs; the project's owner or an admin only.
@@ -94,7 +101,8 @@ async def get_rc3_fidelity(project_id: str, user: AuthenticatedUser, part_index:
             )
             # #1147 D13: advice only, and only for a run whose contract applies and has must-have points.
             if rc3_fidelity.has_must_have_points(usable):
-                made_up = rc3_fidelity.made_up_lines(run["script"], paragraphs)
+                names = await _names(project_id, run) if rc3_fidelity.writes_ids(text) else {}
+                made_up = rc3_fidelity.made_up_lines(run["script"], paragraphs, names)
     return {"contract": contract, "skipped": skipped, "candidates": candidates, "verbatim": verbatim,
             "restorable": restorable, "madeUpLines": made_up}
 
