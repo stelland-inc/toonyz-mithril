@@ -355,8 +355,22 @@ async def test_anthropic_gets_full_schema_and_no_schema_format(env):
 
 
 @pytest.mark.asyncio
-async def test_openai_is_refused_without_a_provider_call(env):
+async def test_openai_run_uses_each_stage_task_model(env):
+    """12-17 (OpenAI migration): OpenAI is an RC3 provider now (it was refused before). Each stage takes its own task
+    model and effort from ``app.core.model_routing``: story understanding and the script are Sol at medium effort."""
     env.job.llm_provider = "openai"
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["status"] != "failed"
+    assert [c["model"] for c in env.provider.calls] == ["gpt-6.2-sol", "gpt-6.2-sol"]
+    assert [c.get("reasoning_effort") for c in env.provider.calls] == ["medium", "medium"]
+    assert "temperature" not in env.provider.calls[0]
+    assert env.runs.doc["model"]["provider"] == "openai"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_provider_is_refused_without_a_provider_call(env):
+    env.job.llm_provider = "mistral"
     result = await _run(env, [])
 
     assert result["status"] == "failed"

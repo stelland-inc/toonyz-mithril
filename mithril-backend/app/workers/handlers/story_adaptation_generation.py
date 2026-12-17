@@ -27,7 +27,12 @@ from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
 from app.core.original_dialogue import annotate_glossary_id_leaks, annotate_non_id_characters
 from app.core.output_degeneration import find_degeneration, sanitize
-from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
+from app.core.llm_stage_selection import (
+    resolve_max_output_tokens,
+    resolve_stage_llm,
+    stage_effort,
+    with_effort,
+)
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
@@ -208,7 +213,8 @@ async def _generate_scene_reasoning(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
-        provider = get_llm_provider(resolved_provider_id)
+        provider = with_effort(get_llm_provider(resolved_provider_id),
+                               stage_effort("story_adaptation_reasoning", resolved_provider_id, model))
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
@@ -254,7 +260,8 @@ async def _generate_clip_emotion_progression(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
-        provider = get_llm_provider(resolved_provider_id)
+        provider = with_effort(get_llm_provider(resolved_provider_id),
+                               stage_effort("story_adaptation_reasoning", resolved_provider_id, model))
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
@@ -304,7 +311,8 @@ async def _generate_action_script(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
-        provider = get_llm_provider(resolved_provider_id)
+        provider = with_effort(get_llm_provider(resolved_provider_id),
+                               stage_effort("story_adaptation_reasoning", resolved_provider_id, model))
         cliffhanger_sentence = getattr(job, "cliffhanger_sentence", None)
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
@@ -372,7 +380,8 @@ async def _generate_direction(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
-        provider = get_llm_provider(resolved_provider_id)
+        provider = with_effort(get_llm_provider(resolved_provider_id),
+                               stage_effort("story_adaptation_reasoning", resolved_provider_id, model))
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
@@ -453,7 +462,8 @@ async def _generate_global_context(
             "story_adaptation_reasoning", settings.story_adaptation_llm_provider,
             settings.story_adaptation_reasoning_llm_model, getattr(job, "llm_provider", None),
         )
-        provider = get_llm_provider(resolved_provider_id)
+        provider = with_effort(get_llm_provider(resolved_provider_id),
+                               stage_effort("story_adaptation_reasoning", resolved_provider_id, model))
         raw_data, _u = await _guarded_structured(
             lambda: provider.generate_structured(
                 model,
@@ -1609,7 +1619,8 @@ async def process_story_adaptation(
         for attempt in range(max_retries):
             attempt_degeneration: list[dict] = []
             try:
-                provider = get_llm_provider(resolved_provider_id)
+                provider = with_effort(get_llm_provider(resolved_provider_id),
+                                       stage_effort("story_adaptation", resolved_provider_id, model))
                 # max_retries=1: this handler owns the surrounding retry loop.
                 raw_data, _u = await _guarded_structured(
                     lambda: provider.generate_structured(

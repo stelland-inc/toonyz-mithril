@@ -23,7 +23,12 @@ from app.core.clip_provenance import (
 )
 from app.core.direction_grammar import get_pattern
 from app.core.original_dialogue import annotate_glossary_id_leaks
-from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
+from app.core.llm_stage_selection import (
+    resolve_max_output_tokens,
+    resolve_stage_llm,
+    stage_effort,
+    with_effort,
+)
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -1244,7 +1249,8 @@ async def _generate_template_storyboard_with_gemini(
         "storyboard", settings.storyboard_llm_provider,
         settings.storyboard_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_resolved_provider_id)
+    provider = with_effort(get_llm_provider(_resolved_provider_id),
+                           stage_effort("storyboard", _resolved_provider_id, _resolved_model))
     source_text = job.source_text or ""
     genre = job.genre_hint or None
     total_slots = len(template.slots)
@@ -2133,7 +2139,8 @@ async def _derive_clip_variants(
         "storyboard_derive", settings.storyboard_derive_llm_provider,
         settings.storyboard_derive_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_derive_provider_id)
+    provider = with_effort(get_llm_provider(_derive_provider_id),
+                           stage_effort("storyboard_derive", _derive_provider_id, _derive_model))
 
     derived_list = None
     usage = Usage(0, 0, 0)
@@ -2217,7 +2224,8 @@ async def _generate_storyboard_with_gemini(
         "storyboard", settings.storyboard_llm_provider,
         settings.storyboard_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_resolved_provider_id)
+    provider = with_effort(get_llm_provider(_resolved_provider_id),
+                           stage_effort("storyboard", _resolved_provider_id, _resolved_model))
 
     # Determine exact clip count — adapted_scenes takes priority, then clip_count, then target_time
     adapted_scenes_list = getattr(job, "adapted_scenes", None) or []
@@ -2558,7 +2566,8 @@ async def _generate_trailer_storyboard_with_gemini(
         "storyboard", settings.storyboard_llm_provider,
         settings.storyboard_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_resolved_provider_id)
+    provider = with_effort(get_llm_provider(_resolved_provider_id),
+                           stage_effort("storyboard", _resolved_provider_id, _resolved_model))
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
     common_rules = settings.common_prompt_rules_enabled  # #977: read once per job

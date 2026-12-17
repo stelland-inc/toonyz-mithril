@@ -283,7 +283,7 @@ async def test_media_needs_the_gemini_provider(calls):
     async def update(fields):
         return None
 
-    with pytest.raises(rc3_calls.RunStoppedError, match="needs the gemini provider"):
+    with pytest.raises(rc3_calls.RunStoppedError, match="needs the gemini or openai provider"):
         await rc3_calls.call_stage(
             rc3_calls.CallRecorder("rc3/p1/x", update), provider=Vision([]), provider_id="anthropic",
             model="m", api_key="k", template=ACTIVE_RC3_VISUAL_QA_PROMPT, stage="rc3_visual_qa",

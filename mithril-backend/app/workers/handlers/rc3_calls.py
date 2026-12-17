@@ -11,12 +11,14 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
+from app.core.model_routing import Route, route_for, route_on, task_configured
 from app.prompts.registry import ENGLISH_TEMPLATES
+from app.providers.llm.base import CALL_ATTEMPTS
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.cost_ledger import ledger_scope as cost_ledger_scope
 from app.services.credits import get_credits_service, get_text_cost
@@ -25,7 +27,52 @@ from app.services.s3 import upload_json_object
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_PROVIDERS = ("gemini", "anthropic")
+# 12-17 (OpenAI migration): OpenAI joins. A run records the provider and model that wrote it (Step 2), and Steps 4-6
+# keep that provider; on OpenAI each stage then takes its own task's model and effort (``stage_route``).
+SUPPORTED_PROVIDERS = ("gemini", "anthropic", "openai")
+# Providers that take pictures and clips with the user text (Anthropic's path here is text only).
+MEDIA_PROVIDERS = ("gemini", "openai")
+
+# 12-17: every RC3 stage name -> its routed task (``app.core.model_routing``). A stage not listed (the Bible view
+# check and read, whose paid plan fixes the model and the price the PD approved) runs on exactly what its caller
+# passes. A caller may also name the task itself (``task=``), e.g. a visual check's escalation.
+RC3_STAGE_TASKS: dict[str, str] = {
+    "rc3_story_understanding": "story_understanding",
+    "rc3_adaptation_script": "story_adaptation",
+    "rc3_direction": "direction_analysis",
+    "rc3_direction_editor": "direction_analysis",
+    "rc3_staging": "direction_analysis",
+    "rc3_storyboard": "storyboard_writing",
+    "rc3_video_request": "storyboard_writing",
+    "rc3_semantic_review": "content_review",
+    "rc3_visual_qa": "visual_qa",
+    "rc4_visual_facts": "visual_qa",
+    "rc3_identity_crop": "visual_qa_character",
+    "rc4_identity_drift_crop": "visual_qa_character",
+    "rc3_sheet_card": "visual_qa_character",
+    "rc3_people_check": "visual_qa_location",
+    "rc3_place_record": "visual_qa_location",
+}
+
+
+def stage_route(stage: str, provider_id: str, model: str, task: str | None = None) -> Route:
+    """The provider, model and effort one RC3 call runs on.
+
+    The caller's ``(provider_id, model)`` is the run's (or the check's) choice. The stage's task decides only where
+    that choice is OpenAI's (each stage then takes its own owner model and effort: Sol writes, Astra directs, Terra
+    checks) or where ``<TASK>_PROVIDER``/``<TASK>_MODEL`` is set. A Gemini or Anthropic run keeps exactly its
+    model, so ``AI_DEFAULT_PROVIDER=gemini`` changes nothing and an old run finishes on the provider that started it.
+    """
+    task = task or RC3_STAGE_TASKS.get(stage)
+    if task is None:
+        return Route(stage, provider_id, model, None, None)
+    if task_configured(task):
+        return route_for(task)
+    if provider_id == "openai":
+        return route_on(task, "openai")
+    return Route(task, provider_id, model, None, None)
+
+
 # Output ceiling asked for on every call; clamped per model by resolve_max_output_tokens.
 MAX_OUTPUT_TOKENS = 65536
 # Gemini only: send the package schema through `response_json_schema`. Fallback if the
@@ -558,6 +605,10 @@ class StageCall:
     usage: dict[str, int] | None
     latency_ms: int
     error: str | None
+    # 12-17: what the call ran on (after ``stage_route``) and the provider's attempts (CONTRACTS §6), for the ledger.
+    provider_id: str = ""
+    model: str = ""
+    attempts: list[dict[str, Any]] = field(default_factory=list)
 
 
 async def ask_stage(
@@ -573,8 +624,23 @@ async def ask_stage(
     schema: dict[str, Any] | None = None,
     validator: Callable[[Any], list[str]] | None = None,
     media: list[tuple[bytes, str]] | None = None,
+    task: str | None = None,
 ) -> StageCall:
-    """Render, call the provider, check the schema. Books, records and raises nothing (#1078 S5)."""
+    """Render, call the provider, check the schema. Books, records and raises nothing (#1078 S5).
+
+    12-17: the call runs where ``stage_route`` sends it (``task`` names the routed task when the stage alone does
+    not); ``StageCall.provider_id``/``model`` say what it ran on and ``attempts`` holds the provider's attempts."""
+    route = stage_route(stage, provider_id, model, task)
+    if media and route.provider != "gemini" and provider_id == "gemini" and any(
+            str(mime).startswith("video/") for _, mime in media):
+        # A clip needs Gemini (Chat Completions takes no video): the caller's Gemini call stands, said in the log.
+        logger.info(f"[RC3] {stage}: a video attachment keeps {model} on gemini (the route says {route.provider})")
+        route = Route(route.task, provider_id, model, None, None)
+    if route.provider != provider_id:
+        from app.providers.llm import get_llm_provider
+
+        provider = get_llm_provider(route.provider)
+    provider_id, model = route.provider, route.model
     system_text = template.render()
     user_text = json.dumps(payload, ensure_ascii=False)
     extra: dict[str, Any] = {"schema_format": GEMINI_SCHEMA_FORMAT} if provider_id == "gemini" else {}
@@ -595,16 +661,25 @@ async def ask_stage(
     }
     if media:
         request["media"] = [{"mimeType": mime, "bytes": len(data)} for data, mime in media]
+    if route.reasoning_effort is not None:
+        request["reasoningEffort"] = route.reasoning_effort
+        extra["reasoning_effort"] = route.reasoning_effort
 
     started = time.monotonic()
     reply: Any = None
     usage: dict[str, int] | None = None
     error: str | None = None
+    attempts: list[dict[str, Any]] = []
+    # CONTRACTS §6: the provider records its attempts here (through CALL_ATTEMPTS, so the call's arguments stay exactly
+    # as before: the off-baseline goldens hash them).
+    attempts_token = CALL_ATTEMPTS.set(attempts)
     try:
-        if media and provider_id != "gemini":
-            raise ValueError(f"attached media needs the gemini provider, not {provider_id}")
+        if media and provider_id not in MEDIA_PROVIDERS:
+            raise ValueError(f"attached media needs the gemini or openai provider, not {provider_id}")
         reply, raw_usage = await provider.generate_structured(
             model,
+            # The user text, then each attachment in order: the OpenAI provider maps these Gemini-style parts to
+            # its own, in the same order.
             _with_media(user_text, media) if media else user_text,
             schema,
             api_key=api_key,
@@ -624,6 +699,8 @@ async def ask_stage(
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         logger.exception(f"[RC3] {stage} provider call failed")
+    finally:
+        CALL_ATTEMPTS.reset(attempts_token)
 
     latency_ms = int((time.monotonic() - started) * 1000)
 
@@ -636,7 +713,8 @@ async def ask_stage(
             schema_errors = [f"{type(exc).__name__}: {exc}"]
         if schema_errors:
             error = "Reply does not match the schema: " + ", ".join(schema_errors[:10])
-    return StageCall(request=request, reply=reply, usage=usage, latency_ms=latency_ms, error=error)
+    return StageCall(request=request, reply=reply, usage=usage, latency_ms=latency_ms, error=error,
+                     provider_id=provider_id, model=model, attempts=attempts)
 
 
 async def call_stage(
@@ -654,15 +732,17 @@ async def call_stage(
     schema: dict[str, Any] | None = None,
     validator: Callable[[Any], list[str]] | None = None,
     media: list[tuple[bytes, str]] | None = None,
+    task: str | None = None,
 ) -> dict[str, Any]:
     """One structured call. Returns the full-schema-valid reply, else records and raises RunStoppedError.
 
     ``ask_stage`` plus today's side effects: books the cost, records the call (request, reply, usage,
     latency) in every outcome, and stops the run on an error. ``schema`` and ``validator`` let a
     Mithril-owned stage (batch 3 staging) use its own schema; without them the package schema
-    ``schema_name`` is sent and checked, as before. ``media`` (batch 6, Gemini only) attaches images
-    or a clip after the user text, as ``(bytes, mime type)``; the recorded request lists their types
-    and sizes, not the bytes.
+    ``schema_name`` is sent and checked, as before. ``media`` (batch 6; Gemini, and OpenAI for pictures)
+    attaches images or a clip after the user text, as ``(bytes, mime type)``; the recorded request lists
+    their types and sizes, not the bytes. ``task`` (12-17) names the routed task when the stage alone
+    does not (``stage_route``).
 
     #1122: a project that writes in English is sent the template's English sibling, and its version is recorded.
     """
@@ -686,8 +766,11 @@ async def call_stage(
         schema=schema,
         validator=validator,
         media=media,
+        task=task,
     )
     usage = result.usage
+    # 12-17: the provider and model the call actually ran on (``stage_route`` may differ from the caller's).
+    provider_id, model = result.provider_id or provider_id, result.model or model
     # #1014: the provider billed these tokens whether or not the reply passes the schema.
     if usage is not None and recorder.job is not None:
         await book_rc3_cost(

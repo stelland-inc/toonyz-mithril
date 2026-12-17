@@ -14,6 +14,7 @@ from typing import Any
 from app.config import get_settings
 from app.core import credit_limit, rc3_auto_start, rc3_fidelity, rc3_script
 from app.core import rc3_semantic_review as core
+from app.core.model_routing import route_for_call
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
@@ -97,18 +98,23 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
         await queue.update_job_status(job.id, JobStatus.COMPLETED)
         return {"job_id": job.id, "status": "completed", "review_status": existing["status"]}
 
-    provider_id = settings.rc3_semantic_review_llm_provider
-    model = settings.rc3_semantic_review_llm_model
+    # 12-17: task content_review (Sol on OpenAI; an explicit RC3_SEMANTIC_REVIEW_LLM_* still wins).
+    route = route_for_call(
+        "content_review", settings.rc3_semantic_review_llm_provider, settings.rc3_semantic_review_llm_model,
+        legacy=("rc3_semantic_review_llm_provider", "rc3_semantic_review_llm_model"))
+    provider_id, model = route.provider, route.model
     if provider_id not in SUPPORTED_PROVIDERS:
         return await fail(
             "invalid_request",
-            f"RC3 semantic review supports gemini and anthropic only; resolved provider is {provider_id!r}",
+            f"RC3 semantic review supports {', '.join(SUPPORTED_PROVIDERS)} only; resolved provider is {provider_id!r}",
         )
     api_key = settings.gemini_api_key or ""
     if provider_id == "gemini" and not api_key:
         return await fail("invalid_request", "No Gemini API key configured")
     if provider_id == "anthropic" and not _anthropic_key(settings):
         return await fail("invalid_request", "No Anthropic API key configured")
+    if provider_id == "openai" and not _openai_key(settings):
+        return await fail("invalid_request", "No OpenAI API key configured")
 
     run = await runs.get_run(job.project_id, run_id)
     if run is None or run.get("status") != "ready":
@@ -179,6 +185,13 @@ async def _review(job: Any, runs: Any, queue: Any, update_review: Any, fail: Any
     await update_review(core.reply_fields(reply))
     await queue.update_job_status(job.id, JobStatus.COMPLETED)
     return {"job_id": job.id, "status": "completed", "review_status": core.DONE}
+
+
+def _openai_key(settings: Any) -> str:
+    """The key the OpenAI provider will resolve for itself."""
+    import os
+
+    return settings.openai_api_key or os.environ.get("OPENAI_API_KEY", "")
 
 
 def _anthropic_key(settings: Any) -> str:

@@ -70,20 +70,20 @@ async def draw(plan: dict[str, Any], *, api_key: str, owner_uid: str, root: str,
         prompt=plan["prompt"], reference_images=[reference], reference_labels=[REFERENCE_LABEL],
         reference_roles=["background"], aspect_ratio=bible_views.ASPECT_RATIO, allow_fallback=False,
         model=plan["model"], stage=DRAW_JOB_TYPE)
-    problem = draw_provider(gemini_image_provider).validate_request(request)
+    problem = draw_provider(gemini_image_provider, task="location_image").validate_request(request)
     if problem:
         raise ViewProviderError("invalid_request", problem)
     try:
-        image = await draw_provider(gemini_image_provider).generate_image(request, api_key)
+        image = await draw_provider(gemini_image_provider, task="location_image").generate_image(request, api_key)
     except Exception as exc:
         raise ViewProviderError("provider_error", f"{type(exc).__name__}: {exc}"[:300]) from exc
     call = image_call()
     cost, model = float(call["costUsd"] or 0.0), call["model"]
     # 12-17 (cost ledger): the request id is the paid action's idempotency key, so it keys the operation too.
-    ledger = image_ledger(None, draw_provider_id(), task="location_image", call=call, ctx=cost_ledger.CostContext(
+    ledger = image_ledger(None, draw_provider_id(task="location_image"), task="location_image", call=call, ctx=cost_ledger.CostContext(
         job_id=request_id, project_id=root, user_id=owner_uid, job_type=DRAW_JOB_TYPE, task="location_image",
         call_key=request_id))
-    await _book(owner_uid, root, request_id, DRAW_JOB_TYPE, draw_provider_id(), cost, ledger=ledger)
+    await _book(owner_uid, root, request_id, DRAW_JOB_TYPE, draw_provider_id(task="location_image"), cost, ledger=ledger)
     if model != plan["model"]:
         raise ViewProviderError("model_mismatch", f"the image was drawn by {model}, not {plan['model']}", cost)
     try:

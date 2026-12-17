@@ -215,15 +215,99 @@ class Settings(BaseSettings):
     # video"): which model draws the text-to-video flow's pictures (RC3 Steps 1-7: keyframes, character and prop sheets
     # the flow asks for, place sheets, states and views, effects). "auto" (default): OpenAI
     # (``app.core.image_models.OPENAI_IMAGE_MODEL``) when ``openai_api_key`` is set, Gemini when it is not; "openai":
-    # always OpenAI; "gemini": always Gemini. Every other tool keeps Gemini whatever this says (image and background
-    # generators, anime backgrounds, 3D render, manga, colorizer, inpaint, storyboard-editor, webtoon-reframe), and
-    # text and vision checks stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
+    # always OpenAI; "gemini": always Gemini. 12-17 (migration): it is now the legacy switch of every routed picture
+    # task (``app/core/model_routing.py``: keyframes, sheets, places, props, backgrounds, thumbnails, final assets, the
+    # image and background generators, anime backgrounds, 3D render): "openai"/"gemini" pin them all, "auto" leaves
+    # each to its ``<TASK>_PROVIDER`` and then ``ai_default_provider``. Manga, colorizer, inpaint, storyboard-editor and
+    # webtoon-reframe stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
     image_draw_provider: str = "auto"
     # OpenAI image quality when it draws: "low", "medium", "high" (the benchmark's).
     openai_image_quality: str = "high"
 
     # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
     anthropic_api_key: str = ""
+
+    # 12-17 OpenAI migration (CONTRACTS §1, ``app/core/model_routing.py``): which provider answers each AI task.
+    # "auto" (default): OpenAI when ``openai_api_key`` is set, Gemini when it is not; "openai", "gemini" or "anthropic"
+    # pin every task that has no setting of its own. Never a fallback: a task runs on the provider it resolves to or
+    # fails. An explicit, non-default ``*_LLM_PROVIDER``/``*_LLM_MODEL`` (and a non-"auto" ``image_draw_provider`` for
+    # pictures) still wins over this.
+    ai_default_provider: str = "auto"
+    # Per task (env ``<TASK>_PROVIDER``, ``<TASK>_MODEL``, ``<TASK>_REASONING_EFFORT``): empty = the routing default
+    # (the owner's model and effort on OpenAI, today's model on Gemini). The effort applies to OpenAI only and is
+    # checked against what the model accepts; a value it does not accept stops the call before it is sent.
+    story_understanding_provider: str = ""
+    story_understanding_model: str = ""
+    story_understanding_reasoning_effort: str = ""
+    story_adaptation_provider: str = ""
+    story_adaptation_model: str = ""
+    story_adaptation_reasoning_effort: str = ""
+    narrative_analysis_provider: str = ""
+    narrative_analysis_model: str = ""
+    narrative_analysis_reasoning_effort: str = ""
+    storyboard_writing_provider: str = ""
+    storyboard_writing_model: str = ""
+    storyboard_writing_reasoning_effort: str = ""
+    direction_analysis_provider: str = ""
+    direction_analysis_model: str = ""
+    direction_analysis_reasoning_effort: str = ""
+    story_reasoning_provider: str = ""
+    story_reasoning_model: str = ""
+    story_reasoning_reasoning_effort: str = ""
+    visual_qa_provider: str = ""
+    visual_qa_model: str = ""
+    visual_qa_reasoning_effort: str = ""
+    visual_qa_character_provider: str = ""
+    visual_qa_character_model: str = ""
+    visual_qa_character_reasoning_effort: str = ""
+    visual_qa_location_provider: str = ""
+    visual_qa_location_model: str = ""
+    visual_qa_location_reasoning_effort: str = ""
+    visual_qa_critical_provider: str = ""
+    visual_qa_critical_model: str = ""
+    visual_qa_critical_reasoning_effort: str = ""
+    visual_qa_secondary_provider: str = ""
+    visual_qa_secondary_model: str = ""
+    visual_qa_secondary_reasoning_effort: str = ""
+    keyframe_image_provider: str = ""
+    keyframe_image_model: str = ""
+    keyframe_image_reasoning_effort: str = ""
+    character_sheet_image_provider: str = ""
+    character_sheet_image_model: str = ""
+    character_sheet_image_reasoning_effort: str = ""
+    location_image_provider: str = ""
+    location_image_model: str = ""
+    location_image_reasoning_effort: str = ""
+    prop_image_provider: str = ""
+    prop_image_model: str = ""
+    prop_image_reasoning_effort: str = ""
+    background_image_provider: str = ""
+    background_image_model: str = ""
+    background_image_reasoning_effort: str = ""
+    thumbnail_image_provider: str = ""
+    thumbnail_image_model: str = ""
+    thumbnail_image_reasoning_effort: str = ""
+    final_asset_image_provider: str = ""
+    final_asset_image_model: str = ""
+    final_asset_image_reasoning_effort: str = ""
+    id_conversion_provider: str = ""
+    id_conversion_model: str = ""
+    id_conversion_reasoning_effort: str = ""
+    story_splitting_provider: str = ""
+    story_splitting_model: str = ""
+    story_splitting_reasoning_effort: str = ""
+    content_review_provider: str = ""
+    content_review_model: str = ""
+    content_review_reasoning_effort: str = ""
+    judge_provider: str = ""
+    judge_model: str = ""
+    judge_reasoning_effort: str = ""
+    series_guide_provider: str = ""
+    series_guide_model: str = ""
+    series_guide_reasoning_effort: str = ""
+    scene_tagging_provider: str = ""
+    scene_tagging_model: str = ""
+    scene_tagging_reasoning_effort: str = ""
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"

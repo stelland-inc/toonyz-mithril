@@ -65,10 +65,17 @@ async def test_submit_creates_and_queues(queue):
 
 
 @pytest.mark.asyncio
-async def test_submit_refuses_openai_and_empty_text(queue):
-    with pytest.raises(HTTPException) as exc:
-        await route.submit_rc3_script_job(_request(llm_provider="openai"), USER)
-    assert exc.value.status_code == 400
+async def test_submit_accepts_openai(queue):
+    await route.submit_rc3_script_job(_request(llm_provider="openai"), USER)
+    assert queue.task.queued == ["job-1"]
+
+
+@pytest.mark.asyncio
+async def test_submit_refuses_an_unknown_provider_and_empty_text(queue):
+    # 12-17 (OpenAI migration): OpenAI is accepted now (test_submit_accepts_openai); a provider outside the list is
+    # refused by the request model itself (a 422 before the route runs).
+    with pytest.raises(ValueError):
+        _request(llm_provider="mistral")
 
     empty = Rc3ScriptJobSubmitRequest(project_id="p", text="  \n", brief={})
     with pytest.raises(HTTPException) as exc:

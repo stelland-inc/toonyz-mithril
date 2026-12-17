@@ -287,7 +287,9 @@ async def test_findings_of_the_same_version_are_not_sent(env):
 @pytest.mark.parametrize(
     "settings",
     [
-        {"rc3_semantic_review_llm_provider": "openai"},
+        # 12-17 (OpenAI migration): OpenAI is a provider now; without its key no call is made.
+        {"rc3_semantic_review_llm_provider": "openai", "openai_api_key": ""},
+        {"rc3_semantic_review_llm_provider": "mistral"},
         {"gemini_api_key": ""},
         {"rc3_semantic_review_llm_provider": "anthropic"},
     ],

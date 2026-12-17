@@ -378,7 +378,7 @@ async def _stage_generate(
         )
     # 12-17: the Gemini path draws with OpenAI for the text-to-video flow's sheets; book it under that name
     if provider_id == "gemini":
-        provider_id = draw_provider_id(text_to_video=_text_to_video(job))
+        provider_id = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
     # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
     mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
@@ -452,6 +452,11 @@ OBJECT_ONLY = (
 )
 
 
+def _draw_task(job: JobDocument) -> str:
+    """12-17: the routed picture task of this sheet (``app.core.model_routing``): a character sheet or a prop sheet."""
+    return "character_sheet_image" if getattr(job, "prop_category", None) == "character" else "prop_image"
+
+
 def _text_to_video(job: JobDocument) -> bool:
     """Whether the text-to-video flow asked for this sheet: only those sheets may be drawn by OpenAI (12-17)."""
     return getattr(job, "draw_flow", None) == TEXT_TO_VIDEO
@@ -497,7 +502,7 @@ async def _generate_with_gemini(
             correction=job.edit_correction or "",
         )
         prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
-    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job)) == "openai":
+    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) == "openai":
         prompt = object_only(prompt)
 
     request = ImageGenerateRequest(
@@ -513,13 +518,13 @@ async def _generate_with_gemini(
         aspect_ratio=job.aspect_ratio,
         subject_is_character=job.prop_category == "character",
     )
-    validation_error = draw_provider(gemini_image_provider, text_to_video=_text_to_video(job)).validate_request(request)
+    validation_error = draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).validate_request(request)
     if validation_error:
         raise VideoJobError.invalid_request(validation_error)
 
     logger.info(f"[PROP-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job)).generate_image(request, api_key)
+        image_bytes = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).generate_image(request, api_key)
         logger.info(f"[PROP-GEN] {job.id} - ✓ Gemini generated: {len(image_bytes)} bytes")
         return image_bytes
     except Exception as e:
@@ -555,7 +560,7 @@ async def _stage_head_crop(
         stage="prop_head_crop",
     )
     try:
-        edited = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job)).generate_image(request, api_key)
+        edited = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).generate_image(request, api_key)
     except Exception as e:
         # An optional post-process must never fail the job.
         logger.warning(f"[PROP-GEN] {job.id} - head crop pass failed, keeping original: {type(e).__name__}: {e}")
@@ -566,7 +571,7 @@ async def _stage_head_crop(
         from app.services.credits import get_credits_service
         from app.workers.handlers.rc3_calls import image_call, image_ledger
 
-        _provider = draw_provider_id(text_to_video=_text_to_video(job))
+        _provider = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
         _call = image_call()
         _ledger = image_ledger(job, _provider, task="character_sheet_head_crop", call=_call,
                                call_key=getattr(job, "prop_id", None))

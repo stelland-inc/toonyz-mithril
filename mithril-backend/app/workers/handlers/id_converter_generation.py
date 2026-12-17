@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import logging
+from typing import Any
 import time
 from datetime import datetime, timezone
 from functools import partial
@@ -50,6 +51,8 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.prompts.id_converter_span import ACTIVE_ID_CONVERTER_SPAN_PROMPT
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.firestore import (
@@ -75,6 +78,21 @@ logger = logging.getLogger(__name__)
 # S-1: where a glossary or batch result is saved before its job's completed write (named in a failed write's message).
 ID_CONVERTER_DOCUMENT = "the project's ID converter document"
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                           legacy=(provider_attr, model_attr))
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
+
+
+def _routed(provider_attr: str = "id_converter_llm_provider", model_attr: str = "id_converter_llm_model") -> Any:
+    """12-17: the route of this module's calls (task id_conversion), for what is booked and recorded: the model that answered."""
+    return route_for_call("id_conversion", getattr(settings, provider_attr), getattr(settings, model_attr),
+                          legacy=(provider_attr, model_attr))
 
 # Targeted-reroll opt-in for Gate 1 QA rules (#664). MEASURE-FIRST: stays empty
 # until >=1 week of observe-only data shows a rule fires often enough to justify
@@ -372,7 +390,7 @@ async def process_glossary_analysis(
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
         validate_id_converter_glossary_output(entities)  # an unusable answer is the provider's: still retried
         # CD-102: the paid glossary exists (it is the saved output); from here no failure requeues the job.
-        mark_paid_output(state_machine, provider="gemini", glossary=entities)
+        mark_paid_output(state_machine, provider=_routed().provider, glossary=entities)
         if use_source_facts:
             flagged = lint_present_variant(entities)
             if flagged:
@@ -383,7 +401,7 @@ async def process_glossary_analysis(
 
         try:
             from app.services.credits import get_credits_service, get_text_cost_from_usage
-            _cost = get_text_cost_from_usage(settings.id_converter_llm_model, _usage)
+            _cost = get_text_cost_from_usage(_routed().model, _usage)
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
@@ -397,7 +415,7 @@ async def process_glossary_analysis(
                 job_queue_service,
                 job_id,
                 _glossary_template(use_source_facts, use_place_tags, english),
-                settings.id_converter_llm_model,
+                _routed().model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -898,9 +916,9 @@ async def _analyze_glossary_with_gemini(
     prompt = template.render(text=text, file_uri=file_uri)
     response_schema = _glossary_response_schema(source_facts)
 
-    provider = get_llm_provider(settings.id_converter_llm_provider)
+    provider, model = _llm("id_conversion", "id_converter_llm_provider", "id_converter_llm_model")
     result, usage = await provider.generate_structured(
-        settings.id_converter_llm_model,
+        model,
         prompt,
         response_schema,
         api_key=api_key,
@@ -1206,7 +1224,7 @@ async def process_batch_conversion(
         ) -> None:
             try:
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
+                _cost = get_text_cost_from_usage(_routed().model, usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -1220,7 +1238,7 @@ async def process_batch_conversion(
                     job_queue_service,
                     job_id,
                     chunk_prompt_template,
-                    settings.id_converter_llm_model,
+                    _routed().model,
                 )
             except Exception:
                 logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -1463,7 +1481,7 @@ async def process_batch_conversion(
             )
             # CD-102: the chunk's paid text exists (an unusable answer above is still retried) and is not saved yet:
             # from here a failure, the repair below included, is not retried
-            mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i, saved_chunks=i)
+            mark_paid_output(state_machine, provider=_routed().provider, unsaved_chunk=i, saved_chunks=i)
             if tagging_mode == REPAIR_MODE:
                 # Audit RC3-01: the original chunk with only the tags it supports; every other change is undone.
                 repaired = span_tagging.repair(
@@ -1640,9 +1658,9 @@ def _tag_report_key(project_id: str, job_id: str, index: int) -> str:
 
 async def _call_span_tagger(prompt: str, api_key: str):
     """One call, the same provider, model and thinking settings as the chunk call; never repeated by this module."""
-    provider = get_llm_provider(settings.id_converter_llm_provider)
+    provider, model = _llm("id_conversion", "id_converter_llm_provider", "id_converter_llm_model")
     return await provider.generate_text(
-        settings.id_converter_llm_model,
+        model,
         prompt,
         api_key=api_key,
         max_retries=1,
@@ -1675,7 +1693,7 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
         t_llm = time.monotonic()
         reply, usage = await _call_span_tagger(prompt, api_key)
         # CD-102: cleared once it is saved (the chunks before it are saved: the loop runs in order)
-        mark_paid_output(state_machine, provider="gemini", unsaved_chunk=i, saved_chunks=i)
+        mark_paid_output(state_machine, provider=_routed().provider, unsaved_chunk=i, saved_chunks=i)
         llm_ms = (time.monotonic() - t_llm) * 1000
         result = span_tagging.apply_references(original, reply, glossary, preceding)
         tagged[i] = result.text
@@ -1739,8 +1757,8 @@ def _chunk_thinking_kwargs() -> dict:
     budget = settings.id_converter_chunk_thinking_budget
     if budget is None:
         return {}
-    provider_id = settings.id_converter_llm_provider
-    model = settings.id_converter_llm_model
+    route = _routed()  # 12-17: the budget is for the model the chunk call runs on
+    provider_id, model = route.provider, route.model
     if provider_id == "gemini" and model.startswith("gemini-2.5-flash"):
         return {"thinking_budget": budget}
     if provider_id == "gemini" and model in LEAST_THINKING_LEVEL and budget == 0:
@@ -1766,9 +1784,9 @@ async def _convert_chunk_with_gemini(
         chunk_text=chunk_text, glossary=glossary, previous_context=previous_context
     )
 
-    provider = get_llm_provider(settings.id_converter_llm_provider)
+    provider, model = _llm("id_conversion", "id_converter_llm_provider", "id_converter_llm_model")
     return await provider.generate_text(
-        settings.id_converter_llm_model,
+        model,
         prompt,
         api_key=api_key,
         max_retries=1,
