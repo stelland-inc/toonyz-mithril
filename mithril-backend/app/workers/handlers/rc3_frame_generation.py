@@ -1639,7 +1639,8 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
     """Batch 15: redraw once, with the corrections, when a calibrated kind failed hard. True when
     queued. A chained frame passes its chain to the redraw (intent rc3-keyframes-drift-from-their-sheets),
     so the next shot follows the redrawn frame."""
-    blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds())
+    blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds(),
+        guard=get_settings().rc4_qa_story_severity_enabled)
     if not blocking:
         return False
     corrections = [f["correction"] for f in blocking]

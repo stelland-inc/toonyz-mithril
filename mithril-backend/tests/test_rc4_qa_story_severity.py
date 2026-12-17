@@ -417,11 +417,15 @@ def test_a_crowd_question_answered_by_its_count_alone_is_answered():  # review 1
     assert finding["impact"] == qa.CRITICAL and not finding.get("unverified")
 
 
-def test_the_redraw_guard_follows_the_switch(monkeypatch):  # review 12
-    from app.config import get_settings
+def test_the_redraw_guard_follows_the_switch():  # review 12
+    """The guard acts only when the caller passes the switch on; this module reads no settings (test_rc3_derived)."""
+    import inspect
+
+    from app.workers.handlers import rc3_clip_generation, rc3_frame_generation
 
     stored = {"findings": [{"id": "q1", "kind": "opening", "severity": qa.HARD, "likelySource": qa.SOURCE_DIRECTION}]}
-    monkeypatch.setattr(get_settings(), "rc4_qa_story_severity_enabled", False)
     assert qa.blocking_findings(stored, {"opening"}) == stored["findings"]  # stored while on, acted on now it is off
-    monkeypatch.setattr(get_settings(), "rc4_qa_story_severity_enabled", True)
-    assert qa.blocking_findings(stored, {"opening"}) == []
+    assert qa.blocking_findings(stored, {"opening"}, guard=False) == stored["findings"]
+    assert qa.blocking_findings(stored, {"opening"}, guard=True) == []
+    for handler in (rc3_frame_generation, rc3_clip_generation):  # each redraw passes the switch's current value
+        assert "guard=get_settings().rc4_qa_story_severity_enabled" in inspect.getsource(handler)
