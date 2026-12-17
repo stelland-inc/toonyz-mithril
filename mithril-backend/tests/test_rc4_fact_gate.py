@@ -846,6 +846,44 @@ async def test_an_approved_keyframe_is_drawn_with_its_record(monkeypatch, regist
     assert snap["BG:L1"]["source"] == g.STEP3 and g.frame_passed(state.runs.frame)  # Slice 2: the place record
 
 
+@pytest.mark.asyncio
+async def test_a_place_redrawn_after_its_record_was_approved_is_drawn_from_the_approved_picture(monkeypatch, registered):
+    """Guardians ep.1: the corridor's sheet was redrawn after the owner chose the picture for its record. The Direction
+    holds the redrawn one, so every shot there was held, with nothing the owner could approve to release them."""
+    seen = {}
+
+    def redrawn(state):
+        seen["approved"] = state.runs.direction["assetSources"]["BG:L1"]["imageRef"]
+        state.runs.direction["assetSources"]["BG:L1"]["imageRef"] = "https://cdn/flat-redrawn.png"
+
+    state, _asked, result, _reads, _paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), redrawn)
+    assert result["status"] == "completed", state.queue.failures
+    assert state.runs.frame["factGate"]["snapshot"]["BG:L1"] == {"imageRef": seen["approved"], "source": g.STEP3}
+    assert "flat-redrawn" not in str(state.runs.frame["factGate"])
+
+
+def test_only_a_place_s_own_redrawn_sheet_is_replaced_by_the_approved_picture():
+    flat = {"imageRef": "https://cdn/flat.png", "docId": "b1"}
+    extra = {**ROOMS["room_flat"]["pack"]["views"][0], "viewId": "v2", "imageRef": "https://cdn/flat-2.png", "role": "view"}
+    two = room_read("", views=[ROOMS["room_flat"]["pack"]["views"][0], extra])
+    for ref, rooms, expected in [
+        ("https://cdn/new.png", ROOMS, "https://cdn/flat.png"),  # redrawn since: the approved one
+        ("https://cdn/flat-2.png", two, "https://cdn/flat-2.png"),  # an approved view stays the one chosen
+        ("https://cdn/new.png", room_read("", views=[extra]), "https://cdn/new.png"),  # no approved main picture
+        ("https://cdn/new.png", {**ROOMS, **room_read("https://cdn/other.png", key="room_b")}, "https://cdn/new.png"),
+        ("https://cdn/new.png", room_read("https://cdn/flat.png", asset="BG:L9"), "https://cdn/new.png"),  # not its record
+        ("https://cdn/new.png", {}, "https://cdn/new.png"), ("https://cdn/new.png", None, "https://cdn/new.png"),
+        (None, ROOMS, None),  # a place with no sheet gets none
+    ]:
+        sources = {"BG:L1": {**flat, "imageRef": ref}, "CHAR:C_MINA": {"imageRef": "https://cdn/mina.png"}}
+        before = copy.deepcopy(sources)
+        out = g.with_approved_places(sources, rooms)
+        assert out == {**sources, "BG:L1": {**flat, "imageRef": expected}} and sources == before
+    state = {"BG:L1": {"imageRef": "https://cdn/flat-burnt.png", "stateKey": "burnt"}}
+    assert g.with_approved_places(state, ROOMS) == state  # a state sheet has an approval of its own
+    assert g.with_approved_places(None, ROOMS) == {} and g.with_approved_places({"BG:L1": None}, ROOMS) == {"BG:L1": None}
+
+
 # --- the storyboard (05) job -----------------------------------------------------------------------------------------------
 
 

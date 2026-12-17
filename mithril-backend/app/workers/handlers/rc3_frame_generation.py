@@ -229,6 +229,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         integrity = settings.rc3_reference_integrity_enabled
         trail = rc3_env_trace.PictureTrail(direction_doc.get("assetSources") or {})
         trail.step(rc3_env_trace.STATE_SHEET, sources)
+        if fact_gate is not None:
+            # A place's own picture is its approved record's, never its sheet as redrawn since. Before the steps below,
+            # so a picture any of them would put in its place is still checked as itself.
+            sources = rc4_fact_gate.with_approved_places(sources, fact_gate_rooms)
+            trail.step(rc3_env_trace.APPROVED_PLACE, sources)
         # Decision D7: with reference integrity on, an active state sheet is never replaced by a view or a plate.
         state_locked = rc3_env_trace.state_locked(sources) if integrity else frozenset()
         # Slice 2 (D6): with the fact gate on, a place picture is never chosen by words (zone views) or by wall (plates,

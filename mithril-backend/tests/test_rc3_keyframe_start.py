@@ -218,6 +218,16 @@ async def test_a_picture_the_worker_would_not_send_holds_the_shot_before_it_is_p
 
 
 @pytest.mark.asyncio
+async def test_a_place_redrawn_after_its_approval_holds_nothing(world):
+    """The readiness answers as the worker does: the place is drawn from its approved picture, not its newer sheet."""
+    world.direction["assetSources"]["BG:L1"]["imageRef"] = "https://cdn/flat-redrawn.png"
+    world.db.put("projects/p1/rc3Runs/r1/directions/d1", world.direction)
+    found = await _readiness(world)
+    assert found["counts"]["ready"] == len(world.open)
+    assert not [r for s in found["shots"] for r in s["reasons"] if r["code"] == g.REFERENCE_NOT_APPROVED]
+
+
+@pytest.mark.asyncio
 async def test_a_record_that_changed_since_the_text_was_written_is_held_as_stale(world):
     package = copy.deepcopy(SCENE_PACKAGE)
     package["pins"]["records"]["chr_m"] = {"version": 2, "digest": "new"}

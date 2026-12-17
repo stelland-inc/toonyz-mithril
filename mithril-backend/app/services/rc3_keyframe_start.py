@@ -111,6 +111,7 @@ async def _with_pictures(runs: Any, project_id: str, direction: dict[str, Any], 
                                              strict=True).get("outsideScene") or [])
     sent, _states = await state_sources(runs, project_id, direction, shot_id, settings.rc3_state_refs_enabled,
                                         base=sources)
+    sent = gate.with_approved_places(sent, rooms)
     effects = gate_service.effect_candidates(
         *await ability_parts(runs, project_id, direction, shot_id, settings.rc3_abilities_enabled))
     needed = [*(a for a in asset_ids if a not in outside), *((record.get("versions") or {}).get("pictures") or {})]

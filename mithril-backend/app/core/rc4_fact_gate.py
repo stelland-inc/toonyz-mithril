@@ -293,6 +293,23 @@ def place_pictures(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]
             for a in asset_ids}
 
 
+def with_approved_places(sources: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+    """The sources with each place's picture the one the owner approved: the main picture of the Step 3 place record
+    that binds it. A place's sheet is a generated result: redrawn after the record was approved, it is not the approved
+    picture, and the Direction keeps the address it read, so every shot of the place would hold for good (Guardians
+    ep.1). A picture that is an approved view stays, and so does a state sheet (its own approval is checked). With no approved main picture, or more than one, nothing is chosen
+    and the picture check holds the shot as before."""
+    out = dict(sources or {})
+    for asset_id, source in out.items():
+        if not str(asset_id).startswith("BG:") or not (source or {}).get("imageRef") or source.get("stateKey"):
+            continue
+        views = [v for k in bound_rooms(rooms, asset_id) for v in room_views(rooms, k)]
+        main = {v["imageRef"] for v in views if v.get("role") == "master"}
+        if len(main) == 1 and _norm_ref(source["imageRef"]) not in {_norm_ref(v["imageRef"]) for v in views}:
+            out[asset_id] = {**source, "imageRef": main.pop()}
+    return out
+
+
 def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] | None,
             rooms: dict[str, dict[str, Any]] | None, facts: dict[str, Any], spec: dict[str, Any]) -> list[dict[str, Any]]:
     """Slice 2 (D4): a place is an approved Step 3 place record (a room record whose approved version holds its place
