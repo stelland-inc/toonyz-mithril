@@ -213,9 +213,9 @@ def build_parts(request: Any, full_prompt: str, part: Any, log: Any = logger) ->
         for i, img_bytes in enumerate(request.reference_images):
             mime_type = _detect_mime_type(img_bytes)
             if use_roles:
-                # a keyframe's labels are composed by RC3 (reference_roles_always), never typed by a user
-                limit = MAX_COMPOSED_LABEL_CHARS if getattr(request, "reference_roles_always", False) \
-                    else MAX_LABEL_CHARS
+                # labels the render contract composed may be longer (``reference_label_limit``), never a user's
+                limit = min(int(getattr(request, "reference_label_limit", None) or MAX_LABEL_CHARS),
+                            MAX_COMPOSED_LABEL_CHARS)
                 label = sanitize_label(request.reference_labels[i], limit) if i < len(request.reference_labels) else ""
                 parts.append(part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
                     part="intro", index=i, label=label, role=request.reference_roles[i])))

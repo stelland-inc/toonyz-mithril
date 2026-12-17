@@ -88,7 +88,7 @@ describe('FactGateTasks', () => {
     // Slice 4: the render contract's codes
     codes.push(...['OBJECT_REFERENCE_MISSING', 'OBJECT_REFERENCE_STALE', 'REFERENCE_BUDGET', 'KEYFRAME_UNCOMPILED',
       'KEYFRAME_STALE', 'PROSE_CAMERA', 'PROSE_NOT_IN_VIEW', 'PROSE_ORIENTATION', 'PROSE_FINISH', 'PROSE_LOOK',
-      'UNAPPROVED_BLOCK', 'CONTRACT_UNAVAILABLE'].map((c) => `RC_${c}`));
+      'UNAPPROVED_BLOCK', 'CONTRACT_UNAVAILABLE', 'DESIGN_NOT_SHOWN'].map((c) => `RC_${c}`));
     // Story-world audit (2026-12-17): people in frame with no approved intent
     codes.push('RC_NO_STORY');
     // Slice 5: a clip waits for a keyframe that passed its hard fact checks

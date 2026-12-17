@@ -93,7 +93,7 @@ def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any
 async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], shot_id: str,
                   asset_ids: list[Any], references: list[dict[str, Any]], handoff: dict[str, Any] | None,
                   aspect_ratio: Any, download: Any, *, guide: bool,
-                  record: dict[str, Any] | None = None) -> dict[str, Any]:
+                  record: dict[str, Any] | None = None, guide_early: bool = False) -> dict[str, Any]:
     """The shot's world result: ``{ok, plan, refs, bytes, text, previousLabel, questions, trace}``. ``references``:
     the request's references so far (the place's pinned picture is taken from them, so a redrawn background is never
     mistaken for the one the record was measured on). ``download``: the handler's image download. Never raises."""
@@ -121,7 +121,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         if not plan.get("ok"):
             return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"), "record": wm._record_id(record),
                                            **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
-        refs, inline = await _references(record, plan, references, download, aspect, guide)
+        refs, inline = await _references(record, plan, references, download, aspect, guide, guide_early)
         trace = {
             "ok": True, "record": plan["record"], "camera": {k: plan["camera"][k] for k in
                                                              ("room", "x", "y", "z", "yaw", "hfov", "pitch", "distance")},
@@ -141,7 +141,8 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
 
 
 async def _references(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]], download: Any,
-                      aspect: float, guide: bool) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+                      aspect: float, guide: bool, guide_early: bool = False
+                      ) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
     """The environment references for the plan: the whole room picture (the pinned one, by reference), or crops cut
     from it, and the layout guide. A picture whose pinned image is not the one the record was measured on gives no
     whole picture and no crop (``WORLD_PICTURE_STALE`` in the plan's findings)."""
@@ -214,9 +215,11 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
     if guide and plan.get("guide"):
         key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
         inline[key] = rc3_world_guide.render(record, plan, _size(aspect))
-        # After the place's own picture, before the others: those are left out first when the model takes no more.
-        out.insert(1, {"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
-                       "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"})
+        entry = {"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
+                 "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"}
+        # The render contract (``guide_early``): after the place's own picture, before the others, which are left out
+        # first when the model takes no more; otherwise last, as before.
+        out.insert(1, entry) if guide_early else out.append(entry)
     return out, inline
 
 

@@ -53,6 +53,7 @@ from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
+from app.models.reference_roles import MAX_COMPOSED_LABEL_CHARS
 from app.observability import bind_job_context
 from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
@@ -282,7 +283,11 @@ async def process_rc3_frame(job_id: str) -> dict:
                         list(dict.fromkeys([*(frame.get("asset_ids") or []), *place_ids])), [],
                         rc3_handoff_carry.facts_for_shot(direction_doc, shot_id,
                                                          first_frame=settings.rc3_keyframe_fixes_enabled),
-                        aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled, record=world_record)
+                        aspect_ratio, download_image, record=world_record,
+                        # 12-17: the layout guide was never sent here; with the render contract it is (and placed
+                        # early), contract off the request stays as it was
+                        guide=settings.rc3_world_guide_enabled and settings.rc4_render_contract_enabled,
+                        guide_early=settings.rc4_render_contract_enabled)
                     fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_findings(
                         world_early, fact_gate_rooms, built, shot_id, world_record, aspect_ratio))
                     fact_gate_approved = {**fact_gate_approved, **rc4_fact_gate_service.world_approved(world_early)}
@@ -540,17 +545,28 @@ async def process_rc3_frame(job_id: str) -> dict:
             # re-review Low 3: neighbours only for a redraw (a frame that already has a picture), as R-2 sends them
             redraw = settings.rc3_neighbour_redraw_enabled and bool((await runs.get_frame(*ids) or {}).get("imageKey"))
             continuity_room = (2 if redraw else 1 if settings.rc3_sequential_keyframes_enabled else 0)
-            designed = await rc4_render_contract_service.design_references(
-                rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
-                # the layout guide gives way (it is left out below) before a required picture has no room
-                download_image, _provider_max() - (1 if style_image else 0)
-                - sum(r.get("world") != "guide" for r in references)
-                - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room)
+            design_plan = rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"])
+
+            async def designs() -> dict[str, Any]:
+                return await rc4_render_contract_service.design_references(
+                    design_plan, download_image, _provider_max() - (1 if style_image else 0) - len(references)
+                    - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room)
+
+            designed = await designs()
+            left = (_provider_max() - (1 if style_image else 0) - len(references) - len(designed["refs"])
+                    - len(request_parts.get("sceneTextRefs") or []))
+            if any(r.get("world") == "guide" for r in references) and (designed["findings"] or left < continuity_room):
+                # review C-2/C-3: the layout guide is counted, and gives way before a required picture has no room and
+                # before the continuity pictures (the previous shot) lose the places kept for them; WORLD and SCALE
+                # still give the layout in words
+                references = [r for r in references if r.get("world") != "guide"]
+                designed = await designs()
             if designed["findings"]:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
                 await write_frame({"factGate": fact_gate})
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
-            references = rc4_render_contract.share_pictures(references + designed["refs"], world_record)
+            not_shown: list[str] = []
+            references = rc4_render_contract.share_pictures(references + designed["refs"], world_record, not_shown)
             world_bytes.update(designed["bytes"])
             design_sent = designed["sent"]
             # the design pictures are approved Step 3 pictures (part of the approved place pack's designs)
@@ -878,10 +894,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                     hairs={e: rc3_scene_graph.identity_text(d, only=rc3_scene_graph.HAIR)
                            for e, d in rc3_scene_graph.sheet_descriptions(direction_doc).items()}))
             look_text = look or None
-            if looks and (consistency or settings.rc4_rc3_reference_roles_enabled):
+            if looks and contract_on:
                 # Story-world audit (2026-12-17): each character's picture says its approved hair beside the name, where
                 # the image is (a picture named only "Narin's face" was drawn with brown hair while LOOK said black).
-                # Only where the labels are RC3's own (sent whole, up to 600 characters; else cut at 80).
+                # Only with the render contract, whose labels are sent whole (``reference_label_limit``; else cut at 80).
                 refs = [*references, *([{}] * max(0, len(labels) - len(references)))]
                 labels = [rc4_approved_look_core.label_with_hair(label, looks.get(_entity(r.get("assetId"))))
                           if str(r.get("assetId") or "").startswith("CHAR:") and not r.get(rc3_identity.EDGE_MARK)
@@ -960,7 +976,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         cd109_rule = rc3_places.THRESHOLD_SET_RULE if threshold_set else outside_rule
         if world_on:
             # World model: the pictures give the look; WORLD, SCALE and the guide give place and size.
-            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.world_rule(guide_sent)}"
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.WORLD_RULE}"
         elif cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
             # CD-109 C/D: outside the door, or at its threshold, the background picture is not the set around the camera.
             sent_prompt = f"{sent_prompt.rstrip()}\n{cd109_rule}"
@@ -1066,6 +1082,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_roles=roles,
             # C-02: the role legend for RC3 keyframes only (``RC4_RC3_REFERENCE_ROLES_ENABLED``).
             reference_roles_always=consistency or settings.rc4_rc3_reference_roles_enabled,
+            # 12-17: the contract's composed labels (what a picture shows, what never to copy) are sent whole
+            reference_label_limit=MAX_COMPOSED_LABEL_CHARS if contract_on else None,
             aspect_ratio=aspect_ratio,
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
@@ -1099,6 +1117,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Slice 4: the contract this draw is sent, recorded with its picture; what screening removed, as notes.
             fact_gate_notes = [*fact_gate_notes, *rc4_render_contract.removed_notes(contract_removed, shot_id,
                                                                                       contract_dropped),
+                               *rc4_render_contract.not_shown_notes(not_shown, world_record, shot_id),
                                *rc4_render_contract.story_findings(
                                    rc4_fact_gate._shot(direction_doc, shot_id), performance_text,
                                    [it["id"] for it in ((world.get("plan") or {}).get("view") or {}).get("items") or []

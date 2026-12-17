@@ -42,6 +42,7 @@ PROSE_ORIENTATION = "RC_PROSE_ORIENTATION"  # the prose turns an object against 
 PROSE_FINISH = "RC_PROSE_FINISH"  # the prose gives walls a finish no approved word of the place names
 PROSE_LOOK = "RC_PROSE_LOOK"  # the prose gives a person another hair colour than their approved LOOK
 UNAPPROVED_BLOCK = "RC_UNAPPROVED_BLOCK"  # a text block read from a picture (not an approved fact) left out
+DESIGN_NOT_SHOWN = "RC_DESIGN_NOT_SHOWN"  # a design picture whose own camera does not see the thing, not sent
 OBJECT_REFERENCE_MISSING = "RC_OBJECT_REFERENCE_MISSING"  # a required design picture that cannot be read or cut
 OBJECT_REFERENCE_STALE = "RC_OBJECT_REFERENCE_STALE"  # a design crop of a view of an earlier layout
 REFERENCE_BUDGET = "RC_REFERENCE_BUDGET"  # the required design pictures do not fit the model's reference maximum
@@ -263,7 +264,7 @@ def design_words(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, 
     """The approved look of each fixed thing in view in words (colour, material, details), one line each, or "". The
     pictures show it; a picture seen from another side, or one picture for two doors, does not say which is which."""
     objects = {o.get("objectId"): o for o in record.get("objects") or []}
-    lines: dict[str, str] = {}
+    lines: dict[tuple[str, str], None] = {}  # review C-8: by name and look, so two chairs of two colours both stay
     for it in (plan.get("view") or {}).get("items") or []:
         o = objects.get(it.get("id")) if it.get("kind") == "object" else None
         if o is None:
@@ -271,11 +272,11 @@ def design_words(record: dict[str, Any], plan: dict[str, Any], rooms: dict[str, 
         _key, _placement, design = _pack_object(rooms, o)
         said = [str(design[f]).strip() for f in ("colour", "material", "look") if str(design.get(f) or "").strip()]
         if said:
-            lines.setdefault(_thing(record, o), ", ".join(said))
+            lines.setdefault((_thing(record, o), ", ".join(said)), None)
     if not lines:
         return ""
     return "\n".join(["How these things look (approved; the same in every shot):",
-                      *(f"- {name}: {said}." for name, said in lines.items())])
+                      *(f"- {name}: {said}." for name, said in lines)])
 
 
 NOT_SHOWN = "not shown"
@@ -298,20 +299,24 @@ def _where_in(record: dict[str, Any], image_ref: str, o: dict[str, Any]) -> str:
     return {"left": "on the left of it", "right": "on the right of it"}.get(wm._screen_word(box["uc"]), "in the middle of it")
 
 
-def share_pictures(references: list[dict[str, Any]], record: dict[str, Any]) -> list[dict[str, Any]]:
+def share_pictures(references: list[dict[str, Any]], record: dict[str, Any],
+                   not_shown: list[str] | None = None) -> list[dict[str, Any]]:
     """``references`` with each picture once, its label naming everything it was sent for. Two things can have the same
     approved picture (Narin's front door and the neighbour's door, both in the corridor's picture), which may be the
     place's own picture too: sent as duplicates, all but the first were left out and the picture kept the first one's
     name, so the model was shown the neighbour's door and never told which door is Narin's. The other things are kept
     on the reference (``alsoDesigns``). A design picture that is a view of the thing's room whose own camera does not
     see it (a bathroom door behind the camera of the room's picture) is not sent as its design: the model was shown
-    another door under its name. Its look stays in words (``design_words``)."""
+    another door under its name. Its look stays in words (``design_words``); its asset ID is added to ``not_shown``
+    (review C-5: ``not_shown_notes`` records it with the picture)."""
     objects = {f"{DESIGN_PREFIX}{o.get('objectId')}": o for o in record.get("objects") or []}
     out: list[dict[str, Any]] = []
     things: dict[int, dict[str, str]] = {}
     for r in references:
         o = objects.get(str(r.get("assetId") or ""))
         if o is not None and _where_in(record, str(r.get("imageRef") or ""), o) == NOT_SHOWN:
+            if not_shown is not None:
+                not_shown.append(str(r["assetId"]))
             continue
         at = next((i for i, kept in enumerate(out) if kept.get("imageRef") == r.get("imageRef")), None)
         if o is not None:
@@ -648,6 +653,24 @@ def clip_facts(world: str | None, extras: str | None) -> str | None:
     return "\n".join([FACTS_HEAD, world_text, CLIP_RULE])
 
 
+def not_shown_notes(asset_ids: list[str], record: dict[str, Any], shot_id: str) -> list[dict[str, Any]]:
+    """Review C-5: one note per design picture left out by ``share_pictures`` because its own camera does not see the
+    thing (sent, the model was shown another thing under its name); the look is in words."""
+    from app.core import rc4_fact_gate as gate
+
+    objects = {f"{DESIGN_PREFIX}{o.get('objectId')}": o for o in record.get("objects") or []}
+    out = []
+    for asset in dict.fromkeys(asset_ids):
+        o = objects.get(asset) or {}
+        name = _thing(record, o) if o else asset
+        out.append(gate._finding(
+            DESIGN_NOT_SHOWN, "step3", f"{shot_id}:{o.get('objectId') or asset}",
+            f"{shot_id}: the approved picture of the {name} was not sent: its own camera does not see it. Its approved "
+            "look was sent in words. A design picture that shows it would let the model match it exactly.",
+            objectId=o.get("objectId")))
+    return out
+
+
 def removed_notes(removed: list[dict[str, Any]], shot_id: str, dropped: list[str] | tuple[str, ...] = ()
                   ) -> list[dict[str, Any]]:
     """One note per sentence screening removed (what it said, and the fact it contradicted), and one per unapproved
@@ -690,6 +713,14 @@ def reference_entries(references: list[dict[str, Any]], design_refs: dict[str, d
     out = []
     for slot, r in enumerate(references):
         asset = str(r.get("assetId") or "")
+        # review C-4: a picture sent once for several things (``share_pictures``) traces to each of them
+        for also in r.get("alsoDesigns") or []:
+            if also in design_refs:
+                d = design_refs[also]
+                out.append({"slot": slot, "kind": "object", "assetId": also, "label": d.get("label"),
+                            "objectId": d.get("objectId"), "designId": d.get("designId"),
+                            "designDigest": d.get("designDigest"), "viewId": d.get("viewId"), "shared": True,
+                            "source": f"step3:{d.get('room')}:designs/{d.get('designId')}"})
         if asset in design_refs:
             d = design_refs[asset]
             out.append({"slot": slot, "kind": "object", "assetId": asset, "label": d.get("label"),

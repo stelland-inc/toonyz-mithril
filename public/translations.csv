@@ -6221,6 +6221,7 @@ rc3_contract_keyframe_stale,키프레임을 그린 뒤 사실이나 샷 지시�
 rc3_contract_prose_removed,스토리보드 문장 하나가 승인된 사실과 맞지 않아 요청에서 빠졌어요,,A storyboard sentence contradicted the approved facts and was left out of the request,,,,,,
 rc3_contract_unapproved_block,그림에서 읽은 장소 설명은 승인된 사실이 아니라서 요청에서 빠졌어요,,A place description read from a picture is not an approved fact and was left out,,,,,,
 rc3_contract_no_story,"화면 속 인물이 무엇을, 왜 하는지 승인된 내용이 없어요 (연출의 목적, 연기, 의도). 그림은 자세만 잡을 수 있어요. 4단계 연출에서 채워 주세요",,"Nothing approved says what the people in frame do or why (no purpose, acting or intent in the Direction): the picture can only pose them. Fill it in at Step 4",,,,,,
+rc3_contract_design_not_shown,이 물건의 승인된 사진에는 그 물건이 보이지 않아 보내지 않았어요. 승인된 모습은 글로 전달했어요,,The approved picture of this thing does not show it so it was not sent; its approved look was described in words instead,,,,,,
 rc3_contract_removed_line,"스토리보드 문장 {n}개가 승인된 사실과 맞지 않아 요청에서 빠졌어요.",,"{n} storyboard sentence(s) contradicted the approved facts and were left out of the request.",,,,,,
 rc3_storyboard_edit_error_recompile_needed,이 프레임 문장이 Direction이나 승인된 사실과 맞지 않아요. 그대로 두지 말고 Direction 기준으로 다시 쓰세요.,,This frame's text contradicts the Direction or the approved facts. Rewrite it from the Direction instead of keeping it.,,,,,,
 rc3_storyboard_edit_error_recompile_off,Direction 기준으로 다시 쓰기가 이 서버에서 꺼져 있어요.,,Rewriting from the Direction is not switched on on this server.,,,,,,
