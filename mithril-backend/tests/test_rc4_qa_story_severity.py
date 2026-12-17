@@ -207,9 +207,9 @@ def test_likely_source_reads_the_instruction_before_blaming_the_picture():
     door = item(1, "opening", "Is the front door closed?")
     finding = {"kind": "opening"}
     assert qa.likely_source(finding, door, prompt="Mira waits. The front door is closed behind her.") == qa.SOURCE_IMAGE
-    assert qa.likely_source(finding, door, direction="Mira opens the door and steps in.") == qa.SOURCE_DIRECTION
-    assert qa.likely_source(finding, door, storyboard="The door stands open.") == qa.SOURCE_STORYBOARD
-    assert qa.likely_source(finding, door, prompt="SET: the door is ajar") == qa.SOURCE_PROMPT
+    assert qa.likely_source(finding, door, direction="Mira opens the front door and steps in.") == qa.SOURCE_DIRECTION
+    assert qa.likely_source(finding, door, storyboard="The front door stands open.") == qa.SOURCE_STORYBOARD
+    assert qa.likely_source(finding, door, prompt="SET: the front door is ajar") == qa.SOURCE_PROMPT
     screen = item(2, "screen", "Is Mira on the left half of the image?")
     assert qa.likely_source({"kind": "screen"}, screen, prompt="Mira stands at screen right.") == qa.SOURCE_PROMPT
     hair = item(3, "identity", "Is Mira's hair the same colour and style as on Mira's sheet?",
@@ -223,7 +223,7 @@ def test_likely_source_reads_the_instruction_before_blaming_the_picture():
 def test_no_automatic_redraw_when_the_likely_source_is_upstream():
     items = [item(1, "opening", "Is the front door closed?"), item(2, "crowd", "Are there exactly 2 people?",
                                                                     severity=qa.HARD)]
-    verdict = graded(items, {"q1": "no", "q2": "no"}, texts={"direction": "Mira opens the door."})
+    verdict = graded(items, {"q1": "no", "q2": "no"}, texts={"direction": "Mira opens the front door."})
     by_id = {f["id"]: f for f in verdict["findings"]}
     assert by_id["q1"]["likelySource"] == qa.SOURCE_DIRECTION and by_id["q2"]["likelySource"] == qa.SOURCE_IMAGE
     blocking = qa.blocking_findings(verdict, {"opening", "crowd"})
@@ -323,3 +323,37 @@ def test_the_no_lettering_rule_never_counts_as_asking_for_lettering():  # review
     verdict = graded([text], {"q1": "yes"}, texts={"prompt": f"Mira waits. {NO_LETTERING}"})
     assert verdict["findings"][0]["likelySource"] == qa.SOURCE_IMAGE
     assert [f["id"] for f in qa.blocking_findings(verdict, {"text"})] == ["q1"]  # the lettering redraw acts
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("The front door is open. The bathroom door is closed.", False),  # another door
+    ("The door is not closed.", False),  # denied
+    ("Do not show the door shut.", False),
+    ("The door does not open yet, and Mira waits.", False),
+    ("The front door is closed behind her.", True),
+    ("Mira shuts the front door.", True),
+    ("The door is closed.", False),  # one word "door" for "front door": unsure, the picture is blamed
+])
+def test_an_opening_counts_only_when_this_door_is_said_to_be_in_the_other_state(text, want):  # review 8
+    assert qa.contradicts(item(1, "opening", "Is the front door open?"), text) is want
+
+
+def test_an_opening_in_korean_and_a_one_word_label():  # review 8
+    ko = item(1, "opening", "Is 현관문 open?")
+    assert qa.contradicts(ko, "현관문이 닫혀 있다.")
+    assert not qa.contradicts(ko, "현관문이 닫혀 있지 않다.")
+    assert not qa.contradicts(ko, "욕실 문이 닫혀 있다.")
+    door = item(2, "opening", "Is the door closed?")
+    assert qa.contradicts(door, "Mira opens the door.")
+    assert not qa.contradicts(door, "Mira opens the bathroom door.")
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("Mira stands at the left, her right hand on the table.", False),
+    ("Mira, on the left, faces right toward Joon.", False),
+    ("Mira faces right toward Joon.", False),  # a direction she faces, not her place on the screen
+    ("Mira stands at screen right.", True),
+    ("Mira is not on the right.", False),
+])
+def test_a_screen_side_counts_only_as_a_place_on_the_screen(text, want):  # review 8
+    assert qa.contradicts(item(1, "screen", "Is Mira on the left half of the image?"), text) is want
