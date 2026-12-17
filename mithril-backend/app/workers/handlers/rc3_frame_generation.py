@@ -930,6 +930,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if world_on:
             # World model: WORLD and SCALE, from the place's one record, in place of every SET form above.
             set_text, room_set_how = world["text"], {"source": "world"}
+            # CD-109 E: the doors' swings are read where they are sent now (WORLD prints each door's hinge and swing)
+            swing_text = world["text"] if cd109 else swing_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
@@ -1171,9 +1173,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         # CD-105 F-5a: a roomless shot that shows, or looks through a door into, the far side, which has no picture of
         # its own (no zone view was sent for it): a warning on the frame.
         # Review R-5: only a zone view picked for a shot that shows nothing but the far side is a picture of it.
+        # World model: an approved view of the room beyond the doorway, sent as such, is a picture of the far side.
         far_side = (carry["farSide"] if carry and carry["farSide"] and not (carry["farShownOnly"] and any(
             trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
-            for r in references if r.get("role") == "background")) else None)
+            for r in references if r.get("role") == "background")) and not (world_on and any(
+                r.get("world") == "beyond" for r in references)) else None)
         if fixes:
             # S2-A A3: each carried description read without its momentary state (a record, never an error).
             cd109_trace["transient"] = rc3_step5_request_fixes.dropped()

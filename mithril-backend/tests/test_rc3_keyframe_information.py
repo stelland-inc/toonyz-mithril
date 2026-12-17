@@ -291,3 +291,20 @@ def test_gap_positions():
     assert wm.gap_positions(CORRIDOR, placed, [THROUGH_SIDES[1]], {"door_front": "ajar"}, "room_hall") == []
     lying = {**placed, "C_MINA": {**placed["C_MINA"], "lying": True}}
     assert wm.gap_positions(CORRIDOR, lying, THROUGH_SIDES, {"door_front": "ajar"}, "room_hall") == []
+
+
+# --- the trace's warnings read what was sent ------------------------------------------------------------------------
+
+
+def test_a_door_s_swing_printed_in_world_counts_as_stated():
+    from app.core import rc3_handoff_carry as carry
+
+    record = copy.deepcopy(CORRIDOR)
+    record["openings"][0]["sized"] = True  # its size and swing are approved: WORLD prints them
+    plan = _plan("MS", "door_front", in_frame=[SIDES[1]], people=BOTH[:1], door="ajar", record=record)
+    text = wm.world_block(record, plan)
+    assert wm.HINGED in text and wm.OPENING_INTO in text
+    facts = {"doors": [{"door": "Mina's front door", "position": "ajar", "moves": False}]}
+    assert carry.doors_swing_unknown(facts, text) == []
+    assert carry.doors_swing_unknown(facts, text.replace(wm.HINGED, "x").replace(wm.OPENING_INTO, "y")) == [
+        "Mina's front door"]

@@ -612,11 +612,12 @@ _PRINTED_OBJECT = re.compile(r"([^;:,()\n]+?)\s*\(([^()]*)\)")
 
 
 def _swung_names(text: str | None) -> list[str]:
-    """The names of the objects ``text`` (an approved room's SET block, ``rc3_approved_room_text.object_text``) prints
-    with a hinge side or a swing, lower-cased, without "the "."""
+    """The names of the objects ``text`` (an approved room's SET block, ``rc3_approved_room_text.object_text``, or the
+    world model's WORLD block) prints with a hinge side or a swing, lower-cased, without "the "."""
     from app.core.rc3_approved_room_text import HINGE_WORDS, OPENS_WORDS
+    from app.core.rc3_world_model import SWING_WORDS
 
-    words = (*HINGE_WORDS.values(), *OPENS_WORDS.values())
+    words = (*HINGE_WORDS.values(), *OPENS_WORDS.values(), *SWING_WORDS)
     out = []
     for name, inner in _PRINTED_OBJECT.findall(text or ""):
         name = name.strip().lstrip("-").strip().lower().removeprefix("the ").strip()

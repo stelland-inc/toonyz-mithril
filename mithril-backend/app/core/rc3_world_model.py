@@ -407,6 +407,10 @@ SHARED_SPACING = 0.55  # metres between two people sharing a zone
 TALKING_SPACING = 0.9  # ... and as far apart as people stand to talk, when a wider shot cannot tell them apart
 BODY = 0.25  # metres: half a person's width, with the room to stand
 STEP_ASIDE = (0.2, 0.4, 0.6, 0.8)  # how far from the zone's point a group may stand where the point has no room
+# How WORLD words a door's hinge and swing (``rc3_handoff_carry`` reads them to know a swing was stated)
+HINGED = "hinged on its"
+OPENING_INTO = "opening into the"
+SWING_WORDS = (HINGED, OPENING_INTO)
 OTHER_ORDER = 0.3  # score: another way to stand must be clearly better than the usual one
 
 
@@ -1056,12 +1060,12 @@ def door_words(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], 
         a, b = project(pose, (float(hinge[0]), float(hinge[1]), 1.0), 16 / 9), \
             project(pose, (float(other[0]), float(other[1]), 1.0), 16 / 9)
         if a is not None and b is not None:
-            out += f", hinged on its {'left' if a[0] < b[0] else 'right'} edge as seen here"
+            out += f", {HINGED} {'left' if a[0] < b[0] else 'right'} edge as seen here"
         into = o.get("swingInto")
         if into:
             label = rooms.get(into, {}).get("label") or "the other side"
-            out += (f", opening into the {label}, toward the camera" if into == camera_room
-                    else f", opening into the {label}, away from the camera")
+            out += (f", {OPENING_INTO} {label}, toward the camera" if into == camera_room
+                    else f", {OPENING_INTO} {label}, away from the camera")
     return out
 
 
