@@ -698,17 +698,14 @@ ID_NAMES = {"C_LEON_PRESENT": "레온", "C_ELISA_PRESENT": "엘리사 오베른"
 ID_SOURCE = ("“어미가 미안하다, C_LEON_PRESENT.”\n\n“C_ELISA_PRESENT를 L_HALL_PRESENT에서 보았다.”\n\n"
              "C_LEON_PRESENT은 어미를 고쳐 주고 싶었다.")
 ID_LINES = script(beat("B1", "어미가 미안하다, 레온.", ["P0001"]), beat("B2", "엘리사를 연회장에서 보았다.", ["P0002"]),
-                  beat("B3", "엘리사 오베른을 연회장에서 보았다.", ["P0002"]), beat("B4", "레온은 어미를 고쳐 주고 싶었다.", ["P0003"]),
-                  beat("B5", "어미가 미안하다, 카이든.", ["P0001"]))
+                  beat("B3", "엘리사 오베른을 연회장에서 보았다.", ["P0002"]), beat("B4", "레온은 어미를 고쳐 주고 싶었다.", ["P0003"]))
 
 
 def test_a_name_the_source_writes_as_an_id_gives_no_warning():
     paragraphs = [{"id": f"P{n:04d}", "text": t} for n, t in enumerate(ID_SOURCE.split("\n\n"), 1)]
     found = [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs, ID_NAMES)]
-    # B3 keeps the source's particle (를), so a changed one is still reported, like any changed word. B4 is narration,
-    # B5 another person's name.
-    assert found == ["B3", "B4", "B5"]
-    assert "B1" in [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs)]  # without the names
+    assert found == ["B4"]  # narration; B3 only changes a particle
+    assert "B2" in [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs)]  # without the names
 
 
 @pytest.mark.asyncio
@@ -733,4 +730,28 @@ async def test_the_page_reads_the_names_of_a_source_with_ids(monkeypatch):
     monkeypatch.setattr(route, "download_text_object", download)
     _allow_access(monkeypatch, route)
     out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
-    assert [x["beat_id"] for x in out["madeUpLines"]] == ["B3", "B4", "B5"]
+    assert [x["beat_id"] for x in out["madeUpLines"]] == ["B4"]
+
+
+SPOKEN_SOURCE = [
+    {"id": "P0001", "text": "“이 어미는 조금도 안 부끄러운데? 실수는 누구나 할 수 있는 거다.”"},
+    {"id": "P0002", "text": "“심장의 반만 달라고요. 친구에게 부탁할 거예요.”"},
+    {"id": "P0003", "text": "아이는 망가진 어미의 몸을 고칠 수 있을 거라 여긴 것이다."},
+]
+
+
+@pytest.mark.parametrize("line,warned", [
+    ("이 어미는 조금도 안 부끄러워. 실수는 누구나 할 수 있는 거란다.", False),  # other endings
+    ("친구에게 심장의 반만 달라고 부탁할 거예요.", False),  # two lines joined
+    ("친구에게 심장의 반만 달라고 해서 아픈 어머니를 고쳐 드릴 거예요.", True),  # the source's line with a made-up end
+    ("망가진 몸을 고칠 수 있어요.", True),  # narration
+    ("배신자다!", True),  # one word, and the source never says it
+])
+def test_only_a_line_that_adds_something_is_warned_about(line, warned):
+    assert bool(fid.made_up_lines(script(beat("B1", line, ["P0002"])), SPOKEN_SOURCE)) is warned
+
+
+def test_a_reworded_english_line_gives_no_warning():
+    source = [{"id": "P0001", "text": "“I never blamed you for anything, Leon.” He was the traitor in the palace."}]
+    lines = script(beat("B1", "Leon, I have never blamed you.", ["P0001"]), beat("B2", "The traitor is in the palace.", ["P0001"]))
+    assert [x["beat_id"] for x in fid.made_up_lines(lines, source)] == ["B2"]

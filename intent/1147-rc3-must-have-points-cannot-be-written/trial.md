@@ -49,7 +49,10 @@ number, without being given the arms (confirmed by rafiisakh-io, 2026-12-17).
 - In S0, each script has the son say that he wants to heal his mother. The source gives that only in narration.
 - The one S0 script marked clear (S0-4) names the cause only in the description of a reaction, which a viewer does not see.
   Marked strictly, S0 is 0 of 5. The result does not depend on it.
-- The warning on the page (D13) uses the same count, so it is too noisy on a story like this one.
+- The warning on the page (D13) used the same count, so it was too noisy on a story like this one. It now leaves out lines
+  that only reword the source's dialogue (spec R12). On the same scripts: S1 from 26 lines to 2, both harmless and in one
+  script; S0 from 23 to 10, with the made-up line of every script among them; K and N1 as before. The rule was chosen on
+  these scripts, so other stories can do worse. The counts above are the old ones.
 
 ## Limits
 

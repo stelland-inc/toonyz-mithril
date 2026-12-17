@@ -191,36 +191,43 @@ def source_quotes(paragraphs: list[dict[str, str]]) -> str:
 
 
 def _sentences(text: str) -> list[str]:
-    cut, parts, current = ".!?…。", [], ""
-    for ch in unicodedata.normalize("NFC", text):
-        if ch in cut:
-            parts.append(_norm(current))
-            current = ""
-        else:
-            current += ch
-    parts.append(_norm(current))
-    return [p for p in parts if p]
+    """Cut at sentence ends and ellipses, with the spaces kept. A breath of a few characters is left out."""
+    return [s for s in re.split(r"[.!?…。]+", unicodedata.normalize("NFC", text)) if len(_norm(s)) >= 3]
+
+
+def _stem(word: str) -> str:
+    """The start of a word, so another ending or particle is still the same word (“부끄러워” and “부끄러운데”)."""
+    return word[:2] if "가" <= word[0] <= "힣" else word[:4]
+
+
+def _adds_words(sentence: str, quotes: str) -> bool:
+    """Whether a sentence says what the source's dialogue does not: two of its words, or half of them, are nowhere in it.
+    A line that only shortens, joins or rewords the source's dialogue keeps its words."""
+    words = [w for w in map(_norm, sentence.split()) if w]
+    new = sum(_stem(w) not in quotes for w in words)
+    return new >= 2 or 2 * new >= len(words)
 
 
 def made_up_lines(
     script: dict[str, Any] | None, paragraphs: list[dict[str, str]], names: dict[str, str] | None = None
 ) -> list[dict[str, str]]:
-    """The spoken lines of a script that are not in the source's own quotes: ``[{beat_id, text}]`` (#1147 D13, R12).
+    """The spoken lines of a script that say what the source's own quotes do not: ``[{beat_id, text}]`` (#1147 D13, R12).
 
-    A line is the source's own when every sentence of it (cut at sentence ends and at ellipses) is inside one quote of
-    the source, so a whole or cut line, and one that runs over several paragraphs, give no warning. A sentence that is
-    only a ``…`` or a few characters is skipped: it is a breath, not a claim. Voice-over is not spoken, so it is never
+    A sentence is the source's own when it is inside one quote of the source, whole or cut, also over several paragraphs.
+    One that only rewords the source's dialogue is not listed either (``_adds_words``): most adapted lines do, and a
+    warning on each would hide the made-up ones. The words are compared, not the meaning, so a line made up from words
+    the source's dialogue uses elsewhere is not found. A sentence of a few characters is skipped. Voice-over is not spoken, so it is never
     listed. Unlike ``DIALOGUE_INVENTED``, a beat whose cited paragraphs have no quote is judged too. Advice only.
 
     ``names`` (ID to name) is for a source that writes IDs: the script says “레온” where it has ``C_LEON_PRESENT``."""
     joined = "".join(p.get("text") or "" for p in paragraphs)
     quotes = [q for text in _with_names(joined, names or {}) for q in source_quotes([{"text": text}]).split("|")]
+    every = "|".join(quotes)
     found = []
     for beat in _beats(script):
         if beat.get("kind") != "dialogue" or beat.get("delivery") != "spoken":
             continue
-        parts = [p for p in _sentences(beat.get("text") or "") if len(p) >= 3]
-        if any(not any(p in q for q in quotes) for p in parts):
+        if any(not any(_norm(s) in q for q in quotes) and _adds_words(s, every) for s in _sentences(beat.get("text") or "")):
             found.append({"beat_id": beat.get("beat_id", ""), "text": beat.get("text", "")})
     return found
 
