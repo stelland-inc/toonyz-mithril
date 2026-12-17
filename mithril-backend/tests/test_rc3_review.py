@@ -31,6 +31,12 @@ ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
         ("storyboard", {"status": "review", "storyboard": {"f": 1}, "checkErrors": ["X"]}, core.HAS_CHECK_ERRORS),
         ("storyboard", {"status": "review", "storyboard": {"f": 1}, "checkErrors": []}, None),
         ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["ACTING_SCOPE"]}, core.HAS_CHECK_ERRORS),
+        # 12-17: errors an approval clears with a reason do not stop a direction going on past review.
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET"]}, None),
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET", "STATE_REVIEW:S001:X"]}, None),
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET", "ACTING_SCOPE"]}, core.HAS_CHECK_ERRORS),
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET", "state_unavailable:viewpoints"]}, core.HAS_CHECK_ERRORS),
+        ("storyboard", {"status": "review", "storyboard": {"f": 1}, "checkErrors": ["SHOT_BUDGET"]}, core.HAS_CHECK_ERRORS),
         ("direction", {"status": "review", "direction": {"shots": [1]}}, None),
         ("video", {"status": "review", "plan": {"jobs": []}}, core.NO_RESULT),
         ("video", {"status": "review", "plan": {"j": 1}, "generation": {"j": 1}, "planChecks": ["NO_JOBS"]}, core.HAS_CHECK_ERRORS),

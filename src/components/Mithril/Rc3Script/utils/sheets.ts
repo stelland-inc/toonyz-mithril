@@ -570,5 +570,21 @@ export function keywordsToShow(tags: readonly unknown[], exclude: readonly strin
  * S3-005 final pass: the translation key of a row's draw button, which every line naming the action reuses, so a
  * notice never says Draw beside a Redraw button: Redraw once the row has a sheet.
  */
+/**
+ * 12-17 (real-output proof): the place a background row is part of, its home: the background row whose script ID
+ * this one's extends by `_<more>` (L_NARIN_STUDIO_ENTRY is part of L_NARIN_STUDIO), the longest such. The glossary
+ * has no link between places, but the script IDs carry it. null when there is none.
+ */
+export function homePlaceOf(row: Pick<Rc3SheetRow, 'kind' | 'id'>, rows: readonly Rc3SheetRow[]): Rc3SheetRow | null {
+  if (row.kind !== 'background' || !row.id) return null;
+  let best: Rc3SheetRow | null = null;
+  for (const other of rows) {
+    if (other.kind !== 'background' || !other.id || other.id === row.id) continue;
+    if (!row.id.startsWith(`${other.id}_`)) continue;
+    if (!best || other.id.length > best.id.length) best = other;
+  }
+  return best;
+}
+
 export const drawActionKey = (row: Pick<Rc3SheetRow, 'imageRef'>): 'rc3_sheets_draw' | 'rc3_sheets_redraw' =>
   row.imageRef ? 'rc3_sheets_redraw' : 'rc3_sheets_draw';

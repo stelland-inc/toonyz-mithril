@@ -29,7 +29,7 @@ import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/
 import type { Rc3Direction, Rc3DirectionStatus, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReading";
 import { SHOT_BUDGET } from "../utils/directionReading";
-import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
+import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
 
@@ -555,7 +555,8 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
         <ReviewContinue
           kind="direction"
           status={direction.status}
-          checkErrorCount={direction.checkErrors.length}
+          // 12-17: only the errors an approval cannot clear with a reason stop going on past the review.
+          checkErrorCount={direction.checkErrors.filter((code) => !canOverride(code)).length}
           hasResult={Boolean(direction.direction)}
           override={direction.reviewOverride}
           projectId={projectId}

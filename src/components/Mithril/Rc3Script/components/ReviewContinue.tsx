@@ -15,7 +15,7 @@ const MIN_REASON_CHARS = 5;
 export interface ReviewContinueProps {
   kind: "direction" | "storyboard" | "video";
   status: string;
-  /** Deterministic check errors on the document; any of them makes it not continuable. */
+  /** Check errors that make it not continuable (for a direction, those an approval cannot clear with a reason). */
   checkErrorCount: number;
   /** True when the document holds a result (direction, storyboard, or plan + generation). */
   hasResult: boolean;

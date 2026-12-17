@@ -67,7 +67,7 @@ import {
   rc3RecordSheetPrompt,
   type Rc3LookSuggestion,
 } from '../utils/sheetPrompt';
-import { buildRc3SheetRows, copyOutdated, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
+import { buildRc3SheetRows, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
@@ -1097,12 +1097,16 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   const drawBackground = async (pid: string, row: Rc3SheetRow, docId: string) => {
     const negativePrompt = buildBgNegativePrompt(currentProject?.guidedSettings?.styleId) || undefined;
+    const home = homePlaceOf(row, rowsRef.current);
+    const homeReference = home?.imageRef ? { homeReferenceUrl: home.imageRef, homeName: home.label } : {};
     const request = async (prompt: string) => {
       const response = await fetch('/api/generate_bg_sheet/generate-image', {
         method: 'POST',
         // 12-17: the text-to-video flow's mark (a header, so the request body is as before): its pictures are drawn by OpenAI.
         headers: { 'Content-Type': 'application/json', [FLOW_HEADER]: TEXT_TO_VIDEO },
-        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt }),
+        // 12-17: the project rides along so the picture's cost is booked on it. A place that is part of another
+        // (its home, by script ID) is drawn from the home's picture, so the two read as one home.
+        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt, projectId: pid, ...homeReference }),
       });
       const body = (await response.json()) as {
         error?: string;

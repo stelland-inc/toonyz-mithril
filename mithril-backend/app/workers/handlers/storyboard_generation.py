@@ -1639,12 +1639,15 @@ async def process_storyboard(
             )
 
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
                 _cost = get_text_cost_from_usage(resolved_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=resolved_model,
+                                                       usage=_usage, task="storyboard_template"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1688,14 +1691,23 @@ async def process_storyboard(
                 )
 
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost
                 _cost = get_text_cost(
                     resolved_model, total_usage_input, total_usage_output, total_usage_thinking
+                )
+                # 12-17: the batches' summed tokens, the same ones the cost above is priced from.
+                _batched_usage = Usage(
+                    input_tokens=total_usage_input, output_tokens=total_usage_output,
+                    total_tokens=total_usage_input + total_usage_output + total_usage_thinking,
+                    thinking_tokens=total_usage_thinking,
                 )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=resolved_model,
+                                                       usage=_batched_usage, task="storyboard_batched"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1783,12 +1795,15 @@ async def process_storyboard(
                 logger.info(f"[STORYBOARD] {job_id} - Merged {merged} background id field(s) onto canonical locations for duplicate prompts")
 
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
                 _cost = get_text_cost_from_usage(resolved_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=resolved_model,
+                                                       usage=_usage, task="storyboard"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

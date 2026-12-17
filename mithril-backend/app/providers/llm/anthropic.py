@@ -99,7 +99,20 @@ def _to_tool_input_schema(response_schema: dict) -> tuple[dict, bool]:
             },
             True,
         )
-    return normalized, False
+    return _without_refused_root(normalized), False
+
+
+# 12-18: a tool's ``input_schema`` may not hold these at its root (400 "input_schema does not support oneOf, allOf,
+# or anyOf at the top level"; seen in a free count_tokens check on the RC3 direction schema). Only what is sent loses
+# them: the caller still checks the reply against the full schema, conditions included.
+_ROOT_REFUSED = ("oneOf", "allOf", "anyOf")
+
+
+def _without_refused_root(schema: dict) -> dict:
+    """``schema`` without the root keywords a tool ``input_schema`` refuses."""
+    if not any(key in schema for key in _ROOT_REFUSED):
+        return schema
+    return {k: v for k, v in schema.items() if k not in _ROOT_REFUSED}
 
 
 def _resolve_api_key() -> str:

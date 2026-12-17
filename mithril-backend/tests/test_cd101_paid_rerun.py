@@ -175,6 +175,9 @@ class FakeCredits:
         self.w = world
 
     async def record_credit(self, **kwargs):
+        # 12-17: the cost-ledger detail record (``ledger=``) is new since the base and carries a fresh call key per call;
+        # the booking the base pinned is the rest. Its contents are tested in test_legacy_text_ledger_1217.py.
+        kwargs.pop("ledger", None)
         self.w.hit("record_credit", "record_credit", [], kwargs)
 
 
@@ -1065,7 +1068,7 @@ def test_adaptation_every_booking_in_the_main_call_and_the_guard_goes_through_th
     guarded = inspect.getsource(adaptation._guarded_structured)
     assert "record_credit(" not in main and "record_credit(" not in guarded
     assert main.count("await _book_text_credit(job, job_id, resolved_provider_id, model, _u)") == 1
-    assert guarded.count("await _book_text_credit(job, job_id, provider_id, model, usage)") == 1
+    assert guarded.count("await _book_text_credit(job, job_id, provider_id, model, usage, task=stage)") == 1
 
 
 # --- completion_guard.fail_after_paid ------------------------------------------------------------------------------

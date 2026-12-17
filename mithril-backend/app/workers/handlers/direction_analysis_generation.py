@@ -40,6 +40,7 @@ from app.prompts.direction_analysis import (
 from app.core.llm_stage_selection import with_effort
 from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
+from app.services import cost_ledger
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
@@ -368,8 +369,10 @@ async def process_direction_analysis(
             try:  # CD-101: a ledger error never fails the job or calls Gemini again (the rule of every other handler)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                    job_type=job.type.value, provider_id="gemini_text",
+                    job_type=job.type.value, provider_id=f"{da_route.provider}_text",
                     cost_usd=get_text_cost_from_usage(da_model, _u_story),
+                    ledger=cost_ledger.job_text_record(job, provider=da_route.provider, model=da_model,
+                                                       usage=_u_story, task="direction_analysis_story"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -425,8 +428,10 @@ async def process_direction_analysis(
                 try:
                     await get_credits_service().record_credit(
                         user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                        job_type=job.type.value, provider_id="gemini_text",
+                        job_type=job.type.value, provider_id=f"{da_route.provider}_text",
                         cost_usd=get_text_cost_from_usage(da_model, _u_video),
+                        ledger=cost_ledger.job_text_record(job, provider=da_route.provider, model=da_model,
+                                                           usage=_u_video, task="direction_analysis_video"),
                     )
                 except Exception:
                     logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

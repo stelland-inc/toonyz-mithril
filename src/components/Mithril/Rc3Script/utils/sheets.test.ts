@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, copyOutdated, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs } from './sheets';
+import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
 
 const script = {
   scenes: [
@@ -789,5 +789,20 @@ describe('promptDescription and copyOutdated (#1121 D7, D13)', () => {
     expect(plain).not.toHaveProperty('descriptionSetKo');
     const set = rows([{ ...bgDoc, descriptionEnMode: 'set:v1', descriptionSetKo: '빈 카페' }]).find((r) => r.kind === 'background')!;
     expect(set).toMatchObject({ descriptionEnMode: 'set:v1', descriptionSetKo: '빈 카페' });
+  });
+});
+
+// 12-17 (real-output proof): a place is part of another when its script ID extends the other's by `_<more>`.
+describe('homePlaceOf', () => {
+  const bg = (id: string) => ({ kind: 'background', id, label: id }) as unknown as Rc3SheetRow;
+  const rows = [bg('L_HOME'), bg('L_HOME_ENTRY'), bg('L_HOME_ENTRY_SHOES'), bg('L_HOMEWARD'), bg('L_PARK'),
+    { kind: 'character', id: 'L_HOME_X', label: 'x' } as unknown as Rc3SheetRow];
+  it('finds the longest place this one extends, and nothing for a place of its own', () => {
+    expect(homePlaceOf(bg('L_HOME_ENTRY'), rows)?.id).toBe('L_HOME');
+    expect(homePlaceOf(bg('L_HOME_ENTRY_SHOES'), rows)?.id).toBe('L_HOME_ENTRY');
+    expect(homePlaceOf(bg('L_HOME'), rows)).toBeNull();
+    expect(homePlaceOf(bg('L_HOMEWARD'), rows)).toBeNull(); // a longer word is not a part
+    expect(homePlaceOf(bg('L_PARK'), rows)).toBeNull();
+    expect(homePlaceOf({ kind: 'character', id: 'L_HOME_X' }, rows)).toBeNull();
   });
 });
