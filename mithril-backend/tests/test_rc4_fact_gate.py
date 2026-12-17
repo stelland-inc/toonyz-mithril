@@ -1287,3 +1287,15 @@ def test_the_hold_message_uses_the_first_hold_not_a_note():
     message = g.hold_message({"findings": [note, hold]})
     assert message == (f"{g.ERROR}: {g.OUTFIT_CONFLICT}. Step 4 (Direction): Mina is in a dress. Nothing was drawn or "
                        "charged.")
+
+
+@pytest.mark.parametrize("text, said", [
+    # mutation triage G (2026-12-17): "garment + 입고 + name" is the subject's; only "입은/걸친/차림의 + name" is the name's
+    ("미나가 코트를 입고 준이 웃는다.", {("C_MINA", "coat")}),
+    # the coat is taken off: only the shirt is put on Jun
+    ("코트를 벗고 셔츠를 입은 준이 들어온다.", {("C_JUN", "shirt")}),
+    ("셔츠를 입은 준이 들어온다.", {("C_JUN", "shirt")}),
+    ("정장 차림의 준이 들어온다.", {("C_JUN", "suit")}),
+])
+def test_a_korean_garment_goes_to_the_one_who_wears_it(text, said):
+    assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said

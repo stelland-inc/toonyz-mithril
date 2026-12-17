@@ -555,6 +555,10 @@ _KO_OTHER = re.compile(r"(?<![가-힣])(?:(?:엄마|아빠|어머니|아버지|�
                        r"(?:은|는|도|의)|(?!(?:아직|오늘|지금|그래|이번에|밤에|낮에|집에서|여기서|거기서|어제|내일|항상)도)[가-힣]{2,}도)(?=\s)")
 # "나린이 사 준 코트": the named person gave it; who wears it is not said of them.
 _KO_GIVEN = re.compile(r"(?:^|\s)(?:준|주신)\s+$")
+# A verb ending between a garment and a wear word: the garment is that verb's object ("코트를 벗고 셔츠를 입은").
+_KO_OTHER_VERB = re.compile(r"[가-힣](?:고|며|면서|지만|서)(?:\s|$)")
+# A verb of its own between a subject and a garment ("미나가 보는 앞에서 정장을"): that subject is the verb's.
+_KO_VERB_WORD = re.compile(r"[가-힣]+(?:는|고)(?=\s)")
 _KO_PERSON = re.compile(r"사람|인물|누군가|남자|여자|남성|여성|소년|소녀|아이|청년|사내|행인|손님")
 _CLAUSES = re.compile(r"[.;!?\n。]+")
 
@@ -684,10 +688,18 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
         for g_start, g_end, family in _ko_garments(clause):
             tail = clause[g_end:]
             wear = _KO_WEAR.search(tail[:12])
-            if not wear:
+            if not wear or _KO_OTHER_VERB.search(tail[:wear.start()]) or _ko_garments(tail[:wear.start()]):
+                # "코트를 벗고 셔츠를 입은 준이": the wear word is another garment's (or another verb's object)
                 continue
             worn_to = g_end + wear.end()
-            after = [r for r in refs if r[0] >= worn_to and r[0] - worn_to <= 6]
+            # A word that describes the name after it ("셔츠를 입은 준이", "정장 차림의 나린") puts the garment on that
+            # name; so does "정장을 입고 준이 들어온다" (Jun comes in wearing it), unless the garment's own clause has a
+            # subject: "미나가 코트를 입고 준이 웃는다" is Mina's (below). A subject of another verb ("미나가 보는 앞에서
+            # 정장을 입고 준이") is not the garment's.
+            own = [r for r in refs if r[1] <= g_start and re.match(r"(?:이|가|은|는)(?![가-힣])", clause[r[1]:])
+                   and not _KO_VERB_WORD.search(clause[r[1] + 1:g_start])]
+            describes = wear.group(0) in ("입은", "걸친") or (wear.group(0) == "차림" and tail[wear.end():].startswith("의"))
+            after = [r for r in refs if r[0] >= worn_to and r[0] - worn_to <= 6] if describes or not own else []
             if after:
                 out.append((after[0][2], family, clause[g_start:after[0][1]]))
                 continue
