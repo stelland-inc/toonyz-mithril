@@ -39,17 +39,25 @@ for vision), pending the owner's confirmation. No task ever defaults to a model 
 
 How a task resolves (``route_for``):
 
-- provider: ``<TASK>_PROVIDER`` > the legacy pin when it is set to a non-default value > for pictures a non-"auto"
-  ``IMAGE_DRAW_PROVIDER`` > ``AI_DEFAULT_PROVIDER`` ("auto" = OpenAI when ``OPENAI_API_KEY`` is set, else Gemini).
-- model: ``<TASK>_MODEL`` (whatever the provider) > the legacy model setting when the provider is the legacy one
-  (so Gemini keeps today's model) > the provider's default above (Anthropic: ``claude-sonnet-5-5``).
+- provider: ``<TASK>_PROVIDER`` (not "auto") > the family of ``<TASK>_MODEL`` > the task's legacy pin when set
+  explicitly or to a non-default value (for pictures: ``IMAGE_DRAW_PROVIDER`` unless "auto") > ``AI_DEFAULT_PROVIDER``
+  when the task accepts it > auto (OpenAI when ``OPENAI_API_KEY`` is set, else Gemini). So
+  ``AI_DEFAULT_PROVIDER=anthropic`` moves text tasks only; pictures and vision follow the key. Pictures resolve in
+  the same order on the frontend (``src/lib/ai/routing.ts``): ``<TASK>_PROVIDER`` > ``IMAGE_DRAW_PROVIDER`` >
+  ``AI_DEFAULT_PROVIDER`` > auto. ``AI_DEFAULT_PROVIDER=gemini`` is the master switch: every routed task, the RC3
+  pictures included, goes back to Gemini (intended).
+- model: ``<TASK>_MODEL`` (it must belong to the provider: a mismatch is a configuration error, never a quiet swap) >
+  the legacy model setting when the legacy provider setting names the provider and the model belongs to it (so Gemini
+  keeps today's model, and a pinned ``*_LLM_PROVIDER=openai`` beside a Gemini model gets the task's OpenAI model) >
+  the provider's default above (Anthropic: ``claude-sonnet-5-5``).
 - effort: OpenAI only. ``<TASK>_REASONING_EFFORT`` > the default above, checked against what the model accepts
-  (``ALLOWED_REASONING_EFFORTS``, the 12-17 live probe); a value it refuses raises here, before any call. A model the
-  table does not know gets no default effort.
+  (``ALLOWED_REASONING_EFFORTS``, the 12-17 live probe); a value it refuses, or any value for a model outside the
+  table, raises here, before any call. A model the table does not know gets no default effort.
 
 ``route_for_call`` is the form a call site uses when its code already picks a ``(provider, model)`` (its Gemini
-default, a per-job choice or an explicit setting): only a call that would run on the Gemini default moves, so with
-``AI_DEFAULT_PROVIDER=gemini`` every call is exactly what it was.
+default, a per-job choice or an explicit setting). It moves a call only for the task's own settings, the call site's
+own legacy pins or the default provider, never for another handler's pins of the same task; on Gemini the call keeps
+today's model, so with ``AI_DEFAULT_PROVIDER=gemini`` every call is exactly what it was.
 """
 
 from __future__ import annotations
@@ -153,13 +161,16 @@ NEEDS_OWNER_CONFIRMATION = frozenset(
     {"id_conversion", "story_splitting", "content_review", "judge", "series_guide", "scene_tagging"})
 
 
+DEFAULT_PROVIDER_CHOICES = frozenset({"auto", *PROVIDERS})
+
+
 def _settings() -> Any:
     from app.config import get_settings
 
     return get_settings()
 
 
-def _field_default(settings: Any, attr: str) -> Any:
+def _field_default(attr: str) -> Any:
     """The setting's declared default (``Settings``'s, whatever object holds the values: tests use stand-ins)."""
     from app.config import Settings
 
@@ -171,16 +182,36 @@ def _value(settings: Any, attr: str) -> str:
     return str(getattr(settings, attr, "") or "").strip()
 
 
+def _explicitly_set(settings: Any, attr: str) -> bool:
+    """Whether ``attr`` was set explicitly (env, .env or init), even to its default value. A stand-in without
+    ``model_fields_set`` counts nothing as explicit."""
+    fields_set = getattr(settings, "model_fields_set", None)
+    return isinstance(fields_set, set | frozenset) and attr in fields_set
+
+
 def _pinned(settings: Any, attrs: tuple[str | None, ...]) -> bool:
-    """Whether any of the legacy settings ``attrs`` is set to a value other than its default."""
+    """Whether any of the legacy settings ``attrs`` pins its task: set explicitly (an explicit
+    ``STORY_ADAPTATION_LLM_PROVIDER=gemini`` keeps the task on Gemini under auto) or to a non-default value. "auto"
+    (the picture switch's own default meaning) never pins."""
     for attr in attrs:
-        if attr and _value(settings, attr) and _value(settings, attr) != str(_field_default(settings, attr) or ""):
+        if not attr:
+            continue
+        value = _value(settings, attr)
+        if not value or value.lower() == "auto":
+            continue
+        if _explicitly_set(settings, attr) or value != str(_field_default(attr) or ""):
             return True
     return False
 
 
 def _task_setting(settings: Any, task: str, suffix: str) -> str:
     return _value(settings, f"{task}_{suffix}")
+
+
+def _task_provider(settings: Any, task: str) -> str:
+    """``<TASK>_PROVIDER``, lower-cased; "auto" counts as unset (falls through, as on the frontend)."""
+    provider = _task_setting(settings, task, "provider").lower()
+    return "" if provider == "auto" else provider
 
 
 def _spec(task: str) -> _Spec:
@@ -190,24 +221,52 @@ def _spec(task: str) -> _Spec:
     return spec
 
 
-def default_provider(settings: Any | None = None) -> str:
-    """``AI_DEFAULT_PROVIDER``: "auto" (or empty) is OpenAI when ``OPENAI_API_KEY`` is set, Gemini otherwise."""
-    settings = settings or _settings()
-    choice = _value(settings, "ai_default_provider").lower() or "auto"
-    if choice == "auto":
-        return "openai" if _value(settings, "openai_api_key") else "gemini"
-    if choice not in PROVIDERS:
-        raise ValueError(f"AI_DEFAULT_PROVIDER must be auto, openai, gemini or anthropic, not {choice!r}")
+def check_default_provider(value: str) -> str:
+    """The normalized ``AI_DEFAULT_PROVIDER``; raises ValueError for a value outside auto/openai/gemini/anthropic
+    (``Settings`` calls this at load, so a typo stops the process instead of every call)."""
+    choice = (value or "").strip().lower() or "auto"
+    if choice not in DEFAULT_PROVIDER_CHOICES:
+        raise ValueError(f"AI_DEFAULT_PROVIDER must be auto, openai, gemini or anthropic, not {value!r}")
     return choice
 
 
+def _auto_provider(settings: Any) -> str:
+    return "openai" if _value(settings, "openai_api_key") else "gemini"
+
+
+def default_provider(settings: Any | None = None) -> str:
+    """``AI_DEFAULT_PROVIDER``: "auto" (or empty) is OpenAI when ``OPENAI_API_KEY`` is set, Gemini otherwise."""
+    settings = settings or _settings()
+    choice = check_default_provider(_value(settings, "ai_default_provider"))
+    return _auto_provider(settings) if choice == "auto" else choice
+
+
+def _accepts(spec: _Spec, provider: str) -> bool:
+    """Whether a task of this kind can run on ``provider`` (pictures: OpenAI or Gemini; vision: not Anthropic)."""
+    if spec.kind == "image":
+        return provider in IMAGE_PROVIDERS
+    if spec.kind == "vision":
+        return provider in ("openai", "gemini")
+    return provider in PROVIDERS
+
+
+def _default_for(settings: Any, spec: _Spec) -> str:
+    """``AI_DEFAULT_PROVIDER`` when the task accepts it, else the auto rule (``AI_DEFAULT_PROVIDER=anthropic`` moves
+    text to Anthropic; pictures and vision then follow the key, as under auto)."""
+    provider = default_provider(settings)
+    return provider if _accepts(spec, provider) else _auto_provider(settings)
+
+
 def check_reasoning_effort(model: str, effort: str | None) -> str | None:
-    """``effort`` when ``model`` accepts it; raises ValueError when it does not. A model the table does not know is
-    not checked (the API answers for it)."""
+    """``effort`` when ``model`` is known to accept it; raises ValueError otherwise (a model outside the probed table
+    takes no effort: the API could refuse it after the request was built)."""
     if effort is None:
         return None
     allowed = ALLOWED_REASONING_EFFORTS.get(model)
-    if allowed is not None and effort not in allowed:
+    if allowed is None:
+        raise ValueError(f"{model} is not known to accept reasoning_effort (only {sorted(ALLOWED_REASONING_EFFORTS)} "
+                         f"are); remove the effort setting or choose one of them")
+    if effort not in allowed:
         raise ValueError(f"{model} does not accept reasoning_effort={effort!r}; it accepts {sorted(allowed)}")
     return effort
 
@@ -240,33 +299,70 @@ def _check_provider(task: str, spec: _Spec, provider: str) -> str:
     return provider
 
 
-def route_on(task: str, provider: str, settings: Any | None = None) -> Route:
-    """``task``'s route on ``provider`` (chosen by the caller, e.g. a run's provider or a per-job choice): the model is
-    ``<TASK>_MODEL`` when it names that provider's model family, else the provider's default for the task."""
-    settings = settings or _settings()
-    spec = _spec(task)
-    _check_provider(task, spec, provider)
-    explicit_provider = _task_setting(settings, task, "provider").lower()
-    explicit_model = _task_setting(settings, task, "model")
-    if explicit_model and (explicit_provider == provider or (not explicit_provider and _family(explicit_model) == provider)):
-        model = explicit_model
-    elif spec.legacy_provider and spec.legacy_model and _value(settings, spec.legacy_provider) == provider:
-        model = _value(settings, spec.legacy_model)
-    else:
-        model = _provider_default_model(settings, spec, provider)
-    return Route(task, provider, model, _effort(settings, task, spec, provider, model), None)
-
-
 def _family(model: str) -> str | None:
     """The provider a model id belongs to, by its name (None when it cannot be told)."""
     name = model.lower()
     if name.startswith(("gpt-", "o1", "o3", "o4", "chatgpt")):
         return "openai"
-    if name.startswith("gemini"):
+    if name.startswith(("gemini", "imagen")):
         return "gemini"
     if name.startswith("claude"):
         return "anthropic"
     return None
+
+
+def _fits(model: str, provider: str) -> bool:
+    """Whether ``model`` can be sent to ``provider`` (a model whose family cannot be told is taken as given)."""
+    family = _family(model)
+    return family is None or family == provider
+
+
+def _task_model(settings: Any, task: str, provider: str) -> str:
+    """``<TASK>_MODEL`` for ``provider``; raises when it names another provider's model (a configuration error, never
+    a quiet swap; the frontend refuses the same)."""
+    model = _task_setting(settings, task, "model")
+    if model and not _fits(model, provider):
+        raise ValueError(f"{task.upper()}_MODEL={model!r} is a {_family(model)} model, but {task} runs on {provider}; "
+                         f"set {task.upper()}_PROVIDER={_family(model)} or a {provider} model")
+    return model
+
+
+def _explicit_provider(settings: Any, task: str, spec: _Spec) -> str:
+    """The provider the task's own settings name: ``<TASK>_PROVIDER``, else the family of ``<TASK>_MODEL`` (when the
+    task accepts it), else ""."""
+    provider = _task_provider(settings, task)
+    if provider:
+        return provider
+    family = _family(_task_setting(settings, task, "model"))
+    return family if family and _accepts(spec, family) else ""
+
+
+def _legacy_model(settings: Any, legacy: tuple[str | None, str | None], provider: str) -> str:
+    """The legacy model setting, when the legacy provider setting names ``provider`` and the model belongs to it (a
+    pinned ``*_LLM_PROVIDER=openai`` next to the default Gemini model gets the task's OpenAI model instead)."""
+    provider_attr, model_attr = legacy
+    if not (provider_attr and model_attr) or _value(settings, provider_attr).lower() != provider:
+        return ""
+    model = _value(settings, model_attr)
+    return model if model and _fits(model, provider) else ""
+
+
+def route_on(task: str, provider: str, settings: Any | None = None, *,
+             legacy: tuple[str | None, str | None] | None = None) -> Route:
+    """``task``'s route on ``provider`` (chosen by the caller, e.g. a run's provider or a per-job choice): the model is
+    ``<TASK>_MODEL`` when it belongs to that provider, else the ``legacy`` model setting (default: the task's own pair;
+    ``()`` for none) when it does, else the provider's default for the task."""
+    settings = settings or _settings()
+    spec = _spec(task)
+    _check_provider(task, spec, provider)
+    legacy_pair = (spec.legacy_provider, spec.legacy_model) if legacy is None else (tuple(legacy) + (None, None))[:2]
+    explicit_model = _task_setting(settings, task, "model")
+    explicit_provider = _task_provider(settings, task)
+    if explicit_model and _fits(explicit_model, provider) and explicit_provider in ("", provider):
+        model = explicit_model
+    else:
+        model = _legacy_model(settings, legacy_pair, provider) or _provider_default_model(settings, spec, provider)
+    return Route(task, provider, model, _effort(settings, task, spec, provider, model), None)
 
 
 def route_for(task: str, *, settings: Any | None = None) -> Route:
@@ -275,53 +371,60 @@ def route_for(task: str, *, settings: Any | None = None) -> Route:
     ``settings``: the settings object to read (default: the process's ``get_settings()``)."""
     settings = settings or _settings()
     spec = _spec(task)
+    legacy = (spec.legacy_provider, spec.legacy_model)
 
-    provider = _task_setting(settings, task, "provider").lower()
-    if not provider and spec.legacy_provider and _pinned(settings, (spec.legacy_provider, spec.legacy_model)):
+    provider = _explicit_provider(settings, task, spec)
+    if not provider and spec.legacy_provider and _pinned(settings, legacy):
         provider = _value(settings, spec.legacy_provider).lower()
-        if spec.kind == "image" and provider == "auto":
-            provider = ""
     if not provider:
-        provider = default_provider(settings)
+        provider = _default_for(settings, spec)
     _check_provider(task, spec, provider)
 
-    explicit_model = _task_setting(settings, task, "model")
-    if explicit_model:
-        model = explicit_model
-    elif spec.legacy_provider and spec.legacy_model and _value(settings, spec.legacy_provider).lower() == provider:
-        model = _value(settings, spec.legacy_model)  # Gemini keeps today's model; a pinned provider its pinned model
-    else:
-        model = _provider_default_model(settings, spec, provider)
+    model = (_task_model(settings, task, provider) or _legacy_model(settings, legacy, provider)
+             or _provider_default_model(settings, spec, provider))
     if not model:
         raise ValueError(f"{task}: no model for provider {provider!r}; set {task.upper()}_MODEL")
     return Route(task, provider, model, _effort(settings, task, spec, provider, model), None)
 
 
 def task_configured(task: str, settings: Any | None = None) -> bool:
-    """Whether ``<TASK>_PROVIDER`` or ``<TASK>_MODEL`` is set: the task's own setting wins at every call site."""
+    """Whether ``<TASK>_PROVIDER`` (not "auto") or ``<TASK>_MODEL`` is set: the task's own setting wins at every call
+    site."""
     settings = settings or _settings()
     _spec(task)
-    return bool(_task_setting(settings, task, "provider") or _task_setting(settings, task, "model"))
+    return bool(_task_provider(settings, task) or _task_setting(settings, task, "model"))
 
 
 def route_for_call(task: str, provider: str, model: str, *, legacy: tuple[str, ...] = ()) -> Route:
     """The route of a call site that picks ``(provider, model)`` today.
 
-    - The task's own ``<TASK>_PROVIDER``/``<TASK>_MODEL`` win.
-    - A call on Gemini whose legacy settings ``legacy`` (Settings attribute names) are not pinned to a non-default
-      value goes where ``route_for(task)`` sends it; when that is Gemini it keeps today's model exactly.
-    - Anything else (a pinned Gemini model, an explicit non-Gemini provider, a per-job choice) is kept as it is, with
-      the task's reasoning effort when it is an owner model on OpenAI.
+    Only the call site's own settings move it, never another group's pins (the task table's legacy pair belongs to
+    one handler; ``storyboard_derive`` or i2v share the task but not the pair):
+
+    1. ``<TASK>_PROVIDER`` / the family of ``<TASK>_MODEL``: that provider, with ``<TASK>_MODEL``, else today's model
+       when it stays on the call's Gemini, else the provider's default for the task.
+    2. ``legacy`` (Settings attribute names) pinned: the call as it is.
+    3. A call that is not on Gemini (an explicit provider, a per-job choice): as it is.
+    4. Otherwise ``AI_DEFAULT_PROVIDER`` (when the task accepts it, else the auto rule). On Gemini the call keeps
+       today's model exactly, so ``AI_DEFAULT_PROVIDER=gemini`` changes nothing.
+
+    Kept calls carry the task's reasoning effort when they run on an owner model on OpenAI.
     """
     settings = _settings()
     spec = _spec(task)
-    if task_configured(task, settings):
-        return route_for(task, settings=settings)
-    if provider == "gemini" and not _pinned(settings, legacy):
-        route = route_for(task, settings=settings)
-        if route.provider != "gemini":
-            return route
-    return Route(task, provider, model, _effort(settings, task, spec, provider, model), None)
+    target = _explicit_provider(settings, task, spec)
+    if not target:
+        if _pinned(settings, tuple(legacy)) or provider != "gemini":
+            return Route(task, provider, model, _effort(settings, task, spec, provider, model), None)
+        target = _default_for(settings, spec)
+    _check_provider(task, spec, target)
+    chosen = _task_model(settings, task, target)
+    if not chosen and target == provider and model and _fits(model, target) and target == "gemini":
+        chosen = model  # today's Gemini model, exactly
+    chosen = chosen or _provider_default_model(settings, spec, target)
+    if not chosen:
+        raise ValueError(f"{task}: no model for provider {target!r}; set {task.upper()}_MODEL")
+    return Route(task, target, chosen, _effort(settings, task, spec, target, chosen), None)
 
 
 def effort_for(task: str, provider: str, model: str) -> str | None:

@@ -16,8 +16,8 @@ from app.workers.handlers.rc3_calls import RC3_STAGE_TASKS, StageCall, ask_stage
 def use(monkeypatch):
     def _use(**values):
         base = {k: f.default for k, f in Settings.model_fields.items()}
-        settings = Settings.model_construct(**{**base, "ai_default_provider": "auto", "openai_api_key": "",
-                                               **values})
+        settings = Settings.model_construct(_fields_set=set(values), **{**base, "ai_default_provider": "auto",
+                                                                        "openai_api_key": "", **values})
         monkeypatch.setattr(routing, "_settings", lambda: settings)
         monkeypatch.setattr(rc3_visual_qa_check, "settings", settings)
         return settings
@@ -138,3 +138,98 @@ async def test_ask_stage_collects_the_attempts_without_changing_the_call(use):
     assert provider.calls[0]["meta"] == {"stage": "rc3_adaptation_script", "prompt_version": "v1"}
     assert [a["status"] for a in result.attempts] == ["completed"]
     assert CALL_ATTEMPTS.get() is None
+
+
+# --- round 2 (review of 1562fb8b5..9ccded175) ----------------------------------------------------------------------
+
+
+class _OpenAIStandIn(_Provider):
+    """Answers like the OpenAI provider: a parsed reply when asked not to validate, or an unusable-reply error."""
+
+    def __init__(self, reply=None, error=None):
+        super().__init__()
+        self.reply, self.error = reply, error
+
+    async def generate_structured(self, model, prompt, schema, **kwargs):
+        from app.providers.llm.base import Usage, attempts_list, now_iso, record_attempt
+
+        self.calls.append({"model": model, **kwargs})
+        usage = Usage(1200, 300, 1500)
+        if self.error is not None:
+            record_attempt(attempts_list(kwargs.get("meta")), provider="openai", model=model, started_at=now_iso(),
+                           usage=usage, error=self.error, error_kind="invalid_reply")
+            from app.providers.llm.openai import OpenAIReplyError
+
+            raise OpenAIReplyError(self.error, usage=usage, raw_text="{\"cut")
+        record_attempt(attempts_list(kwargs.get("meta")), provider="openai", model=model, started_at=now_iso(),
+                       usage=usage)
+        return self.reply, usage
+
+
+async def _ask_openai(provider, validator):
+    return await ask_stage(provider=provider, provider_id="openai", model="gpt-6.2-sol", api_key="",
+                           template=_Template(), stage="rc3_adaptation_script", schema_name="x", payload={},
+                           schema={"type": "object", "properties": {}, "allOf": [{}]}, validator=validator)
+
+
+@pytest.mark.asyncio
+async def test_on_openai_rc3_checks_the_reply_itself_and_keeps_the_usage(use):
+    use()
+    provider = _OpenAIStandIn(reply={"wrong": True})
+    result = await _ask_openai(provider, validator=lambda reply: ["missing field: script"])
+    assert provider.calls[0]["validate_reply"] is False
+    assert result.error.startswith("Reply does not match the schema") and result.reply == {"wrong": True}
+    assert result.usage == {"inputTokens": 1200, "outputTokens": 300, "thinkingTokens": 0, "totalTokens": 1500}
+    assert [a["status"] for a in result.attempts] == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_an_unusable_openai_reply_is_still_recorded_with_its_usage(use):
+    use()
+    result = await _ask_openai(_OpenAIStandIn(error="the reply was cut off at the output limit"),
+                               validator=lambda reply: [])
+    assert "cut off" in result.error and result.reply == "{\"cut"
+    assert result.usage["inputTokens"] == 1200
+    assert [(a["status"], a["error_kind"]) for a in result.attempts] == [("failed", "invalid_reply")]
+
+
+@pytest.mark.asyncio
+async def test_call_stage_books_and_records_a_billed_reply_that_failed(use, monkeypatch):
+    from types import SimpleNamespace
+
+    use()
+    booked, updates = [], []
+
+    async def book(job, provider_id, cost, **kwargs):
+        booked.append((provider_id, cost))
+
+    async def update(fields):
+        updates.append(fields)
+
+    async def english_or_korean(recorder, template):
+        return template
+
+    monkeypatch.setattr(rc3_calls, "book_rc3_cost", book)
+    monkeypatch.setattr(rc3_calls, "stage_template", english_or_korean)
+    monkeypatch.setattr(rc3_calls, "upload_json_object", lambda *a, **k: _done())
+    recorder = rc3_calls.CallRecorder("rc3/p/r", update, job=SimpleNamespace(id="j", user_id="u", project_id="p"))
+    with pytest.raises(rc3_calls.RunStoppedError):
+        await rc3_calls.call_stage(recorder, provider=_OpenAIStandIn(error="the model refused: no"),
+                                   provider_id="openai", model="gpt-6.2-sol", api_key="", template=_Template(),
+                                   stage="rc3_adaptation_script", schema_name="x", file_name="02.json", payload={},
+                                   schema={"type": "object", "properties": {}}, validator=lambda reply: [])
+    assert booked and booked[0][0] == "openai_text" and booked[0][1] > 0
+    assert recorder.calls[-1]["status"] == "failed" and recorder.calls[-1]["usage"]["inputTokens"] == 1200
+
+
+async def _done():
+    return None
+
+
+def test_an_rc3_openai_run_ignores_the_legacy_handlers_pins(use):
+    use(direction_analysis_llm_provider="openai", direction_analysis_llm_model="gpt-4.1")
+    assert stage_route("rc3_direction", "openai", "gpt-6.2-sol").model == ASTRA
+    use(direction_analysis_llm_provider="openai", direction_analysis_llm_model="gpt-4.1",
+        direction_analysis_reasoning_effort="high")
+    route = stage_route("rc3_direction", "gemini", "gemini-test-pro")  # the task's own effort setting only
+    assert (route.provider, route.model) == ("gemini", "gemini-test-pro")

@@ -233,6 +233,14 @@ class Settings(BaseSettings):
     # fails. An explicit, non-default ``*_LLM_PROVIDER``/``*_LLM_MODEL`` (and a non-"auto" ``image_draw_provider`` for
     # pictures) still wins over this.
     ai_default_provider: str = "auto"
+
+    @field_validator("ai_default_provider", mode="before")
+    @classmethod
+    def _known_default_provider(cls, v):
+        # A typo stops the process at startup instead of failing every AI call (auto, openai, gemini, anthropic).
+        from app.core.model_routing import check_default_provider
+
+        return check_default_provider(v) if isinstance(v, str) else v
     # Per task (env ``<TASK>_PROVIDER``, ``<TASK>_MODEL``, ``<TASK>_REASONING_EFFORT``): empty = the routing default
     # (the owner's model and effort on OpenAI, today's model on Gemini). The effort applies to OpenAI only and is
     # checked against what the model accepts; a value it does not accept stops the call before it is sent.

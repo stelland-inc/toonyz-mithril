@@ -22,9 +22,11 @@ from app.core.model_routing import (
 
 
 def _settings(**values):
-    """A hermetic Settings: no .env file, no process env beyond what conftest pins, ``values`` on top."""
+    """A hermetic Settings: no .env file, no process env beyond what conftest pins, ``values`` on top. Only ``values``
+    count as set explicitly (``model_fields_set``), as they would from the environment."""
     base = {"ai_default_provider": "auto", "openai_api_key": "", "image_draw_provider": "auto"}
-    return Settings.model_construct(**{**{k: f.default for k, f in Settings.model_fields.items()}, **base, **values})
+    return Settings.model_construct(_fields_set=set(values),
+                                    **{**{k: f.default for k, f in Settings.model_fields.items()}, **base, **values})
 
 
 @pytest.fixture
@@ -195,3 +197,112 @@ def test_tests_route_to_gemini_whatever_the_env_file_says():
 def test_the_module_docstring_lists_every_task():
     for task in TASKS:
         assert task in routing.__doc__, task
+
+
+# --- round 2 (review of 1562fb8b5..9ccded175) ----------------------------------------------------------------------
+
+
+def test_anthropic_default_moves_text_only_pictures_and_vision_follow_the_key(use):
+    use(openai_api_key="sk-test-not-real", ai_default_provider="anthropic")
+    assert route_for("story_adaptation").provider == "anthropic"
+    assert route_for("visual_qa").provider == "openai" and route_for("keyframe_image").provider == "openai"
+    assert route_for_call("visual_qa_character", "gemini", "gemini-3.5-flash-lite").provider == "openai"
+    use(openai_api_key="", ai_default_provider="anthropic")
+    assert route_for("visual_qa").provider == "gemini" and route_for("keyframe_image").provider == "gemini"
+
+
+def test_the_default_provider_is_checked_when_settings_load(monkeypatch):
+    monkeypatch.setenv("AI_DEFAULT_PROVIDER", "OpenAI")
+    assert Settings(_env_file=None).ai_default_provider == "openai"
+    monkeypatch.setenv("AI_DEFAULT_PROVIDER", "mistral")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)
+
+
+STORYBOARD_DERIVE = ("storyboard_derive_llm_provider", "storyboard_derive_llm_model")
+
+
+def test_another_groups_pin_never_moves_a_call(use):
+    # STORYBOARD_LLM_PROVIDER pins the storyboard handler, not the derive stage or i2v (same task, other settings).
+    use(ai_default_provider="gemini", storyboard_llm_provider="openai")
+    assert route_for("storyboard_writing").provider == "openai"  # the handler that owns the pin
+    derive = route_for_call("storyboard_writing", "gemini", "gemini-3.5-flash-lite", legacy=STORYBOARD_DERIVE)
+    assert (derive.provider, derive.model) == ("gemini", "gemini-3.5-flash-lite")
+    i2v = route_for_call("storyboard_writing", "gemini", "gemini-3.5-flash-lite",
+                         legacy=("story_adaptation_llm_provider", "story_adaptation_reasoning_llm_model"))
+    assert (i2v.provider, i2v.model) == ("gemini", "gemini-3.5-flash-lite")
+
+
+def test_a_per_job_openai_choice_uses_the_stages_own_pins(use):
+    from app.core.llm_stage_selection import resolve_stage_route
+
+    use(storyboard_llm_provider="openai", storyboard_llm_model="gpt-4.1")
+    assert resolve_stage_route("storyboard", "gemini", "g", "openai").model == "gpt-4.1"
+    assert resolve_stage_route("storyboard_derive", "gemini", "g", "openai").model == SOL
+
+
+def test_a_task_model_alone_picks_its_provider(use):
+    use(openai_api_key="sk-test-not-real", story_adaptation_model="claude-sonnet-5-5")
+    assert (route_for("story_adaptation").provider, route_for("story_adaptation").model) == (
+        "anthropic", "claude-sonnet-5-5")
+    use(openai_api_key="sk-test-not-real", visual_qa_model="gemini-3.8-flash")
+    route = route_for_call("visual_qa", "gemini", "gemini-3.5-flash-lite")
+    assert (route.provider, route.model, route.reasoning_effort) == ("gemini", "gemini-3.8-flash", None)
+    use(openai_api_key="", keyframe_image_model=SUNBURST)
+    assert route_for("keyframe_image").provider == "openai"
+
+
+def test_a_task_model_of_another_provider_is_a_configuration_error(use):
+    use(story_adaptation_provider="openai", story_adaptation_model="gemini-3.8-flash")
+    with pytest.raises(ValueError, match="gemini model"):
+        route_for("story_adaptation")
+    with pytest.raises(ValueError):
+        route_for_call("story_adaptation", "gemini", "gemini-3.8-flash")
+
+
+def test_a_legacy_value_set_explicitly_pins_even_when_it_equals_the_default(use, monkeypatch):
+    use(openai_api_key="sk-test-not-real", story_adaptation_llm_provider="gemini")
+    route = route_for("story_adaptation")
+    assert (route.provider, route.model) == ("gemini", Settings.model_fields["story_adaptation_llm_model"].default)
+    call = route_for_call("story_adaptation", "gemini", "gemini-3.8-flash",
+                          legacy=("story_adaptation_llm_provider", "story_adaptation_llm_model"))
+    assert call.provider == "gemini"
+    # The same from the environment: an env value counts as set explicitly.
+    monkeypatch.setenv("STORY_ADAPTATION_LLM_PROVIDER", "gemini")
+    assert routing._pinned(Settings(_env_file=None), ("story_adaptation_llm_provider",))
+    monkeypatch.delenv("STORY_ADAPTATION_LLM_PROVIDER")
+    assert not routing._pinned(Settings(_env_file=None), ("story_adaptation_llm_provider",))
+    monkeypatch.setenv("IMAGE_DRAW_PROVIDER", "auto")  # "auto" never pins
+    assert not routing._pinned(Settings(_env_file=None), ("image_draw_provider",))
+
+
+def test_picture_order_matches_the_frontend(use):
+    # <TASK>_PROVIDER > IMAGE_DRAW_PROVIDER (unless auto) > AI_DEFAULT_PROVIDER (when accepted) > auto.
+    use(openai_api_key="sk-test-not-real", ai_default_provider="gemini")
+    assert route_for("keyframe_image").provider == "gemini"  # the master switch, intended
+    use(openai_api_key="sk-test-not-real", ai_default_provider="gemini", image_draw_provider="openai")
+    assert route_for("keyframe_image").provider == "openai"
+    use(openai_api_key="sk-test-not-real", image_draw_provider="openai", keyframe_image_provider="gemini")
+    assert route_for("keyframe_image").provider == "gemini"
+    use(openai_api_key="sk-test-not-real", keyframe_image_provider="auto", image_draw_provider="gemini")
+    assert route_for("keyframe_image").provider == "gemini"  # "auto" falls through
+    use(openai_api_key="sk-test-not-real")
+    assert route_for("keyframe_image").provider == "openai"
+
+
+def test_a_pinned_openai_provider_beside_a_gemini_model_gets_the_tasks_openai_model(use):
+    use(story_adaptation_llm_provider="openai")  # story_adaptation_llm_model is still its Gemini default
+    route = route_for("story_adaptation")
+    assert (route.provider, route.model, route.reasoning_effort) == ("openai", SOL, "medium")
+    use(story_adaptation_llm_provider="openai", story_adaptation_llm_model="gpt-4.1")
+    route = route_for("story_adaptation")
+    assert (route.provider, route.model, route.reasoning_effort) == ("openai", "gpt-4.1", None)
+
+
+def test_an_explicit_effort_for_a_model_outside_the_table_is_refused(use):
+    use(story_adaptation_provider="openai", story_adaptation_model="gpt-4.1",
+        story_adaptation_reasoning_effort="low")
+    with pytest.raises(ValueError, match="not known to accept"):
+        route_for("story_adaptation")
+    with pytest.raises(ValueError):
+        routing.check_reasoning_effort("gpt-4o", "low")

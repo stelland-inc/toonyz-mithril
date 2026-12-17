@@ -299,3 +299,64 @@ async def test_generate_text(client):
                                                           reasoning_effort="none")
     assert text == "plain answer" and usage.request_id == "req_abc"
     assert "response_format" not in c.sent[0] and c.sent[0]["reasoning_effort"] == "none"
+
+
+# --- round 2 (review of 1562fb8b5..9ccded175) ----------------------------------------------------------------------
+
+ALL_OF = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"],
+          "allOf": [{"required": ["a"]}]}
+
+
+def test_a_nullable_enum_accepts_null_in_its_enum_too():
+    strict, _ = strict_schema({"type": "object", "properties": {"mood": {"type": "string", "enum": ["calm", "dark"]},
+                                                                "kind": {"type": ["string"], "enum": ["x"]}}})
+    assert strict["properties"]["mood"]["enum"] == ["calm", "dark", None]
+    assert strict["properties"]["kind"] == {"type": ["string", "null"], "enum": ["x", None]}
+
+
+def test_a_gemini_files_api_uri_is_refused():
+    with pytest.raises(OpenAIRequestError):
+        to_messages([types.Part.from_uri(
+            file_uri="https://generativelanguage.googleapis.com/v1beta/files/abc123", mime_type="image/png")])
+    content = to_messages([types.Part.from_uri(file_uri="https://cdn.example.com/a.png", mime_type="image/png")])
+    assert content[0]["content"][0]["type"] == "image_url"
+
+
+@pytest.mark.asyncio
+async def test_backticks_inside_a_strict_reply_are_kept(client):
+    client(_reply(json.dumps({"verdict": "pass", "note": "say ```hi``` twice", "items": []})))
+    result, _ = await _structured()
+    assert result["note"] == "say ```hi``` twice"
+
+
+@pytest.mark.asyncio
+async def test_a_fenced_non_strict_reply_is_unfenced(client):
+    client(_reply("```json\n" + json.dumps({"a": "x"}) + "\n```"))
+    result, _ = await _structured(schema=ALL_OF)
+    assert result == {"a": "x"}
+
+
+@pytest.mark.asyncio
+async def test_validate_reply_false_returns_a_reply_that_fails_the_schema(client):
+    client(_reply(json.dumps({"b": 1})))
+    result, usage = await _structured(schema=ALL_OF, validate_reply=False)
+    assert result == {"b": 1} and usage.input_tokens == 1000
+    client(_reply(json.dumps({"b": 1})))
+    with pytest.raises(OpenAIReplyError):
+        await _structured(schema=ALL_OF)  # validated by default
+
+
+@pytest.mark.asyncio
+async def test_unusable_replies_carry_their_usage_and_text(client):
+    client(_reply("not json at all"))
+    with pytest.raises(OpenAIReplyError) as caught:
+        await _structured(schema=ALL_OF, validate_reply=False)
+    assert caught.value.usage.input_tokens == 1000 and caught.value.raw_text == "not json at all"
+    client(_reply('{"a": "cut', finish="length"))
+    with pytest.raises(OpenAIReplyError) as caught:
+        await _structured(schema=ALL_OF, validate_reply=False)
+    assert caught.value.usage.output_tokens == 500 and caught.value.raw_text == '{"a": "cut'
+    client(_reply("", refusal="I can't help with that"))
+    with pytest.raises(OpenAIReplyError) as caught:
+        await _structured()
+    assert caught.value.usage is not None and "can't help" in caught.value.raw_text

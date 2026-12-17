@@ -16,7 +16,7 @@ from typing import Any
 
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
-from app.core.model_routing import Route, route_for, route_on, task_configured
+from app.core.model_routing import Route, route_for_call, route_on, task_configured
 from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.base import CALL_ATTEMPTS
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
@@ -67,9 +67,10 @@ def stage_route(stage: str, provider_id: str, model: str, task: str | None = Non
     if task is None:
         return Route(stage, provider_id, model, None, None)
     if task_configured(task):
-        return route_for(task)
+        # The task's own settings decide; the legacy handlers' pins of the same task are another group's (no legacy).
+        return route_for_call(task, provider_id, model)
     if provider_id == "openai":
-        return route_on(task, "openai")
+        return route_on(task, "openai", legacy=())
     return Route(task, provider_id, model, None, None)
 
 
@@ -611,6 +612,17 @@ class StageCall:
     attempts: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _usage_fields(raw_usage: Any) -> dict[str, int]:
+    """The recorded usage of one call (the provider's ``Usage``)."""
+    return {
+        "inputTokens": raw_usage.input_tokens,
+        "outputTokens": raw_usage.output_tokens,
+        # Gemini thoughts: billed at the output rate, not in outputTokens (0 elsewhere).
+        "thinkingTokens": getattr(raw_usage, "thinking_tokens", 0),
+        "totalTokens": raw_usage.total_tokens,
+    }
+
+
 async def ask_stage(
     *,
     provider: Any,
@@ -664,6 +676,10 @@ async def ask_stage(
     if route.reasoning_effort is not None:
         request["reasoningEffort"] = route.reasoning_effort
         extra["reasoning_effort"] = route.reasoning_effort
+    if provider_id == "openai":
+        # RC3 checks the reply itself (validator / package schema), as on Gemini: the provider returns it unchecked,
+        # so a reply that fails is still recorded and booked (#1014). Package schemas use allOf: never strict.
+        extra["validate_reply"] = False
 
     started = time.monotonic()
     reply: Any = None
@@ -689,16 +705,16 @@ async def ask_stage(
             meta={"stage": stage, "prompt_version": template.version},
             **extra,
         )
-        usage = {
-            "inputTokens": raw_usage.input_tokens,
-            "outputTokens": raw_usage.output_tokens,
-            # Gemini thoughts: billed at the output rate, not in outputTokens (0 elsewhere).
-            "thinkingTokens": getattr(raw_usage, "thinking_tokens", 0),
-            "totalTokens": raw_usage.total_tokens,
-        }
+        usage = _usage_fields(raw_usage)
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         logger.exception(f"[RC3] {stage} provider call failed")
+        # A reply the provider received but could not use (refused, cut off, not JSON) was billed: its usage and
+        # text ride on the error, so call_stage books and records the call (#1014).
+        billed = getattr(exc, "usage", None)
+        if billed is not None and hasattr(billed, "input_tokens"):
+            usage = _usage_fields(billed)
+            reply = getattr(exc, "raw_text", None)
     finally:
         CALL_ATTEMPTS.reset(attempts_token)
 
