@@ -64,6 +64,7 @@ import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFra
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { VisualQaLine } from "./VisualQaLine";
 import { VisualFactsLine } from "./VisualFactsLine";
+import { QualityReportLine } from "./QualityReportLine";
 import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
 import {
   StoryboardEditErrors,
@@ -197,6 +198,8 @@ interface FrameCardProps {
   sceneTexts: Record<string, Rc3SceneTexts> | undefined;
   /** Slice 5: accept the shot's current picture as it is against its fact check; resolves to an error or null. */
   onAcceptFacts?: (shotId: string, imageKey: string, reason: string) => Promise<string | null>;
+  /** The other frames of this shot's scene, in story order: the quality report compares the people across them. */
+  sceneFrames?: { shotId: string; frame: Rc3Frame | undefined }[];
 }
 
 /** Whether a "redraw from here" that reaches this shot draws it (the server's rule, `rc3_keyframe_start.takes`). */
@@ -240,6 +243,7 @@ function FrameCard({
   assetSources,
   sceneTexts,
   onAcceptFacts,
+  sceneFrames = [],
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -383,6 +387,9 @@ function FrameCard({
             </Button>
           )}
           {status === "done" && <ContractRemovedLine contract={frame?.renderContract} shotId={shotId} />}
+          {status === "done" && (
+            <QualityReportLine frame={frame} scene={sceneFrames} nameOf={nameOf} testId={`frame-quality-${shotId}`} />
+          )}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
           {status === "done" && (
             <VisualFactsLine
@@ -894,6 +901,12 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   // What each frame needs from the PD, for the grid badges and the counts (display only).
   const boardFrames = storyboard.storyboard?.frames ?? [];
   const frameOf = (shotId: string) => frames.find((f) => f.shotId === shotId);
+  // The other shots of a shot's scene, in direction order (the quality report's continuity check).
+  const sceneShots = (shotId: string): string[] => {
+    const shots = direction.direction?.shots ?? [];
+    const scene = shots.find((s) => s.shot_id === shotId)?.scene_id;
+    return scene ? shots.filter((s) => s.scene_id === scene && s.shot_id !== shotId).map((s) => s.shot_id) : [];
+  };
   // R-2: with neighbour redraws, a frame that has an image waits while a scene neighbour is being drawn (the
   // backend's own lock, mirrored so the button says why instead of failing).
   const heldBy = (shotId: string): string[] => {
@@ -1254,6 +1267,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   assetSources={assetSources}
                   sceneTexts={sceneTexts}
                   onAcceptFacts={acceptFacts}
+                  sceneFrames={sceneShots(storyboardFrame.shot_id).map((id) => ({ shotId: id, frame: frameOf(id) }))}
                 />
               ))}
             </ul>

@@ -60,6 +60,7 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   RC_PROSE_FINISH: "rc3_contract_prose_removed",
   RC_PROSE_LOOK: "rc3_contract_prose_removed",
   RC_UNAPPROVED_BLOCK: "rc3_contract_unapproved_block",
+  RC_NO_STORY: "rc3_contract_no_story",
   // Slice 5: a clip waits for a keyframe that passed its hard fact checks
   VF_KEYFRAME_FAILED: "rc3_facts_keyframe_failed",
   VF_KEYFRAME_UNCHECKED: "rc3_facts_keyframe_unchecked",
