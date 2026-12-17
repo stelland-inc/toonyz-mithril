@@ -30,12 +30,17 @@ def _k4(opens: str | None, hinge: str | None = None, pack_into: str | None = Non
                             "pack": {"bindings": [{"assetId": "BG:PT"}], "openings": openings}}}
 
 
-def _run(shot=None, frame=None, perf=(), walk=None, spec=ONE, rooms=None, props=None):
+# The approved Step 3 records give each person's Korean name (how a Korean Direction names them).
+PACKAGE = {"lookup": {"C_SORA": {"approved": True, "recordKey": "chr_s"}, "C_TAEHO": {"approved": True, "recordKey": "chr_t"}},
+           "entries": {"chr_s": {"display": {"ko": "소라"}}, "chr_t": {"display": {"ko": "태호"}}}}
+
+
+def _run(shot=None, frame=None, perf=(), walk=None, spec=ONE, rooms=None, props=None, names=NAMES, package=PACKAGE):
     shot = {"shot_id": "S1", "acting": [], **(shot or {})}
     doc = {"direction": {"shots": [shot]}}
     spec = {**spec, **({"props": props} if props else {})}
-    return sc.shot_findings(doc, "S1", frame=frame, inputs={"performances": list(perf), "names": NAMES, "walk": walk},
-                            rooms=rooms, spec=spec)
+    return sc.shot_findings(doc, "S1", frame=frame, inputs={"performances": list(perf), "names": names, "walk": walk},
+                            rooms=rooms, spec=spec, package=package)
 
 
 def _codes(found):
@@ -221,7 +226,7 @@ def test_a_waking_shot_s_whole_shot_gaze_is_a_note():
 
 
 def test_whose_moment_unclear_with_two_people_is_a_note():
-    found = _run(frame={"start_state": "Someone sleeps on the couch.", "visual_instruction": "Taeho glances at the door."},
+    found = _run(frame={"start_state": "She sleeps on the couch.", "visual_instruction": "Taeho glances at the door."},
                  spec=TWO)
     assert _codes(found) == [(sc.MOMENT_UNCLEAR, "note", "step5")]
 
@@ -263,8 +268,9 @@ def test_the_final_text_with_the_door_swung_the_wrong_way_holds_once():
 
 def test_the_last_pass_never_raises(monkeypatch):
     monkeypatch.setattr(sc, "prompt_findings", lambda *a, **k: 1 / 0)
-    assert sc.last_pass("x", "S1", direction_doc=None, frame=None, rooms=None, spec=None, package=None,
-                        references=None, approvals=None) == []
+    found = sc.last_pass("x", "S1", direction_doc=None, frame=None, rooms=None, spec=None, package=None,
+                         references=None, approvals=None)
+    assert [(f["code"], f["level"]) for f in found] == [(sc.CHECK_FAILED, "note")]
 
 
 # --- inside the fact gate ----------------------------------------------------------------------------------------------------
@@ -272,6 +278,7 @@ def test_the_last_pass_never_raises(monkeypatch):
 
 def test_every_code_has_its_level_in_the_gate_s_table():
     assert all(g.LEVEL[code] == level for code, level in sc.LEVELS.items())
+    assert g.LEVEL[sc.CHECK_FAILED] == g.NOTE
     assert {c for c, lvl in sc.LEVELS.items() if lvl == g.HOLD} == {
         sc.MOMENT_CONFLICT, sc.PHYSICAL_CONFLICT, sc.STALE_STATE, sc.DOOR_SWING_CONFLICT, sc.REFERENCE_NOT_SENT}
 
@@ -335,3 +342,202 @@ def registered(monkeypatch):
     v2.register_readers()
     monkeypatch.setattr(get_settings(), "rc3_step3_approver_uids", "owner-1")
     _fake_places(monkeypatch)
+
+
+# --- review round 2026-12-18 (integration review of 12295bce7 with the switch on) -------------------------------------------
+# The reviewer's own sentences (Mina and Joon, invented) and the same patterns in other words. Each was held before.
+
+MJ = {"C_MINA": "Mina", "C_JOON": "Joon"}
+MJ_TWO = {"visibleCast": [{"entityId": "C_MINA", "name": "Mina"}, {"entityId": "C_JOON", "name": "Joon"}]}
+MJ_ONE = {"visibleCast": [{"entityId": "C_MINA", "name": "Mina"}]}
+MJ_PACKAGE = {"lookup": {"C_MINA": {"approved": True, "recordKey": "m"}, "C_JOON": {"approved": True, "recordKey": "j"}},
+              "entries": {"m": {"display": {"ko": "미나"}}, "j": {"display": {"ko": "준"}}}}
+
+
+def _mj(shot=None, frame=None, spec=MJ_TWO, **kw):
+    return _run(shot=shot, frame=frame, spec=spec, names=MJ, package=MJ_PACKAGE, **kw)
+
+
+def _holds(found):
+    return [f["code"] for f in found if f["level"] == "hold"]
+
+
+@pytest.mark.parametrize("text", [
+    "Joon looks down at Mina sleeping on the sofa.",
+    "준이 자고 있는 미나를 바라본다.",
+    "준이 잠들어 있는 미나를 지켜본다.",
+    "Joon sits beside Mina as she sleeps, watching her.",
+    "Sora watches Taeho doze in the chair.",
+])
+def test_1_watching_a_sleeping_person_is_never_held_on_the_watcher(text):
+    found = _mj(frame={"start_state": text}) if "Sora" not in text else _run(frame={"start_state": text}, spec=TWO)
+    assert _holds(found) == []
+
+
+def test_1_the_sleeper_s_own_alert_eyes_still_hold():
+    found = _mj(frame={"start_state": "Mina sleeps on the sofa, eyes wide, glancing at Joon."})
+    assert _holds(found) == [sc.MOMENT_CONFLICT] and found[0]["person"] == "C_MINA"
+
+
+@pytest.mark.parametrize("text", [
+    "Mina is asleep. A cat watches from the sill.",
+    "잠든 미나. 고양이가 창가에서 지켜본다.",
+    "Mina sleeps; an alert glows on her phone.",
+    "Mina sleeps in the glare of the sun.",
+    "Mina sleeps, the moonlight watching over her.",
+    "Mina nods off at the desk.",
+    "미나는 눈을 감고 고개를 끄덕인다.",
+    "Mina sleeps and turns toward the wall.",
+])
+def test_2_an_alert_word_that_is_not_the_person_s_is_never_held(text):
+    assert _holds(_mj(frame={"start_state": text}, spec=MJ_ONE)) == []
+
+
+@pytest.mark.parametrize("shot, frame", [
+    ({"acting": [{"actor_ref": "C_MINA", "instruction": "Mina and Joon embrace by the door."}]},
+     {"start_state": "The front door is closed behind them."}),
+    ({"entry_state": "닫힌 문 앞에서 미나와 준이 포옹한다."}, {}),
+    ({"acting": [{"actor_ref": "C_MINA", "instruction": "They hug near the door."}]},
+     {"start_state": "The door stays shut."}),
+])
+def test_3_an_embrace_on_one_side_of_a_closed_door_is_never_held(shot, frame):
+    assert _holds(_mj(shot=shot, frame=frame)) == []
+
+
+def test_3_an_embrace_across_the_threshold_of_the_closed_door_still_holds():
+    found = _mj(shot={"acting": [{"actor_ref": "C_MINA", "instruction": "Mina and Joon embrace across the threshold."}]},
+                frame={"start_state": "The front door stays closed."})
+    assert _holds(found) == [sc.PHYSICAL_CONFLICT]
+    ko = _mj(shot={"entry_state": "현관문은 닫힌 채로 둔다.", "acting": [
+        {"actor_ref": "C_MINA", "instruction": "문을 사이에 두고 두 사람이 포옹한다."}]})
+    assert _holds(ko) == [sc.PHYSICAL_CONFLICT]
+
+
+@pytest.mark.parametrize("keep, move", [
+    ("미나는 입을 열지 않는다.", "준이 문을 열고 들어온다."),
+    ("Mina stands unmoved by his plea.", "Joon closes the door."),
+    ("Nobody touches the food.", "Mina opens the door."),
+    ("아무도 음식을 건드리지 않는다.", "미나가 문을 연다."),
+    ("The front door stays closed.", "Mina opens the window."),
+    ("The bedroom door remains shut.", "Joon opens the drawer."),
+    ("현관문은 닫힌 채로 둔다.", "미나가 창문을 연다."),
+])
+def test_4_a_kept_state_and_a_move_on_another_thing_are_never_held(keep, move):
+    found = _mj(shot={"acting": [{"actor_ref": "C_MINA", "instruction": move}]}, frame={"start_state": keep})
+    assert _holds(found) == []
+
+
+@pytest.mark.parametrize("keep, move", [
+    ("The front door stays closed.", "Mina opens the front door."),
+    ("The door stays closed; neither of them moves it.", "Joon opens the door."),
+    ("현관문은 닫힌 채로 둔다.", "미나가 현관문을 연다."),
+])
+def test_4_a_kept_state_and_a_move_on_the_same_door_still_hold(keep, move):
+    found = _mj(shot={"acting": [{"actor_ref": "C_MINA", "instruction": move}]}, frame={"start_state": keep})
+    assert _holds(found) == [sc.PHYSICAL_CONFLICT]
+
+
+def test_5_a_face_hidden_edge_partner_left_out_by_cd109_is_not_a_missing_reference():
+    prompt = "Sora: soft eyes."
+    kw = {"direction_doc": {}, "frame": None, "rooms": None, "spec": TWO, "package": None,
+          "references": [{"assetId": "CHAR:C_SORA", "imageRef": "https://cdn/sora.png"}],
+          "approvals": {"CHAR:C_SORA": {}, "CHAR:C_TAEHO": {}}}
+    assert [f["code"] for f in sc.last_pass(prompt, "S1", **kw)] == [sc.REFERENCE_NOT_SENT]
+    assert sc.last_pass(prompt, "S1", **kw, no_picture={"C_TAEHO"}) == []
+
+
+def test_5_the_frame_worker_passes_cd109_s_own_hidden_set_to_the_last_pass():
+    import inspect
+
+    from app.workers.handlers import rc3_frame_generation as worker
+
+    source = inspect.getsource(worker)
+    # the set CD-109 sends no face image for is the one the last pass excuses (with identity and hidden-face rules off
+    # it is read from the identity records, not from ``face_hidden | no_expression``, which is empty then)
+    assert "edge_no_face = edge_hidden & set(edge)" in source
+    assert "edge_references(references, edge, edge_no_face)" in source
+    assert "no_picture=face_hidden | no_expression | edge_no_face" in source
+
+
+@pytest.mark.parametrize("gaze", ["_", "", "  ", "__"])
+def test_6_a_staging_gaze_with_no_word_is_skipped(gaze):
+    found = _run(frame={"start_state": "Sora sits at the bench."},
+                 perf=[{"entity_id": "C_SORA", "start_nuance": "neutral.attentive", "gaze": gaze}])
+    assert _holds(found) == [] and not [f for f in found if f["code"] == sc.CHECK_FAILED]
+
+
+def test_6_any_failure_inside_the_contract_is_one_note_never_a_crash(monkeypatch):
+    monkeypatch.setattr(sc, "moment_findings", lambda *a, **k: [][1])
+    found = _run(frame={"start_state": "Sora sits at the bench."})
+    assert [(f["code"], f["level"]) for f in found] == [(sc.CHECK_FAILED, "note")]
+    assert found[0]["messageKo"] and found[0]["error"] == "IndexError"
+
+
+def test_6_the_gate_survives_a_contract_failure_and_does_not_hold_for_it(monkeypatch):
+    from tests.test_rc4_fact_gate import APPROVERS, OWNER
+
+    monkeypatch.setattr(sc, "stale_findings", lambda *a, **k: 1 / 0)
+    shot = {"shot_id": "S1", "acting": [], "asset_ids": ["BG:WS"], "entry_state": "Sora sits at the bench."}
+    doc = {"direction": {"shots": [shot]}, "approval": OWNER, "directionDigest": "dd"}
+    kw = {"spec": {**ONE, "zones": {}}, "facts": {}, "package": None, "sources": {}, "approvers": APPROVERS,
+          "frame": {"shot_id": "S1"}, "rooms": PACK_OUTWARD}
+    off = g.check_shot(doc, "S1", **kw)
+    on = g.check_shot(doc, "S1", **kw, contract={"performances": [], "names": NAMES, "walk": None})
+    assert [f["code"] for f in on["findings"] if f["code"].startswith("SC_")] == [sc.CHECK_FAILED]
+    # the failed contract changes nothing the gate decides: the same status as with the contract off
+    assert on["status"] == off["status"]
+
+
+def test_other_things_of_the_same_kind_are_not_one_object():
+    assert _holds(_mj(frame={"start_state": "Mina holds the phone in her hand. Her other phone lies on the table."},
+                      spec=MJ_ONE)) == []
+    assert _holds(_mj(frame={"start_state": "미나가 컵을 손에 쥐고 있다. 다른 컵이 탁자 위에 놓여 있다."},
+                      spec=MJ_ONE)) == []
+
+
+@pytest.mark.parametrize("text", [
+    "The door swings in the wind.",
+    "Light from the window swings in across the floor.",
+    "문 앞에서 소라가 가방 안으로 열쇠를 넣는다.",
+])
+def test_swing_words_that_are_not_a_door_opening_are_never_held(text):
+    doc = {"direction": {"shots": [{"shot_id": "S1", "asset_ids": ["BG:WS"]}]}}
+    found = sc.last_pass(text, "S1", direction_doc=doc, frame=None, rooms=PACK_OUTWARD, spec=None, package=None,
+                         references=[], approvals={})
+    assert _holds(found) == []
+
+
+# Ordinary shots, Korean and English: none may hold. (The everyday wording the contract must leave alone.)
+CLEAN = [
+    ({}, {"start_state": "Joon looks down at Mina sleeping on the sofa."}),
+    ({}, {"start_state": "준이 소파에서 잠든 미나를 내려다본다."}),
+    ({}, {"start_state": "Joon pulls the blanket over Mina as she sleeps."}),
+    ({}, {"start_state": "미나가 잠든 사이 준이 조용히 방을 나간다."}),
+    ({"acting": [{"actor_ref": "C_MINA", "instruction": "Mina and Joon embrace by the closed door."}]},
+     {"start_state": "The front door is shut behind them."}),
+    ({"entry_state": "현관 앞에서 두 사람이 끌어안는다. 문은 닫혀 있다."}, {}),
+    ({"entry_state": "미나는 입을 열지 않는다."}, {"visual_instruction": "준이 문을 열고 들어온다."}),
+    ({"entry_state": "Mina says nothing."}, {"visual_instruction": "Joon opens the door and steps in."}),
+    ({"entry_state": "Mina does not open her mouth."}, {"visual_instruction": "Joon opens the door."}),
+    ({}, {"start_state": "Mina is asleep. A cat watches from the sill."}),
+    ({}, {"start_state": "잠든 미나. 고양이가 창가에서 지켜본다."}),
+    ({}, {"start_state": "Mina sleeps; an alert glows on her phone."}),
+    ({}, {"start_state": "The glare of the sun falls across Mina's sleeping face."}),
+    ({}, {"start_state": "Mina nods off over her book."}),
+    ({"entry_state": "Mina stands unmoved by his plea."}, {"visual_instruction": "Joon closes the door behind him."}),
+    ({"entry_state": "Nobody touches the food."}, {"visual_instruction": "Mina opens the door."}),
+    ({"entry_state": "The front door stays closed."}, {"visual_instruction": "Mina opens the window."}),
+    ({"entry_state": "The bedroom door remains shut."}, {"visual_instruction": "Joon opens the drawer."}),
+    ({}, {"start_state": "Rain streaks the window; Mina sleeps by it."}),
+    ({}, {"start_state": "Joon watches the door while Mina sleeps."}),
+    ({}, {"start_state": "미나가 휴대폰을 쥐고 있고, 준의 휴대폰은 탁자 위에 놓여 있다."}),
+    ({}, {"start_state": "Mina holds her cup; Joon's cup sits on the table."}),
+    ({"entry_state": "Mina wakes slowly over the shot and looks at Joon."}, {"start_state": "Mina sleeps on the sofa."}),
+    ({}, {"start_state": "Mina stands in the open doorway, Joon outside on the step."}),
+    ({}, {"start_state": "준이 문틈으로 들어오는 빛을 바라본다."}),
+]
+
+
+@pytest.mark.parametrize("shot, frame", CLEAN)
+def test_ordinary_shots_never_hold(shot, frame):
+    assert _holds(_mj(shot=shot, frame=frame)) == []

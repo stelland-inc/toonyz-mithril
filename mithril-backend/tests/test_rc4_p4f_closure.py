@@ -205,29 +205,22 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # Fact authority Slice 1 (rc4_fact_gate_enabled): the gate reads the shot spec and the hand-off facts through their
     # registered readers (shot_spec, handoff_facts), and CD-109's door checks through shot_facts; no walk of its own.
     C + "rc4_fact_gate.py::door_conflicts": (CONSUMER, None, "shot_facts and CD-109's before/after_storyboard"),
-    # Production overhaul 2026-12-18: the shot contract (rc4_shot_contract.py) reads the walked start, the staging
-    # performances and shot_facts through the gate's dispatched helpers only (rc4_shot_contract_enabled, off).
-    C + "rc4_fact_gate.py::check_shot": (CONSUMER, None, "the gate's shot check, now with the shot contract"),
-    C + "rc4_shot_contract.py::_finding": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::_gaze_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::_held_and_placed": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::_people": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::_walk_door_states": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::contract": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::moment_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::physical_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::prompt_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::read_inputs": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::shot_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::stale_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    C + "rc4_shot_contract.py::swing_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
-    # Production overhaul 2026-12-18: the Story Reasoning review reads the Direction's shots and the StoryPack as a
-    # payload (rc3_story_reasoning_enabled, off); it never writes state.
-    C + "rc4_story_reasoning_review.py::_story_pack_view": (CONSUMER, None, "the StoryPack, read for the review"),
-    C + "rc4_story_reasoning_review.py::build_payload": (CONSUMER, None, "the review payload, read only"),
-    W + "rc3_direction_generation.py::_story_reasoning_review": (CONSUMER, None, "build_payload, then one call"),
+    # Production overhaul 2026-12-18: the Story Reasoning review (rc3_story_reasoning_enabled, off) reads no scene graph
+    # state; only its StoryPack view matches the scan, by the StoryPack's own "events" key.
+    # its "events" are the StoryPack's story events, not a scene graph's state events
+    C + "rc4_story_reasoning_review.py::_story_pack_view": (OTHER, None, "the StoryPack's story events, read for the review"),
     "app/services/rc4_fact_gate.py::shot": (CONSUMER, None, "shot_spec and handoff_facts, dispatched; door_conflicts"),
+    # Shot contract (rc4_shot_contract_enabled, 2026-12-18): one shot's own words compared with each other, inside the
+    # gate. It reads the walked start through shot_facts and CD-109's door mapping, the staging through the scene
+    # graph's shot readers; no walk of its own, and nothing it reads is written back.
+    C + "rc4_fact_gate.py::check_shot": (CONSUMER, None, "the shot contract's findings, when its inputs are given"),
+    C + "rc4_shot_contract.py::read_inputs": (CONSUMER, None, "the scene graph's performances and names, shot_facts"),
+    C + "rc4_shot_contract.py::contract": (CONSUMER, None, "the shot's words, the staging and the walked start"),
+    C + "rc4_shot_contract.py::shot_findings": (CONSUMER, None, "_shot_findings, a failure is one note"),
+    C + "rc4_shot_contract.py::_shot_findings": (CONSUMER, None, "contract, then the four rules"),
+    C + "rc4_shot_contract.py::_people": (CONSUMER, None, "the spec's visible cast and the staged performances"),
+    C + "rc4_shot_contract.py::_walk_door_states": (CONSUMER, None, "shot_facts' doors through CD-109's mapping"),
+    C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "the scene graph's names, then prompt_findings"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
     "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),
@@ -414,6 +407,13 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/prompts/rc3_step3_planning.py::with_condition_refinements": (OTHER, None, "the reply schema's keys "
                                                                                    "(PV12-F2b)"),
     "app/services/rc3_background_bible.py::BibleStore": (OTHER, None, "a Bible store's entry"),
+    # the shot contract's hits carry the compared text in an "entry" key: its own dict, not a scene graph entry
+    C + "rc4_shot_contract.py::_finding": (OTHER, None, "a contract hit's compared entry"),
+    C + "rc4_shot_contract.py::moment_findings": (OTHER, None, "a contract hit's compared entry"),
+    C + "rc4_shot_contract.py::physical_findings": (OTHER, None, "a contract hit's compared entry"),
+    C + "rc4_shot_contract.py::stale_findings": (OTHER, None, "a contract hit's compared entry"),
+    C + "rc4_shot_contract.py::_gaze_findings": (OTHER, None, "a contract hit's compared entry"),
+    C + "rc4_shot_contract.py::swing_findings": (OTHER, None, "a contract hit's compared entry"),
 }
 OPAQUE = frozenset(k for k, (cls, _how, _why) in CLASSIFICATION.items() if cls == OTHER)
 

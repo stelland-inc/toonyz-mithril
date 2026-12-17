@@ -166,7 +166,9 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          # person in frame sent no picture (holds); wording whose moment, side or object is unclear (notes).
          "SC_MOMENT_CONFLICT": HOLD, "SC_PHYSICAL_CONFLICT": HOLD, "SC_STALE_STATE": HOLD,
          "SC_DOOR_SWING_CONFLICT": HOLD, "SC_REFERENCE_NOT_SENT": HOLD, "SC_MOMENT_UNCLEAR": NOTE,
-         "SC_STATE_UNCLEAR": NOTE, "SC_DOOR_SWING_UNCLEAR": NOTE}
+         "SC_STATE_UNCLEAR": NOTE, "SC_DOOR_SWING_UNCLEAR": NOTE,
+         # the shot contract could not read a shot's words: it skipped that shot, the gate's own checks stand
+         "SC_CHECK_FAILED": NOTE}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
