@@ -40,7 +40,14 @@ import { useRc3MusicOrchestrator } from '../hooks/useRc3MusicOrchestrator';
 import { useRc3SpeakerVoices, type Rc3SpeakerVoices } from '../hooks/useRc3SpeakerVoices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
-import { rc3CutMusic, rc3MutedShotIds, rc3TimelineClips, rc3TimelineSeconds, type Rc3CutNote } from '../utils/finalCut';
+import {
+  rc3CutMusic,
+  rc3MusicLengthSec,
+  rc3MutedShotIds,
+  rc3TimelineClips,
+  rc3TimelineSeconds,
+  type Rc3CutNote,
+} from '../utils/finalCut';
 import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import type { TranslationKey } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -594,7 +601,7 @@ function FinalCut({
   const pickedTrack = musicTracks.find((track) => track.id === music?.trackId) ?? null;
 
   const startTrack = async () => {
-    const response = await submitMusicJob({ lengthSec: Math.max(0.1, Math.round(timelineSec * 10) / 10) });
+    const response = await submitMusicJob({ lengthSec: rc3MusicLengthSec(timelineSec) });
     if (response.success && response.jobId) {
       pickWhenDone.current.add(response.jobId);
     } else {
