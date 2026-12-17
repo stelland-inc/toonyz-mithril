@@ -507,7 +507,7 @@ function FrameCard({
                 {reasons.length > 0 ? t("rc3_frame_approve_anyway") : approveLabel}
               </Button>
               {/* #1023 S9: the plan's cap stays on screen when the label above no longer says it. */}
-              {reasons.length > 0 && approveStartsPlan && <p className="text-xs text-ink-muted">{approveLabel}</p>}
+              {/* Handoff §4.9: an approval starts nothing paid, so no "approve and plan" line here. */}
             </div>
           )}
           {reasonsChanged && (
@@ -716,7 +716,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   // The frame open beside the grid; the first one still waiting for the PD until they pick.
   const [openShotId, setOpenShotId] = useState<string | null>(null);
   const reading = usePromptReadingTranslation(projectId);
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setFrames([]);
@@ -844,8 +844,6 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const handleApprove = async (frame: Rc3Frame) => {
     if (!approver || !frame.imageKey || !storyboard.storyboardDigest) return false;
     clearAutoError();
-    // Decide from the frames on screen plus this one, before the write lands (#1023 S7).
-    const startsPlan = startsPlanFor(frame.shotId);
     if (warn) {
       if ((await approveThroughServer([frame])) === "changed") return "changed" as const;
     } else {
@@ -860,10 +858,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
         approver
       );
     }
-    // The approval is saved; starting the plan is best effort and never undoes it (#1023 R3, R7).
-    if (startsPlan) {
-      await startAuto("plan", { runId: run.id, directionId: direction.id, storyboardId: storyboard.id }, planCap);
-    }
+    // Handoff §4.9: approving only saves the decision; the video plan starts from the Video step.
     return true;
   };
 

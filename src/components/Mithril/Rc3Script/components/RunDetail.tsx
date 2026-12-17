@@ -156,7 +156,7 @@ export function RunDetail({
   const [focus, setFocus] = useState<{ beatId: string; nonce: number } | null>(null);
   const locationLabel = useLocationLabel();
 
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   const sheetDocs = useRc3SheetDocs(projectId);
   // #1027 S17: a direction that still fits the script covers a re-approval, so the label is plain.
@@ -210,13 +210,10 @@ export function RunDetail({
       if (reason) await onApprove(run, reason);
       else await onApprove(run);
       setNeedsReason(false);
-      // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
-      if (projectId) {
-        const result = await startAuto("direction", { runId: run.id });
-        if (result.started === false && result.reason === "waiting") {
-          setWaitingCount(result.missing.characters.length + result.missing.locations.length);
-        }
-      }
+      // Handoff §4.9: approving only saves the decision. Direction is started from its own step,
+      // with its own cost confirmation; nothing paid starts here.
+      // The next step still needs these sheets: say so now, so the way forward is clear.
+      if (typeof missingCount === "number" && missingCount > 0) setWaitingCount(missingCount);
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
       if (error instanceof Rc3ApprovalError) {

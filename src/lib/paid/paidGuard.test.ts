@@ -1,0 +1,132 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { matchPaidRequest, paidEndpointPatterns } from './paidActions';
+import {
+  PAID_CANCELLED_CODE,
+  PAID_DUPLICATE_CODE,
+  PAID_NO_CONFIRMER_CODE,
+  __resetPaidGuardForTests,
+  createGuardedFetch,
+  setPaidConfirmer,
+} from './paidGuard';
+
+const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const ok = () => new Response(JSON.stringify({ jobId: 'j1' }), { status: 200 });
+
+afterEach(() => __resetPaidGuardForTests());
+
+describe('matchPaidRequest', () => {
+  it('recognises every paid RC3 submit and leaves free actions alone', () => {
+    expect(matchPaidRequest('/api/rc3-script/orchestrator/submit', 'POST', '{}')?.kind).toBe('script');
+    expect(matchPaidRequest('/api/rc3-direction/orchestrator/submit', 'POST', '{}')?.estimateUsd).toBe(0.55);
+    expect(matchPaidRequest('/api/rc3-clip/orchestrator/submit', 'POST', '{}')?.estimateUsd).toBeNull();
+    expect(matchPaidRequest('/api/rc3-frame/orchestrator/cancel', 'POST', '{}')).toBeNull();
+    expect(matchPaidRequest('/api/rc3-frame/orchestrator/readiness', 'POST', '{}')).toBeNull();
+    expect(matchPaidRequest('/api/rc3-script/orchestrator/submit', 'GET', undefined)).toBeNull();
+    expect(matchPaidRequest('/api/rc3-cut/orchestrator/submit', 'POST', '{}')).toBeNull();
+  });
+
+  it('prices keyframes by the number of shots and reads a plan cap', () => {
+    const frames = matchPaidRequest('/api/rc3-frame/orchestrator/start', 'POST', JSON.stringify({ shotIds: ['a', 'b', 'c'] }));
+    expect(frames?.quantity).toBe(3);
+    expect(frames?.estimateUsd).toBe(0.51);
+    const plan = matchPaidRequest('/api/rc3-video-request/orchestrator/submit', 'POST', JSON.stringify({ budgetUsd: 12 }));
+    expect(plan?.capUsd).toBe(12);
+  });
+
+  it('matches body-routed actions only when they draw or design', () => {
+    expect(matchPaidRequest('/api/rc3-voice-bible/orchestrator', 'POST', JSON.stringify({ action: 'design' }))?.kind).toBe('voice_design');
+    expect(matchPaidRequest('/api/rc3-voice-bible/orchestrator', 'POST', JSON.stringify({ action: 'pick' }))).toBeNull();
+    expect(
+      matchPaidRequest('/api/rc3-world/orchestrator', 'POST', JSON.stringify({ action: 'backgroundViews', decision: 'draw' }))?.kind
+    ).toBe('image_draw');
+    expect(matchPaidRequest('/api/rc3-world/orchestrator', 'POST', JSON.stringify({ action: 'backgroundViews', decision: 'save' }))).toBeNull();
+    expect(matchPaidRequest('/api/rc3-world/orchestrator', 'POST', JSON.stringify({ action: 'timeline' }))).toBeNull();
+  });
+
+  it('keys the same work the same way, whatever the field order', () => {
+    const a = matchPaidRequest('/api/rc3-frame/orchestrator/submit', 'POST', JSON.stringify({ projectId: 'p', shotId: 's1', runId: 'r' }));
+    const b = matchPaidRequest('/api/rc3-frame/orchestrator/submit', 'POST', JSON.stringify({ runId: 'r', shotId: 's1', projectId: 'p' }));
+    const c = matchPaidRequest('/api/rc3-frame/orchestrator/submit', 'POST', JSON.stringify({ runId: 'r', shotId: 's2', projectId: 'p' }));
+    expect(a?.dedupeKey).toBe(b?.dedupeKey);
+    expect(a?.dedupeKey).not.toBe(c?.dedupeKey);
+  });
+
+  it('lists every pattern (coverage list for the report)', () => {
+    expect(paidEndpointPatterns().length).toBeGreaterThanOrEqual(20);
+  });
+});
+
+describe('guarded fetch', () => {
+  it('passes free requests straight through, without asking', async () => {
+    const base = vi.fn(async () => ok());
+    const confirm = vi.fn(async () => true);
+    setPaidConfirmer(confirm);
+    await createGuardedFetch(base)('/api/rc3-approvals/script', post({}));
+    expect(base).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the user says no', async () => {
+    const base = vi.fn(async () => ok());
+    setPaidConfirmer(async () => false);
+    const res = await createGuardedFetch(base)('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    expect(base).not.toHaveBeenCalled();
+    expect(res.ok).toBe(false);
+    expect((await res.json()).code).toBe(PAID_CANCELLED_CODE);
+  });
+
+  it('fails closed when nothing can ask the user', async () => {
+    const base = vi.fn(async () => ok());
+    const res = await createGuardedFetch(base)('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    expect(base).not.toHaveBeenCalled();
+    expect((await res.json()).code).toBe(PAID_NO_CONFIRMER_CODE);
+  });
+
+  it('sends once after a yes, with an idempotency key', async () => {
+    const base = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ok());
+    setPaidConfirmer(async () => true);
+    const res = await createGuardedFetch(base)('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    expect(res.ok).toBe(true);
+    expect(base).toHaveBeenCalledTimes(1);
+    const headers = new Headers(base.mock.calls[0][1]?.headers);
+    expect(headers.get('Idempotency-Key')).toBeTruthy();
+    expect(headers.get('Content-Type')).toBe('application/json');
+  });
+
+  it('refuses a second identical request while the first is waiting or running (double click)', async () => {
+    let release!: (v: boolean) => void;
+    setPaidConfirmer(() => new Promise<boolean>((r) => (release = r)));
+    const base = vi.fn(async () => ok());
+    const guarded = createGuardedFetch(base);
+    const first = guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p', runId: 'r' }));
+    const second = await guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p', runId: 'r' }));
+    expect((await second.json()).code).toBe(PAID_DUPLICATE_CODE);
+    release(true);
+    await first;
+    expect(base).toHaveBeenCalledTimes(1);
+    // Once the first finished, the same work can be asked for again.
+    setPaidConfirmer(async () => true);
+    await guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p', runId: 'r' }));
+    expect(base).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets different targets run side by side', async () => {
+    setPaidConfirmer(async () => true);
+    const base = vi.fn(async () => ok());
+    const guarded = createGuardedFetch(base);
+    await Promise.all([
+      guarded('/api/rc3-frame/orchestrator/submit', post({ projectId: 'p', shotId: 'a' })),
+      guarded('/api/rc3-frame/orchestrator/submit', post({ projectId: 'p', shotId: 'b' })),
+    ]);
+    expect(base).toHaveBeenCalledTimes(2);
+  });
+
+  it('frees the key when the network fails, so a retry is possible', async () => {
+    setPaidConfirmer(async () => true);
+    const base = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(ok());
+    const guarded = createGuardedFetch(base as unknown as typeof fetch);
+    await expect(guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }))).rejects.toThrow('offline');
+    const res = await guarded('/api/rc3-script/orchestrator/submit', post({ projectId: 'p' }));
+    expect(res.ok).toBe(true);
+  });
+});

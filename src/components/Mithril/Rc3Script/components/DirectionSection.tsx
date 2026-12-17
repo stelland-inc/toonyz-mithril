@@ -174,7 +174,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const [openShotId, setOpenShotId] = useState<string | null>(null);
   const [view, setView] = useState<View>("shots");
   const top = useRef<HTMLDivElement>(null);
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setStoryboards([]);
@@ -224,10 +224,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     setApproveErrorCodes([]);
     clearAutoError();
     try {
-      const saved = reason ? await onApprove(direction, reason) : await onApprove(direction);
+      if (reason) await onApprove(direction, reason);
+      else await onApprove(direction);
       setNeedsReason(false);
-      // The approval is saved; starting the storyboard is best effort and never undoes it (#1023 R2, R7).
-      if (saved !== false) await startAuto("storyboard", { runId: run.id, directionId: direction.id });
+      // Handoff §4.9: approving only saves the decision; the storyboard starts from its own step.
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
       if (error instanceof Rc3ApprovalError) {

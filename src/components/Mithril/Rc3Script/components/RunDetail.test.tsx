@@ -186,60 +186,18 @@ describe('RunDetail', () => {
       return onApprove;
     };
 
-    it('says it starts direction, approves, then starts direction once with the run id', async () => {
-      fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'j1' }) });
+    it('approves and sends no direction request: direction starts from its own step (handoff 4.9)', async () => {
       const onApprove = renderWithProject();
-      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(onApprove).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-direction/orchestrator/submit');
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-        projectId: 'p1',
-        runId: 'run-1',
-        auto: { trigger: 'script_approval' },
-      });
-    });
-
-    it('keeps the plain label and starts nothing without a project', async () => {
-      const onApprove = renderDetail(readyRun());
-      expect(screen.queryByText(t('rc3_approve_and_start_direction'))).toBeNull();
       fireEvent.click(screen.getByText(t('rc3_script_approve')));
-      await waitFor(() => expect(onApprove).toHaveBeenCalled());
+      await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
       expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('shows the failure line when the start is refused, approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'The script is not approved yet', code: 'script_not_approved' }) });
-      const onApprove = renderWithProject();
-      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
-      const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('The script is not approved yet'); // the reason, not just the code (UX-08)
-      expect(onApprove).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
-    });
-
-    it('says direction waits for the sheets when none is drawn yet (batch 2)', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'sheets_missing' }) });
-      const onApprove = renderWithProject();
-      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
-      const line = await screen.findByTestId('direction-waits-for-sheets');
-      expect(line.textContent).toBe(t('rc3_auto_start_waits_for_sheets'));
-      expect(onApprove).toHaveBeenCalledTimes(1);
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
-
-    it('shows no line for already_started / already_exists', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
-      renderWithProject();
-      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('starts nothing when saving the approval fails', async () => {
       const onApprove = renderWithProject(vi.fn().mockRejectedValue(new Error('x')));
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      fireEvent.click(screen.getByText(t('rc3_approve_and_start_direction')));
+      fireEvent.click(screen.getByText(t('rc3_script_approve')));
       await screen.findByText(t('rc3_script_approve_failed'));
       expect(onApprove).toHaveBeenCalledTimes(1);
       expect(fetchMock).not.toHaveBeenCalled();
@@ -270,33 +228,24 @@ describe('RunDetail', () => {
       sheetDocs.value = { props: [], backgrounds: [], loaded: true };
       renderScripted();
       expect(screen.getByText(needsSheets(3))).toBeTruthy();
-      expect(screen.queryByText(t('rc3_approve_and_start_direction'))).toBeNull();
+      expect(screen.queryByText(t('rc3_script_approve'))).toBeNull();
     });
 
     it('keeps the #1023 label while the sheet docs load', () => {
       renderScripted();
-      expect(screen.getByText(t('rc3_approve_and_start_direction'))).toBeTruthy();
+      expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
     });
 
-    it('after sheets_missing: approval saved, amber waiting line, no error', async () => {
+    it('after approval with sheets missing: approval saved, amber line names the count, nothing sent', async () => {
       sheetDocs.value = { props: [], backgrounds: [], loaded: true };
-      fetchMock.mockResolvedValue({
-        ok: false,
-        status: 409,
-        json: async () => ({
-          error: 'wait',
-          code: 'sheets_missing',
-          jobId: null,
-          missing: { characters: ['C_A', 'C_B'], locations: ['L_HALL'] },
-        }),
-      });
       const onApprove = renderScripted();
       fireEvent.click(screen.getByText(needsSheets(3)));
       const line = await screen.findByRole('status');
       expect(line.textContent).toBe(t('rc3_direction_waits_for_sheets').replace('{count}', '3'));
       expect(onApprove).toHaveBeenCalledTimes(1);
+      // A free read (length advice) may run; no paid submit does.
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/orchestrator/submit'))).toBe(false);
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.queryByText(t('rc3_script_approve_failed'))).toBeNull();
     });
   });
 
@@ -444,7 +393,7 @@ describe('RunDetail editing (#995)', () => {
       })
     );
     expect(screen.getByText(t('rc3_script_edit_approve_again'))).toBeTruthy();
-    expect(screen.getByText(t('rc3_approve_and_start_direction'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_script_approve'))).toBeTruthy();
     expect(screen.queryByTestId('direction-section')).toBeNull();
   });
 
