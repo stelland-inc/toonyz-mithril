@@ -135,6 +135,14 @@ def test_only_what_is_clearly_hidden_is_named_hidden():
     record = _record(in_sight)
     (door,) = wm.beyond(record, _plan(TOWARD_ABE, record))
     assert "bed" not in door["hidden"] and "bed" in [t["label"] for t in door["seen"]]
+    # Just past the edge of the doorway's sight: out of the view, yet within 15 cm of it, so not named hidden either.
+    chest = {"objectId": "room_flat.obj_chest", "label": "chest", "room": "room_flat", "box": [0.0, 0.9, 0.5, 1.4],
+             "corners": [[0.0, 0.9], [0.5, 0.9], [0.5, 1.4], [0.0, 1.4]], "z": [0, 0.8], "category": "furniture"}
+    record = _record([*FLAT, chest])
+    plan = _plan(TOWARD_ABE, record)
+    assert "room_flat.obj_chest" not in {it["id"] for it in plan["view"]["items"]}
+    (door,) = wm.beyond(record, plan)
+    assert "chest" not in door["hidden"] and door["hidden"] == ["bed", "desk"]
 
 
 def test_a_closed_door_or_a_prototype_record_says_nothing_new():
