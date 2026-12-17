@@ -730,10 +730,20 @@ def _wall_between(record: dict[str, Any], pose: dict[str, Any], mid: tuple[float
                   opening: dict[str, Any]) -> bool:
     """True when a wall other than the opening's own stands between the camera and the opening's middle."""
     p = (pose["x"], pose["y"])
-    # Stop just short of the opening so its own wall is not counted.
+    # Stop just short of the opening so its own wall is not counted: 0.3 m from the wall's line, measured across it, so a
+    # camera looking along the wall at a steep angle does not count the doorway's own wall as one between (triage F-1:
+    # a low shot toward a door lost the door from its own view). At most a metre back along the line of sight.
     dx, dy = mid[0] - p[0], mid[1] - p[1]
     length = math.hypot(dx, dy) or 1.0
-    q = (mid[0] - dx / length * 0.3, mid[1] - dy / length * 0.3)
+    back = 0.3
+    span = opening.get("span") or []
+    if len(span) == 2:
+        (ax, ay), (bx, by) = span
+        wall = math.hypot(bx - ax, by - ay)
+        if wall > 1e-9:
+            across = abs((bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax)) / wall  # the camera's distance to the line
+            back = min(max(0.3, 0.3 * length / max(across, 1e-6)), 1.0, length * 0.9)
+    q = (mid[0] - dx / length * back, mid[1] - dy / length * back)
     return blocked(record, p, q, {})
 
 
@@ -1229,7 +1239,8 @@ def builder_record(record: dict[str, Any]) -> bool:
     """A record made from Step 3 place packs (the world builder): its objects carry turned corners or its doorways
     their approved sizes. A prototype record (``rc3WorldModels``) has neither, and its words stay as they were."""
     return any(o.get("corners") for o in record.get("objects") or []) or \
-        any(o.get("sized") for o in [*(record.get("openings") or []), *(record.get("missing") or [])])
+        any(isinstance(o, dict) and o.get("sized")
+            for o in [*(record.get("openings") or []), *(record.get("missing") or [])])
 
 
 def _the(label: str) -> str:
@@ -1436,7 +1447,9 @@ def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = 
         if not other:
             continue
         room = other[0]
-        box = op["box"]
+        box = op.get("box")
+        if not box:
+            continue  # an opening with no place on screen shows nothing beyond it
         width = max(box["u1"] - box["u0"], 1e-6)
         shown = []
         doors_shown: set[str] = set()
