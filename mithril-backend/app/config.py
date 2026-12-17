@@ -1527,6 +1527,21 @@ class Settings(BaseSettings):
     rc3_step3_session_ref_key: str = ""
     rc3_step3_session_ref_key_id: str = "k1"
 
+    # --- OpenAI migration, Stream C · shots, duration and story continuity (2026-12-17). Both read the run's narrative
+    # plan (Stream B, rc4_narrative); a run without one is directed and planned exactly as before. ----------------------
+    # Beat-weighted shot allocation (app/services/rc4_continuity/allocation.py): Direction (03) and its editor are sent
+    # ``beat_plan`` (seconds, shot count and shot lengths per scene from the plan's beat importance; per shot what came
+    # before, what happens, what comes next, why it is needed, and the climax), with a block replacing the flat
+    # "target / 5" guidance; the direction records ``beatAllocation``. Step 6 then sizes shots from it and fills or trims
+    # by importance (minor first; the climax and resolution never cut). Off: byte-identical requests and plans.
+    rc4_beat_shot_allocation_enabled: bool = False
+    # Story continuity (app/services/rc4_continuity/continuity.py): 03 and its editor are sent ``story_continuity``
+    # (who learns what and where, the emotion per beat and its cause, why each scene follows the last, setups and their
+    # pay-offs); the direction records ``continuity`` with warnings (a character knowing a fact before learning it, a
+    # pay-off without its setup, an emotion jump with no cause, a scene with no link to the story). Warnings only, never
+    # a check error. Off: nothing is read, sent or written.
+    rc4_continuity_checks_enabled: bool = False
+
     # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
     # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
     # E-02 (roadmap SC-1, decision D9, the 03 part): Direction (03) is also sent the source paragraphs its scenes cite
