@@ -61,8 +61,10 @@ import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, isRc3ProjectType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { BalanceChip } from "./shared/BalanceChip";
 import SidebarAssetSection from "./SidebarAssetSection";
-import StageRail from "./StageRail";
+import StageRail, { type StageRailStatus } from "./StageRail";
 import { rc3NextBlock } from "./storySetup/stageCompletion";
+import { RC3_STEP_STATE_KEYS, rc3StepKeyOf } from "./storySetup/stepStatus";
+import { interpolate } from "@/lib/i18n";
 import { NextBlockedNote, PanelCard, PrevNextButtons } from "./StudioChrome";
 import LegacyFantasyGenrePrompt from "./shared/LegacyFantasyGenrePrompt";
 
@@ -220,6 +222,8 @@ function MithrilContent() {
     isStageLocked,
     isStageComplete,
     rc3ScriptDone,
+    rc3StepOverview,
+    stagePrerequisite,
   } = useMithril();
   const isDesktop = useIsDesktop();
   const { setSidebarNode } = useStageSidebar();
@@ -381,11 +385,38 @@ function MithrilContent() {
   // One gate for Story setup (MithrilContext.storySetupBlock): the rail and Next read the same value.
   const storySetupBlockText = storySetupBlock ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
   const onStorySetup = currentStageConfig?.component === "IdConverter";
+  // RC3: what a step needs first, in words. The rail shows it as a lock, Next is held by it, and the step on screen
+  // says it is a preview while it is missing (MithrilContext.stagePrerequisite, one rule for all three).
+  const prerequisiteHint = (stageId: number): string | undefined => {
+    const prerequisite = stagePrerequisite(stageId);
+    return prerequisite.kind === "missing" ? t(prerequisite.reason) : undefined;
+  };
+  // RC3: each step's real state (storySetup/stepStatus.ts); nothing while it loads.
+  const stageStatus = (stageId: number): StageRailStatus | undefined => {
+    const key = rc3StepKeyOf(stageId);
+    const status = key && rc3StepOverview ? rc3StepOverview.status[key] : null;
+    if (!status) return undefined;
+    return {
+      state: status.state,
+      label: t(RC3_STEP_STATE_KEYS[status.state]),
+      reason: status.params ? interpolate(t(status.reason), status.params) : t(status.reason),
+    };
+  };
+  const currentWaitsFor = prerequisiteHint(currentStage);
+  const currentStatusRaw = stageStatus(currentStage);
+  // A preview (its prerequisite is missing): the state, and what to do first, with a lock.
+  const currentStatus = currentStatusRaw && currentWaitsFor ? { ...currentStatusRaw, reason: "" } : currentStatusRaw;
+  const previewNote = currentWaitsFor ? interpolate(t("rc3_step_preview_note"), { reason: currentWaitsFor }) : undefined;
+  const nextStageId = (() => {
+    const index = stages.findIndex((stage) => stage.id === currentStage);
+    return index >= 0 ? stages.slice(index + 1).find((stage) => !isStageSkipped(stage.id))?.id ?? null : null;
+  })();
   const nextBlockedReason = rc3NextBlock({
     setupText: onStorySetup ? storySetupBlockText : null,
     onRc3ScriptStep: currentStageConfig?.component === "Rc3ScriptStep",
     scriptDone: rc3ScriptDone,
     needsApprovalText: t("rc3_script_next_needs_approval"),
+    nextPrerequisiteText: nextStageId === null ? null : prerequisiteHint(nextStageId) ?? null,
     stageReason: nextStageBlockedReason,
   });
   const selectStage = (stageId: number) => {
@@ -394,7 +425,12 @@ function MithrilContent() {
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
-  const finishLabel = phrase(dictionary, "mithril_finish", language);
+  // RC3: "Finish" only for an episode that is truly finished (every part approved as final and current); otherwise the
+  // last button says what it does. The old workflow keeps its label.
+  const finishLabel =
+    isRc3ProjectType(projectType) && !rc3StepOverview?.episodeComplete
+      ? t("mithril_back_to_projects")
+      : phrase(dictionary, "mithril_finish", language);
   const settingsLabel = phrase(dictionary, "mithril_settings", language) || "Settings";
 
   const stageNav = (
@@ -441,6 +477,10 @@ function MithrilContent() {
           isStageLocked={isStageLocked}
           lockedHint={storySetupBlockText ?? undefined}
           isStageComplete={isStageComplete}
+          stagePrerequisiteHint={prerequisiteHint}
+          stageStatus={stageStatus}
+          currentStatus={hasOwnHeader ? undefined : currentStatus}
+          previewNote={hasOwnHeader ? undefined : previewNote}
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
           nav={navInHeader ? headerNav : undefined}
@@ -562,6 +602,10 @@ function MithrilContent() {
             isStageLocked={isStageLocked}
             lockedHint={storySetupBlockText ?? undefined}
             isStageComplete={isStageComplete}
+            stagePrerequisiteHint={prerequisiteHint}
+            stageStatus={stageStatus}
+            currentStatus={currentStatus}
+            previewNote={previewNote}
             title={currentStageConfig?.label ?? ""}
             description={currentStageDescription}
             trailing={balanceChip}

@@ -3220,7 +3220,6 @@ export const TRANSLATIONS = {
   rc3_prereq_direction: { ko: "먼저 ‘연출’ 단계에서 연출을 승인해 주세요.", en: "Approve a direction in Direction first." },
   rc3_prereq_storyboard: { ko: "먼저 ‘스토리보드’ 단계에서 모든 장면을 승인해 주세요.", en: "Approve every frame in Storyboard first." },
   rc3_prereq_video: { ko: "먼저 ‘영상’ 단계에서 클립을 하나 이상 만들어 주세요.", en: "Make at least one clip in Video first." },
-  rc3_prereq_checking: { ko: "이전 단계를 확인하고 있습니다…", en: "Checking the earlier steps…" },
   rc3_step_preview_note: { ko: "미리 보기입니다. 이 단계를 쓰려면: {reason}", en: "Preview only. To use this step: {reason}" },
   rc3_direction_step_title: { ko: "연출", en: "Direction" },
   rc3_storyboard_step_title: { ko: "스토리보드", en: "Storyboard" },
