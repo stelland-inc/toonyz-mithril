@@ -30,7 +30,7 @@ import { RoomRecordPage } from '../components/roomRecords/RoomRecordPage';
 import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
 import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
-import { onFixReveal } from '@/lib/nav/fixTarget';
+import { onFixReveal, revealWhenReady } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -44,6 +44,7 @@ import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
+import { Step3Guide } from '../components/Step3Guide';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -397,16 +398,66 @@ export default function Rc3SheetsStep() {
       {up.run && (
         <>
           <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
-          {step.projectId && (
-            <StyleProfilePanel
-              projectId={step.projectId}
-              profile={style.profile}
-              onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
+          {sheets.rows.length > 0 && (
+            <Step3Guide
+              parts={[
+                {
+                  id: 'art-style',
+                  label: t('rc3_step3_guide_art_style'),
+                  done: hasStyleImages ? 1 : 0,
+                  total: 1,
+                  yesNo: true,
+                  onOpen: () => void revealWhenReady('art-style'),
+                },
+                ...(voiceBibleOn
+                  ? [
+                      {
+                        id: 'voices',
+                        label: t('rc3_step3_guide_voices_label'),
+                        done: characters.filter((row) => voiceOf(row)).length,
+                        total: characters.length,
+                        optional: true,
+                        onOpen: () => void revealWhenReady('voices'),
+                      },
+                    ]
+                  : []),
+                ...GROUPS.map(({ kind, titleKey }) => {
+                  const rows = sheets.rows.filter((row) => row.kind === kind);
+                  return {
+                    id: kind,
+                    label: t(titleKey),
+                    done: rows.filter((row) => row.imageRef).length,
+                    total: rows.length,
+                    onOpen: () => {
+                      setKindTab(kind);
+                      void revealWhenReady('sheets-library');
+                    },
+                  };
+                }),
+              ]}
+              missing={ordered
+                .filter((row) => !row.imageRef)
+                .map((row) => ({
+                  id: rowKey(row),
+                  name: nameOf(row),
+                  kindLabel: t(GROUPS.find((g) => g.kind === row.kind)?.titleKey ?? 'rc3_sheets_characters'),
+                  onOpen: () => void revealWhenReady(`sheet:${row.id}`),
+                }))}
             />
+          )}
+          {step.projectId && (
+            <div data-fix-id="art-style" tabIndex={-1} className="rounded-3xl outline-none">
+              <StyleProfilePanel
+                projectId={step.projectId}
+                profile={style.profile}
+                onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
+              />
+            </div>
           )}
           <SeriesJoinLine series={series} />
           {step.projectId && (
             // VC P-3: what belongs to the whole series, above the character list.
+            <div data-fix-id="voices" tabIndex={-1} className="rounded-3xl outline-none">
             <VoiceSettings
               projectId={step.projectId}
               seriesId={step.seriesId ?? null}
@@ -415,6 +466,7 @@ export default function Rc3SheetsStep() {
               hidden={onCards}
               runId={up.run?.id ?? null}
             />
+            </div>
           )}
 
           {sheets.rows.length === 0 && !sheets.loading && (

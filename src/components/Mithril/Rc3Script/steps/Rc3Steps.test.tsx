@@ -513,7 +513,8 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 }))).toBeTruthy();
     const draws = screen.getAllByText(t('rc3_sheets_draw')).map((el) => el.closest('button') as HTMLButtonElement);
     expect(draws.map((b) => b.disabled)).toEqual([false, true, false, true]);
-    expect(screen.getByText(t('rc3_sheets_items'))).toBeTruthy();
+    // The tab and the guide's part both name it.
+    expect(screen.getAllByText(t('rc3_sheets_items')).length).toBeGreaterThan(0);
     expect(screen.getByText('Moon Sword')).toBeTruthy();
     // an item no paragraph tags is listed like any other, with no badge
     expect(screen.getByText('Homemade Cake')).toBeTruthy();

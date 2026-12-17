@@ -227,7 +227,11 @@ describe('the page switch (step3Records)', () => {
     show(serverConfig(false, true));
     await screen.findByTestId('step3-records');
     act(() => {
-      screen.getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }).click();
+      // The tab itself, not the guide's part of the same name above it.
+      screen
+        .getAllByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) })
+        .find((button) => !button.closest('[data-testid="step3-guide"]'))!
+        .click();
     });
     expect(screen.queryByTestId('step3-records')).toBeNull();
   });

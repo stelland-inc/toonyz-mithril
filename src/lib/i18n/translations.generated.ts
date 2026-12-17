@@ -6683,6 +6683,18 @@ export const TRANSLATIONS = {
   error_provider_quota: { ko: "그림·영상 서비스의 사용 한도에 걸려 끝내지 못했습니다. 잠시 후 다시 시도해 주세요.", en: "The drawing or video service reached its usage limit, so this was not finished. Try again later." },
   error_provider_timeout: { ko: "서비스 응답이 너무 늦어 끝내지 못했습니다. 다시 시도해 주세요.", en: "The service took too long to answer, so this was not finished. Try again." },
   paid_kind_final_export: { ko: "최종 편집본 내보내기 (효과음·배경음 포함)", en: "Export the final cut (with its sound)" },
+  rc3_step3_guide_title: { ko: "캐릭터·배경 진행 순서", en: "Characters & Places in order" },
+  rc3_step3_guide_art_style: { ko: "그림체", en: "Art style" },
+  rc3_step3_guide_voices_label: { ko: "목소리", en: "Voices" },
+  rc3_step3_guide_drawn: { ko: "{total}개 중 {done}개 그림", en: "{done} of {total} drawn" },
+  rc3_step3_guide_voices: { ko: "{total}명 중 {done}명 목소리 있음 (선택)", en: "{done} of {total} have a voice (optional)" },
+  rc3_step3_guide_set: { ko: "정해짐", en: "Set" },
+  rc3_step3_guide_not_set: { ko: "아직 정하지 않음", en: "Not set yet" },
+  rc3_step3_guide_none: { ko: "해당 없음", en: "None in this script" },
+  rc3_step3_guide_review: { ko: "전체 확인", en: "Review all" },
+  rc3_step3_guide_review_done: { ko: "모든 설정화가 그려졌습니다.", en: "Every sheet has a picture." },
+  rc3_step3_guide_review_left: { ko: "그림이 없는 항목 {n}개", en: "{n} still without a picture" },
+  rc3_step3_guide_review_hint: { ko: "누르면 해당 카드로 이동합니다. 장면에 나오지 않는 인물은 그리지 않아도 됩니다.", en: "Open one to go to its card. People who never appear in a scene can stay without a picture." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
