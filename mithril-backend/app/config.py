@@ -1706,6 +1706,16 @@ class Settings(BaseSettings):
     # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.
     narrative_analysis_max_source_chars: int = 200_000
 
+    # Shot contract (production overhaul, 2026-12-18; app/core/rc4_shot_contract.py): with the fact gate on, each shot's
+    # instructions are checked against each other before any paid keyframe draw, as part of the gate (storyboard gate,
+    # start route, keyframe worker): two moments for one person (asleep and looking), a door that must stay closed or
+    # unmoved while the shot embraces through it or moves it, a start already out of date (against the walked start or
+    # the Direction's own start), a door swung against the approved place record (KO and EN), and, on the exact request
+    # text, a person in frame sent no picture. Contradictions hold (SC_* codes, each naming the two instructions and the
+    # stage that wrote each); unclear wording is a note. Acts only with rc4_fact_gate_enabled. Off: nothing is read and
+    # the gate's records are as before. In no quality profile.
+    rc4_shot_contract_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
