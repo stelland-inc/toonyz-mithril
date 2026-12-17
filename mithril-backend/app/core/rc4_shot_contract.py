@@ -483,8 +483,8 @@ def contract(shot: dict[str, Any] | None, frame: dict[str, Any] | None, inputs: 
 def _hits(entries: list[dict[str, Any]], pattern: re.Pattern[str], names: dict[str, str], *,
           roles: tuple[str, ...] = (FRAME,), progression_too: bool = False, negated_too: bool = False,
           closed: bool = False, nouns: bool = False) -> list[dict[str, Any]]:
-    """Every match of ``pattern`` in the entries of ``roles``: ``{entry, said, who}``. A sentence telling a change over
-    time is left out of the frame's words (``progression_too`` keeps it); a negated match never counts. ``closed``: a
+    """Every match of ``pattern`` in the entries of ``roles``: ``{origin, said, who}`` (``origin``: the compared entry).
+    A sentence telling a change over time is left out of the frame's words (``progression_too`` keeps it); a negated match never counts. ``closed``: a
     sleep word (whose it is reads the name beside it, ``_who``); ``nouns``: a one-word match right after a determiner is
     a noun or a thing's adjective ("an alert", "the glare") and does not count."""
     out = []
@@ -502,7 +502,7 @@ def _hits(entries: list[dict[str, Any]], pattern: re.Pattern[str], names: dict[s
                     continue
                 who = e.get("entity") if e.get("entity") is not None else _who(
                     sentence, m.start(), m.end(), names, closed)
-                out.append({"entry": e, "said": said, "who": who, "sentence": sentence, "match": m})
+                out.append({"origin": e, "said": said, "who": who, "sentence": sentence, "match": m})
     return out
 
 
@@ -531,24 +531,24 @@ def _finding(code: str, shot_id: str, kind: str, a: dict[str, Any], b: dict[str,
              why_ko: str, step: str | None = None, **extra: Any) -> dict[str, Any]:
     """One finding naming the two instructions that conflict (``b`` None: one instruction against an approved fact in
     ``extra['fact']``), who wrote each, and the step that corrects it (the later stage's, unless ``step``)."""
-    sa, sb = STAGES[a["entry"]["source"]], STAGES[(b or a)["entry"]["source"]]
+    sa, sb = STAGES[a["origin"]["source"]], STAGES[(b or a)["origin"]["source"]]
     order = ("step3", "step4", "step5")
     owner = step or max(sa[2], sb[2] if b else sa[2], key=order.index)
     said_a, said_b = _excerpt(a), _excerpt(b)
-    one = f"{sa[0]} says '{said_a}' ({a['entry']['path']})"
+    one = f"{sa[0]} says '{said_a}' ({a['origin']['path']})"
     one_ko = f"{sa[1]}: '{said_a}'"
     if b is not None:
-        two = f"{sb[0]} says '{said_b}' ({b['entry']['path']})"
+        two = f"{sb[0]} says '{said_b}' ({b['origin']['path']})"
         two_ko = f"{sb[1]}: '{said_b}'"
     else:
         two, two_ko = extra.get("fact_en", ""), extra.get("fact_ko", "")
     hold = LEVELS[code] == "hold"
     tail = (" Nothing is drawn or charged until one of them is corrected." if hold else "")
     tail_ko = (" 둘 중 하나를 고치기 전에는 그리지 않고 비용도 들지 않습니다." if hold else "")
-    conflict = [{"stage": a["entry"]["source"], "path": a["entry"]["path"], "said": a["said"],
+    conflict = [{"stage": a["origin"]["source"], "path": a["origin"]["path"], "said": a["said"],
                  "sentence": a.get("sentence") or a["said"]}]
     if b is not None:
-        conflict.append({"stage": b["entry"]["source"], "path": b["entry"]["path"], "said": b["said"],
+        conflict.append({"stage": b["origin"]["source"], "path": b["origin"]["path"], "said": b["said"],
                          "sentence": b.get("sentence") or b["said"]})
     extra = {k: v for k, v in extra.items() if k not in ("fact_en", "fact_ko")}
     return {"code": code, "level": LEVELS[code], "step": owner, "subject": f"{shot_id}:{kind}",
@@ -583,10 +583,10 @@ def moment_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[str
     for c in closed:
         for a in awake:
             pc, pa = person(c), person(a)
-            if c["entry"] is a["entry"] and c["sentence"] == a["sentence"] and c["match"].start() == a["match"].start():
+            if c["origin"] is a["origin"] and c["sentence"] == a["sentence"] and c["match"].start() == a["match"].start():
                 continue
             if pc is not None and pc == pa:
-                staged_gaze = a["entry"]["source"] == "staging" and "looking at" in a["said"].lower()
+                staged_gaze = a["origin"]["source"] == "staging" and "looking at" in a["said"].lower()
                 code = MOMENT_UNCLEAR if waking and staged_gaze else MOMENT_CONFLICT
                 return [_finding(
                     code, shot_id, "moment", c, a,
@@ -695,7 +695,7 @@ def physical_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[s
         moved = [(a, ("door", None) if a in claims["act:unblock"] else _opening(a))
                  for a in acts if not _negated(a["sentence"], a["match"].start())]
         pairs = [(k, a) for k, ko in keep for a, ao in moved
-                 if _same_opening(ko, ao) and not (k["entry"] is a["entry"] and k["sentence"] == a["sentence"])]
+                 if _same_opening(ko, ao) and not (k["origin"] is a["origin"] and k["sentence"] == a["sentence"])]
         if pairs:
             k, a = pairs[0]
             out.append(_finding(
@@ -704,7 +704,7 @@ def physical_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[s
                 "frame is after the action, the door has already moved; if it is before, the action must not be "
                 "described as done. Make them agree.",
                 "한 지시는 문을 그대로 두라고 하고, 같은 샷의 다른 지시는 문을 움직입니다(닫기·열기·발 빼기). "
-                "프레임이 동작 전인지 후인지 정하고 두 문장을 맞춰 주세요.", step=STAGES[k["entry"]["source"]][2]))
+                "프레임이 동작 전인지 후인지 정하고 두 문장을 맞춰 주세요.", step=STAGES[k["origin"]["source"]][2]))
             break
     out += _held_and_placed(entries, shot_id, names, props)
     inside = _hits(entries, _INSIDE, names)
@@ -820,8 +820,8 @@ def stale_findings(direction_doc: dict[str, Any] | None, shot_id: str, entries: 
             fact_en=f"{STAGES['walk'][0]} has no one blocking any door",
             fact_ko=f"{STAGES['walk'][1]}: 문을 막는 사람이 없음"))
     # The Direction's start says the block is over; the storyboard still blocks.
-    gone = [h for h in claims["unblocked"] if h["entry"]["source"] == "direction" and h["entry"]["role"] == FRAME]
-    still = [h for h in blocked if h["entry"]["source"] == "storyboard"]
+    gone = [h for h in claims["unblocked"] if h["origin"]["source"] == "direction" and h["origin"]["role"] == FRAME]
+    still = [h for h in blocked if h["origin"]["source"] == "storyboard"]
     if gone and still:
         out.append(_finding(STALE_STATE, shot_id, "foot_removed", gone[0], still[0],
                             "The Direction's frame is after the foot is taken out of the door; the storyboard still "
@@ -829,7 +829,7 @@ def stale_findings(direction_doc: dict[str, Any] | None, shot_id: str, entries: 
                             "연출의 프레임은 발을 뺀 뒤인데 스토리보드는 아직 발로 문을 막고 있습니다. 스토리보드를 "
                             "고쳐 주세요."))
     elif still and not gone and not (claims["persist:blocked"] or claims["persist:unmoved"]):  # rule 2 says it
-        acted = [h for h in claims["act:unblock"] if h["entry"]["source"] == "direction"]
+        acted = [h for h in claims["act:unblock"] if h["origin"]["source"] == "direction"]
         if acted:
             out.append(_finding(STATE_UNCLEAR, shot_id, "foot_removed", acted[0], still[0],
                                 "The Direction's acting takes the foot out during this shot; the storyboard's start "
@@ -866,7 +866,7 @@ def _walk_door_states(direction_doc: dict[str, Any] | None, shot_id: str, frame:
         fact = next((x for x in fields if x.get("source") == "shot_facts"), {})
         entry = {"source": stage[f["code"]], "path": f"{stage[f['code']]}.{str(said.get('path')).rsplit('.', 1)[-1]}"}
         out.append(_finding(
-            STALE_STATE, shot_id, f"door_state:{stage[f['code']]}", {"entry": entry, "said": said.get("value", "")},
+            STALE_STATE, shot_id, f"door_state:{stage[f['code']]}", {"origin": entry, "said": said.get("value", "")},
             None, f"{f.get('explanation', '')} (CD-109 {f['code']})",
             "문 상태(열림/닫힘)가 검증된 샷 시작 상태와 다릅니다. 문장을 시작 상태에 맞춰 고쳐 주세요.",
             fact_en=f"{STAGES['walk'][0]} has it {str(fact.get('value', '')).split(' (')[0]}",
@@ -902,7 +902,7 @@ def _targets(entries: list[dict[str, Any]], names: dict[str, str], people: list[
             if not words:  # "_", "  ": staging names no target
                 continue
             key = f"person:{gaze}" if gaze in names.values() else _noun_key(words[-1])
-            out.append(({"entry": e, "said": f"looking at {gaze}", "who": e.get("entity")}, e.get("entity"), key))
+            out.append(({"origin": e, "said": f"looking at {gaze}", "who": e.get("entity")}, e.get("entity"), key))
     return out
 
 
@@ -916,10 +916,10 @@ def _comparable(a: str, b: str) -> bool:
 def _gaze_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[str, str],
                    people: list[Any]) -> list[dict[str, Any]]:
     frame = _targets(entries, names, people)
-    board = [t for t in frame if t[0]["entry"]["source"] == "storyboard"]
-    upstream = [t for t in frame if t[0]["entry"]["source"] == "direction"]
-    staged = [t for t in frame if t[0]["entry"]["source"] == "staging"]
-    acted = [t for t in _targets(entries, names, people, roles=(PROGRESSION,)) if t[0]["entry"]["source"] == "direction"]
+    board = [t for t in frame if t[0]["origin"]["source"] == "storyboard"]
+    upstream = [t for t in frame if t[0]["origin"]["source"] == "direction"]
+    staged = [t for t in frame if t[0]["origin"]["source"] == "staging"]
+    acted = [t for t in _targets(entries, names, people, roles=(PROGRESSION,)) if t[0]["origin"]["source"] == "direction"]
     out = []
     for h, who, key in board:
         mine = {k for _h, w, k in board if w == who}
@@ -1007,10 +1007,10 @@ def swing_findings(entries: list[dict[str, Any]], shot_id: str, doors: list[dict
                 continue
             meant = [d for d in _doors_meant(doors, h["sentence"]) if d.get("swing")]
             swings = {d["swing"] for d in meant}
-            if len(swings) != 1 or value in swings or h["entry"]["path"] in seen:
+            if len(swings) != 1 or value in swings or h["origin"]["path"] in seen:
                 continue
             approved = swings.pop()
-            seen.add(h["entry"]["path"])
+            seen.add(h["origin"]["path"])
             door = meant[0]
             label = door.get("label")
             label = (label.get("en") or label.get("ko")) if isinstance(label, dict) else label
@@ -1020,7 +1020,7 @@ def swing_findings(entries: list[dict[str, Any]], shot_id: str, doors: list[dict
                 "How a door swings is an approved fact: the text is corrected, never the fact. The keyframe would "
                 "otherwise draw the door the wrong way.",
                 "문이 열리는 방향은 승인된 사실입니다. 사실이 아니라 문장을 고쳐야 합니다.",
-                step=STAGES[h["entry"]["source"]][2],
+                step=STAGES[h["origin"]["source"]][2],
                 fact_en=f"{STAGES['place'][0]} says {named} {_SWING_WORDS[approved][0]}",
                 fact_ko=f"{STAGES['place'][1]}: {_SWING_WORDS[approved][1]}", approved=approved, said=value))
     swings = {d["swing"] for d in doors if d.get("swing")}
