@@ -30,6 +30,8 @@ from app.prompts.i2v_video_prompt import (
     _apply_i2v_video_prompts,
     _build_i2v_video_prompt_prompt,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -37,6 +39,15 @@ from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                           legacy=(provider_attr, model_attr))
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
 
 MODEL_NAME = "gemini-3.1-pro-preview"
 
@@ -409,8 +420,8 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
     if not any(s.get("clips") for s in scenes):
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        provider, model = _llm("storyboard_writing", "story_adaptation_llm_provider",
+                               "story_adaptation_reasoning_llm_model")
         raw_data, _u = await provider.generate_structured(
             model,
             _build_i2v_action_script_prompt(scenes),
@@ -449,8 +460,8 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
     if not any(c.get("clipNarrative") for s in scenes for c in s.get("clips", [])):
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        provider, model = _llm("storyboard_writing", "story_adaptation_llm_provider",
+                               "story_adaptation_reasoning_llm_model")
         raw_data, _u = await provider.generate_structured(
             model,
             _build_i2v_video_prompt_prompt(scenes),

@@ -138,11 +138,11 @@ async def draw_view(
         prompt=prompt, reference_images=images, reference_labels=labels,
         reference_roles=["background"] * len(images), aspect_ratio="16:9", allow_fallback=False,
     )
-    problem = draw_provider(gemini_image_provider).validate_request(request)
+    problem = draw_provider(gemini_image_provider, task="location_image").validate_request(request)
     if problem:
         raise BackgroundViewError("invalid_request", problem, 422)
     try:
-        image = await draw_provider(gemini_image_provider).generate_image(request, api_key)
+        image = await draw_provider(gemini_image_provider, task="location_image").generate_image(request, api_key)
     except Exception as exc:
         logger.warning(f"[RC3-VIEWS] view {name} of {background_id} failed", exc_info=True)
         raise BackgroundViewError("provider_error", f"{type(exc).__name__}: {exc}"[:300], 502) from exc
@@ -152,7 +152,7 @@ async def draw_view(
     cost = image_call()["costUsd"]
     try:
         await get_credits_service().record_credit(
-            user_id=user_id, project_id=project_id, job_id="", job_type=VIEW_JOB_TYPE, provider_id=draw_provider_id(),
+            user_id=user_id, project_id=project_id, job_id="", job_type=VIEW_JOB_TYPE, provider_id=draw_provider_id(task="location_image"),
             cost_usd=cost, update_job_doc=False,
         )
     except Exception:  # record-only, like every RC3 booking

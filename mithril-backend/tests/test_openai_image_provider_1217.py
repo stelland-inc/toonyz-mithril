@@ -208,22 +208,41 @@ DRAWING_MODULES = [
     "services/rc3_background_views.py",
     "api/routes/rc3_world.py",
 ]
-# Other tools keep Gemini: they never call the switch.
+# 12-17 (OpenAI migration brief, task 5): the general picture tools moved onto the routed switch too, each with its task
+# (they were Gemini-only above). Their own-key requests stay on Gemini, so they keep one direct Gemini call.
+ROUTED_TOOL_MODULES = {
+    "workers/handlers/image_generation.py": "final_asset_image",
+    "workers/handlers/bg_generation.py": "background_image",
+    "api/routes/render_3d.py": "final_asset_image",
+    "api/routes/anime_bg.py": "background_image",
+    "core/lighting_panels.py": "character_sheet_image",
+}
+# Still Gemini only (manga, colorizer, inpaint, storyboard editor, webtoon reframe): they never call the switch.
 GEMINI_ONLY_MODULES = [
-    "workers/handlers/image_generation.py",
-    "workers/handlers/bg_generation.py",
-    "api/routes/render_3d.py",
-    "api/routes/anime_bg.py",
-    "core/lighting_panels.py",
+    "workers/handlers/panel_generation.py",
+    "workers/handlers/panel_colorizer_generation.py",
+    "providers/image/inpaint.py",
+    "workers/handlers/storyboard_editor_generation.py",
+    "workers/handlers/webtoon_reframe_generation.py",
 ]
 _DIRECT = r"(?<!draw_provider\()gemini_image_provider\.generate_image\("
+_TASK = r'(, task=("\w+"|_draw_task\(job\)))'
 
 
 @pytest.mark.parametrize("module", DRAWING_MODULES)
 def test_every_draw_of_the_flow_goes_through_the_switch(module):
     text = (APP / module).read_text()
-    assert re.search(r"draw_provider\(gemini_image_provider(, text_to_video=_text_to_video\(job\))?\)\.generate_image\(", text)
+    # 12-17 (OpenAI migration): every draw names its routed task (``app.core.model_routing``).
+    assert re.search(r"draw_provider\(gemini_image_provider(, text_to_video=_text_to_video\(job\))?" + _TASK
+                     + r"\)\.generate_image\(", text)
     assert re.search(_DIRECT, text) is None
+    assert "draw_provider(gemini_image_provider)" not in text and "draw_provider_id()" not in text
+
+
+@pytest.mark.parametrize("module,task", sorted(ROUTED_TOOL_MODULES.items()))
+def test_the_general_picture_tools_go_through_the_routed_switch(module, task):
+    text = (APP / module).read_text()
+    assert f'draw_provider(gemini_image_provider, task="{task}")' in text
 
 
 @pytest.mark.parametrize("module", GEMINI_ONLY_MODULES)
@@ -281,12 +300,12 @@ async def test_the_object_rule_is_added_only_when_openai_draws(monkeypatch):
             sent.append(request.prompt)
             return PNG
 
-    monkeypatch.setattr(handler, "draw_provider", lambda default, text_to_video=True: _Provider())
+    monkeypatch.setattr(handler, "draw_provider", lambda default, text_to_video=True, task=None: _Provider())
     job = SimpleNamespace(id="j", prop_category="object", aspect_ratio="16:9", draw_flow="text_to_video",
                           prompt="product sheet of a cup, "
                           "character design sheet style")
     for provider in ("gemini", "openai"):
-        monkeypatch.setattr(handler, "draw_provider_id", lambda text_to_video=True: provider)
+        monkeypatch.setattr(handler, "draw_provider_id", lambda text_to_video=True, task=None: provider)
         await handler._generate_with_gemini(job, [], [], [], [], "k")
     assert sent[0] == job.prompt  # the Gemini path sends the prompt as it was
     assert sent[1] == handler.object_only(job.prompt)

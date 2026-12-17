@@ -33,9 +33,13 @@ async def card_for(
         cached = None
     if cached and isinstance(cached.get("card"), dict):
         return cached["card"]
+    from app.core.model_routing import route_for_call
+
     settings = get_settings()
+    # 12-17: task visual_qa_character (Terra on OpenAI; today's rc3_visual_qa_model on Gemini).
+    route = route_for_call("visual_qa_character", "gemini", settings.rc3_visual_qa_model)
     api_key = settings.gemini_api_key or ""
-    if not api_key:
+    if route.provider == "gemini" and not api_key:
         return None
 
     async def keep(_: dict[str, Any]) -> None:
@@ -45,9 +49,10 @@ async def card_for(
     try:
         reply = await call_stage(
             recorder,
-            provider=get_llm_provider("gemini"),
-            provider_id="gemini",
-            model=settings.rc3_visual_qa_model,
+            provider=get_llm_provider(route.provider),
+            provider_id=route.provider,
+            model=route.model,
+            task=route.task,
             api_key=api_key,
             template=ACTIVE_RC3_SHEET_CARD_PROMPT,
             stage="rc3_sheet_card",

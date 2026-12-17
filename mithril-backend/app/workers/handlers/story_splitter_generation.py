@@ -1,6 +1,7 @@
 """Story Splitter generation task handler."""
 
 import logging
+from typing import Any
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -45,6 +46,8 @@ from app.prompts.story_splitter import (
     ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT,
     ACTIVE_STORY_SPLITTER_PASS2_PROMPT,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -53,6 +56,21 @@ from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                           legacy=(provider_attr, model_attr))
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
+
+
+def _routed(provider_attr: str = "story_splitter_llm_provider", model_attr: str = "story_splitter_llm_model") -> Any:
+    """12-17: the route of this module's calls (task story_splitting), for what is booked and recorded: the model that answered."""
+    return route_for_call("story_splitting", getattr(settings, provider_attr), getattr(settings, model_attr),
+                          legacy=(provider_attr, model_attr))
 
 # Concurrency cap for Pass-2 parallel analysis calls (one per part).
 # Keeps us safely under QPM rate limits on paid-tier Gemini keys.
@@ -221,7 +239,7 @@ async def process_story_splitter(
         try:
             from app.services.credits import get_credits_service, get_text_cost_from_usage
             for _usage_entry in usages:
-                _cost = get_text_cost_from_usage(settings.story_splitter_llm_model, _usage_entry)
+                _cost = get_text_cost_from_usage(_routed().model, _usage_entry)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -642,9 +660,9 @@ async def _extract_candidates(
 
     last_error = "unknown"
     for attempt in range(_CANDIDATE_MAX_RETRIES + 1):
-        provider = get_llm_provider(settings.story_splitter_llm_provider)
+        provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
         result, usage = await provider.generate_structured(
-            settings.story_splitter_llm_model,
+            splitter_model,
             prompt,
             response_schema,
             api_key=api_key,
@@ -657,7 +675,7 @@ async def _extract_candidates(
         try:
             await record_prompt_call(
                 get_job_queue_service(), job_id,
-                ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT, settings.story_splitter_llm_model,
+                ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT, _routed().model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -733,9 +751,9 @@ async def _analyze_part(
     }
 
     prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
-    provider = get_llm_provider(settings.story_splitter_llm_provider)
+    provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
     result, _usage = await provider.generate_structured(
-        settings.story_splitter_llm_model,
+        splitter_model,
         prompt,
         response_schema,
         api_key=api_key,
@@ -748,7 +766,7 @@ async def _analyze_part(
     try:
         await record_prompt_call(
             get_job_queue_service(), job_id,
-            ACTIVE_STORY_SPLITTER_PASS2_PROMPT, settings.story_splitter_llm_model,
+            ACTIVE_STORY_SPLITTER_PASS2_PROMPT, _routed().model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -878,7 +896,7 @@ async def _split_story_into_episodes(
         try:
             await record_prompt_call(
                 get_job_queue_service(), job_id,
-                ACTIVE_EPISODE_SPLIT_PROMPT, settings.story_splitter_llm_model,
+                ACTIVE_EPISODE_SPLIT_PROMPT, _routed().model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -1039,9 +1057,9 @@ async def _generate_episode_split(
     prompt = (
         f"다음 원고를 읽고 회차를 나누세요:\n\n---\n{batch_text}\n---"
     )
-    provider = get_llm_provider(settings.story_splitter_llm_provider)
+    provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
     result, usage = await provider.generate_structured(
-        settings.story_splitter_llm_model,
+        splitter_model,
         prompt,
         EPISODE_SPLIT_RESPONSE_SCHEMA,
         api_key=api_key,
@@ -1078,9 +1096,9 @@ async def _summarize_batch_end(
     )
     prompt = f"다음은 방금 읽은 배치의 마지막 부분입니다:\n\n---\n{tail_text}\n---"
     try:
-        provider = get_llm_provider(settings.story_splitter_llm_provider)
+        provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
         result, _usage = await provider.generate_structured(
-            settings.story_splitter_llm_model,
+            splitter_model,
             prompt,
             BATCH_SUMMARY_RESPONSE_SCHEMA,
             api_key=api_key,
@@ -1097,7 +1115,7 @@ async def _summarize_batch_end(
     try:
         await record_prompt_call(
             get_job_queue_service(), job_id,
-            ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT, settings.story_splitter_llm_model,
+            ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT, _routed().model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)

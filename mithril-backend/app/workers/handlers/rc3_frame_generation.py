@@ -1102,7 +1102,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
         )
-        validation_error = draw_provider(gemini_image_provider).validate_request(image_request)
+        validation_error = draw_provider(gemini_image_provider, task="keyframe_image").validate_request(image_request)
         if validation_error:
             return await fail("invalid_request", validation_error)
 
@@ -1179,10 +1179,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
-            image_bytes = await draw_provider(gemini_image_provider).generate_image(image_request, api_key)
+            image_bytes = await draw_provider(gemini_image_provider, task="keyframe_image").generate_image(image_request, api_key)
             # Audit P2.2 (VIS-24): the model that drew it, at its price.
             call = image_call()
-            await book_rc3_cost(job, draw_provider_id(), call["costUsd"])
+            await book_rc3_cost(job, draw_provider_id(task="keyframe_image"), call["costUsd"])
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")

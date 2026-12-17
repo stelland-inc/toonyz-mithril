@@ -37,6 +37,8 @@ from app.prompts.direction_analysis import (
     build_shot_count_lookup,
     index_story_results,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
@@ -345,8 +347,12 @@ async def process_direction_analysis(
                 await job_queue_service.cancel_job(job_id)
                 return {"job_id": job_id, "status": "cancelled"}
 
-            provider = get_llm_provider(settings.direction_analysis_llm_provider)
-            da_model = settings.direction_analysis_llm_model
+            # 12-17: task direction_analysis (Astra on OpenAI; an explicit DIRECTION_ANALYSIS_LLM_* still wins).
+            da_route = route_for_call(
+                "direction_analysis", settings.direction_analysis_llm_provider, settings.direction_analysis_llm_model,
+                legacy=("direction_analysis_llm_provider", "direction_analysis_llm_model"))
+            provider = with_effort(get_llm_provider(da_route.provider), da_route.reasoning_effort)
+            da_model = da_route.model
 
             # --- LAYER 1: Story Master ---
             # max_retries=1: this handler owns the surrounding attempt loop.

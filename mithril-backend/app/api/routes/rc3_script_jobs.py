@@ -70,11 +70,13 @@ async def submit_rc3_script_job(
     request: Rc3ScriptJobSubmitRequest,
     user: AuthenticatedUser,
 ) -> JobSubmitResponse:
-    """Submit an RC3 story-understanding (01) + adaptation-script (02) job."""
-    if request.llm_provider == "openai":
+    """Submit an RC3 story-understanding (01) + adaptation-script (02) job.
+
+    12-17 (OpenAI migration): every provider in ``SUPPORTED_PROVIDERS`` (gemini, anthropic, openai) is accepted."""
+    if request.llm_provider and request.llm_provider not in SUPPORTED_PROVIDERS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="RC3 script supports the gemini and anthropic providers only",
+            detail=f"RC3 script supports the {', '.join(SUPPORTED_PROVIDERS)} providers only",
         )
     if not request.text.strip():
         raise HTTPException(

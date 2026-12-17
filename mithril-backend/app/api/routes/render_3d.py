@@ -201,7 +201,13 @@ async def _enhance_single(
             reference_images=[png_bytes],
             aspect_ratio="16:9",
         )
-        return await gemini_image_provider.generate_image(request, effective_key)
+        if api_key:
+            # The request's own Gemini key pays for it: stays on Gemini.
+            return await gemini_image_provider.generate_image(request, effective_key)
+        # 12-17: task final_asset_image (``app.core.model_routing``): OpenAI under AI_DEFAULT_PROVIDER=auto with a key.
+        from app.providers.image.openai import draw_provider
+
+        return await draw_provider(gemini_image_provider, task="final_asset_image").generate_image(request, effective_key)
     except Exception as e:
         logger.warning(f"[RENDER-3D] Enhancement failed: {e}. Using raw render.")
         return png_bytes

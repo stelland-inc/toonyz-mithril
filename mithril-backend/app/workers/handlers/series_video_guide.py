@@ -12,6 +12,7 @@ Two call sites share `generate_series_video_guide`:
 """
 
 import logging
+from typing import Any
 
 from app.config import get_settings
 from app.core.series_video_guide import normalize_guide_output
@@ -20,11 +21,22 @@ from app.prompts.series_video_guide import (
     ACTIVE_SERIES_VIDEO_GUIDE_PROMPT,
     SERIES_VIDEO_GUIDE_SCHEMA,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                           legacy=(provider_attr, model_attr))
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
 
 
 async def load_series_video_guide(series_id: str | None, log_prefix: str) -> dict | None:
@@ -87,8 +99,7 @@ async def generate_series_video_guide(
     glossary_summary = build_glossary_summary(glossary)
     episode_samples = sample_episode_slices(parts)
 
-    provider = get_llm_provider(settings.story_adaptation_llm_provider)
-    model = settings.story_adaptation_reasoning_llm_model
+    provider, model = _llm("series_guide", "story_adaptation_llm_provider", "story_adaptation_reasoning_llm_model")
     prompt = ACTIVE_SERIES_VIDEO_GUIDE_PROMPT.render(
         glossary_summary=glossary_summary, episode_samples=episode_samples, genre_hint=genre_hint,
     )

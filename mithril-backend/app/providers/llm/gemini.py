@@ -12,7 +12,7 @@ import re
 import time
 from typing import Any
 
-from app.providers.llm.base import LLMProvider, Usage
+from app.providers.llm.base import LLMProvider, Usage, attempts_list, now_iso, record_attempt
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +186,16 @@ def _repair_json(text: str) -> str:
     return text
 
 
+def _usage(response: Any, model: str) -> Usage:
+    """The response's usage, named (provider, model, Gemini's response id) for the ledger."""
+    usage = Usage.from_gemini(getattr(response, "usage_metadata", None))
+    usage.provider = "gemini"
+    usage.model = model
+    response_id = getattr(response, "response_id", None)
+    usage.request_id = response_id if isinstance(response_id, str) else None
+    return usage
+
+
 _SCHEMA_CONFIG_KEYS = {
     "response_schema": "response_schema",
     "json_schema": "response_json_schema",
@@ -250,8 +260,11 @@ async def generate_structured_with_client(
     last_error: Exception | None = None
     empty_retried = False
     t_start = time.monotonic()
+    # CONTRACTS §6: one record per call actually made (the empty-reply retry and the JSON-repair call included).
+    attempts = attempts_list(meta)
 
     for attempt in range(max_retries):
+        started_at = now_iso()
         try:
             config_kwargs: dict[str, Any] = {
                 "response_mime_type": "application/json",
@@ -271,6 +284,13 @@ async def generate_structured_with_client(
                 contents=_build_contents(prompt, file_uri, file_mime_type),
                 config=types.GenerateContentConfig(**config_kwargs),
             )
+            if _response_text(response):
+                record_attempt(attempts, provider="gemini", model=model, started_at=started_at,
+                               usage=_usage(response, model))
+            else:
+                record_attempt(attempts, provider="gemini", model=model, started_at=started_at,
+                               usage=_usage(response, model), error_kind="invalid_reply",
+                               error=f"Empty response ({empty_response_reason(response)[0]})")
             if not _response_text(response) and not empty_retried and attempt < max_retries - 1:
                 reason, retryable = empty_response_reason(response)
                 if retryable:
@@ -287,6 +307,7 @@ async def generate_structured_with_client(
         except Exception as e:
             last_error = e
             error_msg = str(e)
+            record_attempt(attempts, provider="gemini", model=model, started_at=started_at, error=e)
             if _is_transient_gemini_error(error_msg) and attempt < max_retries - 1:
                 logger.warning(
                     f"[call_gemini] Attempt {attempt + 1} transient error "
@@ -365,11 +386,20 @@ async def generate_structured_with_client(
                 if thinking_budget is not None:
                     retry_config_kwargs["thinking_config"] = thinking_config(model, thinking_budget)
 
-                retry_response = await client.aio.models.generate_content(
-                    model=model,
-                    contents=_build_contents(prompt, file_uri, file_mime_type),
-                    config=types.GenerateContentConfig(**retry_config_kwargs),
-                )
+                repair_started = now_iso()
+                try:
+                    retry_response = await client.aio.models.generate_content(
+                        model=model,
+                        contents=_build_contents(prompt, file_uri, file_mime_type),
+                        config=types.GenerateContentConfig(**retry_config_kwargs),
+                    )
+                except Exception as repair_error:
+                    record_attempt(attempts, provider="gemini", model=model, started_at=repair_started,
+                                   error=repair_error)
+                    raise
+                # The repair call is billed on its own: the ledger books it from this attempt (it was never booked).
+                record_attempt(attempts, provider="gemini", model=model, started_at=repair_started,
+                               usage=_usage(retry_response, model))
                 retry_parsed = getattr(retry_response, "parsed", None)
                 if isinstance(retry_parsed, dict):
                     result = retry_parsed
@@ -441,14 +471,18 @@ async def generate_text_with_client(
     delay_ms = initial_delay_ms
     last_error: Exception | None = None
     t_start = time.monotonic()
+    attempts = attempts_list(meta)
 
     for attempt in range(max_retries):
+        started_at = now_iso()
         try:
             response = await client.aio.models.generate_content(
                 model=model,
                 contents=prompt,
                 config=config,
             )
+            record_attempt(attempts, provider="gemini", model=model, started_at=started_at,
+                           usage=_usage(response, model))
             latency_ms = (time.monotonic() - t_start) * 1000
             log_ai_call(
                 stage=stage,
@@ -462,6 +496,7 @@ async def generate_text_with_client(
         except Exception as e:
             last_error = e
             error_msg = str(e)
+            record_attempt(attempts, provider="gemini", model=model, started_at=started_at, error=e)
             if _is_transient_gemini_error(error_msg) and attempt < max_retries - 1:
                 logger.warning(
                     f"[generate_text] Attempt {attempt + 1} transient error "
@@ -482,6 +517,12 @@ async def generate_text_with_client(
                 raise
 
     raise last_error if last_error else RuntimeError("Gemini text call failed.")
+
+
+def _named(usage: Usage, model: str) -> Usage:
+    usage.provider = "gemini"
+    usage.model = model
+    return usage
 
 
 class GeminiLLMProvider(LLMProvider):
@@ -508,6 +549,7 @@ class GeminiLLMProvider(LLMProvider):
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
         schema_format: str = "response_schema",
+        reasoning_effort: str | None = None,  # OpenAI only; Gemini is steered by thinking_budget
     ) -> tuple[Any, Usage]:
         from google import genai
 
@@ -528,7 +570,7 @@ class GeminiLLMProvider(LLMProvider):
             meta=meta,
             schema_format=schema_format,
         )
-        return result, Usage.from_gemini(usage_metadata)
+        return result, _named(Usage.from_gemini(usage_metadata), model)
 
     async def generate_text(
         self,
@@ -543,6 +585,7 @@ class GeminiLLMProvider(LLMProvider):
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
+        reasoning_effort: str | None = None,  # OpenAI only
     ) -> tuple[str, Usage]:
         from google import genai
 
@@ -559,4 +602,4 @@ class GeminiLLMProvider(LLMProvider):
             initial_delay_ms=initial_delay_ms,
             meta=meta,
         )
-        return text, Usage.from_gemini(usage_metadata)
+        return text, _named(Usage.from_gemini(usage_metadata), model)
