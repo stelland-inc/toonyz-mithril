@@ -519,6 +519,55 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText('Homemade Cake')).toBeTruthy();
   });
 
+  describe('sheets step prepare box (#1158)', () => {
+    const mock = sheetsMock as Record<string, unknown>;
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+    });
+    afterEach(() => {
+      for (const key of ['rows', 'loading', 'creating', 'createEntries']) delete mock[key];
+    });
+
+    it('says how many entries to prepare, and holds the only Prepare button', () => {
+      const createEntries = vi.fn();
+      mock.createEntries = createEntries;
+      wrap(<Rc3SheetsStep />);
+      const box = screen.getByTestId('sheets-prepare');
+      expect(box.textContent).toContain(t('rc3_sheets_prepare_title'));
+      expect(box.textContent).toContain(interpolate(t('rc3_sheets_prepare_body'), { count: 2 }));
+      const button = screen.getByText(t('rc3_sheets_create'), { selector: 'button, button *' }).closest('button') as HTMLButtonElement;
+      expect(box.contains(button)).toBe(true);
+      fireEvent.click(button);
+      expect(createEntries).toHaveBeenCalledTimes(1);
+    });
+
+    it('is gone once every entry is prepared', () => {
+      mock.rows = [{ ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' }];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByTestId('sheets-prepare')).toBeNull();
+    });
+
+    it('does not show while the rows load', () => {
+      mock.loading = true;
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByTestId('sheets-prepare')).toBeNull();
+    });
+
+    it('stays while preparing, with its button disabled', () => {
+      mock.creating = true;
+      wrap(<Rc3SheetsStep />);
+      const button = screen.getByText(t('rc3_sheets_creating')).closest('button') as HTMLButtonElement;
+      expect(screen.getByTestId('sheets-prepare').contains(button)).toBe(true);
+      expect(button.disabled).toBe(true);
+    });
+
+    it('shows the count as drawn/total', () => {
+      wrap(<Rc3SheetsStep />);
+      expect(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 })).toMatch(/^0\/4 /);
+      expect(screen.getByText(/^0\/4 /)).toBeTruthy();
+    });
+  });
+
   describe('sheets step room review (RC4 E2-3)', () => {
     const rowsMock = sheetsMock as Record<string, unknown>;
     afterEach(() => {
