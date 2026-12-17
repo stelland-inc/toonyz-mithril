@@ -707,7 +707,7 @@ async def test_batch6_alone_with_the_fact_check_off_is_unchanged(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "rc4_visual_facts_enabled", False)
     monkeypatch.setattr(settings, "rc3_qa_calibration_enabled", False)
-    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds: [{"correction": "fix"}])
+    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds, guard=False: [{"correction": "fix"}])
 
     async def kinds():
         return {"k"}

@@ -1160,7 +1160,7 @@ async def test_batch6_redraws_count_with_the_fact_check_s(monkeypatch, attempt, 
         monkeypatch.setattr(settings, name, True)
     monkeypatch.setattr(settings, "rc3_qa_calibration_enabled", calibrated)
     monkeypatch.setattr(settings, "rc4_visual_facts_max_redraws", 2)
-    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds: [{"correction": "fix"}])
+    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds, guard=False: [{"correction": "fix"}])
 
     async def kinds():
         return {"k"}
