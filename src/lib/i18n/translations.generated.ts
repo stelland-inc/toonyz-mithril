@@ -2800,6 +2800,7 @@ export const TRANSLATIONS = {
   rc3_script_source_part: { ko: "파트 {n}", en: "Part {n}" },
   rc3_script_no_source: { ko: "아직 원작 글이 없습니다. 먼저 ‘원작 준비’ 단계에서 원작을 올려 주세요.", en: "There is no story text yet. Upload the story in the Story setup step first." },
   rc3_script_target_duration: { ko: "길이(초)", en: "Length (seconds)" },
+  rc3_script_length_required: { ko: "길이(초)를 입력해 주세요. 입력하기 전에는 대본을 쓸 수 없습니다.", en: "Enter a length in seconds. The script can be written once a length is set." },
   rc3_script_style: { ko: "화풍", en: "Art style" },
   rc3_script_conditions: { ko: "작성 지침", en: "Notes for the writer" },
   rc3_script_conditions_hint: { ko: "꼭 들어갈 사건, 숨길 내용, 넣으면 안 되는 내용을 평범한 문장으로 적어 주세요.", en: "In plain sentences: what must happen, what stays secret, and what must not be added." },
