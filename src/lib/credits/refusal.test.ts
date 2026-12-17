@@ -85,3 +85,12 @@ describe('jobFailureText', () => {
     );
   });
 });
+
+describe('already_running', () => {
+  it('is said as the plain "already running" sentence', async () => {
+    const { submitFailureText } = await import('./refusal');
+    expect(submitFailureText({ code: 'already_running', error: 'This is already running.' }, 'fallback', 'en')).toBe(
+      "This is already running. The result will show here when it's done."
+    );
+  });
+});

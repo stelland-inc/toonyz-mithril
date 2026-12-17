@@ -96,6 +96,8 @@ export const FRIENDLY_CODE_KEYS: Record<string, TranslationKey> = {
   paid_action_cancelled: 'paid_cancelled_notice',
   paid_action_unconfirmed: 'paid_cancelled_notice',
   already_started: 'error_already_running',
+  // Handoff P0-2: the server refuses a second start of work still running (rc3_running_guard).
+  already_running: 'error_already_running',
   network_error: 'error_network',
 };
 

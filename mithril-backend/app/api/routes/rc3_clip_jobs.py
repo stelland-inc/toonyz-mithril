@@ -27,6 +27,7 @@ from app.models.job import (
 )
 from app.services import provider_readiness, rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
+from app.services.rc3_running_guard import refuse_if_running
 from app.workers.tasks import process_rc3_clip_job
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,10 @@ async def submit_rc3_clip_job(
 
     if get_settings().rc3_provider_readiness_enabled and not request.lane:
         await _require_ready_providers(request, user.uid)
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    await refuse_if_running(
+        request.project_id, "rc3_clip", {"rc3_plan_id": request.plan_id, "rc3_shot_id": request.shot_id}
+    )
     await enforce_spend(user.uid, "rc3_clip", clip_ctx(request))
 
     try:

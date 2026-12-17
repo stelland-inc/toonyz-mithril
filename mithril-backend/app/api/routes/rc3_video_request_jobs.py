@@ -9,7 +9,11 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
@@ -23,13 +27,14 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
-    changed_sheets,
     Rc3PromptEditRefused,
     Rc3StoryboardRefused,
+    changed_sheets,
     get_job_queue_service,
     get_rc3_run_service,
     sheets_changed_message,
 )
+from app.services.rc3_running_guard import refuse_if_running
 from app.workers.tasks import process_rc3_video_request_job
 
 logger = logging.getLogger(__name__)
@@ -73,6 +78,10 @@ async def submit_rc3_video_request_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    # An auto-start keeps its own refusals (already_started / already_exists, #1023).
+    if request.auto is None:
+        await refuse_if_running(request.project_id, "rc3_video_request", {"rc3_storyboard_id": request.storyboard_id})
     await enforce_spend(user.uid, "rc3_video_request")
 
     try:

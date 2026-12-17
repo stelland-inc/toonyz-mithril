@@ -12,7 +12,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_corrections, rc3_fidelity, rc3_script, rc3_workflow
@@ -35,6 +39,7 @@ from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
 )
+from app.services.rc3_running_guard import refuse_if_running
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import SUPPORTED_PROVIDERS
 from app.workers.tasks import process_rc3_script_job
@@ -101,6 +106,8 @@ async def submit_rc3_script_job(
             detail={"code": TARGET_DURATION_OUT_OF_RANGE, "message": length_problem},
         )
 
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    await refuse_if_running(request.project_id, "rc3_script", {"part_index": request.part_index})
     await enforce_spend(user.uid, "rc3_script")
 
     try:
