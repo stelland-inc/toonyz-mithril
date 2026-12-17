@@ -404,3 +404,14 @@ async def test_a_plan_check_that_cannot_run_is_not_checked(calls, monkeypatch): 
     result = await check.run_check(job=_job(), media="keyframe", items=DOOR, target=(b"x", "image/png"), sheets=[],
                                    s3_prefix="rc3/p1/r1/qa", file_name="k.json")
     assert result["error"] and result["level"] is None and result["storySeverity"] == qa.NOT_CHECKED
+
+
+def test_a_crowd_question_answered_by_its_count_alone_is_answered():  # review 11
+    crowd = [item(1, "crowd", "Are there exactly 2 people?", severity=qa.HARD, count=2, report="count")]
+    r = {"answers": [{"id": "q1", "count": 2, "seen": "two people"}]}
+    verdict = qa.grade(crowd, qa.judge(crowd, r, structured=True), r)
+    assert verdict["findings"] == [] and verdict["level"] == "ok"
+    wrong = {"answers": [{"id": "q1", "count": 3, "seen": "three"}]}
+    verdict = qa.grade(crowd, qa.judge(crowd, wrong, structured=True), wrong)
+    (finding,) = verdict["findings"]
+    assert finding["impact"] == qa.CRITICAL and not finding.get("unverified")

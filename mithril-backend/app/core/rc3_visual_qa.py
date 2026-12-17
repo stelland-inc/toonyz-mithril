@@ -1219,10 +1219,11 @@ def grade(items: list[dict[str, Any]], verdict: dict[str, Any], reply: dict[str,
         dimension, impact = impact_of(it)
         if it["id"] in found or dimension != STORY or impact != CRITICAL or it.get("unsure_ok"):
             continue
-        value = (answers.get(it["id"]) or {}).get("answer")
+        answer = answers.get(it["id"]) or {}
+        # review 11: the structured answer decides as in ``judge`` (a crowd question answered with its count alone)
+        value = _structured_value(it, answer, answer.get("answer"))
         if value in ("yes", "no"):
             continue
-        answer = answers.get(it["id"]) or {}
         verdict["findings"].append({
             "id": it["id"], "kind": it["kind"], "severity": SOFT, "unsure": True, "unverified": True,
             "question": it["question"], "expected": it["expect"],
