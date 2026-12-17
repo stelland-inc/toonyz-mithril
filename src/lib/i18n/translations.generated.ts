@@ -6184,6 +6184,7 @@ export const TRANSLATIONS = {
   rc3_contract_keyframe_stale: { ko: "키프레임을 그린 뒤 사실이나 샷 지시가 바뀌었어요", en: "The facts or the shot's instructions changed after the keyframe was drawn" },
   rc3_contract_prose_removed: { ko: "스토리보드 문장 하나가 승인된 사실과 맞지 않아 요청에서 빠졌어요", en: "A storyboard sentence contradicted the approved facts and was left out of the request" },
   rc3_contract_unapproved_block: { ko: "그림에서 읽은 장소 설명은 승인된 사실이 아니라서 요청에서 빠졌어요", en: "A place description read from a picture is not an approved fact and was left out" },
+  rc3_contract_design_not_shown: { ko: "이 물건의 승인된 사진에는 그 물건이 보이지 않아 보내지 않았어요. 승인된 모습은 글로 전달했어요", en: "The approved picture of this thing does not show it so it was not sent; its approved look was described in words instead" },
   rc3_contract_removed_line: { ko: "스토리보드 문장 {n}개가 승인된 사실과 맞지 않아 요청에서 빠졌어요.", en: "{n} storyboard sentence(s) contradicted the approved facts and were left out of the request." },
   rc3_storyboard_edit_error_recompile_needed: { ko: "이 프레임 문장이 Direction이나 승인된 사실과 맞지 않아요. 그대로 두지 말고 Direction 기준으로 다시 쓰세요.", en: "This frame's text contradicts the Direction or the approved facts. Rewrite it from the Direction instead of keeping it." },
   rc3_storyboard_edit_error_recompile_off: { ko: "Direction 기준으로 다시 쓰기가 이 서버에서 꺼져 있어요.", en: "Rewriting from the Direction is not switched on on this server." },
