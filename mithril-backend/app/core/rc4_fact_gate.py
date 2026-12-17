@@ -153,6 +153,8 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          # sent, or a clip whose keyframe was compiled from other facts or instructions, holds.
          "RC_PROSE_CAMERA": NOTE, "RC_PROSE_NOT_IN_VIEW": NOTE, "RC_PROSE_ORIENTATION": NOTE, "RC_PROSE_FINISH": NOTE,
          "RC_PROSE_LOOK": NOTE, "RC_UNAPPROVED_BLOCK": NOTE, "RC_OBJECT_REFERENCE_MISSING": HOLD,
+         # 12-17: a design picture whose own camera does not see the thing is not sent; its look goes in words
+         "RC_DESIGN_NOT_SHOWN": NOTE,
          "RC_OBJECT_REFERENCE_STALE": HOLD, "RC_REFERENCE_BUDGET": HOLD, "RC_KEYFRAME_UNCOMPILED": HOLD,
          "RC_KEYFRAME_STALE": HOLD, "RC_CONTRACT_UNAVAILABLE": HOLD,
          # Slice 5 (``rc4_visual_facts``): a clip whose keyframe did not pass its hard fact checks

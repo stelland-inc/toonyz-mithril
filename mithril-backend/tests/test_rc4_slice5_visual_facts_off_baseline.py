@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.request_wording_1217 import before
 from tests.test_rc4_fact_gate import SCENE_PACKAGE, _keyframe, registered  # noqa: F401
 
 BASE = "cfbdf2455"
@@ -59,7 +58,7 @@ def _digest(value) -> str:
 
 
 def _check(key: str, value) -> None:
-    OUT[key] = _digest(before(value))
+    OUT[key] = _digest(value)
     if not WRITE:
         golden = json.loads(GOLDEN.read_text())
         assert golden["outputs"][key] == OUT[key], key

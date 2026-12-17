@@ -415,9 +415,10 @@ OTHER_ORDER = 0.3  # score: another way to stand must be clearly better than the
 
 
 def _room_to_stand(record: dict[str, Any], room: str, at: tuple[float, float], p: tuple[float, float],
-                   doors: dict[str, str]) -> bool:
-    """Someone can stand at ``p``: inside the room, clear of its walls, of every door leaf as it stands and of what is
-    on the floor, with no wall or leaf between them and the zone's point ``at``."""
+                   doors: dict[str, str], others: list[tuple[float, float]] | tuple = ()) -> bool:
+    """Someone can stand at ``p``: inside the room, clear of its walls, of every door leaf as it stands, of what is
+    on the floor (by its turned outline where the record has one) and of the people standing at ``others``, with no
+    wall or leaf between them and the zone's point ``at``."""
     polygon = _rooms(record)[room]["polygon"]
     if not point_in_polygon(p, polygon) or _dist_to_edges(p, polygon) < WALL_MARGIN or blocked(record, at, p, doors):
         return False
@@ -430,10 +431,17 @@ def _room_to_stand(record: dict[str, Any], room: str, at: tuple[float, float], p
     for obj in record.get("objects") or []:
         low = (obj.get("z") or [0.0, 1.0])[0]
         if obj["room"] == room and low < STANDARD_HEIGHT and not obj.get("doorOf"):
+            if obj.get("corners"):
+                # review C-11: furniture turned in the room has its own outline
+                outline = [(float(c[0]), float(c[1])) for c in obj["corners"]]
+                if point_in_polygon(p, outline) or _dist_to_edges(p, outline) < BODY / 2:
+                    return False
+                continue
             x0, y0, x1, y1 = obj["box"]
             if x0 - BODY / 2 < p[0] < x1 + BODY / 2 and y0 - BODY / 2 < p[1] < y1 + BODY / 2:
                 return False
-    return True
+    # review C-6: never into someone else's place
+    return all(math.hypot(p[0] - q[0], p[1] - q[1]) >= 2 * BODY for q in others)
 
 
 def arrangements(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
@@ -465,7 +473,8 @@ def arrangements(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_f
             offsets = {entity: (i - (len(group) - 1) / 2) * spacing for i, entity in enumerate(group)}
             for sx, sy in shifts:
                 spots = {entity: (at[0] + sx + dx * o, at[1] + sy + dy * o) for entity, o in offsets.items()}
-                if all(_room_to_stand(record, zone["room"], at, p, doors) for p in spots.values()):
+                others = [(q["x"], q["y"]) for e, q in placed.items() if e not in spots]
+                if all(_room_to_stand(record, zone["room"], at, p, doors, others) for p in spots.values()):
                     out.append({**placed, **{e: {**placed[e], "x": p[0], "y": p[1]} for e, p in spots.items()}})
                     break
     return out
@@ -506,7 +515,8 @@ def gap_positions(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_
         here, (ux, uy) = (person["x"], person["y"]), door[1]
         for s in GAP_STEPS:
             p = (here[0] + ux * s, here[1] + uy * s)
-            if _room_to_stand(record, person["room"], here, p, doors):
+            if _room_to_stand(record, person["room"], here, p, doors,
+                              [(q["x"], q["y"]) for e, q in placed.items() if e != entity]):
                 out.append({**placed, entity: {**person, "x": p[0], "y": p[1]}})
     return out
 

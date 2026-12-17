@@ -308,3 +308,138 @@ def test_a_door_s_swing_printed_in_world_counts_as_stated():
     assert carry.doors_swing_unknown(facts, text) == []
     assert carry.doors_swing_unknown(facts, text.replace(wm.HINGED, "x").replace(wm.OPENING_INTO, "y")) == [
         "Mina's front door"]
+
+
+# --- review C (2026-12-17) -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("integrity", [False, True])
+@pytest.mark.parametrize("room, guide_sent, previous_sent", [(5, False, False), (6, False, True), (7, True, True)])
+async def test_the_layout_guide_is_counted_and_gives_way_to_designs_and_the_previous_shot(
+        monkeypatch, registered, integrity, room, guide_sent, previous_sent):  # noqa: F811
+    """Review C-2/C-3: with the guide on, never more pictures than the model takes (integrity on or off), and the guide
+    is left out before the previous shot loses the place kept for it."""
+    from app.config import get_settings
+    from app.core import rc3_direction
+    from app.core import rc4_fact_gate as g
+    from app.workers.handlers import rc3_frame_generation as handler
+
+    monkeypatch.setattr(get_settings(), "rc3_world_guide_enabled", True)
+    real_plan = wm.shot_plan
+
+    def wide(*a, **k):
+        out = real_plan(*a, **k)
+        if out.get("ok"):
+            out["guide"] = True
+        return out
+
+    monkeypatch.setattr(wm, "shot_plan", wide)
+    monkeypatch.setattr(handler.settings, "rc3_sequential_keyframes_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc3_neighbour_redraw_enabled", False)
+    monkeypatch.setattr(handler.settings, "rc3_reference_integrity_enabled", integrity)
+    monkeypatch.setattr(handler.rc4_fact_gate, "fresh", lambda *a, **k: True)
+    monkeypatch.setattr(handler, "_provider_max", lambda: room)
+
+    def prepare(state):
+        real = state.runs.get_frame
+        frames = state.runs.storyboard["storyboard"]["frames"]
+        frames.insert(0, {**copy.deepcopy(frames[0]), "shot_id": "S02_SH01"})
+        frames[1]["shot_id"] = "S02_SH02"
+        first = frames[0]
+
+        async def get_frame(*ids):
+            if ids[-1] == "S02_SH01":
+                text = rc3_direction.shot_text(state.runs.direction["direction"], "S02_SH01")
+                return {"status": "done", "imageUrl": "https://cdn/prev.png", "imageKey": "prev",
+                        "factGate": {"status": g.PASS, "imageKey": "prev", "snapshot": {}, "versions": {}},
+                        "renderContract": {"imageKey": "prev", "factsDigest": "f", "sourcesDigest": rc.sources_digest(
+                            first, text, (state.runs.direction.get("viewpoints") or {}).get("S02_SH01"))}}
+            return await real(*ids)
+
+        state.runs.get_frame = get_frame
+        state.job.rc3_shot_id = "S02_SH02"
+
+    state, _asked, result, _reads, _paid = await _draw(monkeypatch, prepare, shot="S02_SH02")
+    assert result["status"] == "completed", state.queue.failures
+    (request, _key), = state.provider.requests
+    assert len(request.reference_images) <= room
+    assert any(label.startswith("layout guide") for label in request.reference_labels) is guide_sent
+    assert ("https://cdn/prev.png" in state.downloads) is previous_sent
+    assert any(label.startswith("the shoe shelf") for label in request.reference_labels)  # the required design
+    assert (wm.WORLD_RULE in request.prompt) is guide_sent and (wm.world_rule(False) in request.prompt) is not guide_sent
+
+
+def test_a_picture_sent_for_two_doors_traces_to_both_in_the_stored_contract():
+    """Review C-4: the contract names every design a shared picture was sent for."""
+    refs = rc.share_pictures([_design("room_hall.obj_side"), _design("room_hall.obj_front")], copy.deepcopy(CORRIDOR))
+    entries = rc.reference_entries(refs, {
+        f"{rc.DESIGN_PREFIX}room_hall.obj_side": {"objectId": "room_hall.obj_side", "designId": "d_side", "room": "h"},
+        f"{rc.DESIGN_PREFIX}room_hall.obj_front": {"objectId": "room_hall.obj_front", "designId": "d_front",
+                                                   "room": "h"}})
+    assert len(refs) == 1
+    assert sorted((e["slot"], e["objectId"]) for e in entries) == [(0, "room_hall.obj_front"),
+                                                                   (0, "room_hall.obj_side")]
+
+
+def test_a_design_picture_left_out_because_its_camera_does_not_see_the_thing_is_recorded():
+    """Review C-5: never dropped in silence; a note (the look is sent in words), not a hold."""
+    from app.core import rc4_fact_gate as g
+
+    record = copy.deepcopy(CORRIDOR)
+    record["pictures"][0]["pose"]["yaw"] = 90  # the corridor's picture looks away from both doors
+    not_shown: list[str] = []
+    assert rc.share_pictures([_design("room_hall.obj_front")], record, not_shown) == []
+    assert not_shown == [f"{rc.DESIGN_PREFIX}room_hall.obj_front"]
+    (note,) = rc.not_shown_notes(not_shown, record, "SH")
+    assert note["code"] == rc.DESIGN_NOT_SHOWN and note["level"] == g.NOTE and "Mina's front door" in note["message"]
+
+
+def test_people_are_never_moved_onto_someone_else():
+    """Review C-6: a third person stands at a zone next to the pair (the arrangement put Abe 0.05 m from Jun)."""
+    record = copy.deepcopy(CORRIDOR)
+    record["zones"].append({"zoneId": "zone_mid", "label": "mid", "room": "room_hall", "at": [4.2, 0.85]})
+    people = [*BOTH, {"entityId": "C_JUN", "name": "Jun", "zone": "zone_mid", "posture": "standing"}]
+    in_frame = [*SIDES, {"entity_id": "C_JUN", "screen": "center", "depth": "back"}]
+    placed, _ = wm.place_people(record, people)
+    ways = wm.arrangements(record, placed, in_frame, {"door_front": "closed"})
+    assert ways
+    for way in ways:
+        for a, b in (("C_ABE", "C_JUN"), ("C_MINA", "C_JUN")):
+            assert math.dist((way[a]["x"], way[a]["y"]), (way[b]["x"], way[b]["y"])) >= 2 * wm.BODY
+    shot = {"shotId": "S", "camera": {"size": "MLS", "angle": "eye", "toward": "C_MINA"}, "inFrame": in_frame,
+            "people": people, "doors": {"door_front": "closed"}}
+    plan = wm.shot_plan(record, shot)
+    if plan.get("ok"):
+        spots = plan["placed"]
+        assert all(math.dist((spots[a]["x"], spots[a]["y"]), (spots["C_JUN"]["x"], spots["C_JUN"]["y"]))
+                   >= 2 * wm.BODY for a in ("C_ABE", "C_MINA"))
+
+
+def test_turned_furniture_is_kept_clear_by_its_own_outline():
+    """Review C-11: a box drawn around a turned table is not where it stands."""
+    record = copy.deepcopy(CORRIDOR)
+    record["objects"].append({"objectId": "room_flat.obj_table", "label": "table", "room": "room_flat",
+                              "box": [0.5, 2.0, 2.5, 4.0], "z": [0, 0.75],
+                              "corners": [[1.5, 2.0], [2.5, 3.0], [1.5, 4.0], [0.5, 3.0]]})
+    at = (2.4, 0.85)
+    assert not wm._room_to_stand(record, "room_flat", at, (1.5, 3.0), {})  # its middle
+    assert wm._room_to_stand(record, "room_flat", at, (0.7, 2.2), {})  # inside the box, outside the turned table
+    assert not wm._room_to_stand(record, "room_flat", at, (2.0, 1.5), {}, [(2.1, 1.5)])  # someone stands there
+
+
+def test_two_things_with_one_name_keep_each_their_own_look():
+    """Review C-8: a red chair and a blue chair are both said."""
+    record = copy.deepcopy(CORRIDOR)
+    record["objects"] += [{"objectId": f"room_hall.obj_c{i}", "label": "chair", "room": "room_hall",
+                           "box": [5.0 + i, 0.3, 5.4 + i, 0.7], "z": [0, 0.9], "category": "furniture"}
+                          for i in (1, 2)]
+    rooms = copy.deepcopy(ROOMS)
+    rooms["room_hall"]["pack"]["objects"] += [{"objectId": "obj_c1", "designId": "d_c1"},
+                                              {"objectId": "obj_c2", "designId": "d_c2"}]
+    rooms["room_hall"]["pack"]["designs"] += [{"designId": "d_c1", "colour": "red"},
+                                              {"designId": "d_c2", "colour": "blue"}]
+    plan = {"view": {"items": [{"kind": "object", "id": "room_hall.obj_c1"},
+                               {"kind": "object", "id": "room_hall.obj_c2"}]}}
+    words = rc.design_words(record, plan, rooms)
+    assert "- chair: red." in words and "- chair: blue." in words
