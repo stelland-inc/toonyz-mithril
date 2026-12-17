@@ -24,6 +24,9 @@ The checks (register S5-1..S5-4):
   occlusion, never a failure.
 - ``fact_leaf`` (S5-4): an archway drawn with a door leaf.
 - ``fact_finish`` (S5-4): a structural wall finish (tiles, wood panels, brick, stone) no approved wall finish names.
+- ``fact_beyond_hidden`` / ``fact_door_ahead`` (story-world audit, 2026-12-17): through an open doorway in view, a key
+  thing of the far room that the walls beside the doorway hide from this camera (``facts.beyond``), or a door straight
+  ahead where that room's far wall has none (a side wall's door drawn face on: "a door inside the door").
 
 S5-5: ``decide`` turns a verdict into the frame's status. A redraw is a full draw compiled through the same contract
 (the facts never change) and is checked against every question again; after ``max_redraws`` automatic redraws, or for a
@@ -51,7 +54,11 @@ HAIR_LENGTH = "fact_hair_length"
 OPENINGS = "fact_openings"
 LEAF = "fact_leaf"
 FINISH = "fact_finish"
-KINDS = (DOOR_SWING, DOOR_HINGE, ANGLE, HAIR_COLOUR, HAIR_LENGTH, OPENINGS, LEAF, FINISH)
+# Story-world audit (2026-12-17): the room behind an open doorway is the one the record puts there, from every camera
+BEYOND_HIDDEN = "fact_beyond_hidden"  # a thing of the far room the walls hide from this camera is drawn through the door
+DOOR_AHEAD = "fact_door_ahead"  # a door is drawn straight ahead through the doorway where the far wall has none
+KINDS = (DOOR_SWING, DOOR_HINGE, ANGLE, HAIR_COLOUR, HAIR_LENGTH, OPENINGS, LEAF, FINISH, BEYOND_HIDDEN, DOOR_AHEAD)
+BEYOND_ASKED = 2  # hidden things asked about per doorway, largest first
 
 # The frame's ``visualFacts.status``
 PASSED = "passed"
@@ -298,8 +305,9 @@ def _angle_item(facts: dict[str, Any], qa: dict[str, Any]) -> dict[str, Any]:
 
 # The label's own noun is the door: "the bathroom door", "a door to the roof", never "the intercom by the front door",
 # "a wardrobe with sliding doors" or a door of a piece of furniture. One counted wrongly lets an invented door pass.
-_HEAD_ENDS = re.compile(r"[,;:(/]|(?<![-\w])(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside|behind|above|below|under|"
-                        r"opposite|that|which|from|leading)\b", re.I)
+# "inside" right before "door" names the door ("the inside door"), never where it is (mutation triage, 2026-12-17).
+_HEAD_ENDS = re.compile(r"[,;:(/]|(?<![-\w])(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside(?!\s+doors?\b)|"
+                        r"behind|above|below|under|opposite|that|which|from|leading)\b", re.I)
 _NOTES = re.compile(r"[(\[][^()\[\]]*[)\]]")
 # The label's parts: a place may come before the door ("entrance: front door"), its state or number after ("Door 2").
 _PLACE_THEN_THING = re.compile(r":|\s[-–—]\s")
@@ -406,6 +414,29 @@ def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
         label = str(o.get("label") or "archway")
         items.append(_item(LEAF, str(o.get("openingId")), f"Look at the {label}. Is there a door leaf (a door panel) "
                            "in it?", YES_NO, {"no"}, f"the {label} is an open archway with no door leaf in it"))
+    # Story-world audit: what of the far room shows through each open doorway in view, from the snapshot alone
+    for b in facts.get("beyond") or []:
+        opening = str(b.get("openingId"))
+        if areas.get(opening, 0.0) < MIN_AREA:
+            continue
+        label, room = str(b.get("label") or "doorway"), str(b.get("roomLabel") or "room")
+        shown = [t for t in b.get("seen") or [] if isinstance(t, dict)]
+        seen_words = ", ".join(f"the {t.get('label')}" + (f" on its {t['wall']}-hand wall" if t.get("wall") in
+                                                          ("left", "right") else " on its far wall" if t.get("wall")
+                                                          == "far" else "") for t in shown)
+        fix = (f"through the {label} this camera sees only {seen_words + ' and ' if seen_words else ''}bare walls and "
+               f"floor of the {room}")
+        for thing in (b.get("hidden") or [])[:BEYOND_ASKED]:
+            items.append(_item(BEYOND_HIDDEN, opening, f"Look through the open {label} into the {room}. Can you see "
+                               f"the {thing} through it?", YES_NO, {"no"},
+                               f"{fix}; the {thing} is hidden by the walls beside the doorway: leave it out"))
+        if not any(t.get("wall") == "far" and (t.get("door") is True or is_door(t.get("label"), t.get("id")))
+                   for t in shown):
+            items.append(_item(DOOR_AHEAD, opening, f"Look through the open {label}. Is there another door straight "
+                               "ahead on the far side, facing the camera (not a door on a side wall seen from its "
+                               "edge)?", YES_NO, {"no"},
+                               f"{fix}; there is no door straight ahead: a door on a side wall shows only as a narrow "
+                               "sliver"))
     approved = set(qa.get("finishes") or [])
     allowed = set(FINISH_OPTIONS) - {UNSURE} - (set(STRUCTURAL) - approved)
     finish = ", ".join(sorted(approved)).replace("_", " ")

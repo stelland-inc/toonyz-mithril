@@ -64,6 +64,7 @@ from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
+from app.core import rc4_approved_look as rc4_approved_look_core
 from app.core import rc4_record_names
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_age_variants as rc4_age_variants_service
@@ -899,6 +900,14 @@ async def process_rc3_frame(job_id: str) -> dict:
                     hairs={e: rc3_scene_graph.identity_text(d, only=rc3_scene_graph.HAIR)
                            for e, d in rc3_scene_graph.sheet_descriptions(direction_doc).items()}))
             look_text = look or None
+            if looks and contract_on:
+                # Story-world audit (2026-12-17): each character's picture says its approved hair beside the name, where
+                # the image is (a picture named only "Narin's face" was drawn with brown hair while LOOK said black).
+                # Only with the render contract, whose labels are sent whole (``reference_label_limit``; else cut at 80).
+                refs = [*references, *([{}] * max(0, len(labels) - len(references)))]
+                labels = [rc4_approved_look_core.label_with_hair(label, looks.get(_entity(r.get("assetId"))))
+                          if str(r.get("assetId") or "").startswith("CHAR:") and not r.get(rc3_identity.EDGE_MARK)
+                          else label for r, label in zip(refs, labels, strict=False)]
             if look and consistency:
                 head = look
             elif look:
@@ -1012,6 +1021,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                                                     fact_gate_reads._cues(direction_doc, shot_id))
         screened: dict[str, Any] | None = None
         world_extras: str | None = None
+        story_text: str | None = None
+        blocking_text: str | None = None
         if contract_on:
             # Slice 4 (S4-1, S4-3): the request compiled as FACTS (constraints, LOOK, WORLD/SCALE from the approved
             # layout, the story state) and SHOT (the first moment, FRAMING, 05's prose with every sentence that
@@ -1036,9 +1047,14 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cam = (world.get("plan") or {}).get("camera") or {}
                 framing = "\n".join(x for x in (framing, rc4_visual_facts.angle_line(
                     cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))) if x) or framing
+            # Story-world audit (2026-12-17): the Direction's own words for the shot (what it is for, its first moment,
+            # each person's acting, what the audience must see) and how far apart the people stand, with SHOT.
+            story_text = rc4_render_contract.story_block(rc4_fact_gate._shot(direction_doc, shot_id),
+                                                         rc3_scene_graph.names_for_shot(direction_doc, shot_id))
+            blocking_text = rc3_world_model.blocking_block(world_record, world["plan"])
             sent_prompt = rc4_render_contract.keyframe_text(
                 constraints=constraints, look=look_text, world=world["text"],
-                extras=world_extras,
+                extras=world_extras, story=story_text, blocking=blocking_text,
                 staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
                 performance=performance_text, abilities=ability_text,
                 rules=[rc3_door_hands_off.wins_line(staging_core, rc3_handoff_carry.STAGING_WINS)
@@ -1107,13 +1123,19 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Slice 4: the contract this draw is sent, recorded with its picture; what screening removed, as notes.
             fact_gate_notes = [*fact_gate_notes, *rc4_render_contract.removed_notes(contract_removed, shot_id,
                                                                                       contract_dropped),
-                               *not_shown_found]
+                               *not_shown_found,
+                               *rc4_render_contract.story_findings(
+                                   rc4_fact_gate._shot(direction_doc, shot_id), performance_text,
+                                   [it["id"] for it in ((world.get("plan") or {}).get("view") or {}).get("items") or []
+                                    if it.get("kind") == "person"], shot_id)]
             render_contract = rc4_render_contract.contract(
                 facts_snapshot=rc4_render_contract.facts(
                     world_record, world["plan"], fact_gate_rooms, world_text=world["text"],
                     stand=((direction_doc.get("viewpoints") or {}).get(shot_id) or {}).get("stand")),
                 shot={"firstMoment": moment, "framing": framing, "prose": (screened or {}).get("text"),
-                      "performance": performance_text},
+                      "performance": performance_text,
+                      **({"story": story_text} if story_text else {}),
+                      **({"blocking": blocking_text} if blocking_text else {})},
                 references=rc4_render_contract.reference_entries(references, {
                     a: {**e, "viewId": e.get("viewId")} for a, e in design_sent.items()}),
                 removed=contract_removed, sources=_contract_sources(shot_id), dropped=contract_dropped)
