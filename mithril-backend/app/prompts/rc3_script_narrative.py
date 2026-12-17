@@ -35,7 +35,7 @@ _LINES = (
     "적는다. compressed로 합친 비트는 묶인 비트를 모두 적는다. 계획의 비트 ID는 narrative_beat_ids 밖에는 쓰지 않는다.",
     "- 장면의 estimated_duration_sec는 narrative_plan.parts의 초 배분을 따른다. 한 구간(part)의 비트를 담은 장면들의 "
     "합이 그 구간의 seconds에 가깝게, 모든 장면의 합이 brief.target_duration_sec에 맞게 정한다.",
-    "- 클라이맥스(narrative_plan.climax)와 결말(part가 resolution인 비트)은 반드시 실제 beats로 존재해야 한다. "
+    "- 클라이맥스(narrative_plan.climax)와 결말(narrative_plan.resolution_beat_ids의 비트)은 반드시 실제 beats로 존재해야 한다. "
     "클라이맥스는 계획의 reason이 말하는 성격대로 보여준다. 조용한 결정·고백·희생이 클라이맥스라면 더 큰 사건으로 바꾸지 "
     "않는다. 시간이 모자라도 결말을 잘라내지 않고 앞의 부차적 비트를 먼저 줄인다.",
     "- dropped의 비트는 장면으로 만들지 않는다. 그 비트의 기능(원인·정보·감정)은 function_carried_by가 가리키는 비트가 "
@@ -43,10 +43,12 @@ _LINES = (
     "- 인물이 아는 것은 on_screen 비트의 knowledge_changes를 따른다. 인물은 어떤 사실을 알게 되는 비트보다 앞에서 그 "
     "사실을 아는 것처럼 말하거나 행동하지 않는다.",
     "- tradeoffs는 계획이 이 길이를 위해 이미 받아들인 손실이다. 그 손실만을 이유로 status=review로 하지 않는다.",
+    "- editorial_contract의 locked_dialogue와 must_keep_source_refs는 narrative_plan보다 우선한다. 계획이 그 대사나 "
+    "순간을 줄이거나 뺐더라도 대본에는 그대로 남기고, 그렇게 한 곳을 issues에 적는다.",
 )
 
 RC3_SCRIPT_NARRATIVE_RULES: str = _HEADER + "\n" + "\n".join(_LINES)
-NARRATIVE_VERSION = "narrative-v1"
+NARRATIVE_VERSION = "narrative-v2"
 
 
 def with_narrative_plan(template: PromptTemplate) -> PromptTemplate:

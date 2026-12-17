@@ -39,6 +39,7 @@ import {
   savedBriefDiffers,
   savedBriefOf,
   startingPurpose,
+  submitRefusalKey,
   type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
@@ -332,8 +333,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     });
     setSubmitting(false);
     if (!response.success) {
-      // Audit N3: a new story still being prepared is said in the producer's language.
-      setSubmitError(response.code === "source_preparing" ? t("rc3_script_refused_preparing") : response.error ?? "");
+      // Audit N3: a new story still being prepared, or a length beyond what a script may ask for (an older project's
+      // saved length), is said in the producer's language.
+      const refusal = submitRefusalKey(response.code);
+      setSubmitError(refusal ? t(refusal) : response.error ?? "");
       return;
     }
     if (response.jobId) setSelectedRunId(response.jobId);

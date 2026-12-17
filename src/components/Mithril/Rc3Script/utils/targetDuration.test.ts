@@ -10,7 +10,9 @@ import {
   durationSecondsFromSetting,
   RC3_MAX_TARGET_DURATION_SEC,
   RC3_TARGET_DURATIONS,
+  readSavedBrief,
   STORY_SETUP_DURATION_OPTIONS,
+  submitRefusalKey,
 } from './brief';
 
 // Stream B: Story setup offers 30-180 s (120 s added); a script may not ask for more than the final cut's music.
@@ -45,6 +47,19 @@ describe('video length choices', () => {
     expect(form.targetDurationSec).toBe(45);
   });
 
+  // Round 2: a project saved before the 180 s cap (240 s) must not send a length the server refuses.
+  it('reads an old saved 240 s as 180 s, from Story setup and from the applied brief', () => {
+    expect(durationSecondsFromSetting('240s')).toBe(180);
+    expect(durationSecondsFromSetting('240')).toBe(180);
+    const { form } = briefFormFromSetup(DEFAULT_BRIEF_FORM, { targetDuration: '240s' });
+    expect(form.targetDurationSec).toBe(180);
+    expect(applySetupToForm(DEFAULT_BRIEF_FORM, { targetDuration: '240s' }, { length: false, conditions: true })
+      .targetDurationSec).toBe(180);
+    expect(readSavedBrief({ targetDurationSec: 240 })?.targetDurationSec).toBe(180);
+    expect(readSavedBrief({ targetDurationSec: 59.6 })?.targetDurationSec).toBe(60);
+    expect(readSavedBrief({ targetDurationSec: 0 })).toBeNull();
+  });
+
   it('keeps a typed length between 1 s and 180 s', () => {
     expect(clampTargetDuration(240)).toBe(180);
     expect(clampTargetDuration(120)).toBe(120);
@@ -52,5 +67,16 @@ describe('video length choices', () => {
     expect(clampTargetDuration(-5)).toBe(1);
     expect(clampTargetDuration(62.4)).toBe(62);
     expect(clampTargetDuration(Number.NaN)).toBe(1);
+  });
+
+  it('words the server refusing a length beyond 180 s in Korean and English, with no programmer terms', () => {
+    expect(submitRefusalKey('target_duration_out_of_range')).toBe('rc3_script_refused_length');
+    expect(submitRefusalKey('source_preparing')).toBe('rc3_script_refused_preparing');
+    expect(submitRefusalKey('something_else')).toBeNull();
+    expect(submitRefusalKey(undefined)).toBeNull();
+    const row = TRANSLATIONS.rc3_script_refused_length as { ko: string; en: string };
+    expect(row.ko).toContain('180초');
+    expect(row.en).toContain('180 seconds');
+    expect(`${row.ko} ${row.en}`).not.toMatch(/target_duration|out_of_range|400|brief/);
   });
 });

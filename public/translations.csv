@@ -4969,6 +4969,15 @@ rc3_story_plan_check_RESOLUTION_BEFORE_CLIMAX,결말이 절정보다 먼저 나�
 rc3_story_plan_check_BEAT_MISSING,꼭 필요한 장면이 대본에 없어요: {event},,A scene the story needs is missing: {event},,,,,,
 rc3_story_plan_check_CARRIER_MISSING,뺀 장면을 대신 전할 장면이 없어요: {event},,The scene meant to carry a left-out moment is missing: {event},,,,,,
 rc3_story_plan_check_DURATION_OFF,장면 시간을 더하면 {total}초예요. 목표는 {target}초예요.,,The scenes add up to {total}s; the target is {target}s.,,,,,,
+rc3_script_refused_length,영상 길이는 1초에서 180초 사이여야 해요. 길이를 180초 이하로 바꾼 뒤 다시 써 주세요.,,The video length must be between 1 and 180 seconds. Set it to 180 seconds or less and write the script again.,,,,,,
+rc3_story_plan_skipped_trailer,예고편은 이야기 계획 없이 대본을 써요.,,Trailers are written without a story plan.,,,,,,
+rc3_story_plan_skipped_no_target,영상 길이가 정해지지 않아 이야기 계획 없이 대본을 썼어요.,,"No video length was set, so the script was written without a story plan.",,,,,,
+rc3_story_plan_skipped_source_too_long,"원작이 너무 길어 한 번에 다 읽을 수 없어서, 이야기 계획 없이 대본을 썼어요.",,"The story is too long to read in one go, so the script was written without a story plan.",,,,,,
+rc3_story_plan_skipped_other,이번에는 이야기 계획 없이 대본을 썼어요.,,This script was written without a story plan.,,,,,,
+rc3_story_plan_failed_truncated,이야기 계획이 너무 길어져 끝까지 만들지 못했어요. 그래서 계획 없이 대본을 썼어요.,,"The story plan grew too long to finish, so the script was written without it.",,,,,,
+rc3_story_plan_failed_still_invalid,이야기 계획이 정한 길이나 결말을 지키지 못해 쓰지 않았어요. 그래서 계획 없이 대본을 썼어요.,,"The story plan did not fit the length or keep the ending, so the script was written without it.",,,,,,
+rc3_story_plan_failed_other,이야기 계획을 만들지 못해서 계획 없이 대본을 썼어요.,,"The story plan could not be made, so the script was written without it.",,,,,,
+rc3_story_plan_missing_hint,"대본은 평소처럼 쓰였고, 승인을 막지 않아요.",,The script was written as usual; this does not block approval.,,,,,,
 rc3_source_checks_title,원문 대조,,Checked against the story
 rc3_source_checks_hint,대본과 이야기 분석을 원문과 자동으로 비교한 결과예요. 승인을 막지는 않아요.,,Found by comparing the story reading and the script with the story text. These don't block approval.
 rc3_source_checks_more,참고 {n}개 더 보기,,More notes ({n})

@@ -4879,7 +4879,7 @@ export interface Rc3NarrativePlanSummary {
   beatCount?: number;
   onScreenCount?: number;
   compressed?: { events: string[]; into: string }[];
-  dropped?: { event: string; reason: string; carriedBy: string }[];
+  dropped?: { event: string; reason: string; carriedBy: string | null }[];
   parts?: { part: Rc3NarrativePart; seconds: number }[];
   tradeoffs?: string[];
   /** False when the plan was made but the script used a test prompt without it. */
