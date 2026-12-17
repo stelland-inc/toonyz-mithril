@@ -73,7 +73,14 @@ async def _chain_pictures(jobs: list[dict[str, Any]]) -> int:
         if job.get("type") == "rc3_frame" and job.get("rc3_chain"):
             ids = tuple(str(job.get(k) or "") for k in ("project_id", "rc3_run_id", "rc3_direction_id", "rc3_storyboard_id"))
             boards.setdefault(ids, []).append(job)
-    total, runs = 0, get_rc3_run_service()
+    if not boards:
+        return 0  # no chain: nothing to read (and no store opened)
+    total = 0
+    try:
+        runs = get_rc3_run_service()
+    except Exception:
+        logger.warning("[RC3-SPEND] the keyframe store is unavailable; counting no waiting keyframes", exc_info=True)
+        return 0
     for ids, chained in boards.items():
         try:
             direction = (await runs.get_direction(*ids[:3]) or {}).get("direction")

@@ -228,6 +228,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/api/routes/rc3_frame_jobs.py::start_rc3_frames": (CONSUMER, None, "the service's start"),
     "app/api/routes/rc3_frame_jobs.py::submit_rc3_frame_job": (CONSUMER, None, "refuse_held"),
     W + "rc3_frame_generation.py::_start_next_frame": (CONSUMER, None, "refuse_held, for the next shot of the chain"),
+    W + "rc3_frame_generation.py::go_on_after_frame": (CONSUMER, None,
+                                                        "the chain after a frame stored by a run that ended (via _start_next_frame)"),
     "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
     # World builder (section 3): the Step 3 editor's lists of the Direction's spots and doors, read through the scene
     # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.

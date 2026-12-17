@@ -611,11 +611,17 @@ def outside_picture(facts: dict[str, Any] | None) -> str | None:
 _PRINTED_OBJECT = re.compile(r"([^;:,()\n]+?)\s*\(([^()]*)\)")
 
 
+# How the world model's WORLD block words a door's hinge and swing (``rc3_world_model.door_words``): a swing stated there
+# is stated.
+HINGED = "hinged on its"
+OPENING_INTO = "opening into the"
+SWING_WORDS = (HINGED, OPENING_INTO)
+
+
 def _swung_names(text: str | None) -> list[str]:
     """The names of the objects ``text`` (an approved room's SET block, ``rc3_approved_room_text.object_text``, or the
     world model's WORLD block) prints with a hinge side or a swing, lower-cased, without "the "."""
     from app.core.rc3_approved_room_text import HINGE_WORDS, OPENS_WORDS
-    from app.core.rc3_world_model import SWING_WORDS
 
     words = (*HINGE_WORDS.values(), *OPENS_WORDS.values(), *SWING_WORDS)
     out = []

@@ -322,14 +322,12 @@ def english_hair(words: Any) -> str:
     text = str(words or "")
     if not _HANGUL_RE.search(text) or re.search(r"[A-Za-z]", text):
         return ""
-    from app.core import (
-        rc4_visual_facts as vf,  # the L5 boundary rule: 긴 is no mark inside 넘긴, nor 은색 in 붉은색
-    )
+    from app.core import korean_marks  # the L5 rule: 긴 is no mark inside 넘긴, nor 은색 in 붉은색
 
     found: list[tuple[int, str]] = []
     taken: list[tuple[int, int]] = []
     for mark, english in sorted(HAIR_EN, key=lambda m: -len(m[0])):  # 장발 before 긴, 은발 before 발
-        for m in vf._korean_pattern(mark).finditer(text):
+        for m in korean_marks.korean_pattern(mark).finditer(text):
             if mark == "중간" and _SHADE_NEXT.match(text, m.end()):
                 continue  # review M-5: 중간 갈색 is a mid brown, not medium-length hair
             if not any(m.start() < b and a < m.end() for a, b in taken):  # review M-5: no overlap at all

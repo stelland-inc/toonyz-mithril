@@ -141,38 +141,27 @@ def _words(text: Any) -> tuple[str, set[str]]:
     return low, set(re.findall(r"[a-z]+", low))
 
 
-_HANGUL = "가-힣"
-# What may follow a one-syllable Korean mark that starts a word: a head noun it forms a compound with (돌벽, 돌담,
-# 긴머리, 흰색), then particles (돌로, 돌벽으로, 돌이다), and nothing else.
-_HEADS = ("머리카락", "머릿결", "머리", "바닥", "색", "빛", "벽", "담")
-_PARTICLES = ("입니다", "으로", "에서", "처럼", "이나", "이랑", "까지", "이고", "이며", "이다", "이", "가", "을", "를", "은",
-              "는", "의", "도", "만", "로", "과", "와", "에", "나", "랑", "뿐", "인")
-_ONLY_PARTICLES = rf"(?:{'|'.join(_PARTICLES)})*(?![{_HANGUL}])"
-# One-syllable nouns that also end compounds (조약돌, 주춧돌, 맷돌: stone). The other one-syllable marks are adjective
-# forms (긴, 흰), which only start a word: after another syllable they are a verb's (생긴, 숨긴).
-_ENDS_COMPOUNDS = ("돌",)
+# The L5 boundary rule lives in ``korean_marks`` (no app imports), under its old names here.
+from app.core.korean_marks import (  # noqa: E402,F401  (old names; tests read them)
+    ENDS_COMPOUNDS as _ENDS_COMPOUNDS,
+)
+from app.core.korean_marks import (
+    HANGUL as _HANGUL,
+)
+from app.core.korean_marks import (
+    HEADS as _HEADS,
+)
+from app.core.korean_marks import (
+    ONLY_PARTICLES as _ONLY_PARTICLES,
+)
+from app.core.korean_marks import (
+    PARTICLES as _PARTICLES,
+)
+from app.core.korean_marks import korean_pattern as _korean_pattern  # noqa: E402
+
 # Ordinary words that hold a mark and mean something else, masked before any mark is looked for; they name no family
 # (스타일, style, holds 타일; 소용돌이, a whirl, and 돌돌, rolled, end in 돌).
 _NOT_MARKS = ("소용돌이", "스타일", "돌돌")
-
-
-def _korean_pattern(mark: str) -> re.Pattern[str]:
-    """Where a Korean mark counts, by the L5 rule (coordinator, 2026-12-16):
-
-    - a mark of two or more syllables counts anywhere in a word, so compounds and intensifiers keep their family
-      (적벽돌, 노출콘크리트, 진갈색, 새까만, 갈색머리), except a mark that starts with 은, an adjective's ending: it counts
-      only at the start of a word (not 은색 in 짙은색, or in 붉은색, red);
-    - a one-syllable mark hides inside many ordinary words (돌 in 돌출, 긴 in 생긴, 흰 in 흰자), so it counts only as a
-      word's start, followed by nothing, a head noun (``_HEADS``) or particles (돌, 돌이, 돌을, 돌로, 돌벽, 돌벽으로,
-      긴머리, 흰색; not 돌출, 돌아, 돌이켜, 긴장);
-    - or, for a noun of ``_ENDS_COMPOUNDS``, after another syllable, with the same tail (조약돌, 주춧돌로, 조약돌벽)."""
-    if len(mark) > 1:
-        return re.compile((rf"(?<![{_HANGUL}])" if mark.startswith("은") else "") + re.escape(mark))
-    tail = rf"(?=(?:{'|'.join(_HEADS)})?{_ONLY_PARTICLES})"
-    pattern = rf"(?<![{_HANGUL}]){re.escape(mark)}{tail}"
-    if mark in _ENDS_COMPOUNDS:
-        pattern += rf"|(?<=[{_HANGUL}]){re.escape(mark)}{tail}"
-    return re.compile(pattern)
 
 
 def _marks(text: Any, table: dict[str, tuple[str, ...]]) -> set[str]:

@@ -16,8 +16,13 @@ import pytest
 
 from app.core import rc3_handoff_carry, rc3_world_model
 from app.core import rc4_render_contract as rc
+from app.prompts.rc3_shot_rules import NO_LETTERING
 from tests.test_rc4_fact_gate import registered  # noqa: F401
 from tests.test_rc4_slice4_render_contract_jobs import _draw
+
+# 12-17 (966809966, reviewed): the WORLD rule names the layout guide only when one is sent (none here), and the lettering
+# rule also forbids drawn names and numbers.
+RULES = [rc3_world_model.world_rule(False), f"{NO_LETTERING} {rc.NO_LABELS}"]
 
 
 def _rules(prompt: str) -> list[str]:
@@ -62,7 +67,7 @@ async def test_the_contract_keyframe_says_staging_wins_with_the_handoff_and_stag
     prompt, rules, handler = await _rules_sent(monkeypatch)
     assert handler.settings.rc3_handoff_carry_enabled and handler.settings.rc3_scene_graph_enabled
     assert "STAGING (keep exactly)" in prompt
-    assert rules == [rc3_handoff_carry.STAGING_WINS, rc3_world_model.WORLD_RULE, handler.NO_LETTERING]
+    assert rules == [rc3_handoff_carry.STAGING_WINS, *RULES]
 
 
 @pytest.mark.asyncio
@@ -70,7 +75,7 @@ async def test_no_staging_wins_rule_with_the_handoff_off(monkeypatch, registered
     prompt, rules, handler = await _rules_sent(monkeypatch, _without_handoff(monkeypatch))
     assert not handler.settings.rc3_handoff_carry_enabled
     assert "STAGING (keep exactly)" in prompt  # STAGING is still sent: only the rule is the handoff's
-    assert rules == [rc3_world_model.WORLD_RULE, handler.NO_LETTERING]
+    assert rules == [*RULES]
     assert rc3_handoff_carry.STAGING_WINS not in prompt
 
 
@@ -79,5 +84,5 @@ async def test_no_staging_wins_rule_without_a_staging_block(monkeypatch, registe
     prompt, rules, handler = await _rules_sent(monkeypatch, _without_staging(monkeypatch))
     assert handler.settings.rc3_handoff_carry_enabled  # the handoff is on: only STAGING is missing
     assert "STAGING (keep exactly)" not in prompt
-    assert rules == [rc3_world_model.WORLD_RULE, handler.NO_LETTERING]
+    assert rules == [*RULES]
     assert rc3_handoff_carry.STAGING_WINS not in prompt

@@ -408,10 +408,10 @@ SHARED_SPACING = 0.55  # metres between two people sharing a zone
 TALKING_SPACING = 0.9  # ... and as far apart as people stand to talk, when a wider shot cannot tell them apart
 BODY = 0.25  # metres: half a person's width, with the room to stand
 STEP_ASIDE = (0.2, 0.4, 0.6, 0.8)  # how far from the zone's point a group may stand where the point has no room
-# How WORLD words a door's hinge and swing (``rc3_handoff_carry`` reads them to know a swing was stated)
-HINGED = "hinged on its"
-OPENING_INTO = "opening into the"
-SWING_WORDS = (HINGED, OPENING_INTO)
+# How WORLD words a door's hinge and swing: kept in ``rc3_handoff_carry``, which reads them to know a swing was stated
+# (it must not import this module: the derivation's import closure reads no settings).
+from app.core.rc3_handoff_carry import HINGED, OPENING_INTO, SWING_WORDS  # noqa: E402,F401
+
 OTHER_ORDER = 0.3  # score: another way to stand must be clearly better than the usual one
 
 
