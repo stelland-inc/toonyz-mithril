@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey } from '@/lib/ai/textRouter';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { findPersonAssoc, personAssocMessage } from '@/lib/ai/personExclusion';
 import { bgPlanPromptsV1 } from '@/lib/ai/prompts/bg-sheet';
@@ -9,6 +10,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "image_analysis";
 const STAGE = "bg-plan-prompts";
 
 const MAX_PLAN_ATTEMPTS = 3;
@@ -45,7 +48,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -59,14 +62,15 @@ export async function POST(request: NextRequest) {
     // word past the master-prompt instruction (PD person-exclusion principle).
     let prompts: string[] | null = null;
     let lastViolation: string | null = null;
+    let resolvedModel = MODEL;
 
     for (let attempt = 1; attempt <= MAX_PLAN_ATTEMPTS; attempt++) {
       const correction = lastViolation
         ? `\n\nYour previous attempt included the banned word "${lastViolation}" in a prompt. Regenerate all 9 prompts with pure physical description only — no person-associated words.`
         : "";
 
-      const response = await callGeminiText({
-        apiKey,
+      const { response, route } = await callText(TASK, {
+        geminiApiKey: customApiKey,
         params: {
           model: MODEL,
           contents: [
@@ -91,10 +95,12 @@ export async function POST(request: NextRequest) {
       });
 
       await recordTextCredit({
-        model: MODEL,
+        model: route.model,
+        providerId: route.provider,
         usageMetadata: response.usageMetadata,
         jobType: "bg_plan_prompts",
       });
+      resolvedModel = route.model;
 
       const text = response.text;
       if (!text) {
@@ -130,7 +136,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       prompts,
-      promptProvenance: buildPromptProvenance(bgPlanPromptsV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(bgPlanPromptsV1, resolvedModel, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/plan-prompts API:", error);

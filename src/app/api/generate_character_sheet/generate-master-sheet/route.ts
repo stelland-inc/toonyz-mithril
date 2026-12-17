@@ -1,6 +1,7 @@
 import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callImage, imageApiKey } from '@/lib/ai/imageRouter';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
 import { characterMasterSheetV1 } from "@/lib/ai/prompts/character-sheet";
@@ -11,6 +12,9 @@ import { appendStyleLock } from "@/lib/ai/styleLock";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = GEMINI_IMAGE_PRO_MODEL;
+// 12-17 (OpenAI migration): the picture task this route draws; src/lib/ai/routing.ts's switch picks its provider
+// (auto: OpenAI gpt-image-2.6-sunburst when its key is set) and model.
+const TASK = "character_sheet_image";
 const STAGE = "character-master-sheet";
 
 interface GenerateMasterSheetRequest {
@@ -78,7 +82,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = imageApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -134,8 +138,8 @@ export async function POST(request: NextRequest) {
     parts.push({ text: characterMasterSheetV1.render({ characterName, characterDetails: appendStyleLock(prompt, styleLock) }) });
 
 
-    const response = await callGeminiImage({
-      apiKey,
+    const { response, route } = await callImage(TASK, {
+      geminiApiKey: customApiKey,
       params: {
         model: MODEL,
         contents: { parts },
@@ -166,10 +170,10 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          await recordImageCredit({ jobType: "character_sheet_master", providerId: "gemini" });
+          await recordImageCredit({ jobType: "character_sheet_master", providerId: route.provider });
           return NextResponse.json({
             imageBase64,
-            promptProvenance: buildPromptProvenance(characterMasterSheetV1, MODEL, STAGE),
+            promptProvenance: buildPromptProvenance(characterMasterSheetV1, route.model, STAGE),
           });
         }
       }

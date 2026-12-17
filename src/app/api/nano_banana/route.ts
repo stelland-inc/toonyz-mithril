@@ -1,8 +1,14 @@
 import type { Part } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callImage, imageApiKey } from '@/lib/ai/imageRouter';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
+
+const MODEL = "gemini-2.5-flash-image";
+// 12-17 (OpenAI migration): the picture task this route draws; src/lib/ai/routing.ts's switch picks its provider
+// (auto: OpenAI gpt-image-2.6-sunburst when its key is set) and model.
+const TASK = "keyframe_image";
 
 export interface ImageReference {
   base64: string;
@@ -24,8 +30,8 @@ interface RequestBody {
 }
 
 /**
- * Generates an image using gemini-2.5-flash-image (it moves in a later phase, image-model audit IM-4).
- * There is no fallback model (IM-3): Imagen 3 is shut down, so every error is reported.
+ * Generates an image with the `keyframe_image` task's provider: Gemini gemini-2.5-flash-image, or OpenAI when the
+ * switch says so (12-17). There is no fallback model (IM-3) and no fallback provider: every error is reported.
  */
 async function generateImage(
   prompt: string,
@@ -34,7 +40,7 @@ async function generateImage(
   customApiKey?: string
 ): Promise<string> {
   // Use custom API key if provided, otherwise fall back to environment variable
-  const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+  const apiKey = imageApiKey(TASK, MODEL, customApiKey);
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
@@ -71,10 +77,10 @@ async function generateImage(
   try {
     // The only attempt: gemini-2.5-flash-image (Nano Banana)
     // This model supports both text-to-image and image-to-image (editing).
-    const response = await callGeminiImage({
-      apiKey,
+    const { response, route } = await callImage(TASK, {
+      geminiApiKey: customApiKey,
       params: {
-        model: "gemini-2.5-flash-image",
+        model: MODEL,
         contents: {
           parts: parts,
         },
@@ -104,7 +110,7 @@ async function generateImage(
     if (response.text) {
       throw new Error(`Model returned text instead of image: ${response.text}`);
     }
-    throw new Error("No image returned from gemini-2.5-flash-image.");
+    throw new Error(`No image returned from ${route.model}.`);
   } catch (error: unknown) {
     // Image-model audit IM-3: no fallback model. Imagen 3 is shut down (models.get: 404 on 2026-11-18),
     // so a refused or missing model is reported like any other error.

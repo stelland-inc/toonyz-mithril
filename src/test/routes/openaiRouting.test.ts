@@ -1,0 +1,189 @@
+/**
+ * 12-17 (OpenAI migration): moved routes answered by OpenAI. Each route keeps its request and response shape; the
+ * provider call is a mocked fetch (no network, no paid call), and so is the credit booking to the backend.
+ * Invented story material only.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const genai = vi.hoisted(() => ({ generateContent: vi.fn() }));
+vi.mock('@google/genai', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@google/genai')>();
+  function GoogleGenAI() {
+    return { models: { generateContent: genai.generateContent } };
+  }
+  return { ...actual, GoogleGenAI };
+});
+vi.mock('@/lib/mithrilAuth', () => ({ getCurrentSession: vi.fn(async () => ({ userId: 'user-1' })) }));
+vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
+const glossary = vi.hoisted(() => ({ getIdConverter: vi.fn() }));
+vi.mock('@/components/Mithril/services/firestore/idConverter', () => glossary);
+vi.mock('@/components/Mithril/services/firestore/promptTranslationCache', () => ({
+  getCachedPromptTranslation: vi.fn(async () => null),
+  setCachedPromptTranslation: vi.fn(async () => undefined),
+}));
+
+import { POST as backgroundSet } from '@/app/api/rc3-background-set/route';
+import { POST as promptTranslate } from '@/app/api/prompt-translate/route';
+import { POST as bgAnalyze } from '@/app/api/generate_bg_sheet/analyze/route';
+import { POST as planPrompts } from '@/app/api/generate_bg_sheet/plan-prompts/route';
+import { POST as datasetEvaluate } from '@/app/api/datasets/evaluate/route';
+import { POST as bboxDetect } from '@/app/api/manga/detect-character-bbox/route';
+import { POST as thumbnail } from '@/app/api/thumbnail/generate/route';
+import { POST as profile } from '@/app/api/generate_character_sheet/generate-profile/route';
+import { POST as bgImage } from '@/app/api/generate_bg_sheet/generate-image/route';
+
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const CHAT = 'https://api.openai.com/v1/chat/completions';
+const BOOK = 'http://mock-backend/api/v1/credits/record';
+
+type Call = { url: string; body: unknown };
+let calls: Call[] = [];
+let chatAnswers: string[] = [];
+
+function chatReply(content: string) {
+  return {
+    id: 'chatcmpl-x',
+    model: 'gpt-6.2-sol',
+    choices: [{ message: { content, refusal: null }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 300, completion_tokens: 80, total_tokens: 380, prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 20 } },
+  };
+}
+
+beforeEach(() => {
+  calls = [];
+  chatAnswers = [];
+  vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+  vi.stubEnv('GEMINI_API_KEY', 'g-test-not-real');
+  vi.stubEnv('AI_DEFAULT_PROVIDER', 'auto');
+  vi.stubEnv('IMAGE_DRAW_PROVIDER', 'auto');
+  genai.generateContent.mockReset();
+  glossary.getIdConverter.mockResolvedValue({ glossary: [{ name: 'Haneul', type: 'CHARACTER', variants: [{ id: 'C_HANEUL' }] }] });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const raw = init?.body;
+      const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      calls.push({ url, body });
+      if (url === CHAT) return new Response(JSON.stringify(chatReply(chatAnswers.shift() ?? '{}')), { status: 200, headers: { 'x-request-id': 'req_chat' } });
+      if (url.startsWith('https://api.openai.com/v1/images/')) {
+        return new Response(JSON.stringify({ data: [{ b64_json: PNG_B64 }], usage: { input_tokens: 50, output_tokens: 1000 } }), { status: 200 });
+      }
+      if (url === BOOK) return new Response('{}', { status: 200 });
+      throw new Error(`unexpected fetch ${url}`);
+    })
+  );
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function post(handler: (req: NextRequest) => Promise<Response>, body: unknown, headers: Record<string, string> = {}) {
+  const res = await handler(new NextRequest('http://localhost/api/x', { method: 'POST', body: JSON.stringify(body), headers }));
+  return { status: res.status, data: (await res.json()) as Record<string, unknown> };
+}
+
+const chatCalls = () => calls.filter((c) => c.url === CHAT).map((c) => c.body as Record<string, unknown>);
+const bookings = () => calls.filter((c) => c.url === BOOK).map((c) => c.body as Record<string, unknown>);
+
+describe('text routes on OpenAI', () => {
+  it('rc3-background-set: strict schema to Sol, same {en, ko, mode} answer', async () => {
+    chatAnswers.push(JSON.stringify({ en: 'A wooden pier, empty benches, morning fog.', ko: '나무 부두, 빈 벤치, 아침 안개.' }));
+    const out = await post(backgroundSet, { projectId: 'p1', description: 'The pier where Haneul waited for the ferry.' });
+    expect(out).toEqual({
+      status: 200,
+      data: { en: 'A wooden pier, empty benches, morning fog.', ko: '나무 부두, 빈 벤치, 아침 안개.', mode: 'set', promptVersion: '1.0.0' },
+    });
+    const [sent] = chatCalls();
+    expect(sent.model).toBe('gpt-6.2-sol');
+    expect(sent.reasoning_effort).toBe('low');
+    expect(sent).not.toHaveProperty('temperature');
+    expect(sent.response_format).toMatchObject({ type: 'json_schema', json_schema: { strict: true } });
+    expect(genai.generateContent).not.toHaveBeenCalled();
+  });
+
+  it('prompt-translate KO→EN: one call, the answer restored around masked names', async () => {
+    chatAnswers.push('__V0__ looks out over the calm sea');
+    const out = await post(promptTranslate, { projectId: 'p1', text: '하늘이 잔잔한 바다를 바라본다', kind: 'image' });
+    expect(out.status).toBe(200);
+    expect(out.data.translated).toBe(true);
+    expect(chatCalls()).toHaveLength(1);
+    expect(chatCalls()[0].model).toBe('gpt-6.2-sol');
+  });
+
+  it('generate_bg_sheet/analyze: books the credit under openai and the model that answered', async () => {
+    chatAnswers.push(JSON.stringify({ backgrounds: [{ name: 'Pier', description: 'A wooden pier.', category: 'exterior' }] }));
+    const out = await post(bgAnalyze, { text: 'Haneul walked to the pier at dawn.' });
+    expect(out.status).toBe(200);
+    expect(out.data.promptProvenance).toMatchObject({ promptModel: 'gpt-6.2-sol' });
+    expect(bookings()).toEqual([
+      expect.objectContaining({ model: 'gpt-6.2-sol', provider_id: 'openai', input_tokens: 300, output_tokens: 80, job_type: 'bg_analyze' }),
+    ]);
+  });
+
+  it('generate_bg_sheet/plan-prompts: a list answer comes back unwrapped, read by Terra with the picture', async () => {
+    const nine = Array.from({ length: 9 }, (_, k) => `View ${k + 1}: stone wall, iron lamp, wet cobbles`);
+    chatAnswers.push(JSON.stringify({ result: nine }));
+    const out = await post(planPrompts, { imageBase64: PNG_B64, backgroundDesc: 'harbour street' });
+    expect(out.status).toBe(200);
+    expect(out.data.prompts).toEqual(nine);
+    const [sent] = chatCalls();
+    expect(sent.model).toBe('gpt-6.1-terra');
+    const user = (sent.messages as { role: string; content: unknown }[]).find((m) => m.role === 'user');
+    expect(user?.content).toEqual(expect.arrayContaining([{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${PNG_B64}` } }]));
+  });
+
+  it('datasets/evaluate: judge task, same {perCharacter} answer', async () => {
+    const perCharacter = [{ name: 'Haneul', wantScore: 3, needScore: 2, issues: [] }];
+    chatAnswers.push(JSON.stringify({ perCharacter }));
+    const out = await post(datasetEvaluate, {
+      sourceText: 'Haneul waits for a ferry that never comes.',
+      adaptedScenes: [{ sceneTitle: 'Pier', narrativeBeat: 'waiting', charactersFeatured: ['Haneul'] }],
+      characters: [{ name: 'Haneul', description: 'a ferry clerk', want: 'leave the island', need: 'forgive her brother' }],
+    });
+    expect(out).toEqual({ status: 200, data: { perCharacter } });
+    expect(chatCalls()[0]).toMatchObject({ model: 'gpt-6.2-sol', reasoning_effort: 'low' });
+  });
+
+  it('manga/detect-character-bbox stays on Gemini under auto (pinned), with no OpenAI call', async () => {
+    genai.generateContent.mockResolvedValue({ text: JSON.stringify({ found: true, bbox: { x: 0.1, y: 0.1, width: 0.5, height: 0.8 } }), usageMetadata: {} });
+    const out = await post(bboxDetect, { image: PNG_B64, character_name: 'Haneul' });
+    expect(out.status).toBe(200);
+    expect(genai.generateContent).toHaveBeenCalledTimes(1);
+    expect(chatCalls()).toHaveLength(0);
+  });
+});
+
+describe('picture routes on OpenAI', () => {
+  it('thumbnail/generate: thumbnail_image draws with gpt-image-2.6-sunburst, same {imageBase64} answer', async () => {
+    const out = await post(thumbnail, { sceneTitle: 'Dawn', sceneContext: 'A ferry leaves the harbour.', aspectRatio: '16:9' });
+    expect(out.status).toBe(200);
+    expect(out.data.imageBase64).toBe(PNG_B64);
+    expect(out.data.promptProvenance).toMatchObject({ promptModel: 'gpt-image-2.6-sunburst' });
+    const draw = calls.find((c) => c.url === 'https://api.openai.com/v1/images/generations');
+    expect(draw?.body).toMatchObject({ model: 'gpt-image-2.6-sunburst', size: '1376x768' });
+    expect(genai.generateContent).not.toHaveBeenCalled();
+  });
+
+  it('generate-profile: books the picture under openai', async () => {
+    const out = await post(profile, { prompt: 'Portrait of a ferry clerk with a red scarf' });
+    expect(out).toEqual({ status: 200, data: { imageBase64: PNG_B64 } });
+    expect(bookings()).toEqual([expect.objectContaining({ job_type: 'character_sheet_profile', provider_id: 'openai', cost_kind: 'image' })]);
+  });
+
+  it('bg generate-image: the text-to-video mark still sends place sheets to OpenAI', async () => {
+    const out = await post(bgImage, { prompt: 'An empty harbour street at dawn', aspectRatio: '16:9' }, { 'X-Mithril-Flow': 'text_to_video' });
+    expect(out.status).toBe(200);
+    expect(out.data.imageBase64).toBe(PNG_B64);
+    expect(out.data.promptProvenance).toMatchObject({ promptModel: 'gpt-image-2.6-sunburst' });
+    const draw = calls.find((c) => c.url === 'https://api.openai.com/v1/images/generations');
+    expect(String((draw?.body as { prompt: string }).prompt)).toContain('Do not include any of these:');
+    expect(bookings()).toEqual([expect.objectContaining({ job_type: 'background', provider_id: 'openai' })]);
+  });
+});

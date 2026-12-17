@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText } from "@/lib/ai/gemini";
+import { resolveTextRoute } from "@/lib/ai/routing";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { propDetectCharactersV1, propDetectCharactersV2, propDetectObjectsV1 } from "@/lib/ai/prompts/prop-detect";
 import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -10,6 +11,9 @@ import { applySourceGender, sanitizeSourceFacts, type CharacterSourceFacts, type
 // Single-sourced so the model in `params` and the model reported as resolved in
 // provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI tasks this route runs; src/lib/ai/routing.ts picks their provider and model.
+const OBJECT_TASK = "prop_analysis";
+const CHARACTER_TASK = "character_analysis";
 const STAGE = "prop_detect";
 
 interface Clip {
@@ -129,7 +133,8 @@ function parseJsonArrayResponse(responseText: string, label: string): unknown[] 
 }
 
 async function generateStructuredArrayWithRetry(
-  apiKey: string,
+  task: string,
+  geminiApiKey: string | undefined,
   prompt: string,
   responseSchema: object,
   label: string,
@@ -142,8 +147,8 @@ async function generateStructuredArrayWithRetry(
     const contents = attempt === 1 ? prompt : `${prompt}\n\n${JSON_OUTPUT_RETRY_INSTRUCTION}`;
     // maxRetries: 1 is a single attempt (it counts total attempts), so the 2-attempt JSON
     // repair loop below stays the only retry layer, as before the move.
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(task, {
+      geminiApiKey,
       params: {
         model: MODEL,
         contents,
@@ -157,7 +162,8 @@ async function generateStructuredArrayWithRetry(
     });
 
     await recordTextCredit({
-      model: MODEL,
+      model: route.model,
+      providerId: route.provider,
       usageMetadata: response.usageMetadata,
       jobType: STAGE,
     });
@@ -386,19 +392,19 @@ const characterDetectionSchemaV2 = {
 };
 
 async function detectObjects(
-  apiKey: string,
+  geminiApiKey: string | undefined,
   allClips: { clipId: string; story: string; imagePrompt: string; refFileName?: string }[],
   targetIds: string[],
   genre: string
 ) {
   const prompt = propDetectObjectsV1.render({ allClips, targetIds, genre });
   return generateStructuredArrayWithRetry(
-    apiKey, prompt, objectDetectionSchema, "objects", propDetectObjectsV1
+    OBJECT_TASK, geminiApiKey, prompt, objectDetectionSchema, "objects", propDetectObjectsV1
   );
 }
 
 async function detectCharacters(
-  apiKey: string,
+  geminiApiKey: string | undefined,
   allClips: { clipId: string; story: string; imagePrompt: string; refFileName?: string }[],
   targetIds: string[],
   genre: string,
@@ -412,12 +418,12 @@ async function detectCharacters(
       allClips, targetIds, genre, characterDescriptions, characterSourceFacts,
     });
     return generateStructuredArrayWithRetry(
-      apiKey, prompt, characterDetectionSchemaV2, "characters", propDetectCharactersV2
+      CHARACTER_TASK, geminiApiKey, prompt, characterDetectionSchemaV2, "characters", propDetectCharactersV2
     );
   }
   const prompt = propDetectCharactersV1.render({ allClips, targetIds, genre, characterDescriptions });
   return generateStructuredArrayWithRetry(
-    apiKey, prompt, characterDetectionSchema, "characters", propDetectCharactersV1
+    CHARACTER_TASK, geminiApiKey, prompt, characterDetectionSchema, "characters", propDetectCharactersV1
   );
 }
 
@@ -444,8 +450,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
-    if (!apiKey) {
+    // Each task that will run needs its provider's key (a caller's key is a Gemini key).
+    const tasks = [
+      ...(finalObjectIds.length > 0 ? [OBJECT_TASK] : []),
+      ...(finalCharacterIds.length > 0 ? [CHARACTER_TASK] : []),
+    ];
+    if (!tasks.every((task) => textApiKey(task, MODEL, customApiKey))) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
         { status: 500 }
@@ -478,9 +488,9 @@ export async function POST(request: NextRequest) {
     const promptProvenance: PromptProvenance[] = [];
 
     if (finalObjectIds.length > 0) {
-      promptProvenance.push(buildPromptProvenance(propDetectObjectsV1, MODEL, STAGE));
+      promptProvenance.push(buildPromptProvenance(propDetectObjectsV1, resolveTextRoute(OBJECT_TASK, MODEL).model, STAGE));
       promises.push(
-        detectObjects(apiKey, allClips, finalObjectIds, genre).then((objs) => {
+        detectObjects(customApiKey, allClips, finalObjectIds, genre).then((objs) => {
           results.objects = objs;
         })
       );
@@ -488,10 +498,14 @@ export async function POST(request: NextRequest) {
 
     if (finalCharacterIds.length > 0) {
       promptProvenance.push(
-        buildPromptProvenance(sourceFacts ? propDetectCharactersV2 : propDetectCharactersV1, MODEL, STAGE)
+        buildPromptProvenance(
+          sourceFacts ? propDetectCharactersV2 : propDetectCharactersV1,
+          resolveTextRoute(CHARACTER_TASK, MODEL).model,
+          STAGE
+        )
       );
       promises.push(
-        detectCharacters(apiKey, allClips, finalCharacterIds, genre, characterDescriptions, sourceFacts).then((chars) => {
+        detectCharacters(customApiKey, allClips, finalCharacterIds, genre, characterDescriptions, sourceFacts).then((chars) => {
           results.characters = chars;
         })
       );

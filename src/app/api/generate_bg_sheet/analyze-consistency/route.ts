@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey } from '@/lib/ai/textRouter';
 import { bgAnalyzeConsistencyV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "visual_qa_location";
 const STAGE = "bg-analyze-consistency";
 
 interface AnalyzeConsistencyRequest {
@@ -24,7 +27,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL);
     if (!apiKey) {
       return NextResponse.json(
         { error: "GEMINI_API_KEY is not configured" },
@@ -34,8 +37,7 @@ export async function POST(request: NextRequest) {
 
     const prompt = bgAnalyzeConsistencyV1.render();
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
       params: {
         model: MODEL,
         contents: [
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       analysis,
-      promptProvenance: buildPromptProvenance(bgAnalyzeConsistencyV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(bgAnalyzeConsistencyV1, route.model, STAGE),
     });
   } catch (error: unknown) {
     console.error(
