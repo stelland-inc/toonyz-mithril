@@ -168,6 +168,13 @@ describe('StageRail', () => {
     expect(within(line).getByTestId('stage-preview-note').textContent).toContain('Approve a direction in Direction first.');
   });
 
+  it('lets the step buttons wrap below the full rail instead of drawing over it', () => {
+    renderRail({ compact: false, nav: <button type="button">Previous</button> });
+    const rail = screen.getByRole('list', { name: 'Storyboard' });
+    // Four steps of 80px and three gaps of 12px: the rail never gets narrower than its steps.
+    expect(rail.style.minWidth).toBe('356px');
+    expect(rail.parentElement?.className).toContain('flex-wrap');
+  });
 
   it('uses the position rule for steps without a rule of their own', () => {
     renderRail({ isStageComplete: () => undefined });

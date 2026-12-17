@@ -326,6 +326,9 @@ export default function StageRail({
   const rail = (
     <ol
       className={`flex items-start ${compact ? "w-full" : "flex-1 min-w-0 max-w-[960px]"}`}
+      // The full rail never shrinks below its steps (80px each, 12px between them); when the step buttons do not fit
+      // beside it, they wrap onto the next row instead of drawing over the rail (seen at 1024px on Final cut).
+      style={compact ? undefined : { minWidth: `${steps.length * 80 + Math.max(steps.length - 1, 0) * 12}px` }}
       aria-label={title}
     >
       {steps.flatMap((step, index) => {
@@ -445,7 +448,7 @@ export default function StageRail({
         const elements: JSX.Element[] = [];
         if (index > 0) {
           elements.push(
-            <li key={`connector-${step.id}`} aria-hidden className="w-10 shrink-0 flex items-start pt-[13px]">
+            <li key={`connector-${step.id}`} aria-hidden className="flex min-w-3 max-w-10 flex-1 items-start pt-[13px]">
               {connectorDashed ? (
                 <span className="w-full border-t-2 border-dashed border-white/15" />
               ) : (
@@ -527,9 +530,9 @@ export default function StageRail({
           headerSlot
         )}
 
-      <div className={`relative flex items-center justify-between gap-4 ${headerSlot ? "xl:hidden" : ""}`}>
+      <div className={`relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 ${headerSlot ? "xl:hidden" : ""}`}>
         {rail}
-        {nav && <div className="shrink-0 flex justify-end">{nav}</div>}
+        {nav && <div className="ml-auto flex min-w-0 max-w-full shrink-0 justify-end">{nav}</div>}
       </div>
 
       <div className="relative flex items-center gap-6">
