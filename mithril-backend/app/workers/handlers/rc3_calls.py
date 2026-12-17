@@ -297,8 +297,20 @@ def image_call() -> dict[str, Any]:
         call["costUsd"] = image_call_cost(
             model, usage.get("inputTokens"), usage.get("outputTokens"), usage.get("thoughtTokens"))
     if isinstance(usage.get("attempts"), list):
-        call["attempts"] = usage["attempts"]
+        # 12-18: a keyframe writes this dict to its frame doc, and Firestore stores no ``Usage`` object: each attempt's
+        # usage as a plain dict (every ledger reader takes either shape).
+        call["attempts"] = [_stored_attempt(a) for a in usage["attempts"]]
     return call
+
+
+def _stored_attempt(attempt: Any) -> Any:
+    """One §6 attempt with its ``usage`` as a plain dict, so the call can be written to Firestore as it is."""
+    import dataclasses
+
+    usage = attempt.get("usage") if isinstance(attempt, dict) else None
+    if usage is None or isinstance(usage, dict) or not dataclasses.is_dataclass(usage):
+        return attempt
+    return {**attempt, "usage": dataclasses.asdict(usage)}
 
 
 def image_ledger(job: Any, provider_id: str, *, task: str, call: dict[str, Any] | None = None,
