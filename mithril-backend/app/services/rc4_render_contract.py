@@ -27,7 +27,7 @@ def _hold(code: str, step: str, subject: str, message: str, **extra: Any) -> dic
 
 
 async def design_references(entries: list[dict[str, Any]], download: Any, room: int, shot_id: str,
-                            reserve: int = 0) -> dict[str, Any]:
+                            reserve: int = 0, have: Any = ()) -> dict[str, Any]:
     """``{refs, bytes, findings, sent}`` for the design plan ``entries`` (``rc4_render_contract.design_plan``).
 
     - ``refs``: the reference entries to append (role ``sheet``: an item's design is shown as a sheet).
@@ -40,7 +40,11 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
 
     Priority (review H2): the required pictures (approved facts) first, then the continuity pictures the draw may still
     add (``reserve`` places kept for them), then the optional pictures in what is left, largest first. Never raises: a
-    failed read is a finding."""
+    failed read is a finding.
+
+    ``have``: the pictures the request already sends (their ``imageRef``). A design that is one of them, whole (not a
+    crop), is shared with it (``share_pictures``) and takes no place (12-17 Shot 6: three door designs that were all the
+    corridor's own picture were counted as three more images, and the layout guide was dropped for room never used)."""
     findings: list[dict[str, Any]] = []
     sendable = [e for e in entries if e.get("kind") and not e.get("sentAs")]
     for e in entries:
@@ -56,8 +60,14 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
                                   f"{shot_id} shows the {e['label']}, whose approved design picture cannot be found "
                                   "(the picture or its crop is gone). Choose its design picture again.",
                                   name=e["label"]))
+    sent_already = {str(ref) for ref in have}
+
+    def free(e: dict[str, Any]) -> bool:
+        return e.get("kind") == "picture" and str(e.get("imageRef")) in sent_already
+
     required = [e for e in sendable if e.get("required") and not e.get("reason")]
-    pictures = {(e["imageRef"], str(e.get("box"))) for e in required}  # things on one picture share it (one image sent)
+    # things on one picture share it (one image sent); a picture the request already sends costs nothing
+    pictures = {(e["imageRef"], str(e.get("box"))) for e in required if not free(e)}
     if len(pictures) > max(room, 0):
         findings.append(_hold(contract.REFERENCE_BUDGET, "step4", shot_id,
                               f"{shot_id} shows {len(required)} key objects whose design pictures must be sent, and "
@@ -66,7 +76,9 @@ async def design_references(entries: list[dict[str, Any]], download: Any, room: 
     if findings:
         return {"refs": [], "bytes": {}, "findings": findings, "sent": {}}
     optional = [e for e in sendable if not e.get("required") and not e.get("reason")]
-    chosen = required + optional[:max(room - reserve - len(required), 0)]
+    paid = [e for e in optional if not free(e)]
+    chosen = (required + [e for e in optional if free(e)]
+              + paid[:max(room - reserve - len([e for e in required if not free(e)]), 0)])
     refs: list[dict[str, Any]] = []
     inline: dict[str, bytes] = {}
     sent: dict[str, dict[str, Any]] = {}

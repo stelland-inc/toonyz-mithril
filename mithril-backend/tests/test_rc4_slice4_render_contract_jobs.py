@@ -538,9 +538,9 @@ async def test_a_redraw_keeps_two_places_for_its_neighbours_and_a_first_draw_one
     seen: list[int] = []
     real = service.design_references
 
-    async def spy(entries, download, room, shot_id, reserve=0):
+    async def spy(entries, download, room, shot_id, reserve=0, have=()):
         seen.append(reserve)
-        return await real(entries, download, room, shot_id, reserve=reserve)
+        return await real(entries, download, room, shot_id, reserve=reserve, have=have)
 
     monkeypatch.setattr(handler.rc4_render_contract_service, "design_references", spy)
 

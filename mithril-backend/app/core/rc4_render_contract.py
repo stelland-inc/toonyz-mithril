@@ -339,6 +339,12 @@ def share_pictures(references: list[dict[str, Any]], record: dict[str, Any],
     return out
 
 
+def pictures_sent(references: list[dict[str, Any]], record: dict[str, Any]) -> int:
+    """How many images ``references`` sends once each picture goes once (``share_pictures``): a design picture that is
+    already a picture of the request (the corridor's own picture showing its doors) takes no place of its own."""
+    return len(share_pictures(references, record))
+
+
 # --- screening the prose ---------------------------------------------------------------------------------------------
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")

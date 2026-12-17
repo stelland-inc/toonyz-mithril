@@ -550,16 +550,23 @@ async def process_rc3_frame(job_id: str) -> dict:
             async def designs() -> dict[str, Any]:
                 return await rc4_render_contract_service.design_references(
                     design_plan, download_image, _provider_max() - (1 if style_image else 0) - len(references)
-                    - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room)
+                    - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room,
+                    have=[r.get("imageRef") for r in references])
 
             designed = await designs()
-            left = (_provider_max() - (1 if style_image else 0) - len(references) - len(designed["refs"])
+            # 12-17 Shot 6: counted as sent (each picture once), not one place per design: the door designs that are
+            # the corridor's own picture take none, so the layout guide is no longer dropped for room never used
+            left = (_provider_max() - (1 if style_image else 0)
+                    - rc4_render_contract.pictures_sent(references + designed["refs"], world_record)
                     - len(request_parts.get("sceneTextRefs") or []))
             if any(r.get("world") == "guide" for r in references) and (designed["findings"] or left < continuity_room):
                 # review C-2/C-3: the layout guide is counted, and gives way before a required picture has no room and
                 # before the continuity pictures (the previous shot) lose the places kept for them; WORLD and SCALE
                 # still give the layout in words
                 references = [r for r in references if r.get("world") != "guide"]
+                # the stored plan says what was sent: the guide planned and left out is named, never listed as sent
+                world["trace"] = {**world["trace"], "guideLeftOut": "reference room", "references": [
+                    r for r in world["trace"].get("references") or [] if not str(r.get("assetId")).endswith(":guide")]}
                 designed = await designs()
             if designed["findings"]:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
