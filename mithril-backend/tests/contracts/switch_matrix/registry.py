@@ -341,6 +341,19 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
                  "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_request_record_enabled",
                  "rc4_video_request_keyframes_enabled")),
+    # Production overhaul (2026-12-18): the shot contract acts only inside the fact gate's shot check, so like CC-1 it
+    # meets every switch the gate meets; in the local set the gate holds every shot, so the flip and its pairs equal the
+    # gate's footprint and reach no on-path. On and off: tests/test_rc4_shot_contract.py.
+    S("rc4_shot_contract_enabled", "C", "Shot contract: with the fact gate, a shot whose instructions contradict each "
+      "other (two moments for one person, a door kept closed while people meet through it, a start already out of "
+      "date, a door swung against the approved place, a person in frame sent no picture) is held before any paid draw",
+      needs=("rc4_fact_gate_enabled",),
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_record_voices_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
     S("rc4_visual_facts_enabled", "C", "Fact authority Slice 5 (with CC-9's hair anchors): each keyframe drawn through "
       "the render contract is checked against it (door swing and hinge, camera angle, approved hair, invented doors, "
       "windows, archways, leaves and wall finishes) and redrawn with corrections when a calibrated kind fails, then "
@@ -438,6 +451,11 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
       "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
       "and the script is checked against it, warn-only"),
+    S("rc3_story_reasoning_enabled", "C", "Production overhaul: after Direction, one Gemini 4 Neon review of the whole "
+      "plan lists material story problems with the stage that caused them; stored on the direction, warn-only"),
+    S("rc4_qa_story_severity_enabled", "C", "Production overhaul: the keyframe and clip checks grade each finding by how "
+      "much it breaks the story (critical/major/minor), apart from picture notes; no automatic redraw when the cause is "
+      "upstream"),
 )
 
 
@@ -595,4 +613,12 @@ NOT_REACHED: frozenset[str] = frozenset({
     # and on: tests/test_rc4_narrative_step2.py (the 02 request byte-identical off; the plan, its template and the
     # check on).
     "rc4_narrative_plan_enabled",
+    # Production overhaul (2026-12-18): read only by the RC3 Direction job after its last write (one review call on
+    # Gemini 4 Neon), which the matrix does not drive. Off and on: tests/test_rc4_story_reasoning_review.py (off: no
+    # read, no call, no field).
+    "rc3_story_reasoning_enabled",
+    # Production overhaul (2026-12-18): read only by the visual checks of a drawn keyframe or clip (rc3_visual_qa_check,
+    # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
+    # (off: no new field and the redraw choice unchanged).
+    "rc4_qa_story_severity_enabled",
 })

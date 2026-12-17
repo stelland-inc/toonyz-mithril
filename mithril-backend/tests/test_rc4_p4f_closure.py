@@ -205,6 +205,28 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # Fact authority Slice 1 (rc4_fact_gate_enabled): the gate reads the shot spec and the hand-off facts through their
     # registered readers (shot_spec, handoff_facts), and CD-109's door checks through shot_facts; no walk of its own.
     C + "rc4_fact_gate.py::door_conflicts": (CONSUMER, None, "shot_facts and CD-109's before/after_storyboard"),
+    # Production overhaul 2026-12-18: the shot contract (rc4_shot_contract.py) reads the walked start, the staging
+    # performances and shot_facts through the gate's dispatched helpers only (rc4_shot_contract_enabled, off).
+    C + "rc4_fact_gate.py::check_shot": (CONSUMER, None, "the gate's shot check, now with the shot contract"),
+    C + "rc4_shot_contract.py::_finding": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::_gaze_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::_held_and_placed": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::_people": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::_walk_door_states": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::contract": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::moment_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::physical_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::prompt_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::read_inputs": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::shot_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::stale_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    C + "rc4_shot_contract.py::swing_findings": (CONSUMER, None, "shot contract: reads the dispatched shot facts"),
+    # Production overhaul 2026-12-18: the Story Reasoning review reads the Direction's shots and the StoryPack as a
+    # payload (rc3_story_reasoning_enabled, off); it never writes state.
+    C + "rc4_story_reasoning_review.py::_story_pack_view": (CONSUMER, None, "the StoryPack, read for the review"),
+    C + "rc4_story_reasoning_review.py::build_payload": (CONSUMER, None, "the review payload, read only"),
+    W + "rc3_direction_generation.py::_story_reasoning_review": (CONSUMER, None, "build_payload, then one call"),
     "app/services/rc4_fact_gate.py::shot": (CONSUMER, None, "shot_spec and handoff_facts, dispatched; door_conflicts"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),

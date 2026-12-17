@@ -61,7 +61,10 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # every change gives the same three storyboard 'writes' digests), and at the 2026-12-16 sandbox sync (sandbox's #1120 rc3_keyframe_gate_warn_enabled and #1121 rc3_background_set_text_enabled, both
 # off, in runConfig; re-recorded on a git archive of b3e78ce49 with only sandbox's app/config.py change, and the merged
 # tree gives the same three storyboard 'writes' digests; the two page configs gain #1121's 'backgroundSetText' key, false,
-# and without it equal b3e78ce49's digests; docs/audit/sandbox-sync-2026-12-16/fixture_proof/)
+# and without it equal b3e78ce49's digests; docs/audit/sandbox-sync-2026-12-16/fixture_proof/), and for the production
+# overhaul (2026-12-18: rc4_qa_story_severity_enabled, rc4_shot_contract_enabled, rc3_story_reasoning_enabled, off, in
+# runConfig; re-recorded on a git archive of 2b6443b9d with only app/config.py's three new fields, and the merged tree
+# gives the same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:
