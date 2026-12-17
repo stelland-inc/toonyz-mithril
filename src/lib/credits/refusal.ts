@@ -80,7 +80,9 @@ export function submitFailureText(
   if (known) return translate(known, language);
   if (typeof data.error === 'string' && data.error && !looksTechnical(data.error)) return data.error;
   // Handoff §4.3: never a bare technical line; the generic sentence says what happened and what to do.
-  return fallback && !looksTechnical(fallback) ? fallback : translate('error_not_started_generic', language);
+  // An empty fallback means the caller words the failure itself.
+  if (fallback === '') return '';
+  return !looksTechnical(fallback) ? fallback : translate('error_not_started_generic', language);
 }
 
 /**

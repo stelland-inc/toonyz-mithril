@@ -108,9 +108,72 @@ describe('StageRail', () => {
     expect(within(screen.getByRole('button', { name: /Video/ })).getByText('4')).toBeTruthy();
   });
 
-  it('keeps the number on the current step even when its rule says done', () => {
+  it('shows the step on screen as done when its own rule says so', () => {
     renderRail({ currentStage: 7, isStageComplete: () => true });
+    expect(within(screen.getByRole('button', { name: /Video/ })).queryByText('4')).toBeNull();
+  });
+
+  it('keeps the number on the step on screen when it is not done, or has no rule (old workflow)', () => {
+    renderRail({ currentStage: 7, isStageComplete: (id) => (id === 7 ? false : undefined) });
     expect(within(screen.getByRole('button', { name: /Video/ })).getByText('4')).toBeTruthy();
+    cleanup();
+    renderRail({ currentStage: 7 });
+    expect(within(screen.getByRole('button', { name: /Video/ })).getByText('4')).toBeTruthy();
+  });
+
+  it('never shows a step as done just because it comes before the step on screen, when steps have rules', () => {
+    renderRail({ currentStage: 7, isStageComplete: () => false });
+    expect(within(screen.getByRole('button', { name: /Upload/ })).getByText('1')).toBeTruthy();
+    expect(within(screen.getByRole('button', { name: /Storyboard/ })).getByText('3')).toBeTruthy();
+  });
+
+  it('shows a lock with the reason on a step whose prerequisite is missing, and still opens it as a preview', () => {
+    const { onSelect } = renderRail({
+      currentStage: 1,
+      stagePrerequisiteHint: (id) => (id === 4 || id === 7 ? 'Approve a script in Script first.' : undefined),
+    });
+    const waiting = screen.getByRole('button', { name: /Video/ });
+    expect((waiting as HTMLButtonElement).disabled).toBe(false);
+    expect(waiting.getAttribute('title')).toBe('Video: Approve a script in Script first.');
+    expect(within(waiting).queryByText('4')).toBeNull(); // the lock replaces the number
+    expect(within(waiting).getByText('Approve a script in Script first.')).toBeTruthy(); // for screen readers
+    fireEvent.click(waiting);
+    expect(onSelect).toHaveBeenCalledWith(7);
+  });
+
+  it("names a step's state in its tooltip, and marks a step that needs another look", () => {
+    renderRail({
+      currentStage: 1,
+      stageStatus: (id) =>
+        id === 4
+          ? { state: 'in_progress', label: 'In progress', reason: '3 of 12 frames approved' }
+          : id === 7
+            ? { state: 'out_of_date', label: 'Out of date', reason: 'The video plan was made before the storyboard changed.' }
+            : undefined,
+    });
+    const storyboard = screen.getByRole('button', { name: /Storyboard/ });
+    expect(storyboard.getAttribute('title')).toBe('Storyboard · In progress: 3 of 12 frames approved');
+    expect(within(storyboard).queryByTestId('stage-attention')).toBeNull();
+    expect(within(screen.getByRole('button', { name: /Video/ })).getByTestId('stage-attention')).toBeTruthy();
+  });
+
+  it('shows the state of the step on screen beside its title, and the preview note', () => {
+    renderRail({
+      currentStatus: { state: 'needs_attention', label: 'Needs attention', reason: '2 frames could not be drawn.' },
+      previewNote: 'Preview only. To use this step: Approve a direction in Direction first.',
+    });
+    const line = screen.getByTestId('stage-status');
+    expect(within(line).getByText('Needs attention').getAttribute('data-state')).toBe('needs_attention');
+    expect(within(line).getByText('2 frames could not be drawn.')).toBeTruthy();
+    expect(within(line).getByTestId('stage-preview-note').textContent).toContain('Approve a direction in Direction first.');
+  });
+
+  it('lets the step buttons wrap below the full rail instead of drawing over it', () => {
+    renderRail({ compact: false, nav: <button type="button">Previous</button> });
+    const rail = screen.getByRole('list', { name: 'Storyboard' });
+    // Four steps of 80px and three gaps of 12px: the rail never gets narrower than its steps.
+    expect(rail.style.minWidth).toBe('356px');
+    expect(rail.parentElement?.className).toContain('flex-wrap');
   });
 
   it('uses the position rule for steps without a rule of their own', () => {

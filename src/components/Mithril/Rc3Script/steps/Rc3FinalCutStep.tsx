@@ -48,6 +48,9 @@ import { useRc3SpeakerVoices, type Rc3SpeakerVoices } from '../hooks/useRc3Speak
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
 import {
+  isRc3CutDeliverable,
+  isStateUnavailableCut,
+  STATE_UNAVAILABLE,
   rc3CutMusic,
   rc3MusicLengthSec,
   rc3MutedShotIds,
@@ -94,22 +97,8 @@ export const TIMELINE_SAVE_DELAY_MS = 800;
 
 type TimelineSaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-/** The runtime's code for a verified scene state that could not be read (backend `app.runtime.errors`). */
-const STATE_UNAVAILABLE = 'state_unavailable';
-
-/** RC4 SA-P4 P4-C-4: a cut finished without the export contract whose verified scene state could not be read. The cut
- * doc's own error says so; the cut is kept, never the final video. With the contract, the manifest alone decides. */
-function isStateUnavailableCut(cut: Rc3Cut): boolean {
-  return !cut.manifest && cut.error?.code === STATE_UNAVAILABLE;
-}
-
-/** Audit P0.4: a cut is final when it passed the export check, or the PD accepted it. */
-export function isRc3CutDeliverable(cut: Rc3Cut): boolean {
-  const m = cut.manifest;
-  // No export contract: every finished cut is final, as before, unless its scene state could not be read (P4-C-4).
-  if (!m) return !isStateUnavailableCut(cut);
-  return m.verdict === 'pass' || (m.verdict === 'blocked' && Boolean(m.override?.reason));
-}
+// The step bar reads whether a cut is final too, so the rule lives with the cut helpers (utils/finalCut).
+export { isRc3CutDeliverable };
 
 function ExportVerdict({
   cut,

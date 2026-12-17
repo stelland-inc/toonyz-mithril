@@ -102,6 +102,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // Starts from the part picked earlier in this project, so coming back to the step keeps it.
   const [partIndex, setPartIndex] = useState(rc3Selection.partIndex ?? 0);
   const [form, setForm] = useState<Rc3BriefForm>(DEFAULT_BRIEF_FORM);
+  // A cleared Length field is held here and never becomes 1 second: the brief keeps its last length, the field says
+  // a length is needed, and Write script waits until one is typed.
+  const [lengthDraft, setLengthDraft] = useState<string | null>(null);
   // Story setup's video length and extra requests start the brief, so the choice made there is the
   // one the script is written for (they used to be ignored here: the brief always began at 60 s).
   // Audit F7: they keep following Story setup whenever it changes (it used to be once per visit, so a change made
@@ -237,6 +240,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setPartIndex(0);
     setSelectedRunId(null);
     setEditBaseline(null);
+    setLengthDraft(null);
   }, [currentProjectId]);
 
   useEffect(() => {
@@ -309,13 +313,23 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setSelectedRunId(null);
     setRc3Selection({ partIndex: next, runId: null, directionId: null, storyboardId: null });
   };
+  // A part kept from an earlier visit that the story no longer has (it was split again into fewer parts): start at
+  // the first part, as a new choice.
+  useEffect(() => {
+    if (splitParts.length > 0 && partIndex >= splitParts.length) {
+      setPartIndex(0);
+      setSelectedRunId(null);
+      setRc3Selection({ partIndex: 0, runId: null, directionId: null, storyboardId: null });
+    }
+  }, [splitParts.length, partIndex, setRc3Selection]);
   // Running or approving on a part also tells later steps which part is in use, for a user who
   // never touched the dropdown.
   const rememberPart = () => {
     if (rc3Selection.partIndex !== partIndex) setRc3Selection({ partIndex });
   };
   const sourceText = splitParts[partIndex] ?? "";
-  const canRun = !submitting && sourceText.trim().length > 0;
+  const lengthMissing = lengthDraft !== null;
+  const canRun = !submitting && sourceText.trim().length > 0 && !lengthMissing;
 
   const handleRun = async () => {
     setSubmitting(true);
@@ -372,7 +386,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           {applyError && <span className="text-small text-status-failed">{t("rc3_script_apply_failed")}</span>}
           {briefDirty && (
             // Saves the changed settings for the project without writing a script (no credits).
-            <Button variant="secondary" size="sm" onClick={handleApply} loading={applying} data-testid="rc3-brief-apply">
+            <Button variant="secondary" size="sm" onClick={handleApply} loading={applying} disabled={lengthMissing} data-testid="rc3-brief-apply">
               {!applying && <Save aria-hidden />}
               {t("rc3_script_apply")}
             </Button>
@@ -415,19 +429,32 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal} className={className} bodyClassName={bodyClassName}>
       <div className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-          <Field label={t("rc3_script_target_duration")} hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}>
+          <Field
+            label={t("rc3_script_target_duration")}
+            hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}
+            error={lengthMissing ? t("rc3_script_length_required") : undefined}
+          >
             <Input
               type="number"
               min={1}
               max={RC3_MAX_TARGET_DURATION_SEC}
               className="h-10 px-3.5 text-small tabular-nums"
-              value={form.targetDurationSec}
+              value={lengthDraft ?? form.targetDurationSec}
               onChange={(event) => {
+                const raw = event.target.value;
+                const seconds = Number(raw);
+                if (raw.trim() === "" || !Number.isFinite(seconds) || seconds <= 0) {
+                  // Cleared or not a length: keep the brief's length and say so, never write 1 second.
+                  setLengthDraft(raw);
+                  return;
+                }
+                setLengthDraft(null);
                 briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
                 setBriefFromSetup(false);
                 // Stream B: at most 180 s, the longest the final cut's music can be (the server refuses longer).
-                editBrief({ targetDurationSec: clampTargetDuration(Number(event.target.value) || 1) });
+                editBrief({ targetDurationSec: clampTargetDuration(seconds) });
               }}
+              data-testid="rc3-script-length"
             />
           </Field>
 

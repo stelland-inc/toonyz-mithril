@@ -239,8 +239,9 @@ function IdConverterStage() {
   // episode mode swaps one for the other) — required only while actually
   // rendered. Custom instruction stays optional per its own copy.
   const episodeCountRequired = uploadType !== 'chapter' && !episodeModeEnabled;
-  const videoConfigComplete =
-    durationTouched && genreTouched && (!episodeCountRequired || episodeCountTouched);
+  // The episode count always shows a valid number (8 until the producer changes it), so it counts as chosen: Create
+  // episodes never waits for the field to be touched. An untouched count is saved when the episodes are created.
+  const videoConfigComplete = durationTouched && genreTouched;
 
   // Restore the saved settings once they are loaded, once per mount. Waiting for the loaded flag,
   // not for a non-empty object: a partial doc (only a migrated genre, say) used to consume the
@@ -370,7 +371,17 @@ function IdConverterStage() {
   // syncConversionOutputs and never show this action.
   const handleGenerateStoryAdaptation = useCallback(async () => {
     if (uploadType === 'chapter' || !convertedText || storySplitter.isLoading) return;
-    const saved = await settingsAutosave.flush();
+    let saved = await settingsAutosave.flush();
+    // The count on screen was never touched (the default): save it with the split, so the saved settings name the
+    // number of episodes the story was cut into.
+    if (saved && !episodeModeEnabled && !episodeCountTouched && pipelineSettingsRef.current.episodeCount !== episodeCount) {
+      try {
+        await setPipelineSettings({ episodeCount });
+      } catch (err) {
+        console.error("[IdConverter] Failed to save the episode count:", err);
+        saved = false;
+      }
+    }
     // Audit N5 (RC3): the split is cut with the genre and episode count on screen, so it waits for them to be saved.
     // A failed save is undone on screen (audit F8) and nothing is split: the episodes never disagree with the saved
     // settings the later steps read. The old workflow keeps its typed values and splits with them, as before.
@@ -402,8 +413,10 @@ function IdConverterStage() {
     await startStorySplit(convertedText, guidelines, episodeCount);
   }, [
     settingsAutosave,
+    setPipelineSettings,
     genreHint,
     episodeCount,
+    episodeCountTouched,
     uploadType,
     convertedText,
     episodeModeEnabled,
@@ -1959,7 +1972,7 @@ function IdConverterStage() {
   const isPreparing = hasAppliedStory && (state.currentStep === "analysis" || state.currentStep === "processing" || (state.currentStep === "upload" && isLoading));
   const isNovel = uploadType !== "chapter";
   const splitPartsCount = splitParts.length;
-  const estimatedEpisodes = !isNovel ? 1 : splitPartsCount > 0 ? splitPartsCount : episodeModeEnabled ? null : episodeCountTouched ? episodeCount : null;
+  const estimatedEpisodes = !isNovel ? 1 : splitPartsCount > 0 ? splitPartsCount : episodeModeEnabled ? null : episodeCount;
   const viewingPending = readerKey === "pending" && !!pending;
   // Some projects keep their story only as the prepared text (no original on this doc); read that then.
   const appliedText = state.originalFullText || convertedText;
@@ -2337,7 +2350,7 @@ function IdConverterStage() {
               {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter uploads (no split)
                   and in episode mode (#679), where the backend decides the count. */}
               {episodeCountRequired && (
-                <Field label={<>{t("id_converter_episode_count")}{requiredMark(episodeCountTouched)}</>}>
+                <Field label={t("id_converter_episode_count")}>
                   <NumberStepper
                     value={episodeCount}
                     min={EPISODE_COUNT_MIN}
@@ -2349,7 +2362,6 @@ function IdConverterStage() {
                     }}
                     decrementLabel={t("mithril_home_quickstart_episode_decrease")}
                     incrementLabel={t("mithril_home_quickstart_episode_increase")}
-                    className={cn(!episodeCountTouched && needsChoice)}
                   />
                 </Field>
               )}

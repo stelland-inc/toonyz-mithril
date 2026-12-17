@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { EMPTY_RC3_SELECTION, useRc3Selection } from './useRc3Selection';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 describe('useRc3Selection', () => {
   it('starts empty', () => {
@@ -20,7 +23,7 @@ describe('useRc3Selection', () => {
     expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: 'r1', directionId: 'd1', storyboardId: null, planId: null, focusBeat: null, focusVoice: null });
   });
 
-  it('resets when the project changes, and never leaks back', () => {
+  it('resets when the project changes, never leaks into another project, and gets each project its own picks back', () => {
     const { result, rerender } = renderHook(({ id }) => useRc3Selection(id), { initialProps: { id: 'p1' as string | null } });
     act(() => result.current.setRc3Selection({ runId: 'r1' }));
     rerender({ id: 'p2' });
@@ -28,7 +31,38 @@ describe('useRc3Selection', () => {
     act(() => result.current.setRc3Selection({ storyboardId: 's2' }));
     expect(result.current.rc3Selection).toEqual({ partIndex: null, runId: null, directionId: null, storyboardId: 's2', planId: null, focusBeat: null, focusVoice: null });
     rerender({ id: 'p1' });
+    expect(result.current.rc3Selection).toEqual({ ...EMPTY_RC3_SELECTION, runId: 'r1' });
+    rerender({ id: 'p2' });
+    expect(result.current.rc3Selection).toEqual({ ...EMPTY_RC3_SELECTION, storyboardId: 's2' });
+  });
+
+  it('keeps the part and the picks across a reload, but not the one-shot focus', () => {
+    const first = renderHook(() => useRc3Selection('p1'));
+    act(() => first.result.current.setRc3Selection({ partIndex: 1, runId: 'r1', directionId: 'd1', storyboardId: 's1', planId: 'pl1' }));
+    act(() => first.result.current.setRc3Selection({ focusBeat: { runId: 'r1', beatId: 'B1' } }));
+    first.unmount();
+    const reloaded = renderHook(() => useRc3Selection('p1'));
+    expect(reloaded.result.current.rc3Selection).toEqual({
+      partIndex: 1,
+      runId: 'r1',
+      directionId: 'd1',
+      storyboardId: 's1',
+      planId: 'pl1',
+      focusBeat: null,
+      focusVoice: null,
+    });
+  });
+
+  it('starts from the picks kept for a project that loads after the page', () => {
+    const first = renderHook(() => useRc3Selection('p1'));
+    act(() => first.result.current.setRc3Selection({ runId: 'r1' }));
+    first.unmount();
+    const { result, rerender } = renderHook(({ id }) => useRc3Selection(id), { initialProps: { id: null as string | null } });
     expect(result.current.rc3Selection).toEqual(EMPTY_RC3_SELECTION);
+    rerender({ id: 'p1' });
+    expect(result.current.rc3Selection.runId).toBe('r1');
+    act(() => result.current.setRc3Selection({ directionId: 'd1' }));
+    expect(result.current.rc3Selection).toMatchObject({ runId: 'r1', directionId: 'd1' });
   });
 
   it('keeps a picked plan until its run, direction or storyboard changes (#1017 D2)', () => {

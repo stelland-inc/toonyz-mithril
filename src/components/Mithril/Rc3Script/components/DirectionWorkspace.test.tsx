@@ -202,7 +202,7 @@ describe('the Direction workspace', () => {
     show(direction({ checkErrors: ['DUPLICATE_SHOT'] }));
     expect(state()).toBe('needs_fix');
     // The button stays: the server decides, as before.
-    expect(screen.getByText(t('rc3_approve_and_make_storyboard'))).toBeTruthy();
+    expect(screen.getByText(t('rc3_direction_approve'))).toBeTruthy();
   });
 
   it('keeps long version lists short: three buttons and a list of earlier ones', () => {
