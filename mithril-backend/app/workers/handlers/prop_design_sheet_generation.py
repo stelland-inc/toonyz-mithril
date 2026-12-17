@@ -433,9 +433,11 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
 # 12-17: OpenAI reads the object prompt's "product sheet ... character design sheet style" as a sheet with people in it
 # (both prop sheets of the first OpenAI run showed people beside the object). With OpenAI drawing, an object sheet
 # shows the object alone. The Gemini path is unchanged.
+# Worded as what to show: the first wording (no hands, no bodies, not even someone holding it) was refused by OpenAI's
+# safety system for a sword sheet (moderation_blocked, 12-17).
 OBJECT_ONLY = (
-    "Show only the object itself: no people, no characters, no faces, no hands, no bodies and no figures anywhere on "
-    "the sheet, not even someone wearing, holding or using it."
+    "Show only the object itself on a plain background, like a museum catalogue page: no people or characters "
+    "appear anywhere on the sheet."
 )
 
 
