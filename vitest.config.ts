@@ -14,6 +14,8 @@ export default defineConfig({
     env: {
       MITHRIL_BACKEND_URL: 'http://mock-backend',
       INTERNAL_SERVICE_SECRET: 'test-secret',
+      // 12-17: pictures default to OpenAI when a key is set; tests draw with their Gemini stand-ins.
+      IMAGE_DRAW_PROVIDER: 'gemini',
     },
   },
 })

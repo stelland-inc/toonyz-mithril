@@ -5,6 +5,8 @@ import { getStyleProfile } from "@/components/Mithril/services/firestore/propDes
 import { correlationHeaders } from "@/lib/observability/correlation";
 
 import * as Sentry from "@sentry/nextjs";
+import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
+
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -217,6 +219,8 @@ export async function POST(request: NextRequest) {
           edit_after: body.editBase.after,
         }),
         ...(body.styleText && { style_text: body.styleText }),
+        // 12-17: the text-to-video flow's sheets (its page sends the X-Mithril-Flow header) may be drawn by OpenAI.
+        ...(request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && { draw_flow: TEXT_TO_VIDEO }),
       }),
     });
 

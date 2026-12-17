@@ -54,4 +54,15 @@ describe("prop design submit proxy (#1071)", () => {
     expect((await post({ ...BODY, editBase })).status).toBe(400);
     expect(mockFetch).not.toHaveBeenCalled();
   });
+
+  it("marks the text-to-video flow's sheets for OpenAI (12-17), and only those", async () => {
+    const flowPost = (headers: Record<string, string>) =>
+      POST(new NextRequest("http://localhost/api/prop-design/orchestrator/submit",
+        { method: "POST", body: JSON.stringify(BODY), headers }));
+    expect((await flowPost({ "X-Mithril-Flow": "text_to_video" })).status).toBe(200);
+    expect(JSON.parse(sent()).draw_flow).toBe("text_to_video");
+    mockFetch.mockClear();
+    expect((await flowPost({ "X-Mithril-Flow": "manga" })).status).toBe(200);
+    expect(JSON.parse(sent())).not.toHaveProperty("draw_flow");
+  });
 });

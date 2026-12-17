@@ -15,3 +15,7 @@ GEMINI_IMAGE_PRO_MODEL = "gemini-3-pro-image"
 
 # Flash class: inpaint, panel and colorizer "gemini_flash", webtoon reframe. $0.067 per 1K image.
 GEMINI_IMAGE_FLASH_MODEL = "gemini-3.1-flash-image"
+
+# 12-17 (owner: "semua draw image termasuk di step 3 gunakan juga dari openAI"): the OpenAI image model every draw uses
+# when ``image_draw_provider`` is "openai" (benchmark X-2: about $0.07 per 1376x768 high picture).
+OPENAI_IMAGE_MODEL = "gpt-image-2.6-sunburst"

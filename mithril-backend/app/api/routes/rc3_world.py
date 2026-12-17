@@ -29,6 +29,7 @@ from app.core import (
     story_state,
 )
 from app.core.series_link import match_checked_series
+from app.providers.image.openai import draw_provider_id
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -429,7 +430,7 @@ async def _book_state_sheet(user_id: str, project_id: str, cost: float) -> None:
 
         await get_credits_service().record_credit(
             user_id=user_id, project_id=project_id, job_id="", job_type=STATE_SHEET_JOB_TYPE,
-            provider_id="gemini", cost_usd=cost, update_job_doc=False,
+            provider_id=draw_provider_id(), cost_usd=cost, update_job_doc=False,
         )
     except Exception:
         logger.warning(f"[RC3-WORLD] could not book a state sheet for {project_id}", exc_info=True)
@@ -440,6 +441,7 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     """One paid Gemini image edit of the base sheet, saved as a draft for the PD."""
     from app.core.validators import validate_image_output
     from app.providers.image import gemini_image_provider
+    from app.providers.image.openai import draw_provider
     from app.providers.image.base import ImageGenerateRequest
     from app.services.credits import get_credit_cost
     from app.services.s3 import download_image, upload_image
@@ -456,12 +458,12 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     image_request = ImageGenerateRequest(
         prompt=prompt, edit_image=base, aspect_ratio=_closest_aspect(base), allow_fallback=False
     )
-    problem = gemini_image_provider.validate_request(image_request)
+    problem = draw_provider(gemini_image_provider).validate_request(image_request)
     if problem:
         raise _error(422, "invalid_request", problem)
-    cost = get_credit_cost("image", "gemini")
+    cost = get_credit_cost("image", draw_provider_id())
     try:
-        image = await gemini_image_provider.generate_image(image_request, api_key)
+        image = await draw_provider(gemini_image_provider).generate_image(image_request, api_key)
     except Exception as exc:
         logger.warning(f"[RC3-WORLD] state sheet {sheet} failed", exc_info=True)
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
@@ -547,7 +549,7 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
                 if sheet else None
             ),
         })
-    return {"states": rows, "costUsd": get_credit_cost("image", "gemini")}
+    return {"states": rows, "costUsd": get_credit_cost("image", draw_provider_id())}
 
 
 # --- W7 (intent rc3-abilities-have-no-shape): ability profiles ---------------------------------------
@@ -597,7 +599,7 @@ async def _book_effect(user_id: str, project_id: str, cost: float) -> None:
 
         await get_credits_service().record_credit(
             user_id=user_id, project_id=project_id, job_id="", job_type=EFFECT_JOB_TYPE,
-            provider_id="gemini", cost_usd=cost, update_job_doc=False,
+            provider_id=draw_provider_id(), cost_usd=cost, update_job_doc=False,
         )
     except Exception:
         logger.warning(f"[RC3-WORLD] could not book an ability effect for {project_id}", exc_info=True)
@@ -623,7 +625,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
     if request.action == "list":
         from app.services.credits import get_credit_cost
 
-        return {"profiles": await runs.list_abilities(request.project_id), "costUsd": get_credit_cost("image", "gemini")}
+        return {"profiles": await runs.list_abilities(request.project_id), "costUsd": get_credit_cost("image", draw_provider_id())}
     if request.action == "candidates":
         from app.workers.handlers.rc3_voices import load_masters
 
@@ -656,6 +658,7 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
 
     from app.core.validators import validate_image_output
     from app.providers.image import gemini_image_provider
+    from app.providers.image.openai import draw_provider
     from app.providers.image.base import ImageGenerateRequest
     from app.services.credits import get_credit_cost
     from app.services.s3 import upload_image
@@ -670,12 +673,12 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     image_request = ImageGenerateRequest(
         prompt=story_abilities.effect_prompt(profile), aspect_ratio="16:9", allow_fallback=False
     )
-    problem = gemini_image_provider.validate_request(image_request)
+    problem = draw_provider(gemini_image_provider).validate_request(image_request)
     if problem:
         raise _error(422, "invalid_request", problem)
-    cost = get_credit_cost("image", "gemini")
+    cost = get_credit_cost("image", draw_provider_id())
     try:
-        image = await gemini_image_provider.generate_image(image_request, api_key)
+        image = await draw_provider(gemini_image_provider).generate_image(image_request, api_key)
     except Exception as exc:
         logger.warning(f"[RC3-WORLD] effect for {profile['abilityId']} failed", exc_info=True)
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
@@ -878,7 +881,7 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
             "backgroundId": request.background_id,
             "mediumImageRef": (medium or {}).get("imageRef") or None,
             "views": rc3_zone_views.pd_views(background),
-            "costUsd": get_credit_cost("image", "gemini"),
+            "costUsd": get_credit_cost("image", draw_provider_id()),
         }
     if not request.view_name:
         raise _error(422, "missing_fields", "Give the view a name")

@@ -211,6 +211,17 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("OPENAI_API_KEY", "LIVE_EVAL_OPENAI_API_KEY"),
     )
 
+    # 12-17 (owner: "ganti ke openAI khusus untuk generate image untuk keseluruhan step 1-7 hanya untuk alur text to
+    # video"): which model draws the text-to-video flow's pictures (RC3 Steps 1-7: keyframes, character and prop sheets
+    # the flow asks for, place sheets, states and views, effects). "auto" (default): OpenAI
+    # (``app.core.image_models.OPENAI_IMAGE_MODEL``) when ``openai_api_key`` is set, Gemini when it is not; "openai":
+    # always OpenAI; "gemini": always Gemini. Every other tool keeps Gemini whatever this says (image and background
+    # generators, anime backgrounds, 3D render, manga, colorizer, inpaint, storyboard-editor, webtoon-reframe), and
+    # text and vision checks stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
+    image_draw_provider: str = "auto"
+    # OpenAI image quality when it draws: "low", "medium", "high" (the benchmark's).
+    openai_image_quality: str = "high"
+
     # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
     anthropic_api_key: str = ""
 

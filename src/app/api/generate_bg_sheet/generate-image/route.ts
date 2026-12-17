@@ -3,6 +3,7 @@ import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
+import { callOpenAIImage, drawsWithOpenAI, FLOW_HEADER, OPENAI_IMAGE_MODEL } from "@/lib/ai/openaiImage";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -113,6 +114,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
 
+    const negatives = negativePrompt?.trim()
+      ? `${negativePrompt.trim()}, ${BASE_NEGATIVE_PROMPT}`
+      : BASE_NEGATIVE_PROMPT;
+
+    // 12-17: the text-to-video flow's place sheets are drawn by OpenAI (only that flow: its page sends the
+    // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
+    // avoid. One attempt, no retry.
+    if (drawsWithOpenAI(request.headers.get(FLOW_HEADER))) {
+      const reply = await callOpenAIImage({
+        contents: `${prompt}\n\nDo not include any of these: ${negatives}`,
+        config: { imageConfig: { aspectRatio } },
+      });
+      const imageBase64 = reply.candidates[0].content.parts[0].inlineData.data;
+      await recordImageCredit({ jobType: "background", providerId: "openai" });
+      return NextResponse.json({
+        imageBase64,
+        promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, OPENAI_IMAGE_MODEL, 'bg-generate-image'),
+      });
+    }
+
     const apiKey = process.env.MODELSLAB_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
@@ -127,9 +148,7 @@ export async function POST(request: NextRequest) {
       key: apiKey,
       model_id: MODEL_ID,
       prompt,
-      negative_prompt: negativePrompt?.trim()
-        ? `${negativePrompt.trim()}, ${BASE_NEGATIVE_PROMPT}`
-        : BASE_NEGATIVE_PROMPT,
+      negative_prompt: negatives,
       width,
       height,
       samples: "1",

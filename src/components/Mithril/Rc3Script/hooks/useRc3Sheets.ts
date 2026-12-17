@@ -70,6 +70,7 @@ import {
 import { buildRc3SheetRows, copyOutdated, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
+import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
 
 /**
  * RC3 sheets step (#991 D7). Creates the prop / background entries the approved script names,
@@ -1048,7 +1049,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // 12-17: the text-to-video flow's mark: its sheets are drawn by OpenAI.
+      headers: { 'Content-Type': 'application/json', [FLOW_HEADER]: TEXT_TO_VIDEO },
       body: JSON.stringify({
         projectId: pid,
         propId: docId,
@@ -1098,7 +1100,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const request = async (prompt: string) => {
       const response = await fetch('/api/generate_bg_sheet/generate-image', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // 12-17: the text-to-video flow's mark (a header, so the request body is as before): its pictures are drawn by OpenAI.
+        headers: { 'Content-Type': 'application/json', [FLOW_HEADER]: TEXT_TO_VIDEO },
         body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt }),
       });
       const body = (await response.json()) as {
