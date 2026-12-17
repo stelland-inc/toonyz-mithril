@@ -166,6 +166,28 @@ export function useRc3FrameOrchestrator({
     [projectId, runId, directionId, storyboardId]
   );
 
+  /**
+   * Slice 5: accept the shot's current picture as it is against its fact check, with the owner's reason. No model call,
+   * no cost; the card updates from its frame subscription. Resolves to an error to show, or null.
+   */
+  const acceptFacts = useCallback(
+    async (shotId: string, imageKey: string, reason: string): Promise<string | null> => {
+      try {
+        const response = await fetch('/api/rc3-frame/orchestrator/accept-facts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId, runId, directionId, storyboardId, shotId, imageKey, reason }),
+        });
+        if (response.ok) return null;
+        const data = await response.json().catch(() => ({}));
+        return typeof data.error === 'string' && data.error ? data.error : 'Failed to accept the picture';
+      } catch (error) {
+        return error instanceof Error ? error.message : 'Unknown error';
+      }
+    },
+    [projectId, runId, directionId, storyboardId]
+  );
+
   const cancelJob = useCallback(async (jobId: string): Promise<{ success: boolean; error?: string }> => {
     try {
       const response = await fetch('/api/rc3-frame/orchestrator/cancel', {
@@ -189,6 +211,7 @@ export function useRc3FrameOrchestrator({
 
   return {
     submitJob,
+    acceptFacts,
     cancelJob,
     pendingCompletedUpdates,
     clearPendingUpdates,

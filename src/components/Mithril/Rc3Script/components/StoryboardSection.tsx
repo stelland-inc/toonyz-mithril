@@ -63,6 +63,7 @@ import { frameApprovalLabels } from "../utils/revision";
 import { StoryboardFrameHistory, type Rc3FrameRestoreApi } from "./StoryboardFrameHistory";
 import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Reading";
 import { VisualQaLine } from "./VisualQaLine";
+import { VisualFactsLine } from "./VisualFactsLine";
 import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
 import {
   StoryboardEditErrors,
@@ -194,6 +195,8 @@ interface FrameCardProps {
   assetSources: Record<string, Rc3AssetSource> | undefined;
   /** #1037 D9: each shot's on-screen texts now; undefined for a run that never had the feature. */
   sceneTexts: Record<string, Rc3SceneTexts> | undefined;
+  /** Slice 5: accept the shot's current picture as it is against its fact check; resolves to an error or null. */
+  onAcceptFacts?: (shotId: string, imageKey: string, reason: string) => Promise<string | null>;
 }
 
 /** Whether a "redraw from here" that reaches this shot draws it (the server's rule, `rc3_keyframe_start.takes`). */
@@ -236,6 +239,7 @@ function FrameCard({
   directionChanged,
   assetSources,
   sceneTexts,
+  onAcceptFacts,
 }: FrameCardProps) {
   const { t } = useLanguage();
   const [approving, setApproving] = useState(false);
@@ -380,6 +384,14 @@ function FrameCard({
           )}
           {status === "done" && <ContractRemovedLine contract={frame?.renderContract} shotId={shotId} />}
           {status === "done" && <VisualQaLine check={frame?.visualQa} testId={`frame-qa-${shotId}`} />}
+          {status === "done" && (
+            <VisualFactsLine
+              facts={frame?.visualFacts}
+              imageKey={frame?.imageKey}
+              testId={`frame-facts-${shotId}`}
+              onAccept={onAcceptFacts && frame?.imageKey ? (why) => onAcceptFacts(shotId, frame.imageKey as string, why) : undefined}
+            />
+          )}
           {status === "done" && <RoomWarningsLine trace={frame?.envTrace} testId={`frame-room-${shotId}`} hide={shotReasons ? REASON_WARNINGS : undefined} />}
           {status === "done" && <FrameReasonsList reasons={reasons} testId={`frame-reasons-${shotId}`} />}
           {status === "done" && frame?.redrawnFor && frame.redrawnFor.length > 0 && (
@@ -745,7 +757,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     }
   }, [t]);
 
-  const { submitJob, pendingCompletedUpdates, clearPendingUpdates } = useRc3FrameOrchestrator({
+  const { submitJob, acceptFacts, pendingCompletedUpdates, clearPendingUpdates } = useRc3FrameOrchestrator({
     projectId,
     runId: run.id,
     directionId: direction.id,
@@ -1241,6 +1253,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   directionChanged={directionChangedShots.has(storyboardFrame.shot_id)}
                   assetSources={assetSources}
                   sceneTexts={sceneTexts}
+                  onAcceptFacts={acceptFacts}
                 />
               ))}
             </ul>

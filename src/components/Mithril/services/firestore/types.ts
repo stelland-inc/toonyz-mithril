@@ -3502,6 +3502,29 @@ export interface Rc3VisualQa {
   costUsd?: number | null;
 }
 
+/** Fact authority, Slice 5: one approved fact the keyframe was found to contradict (door swing, hinge, hair, ...). */
+export interface Rc3VisualFactsFinding {
+  id: string;
+  kind: string;
+  severity?: 'hard' | 'soft';
+  question?: string;
+  expected?: string | string[];
+  seen?: string;
+  correction?: string;
+  subject?: string | null;
+}
+
+/**
+ * Fact authority, Slice 5: the keyframe checked against the approved facts. `owner_review` and `unchecked` hold the
+ * video until the picture is drawn again or the owner accepts it as it is (`ownerAccepted`, tied to that picture).
+ */
+export interface Rc3VisualFacts {
+  status: 'passed' | 'redraw' | 'owner_review' | 'unchecked';
+  findings?: Rc3VisualFactsFinding[];
+  error?: string | null;
+  ownerAccepted?: { imageKey: string; reason: string; by?: string; at?: string } | null;
+}
+
 export interface Rc3ClipChecks {
   /** Seconds of scene changes inside the clip. */
   cuts: number[];
@@ -4023,6 +4046,8 @@ export interface Rc3Frame {
   envTrace?: Rc3EnvTrace | null;
   /** Batch 6 (warn-only): the drawn keyframe checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Slice 5: the drawn keyframe checked against the approved facts. */
+  visualFacts?: Rc3VisualFacts | null;
   /** Batch 15: the corrections this draw was made with, when the plan check redrew it. */
   redrawnFor?: string[] | null;
   /** The shot id (doc id). */

@@ -200,3 +200,19 @@ describe('useRc3FrameOrchestrator', () => {
     expect(await result.current.cancelJob('j1')).toEqual({ success: false, error: 'nope' });
   });
 });
+
+describe('useRc3FrameOrchestrator.acceptFacts (Slice 5)', () => {
+  it('posts the ids, the picture and the reason, and returns null or the error to show', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ownerAccepted: {} }) })
+      .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Say why this picture is accepted as it is' }) })
+      .mockRejectedValueOnce(new Error('offline'));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useRc3FrameOrchestrator(scope));
+    expect(await result.current.acceptFacts('SH1', 'k1', 'fine')).toBeNull();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-frame/orchestrator/accept-facts');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...scope, shotId: 'SH1', imageKey: 'k1', reason: 'fine' });
+    expect(await result.current.acceptFacts('SH1', 'k1', 'fine')).toBe('Say why this picture is accepted as it is');
+    expect(await result.current.acceptFacts('SH1', 'k1', 'fine')).toBe('offline');
+  });
+});

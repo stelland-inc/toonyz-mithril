@@ -56,9 +56,11 @@ vi.mock('../hooks/useRc3StoryboardOrchestrator', () => ({
     clearPendingUpdates: vi.fn(),
   }),
 }));
+const mockAcceptFacts = vi.hoisted(() => vi.fn(async () => null as string | null));
 vi.mock('../hooks/useRc3FrameOrchestrator', () => ({
   useRc3FrameOrchestrator: () => ({
     submitJob: mockSubmitFrame,
+    acceptFacts: mockAcceptFacts,
     cancelJob: vi.fn(),
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
@@ -274,6 +276,28 @@ describe('StoryboardSection', () => {
     renderSection();
     expect(screen.getByTestId('frame-qa-SH1').textContent).toContain('Is Mira wearing a grey hoodie?');
     expect(screen.queryByTestId('frame-qa-SH2')).toBeNull();
+  });
+
+  it('shows the fact check of a drawn frame beside the plan check, and accepts the picture with a reason (Slice 5)', async () => {
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, {
+          visualQa: { media: 'keyframe', model: 'gemini-2.5-flash', level: 'ok', asked: 19, passed: 19, unsure: 0, findings: [] },
+          visualFacts: {
+            status: 'owner_review',
+            findings: [{ id: 'q4', kind: 'fact_hair_colour', severity: 'hard', seen: 'Mira has brown hair', correction: 'black hair' }],
+          },
+        }),
+        frame('SH2', 1, { visualFacts: { status: 'passed', findings: [] } }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('frame-facts-SH1').dataset.status).toBe('owner_review'); // not only "19 of 19 passed"
+    expect(screen.getByTestId('frame-facts-SH2').dataset.status).toBe('passed');
+    fireEvent.change(screen.getByTestId('frame-facts-SH1-reason'), { target: { value: 'fine for this shot' } });
+    fireEvent.click(screen.getByTestId('frame-facts-SH1-accept'));
+    await waitFor(() => expect(mockAcceptFacts).toHaveBeenCalledWith('SH1', expect.any(String), 'fine for this shot'));
   });
 
   it('says a waiting frame is drawn after the previous shot, and which shot a drawn one followed (batch 3)', () => {
