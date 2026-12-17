@@ -21,7 +21,7 @@ def load(name: str) -> dict[str, Any]:
     return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def script_from_plan(plan: dict[str, Any], story_pack: dict[str, Any]) -> dict[str, Any]:
+def script_from_plan(plan: dict[str, Any], story_pack: dict[str, Any], *, tags: bool = False) -> dict[str, Any]:
     beats = {b["beat_id"]: b for b in plan["beats"]}
     entity_ids = {e["entity_id"] for e in story_pack["entities"]}
     location = story_pack["locations"][0]["location_id"]
@@ -49,6 +49,7 @@ def script_from_plan(plan: dict[str, Any], story_pack: dict[str, Any]) -> dict[s
                 "purpose": part["reason"],
                 "estimated_duration_sec": part["seconds"],
                 "beats": script_beats,
+                **({"narrative_beat_ids": list(part["beat_ids"])} if tags else {}),
             }
         )
     return {"scenes": scenes, "adaptation_changes": []}

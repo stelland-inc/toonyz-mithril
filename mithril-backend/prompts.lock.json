@@ -156,11 +156,11 @@
     "version": "v6-en"
   },
   "rc3_adaptation_script_canon_narrative": {
-    "hash": "7e4c822f8b17",
+    "hash": "1277c0985451",
     "version": "v6.narrative-v1"
   },
   "rc3_adaptation_script_canon_narrative_en": {
-    "hash": "1c698dad14a4",
+    "hash": "8fc37662fb9e",
     "version": "v6.narrative-v1-en"
   },
   "rc3_adaptation_script_en": {
@@ -168,11 +168,11 @@
     "version": "v10-en"
   },
   "rc3_adaptation_script_narrative": {
-    "hash": "571c23041a89",
+    "hash": "7c7deb2f62db",
     "version": "v10.narrative-v1"
   },
   "rc3_adaptation_script_narrative_en": {
-    "hash": "52c752229bcb",
+    "hash": "01c9b6c9fc5e",
     "version": "v10.narrative-v1-en"
   },
   "rc3_correction_label": {

@@ -385,7 +385,10 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
     provider = get_llm_provider(provider_id)
 
-    async def ask(template: Any, stage: str, schema_name: str, file_name: str, payload: dict[str, Any]) -> Any:
+    async def ask(
+        template: Any, stage: str, schema_name: str, file_name: str, payload: dict[str, Any], **schema_override: Any
+    ) -> Any:
+        # Stream B: ``schema_override`` (schema=, validator=) only with a narrative plan; never otherwise.
         return await call_stage(
             recorder,
             provider=provider,
@@ -397,6 +400,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             schema_name=schema_name,
             file_name=file_name,
             payload=payload,
+            **schema_override,
         )
 
     from app.runtime import progress

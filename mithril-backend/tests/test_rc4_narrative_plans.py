@@ -8,6 +8,7 @@ revelation, and an emotional, non-physical climax. Lengths 30, 60, 90, 120 and 1
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -215,3 +216,66 @@ def test_a_plan_without_refs_is_unchecked_not_missing():
         {"source_refs": ["P0001"], "event_refs": []}]}]}
     result = post_check.check(plan, script, 30, None)
     assert result["warnings"] == [] and len(result["unchecked"]) == len(plan.beats)
+
+
+# --- 02's own scene tags (switch on) ---------------------------------------------------------------------------------
+
+
+def test_the_tagged_schema_adds_one_optional_field_and_leaves_the_package_schema():
+    from app.core import rc3_script
+    from app.services.rc4_narrative import scene_tags
+
+    before = (json.dumps(rc3_script.full_schema("adaptation")), json.dumps(rc3_script.gemini_schema("adaptation")))
+    for provider_id, base in (("gemini", rc3_script.gemini_schema), ("openai", rc3_script.full_schema)):
+        tagged = scene_tags.tagged_schema(provider_id)
+        items = tagged["$defs"]["payload"]["properties"]["scenes"]["items"]
+        assert items["properties"].pop("narrative_beat_ids")["type"] == "array"
+        assert tagged == base("adaptation"), "only the one optional field differs"
+    after = (json.dumps(rc3_script.full_schema("adaptation")), json.dumps(rc3_script.gemini_schema("adaptation")))
+    assert before == after
+
+
+def test_tagged_replies_are_checked_like_the_package_ones():
+    from app.services.rc4_narrative import scene_tags
+
+    doc = load("action_bridge_60s")
+    reply = {"status": "ready", "payload": script_from_plan(doc["plan"], doc["story"]["story_pack"], tags=True),
+             "issues": []}
+    assert scene_tags.validate_tagged(reply) == []
+    reply["payload"]["scenes"][0]["narrative_beat_ids"] = "B001"
+    reply["payload"]["scenes"][1]["extra"] = 1
+    errors = scene_tags.validate_tagged(reply)
+    assert "SCHEMA:$.payload.scenes[0].narrative_beat_ids" in errors
+    assert any(e.startswith("SCHEMA:$.payload.scenes[1]") for e in errors), "other extra fields are still refused"
+
+
+def test_tags_come_off_the_script():
+    from app.services.rc4_narrative import scene_tags
+
+    doc = load("short_paper_crane_30s")
+    script = script_from_plan(doc["plan"], doc["story"]["story_pack"], tags=True)
+    script["scenes"][0]["narrative_beat_ids"] = ["B001", "B001", "", 3]
+    script["scenes"][1]["narrative_beat_ids"] = []
+    tags = scene_tags.pop_tags(script)
+    assert tags["SC1"] == ["B001"] and "SC2" not in tags
+    assert script == script_from_plan(doc["plan"], doc["story"]["story_pack"])
+
+
+def test_tags_win_over_matching_and_bad_tags_are_ignored():
+    doc = load("emotional_radio_30s")
+    plan = NarrativePlan.model_validate(doc["plan"])
+    script = script_from_plan(doc["plan"], doc["story"]["story_pack"])
+    climax = plan.climax.beat_id
+    # 02 says the first scene shows the climax too, names a beat the plan does not have, and a scene that is gone.
+    tags = {"SC1": [climax, "B999"], "SC99": ["B001"]}
+    result = post_check.check(plan, script, 30, None, tags)
+    assert result["beatScenes"][climax] == ["SC1"] and result["beatSources"][climax] == "tagged"
+    assert "B999" not in result["beatScenes"]
+    assert result["beatSources"]["B001"] == "matched", "a tag on a scene the script lacks does not count"
+    # Tags that put every resolution scene before the climax are flagged.
+    last = script["scenes"][-1]["scene_id"]
+    first = script["scenes"][0]["scene_id"]
+    resolution = [b for b in plan.structure.resolution]
+    flipped = {first: resolution, last: [climax]}
+    codes = {w["code"] for w in post_check.check(plan, script, 30, None, flipped)["warnings"]}
+    assert codes == {post_check.RESOLUTION_BEFORE_CLIMAX}

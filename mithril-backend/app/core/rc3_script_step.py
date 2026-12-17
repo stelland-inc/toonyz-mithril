@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 # ask(template, stage, schema_name, file_name, payload) -> the schema-valid reply; raises RunStoppedError on failure.
 Ask = Callable[[Any, str, str, str, dict[str, Any]], Awaitable[dict[str, Any]]]
+# Stream B: with a narrative plan, 02's ask is also given ``schema=`` and ``validator=`` (the package schema plus the
+# optional scene tag field, ``rc4_narrative.scene_tags``); without one it is called exactly as above.
 
 STORY_STAGE = ("rc3_story_understanding", "story", "01_story_understanding.json")
 SCRIPT_STAGE = ("rc3_adaptation_script", "adaptation", "02_adaptation_script.json")
@@ -229,12 +231,31 @@ def _with_plan_events(contract: dict[str, Any], plan: NarrativePlan) -> dict[str
     return {**contract, "required_events": present + extra} if extra else contract
 
 
-def _narrative_check(plan: NarrativePlan, script: dict[str, Any], brief: dict[str, Any], digest: str) -> dict[str, Any]:
+def _tagged_call(provider_id: str) -> dict[str, Any]:
+    """Stream B: 02's schema with the optional scene tag field, and the check that sets the tags aside."""
+    from app.services.rc4_narrative.scene_tags import tagged_schema, validate_tagged
+
+    return {"schema": tagged_schema(provider_id), "validator": validate_tagged}
+
+
+def _pop_scene_tags(script: Any) -> dict[str, list[str]]:
+    from app.services.rc4_narrative.scene_tags import pop_tags
+
+    return pop_tags(script)
+
+
+def _narrative_check(
+    plan: NarrativePlan,
+    script: dict[str, Any],
+    brief: dict[str, Any],
+    digest: str,
+    scene_tags: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
     """Stream B: ``{"narrativeCheck": …}``, the script against its plan (warn-only). Fail-open: {} when it raises."""
     try:
         from app.services.rc4_narrative.post_check import check
 
-        return {"narrativeCheck": check(plan, script, brief.get("target_duration_sec"), digest)}
+        return {"narrativeCheck": check(plan, script, brief.get("target_duration_sec"), digest, scene_tags)}
     except Exception:
         logger.warning("[RC3-SCRIPT] the narrative check failed; the run goes on without it", exc_info=True)
         return {}
@@ -280,6 +301,7 @@ async def adapt(
             **({"narrative_plan": _plan_view(plan)} if plan is not None else {}),
             **prepared.canon_input,
         },
+        **(_tagged_call(inputs.provider_id) if plan is not None else {}),
     )
     script_issues = reply["issues"]
     if reply["status"] == "blocked":
@@ -294,6 +316,8 @@ async def adapt(
 
     if on_checking is not None:
         await on_checking()
+    # Stream B: the plan beat tags come off the scenes first, so every later step sees the package's script shape.
+    scene_tags = _pop_scene_tags(reply["payload"]) if plan is not None else {}
     script, repairs = rc3_script.repair_unnamed_speakers(reply["payload"])
     voiceover_repairs: list[dict[str, Any]] = []
     if not rc3_script.voiceover_allowed(brief, switches.voiceover):
@@ -343,6 +367,6 @@ async def adapt(
         **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
         **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
         **await _source_checks(inputs, prepared, story_pack, script, views["scriptDigest"]),
-        **(_narrative_check(plan, script, brief, views["scriptDigest"]) if plan is not None else {}),
+        **(_narrative_check(plan, script, brief, views["scriptDigest"], scene_tags) if plan is not None else {}),
     }
     return Adapted(blocked=False, fields=fields, check_errors=check_errors, script_digest=views["scriptDigest"])

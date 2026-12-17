@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core import rc3_script_step
+from app.core import rc3_script, rc3_script_step
 from app.core.rc3_switches import ScriptSwitches
 from app.models.job import JobStatus, JobType
 from app.prompts.rc3_script_narrative import (
@@ -68,13 +68,16 @@ def _inputs(doc, plan=None, template=ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT):
     )
 
 
-async def _adapt(doc, inputs):
+async def _adapt(doc, inputs, *, tags=False):
     sent = []
-    script = script_from_plan(doc["plan"], doc["story"]["story_pack"])
+    script = script_from_plan(doc["plan"], doc["story"]["story_pack"], tags=tags)
 
-    async def ask(template, stage, schema_name, file_name, payload):
-        sent.append({"template": template, "payload": copy.deepcopy(payload)})
-        return {"status": "ready", "payload": copy.deepcopy(script), "issues": []}
+    async def ask(template, stage, schema_name, file_name, payload, **override):
+        sent.append({"template": template, "payload": copy.deepcopy(payload), "override": override})
+        reply = {"status": "ready", "payload": copy.deepcopy(script), "issues": []}
+        if "validator" in override:
+            assert override["validator"](reply) == []
+        return reply
 
     prepared = rc3_script_step.prepare(inputs)
     understood = rc3_script_step.Understood(blocked=False, fields={}, story_pack=doc["story"]["story_pack"])
@@ -88,6 +91,7 @@ async def test_off_the_02_request_is_the_base_request(name):
     doc = load(name)
     sent, adapted = await _adapt(doc, _inputs(doc))
     assert sent["template"] is ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+    assert sent["override"] == {}, "02 is asked exactly as before: the package schema, no extra argument"
     assert list(sent["payload"]) == BASE_PAYLOAD_KEYS
     assert sent["payload"]["editorial_contract"]["required_events"] == []
     assert "narrativeCheck" not in adapted.fields
@@ -121,6 +125,28 @@ async def test_on_the_02_request_carries_the_plan(name):
     assert contract["required_events"] and set(contract["required_events"]) <= set(base_contract["event_ids"])
     check = adapted.fields["narrativeCheck"]
     assert check["warnings"] == [] and check["scriptDigest"] == adapted.script_digest
+    assert set(check["beatSources"].values()) == {"matched"}, "02 tagged nothing: every beat is matched by its refs"
+    tag_schema = sent["override"]["schema"]
+    scene = tag_schema["$defs"]["payload"]["properties"]["scenes"]["items"]
+    assert "narrative_beat_ids" in scene["properties"] and "narrative_beat_ids" not in scene["required"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", STORIES)
+async def test_on_the_scene_tags_map_the_beats_and_leave_the_script(name):
+    doc = load(name)
+    plan = NarrativePlan.model_validate(doc["plan"])
+    template = narrative_script_template(ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT)
+    _, tagged = await _adapt(doc, _inputs(doc, plan, template), tags=True)
+    _, untagged = await _adapt(doc, _inputs(doc, plan, template))
+    check = tagged.fields["narrativeCheck"]
+    assert check["warnings"] == []
+    on_screen = {b for part in doc["plan"]["adaptation"]["allocation"] for b in part["beat_ids"]}
+    assert {b for b, how in check["beatSources"].items() if how == "tagged"} == on_screen
+    assert check["beatScenes"][plan.climax.beat_id]
+    # The tags are taken off: the stored script (and its digest) is the untagged one.
+    assert tagged.script_digest == untagged.script_digest
+    assert "narrative_beat_ids" not in json.dumps(tagged.fields, ensure_ascii=False).replace('"beatSources"', "")
 
 
 # --- the handler ---------------------------------------------------------------------------------------------------------
@@ -233,9 +259,10 @@ def env(monkeypatch):
     return setup
 
 
-def _replies(doc):
+def _replies(doc, *, tags=False):
     story = {"status": "ready", "payload": doc["story"]["story_pack"], "issues": []}
-    script = {"status": "ready", "payload": script_from_plan(doc["plan"], doc["story"]["story_pack"]), "issues": []}
+    script = {"status": "ready", "payload": script_from_plan(doc["plan"], doc["story"]["story_pack"], tags=tags),
+              "issues": []}
     return story, script
 
 
@@ -243,6 +270,14 @@ async def _run(state, replies, switch, monkeypatch):
     monkeypatch.setattr(handler.settings, "rc4_narrative_plan_enabled", switch)
     state.provider = FakeProvider(replies)
     return await handler.process_rc3_script("job-1")
+
+
+def _no_tags_outside_the_calls(state):
+    """The stored script (run doc ``script``, ``views``, ...) has the package's shape; only the 02 call record keeps
+    the reply as it came."""
+    doc = {k: v for k, v in state.runs.doc.items() if k != "calls"}
+    assert doc["script"]["scenes"] and "narrative_beat_ids" not in json.dumps(doc, ensure_ascii=False)
+    assert "narrative_beat_ids" in json.dumps(state.uploads["rc3/proj-1/job-1/02_adaptation_script.json"])
 
 
 @pytest.mark.asyncio
@@ -257,15 +292,18 @@ async def test_off_runs_01_and_02_only_and_writes_nothing_new(env, monkeypatch):
     second = state.provider.calls[1]
     assert second["system_instruction"] == ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT.render()
     assert list(json.loads(second["prompt"])) == BASE_PAYLOAD_KEYS
+    assert second["schema"] == rc3_script.gemini_schema("adaptation"), "the package schema, unchanged"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", STORIES)
 async def test_on_the_plan_is_made_stored_sent_and_checked(env, monkeypatch, name):
     state = env(name)
-    story, script = _replies(state.doc)
+    story, script = _replies(state.doc, tags=True)
     result = await _run(state, [story, state.doc["plan"], script], True, monkeypatch)
     assert result["run_status"] == "ready" and state.queue.failures == []
+    assert "narrative_beat_ids" in json.dumps(state.provider.calls[2]["schema"])
+    _no_tags_outside_the_calls(state)
     calls = state.provider.calls
     assert len(calls) == 3 and len(state.rows) == 3, "the analysis is booked like the other calls"
     assert calls[1]["model"] == "gemini-narrative-test"
@@ -281,6 +319,7 @@ async def test_on_the_plan_is_made_stored_sent_and_checked(env, monkeypatch, nam
     assert await store.load_narrative_plan("proj-1", "job-1") == NarrativePlan.model_validate(state.doc["plan"])
     check = state.runs.doc["narrativeCheck"]
     assert check["warnings"] == [] and check["scriptDigest"] == state.runs.doc["views"]["scriptDigest"]
+    assert "tagged" in check["beatSources"].values()
     assert await store.load_beat_scenes("proj-1", "job-1") == check["beatScenes"]
 
 
@@ -304,6 +343,7 @@ async def test_a_failed_analysis_sends_02_exactly_as_off(env, monkeypatch, failu
     on_request = state.provider.calls[-1]
     assert on_request["system_instruction"] == off_request["system_instruction"]
     assert on_request["prompt"] == off_request["prompt"], "02's request is byte-identical to the switch-off one"
+    assert on_request["schema"] == off_request["schema"]
     record = state.runs.doc["narrativePlan"]
     assert record["status"] == "fallback"
     assert record["reason"] == ("call_failed" if failure == "provider" else "still_invalid")

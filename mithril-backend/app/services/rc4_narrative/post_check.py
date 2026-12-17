@@ -1,9 +1,11 @@
 """The script against its narrative plan (warn-only): did 02 tell the story the plan decided on?
 
-Deterministic, no model call. The script's beats never name plan beats (the 02 schema is the package's and has no
-field for it), so a plan beat is matched to script scenes by where it happens in the source: a script beat that cites
-one of the plan beat's paragraphs (``source_refs``) shows it; a plan beat with no paragraphs falls back to its StoryPack
-events (``event_refs``). A plan beat with neither cannot be checked and is listed as such, never as missing.
+Deterministic, no model call. 02 tags each scene with the plan beats it shows (``narrative_beat_ids``, taken off the
+script by ``scene_tags.pop_tags``): a plan beat some scene is tagged with is shown by those scenes (``beatSources``
+"tagged"). A beat no scene is tagged with, or every beat when 02 tagged nothing, is matched by where it happens in the
+source (``"matched"``): a script beat that cites one of the plan beat's paragraphs (``source_refs``) shows it; a plan
+beat with no paragraphs falls back to its StoryPack events (``event_refs``). A plan beat with neither cannot be checked
+and is listed as such, never as missing. A tag naming an unknown beat or a scene the script no longer has is ignored.
 
 Checked:
 - every critical or must-preserve on-screen beat appears (``BEAT_MISSING``);
@@ -48,12 +50,28 @@ def _scene_refs(script: dict[str, Any]) -> list[tuple[str, set[str], set[str]]]:
     return out
 
 
-def beat_scenes(plan: NarrativePlan, script: dict[str, Any]) -> tuple[dict[str, list[str]], list[str]]:
-    """``({plan beat id: [script scene ids]}, [plan beat ids that cannot be checked])`` for every plan beat."""
+def beat_scenes(
+    plan: NarrativePlan, script: dict[str, Any], scene_tags: dict[str, list[str]] | None = None
+) -> tuple[dict[str, list[str]], list[str], dict[str, str]]:
+    """``({plan beat id: [script scene ids]}, [beat ids that cannot be checked], {beat id: "tagged" | "matched"})``.
+
+    ``scene_tags`` is 02's own ``{scene id: [plan beat ids]}``; a beat it names wins over matching by refs."""
     scenes = _scene_refs(script)
+    scene_ids = [s[0] for s in scenes]
+    known = {b.beat_id for b in plan.beats}
+    tagged: dict[str, list[str]] = {}
+    for scene_id in scene_ids:
+        for bid in (scene_tags or {}).get(scene_id, []):
+            if bid in known and scene_id not in tagged.setdefault(bid, []):
+                tagged[bid].append(scene_id)
     found: dict[str, list[str]] = {}
     unknown: list[str] = []
+    sources: dict[str, str] = {}
     for beat in plan.beats:
+        if beat.beat_id in tagged:
+            found[beat.beat_id] = tagged[beat.beat_id]
+            sources[beat.beat_id] = "tagged"
+            continue
         if beat.source_refs:
             wanted, index = set(beat.source_refs), 1
         elif beat.event_refs:
@@ -62,12 +80,19 @@ def beat_scenes(plan: NarrativePlan, script: dict[str, Any]) -> tuple[dict[str, 
             unknown.append(beat.beat_id)
             continue
         found[beat.beat_id] = [s[0] for s in scenes if s[index] & wanted]
-    return found, unknown
+        sources[beat.beat_id] = "matched"
+    return found, unknown, sources
 
 
-def check(plan: NarrativePlan, script: dict[str, Any], target_sec: Any, script_digest: str | None) -> dict[str, Any]:
-    """The ``narrativeCheck`` record for ``script`` against ``plan``."""
-    mapping, unknown = beat_scenes(plan, script)
+def check(
+    plan: NarrativePlan,
+    script: dict[str, Any],
+    target_sec: Any,
+    script_digest: str | None,
+    scene_tags: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    """The ``narrativeCheck`` record for ``script`` against ``plan`` (``scene_tags``: 02's own, see ``beat_scenes``)."""
+    mapping, unknown, sources = beat_scenes(plan, script, scene_tags)
     shown = on_screen_ids(plan)
     by_id = {b.beat_id: b for b in plan.beats}
     order = {sid: i for i, (sid, _, _) in enumerate(_scene_refs(script))}
@@ -117,6 +142,7 @@ def check(plan: NarrativePlan, script: dict[str, Any], target_sec: Any, script_d
         "scriptDigest": script_digest,
         "warnings": warnings,
         "beatScenes": mapping,
+        "beatSources": sources,
         "unchecked": unknown,
         "totalSec": total,
         "targetSec": target,

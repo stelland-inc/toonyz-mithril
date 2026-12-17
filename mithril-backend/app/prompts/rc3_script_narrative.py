@@ -5,7 +5,8 @@ template the handler chose, only when ``rc4_narrative_plan_enabled`` is on and a
 carries ``narrative_plan`` (``app/services/rc4_narrative/prompt_view.py``). Without a plan the template and the payload
 are exactly the switch-off ones. The package files stay byte-identical.
 
-The block tells 02 to follow the plan's on-screen beats, their order and the seconds per part; to keep the climax and
+The block also asks 02 to tag each scene with the plan beats it shows (``narrative_beat_ids``, the one field the
+switch-on 02 schema adds: ``app/services/rc4_narrative/scene_tags.py``). The block tells 02 to follow the plan's on-screen beats, their order and the seconds per part; to keep the climax and
 the resolution as real beats; to carry a dropped beat's function; to keep each character's knowledge in step with the
 plan; and that the source and StoryPack stay the facts. ``with_narrative_plan`` wraps a 02 template: same text plus the
 block, its own ID and version, a hash covering both. The English sibling comes from ``rc3_english`` as for every 02
@@ -30,7 +31,8 @@ _LINES = (
     "여러 개가 될 수 있다. compressed에 묶인 비트들은 into가 말하는 한 순간으로 합쳐 보여준다. on_screen에 없는 사건을 "
     "새로 장면으로 만들지 않는다.",
     "- 각 on_screen 비트의 source_refs와 event_refs를 그 비트를 담은 script beats의 source_refs·event_refs에 사용한다"
-    "(제공된 ID만). 계획의 비트 ID(B001 등)는 script 어디에도 쓰지 않는다.",
+    "(제공된 ID만). 각 scene의 narrative_beat_ids에는 그 장면이 보여주는 on_screen 비트의 beat_id(B001 등)를 모두 "
+    "적는다. compressed로 합친 비트는 묶인 비트를 모두 적는다. 계획의 비트 ID는 narrative_beat_ids 밖에는 쓰지 않는다.",
     "- 장면의 estimated_duration_sec는 narrative_plan.parts의 초 배분을 따른다. 한 구간(part)의 비트를 담은 장면들의 "
     "합이 그 구간의 seconds에 가깝게, 모든 장면의 합이 brief.target_duration_sec에 맞게 정한다.",
     "- 클라이맥스(narrative_plan.climax)와 결말(part가 resolution인 비트)은 반드시 실제 beats로 존재해야 한다. "
