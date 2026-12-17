@@ -1919,8 +1919,11 @@ export function VideoSection({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {approved && !capValid && capText !== "" && (
-            <span className="text-sm text-status-draft">{t("rc3_video_cap_required")}</span>
+          {/* Handoff §5 Step 6: never a silently disabled Plan button; an empty limit says what is needed. */}
+          {approved && !capValid && (
+            <span id="video-cap-reason" role="status" className="text-sm text-status-draft" data-testid="video-cap-reason">
+              {t("rc3_video_cap_required")}
+            </span>
           )}
           {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
           {jobError && (
@@ -1939,6 +1942,9 @@ export function VideoSection({
               wrapperClassName="w-24"
               className="h-9 rounded-lg px-3 text-small tabular-nums [color-scheme:dark]"
               data-testid="video-cap-input"
+              data-fix-id="video-cap"
+              aria-invalid={approved && !capValid ? true : undefined}
+              aria-describedby={approved && !capValid ? "video-cap-reason" : undefined}
             />
           </label>
           {running && selected && (

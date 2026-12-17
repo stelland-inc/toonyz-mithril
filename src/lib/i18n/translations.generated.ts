@@ -2937,7 +2937,7 @@ export const TRANSLATIONS = {
   rc3_storyboard_call: { ko: "스토리보드 계획", en: "Storyboard planning" },
   rc3_video_title: { ko: "영상 계획", en: "Video plans" },
   rc3_video_cap_label: { ko: "비용 한도(USD)", en: "Cost limit (USD)" },
-  rc3_video_cap_required: { ko: "비용 한도를 0보다 크게 입력하세요", en: "Enter a cost limit above 0" },
+  rc3_video_cap_required: { ko: "영상 계획을 만들려면 0보다 큰 최대 예산을 입력하세요.", en: "Enter a maximum budget above 0 to plan the video." },
   rc3_video_build: { ko: "영상 계획 만들기", en: "Plan the video" },
   rc3_video_building: { ko: "계획 세우는 중…", en: "Planning…" },
   rc3_video_cancel: { ko: "계획 중지", en: "Stop planning" },
