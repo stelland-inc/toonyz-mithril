@@ -27,7 +27,8 @@ export type PaidKind =
   | 'sheet_draw'
   | 'image_draw'
   | 'picture_check'
-  | 'story_guide';
+  | 'story_guide'
+  | 'final_export';
 
 /** Backend p90 estimates in USD (credit_limit.py). Keep in step with that file. */
 export const PAID_ESTIMATE_USD = {
@@ -104,6 +105,9 @@ const RULES: Rule[] = [
   },
   { kind: 'clips', path: /^\/api\/rc3-clip\/orchestrator\/submit$/, quantity: shotCount },
   { kind: 'music', path: /^\/api\/rc3-music\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.music },
+  // The export lays the sound bed, Foley and voices when those are on (rc3_sound.lay_sound books the ElevenLabs
+  // cost); sounds made before are reused. The cost is not known before it runs.
+  { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
   { kind: 'voice_design', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'design' },
   { kind: 'voice_sample', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'reference' },
   { kind: 'voice_sample', path: /^\/api\/audio\/tts\/synthesize$/ },

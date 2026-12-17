@@ -6698,3 +6698,4 @@ rc3_storyboard_check_errors_plain,스토리보드 자동 검사 중 {n}개를 �
 error_job_failed_generic,이 작업을 끝내지 못했습니다. 다시 시도해 주세요.,,This could not be finished. Try again.,,,,,,
 error_provider_quota,그림·영상 서비스의 사용 한도에 걸려 끝내지 못했습니다. 잠시 후 다시 시도해 주세요.,,"The drawing or video service reached its usage limit, so this was not finished. Try again later.",,,,,,
 error_provider_timeout,서비스 응답이 너무 늦어 끝내지 못했습니다. 다시 시도해 주세요.,,"The service took too long to answer, so this was not finished. Try again.",,,,,,
+paid_kind_final_export,최종 편집본 내보내기 (효과음·배경음 포함),,Export the final cut (with its sound),,,,,,

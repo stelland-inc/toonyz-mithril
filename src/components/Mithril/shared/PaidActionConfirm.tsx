@@ -29,6 +29,7 @@ export const PAID_KIND_KEYS: Record<PaidKind, TranslationKey> = {
   image_draw: "paid_kind_image_draw",
   picture_check: "paid_kind_picture_check",
   story_guide: "paid_kind_story_guide",
+  final_export: "paid_kind_final_export",
 };
 
 interface Pending {

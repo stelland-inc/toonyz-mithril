@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { matchPaidRequest } from './paidActions';
+
+const post = (path: string, body: Record<string, unknown> = { projectId: 'p1' }) =>
+  matchPaidRequest(`http://localhost${path}`, 'POST', JSON.stringify(body))?.kind ?? null;
+
+describe('matchPaidRequest: every paid action the 7 steps can start waits for a yes', () => {
+  it.each([
+    ['Step 1 prepare the story', '/api/id-converter/orchestrator/submit', {}, 'story_prepare'],
+    ['Step 1 split the story', '/api/story-splitter/orchestrator/submit', {}, 'story_split'],
+    ['Step 2 write a script', '/api/rc3-script/orchestrator/submit', {}, 'script'],
+    ['Step 2 meaning review', '/api/rc3-semantic-review/orchestrator/submit', {}, 'meaning_review'],
+    ['Step 3 draw a character or prop sheet', '/api/prop-design/orchestrator/submit', {}, 'sheet_draw'],
+    ['Step 3 draw sheets in a batch', '/api/prop-design/orchestrator/batch', {}, 'sheet_draw'],
+    ['Step 3 draw a place sheet', '/api/bg/orchestrator/submit', {}, 'sheet_draw'],
+    ['Step 3 draw a place picture', '/api/generate_bg_sheet/generate-image', {}, 'sheet_draw'],
+    ['Step 3 draw state sheets', '/api/rc3-world/orchestrator', { action: 'stateSheets', decision: 'draw' }, 'image_draw'],
+    ['Step 3 draw place views', '/api/rc3-world/orchestrator', { action: 'backgroundViews', decision: 'draw' }, 'image_draw'],
+    ['Step 3 draw bible views', '/api/rc3-bible/views/draw', {}, 'image_draw'],
+    ['Step 3 design a voice', '/api/rc3-voice-bible/orchestrator', { action: 'design' }, 'voice_design'],
+    ['Step 3 voice sample', '/api/rc3-voice-bible/orchestrator', { action: 'reference' }, 'voice_sample'],
+    ['Step 3 speak a line', '/api/audio/tts/synthesize', {}, 'voice_sample'],
+    ['Step 3 face crops check', '/api/rc3-identity/crops', {}, 'picture_check'],
+    ['Step 3 read a place', '/api/rc3-places/read', {}, 'picture_check'],
+    ['Step 4 make the direction', '/api/rc3-direction/orchestrator/submit', {}, 'direction'],
+    ['Step 5 make the storyboard', '/api/rc3-storyboard/orchestrator/submit', {}, 'storyboard'],
+    ['Step 5 draw frames', '/api/rc3-frame/orchestrator/submit', { shotIds: ['S01_SH01'] }, 'keyframes'],
+    ['Step 5 start drawing', '/api/rc3-frame/orchestrator/start', {}, 'keyframes'],
+    ['Step 6 plan the video', '/api/rc3-video-request/orchestrator/submit', { budgetUsd: 5 }, 'video_plan'],
+    ['Step 6 make clips', '/api/rc3-clip/orchestrator/submit', { shotIds: ['S01_SH01'] }, 'clips'],
+    ['Step 7 make a music track', '/api/rc3-music/orchestrator/submit', {}, 'music'],
+    ['Step 7 export (may lay paid sound)', '/api/rc3-cut/orchestrator/submit', {}, 'final_export'],
+  ])('%s', (_label, path, body, kind) => {
+    expect(post(path, body as Record<string, unknown>)).toBe(kind);
+  });
+
+  it.each([
+    ['approving a script', '/api/rc3-approvals/script', {}],
+    ['reading world sheets', '/api/rc3-world/orchestrator', { action: 'stateSheets', decision: 'skip' }],
+    ['choosing a viewpoint (nothing is generated)', '/api/rc3-direction/orchestrator/viewpoint', {}],
+    ['restoring an earlier frame', '/api/rc3-frame/orchestrator/restore', {}],
+    ['continuing after review', '/api/rc3-review/orchestrator/continue', {}],
+    ['stopping a frame job', '/api/rc3-frame/orchestrator/cancel', {}],
+    ['accepting an export', '/api/rc3-cut/orchestrator/accept', {}],
+  ])('stays free: %s', (_label, path, body) => {
+    expect(post(path, body as Record<string, unknown>)).toBeNull();
+  });
+
+  it('never gates a read', () => {
+    expect(matchPaidRequest('/api/rc3-script/orchestrator/submit', 'GET', undefined)).toBeNull();
+  });
+
+  it('counts frames and prices them; carries the video budget as the cap', () => {
+    const frames = matchPaidRequest('/api/rc3-frame/orchestrator/submit', 'POST', JSON.stringify({ shotIds: ['a', 'b', 'c'] }));
+    expect(frames).toMatchObject({ quantity: 3, estimateUsd: 0.51 });
+    const plan = matchPaidRequest('/api/rc3-video-request/orchestrator/submit', 'POST', JSON.stringify({ budgetUsd: 4 }));
+    expect(plan?.capUsd).toBe(4);
+  });
+});

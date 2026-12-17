@@ -22,7 +22,8 @@ describe('matchPaidRequest', () => {
     expect(matchPaidRequest('/api/rc3-frame/orchestrator/cancel', 'POST', '{}')).toBeNull();
     expect(matchPaidRequest('/api/rc3-frame/orchestrator/readiness', 'POST', '{}')).toBeNull();
     expect(matchPaidRequest('/api/rc3-script/orchestrator/submit', 'GET', undefined)).toBeNull();
-    expect(matchPaidRequest('/api/rc3-cut/orchestrator/submit', 'POST', '{}')).toBeNull();
+    // The export can lay paid sound (rc3_sound.lay_sound), so it waits for a yes too; its price is not known before.
+    expect(matchPaidRequest('/api/rc3-cut/orchestrator/submit', 'POST', '{}')).toMatchObject({ kind: 'final_export', estimateUsd: null });
   });
 
   it('prices keyframes by the number of shots and reads a plan cap', () => {
