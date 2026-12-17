@@ -68,3 +68,19 @@ describe('story verdict (12-18)', () => {
     expect(screen.getByTestId('facts-verdict-story').textContent).toBe(t('rc3_story_label_unverified'));
   });
 });
+
+describe('a check that could not run (review 10)', () => {
+  it('reads "Story: not checked", never OK', () => {
+    const facts: Rc3VisualFacts = {
+      status: 'unchecked', error: 'no Gemini API key configured', findings: [], storySeverity: 'unchecked',
+      storyReview: true, storyUnverified: [], pictureNotes: [],
+    };
+    render(
+      <LanguageProvider>
+        <VisualFactsLine facts={facts} imageKey="img" testId="facts" />
+      </LanguageProvider>
+    );
+    expect(screen.getByTestId('facts-verdict-story').textContent).toBe(t('rc3_story_label_unchecked'));
+    expect(screen.getByTestId('facts').textContent).not.toContain(t('rc3_story_label_acceptable'));
+  });
+});

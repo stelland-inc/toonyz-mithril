@@ -377,3 +377,30 @@ def test_an_unreadable_name_is_no_person():  # review 9: unsure, so no reference
     long = {"kind": "identity", "question": "Is the tall woman by the window near the door hair right?"}
     assert qa.who_of(long) is None
     assert qa.likely_source({"kind": "identity"}, long, references=[]) == qa.SOURCE_IMAGE
+
+
+@pytest.mark.parametrize("status", [vf.UNCHECKED])
+def test_an_unchecked_fact_check_is_not_checked_never_ok(status):  # review 10
+    record = vf.record(contract={"contractId": "c"}, image_key="i", job_id="j", attempt=0, items=[], answers=None,
+                       verdict=None, status=status, error="no Gemini API key configured", acting=set(), max_redraws=2,
+                       stamp={}, story=True)
+    assert record["storySeverity"] == qa.NOT_CHECKED and record["storyReview"] is True
+
+
+@pytest.mark.asyncio
+async def test_check_frame_that_cannot_run_records_not_checked(monkeypatch):  # review 10
+    from app.workers.handlers import rc4_visual_facts_check as handler
+
+    monkeypatch.setattr(handler.settings, "rc4_qa_story_severity_enabled", True)
+    _out, record, asked = await _check(monkeypatch, answers={}, contract={"contractId": "c-1"})  # no basis
+    assert record["status"] == vf.UNCHECKED and record["storySeverity"] == qa.NOT_CHECKED and asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_plan_check_that_cannot_run_is_not_checked(calls, monkeypatch):  # noqa: F811  review 10
+    monkeypatch.setattr(check.settings, "gemini_api_key", "")
+    monkeypatch.setattr(check, "check_route", lambda video=False: check.Route("visual_qa", "gemini", "m", None, None))
+    monkeypatch.setattr(check.settings, "rc4_qa_story_severity_enabled", True)
+    result = await check.run_check(job=_job(), media="keyframe", items=DOOR, target=(b"x", "image/png"), sheets=[],
+                                   s3_prefix="rc3/p1/r1/qa", file_name="k.json")
+    assert result["error"] and result["level"] is None and result["storySeverity"] == qa.NOT_CHECKED

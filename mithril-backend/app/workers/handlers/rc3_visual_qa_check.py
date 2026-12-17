@@ -204,6 +204,8 @@ async def run_check(
         "level": None,
         "error": None,
         **({"recordQuestions": record_questions} if record_questions is not None else {}),
+        # review 10: a check that cannot run is "not checked", never OK (replaced by the verdict when it runs)
+        **(rc3_visual_qa.not_checked_summary() if settings.rc4_qa_story_severity_enabled else {}),
     }
     size = len(target[0]) + sum(len(image) for _, image in sheets)
     if size > rc3_visual_qa.MAX_INLINE_BYTES:

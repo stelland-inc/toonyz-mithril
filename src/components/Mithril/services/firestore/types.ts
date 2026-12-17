@@ -3479,7 +3479,8 @@ export interface Rc3ShotBudget {
  * worst story finding; `unverified` when only a critical question could not be confirmed.
  */
 export type Rc3Impact = 'critical' | 'major' | 'minor' | 'acceptable';
-export type Rc3StorySeverity = Rc3Impact | 'unverified';
+/** `unchecked`: the check could not run; never shown as OK. */
+export type Rc3StorySeverity = Rc3Impact | 'unverified' | 'unchecked';
 export type Rc3LikelySource = 'direction' | 'storyboard' | 'reference_delivery' | 'prompt' | 'image';
 
 export interface Rc3StoryGrade {

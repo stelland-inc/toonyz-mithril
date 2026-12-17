@@ -6498,6 +6498,7 @@ export const TRANSLATIONS = {
   rc3_story_source_reference_delivery: { ko: "참고 그림이 전달되지 않음", en: "a reference picture that was not sent" },
   rc3_story_source_prompt: { ko: "그림 지시문", en: "the drawing instructions" },
   rc3_story_source_image: { ko: "그림 자체", en: "the picture itself" },
+  rc3_story_label_unchecked: { ko: "이야기: 점검 못 함", en: "Story: not checked" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

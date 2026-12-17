@@ -998,6 +998,7 @@ IMPACTS = (CRITICAL, MAJOR, MINOR, ACCEPTABLE)  # worst first
 STORY = "story"
 PICTURE = "picture"
 UNVERIFIED = "unverified"  # a critical question answered unsure or not at all: never a pass
+NOT_CHECKED = "unchecked"  # review 10: the check could not run: never "OK"
 
 # Where a critical or major finding most likely comes from. Every source but ``image`` is upstream of the draw: the
 # instruction already says the wrong thing (or the reference was never sent), so the same draw would fail again.
@@ -1239,6 +1240,12 @@ def overrules(item: dict[str, Any], answer: dict[str, Any] | None) -> bool:
     answer = answer or {}
     value = _structured_value(item, answer, answer.get("answer"))
     return value in ("yes", "no") and value == item["expect"]
+
+
+def not_checked_summary() -> dict[str, Any]:
+    """Review 10: the story verdict of a check that could not run (an error, no key, too large, nothing answered):
+    not checked, so the owner looks; never "acceptable"."""
+    return {"storySeverity": NOT_CHECKED, "storyReview": True, "storyUnverified": [], "pictureNotes": []}
 
 
 def story_summary(findings: list[dict[str, Any]]) -> dict[str, Any]:
