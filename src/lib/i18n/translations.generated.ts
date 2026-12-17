@@ -6352,7 +6352,7 @@ export const TRANSLATIONS = {
   mithril_output_language_switch_en: { ko: "영어로 변경", en: "Switch to English" },
   rc3_script_genre: { ko: "장르", en: "Genre" },
   rc3_script_genre_none: { ko: "선택한 장르가 없습니다", en: "No genre chosen" },
-  rc3_script_genre_change: { ko: "원작 준비에서 변경", en: "Change in Story setup" },
+  rc3_script_genre_change: { ko: "변경", en: "Change" },
   rc3_sheets_art_style: { ko: "그림 스타일", en: "Drawing style" },
   rc3_sheets_art_style_hint: { ko: "설정화와 콘티 그림에 함께 쓰입니다. 바꾸면 다음에 그리는 설정화와 새로 만드는 콘티부터 적용됩니다.", en: "Used for both sheets and storyboard frames. A change applies to the next sheet you draw and the next new storyboard." },
   rc3_sheets_art_style_apply: { ko: "적용", en: "Apply" },

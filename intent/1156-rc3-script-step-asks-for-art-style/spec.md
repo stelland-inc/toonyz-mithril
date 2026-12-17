@@ -74,7 +74,7 @@ New keys (the Korean is a draft for the PD to check):
 |---|---|---|
 | `rc3_script_genre` | 장르 | Genre |
 | `rc3_script_genre_none` | 선택한 장르가 없습니다 | No genre chosen |
-| `rc3_script_genre_change` | 원작 준비에서 변경 | Change in Story setup |
+| `rc3_script_genre_change` | 변경 | Change |
 | `rc3_sheets_art_style` | 그림 스타일 | Drawing style |
 | `rc3_sheets_art_style_hint` | 설정화와 콘티 그림에 함께 쓰입니다. 바꾸면 다음에 그리는 설정화와 새로 만드는 콘티부터 적용됩니다. | Used for both sheets and storyboard frames. A change applies to the next sheet you draw and the next new storyboard. |
 | `rc3_sheets_art_style_apply` | 적용 | Apply |
