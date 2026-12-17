@@ -3,7 +3,7 @@
 - **Issue:** #1147
 - **Spec:** [spec.md](spec.md) §6
 - **Date:** 2026-12-16
-- **Status:** Part 4 done. The second story (S0, S1) has not been run, so the trial as a whole has not passed yet.
+- **Status:** both stories done (2026-12-17). It passes the rule in spec §6, as changed after the Part 4 result.
 
 ## How it was run
 
@@ -32,20 +32,30 @@ With voice-over allowed, the rule works on this part. With voice-over off, N1 fa
 made-up dialogue). After seeing the result, rafiisakh-io, and joonghoshin-ux as passed on by rafiisakh-io, accepted 1 of 5 in N1
 if the page warns the PD about such lines (spec D13). The rule's text was not changed.
 
-## Second story (prepared 2026-12-17, not run)
+## Second story (2026-12-17)
 
-- Part 2 of sandbox project `mJAIrIoSgLEMrrXw3yvl`, one point, frozen in `.rc3_eval/second_story/input.json` (git-ignored).
-  Still needed: the PD's confirmation of the point, and a spending cap.
-- The point is said only in narration. The project's saved script (voice-over off, no point) lost half of it and made up a
-  spoken line for the rest.
-- The part is about 16,000 characters; Part 4 is about 1,000. A failure can come from the length, not the rule.
-- That project's runs saved no settings, so the first story's settings are used. The brief and the model are its own.
-- This source writes names as glossary IDs, so the count of new spoken lines now reads them as names. The counts of #1143's
-  saved scripts are unchanged.
+Part 2 of sandbox project `mJAIrIoSgLEMrrXw3yvl`, with one point that the PD confirmed. 10 scripts, 20 calls, $1.83
+(trial total $3.37). Both arms had voice-over allowed. Marked by number, without the arms being given.
+
+| Arm | Points given | Rule | Point clear | Voice-over faithful | Scripts with dialogue made from narration |
+|---|---|---|---|---|---|
+| S0 | none | no | 1 of 5 | 5 of 5 | 5 of 5 |
+| S1 | 1 | yes | 5 of 5 | 5 of 5 | 0 of 5 |
+
+- The script flagged 49 lines, 26 of them in S1. Claude compared them with the source: all 26 in S1 are the source's own
+  dialogue, shortened, reworded or joined. The reader reported no other problem in S1. So S1 passes, although `score`
+  prints `passes: false`: it counts every flagged line, and N1's one accepted line.
+- In S0, each script has the son say that he wants to heal his mother. The source gives that only in narration.
+- The one S0 script marked clear (S0-4) names the cause only in the description of a reaction, which a viewer does not see.
+  Marked strictly, S0 is 0 of 5. The result does not depend on it.
+- The warning on the page (D13) uses the same count, so it is too noisy on a story like this one.
 
 ## Limits
 
 - Five scripts per arm is a smoke test. 1 of 5 fits a true rate anywhere from about 1% to 70%.
 - One model. Production also uses `gemini-2.5-pro` (rafiisakh-io, 2026-12-16), but the code's default is `gemini-3.8-flash`.
   When production moves to another model, run N1 and W1 again on it.
-- One story part and one reader. In #1143's trial the point was clear in 2 of the 5 V scripts; this reader passed 1.
+- Two story parts, both Korean fantasy. In the second story the arms could be guessed: every S1 script says the point in
+  voice-over.
+- The second part is about 16,000 characters, Part 4 about 1,000. Its project saved no settings, so the first story's were used.
+- One set of marks. In #1143's trial the point was clear in 2 of the 5 V scripts; this reader passed 1.
