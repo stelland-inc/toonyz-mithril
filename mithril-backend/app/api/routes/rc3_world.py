@@ -475,7 +475,7 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     from app.services import cost_ledger
 
     with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, STATE_SHEET_JOB_TYPE,
-                                                "state_sheet_image", call)):
+                                                "state_sheet_image", call, draw_task="character_sheet_image")):
         await _book_state_sheet(user.uid, request.project_id, cost)
     validate_image_output(image)
     import uuid
@@ -598,8 +598,11 @@ def _profile_fields(raw: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
-def _image_ledger(user_id: str, project_id: str, job_type: str, task: str, call: dict[str, Any] | None) -> Any:
-    """12-17: the cost-ledger record of a picture this route drew (None without ``call``)."""
+def _image_ledger(
+    user_id: str, project_id: str, job_type: str, task: str, call: dict[str, Any] | None, *, draw_task: str
+) -> Any:
+    """12-17: the cost-ledger record of a picture this route drew (None without ``call``). ``draw_task`` is the routing
+    task the picture was drawn under, so the record names the provider that really drew it."""
     if call is None:
         return None
     import uuid as _uuid
@@ -607,7 +610,7 @@ def _image_ledger(user_id: str, project_id: str, job_type: str, task: str, call:
     from app.services import cost_ledger
     from app.workers.handlers.rc3_calls import image_ledger
 
-    return image_ledger(None, draw_provider_id(), task=task, call=call, ctx=cost_ledger.CostContext(
+    return image_ledger(None, draw_provider_id(task=draw_task), task=task, call=call, ctx=cost_ledger.CostContext(
         project_id=project_id, user_id=user_id, job_type=job_type, task=task, call_key=_uuid.uuid4().hex))
 
 
@@ -708,7 +711,8 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     cost = call["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
     from app.services import cost_ledger
 
-    with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, EFFECT_JOB_TYPE, "effect_image", call)):
+    with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, EFFECT_JOB_TYPE, "effect_image", call,
+                                                    draw_task="prop_image")):
         await _book_effect(user.uid, request.project_id, cost)
     validate_image_output(image)
     key = f"rc3/{request.project_id}/abilities/{profile['abilityId']}/{uuid.uuid4().hex}.png"

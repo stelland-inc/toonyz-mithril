@@ -404,9 +404,14 @@ async def test_source_read_failure_is_none_and_mapping_is_optional(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_store_call_tolerates_a_missing_store_module(caplog):
+async def test_store_call_tolerates_a_missing_store_module(caplog, monkeypatch):
     import sys
 
+    import app.services.rc4_narrative as package
+
+    # Once Stream B's store has been imported (by any earlier test), ``from package import store`` finds it as the
+    # package's attribute and never consults sys.modules, so the attribute goes too while the module is "missing".
+    monkeypatch.delattr(package, "store", raising=False)
     real = sys.modules.pop("app.services.rc4_narrative.store", None)
     try:
         sys.modules["app.services.rc4_narrative.store"] = None  # import raises ModuleNotFoundError for this name

@@ -153,7 +153,7 @@ async def draw_view(
     call = image_call()
     cost = call["costUsd"]
     # 12-17 (cost ledger): the model and usage of this view
-    ledger = image_ledger(None, draw_provider_id(), task="background_image", call=call, ctx=cost_ledger.CostContext(
+    ledger = image_ledger(None, draw_provider_id(task="location_image"), task="background_image", call=call, ctx=cost_ledger.CostContext(
         project_id=project_id, user_id=user_id, job_type=VIEW_JOB_TYPE, task="background_image",
         call_key=f"{background_id}/{name}/{uuid.uuid4().hex}"))
     try:

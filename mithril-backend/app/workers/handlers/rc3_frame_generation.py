@@ -1191,7 +1191,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
             # 12-17 (cost ledger): the provider's failed attempts, each with its charged/uncharged status.
-            await book_rc3_image_failures(job, draw_provider_id(), task="keyframe_image")
+            await book_rc3_image_failures(job, draw_provider_id(task="keyframe_image"), task="keyframe_image")
             return await retry_or_fail(
                 "provider_error",
                 f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",
