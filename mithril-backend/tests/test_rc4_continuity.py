@@ -28,6 +28,10 @@ def _codes(warnings):
     return [w["code"] for w in warnings]
 
 
+def _known_too_early(reader):
+    return [w for w in reader.check_script() if w["code"] == continuity.KNOWLEDGE_BEFORE_LEARNED]
+
+
 # --- knowledge timeline -------------------------------------------------------------------------------------------
 
 
@@ -105,6 +109,66 @@ def test_acting_notes_in_the_direction_are_checked_too():
     ]}
     found = reader.check_direction(direction)
     assert [(w["ref"], w["detail"]["source"]) for w in found] == [("S02_SH01", "direction")]
+
+
+def test_ordinary_korean_words_are_not_a_fact():
+    # Review repro: "우리 ... 있다" shares only a pronoun and 있다 with the fact.
+    plan = make_plan([
+        {"id": "B001", "role": "setup", "importance": "major", "sec": 10, "event": "미라가 과수원을 돌본다."},
+        {"id": "B002", "role": "climax", "importance": "critical", "sec": 10, "event": "편지가 도착한다.",
+         "learns": [("mira", "우리 아버지가 아직 살아 있다")]},
+        {"id": "B003", "role": "resolution", "importance": "critical", "sec": 10, "event": "미라가 떠난다."},
+    ], 30)
+    for line in ("우리 이제 여기 있다.", "우리 아직 여기 있어요.", "그래, 우리는 없다.", "정말 같이 있었어?"):
+        script = script_for([10, 10, 10], speaker="mira", lines={1: line})
+        assert _known_too_early(continuity.Reader(plan, script, None, None, 30)) == [], line
+    assert continuity.keywords("우리 이제 여기 있다.") == set()
+    assert continuity.weighted_keywords("우리 아버지가 아직 살아 있다") == {"아버지": True, "살아": False}
+    # The father himself is still caught: a strong noun plus another fact word.
+    script = script_for([10, 10, 10], speaker="mira", lines={1: "아버지는 살아 계세요."})
+    assert len(_known_too_early(continuity.Reader(plan, script, None, None, 30))) == 1
+
+
+def test_two_weak_words_are_not_enough():
+    plan = make_plan([
+        {"id": "B001", "role": "setup", "importance": "major", "sec": 10, "event": "Mira waits."},
+        {"id": "B002", "role": "climax", "importance": "critical", "sec": 10, "event": "A letter comes.",
+         "learns": [("mira", "Dad sold the boat.")]},
+        {"id": "B003", "role": "resolution", "importance": "critical", "sec": 10, "event": "Mira leaves."},
+    ], 30)
+    # "sold" and "boat" are four letters: weak; with no strong word the line is not flagged.
+    script = script_for([10, 10, 10], speaker="mira", lines={1: "I sold the boat myself."})
+    assert _known_too_early(continuity.Reader(plan, script, None, None, 30)) == []
+    assert {"something", "nothing", "always", "thought"}.isdisjoint(
+        continuity.keywords("Something, nothing, always: I thought so."))
+
+
+def test_a_fact_learnt_in_the_scene_itself_is_known_there():
+    # Review repro (off by one): Mira learns the dam will flood the valley in SC2; her line there names it, and the
+    # later fact "Oren also knew the valley would flood" adds nothing new she says.
+    plan = make_plan([
+        {"id": "B001", "role": "setup", "importance": "major", "sec": 10, "event": "Mira waits."},
+        {"id": "B002", "role": "inciting_incident", "importance": "critical", "sec": 10, "event": "A surveyor visits.",
+         "learns": [("mira", "The valley dam will flood the orchard.")]},
+        {"id": "B003", "role": "climax", "importance": "critical", "sec": 10, "event": "Oren arrives.",
+         "chars": ["oren"]},
+        {"id": "B004", "role": "resolution", "importance": "critical", "sec": 10, "event": "Oren confesses.",
+         "chars": ["mira", "oren"], "learns": [("mira", "Oren also knew the valley would flood.")]},
+    ], 40)
+    script = script_for([10, 10, 10, 10], speaker="mira", lines={2: "So the valley will flood!"})
+    assert _known_too_early(continuity.Reader(plan, script, None, None, 40)) == []
+    # One scene earlier she does not know it yet.
+    early = script_for([10, 10, 10, 10], speaker="mira", lines={1: "So the valley will flood!"})
+    early_hits = _known_too_early(continuity.Reader(plan, early, None, None, 40))
+    # Both facts (B002's and B004's) are ahead of SC1.
+    assert sorted(w["detail"]["fact"] for w in early_hits) == [
+        "Oren also knew the valley would flood.", "The valley dam will flood the orchard."]
+
+
+def test_a_plan_with_no_beat_on_screen_is_not_usable():
+    reader = continuity.Reader({"beats": []}, script_for([10, 10, 10]), None, None, 30)
+    assert not reader.usable
+    assert continuity.Reader(lighthouse(), _lighthouse_script({}), PACK, LIGHTHOUSE_SCENES).usable
 
 
 # --- setups, emotions, transitions --------------------------------------------------------------------------------
@@ -276,3 +340,49 @@ async def test_a_direction_acting_note_that_knows_too_early_is_a_warning(env, mo
     assert [(w["code"], w["detail"]["source"]) for w in warnings] == [
         (continuity.KNOWLEDGE_BEFORE_LEARNED, "direction")]
     assert not any("KNOWLEDGE" in code for code in env.runs.doc["checkErrors"])  # advice, never a check error
+
+
+@pytest.mark.asyncio
+async def test_an_unusable_plan_leaves_the_request_unchanged(env, monkeypatch):  # noqa: F811
+    handler = _plan_on(env, monkeypatch, None)
+    await _process(env, [direction_reply()])
+    base = env.provider.calls[0]
+    env.runs.doc = {"assets": env.runs.doc["assets"], "status": "running"}
+
+    async def empty(project_id, run_id):
+        return {"beats": [], "adaptation": {"kept_beat_ids": []}}, None
+
+    monkeypatch.setattr(handler.narrative_source, "load", empty)
+    await _process(env, [direction_reply()])
+    assert env.provider.calls[0] == base
+    assert "continuity" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_a_continuity_error_keeps_a_good_allocation(env, monkeypatch):  # noqa: F811
+    handler = _plan_on(env, monkeypatch, orchard(8))
+    monkeypatch.setattr(handler.settings, "rc4_beat_shot_allocation_enabled", True)
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 8}
+
+    def boom(*args, **kwargs):
+        raise ValueError("bad continuity")
+
+    monkeypatch.setattr(handler.story_continuity, "Reader", boom)
+    result = await _process(env, [direction_reply()])
+    assert result["status"] == "completed"
+    sent = json.loads(env.provider.calls[0]["prompt"])
+    assert "beat_plan" in sent and "story_continuity" not in sent
+    assert env.runs.doc["beatAllocation"]["totalSec"] == 8 and "continuity" not in env.runs.doc
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_allocation_is_recorded_and_sends_nothing(env, monkeypatch):  # noqa: F811
+    handler = _plan_on(env, monkeypatch, orchard(5))
+    monkeypatch.setattr(handler.settings, "rc4_continuity_checks_enabled", False)
+    monkeypatch.setattr(handler.settings, "rc4_beat_shot_allocation_enabled", True)
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 3}  # one scene needs 4 s
+    await _process(env, [direction_reply()])
+    assert "beat_plan" not in json.loads(env.provider.calls[0]["prompt"])
+    assert env.runs.doc["beatAllocation"]["skipped"] == "TOO_MANY_SCENES_FOR_TARGET"
+    assert "allocatedShots" not in env.runs.doc["shotBudget"]
+

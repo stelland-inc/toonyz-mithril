@@ -6,10 +6,13 @@ Three questions every Stream C part asks of a plan and a Step 2 script:
   dropped beat is off screen (its function lives in its carrier). Seconds are the plan's own, scaled to the run's
   target when the user changed the duration after the plan was written.
 - **Which script scene does each beat land in?** The plan's beats are the *source* story's; the script's scenes are
-  the adaptation's, with their own ids. In order of trust: Stream B's stored mapping (``narrativeCheck.beatScenes``),
-  then shared ``event_refs`` / ``source_refs`` between a plan beat and a script beat, then a plan ``scene_id`` that is
-  also a script scene id, and last the order of the story: kept beats laid over the script's scenes by their
-  estimated seconds. The record says which method mapped each beat.
+  the adaptation's, with their own ids (a plan ``scene_id`` is a *source* scene and is never compared with a script
+  scene id). In order of trust: Stream B's stored mapping (``narrativeCheck.beatScenes``), then shared ``event_refs`` /
+  ``source_refs`` between a plan beat and a script beat, and last the order of the story: kept beats laid over the
+  script's scenes by their estimated seconds. The record says which method mapped each beat.
+- **What does a compressed moment show?** The members of a compression are one moment on screen: they keep the plan's
+  seconds (a member the plan gave 0 s stays at 0 s, no phantom second), and a shot that carries them shows the
+  compression's ``into`` sentence.
 - **Which script name is which plan character?** A script's ``actor_refs`` are StoryPack entity ids; a plan names
   characters by its own id and name. A ref matches when it is the plan id, or when its StoryPack entity's display name
   is the plan character's name or id (case ignored).
@@ -26,7 +29,6 @@ from app.services.rc4_narrative.schema import IMPORTANCE_RANK
 # How each beat was placed in a script scene, most trusted first.
 MAPPED_BY_STORE = "beat_scenes"
 MAPPED_BY_REFS = "refs"
-MAPPED_BY_SCENE_ID = "scene_id"
 MAPPED_BY_ORDER = "order"
 
 PROTECTED_ROLES = ("climax", "resolution")
@@ -50,6 +52,8 @@ class OnScreenBeat:
     protected: bool  # the climax or a resolution beat: never trimmed
     scene_ids: list[str] = field(default_factory=list)
     mapped_by: str | None = None
+    compression: str | None = None  # the ``into`` sentence of the compression the beat belongs to
+    group: tuple[str, ...] = ()  # the compression's member beat ids
 
 
 def _attr(obj: Any, name: str, default: Any = None) -> Any:
@@ -85,6 +89,16 @@ def carried_ids(plan: Any) -> dict[str, str]:
     return out
 
 
+def compressions(plan: Any) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Beat id -> (the compression's ``into`` sentence, its member ids), for every compressed beat (the first wins)."""
+    out: dict[str, tuple[str, tuple[str, ...]]] = {}
+    for c in _attr(_attr(plan, "adaptation"), "compressed") or []:
+        members = tuple(_attr(c, "beat_ids") or [])
+        for bid in members:
+            out.setdefault(bid, (_attr(c, "into") or "", members))
+    return out
+
+
 def climax_id(plan: Any) -> str | None:
     return _attr(_attr(plan, "climax"), "beat_id")
 
@@ -92,10 +106,12 @@ def climax_id(plan: Any) -> str | None:
 def on_screen_beats(plan: Any, target_sec: Any = None) -> list[OnScreenBeat]:
     """The beats on screen, in story order, with seconds scaled to ``target_sec`` (the plan's own without one).
 
-    A kept beat the plan gave no seconds still gets one second of weight, so a shot is not planned for nothing; a plan
-    with no seconds at all falls back to its section allocation split equally among each section's beats.
+    A kept beat outside any compression that the plan gave no seconds still gets one second of weight, so a shot is
+    not planned for nothing; a compressed member keeps its 0 s (its group's seconds carry it). A plan with no seconds at
+    all falls back to its section allocation split equally among each section's beats.
     """
     shown = on_screen_ids(plan)
+    grouped = compressions(plan)
     climax = climax_id(plan)
     resolution = set(_attr(_attr(plan, "structure"), "resolution") or [])
     beats = [(i, b) for i, b in enumerate(plan_beats(plan)) if _attr(b, "beat_id") in shown]
@@ -105,7 +121,7 @@ def on_screen_beats(plan: Any, target_sec: Any = None) -> list[OnScreenBeat]:
             ids = [bid for bid in _attr(section, "beat_ids") or [] if bid in seconds]
             for bid in ids:
                 seconds[bid] += float(_attr(section, "seconds") or 0) / len(ids)
-    seconds = {bid: (s if s > 0 else 1.0) for bid, s in seconds.items()}
+    seconds = {bid: (s if s > 0 or bid in grouped else 1.0) for bid, s in seconds.items()}
     total = sum(seconds.values())
     scale = float(target_sec) / total if valid_target(target_sec) and total > 0 else 1.0
     out = []
@@ -129,6 +145,8 @@ def on_screen_beats(plan: Any, target_sec: Any = None) -> list[OnScreenBeat]:
                                for k in _attr(beat, "knowledge_changes") or []],
             climax=bid == climax,
             protected=bid == climax or role in PROTECTED_ROLES or bid in resolution,
+            compression=grouped[bid][0] if bid in grouped else None,
+            group=grouped[bid][1] if bid in grouped else (),
         ))
     return out
 
@@ -188,11 +206,6 @@ def map_beats(plan: Any, beats: list[OnScreenBeat], script: dict[str, Any] | Non
             if hits:
                 beat.scene_ids, beat.mapped_by = hits, MAPPED_BY_REFS
                 break
-        if beat.scene_ids:
-            continue
-        scene_id = _attr(source, "scene_id")
-        if scene_id and scene_id in known:
-            beat.scene_ids, beat.mapped_by = [scene_id], MAPPED_BY_SCENE_ID
     if not any(b.scene_ids for b in beats):
         laid = _by_order(beats, scenes)
         for beat in beats:

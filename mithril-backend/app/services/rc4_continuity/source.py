@@ -12,16 +12,26 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+STORE_MODULE = "app.services.rc4_narrative.store"
+
+
 async def _store_call(name: str, project_id: str, run_id: str) -> Any:
+    """Call Stream B's ``name`` loader; None, with a warning, when the store module or the loader does not exist.
+
+    Contract (Stream B): ``async load_narrative_plan(project_id, script_run_id) -> NarrativePlan | None`` and
+    ``async load_beat_scenes(project_id, script_run_id) -> dict[str, list[str]] | None``. Only a missing store module
+    itself is tolerated; any other import error (a module the store needs) is raised to ``load``, which logs it.
+    """
     try:
         from app.services.rc4_narrative import store
     except ModuleNotFoundError as exc:
-        # Stream B's store is built in parallel; until it is merged there is no plan to read.
-        if exc.name and exc.name.startswith("app.services.rc4_narrative"):
-            return None
-        raise
+        if exc.name != STORE_MODULE:
+            raise
+        logger.warning(f"[RC4-CONTINUITY] {STORE_MODULE} is missing; no narrative plan for {project_id}/{run_id}")
+        return None
     loader = getattr(store, name, None)
     if loader is None:
+        logger.warning(f"[RC4-CONTINUITY] {STORE_MODULE}.{name} is missing; nothing read for {project_id}/{run_id}")
         return None
     return await loader(project_id, run_id)
 

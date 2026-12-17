@@ -445,8 +445,11 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # Stream C: fill to the target by importance, and trim back to it, minor first, never the climax or
             # resolution, never below a line's need or the target.
             before_total = sum(lengths.values())
+            # Every spoken line's need is a floor (measured, the #1030 minimum, else its text estimate); a silent draft
+            # voices no line, so only the measured and #1030 floors (none) apply.
             floors = beat_step6.speech_floors(
-                measured, durations, settings.lipsync_stretch_max, dialogue_minimum)
+                measured, durations, settings.lipsync_stretch_max, dialogue_minimum,
+                **({} if silent else {"direction": direction, "script": script}))
             lengths, lengths_filled, lengths_trimmed, held = beat_step6.fit(
                 lengths, shares, beat_roles, brief.get("target_duration_sec"), durations, floors)
             beat_fit = beat_step6.fit_record(before_total, lengths, brief.get("target_duration_sec"), lengths_filled,

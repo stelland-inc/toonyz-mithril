@@ -29,7 +29,9 @@ PROTECTED_WEIGHT = 4.0
 
 
 def usable(record: Any) -> bool:
-    return isinstance(record, dict) and isinstance(record.get("scenes"), list) and bool(record["scenes"])
+    """A stored allocation Step 6 can size from (a skipped one, e.g. too many scenes for the target, is not)."""
+    return (isinstance(record, dict) and not record.get("skipped") and isinstance(record.get("scenes"), list)
+            and bool(record["scenes"]))
 
 
 def shot_roles(direction: dict[str, Any], record: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -126,13 +128,28 @@ def weigh_needs(needs: list[dict[str, Any]], roles: dict[str, dict[str, Any]]) -
 
 
 def speech_floors(measured: dict[str, dict[str, Any]], durations: list[int], stretch_max: float | None,
-                  minimums: dict[str, int] | None = None) -> dict[str, int]:
-    """Per shot, the shortest allowed length its spoken line fits (measured lines) or its dialogue minimum (#1030)."""
-    from app.core import rc3_dialogue
+                  minimums: dict[str, int] | None = None, direction: dict[str, Any] | None = None,
+                  script: dict[str, Any] | None = None) -> dict[str, int]:
+    """Per shot, the shortest allowed length its spoken line needs, so a trim never cuts a line.
+
+    - a measured line: the shortest length it fits with lip sync (``rc3_dialogue.fits_duration``);
+    - the #1030 dialogue minimum (``minimums``);
+    - with ``direction`` and ``script``: every dialogue shot's need as the duration planner reads it
+      (``rc3_duration.needs``: the measured line where there is one, else an estimate from the text, plus onset and
+      tail), so a line nobody measured (speech timing off) is still floored on its estimate.
+    The largest of them wins; a need past the longest length floors at the longest.
+    """
+    from app.core import rc3_dialogue, rc3_duration
 
     grid = sorted(durations)
     stretch = stretch_max if stretch_max is not None else rc3_dialogue.STRETCH_MAX
     floors = dict(minimums or {})
+    if direction is not None and script is not None:
+        for need in rc3_duration.needs(direction, script, measured or None, None, stretch_max=stretch_max):
+            if need["kind"] != "dialogue":
+                continue
+            length = next((d for d in grid if d >= need["needSec"]), grid[-1])
+            floors[need["shotId"]] = max(floors.get(need["shotId"], 0), length)
     for sid, line in (measured or {}).items():
         seconds = (line or {}).get("lineSec")
         if not seconds:

@@ -89,12 +89,22 @@ def test_the_climax_gets_the_most_time_when_the_plan_says_so(target):
             assert climax["shots"] >= allocation.CLIMAX_MIN_SHOTS
 
 
-def test_scene_ids_follow_the_plan_seconds_not_the_script_estimates():
+def test_scene_seconds_follow_the_plan_not_the_script_estimates():
     # The script thinks the minor scene is long and the climax short; the plan decides.
-    record = allocation.allocate(orchard(60), script_for([8, 8, 30, 10, 4, 10]), 60, BUDGET_REQUEST_DURATIONS_SEC)
+    record = allocation.allocate(orchard(60), script_for([8, 8, 30, 10, 4, 10]), 60, BUDGET_REQUEST_DURATIONS_SEC,
+                                 beat_scenes={f"B00{i}": [f"SC{i}"] for i in range(1, 7)})
     by = {s["sceneId"]: s["seconds"] for s in record["scenes"]}
-    assert by["SC5"] > by["SC3"]
-    assert record["mappedBy"] == story.MAPPED_BY_SCENE_ID
+    assert by["SC5"] == 20 and by["SC3"] == 4
+    assert record["mappedBy"] == story.MAPPED_BY_STORE
+
+
+def test_a_plan_scene_id_is_never_read_as_a_script_scene_id():
+    # The plan's scene ids are source scenes; "SC5" in the plan says nothing about the script's SC5. Without B's
+    # mapping or shared refs the beats are laid out by story order.
+    plan = orchard(60)
+    beats = story.on_screen_beats(plan, 60)
+    assert story.map_beats(plan, beats, script_for([30, 10, 5, 5, 5, 5])) == story.MAPPED_BY_ORDER
+    assert [b.scene_ids for b in beats][:2] == [["SC1"], ["SC1"]]
 
 
 def test_a_scene_no_beat_lands_in_keeps_the_shortest_clip_taken_from_a_minor_scene():
@@ -119,7 +129,7 @@ def test_minor_scenes_give_seconds_first_when_floors_need_them():
     assert [s["seconds"] for s in scenes] == [4, 6, 10, 10]
 
 
-def test_mapping_order_store_then_refs_then_scene_id_then_story_order():
+def test_mapping_order_store_then_refs_then_story_order():
     plan = orchard(60).model_dump()
     plan["beats"][0]["event_refs"] = ["E3"]  # an additive field Stream B adds; read from the dict form
     beats = story.on_screen_beats(plan, 60)
@@ -127,7 +137,8 @@ def test_mapping_order_store_then_refs_then_scene_id_then_story_order():
     by = {b.beat_id: (b.scene_ids, b.mapped_by) for b in beats}
     assert by["B002"] == (["SC6"], story.MAPPED_BY_STORE)
     assert by["B001"] == (["SC3"], story.MAPPED_BY_REFS)
-    assert by["B003"] == (["SC3"], story.MAPPED_BY_SCENE_ID)
+    # B003's plan scene_id "SC3" is ignored: it follows its story neighbour B002.
+    assert by["B003"] == (["SC6"], story.MAPPED_BY_ORDER)
     # No scene ids at all: the plan is laid over the script by order.
     plain = lighthouse()
     laid = story.on_screen_beats(plain, 30)
@@ -142,10 +153,59 @@ def test_no_allocation_without_target_script_or_beats():
     assert allocation.allocate(orchard(), {"scenes": []}, 60) is None
 
 
-def test_a_gap_grid_still_gets_allowed_lengths():
-    record = allocation.allocate(orchard(60), script_for([8, 8, 4, 10, 20, 10]), 60, [5, 8, 10])
-    for scene in record["scenes"]:
-        assert all(length in (5, 8, 10) for length in scene["shotLengthsSec"])
+@pytest.mark.parametrize("target", TARGETS)
+def test_a_gap_grid_still_gets_allowed_lengths_and_the_target(target):
+    record = allocation.allocate(orchard(target), script_for([8, 8, 4, 10, 20, 10]), target, [5, 8, 10])
+    lengths = [length for scene in record["scenes"] for length in scene["shotLengthsSec"]]
+    assert all(length in (5, 8, 10) for length in lengths)
+    # The misses of single scenes are moved onto others: the episode lands on the target or as close as 5/8/10 allow.
+    assert sum(lengths) == record["totalSec"]
+    assert abs(record["totalSec"] - target) <= 1 and record["verdict"] == "fits"
+
+
+def test_too_many_scenes_for_the_target_skips_the_allocation_and_says_why():
+    record = allocation.allocate(orchard(30), script_for([4] * 8), 30, BUDGET_REQUEST_DURATIONS_SEC)
+    assert record == {"version": allocation.VERSION, "skipped": allocation.SKIPPED_TOO_MANY_SCENES, "targetSec": 30,
+                      "sceneCount": 8, "minClipSec": 4, "neededSec": 32}
+    assert not step6.usable(record)
+
+
+def test_the_climax_second_shot_stays_within_the_budget_high():
+    # 12 scenes for 52 s: the budget's high is 12 shots, so the climax keeps one shot rather than making 13.
+    plan = orchard(52)
+    record = allocation.allocate(plan, script_for([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]), 52,
+                                 BUDGET_REQUEST_DURATIONS_SEC)
+    assert shot_budget(52) == (8, 12)
+    assert record["shotCount"] == 12 and record["withinShotBudget"]
+    assert sum(s["seconds"] for s in record["scenes"]) == 52
+    # With room, the climax gets its two shots.
+    roomy = allocation.allocate(orchard(60), script_for([8, 8, 4, 10, 20, 10]), 60, BUDGET_REQUEST_DURATIONS_SEC)
+    assert next(s for s in roomy["scenes"] if s["climax"])["shots"] >= 2
+
+
+def test_more_scenes_than_the_budget_high_is_recorded_not_hidden():
+    record = allocation.allocate(orchard(52), script_for([4] * 13), 52, BUDGET_REQUEST_DURATIONS_SEC)
+    assert record["shotCount"] == 13 and record["withinShotBudget"] is False and record["totalSec"] == 52
+
+
+def test_compressed_members_get_no_phantom_second_and_shots_show_the_compression():
+    plan = lighthouse().model_dump()
+    # The plan gives the compression's seconds to its first member only.
+    for beat in plan["beats"]:
+        if beat["beat_id"] == "B001":
+            beat["estimated_duration_sec"] = 7.0
+        if beat["beat_id"] == "B002":
+            beat["estimated_duration_sec"] = 0.0
+    beats = {b.beat_id: b for b in story.on_screen_beats(plan, 30)}
+    assert beats["B002"].seconds == 0 and beats["B002"].group == ("B001", "B002")
+    assert sum(b.seconds for b in beats.values()) == pytest.approx(30)
+    record = allocation.allocate(plan, script_for([6, 12, 8, 6]), 30, BUDGET_REQUEST_DURATIONS_SEC,
+                                 beat_scenes={"B001": ["SC1"], "B002": ["SC1"], "B003": ["SC2"], "B004": ["SC2"],
+                                              "B005": ["SC2"], "B006": ["SC3"], "B007": ["SC4"]})
+    opening = [s for s in record["shots"] if s["sceneId"] == "SC1"]
+    into = plan["adaptation"]["compressed"][0]["into"]
+    assert all(s["now"] == into for s in opening)
+    assert all(set(s["beatIds"]) == {"B001", "B002"} for s in opening)  # the members travel together
 
 
 # --- per-shot context ---------------------------------------------------------------------------------------------
@@ -344,17 +404,77 @@ async def test_source_read_failure_is_none_and_mapping_is_optional(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_store_call_tolerates_a_missing_store_module():
+async def test_store_call_tolerates_a_missing_store_module(caplog):
     import sys
 
     real = sys.modules.pop("app.services.rc4_narrative.store", None)
     try:
         sys.modules["app.services.rc4_narrative.store"] = None  # import raises ModuleNotFoundError for this name
-        assert await source._store_call("load_narrative_plan", "p", "r") is None
+        with caplog.at_level("WARNING"):
+            assert await source._store_call("load_narrative_plan", "p", "r") is None
+        assert "rc4_narrative.store is missing" in caplog.text
     finally:
         del sys.modules["app.services.rc4_narrative.store"]
         if real is not None:
             sys.modules["app.services.rc4_narrative.store"] = real
+
+
+@pytest.mark.asyncio
+async def test_a_missing_loader_is_logged_and_another_missing_module_is_not_swallowed(monkeypatch, caplog):
+    import sys
+    import types
+
+    fake = types.ModuleType(source.STORE_MODULE)
+    monkeypatch.setitem(sys.modules, source.STORE_MODULE, fake)
+    import app.services.rc4_narrative as package
+
+    monkeypatch.setattr(package, "store", fake, raising=False)
+    with caplog.at_level("WARNING"):
+        assert await source._store_call("load_beat_scenes", "p", "r") is None
+    assert "load_beat_scenes is missing" in caplog.text
+
+    async def broken_import(name, project_id, run_id):
+        raise ModuleNotFoundError("No module named 'some_dependency'", name="some_dependency")
+
+    monkeypatch.setattr(source, "_store_call", broken_import)
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        assert await source.load("p", "r") is None  # load still fails open, but it is logged, not silent
+    assert "narrative plan not read" in caplog.text
+
+
+def test_store_call_reraises_a_missing_dependency_of_the_store():
+    import asyncio
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "app.services.rc4_narrative" and args and args[2] and "store" in args[2]:
+            raise ModuleNotFoundError("No module named 'some_dependency'", name="some_dependency")
+        return real_import(name, *args, **kwargs)
+
+    builtins.__import__ = fake_import
+    try:
+        with pytest.raises(ModuleNotFoundError):
+            asyncio.run(source._store_call("load_narrative_plan", "p", "r"))
+    finally:
+        builtins.__import__ = real_import
+
+
+def test_unmeasured_dialogue_is_floored_on_its_estimate():
+    script = script_for([10, 10], speaker="MIRA", lines={1: "이 과수원은 봄이 오면 물에 잠기고, 우리는 모든 나무를 옮겨야 해요."})
+    direction = {"shots": [
+        {"shot_id": "A", "scene_id": "SC1", "primary_beat_ids": ["S01_B01", "S01_B02"]},
+        {"shot_id": "B", "scene_id": "SC2", "primary_beat_ids": ["S02_B01"]},
+    ]}
+    floors = step6.speech_floors({}, GRID_4_10, None, None, direction=direction, script=script)
+    assert floors["A"] >= 6 and "B" not in floors
+    roles = {"A": {"rank": 0, "protected": False}, "B": {"rank": 0, "protected": False}}
+    out, _, _, _ = step6.fit({"A": 10, "B": 10}, {"A": 4, "B": 4}, roles, 8, GRID_4_10, floors)
+    assert out["A"] == floors["A"] and out["B"] == 4  # the line keeps its time; the action shot gives
+    # Without the direction (the base call) nothing is floored.
+    assert step6.speech_floors({}, GRID_4_10, None) == {}
 
 
 # --- Step 4: the direction handler --------------------------------------------------------------------------------
@@ -430,3 +550,29 @@ async def test_a_plan_that_breaks_the_allocation_never_costs_the_direction(env, 
     uploaded = [v for k, v in env.uploads.items() if k.endswith("03_direction.json")][0]
     assert "beat_plan" not in uploaded["request"]["user"]
     assert "beatAllocation" not in env.runs.doc
+
+
+# --- off vs base: the recorded base requests (E-02 golden) are unchanged with both switches on and no usable plan
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plan", [None, {"beats": [], "adaptation": {"kept_beat_ids": []}}], ids=["no-plan", "empty"])
+async def test_on_without_a_usable_plan_sends_the_recorded_base_requests(monkeypatch, plan):
+    import json as _json
+
+    from app.workers.handlers import rc3_direction_generation as direction_handler
+    from tests import rc4_direction_source_cases as cases
+    from tests.test_rc4_direction_source_off import GOLDEN_PATH, _key
+
+    async def load(project_id, run_id):
+        return None if plan is None else (plan, None)
+
+    monkeypatch.setattr(direction_handler.settings, "rc4_beat_shot_allocation_enabled", True)
+    monkeypatch.setattr(direction_handler.settings, "rc4_continuity_checks_enabled", True)
+    monkeypatch.setattr(direction_handler.narrative_source, "load", load)
+    golden = _json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))["requests"]
+    name, state = "qa_s1", "reading"
+    got = await cases.capture(monkeypatch, name, state, source_on=False)
+    digests = {_key(name, state, n): cases.digest(cases.sent(c)) for n, c in enumerate(got.calls)}
+    assert digests and digests == {k: v for k, v in golden.items() if k.startswith(f"{name}.{state}.")}
+    assert not any("beatAllocation" in w or "continuity" in w for w in got.writes)
