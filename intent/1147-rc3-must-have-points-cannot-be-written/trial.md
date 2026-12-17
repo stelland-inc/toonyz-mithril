@@ -35,7 +35,8 @@ if the page warns the PD about such lines (spec D13). The rule's text was not ch
 ## Second story (2026-12-17)
 
 Part 2 of sandbox project `mJAIrIoSgLEMrrXw3yvl`, with one point that the PD confirmed. 10 scripts, 20 calls, $1.83
-(trial total $3.37). Both arms had voice-over allowed. Marked by number, without the arms being given.
+(trial total $3.37). Both arms had voice-over allowed. A Korean reader marked them by
+number, without being given the arms (confirmed by rafiisakh-io, 2026-12-17).
 
 | Arm | Points given | Rule | Point clear | Voice-over faithful | Scripts with dialogue made from narration |
 |---|---|---|---|---|---|
