@@ -380,6 +380,8 @@ def test_a_picture_sent_for_two_doors_traces_to_both_in_the_stored_contract():
     assert len(refs) == 1
     assert sorted((e["slot"], e["objectId"]) for e in entries) == [(0, "room_hall.obj_front"),
                                                                    (0, "room_hall.obj_side")]
+    stored = rc.contract(facts_snapshot={}, shot={}, references=entries, removed=[], sources="s")["references"]
+    assert [r.get("shared") for r in stored].count(True) == 1  # re-review N-4: the merged one says so
 
 
 def test_a_design_picture_left_out_because_its_camera_does_not_see_the_thing_is_recorded():
@@ -391,8 +393,13 @@ def test_a_design_picture_left_out_because_its_camera_does_not_see_the_thing_is_
     not_shown: list[str] = []
     assert rc.share_pictures([_design("room_hall.obj_front")], record, not_shown) == []
     assert not_shown == [f"{rc.DESIGN_PREFIX}room_hall.obj_front"]
-    (note,) = rc.not_shown_notes(not_shown, record, "SH")
-    assert note["code"] == rc.DESIGN_NOT_SHOWN and note["level"] == g.NOTE and "Mina's front door" in note["message"]
+    (note,) = rc.not_shown_notes(not_shown, record, "SH", ROOMS)
+    assert note["code"] == rc.DESIGN_NOT_SHOWN and note["level"] == g.NOTE and note["name"] == "Mina's front door"
+    # re-review N-2: a design that says nothing in words either cannot be conveyed at all: it holds, never a false note
+    rooms = copy.deepcopy(ROOMS)
+    rooms["room_hall"]["pack"]["designs"][1] = {"designId": "d_front"}
+    (hold,) = rc.not_shown_notes(not_shown, record, "SH", rooms)
+    assert hold["code"] == rc.OBJECT_REFERENCE_MISSING and hold["level"] == g.HOLD and hold["name"] == "Mina's front door"
 
 
 def test_people_are_never_moved_onto_someone_else():

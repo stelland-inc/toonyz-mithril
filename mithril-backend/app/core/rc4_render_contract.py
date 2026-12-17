@@ -605,9 +605,12 @@ def clip_facts(world: str | None, extras: str | None) -> str | None:
     return "\n".join([FACTS_HEAD, world_text, CLIP_RULE])
 
 
-def not_shown_notes(asset_ids: list[str], record: dict[str, Any], shot_id: str) -> list[dict[str, Any]]:
-    """Review C-5: one note per design picture left out by ``share_pictures`` because its own camera does not see the
-    thing (sent, the model was shown another thing under its name); the look is in words."""
+def not_shown_notes(asset_ids: list[str], record: dict[str, Any], shot_id: str,
+                    rooms: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Review C-5: one finding per design picture left out by ``share_pictures`` because its own camera does not see
+    the thing (sent, the model was shown another thing under its name). A note when its approved look goes in words
+    (``design_words``); re-review N-2: a hold (``OBJECT_REFERENCE_MISSING``, before anything is paid) when its design
+    says nothing either, since then the model would get nothing of the approved design at all."""
     from app.core import rc4_fact_gate as gate
 
     objects = {f"{DESIGN_PREFIX}{o.get('objectId')}": o for o in record.get("objects") or []}
@@ -615,11 +618,21 @@ def not_shown_notes(asset_ids: list[str], record: dict[str, Any], shot_id: str) 
     for asset in dict.fromkeys(asset_ids):
         o = objects.get(asset) or {}
         name = _thing(record, o) if o else asset
-        out.append(gate._finding(
-            DESIGN_NOT_SHOWN, "step3", f"{shot_id}:{o.get('objectId') or asset}",
-            f"{shot_id}: the approved picture of the {name} was not sent: its own camera does not see it. Its approved "
-            "look was sent in words. A design picture that shows it would let the model match it exactly.",
-            objectId=o.get("objectId")))
+        design = _pack_object(rooms, o)[2] if o else {}
+        said = any(str(design.get(f) or "").strip() for f in ("colour", "material", "look"))
+        if said:
+            out.append(gate._finding(
+                DESIGN_NOT_SHOWN, "step3", f"{shot_id}:{o.get('objectId') or asset}",
+                f"{shot_id}: the approved picture of the {name} was not sent: its own camera does not see it. Its "
+                "approved look was sent in words. A design picture that shows it would let the model match it exactly.",
+                objectId=o.get("objectId"), name=name))
+        else:
+            out.append(gate._finding(
+                OBJECT_REFERENCE_MISSING, "step3", f"{shot_id}:{o.get('objectId') or asset}",
+                f"{shot_id}: the approved picture of the {name} does not show it (its own camera does not see it) and "
+                "its design describes no colour, material or look, so nothing of its approved design could be sent. "
+                "Add a design picture that shows it, or describe it, in Step 3; nothing was drawn.",
+                objectId=o.get("objectId"), name=name))
     return out
 
 
@@ -652,7 +665,7 @@ def contract(*, facts_snapshot: dict[str, Any], shot: dict[str, Any], references
     facts_digest = digest(facts_snapshot)
     shot_digest = digest(shot)
     refs = [{k: r.get(k) for k in ("slot", "kind", "assetId", "label", "objectId", "designId", "designDigest", "viewId",
-                                   "source") if r.get(k) is not None} for r in references]
+                                   "shared", "source") if r.get(k) is not None} for r in references]
     return {"schema": SCHEMA, "facts": facts_snapshot, "factsDigest": facts_digest, "shot": shot,
             "shotDigest": shot_digest, "sourcesDigest": sources, "references": refs,
             "validation": {"removed": removed, "dropped": list(dropped or [])},

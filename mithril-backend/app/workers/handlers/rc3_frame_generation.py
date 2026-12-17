@@ -566,6 +566,12 @@ async def process_rc3_frame(job_id: str) -> dict:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
             not_shown: list[str] = []
             references = rc4_render_contract.share_pictures(references + designed["refs"], world_record, not_shown)
+            not_shown_found = rc4_render_contract.not_shown_notes(not_shown, world_record, shot_id, fact_gate_rooms)
+            if any(f["level"] == rc4_fact_gate.HOLD for f in not_shown_found):
+                fact_gate = rc4_fact_gate.with_findings(
+                    fact_gate, [f for f in not_shown_found if f["level"] == rc4_fact_gate.HOLD])
+                await write_frame({"factGate": fact_gate})
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
             world_bytes.update(designed["bytes"])
             design_sent = designed["sent"]
             # the design pictures are approved Step 3 pictures (part of the approved place pack's designs)
@@ -1101,7 +1107,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Slice 4: the contract this draw is sent, recorded with its picture; what screening removed, as notes.
             fact_gate_notes = [*fact_gate_notes, *rc4_render_contract.removed_notes(contract_removed, shot_id,
                                                                                       contract_dropped),
-                               *rc4_render_contract.not_shown_notes(not_shown, world_record, shot_id)]
+                               *not_shown_found]
             render_contract = rc4_render_contract.contract(
                 facts_snapshot=rc4_render_contract.facts(
                     world_record, world["plan"], fact_gate_rooms, world_text=world["text"],

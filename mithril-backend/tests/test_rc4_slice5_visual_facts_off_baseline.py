@@ -5,6 +5,8 @@ on the base with ``RC4_VF_GOLDEN_WRITE=<path>`` (the switch does not exist there
 is compared by its decoded pixels (``_picture``), so the golden holds on Python 3.11's image as on the 3.12 venv.
 
 Invented data only (P6): the neutral scene's flat.
+The three contract-on entries were re-recorded on 2026-12-17 after a reviewed change of the contract's wording (the
+golden's ``rerecorded`` field names them and why); every contract-off entry is still the base's.
 """
 
 from __future__ import annotations
