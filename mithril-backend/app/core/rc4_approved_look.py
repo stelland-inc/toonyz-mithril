@@ -309,9 +309,11 @@ HAIR_EN = (("짙은", "dark"), ("어두운", "dark"), ("밝은", "light"), ("검
            ("까만", "black"), ("갈색", "brown"), ("밤색", "chestnut brown"), ("금발", "blonde"), ("노란", "blonde"),
            ("은발", "silver"), ("은색", "silver"), ("회색", "grey"), ("백발", "white"), ("흰", "white"),
            ("하얀", "white"), ("붉은", "red"), ("빨간", "red"), ("적발", "red"), ("장발", "long"), ("긴", "long"),
-           ("어깨", "shoulder-length"), ("중간", "medium-length"), ("단발", "short bob"), ("짧은", "short"),
+           ("어깨", "shoulder-length"), ("중간", "medium-length"), ("중단발", "medium-length"), ("단발", "short bob"), ("짧은", "short"),
            ("곱슬", "curly"), ("생머리", "straight"), ("웨이브", "wavy"), ("묶은", "tied"), ("포니테일", "ponytail"))
 _HANGUL_RE = re.compile(r"[가-힣]")
+# A colour word right after a mark: the mark is the colour's shade ("중간 갈색"), not a length
+_SHADE_NEXT = re.compile(r"\s*(?:톤의?\s*)?(?:갈색|밤색|검|까만|흑|금발|금색|노란|회색|은|흰|하얀|백|붉|빨간|적|색)")
 
 
 def english_hair(words: Any) -> str:
@@ -320,11 +322,17 @@ def english_hair(words: Any) -> str:
     text = str(words or "")
     if not _HANGUL_RE.search(text) or re.search(r"[A-Za-z]", text):
         return ""
+    from app.core import (
+        rc4_visual_facts as vf,  # the L5 boundary rule: 긴 is no mark inside 넘긴, nor 은색 in 붉은색
+    )
+
     found: list[tuple[int, str]] = []
     taken: list[tuple[int, int]] = []
     for mark, english in sorted(HAIR_EN, key=lambda m: -len(m[0])):  # 장발 before 긴, 은발 before 발
-        for m in re.finditer(re.escape(mark), text):
-            if not any(a <= m.start() < b for a, b in taken):
+        for m in vf._korean_pattern(mark).finditer(text):
+            if mark == "중간" and _SHADE_NEXT.match(text, m.end()):
+                continue  # review M-5: 중간 갈색 is a mid brown, not medium-length hair
+            if not any(m.start() < b and a < m.end() for a, b in taken):  # review M-5: no overlap at all
                 found.append((m.start(), english))
                 taken.append((m.start(), m.end()))
     said = list(dict.fromkeys(e for _, e in sorted(found)))

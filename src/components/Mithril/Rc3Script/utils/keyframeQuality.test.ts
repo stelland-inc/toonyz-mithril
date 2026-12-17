@@ -155,3 +155,41 @@ describe("keyframeQuality: the plan's own continuity note", () => {
     expect(keyframeQuality(other).parts.find((p) => p.category === "continuity")!.status).toBe("needs_review");
   });
 });
+
+describe("keyframeQuality: review findings H-3, M-4, M-6", () => {
+  it("reads the fact check's unverified questions as the server stores them (objects), and as bare IDs", () => {
+    const asObjects = frame({
+      visualFacts: facts({ status: "owner_review", unverified: [{ id: "q3", kind: "fact_hair_colour", seen: "hard to tell" }] }),
+    });
+    const people = statusOf(asObjects, "character");
+    expect(people.status).toBe("needs_review");
+    expect(people.reasons).toContainEqual({ kind: "unsure", text: "hard to tell" });
+    const asIds = frame({ visualFacts: facts({ status: "owner_review", unverified: ["q4"] }) });
+    expect(statusOf(asIds, "spatial").status).toBe("needs_review");
+  });
+
+  it("shows the plan check's 'could not tell' as needs review, never as a fail", () => {
+    const f = frame({
+      visualQa: plan({ findings: [{ id: "q1", kind: "crowd", severity: "soft", question: "Two people?", unsure: true }] }),
+    });
+    const people = statusOf(f, "character");
+    expect(people.status).toBe("needs_review");
+    expect(people.reasons[0].kind).toBe("unsure");
+  });
+
+  it("ignores a fact check of an earlier picture after a redraw", () => {
+    const stale = frame({
+      imageKey: "k2",
+      visualFacts: facts({ imageKey: "k1", findings: [{ id: "q1", kind: "fact_door_swing", question: "Which way?" }] }),
+    });
+    expect(statusOf(stale, "spatial").status).not.toBe("fail");
+    const current = frame({
+      imageKey: "k2",
+      visualFacts: facts({ imageKey: "k2", findings: [{ id: "q1", kind: "fact_door_swing", question: "Which way?" }] }),
+    });
+    expect(statusOf(current, "spatial").status).toBe("fail");
+    // the earlier picture's hair answer is not this picture's: only the plan check's answer is left
+    expect(seenHair(frame({ imageKey: "k2", visualQa: null, visualFacts: facts({ imageKey: "k1" }) }))).toEqual({});
+    expect(seenHair(frame({ imageKey: "k2", visualQa: null, visualFacts: facts({ imageKey: "k2" }) })).C_MINA?.colour).toBe("black");
+  });
+});

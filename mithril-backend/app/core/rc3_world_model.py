@@ -1232,6 +1232,11 @@ def builder_record(record: dict[str, Any]) -> bool:
         any(o.get("sized") for o in [*(record.get("openings") or []), *(record.get("missing") or [])])
 
 
+def _the(label: str) -> str:
+    """'the <label>', or the label alone where it names its owner ("Mina's front door") or a proper name."""
+    return label if "'s " in label or label[:1].isupper() else f"the {label}"
+
+
 def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[str]:
     """Paid validation finding (2026-12-11): compass words alone ("its headboard against the north wall") did not place
     things; the model needs them in the camera's own terms. For a world builder record: where each fixed thing in view
@@ -1253,7 +1258,7 @@ def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16
         vc = (max(box["v0"], 0.0) + min(box["v1"], 1.0)) / 2
         if it["id"] in through:
             door, where = through[it["id"]]
-            out.append(f"{it['label']}: inside the {door}'s doorway, "
+            out.append(f"{it['label']}: inside the doorway of {_the(door)}, "
                        + ("in its middle" if where == "middle" else f"at its {where} side"))
             continue
         line = f"{it['label']}: in the {_frame_spot(box['uc'], vc)} of the frame"
@@ -1357,28 +1362,43 @@ def wall_side(record: dict[str, Any], obj: dict[str, Any], pose: dict[str, Any])
 HIDDEN_MARGIN = 0.15  # metres: a thing is named hidden only when no point of it, pushed this far out, is in sight
 
 
+HIDDEN_GRID = 13  # points along each side of a thing's footprint (with its margin) when testing it hidden
+HIDDEN_HEIGHTS = 5  # heights tested at each point, from its bottom to its top
+
+
 def _clearly_hidden(record: dict[str, Any], pose: dict[str, Any], obj: dict[str, Any], doors: dict[str, str],
                     aspect: float) -> bool:
-    """True when no part of ``obj`` is in this camera's sight, with a margin: its centre, its corners and its corners
-    pushed ``HIDDEN_MARGIN`` m outwards are all behind a wall or outside the frame. A thing the view leaves out by a
-    few centimetres is not named hidden, so a picture showing its edge is never called wrong for it."""
+    """True when no part of ``obj`` is in this camera's sight, with a margin: a grid of ``HIDDEN_GRID`` x
+    ``HIDDEN_GRID`` points over its footprint grown ``HIDDEN_MARGIN`` m outwards, each at ``HIDDEN_HEIGHTS`` heights,
+    is all behind a wall or outside the frame. A thing the view leaves out by a few centimetres is not named hidden, so
+    a picture showing its edge is never called wrong for it. Review H-1 (2026-12-17): the centre and corners alone
+    missed a band of a bed the doorway's sight crosses mid-edge (every corner behind the wall), which a correct picture
+    then failed for showing."""
     cx, cy = _centre(obj)
-    if obj.get("corners"):
+    if obj.get("corners") and len(obj["corners"]) == 4:
         corners = [(float(c[0]), float(c[1])) for c in obj["corners"]]
     else:
         x0, y0, x1, y1 = obj["box"]
-        corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     pushed = []
     for x, y in corners:
         d = math.hypot(x - cx, y - cy) or 1.0
         pushed.append((x + (x - cx) / d * HIDDEN_MARGIN, y + (y - cy) / d * HIDDEN_MARGIN))
-    z = obj.get("z") or [0.0, 1.0]
-    for t in [(cx, cy), *corners, *pushed]:
-        if blocked(record, (pose["x"], pose["y"]), t, doors):
-            continue
-        if any(p is not None and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02
-               for p in (project(pose, (t[0], t[1], h), aspect) for h in z)):
-            return False
+    (ax, ay), (bx, by), (qx, qy), (dx, dy) = pushed
+    z = [float(v) for v in obj.get("z") or [0.0, 1.0]]
+    heights = [z[0] + (z[-1] - z[0]) * k / (HIDDEN_HEIGHTS - 1) for k in range(HIDDEN_HEIGHTS)]
+    eye = (pose["x"], pose["y"])
+    n = HIDDEN_GRID - 1
+    for i in range(HIDDEN_GRID):
+        for j in range(HIDDEN_GRID):
+            s, t = i / n, j / n
+            point = ((1 - s) * (1 - t) * ax + s * (1 - t) * bx + s * t * qx + (1 - s) * t * dx,
+                     (1 - s) * (1 - t) * ay + s * (1 - t) * by + s * t * qy + (1 - s) * t * dy)
+            if blocked(record, eye, point, doors):
+                continue
+            if any(p is not None and -0.02 <= p[0] <= 1.02 and -0.02 <= p[1] <= 1.02
+                   for p in (project(pose, (point[0], point[1], h), aspect) for h in heights)):
+                return False
     return True
 
 
@@ -1387,15 +1407,17 @@ def _footprint(obj: dict[str, Any]) -> float:
     return abs(x1 - x0) * abs(y1 - y0)
 
 
-def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[dict[str, Any]]:
+def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = None) -> list[dict[str, Any]]:
     """For each open or ajar doorway in view into another room: ``{openingId, label, room, roomLabel, seen, hidden}``.
     ``seen``: each fixed thing of that room this camera sees through the doorway, with the wall it stands on as the
     camera looks (``wall``: far, left, right or None; ``edgeOn``) and where it falls in the doorway (``where``: left,
     middle, right). ``hidden``: the key things of that room this camera does not see (the walls beside the doorway hide
     them), largest first, at most ``HIDDEN_MAX``. From the record and the solved camera alone: every shot of the place
-    gets the same room behind the same door."""
+    gets the same room behind the same door. ``aspect``: the frame's, by default the one the plan was solved for
+    (review L-7: a 9:16 frame hides more)."""
     if not isinstance(plan, dict) or not plan.get("camera") or not builder_record(record):
         return []
+    aspect = float(aspect or plan.get("aspect") or 16 / 9)
     seen = plan.get("view") or {}
     camera_room = seen.get("cameraRoom")
     rooms = _rooms(record)
@@ -1408,6 +1430,8 @@ def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9)
     for op in items:
         if op["kind"] != "opening" or op.get("state") == "closed":
             continue
+        if (_opening_for(record, op["id"]) or {}).get("kind") == "window":
+            continue  # review L-10: a window between two rooms is no doorway to look through
         other = [r for r in op.get("rooms") or [] if r != camera_room]
         if not other:
             continue
@@ -1415,15 +1439,30 @@ def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9)
         box = op["box"]
         width = max(box["u1"] - box["u0"], 1e-6)
         shown = []
+        doors_shown: set[str] = set()
         for it in items:
-            if it["kind"] != "object" or it.get("room") != room or it.get("doorOf") or it["id"] not in objects:
-                continue
             if not box["u0"] - 0.02 <= it["box"]["uc"] <= box["u1"] + 0.02:
                 continue  # seen through another opening of that room
-            side, edge = wall_side(record, objects[it["id"]], pose)
             at = (it["box"]["uc"] - box["u0"]) / width
-            shown.append({"id": it["id"], "label": it["label"], "wall": side, "edgeOn": edge,
-                          "where": "left" if at < 1 / 3 else "right" if at > 2 / 3 else "middle"})
+            where = "left" if at < 1 / 3 else "right" if at > 2 / 3 else "middle"
+            # Review H-2 (2026-12-17): a recorded door of the far room into a third room, seen through this doorway
+            # (by its opening or its leaf), is one of the things that show there; its wall is the opening's own wall.
+            door_id = (it["id"] if it["kind"] == "opening" else it.get("doorOf") if it["kind"] == "object" else None)
+            if door_id and door_id != op["id"]:
+                o = _opening_for(record, door_id)
+                if (o is None or room not in (o.get("rooms") or []) or door_id in doors_shown
+                        or o.get("kind") == "window"):
+                    continue
+                xs, ys = [float(p[0]) for p in o["span"]], [float(p[1]) for p in o["span"]]
+                side, edge = wall_side(record, {"room": room, "box": [min(xs), min(ys), max(xs), max(ys)]}, pose)
+                doors_shown.add(door_id)
+                shown.append({"id": door_id, "label": str(o.get("label") or door_id), "wall": side, "edgeOn": edge,
+                              "where": where, "door": True})
+                continue
+            if it["kind"] != "object" or it.get("room") != room or it.get("doorOf") or it["id"] not in objects:
+                continue
+            side, edge = wall_side(record, objects[it["id"]], pose)
+            shown.append({"id": it["id"], "label": it["label"], "wall": side, "edgeOn": edge, "where": where})
         hidden = sorted((o for o in record.get("objects") or [] if o.get("room") == room and not o.get("doorOf")
                          and o["objectId"] not in in_view and o.get("category") in HIDDEN_CATEGORIES
                          and _clearly_hidden(record, pose, o, doors, aspect)),
@@ -1682,6 +1721,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         if toward else None,
         "placed": placed, "doors": doors, "view": seen, "references": refs, "behind": behind,
         "axis": list(axis) if axis else None, "side": side, "findings": findings,
+        # review L-7: the frame the plan was solved for, where it is not the usual 16:9 (a 16:9 plan stays as it was)
+        **({"aspect": aspect} if abs(aspect - 16 / 9) > 1e-9 else {}),
     }
     plan["scale"] = scale_lines(record, placed, seen, shot.get("props") or [])
     plan["guideColours"] = {placed[e]["name"]: GUIDE_COLOURS[i % len(GUIDE_COLOURS)]

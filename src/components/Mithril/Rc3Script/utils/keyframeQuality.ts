@@ -138,23 +138,37 @@ interface StoredFinding {
   severity?: string;
   question?: string;
   seen?: string;
+  /** The plan check's "could not tell" (an unsure or missing answer to a hard question), kept as a soft finding. */
+  unsure?: boolean;
 }
+/** The fact check's unverified questions: objects ({id, kind, …}); an older shape listed the IDs alone. */
+type StoredUnverified = string | { id?: string; kind?: string; seen?: string };
 /** The parts of a check the frame stores that this reads (more than the card's types name). */
 interface StoredCheck {
   items?: StoredItem[];
   answers?: StoredAnswer[];
   findings?: StoredFinding[];
-  unverified?: string[];
+  unverified?: StoredUnverified[];
+  imageKey?: string;
 }
 
 const stored = (check: unknown): StoredCheck => (check && typeof check === "object" ? (check as StoredCheck) : {});
+
+/** The fact check of the frame's current picture, or undefined: a redraw keeps the earlier picture's check on the frame
+ * until the check runs again, and its findings are not about this picture (review M-6). */
+const currentFacts = (frame: Rc3Frame | undefined): Rc3Frame["visualFacts"] | undefined => {
+  const facts = frame?.visualFacts;
+  if (!facts) return undefined;
+  const checked = stored(facts).imageKey;
+  return checked && checked !== frame?.imageKey ? undefined : facts;
+};
 
 /** Each person's hair as the checks saw it in this picture: entity ID → {colour, length}. Fact check first (it asks
  * one fixed set of words), then the plan check's structured answer. */
 export function seenHair(frame: Rc3Frame | undefined): Record<string, { colour?: string; length?: string }> {
   const out: Record<string, { colour?: string; length?: string }> = {};
   if (!frame) return out;
-  const facts = stored(frame.visualFacts);
+  const facts = stored(currentFacts(frame));
   const answers = new Map((facts.answers ?? []).map((a) => [a.id, a]));
   for (const item of facts.items ?? []) {
     const choice = answers.get(item.id)?.choice;
@@ -223,6 +237,11 @@ export function keyframeQuality(
       for (const finding of qa.findings ?? []) {
         const category = categoryOf(finding.kind);
         if (!category) continue;
+        if ((finding as unknown as StoredFinding).unsure) {
+          // review M-4: the check could not tell; that is for a person to look at, never a difference found
+          mark(category, "needs_review", { kind: "unsure", text: finding.seen ?? finding.question ?? "" });
+          continue;
+        }
         const status = finding.severity === "hard" || IDENTITY_KINDS.has(finding.kind) ? "fail" : "warning";
         mark(category, status, { kind: "finding", text: finding.seen ? `${finding.question} — ${finding.seen}` : finding.question });
       }
@@ -230,7 +249,7 @@ export function keyframeQuality(
   }
 
   // The fact check: hard; the owner may accept a picture as it is (then it is no longer a FAIL, and says so).
-  const facts = frame?.visualFacts;
+  const facts = currentFacts(frame);
   if (facts) {
     const check = stored(facts);
     const accepted = facts.ownerAccepted && facts.ownerAccepted.imageKey === frame?.imageKey ? facts.ownerAccepted : null;
@@ -249,9 +268,13 @@ export function keyframeQuality(
         }
       }
       const kindOf = new Map((check.items ?? []).map((item) => [item.id, item.kind]));
-      for (const id of check.unverified ?? []) {
-        const category = categoryOf(kindOf.get(id));
-        if (category) mark(category, "needs_review", { kind: "unsure", text: id });
+      for (const entry of check.unverified ?? []) {
+        // review H-3: the server stores {id, kind, seen}; an ID alone is read through the items
+        const id = typeof entry === "string" ? entry : entry?.id;
+        const kind = (typeof entry === "object" && entry?.kind) || kindOf.get(id);
+        const category = categoryOf(kind);
+        const seen = typeof entry === "object" ? entry?.seen : undefined;
+        if (category) mark(category, "needs_review", { kind: "unsure", text: seen ?? id ?? "" });
       }
       for (const finding of facts.findings ?? []) {
         const category = categoryOf(finding.kind);

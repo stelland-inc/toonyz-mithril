@@ -430,7 +430,8 @@ def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
             items.append(_item(BEYOND_HIDDEN, opening, f"Look through the open {label} into the {room}. Can you see "
                                f"the {thing} through it?", YES_NO, {"no"},
                                f"{fix}; the {thing} is hidden by the walls beside the doorway: leave it out"))
-        if not any(t.get("wall") == "far" and is_door(t.get("label"), t.get("id")) for t in shown):
+        if not any(t.get("wall") == "far" and (t.get("door") is True or is_door(t.get("label"), t.get("id")))
+                   for t in shown):
             items.append(_item(DOOR_AHEAD, opening, f"Look through the open {label}. Is there another door straight "
                                "ahead on the far side, facing the camera (not a door on a side wall seen from its "
                                "edge)?", YES_NO, {"no"},

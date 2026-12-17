@@ -101,7 +101,7 @@ def test_two_cameras_of_one_place_see_the_same_room_behind_the_same_door():
 def test_a_thing_seen_through_a_doorway_is_placed_in_the_doorway_not_in_the_frame():
     """Before: "bathroom door: in the bottom of the frame" (drawn as a door straight ahead, inside the front door)."""
     lines = wm.frame_lines(RECORD, _plan(TOWARD_ABE))
-    assert "bathroom door: inside the Mina's front door's doorway, at its left side" in lines
+    assert "bathroom door: inside the doorway of Mina's front door, at its left side" in lines
     assert not any(line.startswith("bathroom door: in the") for line in lines)
 
 
@@ -269,6 +269,8 @@ def test_people_in_frame_with_no_stated_intent_is_a_note():
 @pytest.mark.parametrize("korean, english", [
     ("검은색", "black"), ("어깨 길이", "shoulder-length"), ("은발에 가까운 아름다운 회색", "silver grey"),
     ("짙은 갈색", "dark brown"), ("black", ""), ("바람에 휘날리는 머리", ""),
+    # review M-5: a mark inside another word, or an overlapping one, is no mark
+    ("붉은색", "red"), ("뒤로 넘긴 짧은 머리", "short"), ("중간 갈색", "brown"), ("중간 길이의 검은 머리", "medium-length black"),
 ])
 def test_korean_hair_words_get_english(korean, english):
     assert look.english_hair(korean) == english
@@ -418,3 +420,89 @@ def test_a_door_named_the_inside_door_is_a_door(label, door):
     """Mutation triage (2026-12-17): "the inside door" was no door, so a far-wall door of that name would be asked about
     as "a door straight ahead" and fail a correct picture."""
     assert vf.is_door(label, None) is door
+
+
+# --- review H-1, H-2, L-7, L-10 ------------------------------------------------------------------------------------------
+
+
+def test_a_thing_whose_middle_band_the_doorway_shows_is_never_named_hidden():
+    """Review H-1: the doorway's sight crossing the middle of a bed's edge, every corner behind the wall. Named hidden,
+    a correct picture showing that band failed the fact check. Whatever the box, a thing named hidden shows nowhere: a
+    fine grid over it, each point at several heights, is all behind a wall or outside the frame."""
+    import random
+
+    rng = random.Random(7)
+    named = 0
+    for _ in range(60):
+        w, d = rng.uniform(0.4, 2.2), rng.uniform(0.4, 2.2)
+        x0, y0 = rng.uniform(0.0, 3.0 - w), rng.uniform(0.0, 5.0 - d)
+        top = rng.uniform(0.4, 2.0)
+        obj = {"objectId": "room_flat.t", "label": "thing", "room": "room_flat", "box": [x0, y0, x0 + w, y0 + d],
+               "corners": [[x0, y0], [x0 + w, y0], [x0 + w, y0 + d], [x0, y0 + d]], "z": [0, top],
+               "category": "furniture"}
+        rec = _record([*FLAT[:1], obj])
+        plan = wm.shot_plan(copy.deepcopy(rec), copy.deepcopy(rng.choice((TOWARD_ABE, AT_THE_DOOR))))
+        if not plan.get("ok") or not any("thing" in b["hidden"] for b in wm.beyond(rec, plan)):
+            continue
+        named += 1
+        pose = wm.pose_of(plan["camera"])
+        doors = {it["id"]: it["state"] for it in plan["view"]["items"] if it["kind"] == "opening"}
+        for i in range(21):
+            for j in range(21):
+                t = (x0 + w * i / 20, y0 + d * j / 20)
+                if wm.blocked(rec, (pose["x"], pose["y"]), t, doors):
+                    continue
+                for k in range(6):
+                    p = wm.project(pose, (t[0], t[1], top * k / 5), 16 / 9)
+                    assert p is None or not (0 <= p[0] <= 1 and 0 <= p[1] <= 1), (obj["box"], t, p)
+    assert named, "no case named a thing hidden: the test proves nothing"
+
+
+def _with_back_room(state):
+    rec = _record()
+    rec["rooms"].append({"roomId": "room_back", "label": "bedroom", "height": 2.4,
+                         "polygon": [[-3.0, 0], [0, 0], [0, 5.0], [-3.0, 5.0]]})
+    rec["openings"].append({"openingId": "door_back", "kind": "door", "label": "bedroom door",
+                            "rooms": ["room_flat", "room_back"], "span": [[0, 0.5], [0, 1.4]], "height": 2.1,
+                            "hinge": [0, 1.4], "swingInto": "room_flat", "sized": True})
+    rec["objects"].append({"objectId": "room_flat.obj_bdoor", "label": "bedroom door", "room": "room_flat",
+                           "box": [0.0, 0.5, 0.05, 1.4], "z": [0, 2.1], "doorOf": "door_back",
+                           "category": "structural"})
+    assert wm.validate(rec) == []
+    plan = wm.shot_plan(copy.deepcopy(rec), {**copy.deepcopy(TOWARD_ABE),
+                                             "doors": {"door_front": "open", "door_back": state}})
+    assert plan["ok"]
+    return rec, plan
+
+
+@pytest.mark.parametrize("state", ["closed", "open"])
+def test_a_real_door_on_the_far_wall_is_said_and_not_asked_about(state):
+    """Review H-2: a recorded door of the far room into a third room, straight ahead through the doorway. WORLD said
+    "only bare walls", and the fact check asked "another door straight ahead?" expecting no: a correct picture failed.
+    Now WORLD names it on the far wall and no door-ahead question is asked."""
+    rec, plan = _with_back_room(state)
+    (b,) = wm.beyond(rec, plan)
+    door = next(t for t in b["seen"] if t["id"] == "door_back")
+    assert door["wall"] == "far" and door["door"] is True
+    assert any("the bedroom door on its far wall" in line for line in wm.beyond_lines(rec, plan))
+    kinds = [it["kind"] for it in vf.checklist(_contract(rec, plan))]
+    assert vf.DOOR_AHEAD not in kinds
+    assert vf.BEYOND_HIDDEN in kinds  # the walls still hide the bed and the desk
+
+
+def test_the_doorway_line_reads_well_with_an_owner_s_door():
+    assert wm._the("Mina's front door") == "Mina's front door"
+    assert wm._the("bathroom door") == "the bathroom door"
+    rec = _record()
+    plan = wm.shot_plan(copy.deepcopy(rec), copy.deepcopy(TOWARD_ABE))
+    lines = wm.frame_lines(rec, plan)
+    assert not [line for line in lines if "the Mina's" in line]
+    assert any("inside the doorway of Mina's front door" in line for line in lines)
+
+
+def test_the_hidden_list_follows_the_frame_the_plan_was_solved_for():
+    """Review L-7: a 9:16 frame is narrower; what the walls hide is judged with it, not with 16:9."""
+    rec = _record()
+    plan = wm.shot_plan(copy.deepcopy(rec), copy.deepcopy(TOWARD_ABE), 9 / 16)
+    assert plan["aspect"] == 9 / 16
+    assert wm.beyond(rec, plan) == wm.beyond(rec, plan, 9 / 16)
