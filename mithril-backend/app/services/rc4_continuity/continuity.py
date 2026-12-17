@@ -19,10 +19,13 @@ What is checked (``check_script`` before 03, ``check_direction`` after it; each 
 **Limits of the knowledge check, on purpose conservative.** It matches words, not meaning:
 - a fact's distinctive words are its words of four letters or more (Latin) or two syllables or more (Hangul, after
   common particles are stripped; a Hangul word is matched by its start, so a noun with another particle matches, but a
-  conjugated verb usually does not), minus character names, stop words, words of facts the character already learnt, and words of
-  the events they have already been part of;
-- a line counts only when it uses at least two of them (one, when the fact has a single distinctive word of five
-  letters or three syllables or more);
+  conjugated verb usually does not), minus stop words (English function words and common verbs; Korean pronouns,
+  common adverbs and conjunctions, and the forms of 있다 / 없다 / 하다 / 되다 / 같다), character names, words of facts
+  the character already learnt (up to and including the scene's own beats), and words of the events they have been
+  part of;
+- a line counts only when it uses at least two of them (one, when the fact has a single distinctive word), and at least
+  one of the words it uses is a *strong* one: a Latin word of five letters or more, or a Hangul noun (a word that
+  carried a particle in the fact, or a bare word of three syllables or more that does not end like a predicate);
 - a scene counts only when every plan beat in it comes before the learning beat; a scene with no plan beat, or one that
   contains the learning beat, is never flagged.
 So a paraphrase ("she wanted it sold" for "Ama proposed the sale") is missed, a translation across languages is missed,
@@ -56,7 +59,24 @@ down during each even ever every from further have having here hers herself hims
 learn learns learned like made make many more most much must never only other ought ours over same says said shall
 should some such than that their theirs them themselves then there these they this those through under until upon very
 want wants were what when where which while whom whose will with without would your yours really still away
+always maybe perhaps already something nothing anything everything someone anyone everyone nobody thing things going
+gonna come comes coming goes went gone take takes took tell tells told think thinks thought feel feels felt look looks
+looked keep keeps kept give gives gave need needs okay yeah sure well these those ourselves yourself myself
 """.split())
+# Korean words that carry no fact (after particles are stripped): pronouns, demonstratives, common adverbs and
+# conjunctions, time words.
+_HANGUL_STOP = frozenset("""
+우리 저희 너희 그녀 그들 당신 자기 이것 그것 저것 이거 그거 저거 여기 거기 저기 지금 이제 아직 벌써 정말 진짜 너무 아주 매우
+다시 이미 모두 다들 그냥 조금 많이 항상 언제 어디 무엇 누구 어떻게 그리고 하지만 그런데 그래서 그러나 그래도 또한 오늘 내일
+어제 계속 함께 같이 혼자 먼저 나중 결국 사실 자꾸 제발 무슨 어떤 이런 그런 저런 우린 그게 이게 뭐가 뭔가 왜냐하면 아마
+""".split())
+# The forms of 있다 / 없다 / 같다 begin with these syllables; 하다 / 되다 forms are listed whole (하늘, 한국 are nouns).
+_HANGUL_VERB_PREFIX = ("있", "없", "같")
+_HANGUL_VERB_FORMS = frozenset("""
+하다 해 해요 했다 했어 했어요 하는 하고 합니다 한다 해서 하면 하지 하자 할게 할까 했지 되다 돼 돼요 됐다 됐어 된다 되는 되고
+됩니다 되면 되지 아니다 아니야 아니에요 그렇다 그래 그래요 그랬다
+""".split())
+_PREDICATE_ENDINGS = ("다", "요", "죠", "까", "네", "어", "아", "지", "고", "서", "면")
 # Endings stripped from a Hangul word before comparing (longest first).
 _PARTICLES = tuple(sorted("""
 에게서 으로써 으로서 이라고 라고 에서는 에게는 이었다 였다 했다 한다 하는 이다 에서 에게 한테 께서 부터 까지 으로 로서 처럼 보다
@@ -80,21 +100,37 @@ def _stem_hangul(word: str) -> str:
     return word
 
 
-def keywords(text: str) -> set[str]:
-    """Words that can carry a fact: Latin words of 4+ letters (stemmed, no stop words), Hangul words of 2+ syllables."""
-    out = {_stem_latin(w) for w in _LATIN.findall(text or "") if len(w) >= 4 and w.lower() not in _STOP}
-    out |= {_stem_hangul(w) for w in _HANGUL.findall(text or "") if len(_stem_hangul(w)) >= 2}
+def _hangul_stop(word: str, stem: str) -> bool:
+    return (stem in _HANGUL_STOP or word in _HANGUL_STOP or word in _HANGUL_VERB_FORMS or stem in _HANGUL_VERB_FORMS
+            or word.startswith(_HANGUL_VERB_PREFIX))
+
+
+def weighted_keywords(text: str) -> dict[str, bool]:
+    """Each word that can carry a fact, and whether it is *strong* (see the module doc)."""
+    out: dict[str, bool] = {}
+    for w in _LATIN.findall(text or ""):
+        if len(w) >= 4 and w.lower() not in _STOP:
+            stem = _stem_latin(w)
+            out[stem] = out.get(stem, False) or len(w) >= 5
+    for w in _HANGUL.findall(text or ""):
+        stem = _stem_hangul(w)
+        if len(stem) < 2 or _hangul_stop(w, stem):
+            continue
+        noun = stem != w or (len(stem) >= 3 and not stem.endswith(_PREDICATE_ENDINGS))
+        out[stem] = out.get(stem, False) or noun
     return out
+
+
+def keywords(text: str) -> set[str]:
+    """Words that can carry a fact: Latin words of 4+ letters (stemmed, no stop words), Hangul words of 2+ syllables
+    (particles stripped, no stop words)."""
+    return set(weighted_keywords(text))
 
 
 def _uses(line_words: set[str], word: str) -> bool:
     if _HANGUL.fullmatch(word):
         return any(w.startswith(word) for w in line_words)
     return word in line_words
-
-
-def _long(word: str) -> bool:
-    return len(word) >= (3 if _HANGUL.fullmatch(word) else 5)
 
 
 # --------------------------------------------------------------------------------------------- timeline
@@ -128,7 +164,8 @@ def _known_words(character: str, position: int, timeline: list[dict[str, Any]], 
                  names: set[str]) -> set[str]:
     words = set(names)
     for item in timeline:
-        if item["characterId"] == character and item["index"] < position:
+        # A fact learnt in the scene's own beats (index == position) is known there too, as its events are.
+        if item["characterId"] == character and item["index"] <= position:
             words |= keywords(item["learns"])
     for beat in beats:
         if beat.index <= position and character in beat.characters:
@@ -151,12 +188,13 @@ def _knowledge_hits(character: str, text: str, scene_last: int, timeline: list[d
     for item in timeline:
         if item["characterId"] != character or item["index"] <= scene_last:
             continue
-        novel = keywords(item["learns"]) - _known_words(character, scene_last, timeline, beats, names)
+        weights = weighted_keywords(item["learns"])
+        novel = set(weights) - _known_words(character, scene_last, timeline, beats, names)
         if not novel:
             continue
         used = sorted(w for w in novel if _uses(line, w))
         need = 2 if len(novel) >= 2 else 1
-        if len(used) >= need and (need == 2 or _long(used[0])):
+        if len(used) >= need and any(weights[w] for w in used):
             hits.append({**item, "words": used})
     return hits
 
@@ -208,6 +246,11 @@ class Reader:
         self.names = story.character_names(plan)
         self.name_words = _name_words(plan)
         self.numbers = _scene_number(script)
+
+    @property
+    def usable(self) -> bool:
+        """False for a plan with no beat on screen: nothing to tell 03 and nothing to check."""
+        return bool(self.beats) and bool(story.script_scenes(self.script))
 
     def _person(self, ref: str | None) -> str | None:
         return self.refs.get((ref or "").casefold())

@@ -1000,7 +1000,7 @@ def _shot_budget(direction: dict[str, Any], run: dict[str, Any],
                  allocation_record: dict[str, Any] | None) -> dict[str, Any] | None:
     """The shot count against the budget; with the beat allocation (Stream C), also the count it planned."""
     report = budget_report(direction, (run.get("brief") or {}).get("target_duration_sec"))
-    if report is not None and allocation_record is not None:
+    if report is not None and allocation_record is not None and not allocation_record.get("skipped"):
         report = {**report, "allocatedShots": allocation_record["shotCount"]}
     return report
 
@@ -1139,24 +1139,35 @@ async def process_rc3_direction(job_id: str) -> dict:
             if narrative is not None:
                 plan, beat_scenes = narrative
                 target = (run.get("brief") or {}).get("target_duration_sec")
-                try:
-                    if settings.rc4_beat_shot_allocation_enabled:
+                # One guard per switch: a continuity error never discards a good allocation, nor the reverse.
+                if settings.rc4_beat_shot_allocation_enabled:
+                    try:
                         allocation_record = beat_allocation.allocate(
                             plan, run["script"], target, _clip_durations(), beat_scenes)
-                        if allocation_record is not None:
+                        if allocation_record is not None and not allocation_record.get("skipped"):
                             narrative_extra[beat_plan_prompts.BEAT_PLAN_FIELD] = beat_allocation.prompt_view(
                                 allocation_record)
-                    if settings.rc4_continuity_checks_enabled:
-                        continuity_reader = story_continuity.Reader(
-                            plan, run["script"], run.get("storyPack"), beat_scenes, target)
-                        narrative_extra[beat_plan_prompts.CONTINUITY_FIELD] = continuity_reader.context()
-                        continuity_warnings = continuity_reader.check_script()
-                except Exception:  # noqa: BLE001 - the plan is advice; a plan that cannot be read never costs 03
-                    logger.warning(f"[RC3-DIRECTION] {job_id}: the narrative plan could not be used", exc_info=True)
-                    narrative_extra, allocation_record, continuity_reader, continuity_warnings = {}, None, None, []
+                    except Exception:  # noqa: BLE001 - the plan is advice; a plan that cannot be used never costs 03
+                        logger.warning(f"[RC3-DIRECTION] {job_id}: no beat allocation from the plan", exc_info=True)
+                        allocation_record = None
+                        narrative_extra.pop(beat_plan_prompts.BEAT_PLAN_FIELD, None)
+                if settings.rc4_continuity_checks_enabled:
+                    try:
+                        reader = story_continuity.Reader(plan, run["script"], run.get("storyPack"), beat_scenes, target)
+                        # A plan with no beat on screen has nothing to say: the request stays the base request.
+                        if reader.usable:
+                            context = reader.context()
+                            continuity_warnings = reader.check_script()
+                            narrative_extra[beat_plan_prompts.CONTINUITY_FIELD] = context
+                            continuity_reader = reader
+                    except Exception:  # noqa: BLE001 - advice only; never costs the paid direction
+                        logger.warning(f"[RC3-DIRECTION] {job_id}: no continuity from the plan", exc_info=True)
+                        continuity_reader, continuity_warnings = None, []
+                        narrative_extra.pop(beat_plan_prompts.CONTINUITY_FIELD, None)
             if narrative_extra:
                 payload = {**payload, **narrative_extra}
             if allocation_record is not None:
+                # A skipped allocation (too many scenes for the target) is recorded with its reason; 03 got nothing.
                 await update_direction({"beatAllocation": allocation_record})
         from app.runtime import progress
 

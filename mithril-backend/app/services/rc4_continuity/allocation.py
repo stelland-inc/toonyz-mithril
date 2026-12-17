@@ -47,6 +47,7 @@ PREFERRED_SHOT_SEC = 5
 RESOLUTION_SHOT_SEC = 6
 MINOR_SHOT_SEC = 4
 CLIMAX_MIN_SHOTS = 2
+SKIPPED_TOO_MANY_SCENES = "TOO_MANY_SCENES_FOR_TARGET"
 UNMAPPED_RANK = 1  # a script scene no plan beat lands in counts as supporting
 
 _ROLE_WHY = {
@@ -131,17 +132,19 @@ def _whole_seconds(scenes: list[dict[str, Any]], budget: int, low: int) -> None:
 
 def _shot_counts(scenes: list[dict[str, Any]], grid: list[int], target: float) -> None:
     low, high = grid[0], grid[-1]
+    budget = shot_budget(target)
     for scene in scenes:
         seconds = scene["seconds"]
         least, most = max(1, math.ceil(seconds / high)), max(1, seconds // low)
-        count = round(seconds / _preferred(scene))
-        if scene["climax"] and most >= CLIMAX_MIN_SHOTS:
-            count = max(count, CLIMAX_MIN_SHOTS)
-        scene["shots"] = min(max(count, least), most)
+        scene["shots"] = min(max(round(seconds / _preferred(scene)), least), most)
         scene["least"], scene["most"] = least, most
-        if scene["climax"]:
-            scene["least"] = min(max(least, CLIMAX_MIN_SHOTS), most)
-    budget = shot_budget(target)
+    for scene in scenes:
+        # The climax's second shot (action and reaction) only while the episode stays within the budget's high.
+        extra = CLIMAX_MIN_SHOTS - scene["least"]
+        room = budget is None or sum(s["least"] for s in scenes) + extra <= budget[1]
+        if scene["climax"] and extra > 0 and scene["most"] >= CLIMAX_MIN_SHOTS and room:
+            scene["least"] = CLIMAX_MIN_SHOTS
+            scene["shots"] = max(scene["shots"], CLIMAX_MIN_SHOTS)
     if budget is None:
         return
     lowest, highest = budget
@@ -158,6 +161,33 @@ def _shot_counts(scenes: list[dict[str, Any]], grid: list[int], target: float) -
         pick = max(open_, key=lambda i: (scenes[i]["protected"], scenes[i]["rank"],
                                          scenes[i]["seconds"] / scenes[i]["shots"], -i))
         scenes[pick]["shots"] += 1
+
+
+def _rebalance(scenes: list[dict[str, Any]], budget: int, grid: list[int]) -> None:
+    """With a grid that has gaps (5/8/10) a scene's split can miss its seconds; move the misses onto other scenes until
+    the episode is as close to the budget as the grid allows. A contiguous grid is already exact (nothing moves)."""
+    for _ in range(4 * len(scenes)):
+        total = sum(sum(s["shot_lengths"]) for s in scenes)
+        if total == budget:
+            return
+        best = None
+        for i, scene in enumerate(scenes):
+            current = sum(scene["shot_lengths"])
+            for want in range(current - grid[-1], current + grid[-1] + 1):
+                if want <= 0 or want == current:
+                    continue
+                cand = _split(want, scene["shots"], grid)
+                new_total = total - current + sum(cand)
+                gain = abs(total - budget) - abs(new_total - budget)
+                if gain <= 0:
+                    continue
+                # Minor scenes change first; the climax and resolution last.
+                key = (gain, -scene["protected"], -scene["rank"], -i)
+                if best is None or key > best[0]:
+                    best = (key, i, cand)
+        if best is None:
+            return
+        scenes[best[1]]["shot_lengths"] = best[2]
 
 
 def _slot_beats(scene: dict[str, Any], lengths: list[int]) -> list[list[OnScreenBeat]]:
@@ -178,6 +208,10 @@ def _slot_beats(scene: dict[str, Any], lengths: list[int]) -> list[list[OnScreen
         if not overlap:
             mid = (start + end) / 2
             overlap = [min(spans, key=lambda s: abs((s[1] + s[2]) / 2 - mid))[0]]
+        # A compressed moment is one moment on screen: its members in this scene travel together (a member with 0 s
+        # never overlaps a shot on its own).
+        groups = {bid for b in overlap for bid in b.group}
+        overlap = [b for b, _, _ in spans if b in overlap or b.beat_id in groups]
         out.append(overlap)
         start = end
     return out
@@ -221,8 +255,13 @@ def allocate(plan: Any, script: dict[str, Any] | None, target_sec: Any, duration
     beats = story.on_screen_beats(plan, budget)
     if not beats:
         return None
-    mapped_by = story.map_beats(plan, beats, script, beat_scenes)
     grid = clip_grid(durations)
+    if len(scenes_in) * grid[0] > budget:
+        # Every scene needs at least one shot of the shortest clip, so no allocation can reach the target: today's
+        # flat budget is kept, and the reason is recorded.
+        return {"version": VERSION, "skipped": SKIPPED_TOO_MANY_SCENES, "targetSec": target_sec,
+                "sceneCount": len(scenes_in), "minClipSec": grid[0], "neededSec": len(scenes_in) * grid[0]}
+    mapped_by = story.map_beats(plan, beats, script, beat_scenes)
     estimate = {s["scene_id"]: max(float(s.get("estimated_duration_sec") or 0), 0.0) or 1.0 for s in scenes_in}
     scenes = [{"scene_id": s["scene_id"], "purpose": s.get("purpose") or "", "raw": 0.0, "beats": [],
                "rank": UNMAPPED_RANK, "protected": False, "climax": False, "roles": []} for s in scenes_in]
@@ -251,9 +290,12 @@ def allocate(plan: Any, script: dict[str, Any] | None, target_sec: Any, duration
             dependents.setdefault(dep, []).append(beat.beat_id)
     names = story.character_names(plan)
     climax = story._attr(plan, "climax")
+    for scene in scenes:
+        scene["shot_lengths"] = _split(scene["seconds"], scene["shots"], grid)
+    _rebalance(scenes, budget, grid)
     slots: list[dict[str, Any]] = []
     for scene in scenes:
-        lengths = _split(scene["seconds"], scene["shots"], grid)
+        lengths = scene["shot_lengths"]
         carried = _slot_beats(scene, lengths)
         top = max(range(len(lengths)), key=lambda i: (max((b.rank for b in carried[i]), default=-1), -i))
         base = min(lengths)
@@ -271,7 +313,7 @@ def allocate(plan: Any, script: dict[str, Any] | None, target_sec: Any, duration
             slots.append({
                 "slot": f"{scene['scene_id']}.{i + 1}", "sceneId": scene["scene_id"], "seconds": length,
                 "beatIds": [b.beat_id for b in carry],
-                "now": "; ".join(dict.fromkeys(b.event for b in carry)) or scene["purpose"],
+                "now": "; ".join(dict.fromkeys(b.compression or b.event for b in carry)) or scene["purpose"],
                 "why": _why(fresh or carry, held, lookup, dependents, names, climax),
                 "climax": any(b.climax for b in carry),
             })
@@ -298,6 +340,8 @@ def allocate(plan: Any, script: dict[str, Any] | None, target_sec: Any, duration
         "overheadSec": overhead_sec,
         "shotCount": len(slots),
         "budgetRange": list(shot_budget(target_sec) or ()),
+        # False when the script has more scenes than the budget's high (each needs a shot): advice, not an error.
+        "withinShotBudget": (lambda b: b is None or b[0] <= len(slots) <= b[1])(shot_budget(target_sec)),
         "mappedBy": mapped_by,
         "climax": ({"beatId": climax_beat.beat_id, "sceneIds": climax_beat.scene_ids,
                     "kind": story._attr(climax, "kind"), "reason": story._attr(climax, "reason")}
