@@ -17,8 +17,9 @@ What is checked (``check_script`` before 03, ``check_direction`` after it; each 
 - ``TRANSITION_WITHOUT_REASON``: a scene, past the setup, whose beats link to nothing earlier.
 
 **Limits of the knowledge check, on purpose conservative.** It matches words, not meaning:
-- a fact's distinctive words are its words of four letters or more (Latin) or two syllables or more (Hangul, common
-  particles stripped), minus character names, stop words, words of facts the character already learnt, and words of
+- a fact's distinctive words are its words of four letters or more (Latin) or two syllables or more (Hangul, after
+  common particles are stripped; a Hangul word is matched by its start, so a noun with another particle matches, but a
+  conjugated verb usually does not), minus character names, stop words, words of facts the character already learnt, and words of
   the events they have already been part of;
 - a line counts only when it uses at least two of them (one, when the fact has a single distinctive word of five
   letters or three syllables or more);
@@ -72,8 +73,9 @@ def _stem_latin(word: str) -> str:
 
 
 def _stem_hangul(word: str) -> str:
+    # A one-syllable stem (봄에 -> 봄) is too common to carry a fact; ``keywords`` drops it after stripping.
     for particle in _PARTICLES:
-        if len(word) - len(particle) >= 2 and word.endswith(particle):
+        if len(word) > len(particle) and word.endswith(particle):
             return word[: -len(particle)]
     return word
 
