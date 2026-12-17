@@ -1590,6 +1590,26 @@ class Settings(BaseSettings):
     # Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
     rc4_record_check_questions_enabled: bool = False
 
+    # --- OpenAI migration Stream B · story intelligence (2026-12-17, CONTRACTS §3, §7). Append-only; off by default, and
+    # off sends byte-identical Step 2 requests and writes no new run field (tests/test_rc4_narrative_step2.py). --------
+    # With it on, the RC3 script job reads the whole story once more after 01, before 02 (``narrative_analysis``,
+    # app/services/rc4_narrative/analysis.py): characters, conflict, beats scored by narrative function, the climax and
+    # how to tell it in brief.target_duration_sec (kept, compressed, dropped with what carries it, seconds per part,
+    # trade-offs). The plan is checked (``validate_plan``), repaired once, and stored on the run
+    # (rc3Runs/{run}/narrative/plan, a summary in ``narrativePlan``). 02 is then sent the plan and its block, and the
+    # script is checked against it (``narrativeCheck``, warn-only). A plan that fails twice, or a failed call, leaves 02
+    # exactly as with the switch off, with the reason recorded; it never stops the run. In no quality profile.
+    rc4_narrative_plan_enabled: bool = False
+    # The narrative analysis model while ``app.core.model_routing.route_for`` (Stream A) is not on the branch; once it
+    # is, route_for("narrative_analysis") decides (owner mapping: gpt-6.2-sol). Gemini by default, as Step 2 today.
+    narrative_analysis_llm_provider: str = "gemini"
+    narrative_analysis_llm_model: str = "gemini-3.8-flash"
+    # Largest source sent whole to the narrative analysis, in characters. Korean runs about one token per character on
+    # OpenAI's tokenizer, so 200K characters plus the StoryPack stays under gpt-6.2-sol's 272K-token price step (input
+    # price doubles above it) and far under its 922K-token input limit. A longer source is not cut (a cut story would
+    # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.
+    narrative_analysis_max_source_chars: int = 200_000
+
 
 @lru_cache
 def get_settings() -> Settings:

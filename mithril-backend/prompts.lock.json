@@ -155,9 +155,25 @@
     "hash": "619d4d3274de",
     "version": "v6-en"
   },
+  "rc3_adaptation_script_canon_narrative": {
+    "hash": "1277c0985451",
+    "version": "v6.narrative-v1"
+  },
+  "rc3_adaptation_script_canon_narrative_en": {
+    "hash": "8fc37662fb9e",
+    "version": "v6.narrative-v1-en"
+  },
   "rc3_adaptation_script_en": {
     "hash": "04c1f3dc9458",
     "version": "v10-en"
+  },
+  "rc3_adaptation_script_narrative": {
+    "hash": "7c7deb2f62db",
+    "version": "v10.narrative-v1"
+  },
+  "rc3_adaptation_script_narrative_en": {
+    "hash": "01c9b6c9fc5e",
+    "version": "v10.narrative-v1-en"
   },
   "rc3_correction_label": {
     "hash": "778bfca3d3a3",
@@ -1577,6 +1593,14 @@
   },
   "rc3_visual_qa_structured": {
     "hash": "266a51f78f91",
+    "version": "v1"
+  },
+  "rc4_narrative_analysis": {
+    "hash": "8076796cd1e4",
+    "version": "v1"
+  },
+  "rc4_narrative_repair": {
+    "hash": "a779ec36ddb7",
     "version": "v1"
   },
   "rc4_visual_facts": {

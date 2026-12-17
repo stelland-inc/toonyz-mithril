@@ -407,7 +407,7 @@
   "video_request.voiced.outcome": "d87b3bb8ec588c504cb6abee87ac7269c9a2091af67c82e69a416d26d3efab67"
  },
  "combinations": {
-  "new-parts-together:rc3_background_set_text_enabled+rc3_blocking_prompt_enabled+rc3_door_hands_off_enabled+rc3_handoff_carry_enabled+rc3_keyframe_gate_warn_enabled+rc3_source_binding_enabled+rc3_step3_planning_enabled+rc3_step3_records_enabled+rc3_step45_consistency_enabled+rc3_step5_request_fixes_enabled+rc3_world_guide_enabled+rc3_world_model_enabled+rc4_adaptation_rules_enabled+rc4_age_variants_enabled+rc4_approved_crops_enabled+rc4_approved_look_text_enabled+rc4_approved_room_text_enabled+rc4_beat_shot_allocation_enabled+rc4_cast_context_enabled+rc4_cast_integrity_enabled+rc4_clip_keyframe_refs_enabled+rc4_continuity_checks_enabled+rc4_direction_source_paragraphs_enabled+rc4_fact_gate_enabled+rc4_fact_sync_enabled+rc4_first_frame_voiced_enabled+rc4_hidden_face_rules_enabled+rc4_identity_drift_enabled+rc4_picture_pins_enabled+rc4_rc3_reference_roles_enabled+rc4_record_check_questions_enabled+rc4_record_names_enabled+rc4_record_voices_enabled+rc4_render_contract_enabled+rc4_render_pins_enabled+rc4_request_record_enabled+rc4_room_records_enabled+rc4_sheet_from_record_enabled+rc4_step3_outfit_states_enabled+rc4_step3_staleness_enabled+rc4_trait_classes_enabled+rc4_video_plan_look_enabled+rc4_video_request_keyframes_enabled+rc4_visual_facts_enabled": {
+  "new-parts-together:rc3_background_set_text_enabled+rc3_blocking_prompt_enabled+rc3_door_hands_off_enabled+rc3_handoff_carry_enabled+rc3_keyframe_gate_warn_enabled+rc3_source_binding_enabled+rc3_step3_planning_enabled+rc3_step3_records_enabled+rc3_step45_consistency_enabled+rc3_step5_request_fixes_enabled+rc3_world_guide_enabled+rc3_world_model_enabled+rc4_adaptation_rules_enabled+rc4_age_variants_enabled+rc4_approved_crops_enabled+rc4_approved_look_text_enabled+rc4_approved_room_text_enabled+rc4_beat_shot_allocation_enabled+rc4_cast_context_enabled+rc4_cast_integrity_enabled+rc4_clip_keyframe_refs_enabled+rc4_continuity_checks_enabled+rc4_direction_source_paragraphs_enabled+rc4_fact_gate_enabled+rc4_fact_sync_enabled+rc4_first_frame_voiced_enabled+rc4_hidden_face_rules_enabled+rc4_identity_drift_enabled+rc4_narrative_plan_enabled+rc4_picture_pins_enabled+rc4_rc3_reference_roles_enabled+rc4_record_check_questions_enabled+rc4_record_names_enabled+rc4_record_voices_enabled+rc4_render_contract_enabled+rc4_render_pins_enabled+rc4_request_record_enabled+rc4_room_records_enabled+rc4_sheet_from_record_enabled+rc4_step3_outfit_states_enabled+rc4_step3_staleness_enabled+rc4_trait_classes_enabled+rc4_video_plan_look_enabled+rc4_video_request_keyframes_enabled+rc4_visual_facts_enabled": {
    "changed": {
     "clip.silent_draft.SH001.call00.firestore_refused": "808671234bc0f712f93d378f2707f99ac282ae93aea4d1174afebe8e4c1a0c31",
     "clip.silent_draft.SH001.call00.llm": null,
@@ -1346,6 +1346,7 @@
     "rc4_first_frame_voiced_enabled": true,
     "rc4_hidden_face_rules_enabled": true,
     "rc4_identity_drift_enabled": true,
+    "rc4_narrative_plan_enabled": true,
     "rc4_picture_pins_enabled": true,
     "rc4_rc3_reference_roles_enabled": true,
     "rc4_record_check_questions_enabled": true,
@@ -69910,6 +69911,14 @@
    "refused": null,
    "set": {
     "rc4_identity_drift_enabled": true
+   },
+   "with": {}
+  },
+  "rc4_narrative_plan_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc4_narrative_plan_enabled": true
    },
    "with": {}
   },

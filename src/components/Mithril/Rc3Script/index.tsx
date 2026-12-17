@@ -29,6 +29,7 @@ import {
   applySavedBrief,
   applySetupToForm,
   buildBrief,
+  clampTargetDuration,
   DEFAULT_BRIEF_FORM,
   durationSecondsFromSetting,
   formFromRunBrief,
@@ -41,6 +42,7 @@ import {
   type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
+  RC3_MAX_TARGET_DURATION_SEC,
 } from "./utils/brief";
 import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
 import { toWorkGenreId } from "../config/workGenres";
@@ -414,12 +416,14 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             <Input
               type="number"
               min={1}
+              max={RC3_MAX_TARGET_DURATION_SEC}
               className="h-10 px-3.5 text-small tabular-nums"
               value={form.targetDurationSec}
               onChange={(event) => {
                 briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
                 setBriefFromSetup(false);
-                editBrief({ targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+                // Stream B: at most 180 s, the longest the final cut's music can be (the server refuses longer).
+                editBrief({ targetDurationSec: clampTargetDuration(Number(event.target.value) || 1) });
               }}
             />
           </Field>

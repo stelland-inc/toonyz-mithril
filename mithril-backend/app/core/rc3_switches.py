@@ -81,6 +81,8 @@ HANDLER_SIDE: tuple[str, ...] = (
     "rc3_story_timeline_enabled",
     "rc3_continuity_fixes_enabled",
     "rc3_entity_registry_mode",
+    # Stream B: the handler runs the narrative analysis and passes the plan in ``ScriptInputs.narrative_plan``.
+    "rc4_narrative_plan_enabled",
 )
 
 

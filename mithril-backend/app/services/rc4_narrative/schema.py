@@ -86,6 +86,15 @@ class Beat(_Strict):
     must_preserve: bool = Field(description="True when the story does not make sense without this beat.")
     estimated_duration_sec: float = Field(ge=0, description="Seconds in the adapted video; 0 when dropped.")
     reason_for_duration: str
+    # Added 2026-12-17 (Stream B): where the beat is in the source, so the script's beats and the storyboard can be
+    # matched to it without the model writing plan ids into the script. Defaults keep older plans (the lighthouse
+    # fixture) valid; the strict schema still asks the model for both.
+    source_refs: list[str] = Field(
+        default_factory=list, description="The source paragraph ids (P0001, ...) the beat happens in."
+    )
+    event_refs: list[str] = Field(
+        default_factory=list, description="The StoryPack event ids (events[].event_id) this beat is part of."
+    )
 
 
 class StoryStructure(_Strict):

@@ -4805,6 +4805,41 @@ export interface Rc3SemanticReview {
   finishedAt: Timestamp | null;
 }
 
+/** Stream B: the five parts of the story a plan gives time to. */
+export type Rc3NarrativePart = 'setup' | 'inciting_incident' | 'rising_action' | 'climax' | 'resolution';
+
+/**
+ * Stream B: the run doc's `narrativePlan` (backend `rc4_narrative/prompt_view.summary` plus the stage's status). With
+ * `status` `fallback` or `skipped` only `status` and `reason` are set: the script was written as without a plan.
+ */
+export interface Rc3NarrativePlanSummary {
+  status: 'ready' | 'repaired' | 'fallback' | 'skipped';
+  reason?: string | null;
+  targetDurationSec?: number;
+  premise?: string;
+  centralConflict?: string;
+  climax?: { beatId: string; kind: string; event: string; reason: string };
+  strategy?: string;
+  beatCount?: number;
+  onScreenCount?: number;
+  compressed?: { events: string[]; into: string }[];
+  dropped?: { event: string; reason: string; carriedBy: string }[];
+  parts?: { part: Rc3NarrativePart; seconds: number }[];
+  tradeoffs?: string[];
+  /** False when the plan was made but the script used a test prompt without it. */
+  sentToScript?: boolean;
+}
+
+/** Stream B: the run doc's `narrativeCheck` (backend `rc4_narrative/post_check.check`). */
+export interface Rc3NarrativeCheck {
+  version: number;
+  scriptDigest: string | null;
+  warnings: { code: string; beatId?: string; event?: string; carrierEvent?: string; totalSec?: number; targetSec?: number }[];
+  beatScenes?: Record<string, string[]>;
+  totalSec?: number;
+  targetSec?: number | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
@@ -4861,6 +4896,13 @@ export interface Rc3Run {
    * `rc3_source_checks_enabled` is on, and on runs made before it.
    */
   sourceChecks?: Rc3SourceChecks | null;
+  /**
+   * Stream B: how the whole story was read and planned for the chosen length before the script was written (backend
+   * `rc4_narrative_plan_enabled`). Absent with the switch off and on older runs.
+   */
+  narrativePlan?: Rc3NarrativePlanSummary | null;
+  /** Stream B: the script compared with that plan. Warn-only; never blocks approval. Absent without a plan. */
+  narrativeCheck?: Rc3NarrativeCheck | null;
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

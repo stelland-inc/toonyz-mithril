@@ -53,6 +53,7 @@ import {
   type ChapterRow,
 } from "./IdConverter/chapterRows";
 import { ChapterList } from "./IdConverter/ChapterList";
+import { STORY_SETUP_DURATION_OPTIONS } from "./Rc3Script/utils/brief";
 import { hasDownstreamOutput } from "./services/firestore/downstream";
 import { getIdConverterChapterKey } from "./services/s3/types";
 import { syncChapterOutputs, type ChapterSyncDeps } from "./IdConverter/chapterSync";
@@ -204,7 +205,8 @@ function IdConverterStage() {
   // settings/pipeline a moment after each change (useAutosave) and restored on every mount, so
   // leaving the stage, coming back or reloading never loses or hides them. They used to be saved
   // only by the split button, and the panel came back folded.
-  const durationOptions = ["30s", "60s", "90s", "180s"];
+  // Stream B: 30-180 s, with 120 s added (the lengths every later step can finish; see Rc3Script/utils/brief.ts).
+  const durationOptions = STORY_SETUP_DURATION_OPTIONS;
   // Starts unselected (not durationOptions[0]) so the field has a genuine
   // "not chosen yet" state to gate on — see videoConfigComplete below.
   const [targetDuration, setTargetDuration] = useState("");
@@ -2309,7 +2311,7 @@ function IdConverterStage() {
                 label={t("id_converter_target_duration")}
                 value={targetDuration}
                 onChange={(value) => { setTargetDuration(value); setDurationTouched(true); }}
-                options={durationOptions.map((opt) => ({ value: opt, label: opt }))}
+                options={durationOptions.map((opt) => ({ value: opt, label: t(`mithril_home_duration_${opt}`) }))}
                 fullWidth
                 className={cn("h-11", !durationTouched && needsChoice)}
               />

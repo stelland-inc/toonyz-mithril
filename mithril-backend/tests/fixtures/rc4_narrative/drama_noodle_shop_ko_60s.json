@@ -1,0 +1,590 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "국숫집의 마지막 육수",
+ "brief": {
+  "target_duration_sec": 60,
+  "purpose": "series_regular",
+  "dialogue_language": "ko"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "서연은 아버지 광수가 삼십 년 동안 운영한 국숫집을 정리하러 고향에 내려온다."
+   },
+   {
+    "id": "P0002",
+    "text": "광수는 뇌졸중 이후 말이 어눌해졌지만, 여전히 새벽마다 육수를 끓이려 한다."
+   },
+   {
+    "id": "P0003",
+    "text": "서연은 가게를 파는 계약서를 이미 받아 두었다."
+   },
+   {
+    "id": "P0004",
+    "text": "단골 박 씨가 찾아와 육수 맛이 예전 같지 않다고 말한다."
+   },
+   {
+    "id": "P0005",
+    "text": "서연은 아버지의 육수 비법 노트를 찾다가, 노트 대신 자신의 어린 시절 그림이 가득한 상자를 발견한다."
+   },
+   {
+    "id": "P0006",
+    "text": "광수가 계약서를 보고 말없이 육수 불을 끈다."
+   },
+   {
+    "id": "P0007",
+    "text": "서연은 새벽에 혼자 육수를 올리고, 아버지에게 비법을 가르쳐 달라고 부탁한다."
+   },
+   {
+    "id": "P0008",
+    "text": "광수는 어눌한 말로 한 단계씩 알려 주고, 둘은 처음으로 함께 국수를 만다."
+   },
+   {
+    "id": "P0009",
+    "text": "서연은 계약서를 서랍에 넣고 가게 문에 '영업 중' 팻말을 건다."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "seoyeon",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "광수의 딸.",
+     "display_name": "서연"
+    },
+    {
+     "entity_id": "gwangsu",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "국숫집 주인, 뇌졸중을 앓았다.",
+     "display_name": "광수"
+    },
+    {
+     "entity_id": "mr_park",
+     "source_refs": [
+      "P0004"
+     ],
+     "facts": "단골손님.",
+     "display_name": "박 씨"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002",
+      "P0003"
+     ],
+     "cause": "가게를 정리하러 온다.",
+     "result": "계약서가 준비되어 있다.",
+     "knowledge_state": "광수는 매각을 모른다."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0005"
+     ],
+     "cause": "노트를 찾는다.",
+     "result": "그림 상자를 발견한다.",
+     "knowledge_state": "서연은 아버지가 그림을 간직한 것을 안다."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0006"
+     ],
+     "cause": "광수가 계약서를 본다.",
+     "result": "불을 끈다.",
+     "knowledge_state": "광수가 매각을 안다."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0007",
+      "P0008",
+      "P0009"
+     ],
+     "cause": "서연이 비법을 묻는다.",
+     "result": "함께 국수를 만다.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "아버지의 국숫집을 팔러 온 딸이 아버지가 간직해 온 자신의 그림을 발견하고, 가게를 닫는 대신 아버지에게 육수를 배우기로 한다.",
+  "central_conflict": "서연은 가게를 팔아 아버지를 돌보려 하지만, 광수에게 가게는 딸과 이어진 마지막 끈이다.",
+  "protagonist_ids": [
+   "seoyeon"
+  ],
+  "characters": [
+   {
+    "id": "seoyeon",
+    "name": "서연",
+    "motivation": "아픈 아버지를 서울로 모셔 가려고 가게를 팔려 한다.",
+    "relationships": [
+     {
+      "with_id": "gwangsu",
+      "relation": "아버지"
+     }
+    ],
+    "arc": "가게를 정리하는 사람에서 가게를 잇는 사람으로."
+   },
+   {
+    "id": "gwangsu",
+    "name": "광수",
+    "motivation": "말을 잃어도 가게와 육수를 지키고 싶어 한다.",
+    "relationships": [
+     {
+      "with_id": "seoyeon",
+      "relation": "딸"
+     }
+    ],
+    "arc": "말 대신 손으로 딸에게 비법을 건넨다."
+   },
+   {
+    "id": "mr_park",
+    "name": "박 씨",
+    "motivation": "예전 맛을 그리워한다.",
+    "relationships": [
+     {
+      "with_id": "gwangsu",
+      "relation": "오랜 가게 주인"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "서연이 아버지의 국숫집을 정리하러 고향에 온다.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 3,
+     "emotion": 2,
+     "conflict": 3,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "seoyeon"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "가게와 서연의 목적을 한 번에 보여 준다.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "말이 어눌해진 광수가 새벽마다 육수를 끓이려 한다.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "gwangsu"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "아버지가 무엇을 지키는지 보여 준다.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "서연은 가게 매각 계약서를 이미 받아 두었다.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "seoyeon"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "갈등의 시작.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "단골 박 씨가 육수 맛이 예전 같지 않다고 말한다.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "mr_park"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "생략.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "서연이 비법 노트 대신 자신의 어린 시절 그림 상자를 발견한다.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "seoyeon"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "seoyeon",
+      "learns": "아버지가 자신의 그림을 모두 간직해 왔다."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 9,
+    "reason_for_duration": "발견이 서연의 마음을 바꾼다.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "광수가 계약서를 보고 말없이 육수 불을 끈다.",
+    "narrative_role": "rising_action",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "gwangsu"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "gwangsu",
+      "learns": "딸이 가게를 팔려 한다."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "말 없는 반응에 시간이 필요하다.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "서연이 새벽에 혼자 육수를 올리고 아버지에게 비법을 가르쳐 달라고 부탁한다.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "seoyeon",
+     "gwangsu"
+    ],
+    "causal_dependencies": [
+     "B005",
+     "B006"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "부탁 한마디가 관계를 바꾼다.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "광수가 한 단계씩 알려 주고 둘이 처음으로 함께 국수를 만다.",
+    "narrative_role": "falling_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 2,
+     "causal": 2,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "seoyeon",
+     "gwangsu"
+    ],
+    "causal_dependencies": [
+     "B007"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "climax의 결과를 손으로 보여 준다.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "서연이 계약서를 서랍에 넣고 '영업 중' 팻말을 건다.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 1,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "seoyeon"
+    ],
+    "causal_dependencies": [
+     "B008"
+    ],
+    "pays_off": [
+     "B003"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "결말의 상태를 한 장면으로.",
+    "source_refs": [
+     "P0009"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001",
+    "B002"
+   ],
+   "inciting_incident": "B003",
+   "rising_action": [
+    "B004",
+    "B006"
+   ],
+   "turning_points": [
+    "B005"
+   ],
+   "climax": "B007",
+   "falling_action": [
+    "B008"
+   ],
+   "resolution": [
+    "B009"
+   ]
+  },
+  "climax": {
+   "beat_id": "B007",
+   "kind": "relationship_change",
+   "reason": "불을 끄는 장면이 더 극적이지만, 딸이 아버지에게 배우겠다고 부탁하는 순간에 두 사람의 관계와 가게의 운명이 정해진다."
+  },
+  "adaptation": {
+   "target_duration_sec": 60,
+   "strategy": "아버지의 새벽 육수와 딸의 계약서를 짧게 맞세운 뒤, 그림 상자 발견과 아버지의 침묵을 거쳐 새벽의 부탁에 가장 많은 시간을 준다.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B005",
+    "B006",
+    "B007",
+    "B008",
+    "B009"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B004",
+     "reason": "육수 맛이 변했다는 정보는 아버지의 어눌한 손놀림이 대신 전한다.",
+     "function_carried_by": "B002"
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 11,
+     "beat_ids": [
+      "B001",
+      "B002"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 5,
+     "beat_ids": [
+      "B003"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 16,
+     "beat_ids": [
+      "B005",
+      "B006"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 14,
+     "beat_ids": [
+      "B007"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 14,
+     "beat_ids": [
+      "B008",
+      "B009"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 60,
+   "tradeoffs": [
+    "단골 박 씨가 빠져 가게가 동네에서 갖는 의미가 약해진다.",
+    "계약서를 찢지 않는 서연의 망설임은 팻말 하나로만 전해진다."
+   ]
+  }
+ }
+}

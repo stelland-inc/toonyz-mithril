@@ -1,0 +1,571 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Letter in the Coat",
+ "brief": {
+  "target_duration_sec": 60,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Mara takes her late husband Elias's winter coat to a tailor to have it cut down for herself."
+   },
+   {
+    "id": "P0002",
+    "text": "The tailor, Fenn, finds a sealed letter sewn into the lining, addressed to Mara."
+   },
+   {
+    "id": "P0003",
+    "text": "Thirty years earlier, young Elias sews the letter into the coat the night before he leaves for the war."
+   },
+   {
+    "id": "P0004",
+    "text": "Mara will not open the letter. She is afraid it is a goodbye from a man who expected to die."
+   },
+   {
+    "id": "P0005",
+    "text": "Years before that night, Elias came home from the war silent and never spoke of what he had written."
+   },
+   {
+    "id": "P0006",
+    "text": "Fenn tells Mara that soldiers sewed letters into their coats for their wives in case they did not come back, and that Elias never took his out."
+   },
+   {
+    "id": "P0007",
+    "text": "Mara opens the letter. It is not a goodbye but a list of things he wanted to do with her when he came home, each one ticked off later in different ink."
+   },
+   {
+    "id": "P0008",
+    "text": "Mara wears the altered coat out into the snow and adds a new line to the list."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "mara",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A widow.",
+     "display_name": "Mara"
+    },
+    {
+     "entity_id": "elias",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "Her late husband.",
+     "display_name": "Elias"
+    },
+    {
+     "entity_id": "fenn",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "A tailor.",
+     "display_name": "Fenn"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "Mara alters the coat.",
+     "result": "The letter is found.",
+     "knowledge_state": "Mara learns the letter exists."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003",
+      "P0005"
+     ],
+     "cause": "Elias goes to war and returns.",
+     "result": "He keeps the letter in the coat.",
+     "knowledge_state": "Mara never knew of it."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0004",
+      "P0006"
+     ],
+     "cause": "Mara fears the letter.",
+     "result": "Fenn explains the custom.",
+     "knowledge_state": "Mara learns why the letter is there."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0007",
+      "P0008"
+     ],
+     "cause": "Mara opens the letter.",
+     "result": "She adds to the list.",
+     "knowledge_state": "Mara knows his promises were kept."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A widow finds a wartime letter sewn into her late husband's coat and learns it was never a goodbye but a list of promises he kept.",
+  "central_conflict": "Mara is afraid to learn that her husband expected to die and never told her.",
+  "protagonist_ids": [
+   "mara"
+  ],
+  "characters": [
+   {
+    "id": "mara",
+    "name": "Mara",
+    "motivation": "She wants to keep her husband close without reopening old grief.",
+    "relationships": [
+     {
+      "with_id": "elias",
+      "relation": "late husband"
+     },
+     {
+      "with_id": "fenn",
+      "relation": "tailor"
+     }
+    ],
+    "arc": "From fear of the letter to adding to it."
+   },
+   {
+    "id": "elias",
+    "name": "Elias",
+    "motivation": "In the past, he wanted to come home and live a list of plans with Mara.",
+    "relationships": [
+     {
+      "with_id": "mara",
+      "relation": "wife"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "fenn",
+    "name": "Fenn",
+    "motivation": "He wants to do honest work on the coat.",
+    "relationships": [
+     {
+      "with_id": "mara",
+      "relation": "customer"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Mara brings Elias's coat to the tailor to be cut down for her.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "mara",
+     "fenn"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "The coat is the link to Elias.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Fenn finds a sealed letter to Mara sewn into the lining.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "fenn",
+     "mara"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "mara",
+      "learns": "A letter to her is sewn into the coat."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The discovery starts the story.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "In a flashback thirty years earlier, Elias sews the letter in the night before he leaves for the war.",
+    "narrative_role": "rising_action",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "elias"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The audience sees the letter's origin before Mara reads it.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Mara refuses to open the letter, afraid it is a goodbye.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 4,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "mara"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "Her fear is the conflict.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "In an earlier memory, Elias comes home from the war silent about what he wrote.",
+    "narrative_role": "turning_point",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 4,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "elias",
+     "mara"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "Cut into her hesitation.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Fenn explains the soldiers' custom and that Elias never took his letter out.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "fenn",
+     "mara"
+    ],
+    "causal_dependencies": [
+     "B004",
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "mara",
+      "learns": "Soldiers sewed letters for their wives in case they died, and Elias never removed his."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The explanation reframes the letter.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Mara opens the letter: a list of plans with her, each ticked off later in different ink.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "mara",
+     "elias"
+    ],
+    "causal_dependencies": [
+     "B006",
+     "B005"
+    ],
+    "pays_off": [
+     "B003",
+     "B004"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "mara",
+      "learns": "The letter is a list of plans that Elias kept."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "The revelation needs time to be read and felt.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Mara wears the coat into the snow and adds a new line to the list.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "mara"
+    ],
+    "causal_dependencies": [
+     "B007"
+    ],
+    "pays_off": [
+     "B001"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "She continues the list.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B003",
+    "B004"
+   ],
+   "turning_points": [
+    "B005",
+    "B006"
+   ],
+   "climax": "B007",
+   "falling_action": [],
+   "resolution": [
+    "B008"
+   ]
+  },
+  "climax": {
+   "beat_id": "B007",
+   "kind": "revelation",
+   "reason": "The story turns on what the letter says, not on any action: Mara's fear is answered by the ticked-off list."
+  },
+  "adaptation": {
+   "target_duration_sec": 60,
+   "strategy": "Keep the source's telling order: present, a flashback to the night of the letter, Mara's fear cut with the memory of Elias's silence, then the explanation and the letter. The two time lines are marked by place and light, never merged.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B005",
+    "B006",
+    "B007",
+    "B008"
+   ],
+   "compressed": [
+    {
+     "beat_ids": [
+      "B004",
+      "B005"
+     ],
+     "into": "Mara's refusal is cut with the memory of Elias coming home silent.",
+     "reason": "The memory explains her fear."
+    }
+   ],
+   "dropped": [],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 5,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 6,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 27,
+     "beat_ids": [
+      "B003",
+      "B004",
+      "B005",
+      "B006"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 14,
+     "beat_ids": [
+      "B007"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 8,
+     "beat_ids": [
+      "B008"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 60,
+   "tradeoffs": [
+    "The second flashback is only a cutaway inside Mara's hesitation."
+   ]
+  }
+ }
+}

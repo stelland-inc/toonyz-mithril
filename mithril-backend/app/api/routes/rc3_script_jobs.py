@@ -17,6 +17,7 @@ from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_corrections, rc3_fidelity, rc3_script, rc3_workflow
 from app.core.llm_stage_selection import resolve_stage_llm
+from app.core.rc3_target_duration import target_duration_problem
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -81,6 +82,11 @@ async def submit_rc3_script_job(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No source text provided",
         )
+    # Stream B: a length no later step can finish (above the music track's 180 s) or not a number is refused before
+    # anything is paid for.
+    length_problem = target_duration_problem(request.brief)
+    if length_problem:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=length_problem)
     logger.info(
         f"[RC3-SCRIPT-API] Received job for project: {request.project_id}, "
         f"user: {user.uid}, text length: {len(request.text)} chars"

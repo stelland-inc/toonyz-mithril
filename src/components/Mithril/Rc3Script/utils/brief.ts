@@ -68,7 +68,24 @@ export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
   productionConditions: '',
 };
 
-/** Story setup's video length ("30s", "60s", "90s", "180s") in seconds, or null when unset/unknown. */
+/**
+ * The video lengths Story setup offers, in seconds. 180 s is also the longest a script may ask for: the final cut's
+ * music track cannot be longer (backend `RC3_MUSIC_MAX_SEC`; `app/core/rc3_target_duration.py` refuses a longer
+ * script before anything is paid for). Old projects keep whatever length they saved.
+ */
+export const RC3_TARGET_DURATIONS = [30, 60, 90, 120, 180] as const;
+export const RC3_MAX_TARGET_DURATION_SEC = 180;
+
+/** Story setup's choices as its saved values ("30s" ... "180s"). */
+export const STORY_SETUP_DURATION_OPTIONS = RC3_TARGET_DURATIONS.map((seconds) => `${seconds}s` as const);
+
+/** A length typed on the Script page, kept within 1 s .. the longest a script may ask for. */
+export function clampTargetDuration(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(RC3_MAX_TARGET_DURATION_SEC, Math.max(1, Math.round(value)));
+}
+
+/** Story setup's video length ("30s" ... "180s") in seconds, or null when unset/unknown. */
 export function durationSecondsFromSetting(value: string | undefined | null): number | null {
   const match = /^\s*(\d+)\s*s?\s*$/i.exec(value ?? '');
   if (!match) return null;
