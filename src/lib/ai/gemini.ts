@@ -38,6 +38,17 @@ export function normalizeGeminiError(error: unknown): string {
     }
   }
 
+  // 12-17 (migration): an OpenAI error ("OpenAI text 503 ...", "OpenAI image 500 ...") names OpenAI, not Google.
+  const openai = /^OpenAI (text|image) (\d{3})\b/.exec(message);
+  if (openai) {
+    const status = Number(openai[2]);
+    if (status === 429 || status === 502 || status === 503) {
+      return "The AI model is currently overloaded. Please try again later.";
+    }
+    if (status >= 500) return "OpenAI service error. Please try again later.";
+    return message;
+  }
+
   if (message.includes("INVALID_ARGUMENT")) {
     return "The API rejected the request. Check prompt or image format.";
   }

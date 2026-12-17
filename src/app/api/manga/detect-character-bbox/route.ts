@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { normalizeGeminiError } from "@/lib/ai/gemini";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaDetectCharacterBboxV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, box_2d: null, error: "GEMINI_API_KEY is not configured" },
+        { success: false, box_2d: null, error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }

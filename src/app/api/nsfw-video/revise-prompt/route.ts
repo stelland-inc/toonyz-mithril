@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
-import { callText, textApiKey } from '@/lib/ai/textRouter';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { nsfwRevisePromptSystemV1, nsfwRevisePromptUserV1 } from '@/lib/ai/prompts/misc';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
 
     const apiKey = textApiKey(TASK, MODEL);
     if (!apiKey) {
-      return NextResponse.json({ error: "GEMINI_API_KEY not configured" }, { status: 500 });
+      return NextResponse.json({ error: textKeyMissingMessage(TASK, MODEL) }, { status: 500 });
     }
 
     const { base64, mimeType } = await fetchImageAsBase64(imageUrl);

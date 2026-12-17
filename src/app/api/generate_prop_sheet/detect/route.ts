@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { resolveTextRoute } from "@/lib/ai/routing";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { propDetectCharactersV1, propDetectCharactersV2, propDetectObjectsV1 } from "@/lib/ai/prompts/prop-detect";
 import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -455,9 +455,10 @@ export async function POST(request: NextRequest) {
       ...(finalObjectIds.length > 0 ? [OBJECT_TASK] : []),
       ...(finalCharacterIds.length > 0 ? [CHARACTER_TASK] : []),
     ];
-    if (!tasks.every((task) => textApiKey(task, MODEL, customApiKey))) {
+    const keyless = tasks.find((task) => !textApiKey(task, MODEL, customApiKey));
+    if (keyless) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(keyless, MODEL) },
         { status: 500 }
       );
     }

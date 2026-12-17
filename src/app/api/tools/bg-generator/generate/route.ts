@@ -1,7 +1,7 @@
 import { GEMINI_IMAGE_FLASH_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeGeminiError } from '@/lib/ai/gemini';
-import { callImage, imageApiKey } from '@/lib/ai/imageRouter';
+import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
 
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     const apiKey = imageApiKey(TASK, model, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: imageKeyMissingMessage(TASK, model) },
         { status: 500 }
       );
     }

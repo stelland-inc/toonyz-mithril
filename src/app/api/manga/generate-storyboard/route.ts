@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { resolveTextRoute } from "@/lib/ai/routing";
-import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { mangaGenerateStoryboardV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
 
     if (!textApiKey(TASK, MODEL, customApiKey)) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }

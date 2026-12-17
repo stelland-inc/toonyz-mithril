@@ -14,7 +14,8 @@ import { GenerateContentResponse, type GenerateContentParameters } from '@google
 
 import { callGeminiImage, normalizeGeminiError, type GeminiCallMeta } from '@/lib/ai/gemini';
 import { callOpenAIImage, type OpenAIImageUsage } from '@/lib/ai/openaiImage';
-import { providerApiKey, resolveImageRoute, type ImageRoute, type ImageTask } from '@/lib/ai/routing';
+import { generateCorrelationId, logAICall } from '@/lib/ai/logger';
+import { keyEnvName, providerApiKey, resolveImageRoute, type ImageRoute, type ImageTask } from '@/lib/ai/routing';
 import { errorStatus, geminiUsage, type AiAttempt, type AiUsage } from '@/lib/ai/textRouter';
 
 export interface ImageRequest {
@@ -25,6 +26,8 @@ export interface ImageRequest {
   meta?: GeminiCallMeta;
   correlationId?: string;
   attempts?: AiAttempt[];
+  /** An adult (NSFW) project's picture: it follows `NSFW_IMAGE_PROVIDER`, default Gemini (OpenAI refuses it). */
+  adult?: boolean;
 }
 
 export interface ImageResult {
@@ -54,18 +57,23 @@ export function openaiImageUsage(usage: OpenAIImageUsage | undefined, model: str
 }
 
 /** The key the picture task's provider would use, or undefined (the routes check this before calling). */
-export function imageApiKey(task: ImageTask, geminiModel: string, customGeminiKey?: string | null): string | undefined {
-  return providerApiKey(resolveImageRoute(task, geminiModel).provider, customGeminiKey);
+export function imageApiKey(
+  task: ImageTask,
+  geminiModel: string,
+  customGeminiKey?: string | null,
+  adult = false
+): string | undefined {
+  return providerApiKey(resolveImageRoute(task, geminiModel, adult).provider, customGeminiKey);
 }
 
-/** The provider a picture task runs on now; the routes book the credit under it. */
-export function imageProviderFor(task: ImageTask, geminiModel: string): ImageRoute {
-  return resolveImageRoute(task, geminiModel);
+/** "<KEY> is not configured" for the provider the picture task runs on, for a route's missing-key answer. */
+export function imageKeyMissingMessage(task: ImageTask, geminiModel: string, adult = false): string {
+  return `${keyEnvName(resolveImageRoute(task, geminiModel, adult).provider)} is not configured`;
 }
 
 /** Draw one picture with the provider the task's switch names. Throws the provider's error, as before. */
 export async function callImage(task: ImageTask, request: ImageRequest): Promise<ImageResult> {
-  const route = resolveImageRoute(task, request.params.model);
+  const route = resolveImageRoute(task, request.params.model, request.adult);
   const attempts: AiAttempt[] = [];
   const started = new Date();
   const record = (attempt: AiAttempt) => {
@@ -89,6 +97,20 @@ export async function callImage(task: ImageTask, request: ImageRequest): Promise
   let response: GenerateContentResponse;
   let usage: AiUsage;
   if (route.provider === 'openai') {
+    // `callGeminiImage` logs the Gemini call; the OpenAI call is logged here, with the route's meta.
+    const { meta } = request;
+    const log = (fields: { status: 'success' | 'error'; error?: string; inputTokens?: number; outputTokens?: number }) =>
+      logAICall({
+        callId: generateCorrelationId(),
+        correlationId: request.correlationId ?? '',
+        projectId: meta?.projectId,
+        sessionId: meta?.sessionId,
+        stage: meta?.stage,
+        promptVersion: meta?.promptVersion,
+        model: route.model,
+        latencyMs: Date.now() - started.getTime(),
+        ...fields,
+      });
     try {
       const reply = await callOpenAIImage(request.params as Parameters<typeof callOpenAIImage>[0], route.model);
       response = new GenerateContentResponse();
@@ -96,8 +118,11 @@ export async function callImage(task: ImageTask, request: ImageRequest): Promise
       response.usageMetadata = reply.usageMetadata;
       response.modelVersion = reply.modelVersion;
       usage = openaiImageUsage(reply.openaiUsage, route.model, reply.requestId ?? null);
+      log({ status: 'success', inputTokens: usage.input_tokens, outputTokens: usage.output_tokens });
     } catch (error) {
-      failed(error, String((error as Error)?.message ?? error));
+      const message = String((error as Error)?.message ?? error);
+      failed(error, message);
+      log({ status: 'error', error: message });
       throw error;
     }
   } else {

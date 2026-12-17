@@ -1,6 +1,6 @@
 import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
-import { callImage, imageApiKey } from "@/lib/ai/imageRouter";
+import { callImage, imageApiKey, imageKeyMissingMessage } from "@/lib/ai/imageRouter";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
 
 // 12-17 (OpenAI migration): the picture task this route draws; src/lib/ai/routing.ts's switch picks its provider
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
 
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: imageKeyMissingMessage(TASK, GEMINI_IMAGE_PRO_MODEL) },
         { status: 500 }
       );
     }

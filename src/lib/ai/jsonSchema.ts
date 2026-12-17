@@ -2,9 +2,12 @@
  * Gemini `responseSchema` → OpenAI Structured Outputs (12-17, the OpenAI migration).
  *
  * The routes describe their JSON with Gemini's schema (`Type.OBJECT`, `nullable`, an optional `required`). OpenAI's
- * strict mode needs every property in `required` and `additionalProperties: false` (API_PROBE.md), so a property the
- * Gemini schema left optional becomes "this type or null" and the model answers null where Gemini would have left it
- * out. `dropOptionalNulls` takes those nulls away again, so a route reads the same object it read from Gemini.
+ * strict mode needs every property in `required` and `additionalProperties: false` (API_PROBE.md). A property the
+ * Gemini schema left optional:
+ * - a list stays a required, non-null list, so the model answers `[]` when it has nothing: a missing or null list
+ *   would crash a reader that maps over it (`backgrounds`, `modes`, `characters`);
+ * - anything else becomes "this type or null", and `dropOptionalNulls` takes the null away again, so the route sees
+ *   the missing key it saw from Gemini.
  *
  * A schema strict mode cannot express (an object with no listed properties, an unknown type) is sent non-strict:
  * OpenAI still follows it, it just does not guarantee it, which is what Gemini's schema gave before.
@@ -87,7 +90,8 @@ function convert(schema: GeminiSchema, state: { strict: boolean }): JsonSchema {
       const props: Record<string, JsonSchema> = {};
       for (const name of names) {
         const child = convert(properties[name], state);
-        props[name] = required.has(name) ? child : withNull(child);
+        // An optional list stays required and non-null (the model answers []); see the module comment.
+        props[name] = required.has(name) || child.type === 'array' ? child : withNull(child);
       }
       out.properties = props;
       out.required = names;

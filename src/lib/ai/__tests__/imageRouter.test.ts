@@ -8,9 +8,10 @@ vi.mock('@/lib/ai/gemini', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/ai/gemini')>()),
   callGeminiImage: gemini.callGeminiImage,
 }));
-vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
+const logger = vi.hoisted(() => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
+vi.mock('@/lib/ai/logger', () => logger);
 
-import { callImage, imageApiKey } from '@/lib/ai/imageRouter';
+import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
 import type { AiAttempt } from '@/lib/ai/textRouter';
 
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -25,6 +26,7 @@ beforeEach(() => {
     vi.stubEnv(key, '');
   }
   gemini.callGeminiImage.mockReset();
+  logger.logAICall.mockReset();
 });
 
 afterEach(() => {
@@ -90,3 +92,30 @@ describe('callImage', () => {
     expect(imageApiKey('thumbnail_image', 'm', 'g-caller')).toBeUndefined();
   });
 });
+
+describe('review fixes (12-17)', () => {
+  const META = { projectId: 'p1', sessionId: 's1', stage: 'keyframe', promptVersion: '2.0.0', routeKind: 'direct' as const };
+
+  it('the OpenAI picture call is logged with the route meta, on success and on failure', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [{ b64_json: PNG_B64 }], usage: { input_tokens: 9, output_tokens: 40 } }), { status: 200 })));
+    await callImage('keyframe_image', { params: PARAMS, meta: META, correlationId: 'corr-1' });
+    expect(logger.logAICall).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: 'p1', sessionId: 's1', stage: 'keyframe', promptVersion: '2.0.0', correlationId: 'corr-1', model: 'gpt-image-2.6-sunburst', status: 'success', inputTokens: 9, outputTokens: 40 })
+    );
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'server_error', message: 'boom' } }), { status: 500 })));
+    await expect(callImage('keyframe_image', { params: PARAMS, meta: META })).rejects.toThrow();
+    expect(logger.logAICall).toHaveBeenLastCalledWith(expect.objectContaining({ stage: 'keyframe', status: 'error' }));
+  });
+
+  it('an adult picture stays on Gemini under auto, and the missing-key message names the provider chosen', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-real');
+    vi.stubEnv('GEMINI_API_KEY', 'g-server');
+    gemini.callGeminiImage.mockResolvedValue({ candidates: [], usageMetadata: {} });
+    const { route } = await callImage('keyframe_image', { params: PARAMS, adult: true });
+    expect(route.provider).toBe('gemini');
+    expect(imageKeyMissingMessage('keyframe_image', PARAMS.model)).toBe('OPENAI_API_KEY is not configured');
+    expect(imageKeyMissingMessage('keyframe_image', PARAMS.model, true)).toBe('GEMINI_API_KEY is not configured');
+  });
+});
+
