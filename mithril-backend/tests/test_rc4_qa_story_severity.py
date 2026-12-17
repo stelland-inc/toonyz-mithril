@@ -226,7 +226,7 @@ def test_no_automatic_redraw_when_the_likely_source_is_upstream():
     verdict = graded(items, {"q1": "no", "q2": "no"}, texts={"direction": "Mira opens the front door."})
     by_id = {f["id"]: f for f in verdict["findings"]}
     assert by_id["q1"]["likelySource"] == qa.SOURCE_DIRECTION and by_id["q2"]["likelySource"] == qa.SOURCE_IMAGE
-    blocking = qa.blocking_findings(verdict, {"opening", "crowd"})
+    blocking = qa.blocking_findings(verdict, {"opening", "crowd"}, guard=True)
     assert [f["id"] for f in blocking] == ["q2"]  # the door finding waits for the owner
     # an older check (no likelySource) acts as before
     old = {"findings": [{"id": "q1", "kind": "opening", "severity": qa.HARD}]}
@@ -415,3 +415,13 @@ def test_a_crowd_question_answered_by_its_count_alone_is_answered():  # review 1
     verdict = qa.grade(crowd, qa.judge(crowd, wrong, structured=True), wrong)
     (finding,) = verdict["findings"]
     assert finding["impact"] == qa.CRITICAL and not finding.get("unverified")
+
+
+def test_the_redraw_guard_follows_the_switch(monkeypatch):  # review 12
+    from app.config import get_settings
+
+    stored = {"findings": [{"id": "q1", "kind": "opening", "severity": qa.HARD, "likelySource": qa.SOURCE_DIRECTION}]}
+    monkeypatch.setattr(get_settings(), "rc4_qa_story_severity_enabled", False)
+    assert qa.blocking_findings(stored, {"opening"}) == stored["findings"]  # stored while on, acted on now it is off
+    monkeypatch.setattr(get_settings(), "rc4_qa_story_severity_enabled", True)
+    assert qa.blocking_findings(stored, {"opening"}) == []

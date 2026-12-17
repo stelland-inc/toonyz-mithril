@@ -963,16 +963,23 @@ def acting_kinds(
     return {k for k in configured if kind_ready(scores.get(k))}
 
 
-def blocking_findings(check: dict[str, Any] | None, kinds: set[str]) -> list[dict[str, Any]]:
+def blocking_findings(
+    check: dict[str, Any] | None, kinds: set[str], guard: bool | None = None
+) -> list[dict[str, Any]]:
     """Hard findings of a kind calibrated to act (design §11.1: extra or missing people, text).
 
-    12-18 (story severity): a finding whose ``likelySource`` is upstream (the Direction, the storyboard, the reference
-    delivery or the prompt already says the wrong thing) never redraws: the same instructions would be paid for again.
-    A finding without ``likelySource`` (the switch off, or an older check) acts as before."""
+    12-18 (story severity, ``guard``; None reads ``rc4_qa_story_severity_enabled``): a finding whose ``likelySource``
+    is upstream (the Direction, the storyboard, the reference delivery or the prompt already says the wrong thing)
+    never redraws: the same instructions would be paid for again. With the switch off (review 12) every hard finding
+    of an acting kind acts as before, also one stored while the switch was on."""
     if not check or not kinds:
         return []
+    if guard is None:
+        from app.config import get_settings
+
+        guard = bool(get_settings().rc4_qa_story_severity_enabled)
     return [f for f in check.get("findings") or [] if f.get("severity") == HARD and f.get("kind") in kinds
-            and f.get("likelySource") not in UPSTREAM_SOURCES]
+            and not (guard and f.get("likelySource") in UPSTREAM_SOURCES)]
 
 
 def correction_block(corrections: list[str]) -> str:
