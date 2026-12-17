@@ -90,6 +90,20 @@ def test_the_guide_is_the_keyframe_s_own_projection_of_the_empty_place():
     assert png != posed.guide(record(), posed.plan(record(), FLAT, {**WEST, "yaw": 0.0}))
 
 
+@pytest.mark.parametrize("swap", [False, True])
+def test_the_next_room_s_side_of_a_shared_wall_is_not_drawn_over_this_room_s(swap):
+    """Guardians ep.1: the corridor's side of the front wall stood round the studio's door as a lighter panel."""
+    rec = record()
+    if swap:
+        rec["rooms"].reverse()
+    shown = posed.plan(rec, FLAT, {"x": 0.5, "y": 3.0, "yaw": 90.0})
+    image = Image.open(io.BytesIO(posed.guide(rec, shown))).convert("RGB")
+    alone = copy.deepcopy(rec)
+    alone["rooms"] = [r for r in rec["rooms"] if r["roomId"] == FLAT]
+    only = Image.open(io.BytesIO(posed.guide(alone, shown | {"stage": alone}))).convert("RGB")
+    assert ImageChops.difference(image, only).getbbox() is None
+
+
 def test_a_door_is_closed_unless_asked_and_only_a_doorway_of_the_layout_can_be_opened():
     east = {"x": 2.0, "y": 1.0, "yaw": 90.0}
     assert "front door (a door, closed)" in posed.prompt(record(), posed.plan(record(), FLAT, east))

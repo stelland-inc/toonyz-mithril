@@ -52,8 +52,11 @@ def _clip(poly: list[tuple[float, float, float]]) -> list[tuple[float, float, fl
 
 
 def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tuple[float, float, float]], tuple]]:
-    """Every face to draw, in world space, with its colour."""
+    """Every face to draw, in world space, with its colour. Of two faces in one place the first is the one seen, so a
+    wall the camera sees from behind comes after the others: where two rooms share a wall, the next room's side of it
+    was drawn over this room's, as a panel round the door."""
     faces: list[tuple[list[tuple[float, float, float]], tuple]] = []
+    from_behind: list[tuple[list[tuple[float, float, float]], tuple]] = []
     openings = record.get("openings") or []
     for room in record.get("rooms") or []:
         poly = room["polygon"]
@@ -63,9 +66,11 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
         for i in range(len(poly)):
             a, b = tuple(poly[i]), tuple(poly[(i + 1) % len(poly)])
             shade = _wall_shade(a, b)
+            to = from_behind if _seen_from_behind(poly, a, b, plan["camera"]) else faces
             for seg_a, seg_b, z0, z1 in _wall_pieces(a, b, h, openings):
-                faces.append(([(seg_a[0], seg_a[1], z0), (seg_b[0], seg_b[1], z0), (seg_b[0], seg_b[1], z1),
-                               (seg_a[0], seg_a[1], z1)], shade))
+                to.append(([(seg_a[0], seg_a[1], z0), (seg_b[0], seg_b[1], z0), (seg_b[0], seg_b[1], z1),
+                            (seg_a[0], seg_a[1], z1)], shade))
+    faces += from_behind
     for o in openings:
         leaf = wm.door_leaf(o, record, plan["doors"].get(o["openingId"], "closed"))
         if leaf:
@@ -85,6 +90,16 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
             faces.append(([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], OBJECT))
         faces.append(([(x, y, z1) for x, y in corners], OBJECT_TOP))
     return faces
+
+
+def _seen_from_behind(polygon: list[Any], a: tuple[float, float], b: tuple[float, float], camera: dict[str, Any]) -> bool:
+    """Whether the camera is on the other side of this wall than its room."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / length, dx / length
+    if not wm.point_in_polygon(((a[0] + b[0]) / 2 + nx * 0.01, (a[1] + b[1]) / 2 + ny * 0.01), polygon):
+        nx, ny = -nx, -ny
+    return (camera["x"] - a[0]) * nx + (camera["y"] - a[1]) * ny < 0
 
 
 def _wall_shade(a: tuple[float, float], b: tuple[float, float]) -> tuple[int, int, int]:
