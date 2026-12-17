@@ -153,6 +153,84 @@ def test_what_stood_behind_the_asked_camera_is_left_out():
     assert "umbrella stand" in posed._things(rec, shown)[1]  # named as not in the picture
 
 
+def _doored(y0, y1, **over):
+    """The narrow hallway with the front door in its west wall at ``y0``..``y1``, beside the asked camera."""
+    rec = _narrow(**over)
+    for o in rec["openings"]:
+        o["span"], o["hinge"] = [[4.0, y0], [4.0, y1]], [4.0, y0]
+    return rec
+
+
+def test_a_side_wall_s_door_behind_the_asked_camera_is_still_drawn():
+    """It is in the wider picture: left out, the paid view showed a bare wall where the approved door is."""
+    rec = _doored(0.55, 1.15)
+    shown = posed.plan(rec, HALL, {"x": 5.2, "y": 0.5, "yaw": 180.0})
+    assert shown["pose"]["back"] > 2 and "door_front" in {it["id"] for it in shown["view"]["items"]}
+    text = posed.prompt(rec, shown)
+    assert "front door (a door, closed)" in text.split("In this picture, left to right: ")[1].split("\n")[0]
+
+
+def test_the_door_in_the_wall_taken_away_goes_with_it():
+    rec = _narrow()
+    rec["openings"][0].update(span=[[7.0, 1.2], [7.8, 1.2]], hinge=[7.0, 1.2])
+    shown = posed.plan(rec, HALL, ACROSS)
+    assert shown["pose"]["back"] and shown["stage"]["openings"] == [] and "front door" in posed._things(rec, shown)[1]
+
+
+def test_the_camera_stays_where_something_behind_it_would_stand_in_the_picture():
+    rec = _narrow()
+    rec["objects"].append({"objectId": "obj_rack", "label": "coat rack", "room": HALL, "box": [7.3, 1.05, 7.9, 1.15],
+                           "z": [0.0, 2.0]})
+    shown = posed.plan(rec, HALL, {**ACROSS, "y": 1.0})
+    assert shown["stage"] is rec and "back" not in shown["pose"]
+    assert posed._slivers(rec, HALL, posed.checked_pose(rec, HALL, ACROSS)) == 1  # so the tool prefers another camera
+
+
+def _room(polygon):
+    return {"schema": wm.SCHEMA, "rooms": [{"roomId": "R", "label": "room", "height": 2.4, "polygon": polygon}],
+            "openings": [], "objects": [], "zones": [], "pictures": [], "cast": []}
+
+
+@pytest.mark.parametrize("polygon, pose, back", [
+    ([[0, 0], [4, 0], [4, 1.5], [0, 1.5]], (2.0, 1.0, 180), True),
+    ([[0, 0], [4, 0], [4, 1.5], [0, 1.5]], (2.0, 1.0, 195), True),
+    ([[0, 0], [4, 0], [4, 1.5], [0, 1.5]], (2.25, 0.15, 75), False),  # nearly along the wall behind it
+    ([[0, 0], [4, 0], [3, 1.5], [1, 1.5]], (2.0, 1.0, 180), False),  # walls that do not run straight back
+    ([[0, 0], [5, 0], [5, 4], [3.7, 4], [3.7, 1.3], [1.3, 1.3], [1.3, 4], [0, 4]], (0.6, 2.0, 270), False),  # a U: its other arm
+    ([[0, 0], [5, 0], [5, 4], [3.7, 4], [3.7, 1.3], [1.3, 1.3], [1.3, 4], [0, 4]], (2.5, 1.0, 180), False),  # into its gap
+    ([[0, 0], [5, 0], [5, 4], [3.7, 4], [3.7, 1.3], [1.3, 1.3], [1.3, 4], [0, 4]], (2.5, 0.3, 0), True),
+])
+def test_the_camera_steps_back_only_where_everything_it_sees_stays_in_place(polygon, pose, back):
+    rec = _room(polygon)
+    at = posed.checked_pose(rec, "R", dict(zip(("x", "y", "yaw"), pose, strict=True)))
+    stage, camera, step = posed._stepped_back(rec, "R", at)
+    assert (stage is not rec, step > 0, camera != at) == (back, back, back)
+    if back:  # each wall point the asked camera sees is a wall point of the stepped-back room
+        for turn in range(-37, 38, 2):
+            was, now = (posed._reach(r["rooms"][0]["polygon"], at, at["yaw"] + turn)[0] for r in (rec, stage))
+            assert now == pytest.approx(was)
+
+
+def test_a_stored_picture_is_read_from_the_camera_it_was_drawn_from():
+    rec = _narrow()
+    shown = posed.plan(rec, HALL, ACROSS)
+    drawn = {it["id"] for it in shown["view"]["items"]}
+    picture = {"pictureId": "p", "room": HALL, "pose": shown["pose"], "crops": {}, "lookOnly": False}
+    assert drawn and wm.picture_view(rec, picture, posed.ASPECT) == drawn
+    asked_only = {**picture, "pose": {k: v for k, v in shown["pose"].items() if k != "back"}}
+    assert wm.picture_view(rec, asked_only, posed.ASPECT) != drawn
+    # a layout that no longer allows it: read as the camera asked for, never an error
+    assert posed.drawn_from(_room([[0, 0], [4, 0], [3, 1.5], [1, 1.5]]), "R", {"x": 2.0, "y": 1.0, "yaw": 180.0, "back": 2.0}
+                            )[1] == {"x": 2.0, "y": 1.0, "yaw": 180.0}
+
+
+@pytest.mark.parametrize("back, kept", [(2.2, True), (0, True), (-1, False), (11, False), ("2", False)])
+def test_the_place_record_keeps_how_far_back_a_picture_was_drawn_from(back, kept):
+    view = {**MASTER, "pose": {**MASTER["pose"], "back": back}}
+    problems = rc4_place_pack._entry_errors("views", {**view, "origin": "design", "by": "owner:x", "at": "t"}, set())
+    assert any("POSE" in p for p in problems) is (not kept)
+
+
 def test_the_camera_never_steps_back_through_another_room_or_when_it_has_room_enough():
     rec = _narrow()
     rec["rooms"].append({"roomId": "room_next", "label": "next flat", "height": 2.4,

@@ -593,6 +593,21 @@ def test_the_shots_inputs_name_the_zones_each_door_joins(registered):
     assert all(isinstance(w, str) and w for w in inputs["doorZones"]["door_front"]["labels"])
 
 
+@pytest.mark.parametrize("said, is_doorway", [
+    ("The wide window between the flat and the corridor", False), ("복도 쪽 창문", False),
+    ("A glass door beside the window", True), ("현관문", True), (None, True),
+])
+def test_a_window_between_two_zones_is_not_their_doorway(registered, said, is_doorway):
+    """Matched by its zones, an open window opened the front door."""
+    from app.core import rc3_scene_graph as sg
+    from tests.test_cd105_handoff_off_baseline import _direction
+
+    doc = _direction()
+    for opening in sg._scene(sg._current_graph_with(doc, "S02_SH01"))["geography"]["openings"]:
+        opening["description"] = said
+    assert ("door_front" in wm.shot_inputs(doc, "S02_SH01")["doorZones"]) is is_doorway
+
+
 # --- someone framed through an ajar door (Guardians ep.1 S03_SH11) ----------------------------------------------------
 
 THROUGH = {"camera": {"size": "MCU", "angle": "eye", "toward": "C_MINA"}, "cameraZone": "zone_hallway",

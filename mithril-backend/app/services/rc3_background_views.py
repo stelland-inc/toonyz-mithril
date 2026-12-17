@@ -80,7 +80,7 @@ async def posed_request(project_id: str, background: dict[str, Any], description
         raise BackgroundViewError(refused.code, str(refused), 422) from refused
     prompt = posed.prompt(record, view_plan, description=description, finishes=finishes_of(room),
                           style=rc3_zone_views.style_of(rc3_zone_views.medium_angle(background)))
-    camera = {k: view_plan["pose"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch")}
+    camera = {k: view_plan["pose"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch", "back") if k in view_plan["pose"]}
     return {"prompt": prompt, "guide": posed.guide(record, view_plan),
             "pose": {**camera, "roomKey": room_key, "layoutDigest": rc4_place_pack.layout_digest(room["pack"])}}
 

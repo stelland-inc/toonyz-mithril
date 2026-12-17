@@ -281,11 +281,15 @@ def _staging_shot(direction_doc: dict[str, Any], shot_id: str) -> tuple[str, dic
     graph = sg._current_graph_with(direction_doc, shot_id)
     if graph is None:
         return None
-    for key, entry in sorted((direction_doc.get("sceneGraphs") or {}).items()):
-        if (entry or {}).get("graph") is graph:
-            for k, shot in enumerate(sg._scene(graph).get("shots") or []):
-                if shot.get("shot_id") == shot_id:
-                    return f"sceneGraphs.{key}.graph.scene.shots[{k}]", shot
+    # By the scene it is, never by identity: the graph is a copy once it carries the owner's camera stand or the approved
+    # places' names, and the camera gate then read no shot at all.
+    scene_id = sg._scene(graph).get("scene_id")
+    key = next((k for k, entry in (direction_doc.get("sceneGraphs") or {}).items()
+                if not (entry or {}).get("error") and sg._scene((entry or {}).get("graph")).get("scene_id") == scene_id
+                and any(s.get("shot_id") == shot_id for s in sg._scene(entry["graph"]).get("shots") or [])), None)
+    for k, shot in enumerate(sg._scene(graph).get("shots") or []):
+        if key is not None and shot.get("shot_id") == shot_id:
+            return f"sceneGraphs.{key}.graph.scene.shots[{k}]", shot
     return None
 
 

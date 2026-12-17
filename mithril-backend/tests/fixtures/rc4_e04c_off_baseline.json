@@ -2,7 +2,7 @@
  "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
-   "config": "2f3824ba3a38c51e024511e37825b3725e2ca995c11ff4c699f2b4f0a5a8a0ee",
+   "config": "4db299336849727a59c14108d775a06635c0a7300b45e970ee984b212a94c802",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -10,6 +10,7 @@
     "durationPlanner",
     "exportContract",
     "fidelityContract",
+    "frameUsd",
     "identityAssets",
     "neighbourRedraw",
     "perShotCurrency",
@@ -30,6 +31,7 @@
     "step3Records",
     "step3SheetPin",
     "step3SheetPromptGuard",
+    "storyboardUsd",
     "voiceDelivery",
     "voiceIdentity",
     "voiceStages",
@@ -37,7 +39,7 @@
    ]
   },
   "config:records": {
-   "config": "c1dca54730acdf658fe81cb0decb78079a179d56fab58c0f1fa8e10800ad7847",
+   "config": "b15c9206d76410049a3d36cc904b50d4749af3ff85c4bc3fef4befa5d5c54eba",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -45,6 +47,7 @@
     "durationPlanner",
     "exportContract",
     "fidelityContract",
+    "frameUsd",
     "identityAssets",
     "neighbourRedraw",
     "perShotCurrency",
@@ -65,6 +68,7 @@
     "step3Records",
     "step3SheetPin",
     "step3SheetPromptGuard",
+    "storyboardUsd",
     "voiceDelivery",
     "voiceIdentity",
     "voiceStages",

@@ -637,7 +637,15 @@ def _on_screen(
         in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
     shown = [state["characters"][i.get("entity_id")]["zone"] for i in in_frame
              if state["characters"][i.get("entity_id")]["zone"]]
-    return in_frame, shown, shown[0] if shown else next(iter(zones), None)
+    if shown:
+        return in_frame, shown, shown[0]
+    if first_frame and any((state["characters"].get(i.get("entity_id")) or {}).get("unseenBehind")
+                           for i in shot.get("in_frame") or []):
+        # Everyone in the frame is still hidden by the door the shot opens: the place is the camera's side of it.
+        stand = (shot.get("camera") or {}).get("stand")
+        if stand in zones:
+            return in_frame, shown, stand
+    return in_frame, shown, next(iter(zones), None)
 
 
 def places_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> list[str]:

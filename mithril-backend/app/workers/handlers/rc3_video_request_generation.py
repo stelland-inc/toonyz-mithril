@@ -38,6 +38,7 @@ from app.core import (
     rc3_video,
     rc4_approved_look,
     rc4_fact_gate,
+    rc4_place_names,
     rc4_record_voice,
     rc4_video_plan_look,
 )
@@ -558,7 +559,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
                                                  hands_off=rc3_door_hands_off.enabled(settings)) as fixes:
                 rc3_step5_request_fixes.prime(direction_doc)  # fix pass H-1: what each scene carries
                 facts = rc3_handoff_carry.shot_facts(
-                    direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
+                    # The approved places' own names for staging's zones, as 05, the keyframes and the clips are sent.
+                    rc4_place_names.named(direction_doc, await rc4_fact_gate_service.approved_places(project_id))
+                    if settings.rc4_fact_gate_enabled else direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
                     keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
             await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
                                              **({"transient": rc3_step5_request_fixes.dropped(fixes)}

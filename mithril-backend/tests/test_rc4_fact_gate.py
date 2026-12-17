@@ -1134,6 +1134,28 @@ def test_the_door_check_reads_05_only_when_there_is_a_frame(monkeypatch):
     assert calls == [{"keyframe_fixes": True}, {"keyframe_fixes": False}]
 
 
+@pytest.mark.parametrize("outfit, has, lacks", [
+    ("알파카 스웨터", {"sweater"}, {"coat", "jacket", "padded"}), ("검은 파카", {"padded", "coat"}, set()),
+    ("정장 구두에 흰 셔츠", {"shirt"}, {"suit", "tie", "trousers"}), ("검은 정장", {"suit", "jacket"}, set()),
+    ("a white shirt, never without a coat", {"shirt", "coat"}, set()),
+    ("a white shirt, never a coat", {"shirt"}, {"coat"}), ("a white shirt without a coat", {"shirt"}, {"coat"}),
+])
+def test_an_approved_outfit_names_only_its_own_garments(outfit, has, lacks):
+    families = g._families(outfit)
+    assert has <= families and not lacks & families
+
+
+@pytest.mark.parametrize("text, said", [
+    ("미나는 엄마가 코트를 입고 있다고 느낀다.", set()),  # Mum's coat
+    ("엄마가 미나가 입던 코트를 입고 있다.", set()),
+    ("미나는 코트를 입고 싶어 한다.", set()), ("미나는 코트를 걸치고 싶다.", set()),
+    ("미나가 같이 코트를 입고 나간다.", {("C_MINA", "coat")}),  # an adverb, not another subject
+    ("미나는 코트를 입고 있다.", {("C_MINA", "coat")}),
+])
+def test_a_garment_another_subject_wears_or_one_only_wished_for_is_not_hers(text, said):
+    assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said
+
+
 @pytest.mark.parametrize("text, said", [
     ("미나의 낡은 회색빛 후드티가 젖었다.", {("C_MINA", "hoodie")}),  # two words of colour or quality before it
     ("미나의 낡은 짙은 회색빛 후드티가 젖었다.", set()),  # three: too far to be hers

@@ -36,6 +36,7 @@ right, v in [0, 1] top to bottom.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 SCHEMA = "rc4.world.v1"
@@ -718,9 +719,16 @@ BEYOND_PICTURE_YAW = 45.0  # a room seen through a doorway: its picture taken lo
 
 
 def picture_view(record: dict[str, Any], picture: dict[str, Any], aspect: float) -> set[str]:
-    """The fixed things (openings, objects) a picture's own camera sees, by the same projection."""
+    """The fixed things (openings, objects) a picture's own camera sees, by the same projection; a picture drawn from
+    farther back (``pose["back"]``) shows what that camera sees."""
     pose = {**picture["pose"], "pitch": picture["pose"].get("pitch", 0.0)}
-    seen = view(record, pose, {}, {o["openingId"]: "open" for o in record.get("openings") or []}, aspect)
+    state = "open"
+    if pose.get("back"):
+        from app.core import rc3_posed_view
+
+        record, pose = rc3_posed_view.drawn_from(record, picture["room"], pose)
+        state = "closed"  # as that tool draws a door, unless asked
+    seen = view(record, pose, {}, {o["openingId"]: state for o in record.get("openings") or []}, aspect)
     return {it["id"] for it in seen["items"] if it["kind"] in ("object", "opening")}
 
 
@@ -1371,6 +1379,10 @@ def storyboard_report(record: dict[str, Any], plans: list[dict[str, Any]]) -> di
 # --- reading a shot from the verified state engine -----------------------------------------------------------------
 
 
+_SAYS_WINDOW = re.compile(r"\bwindows?\b|창문|유리창", re.I)
+_SAYS_DOOR = re.compile(r"\bdoor|(?<!창)문", re.I)
+
+
 def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
                 handoff: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The ``shot`` argument of ``shot_plan`` from the shot's stamped graph: its camera and in-frame list (staging),
@@ -1403,6 +1415,9 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
     door_zones = {}
     for oid, o in sg._openings(scene).items():
         between = list((o or {}).get("between") or [])
+        said = str((o or {}).get("description") or "")
+        if _SAYS_WINDOW.search(said) and not _SAYS_DOOR.search(said):
+            continue  # a window between two zones is not their doorway
         door_zones[oid] = {"between": between, "labels": [labels.get(z) for z in between]}
     props = sorted(pid for pid, p in (state.get("props") or {}).items() if (p or {}).get("holder"))
     camera_zone = ((handoff or {}).get("camera") or {}).get("zone")

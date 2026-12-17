@@ -211,6 +211,12 @@ def test_s5_4_the_count_is_what_the_contract_has_in_view():
     ("neighbour's door", "flat.obj_1", True), ("옆집 문", "hall.obj_2", True), ("욕실 문", "flat.obj_3", True),
     ("현관문", "flat.obj_4", True), ("cream panel", "hall.obj_side_door", True),
     ("창문", "flat.obj_window", False), ("door mat", "flat.obj_mat", False), ("신문", "flat.obj_paper", False),
+    ("a door to the roof", "flat.obj_5", True), ("bathroom door (closed)", "flat.obj_6", True),
+    ("glass doors", "flat.obj_7", True), ("", "flat.obj_door_neighbour", False), ("", "flat.door_neighbour", True),
+    # what only has a door, or stands by one: counted, it let one invented door pass
+    ("intercom by the front door", "flat.obj_i", False), ("wardrobe with sliding doors", "flat.obj_w", False),
+    ("fridge door", "flat.obj_fridge_door", False), ("냉장고 문", "flat.obj_f", False), ("door frame", "flat.obj_x", False),
+    ("", "flat.obj_fridge_door", False),
     ("outdoor lamp", "flat.obj_lamp", False), ("desk", "flat.obj_desk", False), (None, None, False),
 ])
 def test_s5_4_a_door_that_is_an_object_of_the_layout_is_counted(label, object_id, door):

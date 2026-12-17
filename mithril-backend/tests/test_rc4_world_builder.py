@@ -637,6 +637,28 @@ def test_a_doorway_and_its_own_leaf_are_one_door_to_the_image_model():
     assert "wooden front door" in wm.world_block(apart, _hall_plan(apart))
 
 
+def test_a_door_to_a_place_with_no_approved_record_is_still_drawn_named_and_counted():
+    """Its doorway is in ``missing``, so nothing else draws it: a closed approved front door had left the picture, and a
+    correct picture showing it failed the count."""
+    from app.core import rc3_posed_view as posed
+    from app.core import rc3_world_guide as guide
+    from app.core import rc4_render_contract as contract
+    from app.core import rc4_visual_facts as vf
+
+    record = pp.world({"room_hall": _two_rooms()["room_hall"]}, objects=WORDS)
+    assert [o["openingId"] for o in record["missing"]] == ["door_front"] and record["openings"] == []
+    assert not any(o.get("doorOf") for o in record["objects"])
+    pose = {"x": 7.5, "y": 1.2, "z": 1.4, "yaw": 262.0, "hfov": 60.0}
+    plan = posed.plan(record, "room_hall", pose)
+    assert "wooden front door" in posed.prompt(record, plan).split("In this picture, left to right: ")[1].split("\n")[0]
+    assert sum(colour == guide.OBJECT_TOP for _f, colour in guide._quads(record, plan)) == 2
+    facts = contract.facts(record, {**_hall_plan(pp.world(_two_rooms(), objects=WORDS)), "view": plan["view"],
+                                    "camera": plan["camera"]}, {}, world_text="w")
+    count = next(i for i in vf.checklist({"facts": facts, "qa": {"people": [], "finishes": [], "rooms": {}}})
+                 if i["kind"] == vf.OPENINGS)
+    assert count["counts"]["doors"] == 2
+
+
 def test_a_doorway_s_leaf_without_an_approved_design_still_holds():
     from app.services import rc4_fact_gate as service
 

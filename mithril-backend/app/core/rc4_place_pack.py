@@ -72,7 +72,8 @@ _OPTIONAL: dict[str, frozenset[str]] = {
     "views": frozenset({"basis"}),
 }
 SIZE_TOLERANCE = 0.02  # metres: a placement's box and its design's size agree within this
-_POSE = frozenset({"x", "y", "z", "yaw", "hfov", "pitch"})
+# ``back``: how far (m) behind this camera the picture was drawn from, through the wall taken away (``rc3_posed_view``)
+_POSE = frozenset({"x", "y", "z", "yaw", "hfov", "pitch", "back"})
 
 
 class PackError(ValueError):
@@ -225,7 +226,8 @@ def _entry_errors(kind: str, entry: Any, object_ids: set[str]) -> list[str]:
             out.append(f"{where}: FIELDS")
         pose = entry["pose"]
         if not (isinstance(pose, dict) and {"x", "y", "z", "yaw", "hfov"} <= set(pose) <= _POSE
-                and all(_num(v) for v in pose.values()) and 10 <= pose["hfov"] <= 150):
+                and all(_num(v) for v in pose.values()) and 10 <= pose["hfov"] <= 150
+                and 0 <= pose.get("back", 0) <= 10):
             out.append(f"{where}: POSE")
         if not (entry["size"] is None or (_box(entry["size"], 2) and all(v > 0 for v in entry["size"]))):
             out.append(f"{where}: SIZE")
@@ -619,7 +621,10 @@ def world(packs: dict[str, dict[str, Any]], *, objects: dict[str, dict[str, dict
         words = (objects or {}).get(key) or {}
         mine = {b["objectId"] for b in pack.get("objects") or []}
         # A doorway's own leaf may also be in the object list (its design and crop live there): one door, not two.
-        leaves = {o["objectId"]: o["openingId"] for o in pack.get("openings") or [] if o.get("objectId")}
+        # Only a doorway of this layout draws its leaf: one whose far side has no approved record is in ``missing``, and
+        # its leaf stays the object it is (else the closed front door is drawn, named and counted nowhere).
+        leaves = {o["objectId"]: o["openingId"] for o in pack.get("openings") or []
+                  if o.get("objectId") and (packs.get(o["leadsTo"]) or {}).get("room")}
         designs = {d["designId"]: d for d in pack.get("designs") or []}
         for b in pack.get("objects") or []:
             w = words.get(b["objectId"]) or {}

@@ -675,6 +675,38 @@ async def test_the_plan_job_goes_on_with_checked_keyframes(monkeypatch, register
     assert any((w.get("factGate") or {}).get("status") == g.PASS for w in state.runs.writes)
 
 
+@pytest.mark.asyncio
+async def test_the_plan_is_sent_the_approved_places_names(monkeypatch, registered):
+    """06's shot facts name staging's zones as the approved place records do, like 05's, the keyframe's and the clip's."""
+    from app.services import rc4_fact_gate as service
+    from app.workers.handlers import rc3_video_request_generation as handler
+
+    async def sent(label):
+        state = _plan(monkeypatch, (SCENE_PACKAGE, None), passed=True, shot="S02_SH02")
+        real = service.approved_places
+
+        async def places(*a, **k):
+            rooms = copy.deepcopy(await real(*a, **k))
+            for room in rooms.values():
+                for zone in room["pack"]["zones"]:
+                    zone["label"] = f"{label} {zone['zoneId']}" if label else zone["label"]
+            return rooms
+
+        seen = []
+        read = handler.rc3_handoff_carry.shot_facts
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "approved_places", places)
+            patch.setattr(handler.settings, "rc3_handoff_carry_enabled", True)
+            patch.setattr(handler.settings, "rc3_scene_graph_enabled", True)
+            patch.setattr(handler.rc3_handoff_carry, "shot_facts", lambda doc, *a, **k: seen.append(doc) or read(doc, *a, **k))
+            await handler.process_rc3_video_request("plan-1")
+        assert "placeZoneNames" not in state.runs.direction  # never on the stored Direction
+        return [z for names in seen[-1].get("placeZoneNames", {}).values() for z in names.values()]
+
+    named = await sent("RECORD-NAME")
+    assert named and all(n.startswith("RECORD-NAME ") for n in named)
+
+
 def test_a_failing_step6_gate_holds_every_shot(monkeypatch, registered):
     from app.services import rc4_fact_gate as service
 

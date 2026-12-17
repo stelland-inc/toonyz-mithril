@@ -6,10 +6,19 @@ Direction document that carries the names (``rc3_scene_graph.with_place_names``)
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
 from app.core import rc4_fact_gate as gate
+
+_NOTE = re.compile(r"\s*[(\uff08][^()\uff08\uff09]*[)\uff09]")
+
+
+def _name(label: Any) -> str:
+    """The name in a zone's label: the owner's notes in brackets ("현관문 앞 (은호가 서 있는 곳)", "책상 앞 (staging
+    Z_DESK)") say who stands there in some shot, or an ID, and are no part of the place."""
+    return " ".join(_NOTE.sub(" ", str(label or "")).split())
 
 
 def zone_names(direction_doc: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, str]]:
@@ -30,8 +39,8 @@ def zone_names(direction_doc: dict[str, Any] | None, rooms: dict[str, dict[str, 
             pack = room.get("pack") or {}
             if pack.get("frameId") in frames:
                 for z in pack.get("zones") or []:
-                    if z.get("point") is not None and str(z.get("label") or "").strip():
-                        said.setdefault(str(z["zoneId"]), set()).add(str(z["label"]).strip())
+                    if z.get("point") is not None and _name(z.get("label")):
+                        said.setdefault(str(z["zoneId"]), set()).add(_name(z["label"]))
         names = {z: next(iter(n)) for z, n in said.items() if len(n) == 1}
         if names:
             out[scene["scene_id"]] = names

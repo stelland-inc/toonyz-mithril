@@ -88,6 +88,37 @@ def test_two_rooms_that_name_a_zone_differently_and_an_unplaced_zone_give_no_nam
         "SCENE_03": {"zone_hallway": "the apartment corridor outside the front door"}}
 
 
+@pytest.mark.parametrize("label, name", [
+    ("현관문 앞 (은호가 서 있는 곳)", "현관문 앞"), ("책상 앞 (staging Z_DESK)", "책상 앞"),
+    ("현관 안쪽（문 앞）", "현관 안쪽"), ("by the bed (left)  side", "by the bed side"), ("(note only)", ""), (None, ""),
+])
+def test_the_owner_s_note_in_brackets_is_no_part_of_the_name(label, name):
+    """A label may say who stands there in one shot, or staging's ID: a keyframe request said both as the place."""
+    assert place_names._name(label) == name
+
+
+@pytest.mark.parametrize("change", [{}, {"viewpoints": {SHOT: {"stand": "zone_entry", "by": "owner:x", "at": "t"}}}])
+@pytest.mark.parametrize("named", [False, True])
+def test_the_camera_gate_reads_the_shot_with_the_owner_s_words_on_it(change, named):
+    """The gate looked the shot's graph up by identity: a renamed zone or a chosen stand made a copy, and 05 then got no
+    framing and its wrong angle and size were not reported, before paid keyframes."""
+    from app.core import rc3_handoff_carry as carry
+    from app.core import rc3_step45_consistency as consistency
+
+    doc = {**_doc(), **change}
+    if named:
+        doc = place_names.named(doc, _rooms())
+        assert sg.PLACE_NAMES in doc
+    path, shot = consistency._staging_shot(doc, SHOT)
+    assert path.startswith("sceneGraphs.") and shot["shot_id"] == SHOT
+    facts = carry.shot_facts(doc, [SHOT], keyframe_fixes=True)
+    assert [f["framing"] is not None for f in consistency.framing(doc, facts)] == [True]
+    said = {"frames": [{"shot_id": SHOT, "visual_instruction": "Extreme wide shot, Dutch angle.", "start_state": "x"}]}
+    codes = {f["code"] for f in consistency.after_storyboard(said, doc, facts, [])}
+    assert {"STEP45_STORYBOARD_CAMERA_ANGLE", "STEP45_STORYBOARD_SHOT_SIZE"} <= codes
+    assert consistency._staging_shot(doc, "S99_SH99") is None
+
+
 def test_staging_looks_from_the_side_the_owner_chose():
     """S03_SH11: WORLD stood the camera inside the flat and STAGING looked from the corridor, in one request."""
     doc = _doc()

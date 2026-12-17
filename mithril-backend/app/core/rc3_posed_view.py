@@ -33,6 +33,7 @@ _SIDE = 0.9
 # the look picture's camera (paid test B-1, a corridor 1.3 m deep): the wall behind the camera is taken away, as on a
 # film set, and the picture is drawn from ``_FULL`` away.
 _NEAR, _FULL = 2.0, 3.2
+_SQUARE = math.cos(math.radians(20.0))  # the camera looks at most this far off square to the wall taken away
 _SLIVER = 0.4  # a thing with less than this share of its width in the frame is a sliver: nobody can tell what it is
 
 
@@ -82,8 +83,8 @@ def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None) -> 
     the camera asked for; ``camera`` is where the picture is drawn from: the same, or straight back from it through the
     wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show."""
     at, states = checked_pose(record, room_id, pose), checked_doors(record, doors)
-    stage, camera = _stepped_back(record, room_id, at)
-    return {"pose": at, "camera": {**camera, "room": room_id}, "doors": states, "placed": {}, "stage": stage,
+    stage, camera, back = _stepped_back(record, room_id, at)
+    return {"pose": {**at, **({"back": round(back, 3)} if back else {})}, "camera": {**camera, "room": room_id}, "doors": states, "placed": {}, "stage": stage,
             "view": wm.view(stage, camera, {}, states, ASPECT)}
 
 
@@ -103,46 +104,74 @@ def _reach(polygon: list[list[float]], at: dict[str, float], yaw: float) -> tupl
     return best
 
 
-def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float]
-                  ) -> tuple[dict[str, Any], dict[str, float]]:
-    """``(layout, camera)`` to draw from: unchanged unless the wall ahead is nearer than ``_NEAR``. Then the camera goes
-    straight back until it is ``_FULL`` away, the wall behind it with it, and what stood behind the asked camera is left
-    out. Everything ahead stays exactly where the approved layout has it. Never through another room: then unchanged."""
+def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], step: float | None = None
+                  ) -> tuple[dict[str, Any], dict[str, float], float]:
+    """``(layout, camera, how far back)`` to draw from: unchanged (0) unless the wall ahead is nearer than ``_NEAR``.
+    Then the camera goes straight back until it is ``_FULL`` away, and the wall behind it goes with it: everything the
+    asked camera sees stays exactly where the approved layout has it, and the side walls show what they hold. ``step``:
+    the distance a stored picture was drawn from.
+
+    Only where that is true: the camera looks nearly square to the wall behind it, that wall's neighbours run straight
+    back, the way back is free of the room's own walls and of other rooms, and nothing that stood behind the asked camera
+    would stand in the picture. Otherwise unchanged."""
     room = next(r for r in record["rooms"] if r["roomId"] == room_id)
     polygon = [[float(x), float(y)] for x, y in room["polygon"]]
+    stay = (record, at, 0.0)
     ahead, behind = _reach(polygon, at, at["yaw"]), _reach(polygon, at, at["yaw"] + 180.0)
-    if ahead is None or behind is None or ahead[0] >= _NEAR:
-        return record, at
-    (fx, fy), step, wall = wm._forward(at["yaw"]), _FULL - ahead[0], behind[1]
+    if ahead is None or behind is None or (step is None and ahead[0] >= _NEAR):
+        return stay
+    (fx, fy), step, wall = wm._forward(at["yaw"]), step or _FULL - ahead[0], behind[1]
     after = (wall + 1) % len(polygon)
     (ax, ay), (bx, by) = polygon[wall], polygon[after]
     length = math.hypot(bx - ax, by - ay)
-    nx, ny = (by - ay) / length, -(bx - ax) / length
+    tx, ty = (bx - ax) / length, (by - ay) / length
+    nx, ny = ty, -tx
     if nx * fx + ny * fy > 0:
         nx, ny = -nx, -ny  # away from the room, as the camera goes
+    if -(nx * fx + ny * fy) < _SQUARE:
+        return stay
+    for corner, other in ((polygon[wall], polygon[wall - 1]), (polygon[after], polygon[(after + 1) % len(polygon)])):
+        ex, ey = other[0] - corner[0], other[1] - corner[1]
+        if abs(ex * tx + ey * ty) > 0.05 * math.hypot(ex, ey) or ex * nx + ey * ny > 0:
+            return stay
     out = step * -(nx * fx + ny * fy) + _INSET  # the wall stays just behind the camera
     moved = [list(p) for p in polygon]
     for i in (wall, after):
         moved[i] = [polygon[i][0] + nx * out, polygon[i][1] + ny * out]
     camera = {**at, "x": at["x"] - fx * step, "y": at["y"] - fy * step}
     strip = [polygon[wall], polygon[after], moved[wall], moved[after]]
-    if not wm.point_in_polygon((camera["x"], camera["y"]), moved) or any(
+    across, deep = max(2, math.ceil(length / 0.1)), max(2, math.ceil(out / 0.1))
+    own = any(wm.point_in_polygon((ax + tx * length * (i + 0.5) / across + nx * out * (k + 0.5) / deep,
+                                   ay + ty * length * (i + 0.5) / across + ny * out * (k + 0.5) / deep), polygon)
+              for i in range(across) for k in range(deep))
+    if own or not wm.point_in_polygon((camera["x"], camera["y"]), moved) or any(
             _overlap(strip, r["polygon"]) for r in record["rooms"] if r["roomId"] != room_id):
-        return record, at
+        return stay
 
-    def kept(points: list[Any]) -> bool:
-        """Not (mostly) behind the asked camera, which now stands farther back."""
-        x, y = sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
-        return (x - at["x"]) * fx + (y - at["y"]) * fy > 0
+    def on_the_wall(span: list[Any]) -> bool:
+        return all(abs((p[0] - ax) * nx + (p[1] - ay) * ny) < 0.05 and -0.05 <= (p[0] - ax) * tx + (p[1] - ay) * ty
+                   <= length + 0.05 for p in span)
 
-    def corners(box: list[float]) -> list[tuple[float, float]]:
-        return [(box[0], box[1]), (box[2], box[3])]
+    def behind_it(obj: dict[str, Any]) -> bool:
+        """(Mostly) behind the asked camera: it would stand between the camera, now farther back, and the scene."""
+        x0, y0, x1, y1 = obj["box"]
+        return ((x0 + x1) / 2 - at["x"]) * fx + ((y0 + y1) / 2 - at["y"]) * fy <= 0
 
-    return {**record,
-            "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"]],
-            "openings": [o for o in record.get("openings") or [] if room_id not in o["rooms"] or kept(o["span"])],
-            "objects": [o for o in record.get("objects") or [] if o["room"] != room_id or kept(corners(o["box"]))],
-            }, camera
+    gone = {o["objectId"] for o in record.get("objects") or [] if o["room"] == room_id and behind_it(o)
+            and not o.get("doorOf")}
+    stage = {**record,
+             "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"]],
+             "openings": [o for o in record.get("openings") or [] if room_id not in o["rooms"] or not on_the_wall(o["span"])]}
+    if any(it["id"] in gone for it in wm.view(stage, camera, {}, {}, ASPECT)["items"]):
+        return stay
+    return {**stage, "objects": [o for o in record.get("objects") or [] if o["objectId"] not in gone]}, camera, step
+
+
+def drawn_from(record: dict[str, Any], room_id: str, pose: dict[str, float]) -> tuple[dict[str, Any], dict[str, float]]:
+    """``(layout, camera)`` a stored picture of this layout was drawn from (``pose["back"]``, as ``posed_request`` keeps
+    it); the pose itself where the layout no longer allows it."""
+    stage, camera, _ = _stepped_back(record, room_id, {k: v for k, v in pose.items() if k != "back"}, pose["back"])
+    return stage, camera
 
 
 def _overlap(points: list[list[float]], polygon: list[list[float]]) -> bool:
@@ -267,7 +296,9 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
 
 def _shows(record: dict[str, Any], need: dict[str, Any], room_id: str, pose: dict[str, float]) -> bool:
     """Would a picture of ``room_id`` taken from ``pose`` serve this shot? Read with the gate's own rule."""
-    picture = {"pictureId": _PROPOSED, "room": room_id, "pose": pose, "crops": {}, "lookOnly": False}
+    back = _stepped_back(record, room_id, pose)[2]
+    picture = {"pictureId": _PROPOSED, "room": room_id, "pose": {**pose, **({"back": back} if back else {})},
+               "crops": {}, "lookOnly": False}
     refs = wm.choose_references({**record, "pictures": [*(record.get("pictures") or []), picture]}, need["camera"],
                                 need["view"], need.get("aspect") or ASPECT)
     if need["view"].get("cameraRoom") == room_id:
@@ -293,14 +324,20 @@ def _candidates(room: dict[str, Any]) -> list[dict[str, float]]:
 def _slivers(record: dict[str, Any], room_id: str, pose: dict[str, float]) -> int:
     """How many fixed things of the room the frame cuts down to a sliver: the image model reads one as something else
     (paid test B-1: the edge of a door became a new corner with the whole door beside it)."""
-    stage, camera = _stepped_back(record, room_id, pose)
-    count = 0
+    stage, camera, _ = _stepped_back(record, room_id, pose)
+    # One that stays too near the wall it looks at shows a bare surface: as bad as a sliver.
+    count = int(stage is record and _near_wall(record, room_id, pose))
     for it in wm.view(stage, camera, {}, checked_doors(stage, None), ASPECT)["items"]:
         box = it["box"]
         if it.get("doorOf") or box["u1"] <= box["u0"]:
             continue
         count += (min(box["u1"], 1.0) - max(box["u0"], 0.0)) / (box["u1"] - box["u0"]) < _SLIVER
     return count
+
+
+def _near_wall(record: dict[str, Any], room_id: str, pose: dict[str, float]) -> bool:
+    ahead = _reach(next(r for r in record["rooms"] if r["roomId"] == room_id)["polygon"], pose, pose["yaw"])
+    return ahead is not None and ahead[0] < _NEAR
 
 
 def _room_around(room: dict[str, Any], pose: dict[str, float]) -> float:

@@ -589,7 +589,7 @@ class _Refusing:
 async def test_m3_each_job_route_answers_409_and_queues_nothing(monkeypatch, module, submit):
     _route_world(monkeypatch, module, _Refusing())
     request = SimpleNamespace(project_id="p", run_id="r", direction_id="d", storyboard_id="s", plan_id="pl",
-                              shot_id="SH1", lane=True)
+                              shot_id="SH1", lane=True, redraw_following=False)
     with pytest.raises(HTTPException) as exc:
         await getattr(module, submit)(request, SimpleNamespace(uid="u1"))
     assert exc.value.status_code == 409

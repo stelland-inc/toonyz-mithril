@@ -459,7 +459,7 @@ def door_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[str,
 # "middle", 코트 in 마스코트 and 테니스 코트), and the families an approved outfit may hold instead (a T-shirt is a
 # shirt; jeans are trousers; a padded coat is called a coat or a jacket, and the reverse).
 _GARMENTS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
-    "suit": (r"suits?\b(?!case)|tuxedos?", ("정장", "양복", r"(?<!점프)[수슈]트(?!케이스)", "턱시도"), ()),
+    "suit": (r"suits?\b(?!case)|tuxedos?", (r"정장(?!\s*(?:구두|양말))", "양복", r"(?<!점프)[수슈]트(?!케이스)", "턱시도"), ()),
     "dress": (r"dress(?:es)?\b(?![\s-]+(?:shoes?|shirts?|pants|trousers|code|boots?))|gowns?\b(?![\s-]*dressing)",
               ("원피스", r"(?<!어)드레스(?!\s*(?:셔츠|슈즈|코드|룸|팬츠))"), ()),
     "pajamas": (r"pajamas?|pyjamas?|sleepwear|nightgowns?|nightwear|nightdress(?:es)?", ("잠옷", "파자마"), ()),
@@ -468,7 +468,7 @@ _GARMENTS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "coat": (r"(?:over|trench|rain)?coats?\b", (r"(?<!마스)(?<!에스)(?<!테니스)(?<!테니스 )(?<!농구)(?<!농구 )(?<!배구)(?<!배구 )코트(?!디부아르)", "외투"),
              ("padded",)),
     "jacket": (r"jackets?|blazers?", ("재킷", "자켓", "쟈켓", "블레이저", "점퍼", "잠바", "야상"), ("padded",)),
-    "padded": (r"puffers?|parkas?", ("패딩", "파카"), ("coat", "jacket")),
+    "padded": (r"puffers?|parkas?", ("패딩", "(?<!알)파카"), ("coat", "jacket")),
     "cardigan": (r"cardigans?", ("가디건", "카디건"), ()),
     "sweater": (r"sweaters?|jumpers?|pullovers?", ("스웨터", "풀오버", r"니트(?!\s*(?:조끼|베스트|모자|비니|원피스|치마|스커트|가디건|카디건|장갑|목도리|타이))"),
                 ("cardigan",)),
@@ -512,7 +512,7 @@ _EN_NEGATION = re.compile(r"\b(?:no|not|without|never|instead\s+of|rather\s+than
 # An approved outfit may name what is not worn ("코트 없이 흰 셔츠", "재킷은 벗은", "no tie"): never an approved garment.
 _KO_NOT_WORN = re.compile(r"^(?:은|는|이|가|을|를|도)?\s*(?:없이|없는|없음|대신|아닌|아니라|말고|벗[은고어]|빼고|제외|"
                           r"(?:입|걸치)지\s*않)")
-_EN_OUTFIT_NOT = re.compile(r"\b(?:no|not|without|never|instead\s+of|rather\s+than)\s+"
+_EN_OUTFIT_NOT = re.compile(r"\b(?:no|not|(?<!never\s)without|never(?!\s+without)|instead\s+of|rather\s+than)\s+"
                             r"(?:(?!(?:but|and|with|only|just)\b)[\w'-]+\s+){0,3}$", re.I)
 _EN_GENDER = {"man": "male", "boy": "male", "gentleman": "male", "guy": "male", "he": "male", "his": "male",
               "him": "male", "woman": "female", "girl": "female", "lady": "female", "she": "female", "her": "female"}
@@ -521,8 +521,11 @@ _KO_GENDER = {"남자": "male", "남성": "male", "사내": "male", "소년": "m
 _PRONOUNS = frozenset({"he", "his", "him", "she", "her", "그녀"})  # the named person themself; a noun is someone else
 _KO_ADJECTIVE = re.compile(r"^[가-힣]+(?:한|운|은|던|된|란|른|색|빛)$")
 _KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|걸쳤|차림)")
-_KO_PREDICATE = re.compile(r"^(?:을|를)?\s*(?:입고(?!\s*있[는던])|입었(?!던)|걸치고(?!\s*있[는던])|걸쳤(?!던)|"
+_KO_PREDICATE = re.compile(r"^(?:을|를)?\s*(?:(?:입|걸치)고(?!\s*(?:있[는던]|싶))|(?:입었|걸쳤)(?!던)|"
                            r"차림(?:이다|입니다|이며|이고|으로|\s*[.,]|$))")
+# Another subject between the name and the garment, or right before the name, wears it ("나린은 엄마가 코트를 입고 있다고
+# 느낀다", "엄마가 나린이 입던 코트를 입고 있다"): whose coat it is cannot be read, so nothing is said of the named person.
+_KO_SUBJECT = re.compile(r"[가-힣]+(?:가|께서|(?<![같많깊높없굳])이)(?=\s)")
 _KO_PERSON = re.compile(r"사람|인물|누군가|남자|여자|남성|여성|소년|소녀|아이|청년|사내|행인|손님")
 _CLAUSES = re.compile(r"[.;!?\n。]+")
 
@@ -634,7 +637,12 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
             # "나린이 빨간 드레스를 입고 서 있다", "나린은 잠옷 차림이다": the clause's subject wears it; not "드레스를
             # 입은 사람" or "입고 있는 사람" (those words describe the person named after them).
             subject = [r for r in refs if r[1] <= g_start and re.match(r"(?:이|가|은|는)(?![가-힣])", clause[r[1]:])]
-            if subject and _KO_PREDICATE.match(tail) and not _KO_PERSON.search(clause[subject[-1][1]:g_start]):
+            if not subject:
+                continue
+            between = re.sub(r"^(?:이|가|은|는)", "", clause[subject[-1][1]:g_start])
+            before = clause[:subject[-1][0]]
+            if _KO_PREDICATE.match(tail) and not _KO_PERSON.search(between) and not _KO_SUBJECT.search(between) \
+                    and not re.search(_KO_SUBJECT.pattern[:-len(r"(?=\s)")] + r"\s+$", before):
                 out.append((subject[-1][2], family, clause[subject[-1][0]:worn_to]))
     seen: set[tuple[str, str]] = set()
     unique = []

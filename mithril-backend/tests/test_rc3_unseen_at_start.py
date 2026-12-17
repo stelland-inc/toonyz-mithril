@@ -107,6 +107,20 @@ def test_the_owner_s_stand_decides_the_side():
     assert _unseen(_doc(jun="mid", stand="zone_hallway")) == {"C_MINA": "door_front"}
 
 
+def test_with_everyone_hidden_the_place_is_the_camera_s_side_of_the_door():
+    doc = _doc(stand="zone_hallway")
+    shot = doc["sceneGraphs"]["SCENE_03"]["graph"]["scene"]["shots"][0]
+    shot["in_frame"] = [f for f in shot["in_frame"] if f["entity_id"] == "C_MINA"]
+    block = sg.staging_for_shot(doc, SHOT, {}, first_frame=True, handoff=True, split_place=True)
+    zones = {z["zone_id"]: z["description"] for z in
+             doc["sceneGraphs"]["SCENE_03"]["graph"]["scene"]["geography"]["zones"]}
+    place = next(line for line in block.split("\n") if line.startswith("Place: "))
+    assert zones["zone_hallway"].rstrip(".") in place and zones["zone_entry"].rstrip(".") not in place
+    assert sg.places_for_shot(doc, SHOT, first_frame=True) == [zones["zone_hallway"]]
+    shot["in_frame"] = []  # nobody asked for: the scene's first zone, as before
+    assert sg.places_for_shot(doc, SHOT, first_frame=True) == [next(iter(zones.values()))]
+
+
 def test_a_second_open_way_between_the_zones_hides_nobody():
     doc = _doc()
     graph = doc["sceneGraphs"]["SCENE_03"]["graph"]
