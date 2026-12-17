@@ -22,6 +22,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.model_routing import Route
+
 from app.core import rc3_visual_qa as vq
 from app.core import rc3_world_model as wm
 from app.core import rc4_visual_facts as vf
@@ -515,6 +517,10 @@ class Vision:
             return "redraw-job"
 
         monkeypatch.setattr(check, "_ask", ask)
+        # 12-18: the escalation's route is fixed (Gemini 4 Neon); this fake names its model by the setting
+        monkeypatch.setattr(check, "escalation_route", lambda video=False: Route(
+            "visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model, None, None)
+            if settings.rc3_visual_qa_escalation_model else None)
         monkeypatch.setattr(check, "_queue_redraw", queue)
         monkeypatch.setattr(check, "_calibration", {"at": None, "doc": None, "reason": None})
         monkeypatch.setattr(settings, "rc4_visual_facts_enabled", True)
