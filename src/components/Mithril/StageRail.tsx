@@ -56,16 +56,17 @@ export function StageStatusLine({ status, note }: { status?: StageRailStatus; no
             {status.label}
           </span>
           {status.reason && (
-            <span className="min-w-0 truncate text-ink-muted" title={status.reason}>
+            // Handoff P2 (phone): a phone cannot hover a title, so the reason wraps there and stays one line from sm up.
+            <span className="min-w-0 text-ink-muted [overflow-wrap:anywhere] sm:truncate" title={status.reason}>
               {status.reason}
             </span>
           )}
         </>
       )}
       {note && (
-        <span className="flex min-w-0 basis-full items-center gap-1.5 text-status-draft" data-testid="stage-preview-note">
-          <Lock size={12} strokeWidth={2.5} aria-hidden className="shrink-0" />
-          <span className="truncate" title={note}>
+        <span className="flex min-w-0 basis-full items-start gap-1.5 text-status-draft sm:items-center" data-testid="stage-preview-note">
+          <Lock size={12} strokeWidth={2.5} aria-hidden className="mt-[0.3em] shrink-0 sm:mt-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate" title={note}>
             {note}
           </span>
         </span>

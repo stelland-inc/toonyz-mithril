@@ -64,7 +64,7 @@ export function Step3Guide({ parts, missing }: { parts: Step3GuidePart[]; missin
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-small font-medium text-ink">{part.label}</span>
-                  <span className="block truncate text-[12px] text-ink-subtle">
+                  <span className="block text-[12px] leading-snug text-ink-subtle [overflow-wrap:anywhere]">
                     {part.total === 0
                       ? t("rc3_step3_guide_none")
                       : part.yesNo
@@ -99,8 +99,8 @@ export function Step3Guide({ parts, missing }: { parts: Step3GuidePart[]; missin
               {missing.length === 0 ? <Check className="size-3.5" /> : parts.length + 1}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-small font-medium text-ink">{t("rc3_step3_guide_review")}</span>
-              <span className="block truncate text-[12px] text-ink-subtle">
+              <span className="block text-small font-medium text-ink">{t("rc3_step3_guide_review")}</span>
+              <span className="block text-[12px] leading-snug text-ink-subtle [overflow-wrap:anywhere]">
                 {missing.length === 0
                   ? t("rc3_step3_guide_review_done")
                   : interpolate(t("rc3_step3_guide_review_left"), { n: missing.length })}
