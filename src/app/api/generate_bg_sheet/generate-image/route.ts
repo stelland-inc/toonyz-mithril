@@ -3,6 +3,7 @@ import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
+import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { callImage } from "@/lib/ai/imageRouter";
 import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
 import { resolveImageRoute } from "@/lib/ai/routing";
@@ -26,6 +27,20 @@ interface GenerateImageRequest {
   negativePrompt?: string;
   /** 12-17: the project the place sheet is for, so its cost is booked on the project (else "unknown"). */
   projectId?: string;
+  /** 12-17: the picture of the place this one is part of (its home), so the two read as one home (OpenAI only). */
+  homeReferenceUrl?: string;
+  /** 12-17: the home's name, for the line that asks to keep it. */
+  homeName?: string;
+}
+
+/** 12-17: the line that asks for a part of a home drawn from the home's picture. */
+function homeLine(homeName: string): string {
+  return (
+    `The attached picture is ${homeName}. The place to draw is part of that same home: keep exactly the same ` +
+    "wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, " +
+    "as if the camera turned to look at this part of that home. Do not copy the attached picture's framing or what " +
+    "it shows; show the place described above."
+  );
 }
 
 const BASE_NEGATIVE_PROMPT = bgGenerateImageNegativeV1.render();
@@ -132,10 +147,23 @@ export async function POST(request: NextRequest) {
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
     if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider === "openai") {
+      const text = `${prompt}\n\nDo not include any of these: ${negatives}`;
+      let home: { base64: string; mimeType: string } | null = null;
+      const homeName = typeof body.homeName === "string" && body.homeName.trim() ? body.homeName.trim() : "the home";
+      if (typeof body.homeReferenceUrl === "string" && body.homeReferenceUrl) {
+        try {
+          home = await fetchImageAsBase64(body.homeReferenceUrl);
+        } catch (err) {
+          // Drawn without it, as before; the log says so.
+          console.warn("[bg generate-image] home picture not used:", err);
+        }
+      }
       const { response, route, usage, attempts } = await callImage(FLOW_TASK, {
         params: {
           model: MODEL_ID,
-          contents: `${prompt}\n\nDo not include any of these: ${negatives}`,
+          contents: home
+            ? { parts: [{ text: `${text}\n\n${homeLine(homeName)}` }, { inlineData: { data: home.base64, mimeType: home.mimeType } }] }
+            : text,
           config: { imageConfig: { aspectRatio } },
         },
         meta: { stage: "bg-generate-image", routeKind: "direct", promptVersion: bgGenerateImageNegativeV1.version },
@@ -145,6 +173,7 @@ export async function POST(request: NextRequest) {
       await recordImageCredit({ jobType: "background", providerId: route.provider, usage, attempts, projectId });
       return NextResponse.json({
         imageBase64,
+        ...(body.homeReferenceUrl ? { homeReference: home ? "used" : "not_used" } : {}),
         promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, route.model, 'bg-generate-image'),
       });
     }

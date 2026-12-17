@@ -14,6 +14,13 @@ vi.mock('@google/genai', async (importOriginal) => {
   }
   return { ...actual, GoogleGenAI };
 });
+// 12-17: no network for host checks: an invented CDN host resolves to a public address, anything else does not.
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(async (host: string) => {
+    if (host.endsWith('.cloudfront.net')) return [{ address: '13.35.0.1', family: 4 }];
+    throw new Error(`ENOTFOUND ${host}`);
+  }),
+}));
 vi.mock('@/lib/mithrilAuth', () => ({ getCurrentSession: vi.fn(async () => ({ userId: 'user-1' })) }));
 vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
 const glossary = vi.hoisted(() => ({ getIdConverter: vi.fn() }));
@@ -197,6 +204,46 @@ describe('picture routes on OpenAI', () => {
     const draw = calls.find((c) => c.url === 'https://api.openai.com/v1/images/generations');
     expect(String((draw?.body as { prompt: string }).prompt)).toContain('Do not include any of these:');
     expect(bookings()).toEqual([expect.objectContaining({ job_type: 'background', provider_id: 'openai' })]);
+  });
+
+  // 12-17 (real-output proof): a place that is part of another is drawn from the home's picture; the project is booked.
+  it('generate_bg_sheet/generate-image: a part of a home is drawn from the home picture and booked on the project', async () => {
+    const HOME = 'https://invented-cdn.cloudfront.net/mithril/p1/backgrounds/home/medium.webp';
+    const realFetch = globalThis.fetch as unknown as ReturnType<typeof vi.fn<(input: string | URL, init?: RequestInit) => Promise<Response>>>;
+    const inner = realFetch.getMockImplementation()!;
+    realFetch.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === HOME) {
+        calls.push({ url: HOME, body: null });
+        return new Response(Buffer.from(PNG_B64, 'base64'), { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      return inner(input, init);
+    });
+    const out = await post(
+      bgImage,
+      { prompt: 'The entry of an invented studio', aspectRatio: '16:9', projectId: 'p1', homeReferenceUrl: HOME, homeName: 'the invented studio' },
+      { 'X-Mithril-Flow': 'text_to_video' }
+    );
+    expect(out.status).toBe(200);
+    expect(out.data.homeReference).toBe('used');
+    const edit = calls.find((c) => c.url === 'https://api.openai.com/v1/images/edits');
+    expect(edit).toBeDefined();
+    const form = edit!.body as FormData;
+    expect(form.getAll('image[]')).toHaveLength(1);
+    expect(String(form.get('prompt'))).toContain('part of that same home');
+    expect(String(form.get('prompt'))).toContain('the invented studio');
+    expect(bookings()).toEqual([expect.objectContaining({ job_type: 'background', provider_id: 'openai', project_id: 'p1' })]);
+  });
+
+  it('generate_bg_sheet/generate-image: a home picture from a host off the list is not fetched; the place is drawn without it', async () => {
+    const out = await post(
+      bgImage,
+      { prompt: 'The entry of an invented studio', projectId: 'p1', homeReferenceUrl: 'https://evil.invalid/x.png', homeName: 'x' },
+      { 'X-Mithril-Flow': 'text_to_video' }
+    );
+    expect(out.status).toBe(200);
+    expect(out.data.homeReference).toBe('not_used');
+    expect(calls.some((c) => c.url.startsWith('https://evil.invalid'))).toBe(false);
+    expect(calls.some((c) => c.url === 'https://api.openai.com/v1/images/generations')).toBe(true);
   });
 });
 
