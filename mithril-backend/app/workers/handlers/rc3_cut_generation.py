@@ -267,26 +267,33 @@ async def process_rc3_cut(job_id: str) -> dict:
             raise CutFailedError("internal_error", "The caption font is missing on the worker")
 
         cut_clips: list[video_cut.CutClip] = []
-        fetched: dict[int, bytes] = {}
+        # A shot may be in the cut more than once (a split clip's halves, a copy), always with one draw: each draw is
+        # downloaded and probed once, and every entry of it reads the same file with its own trim.
+        keys = list(dict.fromkeys(item["video_key"] for item in requested))
+        fetched: dict[str, bytes] = {}
         if get_settings().rc3_throughput_enabled:
             # Audit P2.1 (PERF-15): the clips are fetched four at a time, not one after another.
             gate = asyncio.Semaphore(4)
 
-            async def fetch(index: int, key: str) -> None:
+            async def fetch(key: str) -> None:
                 async with gate:
-                    fetched[index] = await s3.download_binary_object(key)
+                    fetched[key] = await s3.download_binary_object(key)
 
             await check_cancelled()
-            await asyncio.gather(*(fetch(i, item["video_key"]) for i, item in enumerate(requested)))
-        for index, item in enumerate(requested):
+            await asyncio.gather(*(fetch(key) for key in keys))
+        local_files: dict[str, tuple[str, float, bool]] = {}
+        for item in requested:
             await check_cancelled()
-            local = os.path.join(tmpdir, f"clip_{index}.mp4")
-            data = fetched.pop(index) if index in fetched else await s3.download_binary_object(item["video_key"])
-            await asyncio.to_thread(_write_file, local, data)
-            duration, has_audio = await _probe(local)
-            if duration <= 0:
-                raise CutFailedError("invalid_request", f"The video for shot {item['shot_id']} has no length")
-            cut_clips.append(_to_cut_clip(item, local, duration, has_audio))
+            key = item["video_key"]
+            if key not in local_files:
+                local = os.path.join(tmpdir, f"clip_{len(local_files)}.mp4")
+                data = fetched.pop(key) if key in fetched else await s3.download_binary_object(key)
+                await asyncio.to_thread(_write_file, local, data)
+                duration, has_audio = await _probe(local)
+                if duration <= 0:
+                    raise CutFailedError("invalid_request", f"The video for shot {item['shot_id']} has no length")
+                local_files[key] = (local, duration, has_audio)
+            cut_clips.append(_to_cut_clip(item, *local_files[key]))
 
         if get_settings().rc3_transitions_enabled and get_settings().rc3_scene_graph_enabled:
             # Batch 5: dip through black into time skips and dream exits.
@@ -644,8 +651,11 @@ async def _export_manifest(
         )
     # A voiced clip without line timing (voice laid without lip-sync): its lines are measured over the
     # clip's span in the export.
-    spans = {c["media_id"]: (c["start_frame"] / rc3_export_check.FPS, c["end_frame"] / rc3_export_check.FPS)
-             for c in timeline["clips"]}
+    # A shot in the cut more than once (split, copy) is measured over its first span.
+    spans: dict[str, tuple[float, float]] = {}
+    for c in timeline["clips"]:
+        fps = rc3_export_check.FPS
+        spans.setdefault(c["media_id"], (c["start_frame"] / fps, c["end_frame"] / fps))
     for beat_id, shot_id in beat_shots.items():
         if beat_id in volumes or not measured["hasAudio"] or shot_id not in spans:
             continue

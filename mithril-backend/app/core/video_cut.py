@@ -718,11 +718,13 @@ DIP_SEC = 0.3
 def with_dips(clips: list[CutClip], shot_ids: list[str], dip_into: set[str]) -> list[CutClip]:
     """Fade out the clip before, and fade in the clip of, every shot entered through a dip.
 
-    ``shot_ids`` is parallel to ``clips``. A fade the PD set on a clip is kept as it is.
+    ``shot_ids`` is parallel to ``clips``. A fade the PD set on a clip is kept as it is. A shot can
+    be in the cut more than once (a split clip, a copy): the dip is where the cut enters the shot
+    from another one, never between two entries of the same shot that follow each other.
     """
     out = list(clips)
     for i, shot_id in enumerate(shot_ids):
-        if shot_id not in dip_into:
+        if shot_id not in dip_into or (i > 0 and shot_ids[i - 1] == shot_id):
             continue
         if not out[i].fade_in:
             out[i] = replace(out[i], fade_in=DIP_SEC)
