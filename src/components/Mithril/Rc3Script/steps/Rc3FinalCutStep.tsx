@@ -13,7 +13,12 @@ import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
 import { rc3SceneTextsForRun } from '@/lib/rc3/sceneText';
-import { setRc3PlanMusic, subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
+import {
+  saveRc3TimelineEdit,
+  setRc3PlanMusic,
+  subscribeToRc3Clips,
+  subscribeToRc3VideoPlans,
+} from '../../services/firestore/rc3Runs';
 import type {
   Rc3AssetSource,
   Rc3Clip,
@@ -23,12 +28,14 @@ import type {
   Rc3MusicTrack,
   Rc3Run,
   Rc3Storyboard,
+  Rc3TimelineEdit,
   Rc3VideoPlan,
 } from '../../services/firestore/types';
 import ExportDialog from '../../VideoTimeline/ExportDialog';
 import type { TimelineClip } from '../../VideoTimeline/mockClips';
 import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
 import { Rc3MusicPanel } from '../components/Rc3MusicPanel';
+import { Rc3StopJob } from '../components/Rc3StopJob';
 import { Rc3FinalApprovalPanel } from '../components/Rc3FinalApprovalPanel';
 import { useRc3FinalApproval } from '../hooks/useRc3FinalApproval';
 import { approveFinalCut, withdrawFinalApproval } from '../utils/finalApprovalApi';
@@ -48,6 +55,13 @@ import {
   rc3TimelineSeconds,
   type Rc3CutNote,
 } from '../utils/finalCut';
+import {
+  isUntouchedTimeline,
+  rc3CutSubmitClips,
+  restoreTimeline,
+  sameTimelineEdit,
+  timelineEditFrom,
+} from '../utils/timelineEdit';
 import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
 import type { TranslationKey } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -74,6 +88,11 @@ function downloadCut(cut: Rc3Cut) {
   link.click();
   link.remove();
 }
+
+/** How long the timeline waits after the last edit before it is saved on the plan. */
+export const TIMELINE_SAVE_DELAY_MS = 800;
+
+type TimelineSaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 /** The runtime's code for a verified scene state that could not be read (backend `app.runtime.errors`). */
 const STATE_UNAVAILABLE = 'state_unavailable';
@@ -441,7 +460,8 @@ function FinalCut({
     seriesId,
     (clips ?? []).some((clip) => singleClipVoice(clip.lipsyncVoice)?.profile || clip.history.some((h) => h.lipsyncVoice?.profile))
   );
-  const [edited, setEdited] = useState<TimelineClip[] | null>(null);
+  // The editor's clips, with the seed they were edited from: clips of an older seed are never read with newer draws.
+  const [edited, setEdited] = useState<{ seedKey: string; clips: TimelineClip[] } | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -474,7 +494,7 @@ function FinalCut({
     [toast, t]
   );
 
-  const { cuts, running, submitJob, acceptCut, pendingCompletedUpdates, clearPendingUpdates } = useRc3CutOrchestrator({
+  const { cuts, running, submitJob, cancelJob, acceptCut, pendingCompletedUpdates, clearPendingUpdates } = useRc3CutOrchestrator({
     projectId,
     runId: run.id,
     directionId: direction.id,
@@ -538,6 +558,7 @@ function FinalCut({
     tracks: musicTracks,
     running: musicJobRunning,
     submitJob: submitMusicJob,
+    cancelJob: cancelMusicJob,
     pendingCompletedUpdates: pendingTracks,
     clearPendingUpdates: clearPendingTracks,
   } = useRc3MusicOrchestrator({
@@ -583,20 +604,89 @@ function FinalCut({
 
   // The editor keeps its own copy of the clips; a new draw or a changed pick reseeds it (new key
   // remounts it, and it reports its clips again on mount).
+  const seedKey = cut ? cut.timelineClips.map((c) => `${c.id}:${cut.videoKeyByShot[c.id]}`).join('|') : '';
+  const cutRef = useRef(cut);
+  cutRef.current = cut;
+  // The PD's timeline as last edited here (saved or not), and as last saved on the plan.
+  const latestEditRef = useRef<Rc3TimelineEdit | null>(null);
+  const savedEditRef = useRef<Rc3TimelineEdit | null>(plan.timelineEdit ?? null);
+  // The editor's seed: the saved timeline over the ready clips. A shot whose draw changed loses its edits (`reset`);
+  // every other shot keeps them. Computed once per seed (a plan snapshot from our own save never reseeds).
+  const seed = useMemo(
+    () =>
+      cut
+        ? restoreTimeline(cut.timelineClips, cut.videoKeyByShot, latestEditRef.current ?? planRef.current.timelineEdit, {
+            speedLocked,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [seedKey, speedLocked]
+  );
+  const handleClipsChange = useCallback(
+    (clips: TimelineClip[]) =>
+      setEdited((prev) => (prev && prev.seedKey === seedKey && prev.clips === clips ? prev : { seedKey, clips })),
+    [seedKey]
+  );
+  const visibleClips =
+    edited && edited.seedKey === seedKey ? edited.clips : (seed?.clips ?? cut?.timelineClips ?? null);
+
   // Mutes picked in the editor are saved on the plan (merge, no job), so they survive a reload.
   useEffect(() => {
-    if (!musicEnabled || !edited) return;
-    const muted = rc3MutedShotIds(edited);
+    if (!musicEnabled || !edited || edited.seedKey !== seedKey) return;
+    const muted = rc3MutedShotIds(edited.clips);
     const saved = [...(planRef.current.music?.mutedShotIds ?? [])].sort();
     if (muted.join('|') !== saved.join('|')) void planMusic({ mutedShotIds: muted });
-  }, [edited, musicEnabled, planMusic]);
+  }, [edited, seedKey, musicEnabled, planMusic]);
 
-  const seedKey = cut ? cut.timelineClips.map((c) => `${c.id}:${cut.videoKeyByShot[c.id]}`).join('|') : '';
-  if (cut === null) {
+  // The timeline is saved on the plan a moment after the last edit (whole field, no job), and restored on load.
+  const [saveState, setSaveState] = useState<TimelineSaveState>('idle');
+  const pendingEditRef = useRef<Rc3TimelineEdit | null>(null);
+  const saveTimeline = useCallback(
+    async (edit: Rc3TimelineEdit) => {
+      pendingEditRef.current = null;
+      setSaveState('saving');
+      try {
+        await saveRc3TimelineEdit(projectId, run.id, direction.id, storyboard.id, plan.id, edit);
+        savedEditRef.current = edit;
+        // A newer edit waiting for its own save keeps "Saving…".
+        if (sameTimelineEdit(latestEditRef.current, edit)) setSaveState('saved');
+      } catch (error) {
+        console.error('[RC3 final cut] the timeline could not be saved', error);
+        if (sameTimelineEdit(latestEditRef.current, edit)) setSaveState('error');
+      }
+    },
+    [projectId, run.id, direction.id, storyboard.id, plan.id]
+  );
+  useEffect(() => {
+    const current = cutRef.current;
+    if (!current || !edited || edited.seedKey !== seedKey) return;
+    const edit = timelineEditFrom(edited.clips, current.videoKeyByShot, current.timelineClips);
+    latestEditRef.current = edit;
+    if (sameTimelineEdit(edit, savedEditRef.current)) {
+      pendingEditRef.current = null;
+      return;
+    }
+    // Nothing saved and nothing changed: the plan is not written just because the page was opened.
+    if (!savedEditRef.current && isUntouchedTimeline(edited.clips, current.timelineClips)) return;
+    pendingEditRef.current = edit;
+    setSaveState('saving');
+    const timer = setTimeout(() => void saveTimeline(edit), TIMELINE_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [edited, seedKey, saveTimeline]);
+  // An edit still waiting when the page closes is saved then (no state left to update).
+  useEffect(
+    () => () => {
+      const edit = pendingEditRef.current;
+      if (edit) void saveRc3TimelineEdit(projectId, run.id, direction.id, storyboard.id, plan.id, edit).catch(() => {});
+    },
+    [projectId, run.id, direction.id, storyboard.id, plan.id]
+  );
+
+  if (cut === null || visibleClips === null) {
     return <div className="text-sm text-ink-subtle">…</div>;
   }
 
-  const timelineClips = edited ?? cut.timelineClips;
+  const timelineClips = visibleClips;
   const timelineSec = rc3TimelineSeconds(timelineClips);
   const pickedTrack = musicTracks.find((track) => track.id === music?.trackId) ?? null;
 
@@ -609,30 +699,19 @@ function FinalCut({
     }
   };
 
+  // The switch only turns music on or off: it never starts a paid job. With no finished track it cannot be turned
+  // on; the panel's "Make a music track" button asks for one (final-cut fix 2026-12-18).
   const handleMusicToggle = (on: boolean) => {
-    void planMusic({ enabled: on });
-    // D8: switching on with no finished track starts one; it is picked when it lands.
     const hasFinished = musicTracks.some((track) => track.status === 'completed');
-    if (on && !hasFinished && !musicJobRunning) void startTrack();
+    if (on && !hasFinished) return;
+    void planMusic({ enabled: on });
   };
 
   const handleExport = async (options: ExportOptions) => {
     setSubmitting(true);
     const response = await submitJob({
-      clips: timelineClips
-        .filter((c) => cut.videoKeyByShot[c.id])
-        .map((c) => ({
-          shotId: c.id,
-          videoKey: cut.videoKeyByShot[c.id],
-          trimIn: c.trimIn,
-          trimOut: c.trimOut,
-          playbackRate: speedLocked ? 1 : c.playbackRate,
-          volume: c.volume,
-          fadeIn: c.fadeIn,
-          fadeOut: c.fadeOut,
-          caption: c.caption,
-          captionCues: c.captionCues,
-        })),
+      // Every entry the timeline shows: split halves and copies too, each with its own trim (one shot may repeat).
+      clips: rc3CutSubmitClips(timelineClips, cut.videoKeyByShot, { speedLocked }),
       captionsEnabled: true,
       exportOptions: options,
       music: rc3CutMusic({
@@ -659,13 +738,18 @@ function FinalCut({
       }),
     }))
   );
+  // Shots whose saved edits were dropped because their clip now uses another draw.
+  const resetLabels = (seed?.reset ?? []).map(
+    (shotId) => cut.timelineClips.find((c) => c.id === shotId)?.label ?? shotId
+  );
   const latest = cuts[0] ?? null;
   const earlier = cuts.slice(1);
   const runningCut = cuts.find((c) => c.status === 'pending' || c.status === 'running') ?? null;
-  const canExport = cut.timelineClips.length > 0 && !running && !submitting && !musicRunning;
+  const canExport = timelineClips.length > 0 && !running && !submitting && !musicRunning;
 
-  const clipsCount = cut.timelineClips.length;
-  const totalSec = cut.timelineClips.reduce(
+  // What the export will hold: the timeline as edited, not the plan's own order.
+  const clipsCount = timelineClips.length;
+  const totalSec = timelineClips.reduce(
     (sum, c) => sum + Math.max(0, c.trimOut - c.trimIn) / (speedLocked ? 1 : (c.playbackRate ?? 1)),
     0
   );
@@ -753,6 +837,13 @@ function FinalCut({
         {clipsCount > 0 && (
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <span className="text-xs text-ink-subtle">{t('rc3_cut_captions_note')}</span>
+            <Rc3StopJob
+              jobId={(runningCut ?? latest)?.id ?? null}
+              status={(runningCut ?? latest)?.status ?? null}
+              label={t('rc3_cut_cancel')}
+              onStop={cancelJob}
+              testId="cut-stop"
+            />
             <Button onClick={() => setDialogOpen(true)} disabled={!canExport} className="h-10 gap-2 px-5">
               {running ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               {runningCut
@@ -795,6 +886,7 @@ function FinalCut({
             onToggle={handleMusicToggle}
             onNewTrack={() => void startTrack()}
             onUse={(trackId) => void planMusic({ trackId })}
+            onCancel={cancelMusicJob}
           />
           <ExportDialog
             open={dialogOpen}
@@ -802,11 +894,46 @@ function FinalCut({
             onOpenChange={setDialogOpen}
             onConfirm={(options) => void handleExport(options)}
           />
+          {resetLabels.length > 0 && (
+            <p
+              className="rounded-2xl border border-status-draft/25 bg-status-draft/[0.08] px-4 py-2 text-xs text-status-draft"
+              data-testid="timeline-reset-note"
+            >
+              {interpolate(t('rc3_cut_timeline_reset'), { shots: resetLabels.join(', ') })}
+            </p>
+          )}
+          <div className="flex min-h-5 items-center justify-end gap-2 text-xs" data-testid="timeline-save-state" data-state={saveState}>
+            {saveState === 'saving' && (
+              <span className="inline-flex items-center gap-1.5 text-ink-subtle">
+                <Loader2 size={12} className="animate-spin" aria-hidden />
+                {t('rc3_cut_timeline_saving')}
+              </span>
+            )}
+            {saveState === 'saved' && (
+              <span className="inline-flex items-center gap-1.5 text-ink-subtle">
+                <CheckCircle size={12} aria-hidden />
+                {t('rc3_cut_timeline_saved')}
+              </span>
+            )}
+            {saveState === 'error' && (
+              <span className="inline-flex items-center gap-1.5 text-status-failed">
+                {t('rc3_cut_timeline_save_failed')} ·
+                <button
+                  type="button"
+                  className="underline underline-offset-2 hover:text-ink"
+                  onClick={() => latestEditRef.current && void saveTimeline(latestEditRef.current)}
+                  data-testid="timeline-save-retry"
+                >
+                  {t('rc3_cut_timeline_save_retry')}
+                </button>
+              </span>
+            )}
+          </div>
           <section className="overflow-hidden rounded-3xl border border-line bg-black/50 p-4 shadow-card [&_.aspect-video]:mx-auto [&_.aspect-video]:max-w-[min(100%,calc((100vh_-_22rem)*16/9))]">
             <VideoTimelineEditor
               key={seedKey}
-              initialClips={cut.timelineClips}
-              onClipsChange={setEdited}
+              initialClips={seed?.clips ?? cut.timelineClips}
+              onClipsChange={handleClipsChange}
               speedLocked={speedLocked}
               musicEnabled={musicEnabled}
               musicUrl={musicEnabled && pickedTrack?.status === 'completed' ? pickedTrack.audioUrl : null}
