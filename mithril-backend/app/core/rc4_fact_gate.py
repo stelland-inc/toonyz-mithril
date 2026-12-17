@@ -160,7 +160,15 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          # Story-world audit (2026-12-17): people in frame with nothing approved saying what they do or why
          "RC_NO_STORY": NOTE,
          # Slice 5 (``rc4_visual_facts``): a clip whose keyframe did not pass its hard fact checks
-         "VF_KEYFRAME_FAILED": HOLD, "VF_KEYFRAME_UNCHECKED": HOLD}
+         "VF_KEYFRAME_FAILED": HOLD, "VF_KEYFRAME_UNCHECKED": HOLD,
+         # Shot contract (``rc4_shot_contract``, 2026-12-18, with ``rc4_shot_contract_enabled``): two instructions of one
+         # shot that cannot both be drawn, a start already out of date, a door swung against the approved place, a
+         # person in frame sent no picture (holds); wording whose moment, side or object is unclear (notes).
+         "SC_MOMENT_CONFLICT": HOLD, "SC_PHYSICAL_CONFLICT": HOLD, "SC_STALE_STATE": HOLD,
+         "SC_DOOR_SWING_CONFLICT": HOLD, "SC_REFERENCE_NOT_SENT": HOLD, "SC_MOMENT_UNCLEAR": NOTE,
+         "SC_STATE_UNCLEAR": NOTE, "SC_DOOR_SWING_UNCLEAR": NOTE,
+         # the shot contract could not read a shot's words: it skipped that shot, the gate's own checks stand
+         "SC_CHECK_FAILED": NOTE}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
@@ -1165,11 +1173,13 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
                facts: dict[str, Any] | None, package: dict[str, Any] | None, package_refused: Any = None,
                sources: dict[str, Any] | None, approvers: frozenset[str] | set[str] = frozenset(),
                frame: dict[str, Any] | None = None, door: list[dict[str, Any]] | None = None,
-               earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+               earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None,
+               contract: dict[str, Any] | None = None) -> dict[str, Any]:
     """The gate's record for one shot: ``{schema, shotId, status, findings, tasks, versions}``; ``status`` is
     ``hold`` when any finding holds. ``spec`` and ``facts`` are the shot spec and the hand-off facts the caller read
     (None: unreadable); ``door`` the door-material holds (``door_conflicts``); ``earlier`` the record 05 wrote for this
-    shot (the keyframe's stale check)."""
+    shot (the keyframe's stale check). ``contract`` (``rc4_shot_contract.read_inputs``, only with
+    ``rc4_shot_contract_enabled``): the shot's staging and walk, and its contradictions are added; None: as before."""
     doc = direction_doc if isinstance(direction_doc, dict) else {}
     findings: list[dict[str, Any]] = []
     if not owner_approved(doc, approvers):
@@ -1204,6 +1214,11 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
         held = {f["step"] for f in door or [] if f.get("code") == DOOR_CONFLICT}
         findings += [f for f in dfacts.pack_door_conflicts(doc, shot_id, rooms, frame) if f["step"] not in held]
         findings += dfacts.object_conflicts(doc, shot_id, rooms, frame)
+        if contract is not None:
+            from app.core import rc4_shot_contract as shot_contract
+
+            findings += shot_contract.shot_findings(doc, shot_id, frame=frame, inputs=contract, rooms=rooms,
+                                                    spec=spec, package=package)
     findings += door or []
     now = versions(doc, package, sources, cast, props, places, approvers, rooms)
     findings += stale(earlier, now, shot_id)

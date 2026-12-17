@@ -4259,6 +4259,27 @@ rc3_duration_remedy_raise,목표 길이를 {sec}초로 늘리기,,Raise the targ
 rc3_duration_remedy_add,샷 추가 (약 {sec}초 부족),,Add shots (about {sec}s missing)
 rc3_duration_shots,샷별 길이,,Length per shot
 rc3_duration_need,최소 {sec}초,,needs {sec}s
+rc3_duration_advice_title,이 이야기는 중요한 장면을 살리려면 약 {low}~{high}초가 필요해요. 지금 목표는 {target}초예요.,,This story needs about {low}–{high} seconds to keep its key moments. Your target is {target} seconds.
+rc3_duration_advice_use,{sec}초로 바꾸기,,Use {sec} seconds
+rc3_duration_advice_keep,{sec}초 유지,,Keep {sec} seconds
+rc3_duration_advice_why,이유 보기,,Why
+rc3_duration_advice_hint,제안일 뿐이에요. 그대로 다음 단계로 가도 돼요.,,This is only a suggestion. You can go on as you are.
+rc3_duration_advice_reason_lines,대사 {count}줄을 끝까지 말하려면 약 {sec}초가 필요해요.,,{count} spoken lines need about {sec} seconds to be said in full.
+rc3_duration_advice_reason_moments,행동과 반응 {count}개가 화면에 보이려면 약 {sec}초가 필요해요.,,{count} actions and reactions need about {sec} seconds to be seen.
+rc3_duration_advice_reason_scenes,장소 {count}곳을 보여 주는 데 약 {sec}초가 필요해요.,,{count} places each need a moment to be shown: about {sec} seconds.
+rc3_duration_advice_reason_shots,"연출의 컷이 {count}개이고 컷마다 최소 {min}초라, 모두 약 {sec}초예요.",,"The Direction has {count} shots, each at least {min} seconds: about {sec} seconds in all."
+rc3_duration_advice_reason_direction_agrees,연출 단계도 이 이야기에 {low}~{high}초가 필요하다고 봤어요.,,The Direction step also found that the story needs {low}–{high} seconds.
+rc3_duration_advice_reason_direction_differs,"연출 단계는 {low}~{high}초를 제안했지만, 대사와 장면을 센 결과와 달라 센 결과를 썼어요.",,"The Direction step suggested {low}–{high} seconds, which does not match the count of lines and moments, so the count is used."
+rc3_duration_advice_reason_over_max,가장 긴 영상({max}초)으로도 부족해요. 일부 장면을 줄여야 해요.,,Even the longest video ({max} seconds) is not enough; some moments will have to be cut.
+rc3_duration_advice_source_estimate,대본의 대사와 장면을 세어서 계산했어요.,,Worked out from the lines and moments in the script.
+rc3_duration_advice_source_direction,대본 계산과 연출 단계의 제안이 같아요.,,The script count and the Direction step agree.
+rc3_duration_advice_accepted,길이를 {sec}초로 바꿨어요.,,The length is now {sec} seconds.
+rc3_duration_advice_redo,예전 길이로 만든 단계가 있어요: {steps}. 새 길이에 맞게 다시 만들어 주세요.,,These steps were made for the old length: {steps}. Make them again for the new length.
+rc3_duration_advice_redo_direction,연출,,Direction
+rc3_duration_advice_redo_storyboard,스토리보드,,Storyboard
+rc3_duration_advice_redo_video,영상 계획,,Video plan
+rc3_duration_advice_kept,{sec}초를 유지해요. 이 제안은 다시 보이지 않아요.,,Keeping {sec} seconds. This suggestion won't show again.
+rc3_duration_advice_error,저장하지 못했어요. 다시 시도해 주세요.,,Could not save. Please try again.
 rc3_voice_gate_title,승인된 목소리가 없어 계획을 만들 수 없습니다,,The plan was refused: these speakers have no approved voice
 rc3_voice_gate_draft,{speaker}: 초안 목소리 (v{version}),,{speaker}: draft voice (v{version})
 rc3_voice_gate_missing,"{speaker}: 목소리 없음. 캐릭터 단계에서 ‘모든 캐릭터의 목소리 초안 만들기’를 누른 뒤 승인하거나 확인하세요.",,"{speaker}: no voice. In the Characters step, press “Make draft voices for every character”, then approve or confirm it."
@@ -6496,3 +6517,43 @@ rc4_shot_time_col_moment,담는 순간,,What happens,,,,,,
 rc4_shot_time_col_part,이야기 구간,,Part of the story,,,,,,
 rc4_shot_time_col_time,시간,,Time,,,,,,
 rc4_shot_time_shot,{scene} · {n}번째 컷,,{scene} · shot {n},,,,,,
+rc3_story_label_critical,이야기: 심각,,Story: critical,,,,,,
+rc3_story_label_major,이야기: 중요,,Story: major,,,,,,
+rc3_story_label_minor,이야기: 사소,,Story: minor,,,,,,
+rc3_story_label_acceptable,이야기: 문제없음,,Story: OK,,,,,,
+rc3_story_label_unverified,이야기: 확인 안 됨,,Story: not confirmed,,,,,,
+rc3_story_label_hint_review,"그림이 이야기와 맞지 않거나 확인되지 않았어요. 직접 보고 결정해 주세요.",,"The picture does not match the story, or it could not be confirmed. Please look and decide.",,,,,,
+rc3_picture_notes,그림 메모 {n}개,,Picture: {n} notes,,,,,,
+rc3_story_impact_critical,심각,,critical,,,,,,
+rc3_story_impact_major,중요,,major,,,,,,
+rc3_story_impact_minor,사소,,minor,,,,,,
+rc3_story_impact_acceptable,문제없음,,OK,,,,,,
+rc3_story_unverified_item,확인 안 됨,,not confirmed,,,,,,
+rc3_story_cause,원인 추정: {source},,Likely cause: {source},,,,,,
+rc3_story_source_direction,연출 지시,,the Direction,,,,,,
+rc3_story_source_storyboard,스토리보드,,the storyboard,,,,,,
+rc3_story_source_reference_delivery,참고 그림이 전달되지 않음,,a reference picture that was not sent,,,,,,
+rc3_story_source_prompt,그림 지시문,,the drawing instructions,,,,,,
+rc3_story_source_image,그림 자체,,the picture itself,,,,,,
+rc4_story_reasoning_title,이야기 검토: {kind},,Story review: {kind},,,,,,
+rc4_story_reasoning_code_MISSING_BEAT,꼭 필요한 장면이 빠짐,,A needed moment is missing,,,,,,
+rc4_story_reasoning_code_BROKEN_CAUSE,원인과 결과가 이어지지 않음,,Cause and effect do not connect,,,,,,
+rc4_story_reasoning_code_MOTIVATION_CONTRADICTION,인물이 자기 동기와 다르게 행동함,,A character acts against their motive,,,,,,
+rc4_story_reasoning_code_CHRONOLOGY,일의 순서가 맞지 않음,,Events happen in an impossible order,,,,,,
+rc4_story_reasoning_code_SETUP_WITHOUT_PAYOFF,앞에서 깔아 둔 내용이 끝까지 쓰이지 않음,,Something set up never pays off,,,,,,
+rc4_story_reasoning_code_PAYOFF_WITHOUT_SETUP,앞에 준비 없이 결말이 나옴,,A payoff comes with no setup,,,,,,
+rc4_story_reasoning_code_KNOWLEDGE_LEAK,인물이나 관객이 너무 일찍 알게 됨,,Someone learns something too early,,,,,,
+rc4_story_reasoning_code_UNNATURAL_TRANSITION,컷과 컷이 자연스럽게 이어지지 않음,,Two shots do not connect naturally,,,,,,
+rc4_story_reasoning_code_PACING,정한 길이 안에 이야기가 담기지 않음,,The story does not fit the length,,,,,,
+rc4_story_reasoning_code_FACT_CONTRADICTION,승인한 내용과 다름,,It goes against what you approved,,,,,,
+rc4_story_reasoning_code_IMPOSSIBLE_STAGING,적힌 대로는 화면에 보여줄 수 없음,,It cannot be shown as written,,,,,,
+rc4_story_reasoning_from,처음 생긴 단계: {stage},,Where it started: {stage},,,,,,
+rc4_story_reasoning_stage_story_understanding,원작 이해,,Reading the story,,,,,,
+rc4_story_reasoning_stage_adaptation,대본,,Script,,,,,,
+rc4_story_reasoning_stage_direction,연출,,Direction,,,,,,
+rc4_story_reasoning_stage_storyboard,콘티,,Storyboard,,,,,,
+rc4_story_reasoning_stage_unknown,확실하지 않음,,Not sure,,,,,,
+rc4_story_reasoning_lines,대본 줄: {beats},,Script lines: {beats},,,,,,
+rc4_story_reasoning_stale,연출을 고치기 전에 한 검토입니다.,,This review was made before the latest Direction edit.,,,,,,
+rc4_story_reasoning_failed,이야기 검토를 하지 못했습니다. 연출은 그대로 쓸 수 있습니다.,,The story review could not run. The Direction can still be used.,,,,,,
+rc3_story_label_unchecked,이야기: 점검 못 함,,Story: not checked,,,,,,

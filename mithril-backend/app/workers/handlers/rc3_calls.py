@@ -6,6 +6,7 @@ recorder only needs an `update` callable and an S3 prefix, so both handlers shar
 schema / provider-fallback switch.
 """
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -17,9 +18,9 @@ from typing import Any
 
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
-from app.core.model_routing import Route, route_for_call, route_on, task_configured
+from app.core.model_routing import Route, fixed_route, route_for_call, route_on, task_configured
 from app.prompts.registry import ENGLISH_TEMPLATES
-from app.providers.llm.base import CALL_ATTEMPTS
+from app.providers.llm.base import CALL_ATTEMPTS, now_iso, record_attempt
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.cost_ledger import ledger_scope as cost_ledger_scope
 from app.services.credits import get_credits_service, get_text_cost
@@ -43,6 +44,7 @@ RC3_STAGE_TASKS: dict[str, str] = {
     "rc3_direction": "direction_analysis",
     "rc3_direction_editor": "direction_analysis",
     "rc3_staging": "direction_analysis",
+    "rc3_story_reasoning": "story_reasoning",
     "rc3_storyboard": "storyboard_writing",
     "rc3_video_request": "storyboard_writing",
     "rc3_semantic_review": "content_review",
@@ -61,12 +63,17 @@ def stage_route(stage: str, provider_id: str, model: str, task: str | None = Non
 
     The caller's ``(provider_id, model)`` is the run's (or the check's) choice. The stage's task decides only where
     that choice is OpenAI's (each stage then takes its own owner model and effort: Sol writes, Astra directs, Terra
-    checks) or where ``<TASK>_PROVIDER``/``<TASK>_MODEL`` is set. A Gemini or Anthropic run keeps exactly its
+    checks; Direction is fixed on Gemini 4 Neon, ``fixed_route``) or where ``<TASK>_PROVIDER``/``<TASK>_MODEL`` is set. A Gemini or Anthropic run keeps exactly its
     model, so ``AI_DEFAULT_PROVIDER=gemini`` changes nothing and an old run finishes on the provider that started it.
     """
     task = task or RC3_STAGE_TASKS.get(stage)
     if task is None:
         return Route(stage, provider_id, model, None, None)
+    fixed = fixed_route(task)
+    if fixed is not None:
+        # 12-18: Direction (with its editor and staging passes) always runs on Gemini 4 Neon, whatever the run's
+        # provider; an old run started on Astra or 3.8 Flash finishes its remaining Direction calls on Neon.
+        return fixed
     if task_configured(task):
         # The task's own settings decide; the legacy handlers' pins of the same task are another group's (no legacy).
         return route_for_call(task, provider_id, model)
@@ -709,6 +716,7 @@ async def ask_stage(
     # CONTRACTS §6: the provider records its attempts here (through CALL_ATTEMPTS, so the call's arguments stay exactly
     # as before: the off-baseline goldens hash them).
     attempts_token = CALL_ATTEMPTS.set(attempts)
+    call_started_at = now_iso()
     try:
         if media and provider_id not in MEDIA_PROVIDERS:
             raise ValueError(f"attached media needs the gemini or openai provider, not {provider_id}")
@@ -735,6 +743,16 @@ async def ask_stage(
         if billed is not None and hasattr(billed, "input_tokens"):
             usage = _usage_fields(billed)
             reply = getattr(exc, "raw_text", None)
+    except asyncio.CancelledError as exc:
+        # 12-18: a caller's time limit (``asyncio.wait_for`` around ``call_stage``) or a job cancel stops the call. The
+        # attempts already made were billed and the one in flight may have been: they ride on the cancellation so
+        # ``call_stage`` still books them (the in-flight one as a timeout: no cost, a note that it may be charged).
+        record_attempt(attempts, provider=provider_id, model=model,
+                       started_at=(attempts[-1].get("ended_at") if attempts else None) or call_started_at,
+                       error="cancelled by the caller before the provider answered", error_kind="timeout")
+        exc.rc3_attempts = list(attempts)  # type: ignore[attr-defined]
+        exc.rc3_route = (provider_id, model)  # type: ignore[attr-defined]
+        raise
     finally:
         CALL_ATTEMPTS.reset(attempts_token)
 
@@ -790,20 +808,30 @@ async def call_stage(
             {"status": "failed", "error": {"stage": stage, "message": OUTPUT_LANGUAGE_UNAVAILABLE}}
         )
         raise RunStoppedError(OUTPUT_LANGUAGE_UNAVAILABLE) from exc
-    result = await ask_stage(
-        provider=provider,
-        provider_id=provider_id,
-        model=model,
-        api_key=api_key,
-        template=template,
-        stage=stage,
-        schema_name=schema_name,
-        payload=payload,
-        schema=schema,
-        validator=validator,
-        media=media,
-        task=task,
-    )
+    try:
+        result = await ask_stage(
+            provider=provider,
+            provider_id=provider_id,
+            model=model,
+            api_key=api_key,
+            template=template,
+            stage=stage,
+            schema_name=schema_name,
+            payload=payload,
+            schema=schema,
+            validator=validator,
+            media=media,
+            task=task,
+        )
+    except asyncio.CancelledError as exc:
+        # 12-18: a cancelled call (a time limit around this call, a cancelled job) is still booked, one record per
+        # attempt, before the cancellation goes on (``book_rc3_call`` never raises).
+        attempts = getattr(exc, "rc3_attempts", None)
+        if recorder.job is not None and attempts:
+            ran_on, ran_model = getattr(exc, "rc3_route", (provider_id, model))
+            await book_rc3_call(recorder.job, provider_id=ran_on, model=ran_model, task=stage, usage=None,
+                                attempts=attempts, call_key=f"{getattr(recorder, 's3_prefix', '')}/{file_name}")
+        raise
     usage = result.usage
     # 12-17: the provider and model the call actually ran on (``stage_route`` may differ from the caller's).
     provider_id, model = result.provider_id or provider_id, result.model or model

@@ -70,8 +70,11 @@ async def approved_places(project_id: str, strict: bool = False) -> dict[str, di
 
 def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] | None, refused: Any,
          sources: dict[str, Any] | None, frame: dict[str, Any] | None, keyframe_fixes: bool,
-         earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers."""
+         earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None,
+         contract: bool = False) -> dict[str, Any]:
+    """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers. ``contract``
+    (``rc4_shot_contract_enabled``, passed by the storyboard gate, the start route and the keyframe worker only): the
+    shot contract's reads too (``rc4_shot_contract.read_inputs``), so its contradictions are checked."""
     try:
         direction_doc = rc4_place_names.named(direction_doc, rooms)
         spec = rc3_shot_spec.build(direction_doc, shot_id, set())
@@ -85,9 +88,14 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
     except Exception:  # noqa: BLE001 - the door check is CD-109's; a failure is recorded, never a pass
         logger.warning(f"[RC4-FACT-GATE] the door check of {shot_id} failed", exc_info=True)
         spec, facts, door = None, None, []
+    inputs = None
+    if contract and spec and facts is not None:
+        from app.core import rc4_shot_contract
+
+        inputs = rc4_shot_contract.read_inputs(direction_doc, shot_id, keyframe_fixes)  # never raises
     return gate.check_shot(direction_doc, shot_id, spec=spec, facts=facts, package=built, package_refused=refused,
                            sources=sources, approvers=rc3_step3_approvers.configured(), frame=frame, door=door,
-                           earlier=earlier, rooms=rooms)
+                           earlier=earlier, rooms=rooms, contract=inputs)
 
 
 def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
@@ -111,7 +119,7 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
                                      keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio,
-                                     earlier=earlier)
+                                     earlier=earlier, contract=bool(get_settings().rc4_shot_contract_enabled))
     except Exception:  # noqa: BLE001 - review L9: a failed gate holds every shot; it never discards 05's paid reply
         logger.warning("[RC4-FACT-GATE] the storyboard gate failed; every shot is held", exc_info=True)
         ids = [s.get("shot_id") for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
@@ -202,12 +210,12 @@ _NOT_PLANNED = {gate.PLACE_NOT_APPROVED, gate.PLACE_NO_REFERENCE, gate.SOURCE_UN
 def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[str, Any]], *, built: Any, refused: Any,
                       sources: dict[str, Any] | None, keyframe_fixes: bool,
                       rooms: dict[str, dict[str, Any]] | None = None, aspect_ratio: Any = None,
-                      earlier: dict[str, Any] | None = None) -> dict[str, Any]:
+                      earlier: dict[str, Any] | None = None, contract: bool = False) -> dict[str, Any]:
     ids = [s.get("shot_id") for s in (direction_doc.get("direction") or {}).get("shots") or []
            if isinstance(s, dict) and s.get("shot_id")]
     results = {shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
                              frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms,
-                             earlier=(earlier or {}).get(shot_id))
+                             earlier=(earlier or {}).get(shot_id), contract=contract)
                for shot_id in ids}
     planned = plan_shots(direction_doc, rooms, built, [i for i, r in results.items()
                                                         if not {f["code"] for f in r["findings"]} & _NOT_PLANNED],

@@ -460,7 +460,7 @@
   [
    "generate_structured",
    [
-    "gemini-test",
+    "gemini-4-neon",
     "<sha256:3ea51df52875145a len=6371>",
     "direction_analysis_story"
    ],
@@ -492,7 +492,7 @@
    [
     "job-1",
     "v4",
-    "gemini-test"
+    "gemini-4-neon"
    ],
    {}
   ],
@@ -513,7 +513,7 @@
   [
    "generate_structured",
    [
-    "gemini-test",
+    "gemini-4-neon",
     "<sha256:83a0a1e17e576ffa len=14028>",
     "direction_analysis_video"
    ],
@@ -548,7 +548,7 @@
    [
     "job-1",
     "v7",
-    "gemini-test"
+    "gemini-4-neon"
    ],
    {}
   ],
@@ -990,7 +990,7 @@
   [
    "generate_structured",
    [
-    "gemini-test",
+    "gemini-4-neon",
     "<sha256:b2f63279d9b69038 len=8536>",
     "direction_analysis_story"
    ],
@@ -1022,7 +1022,7 @@
    [
     "job-1",
     "v4",
-    "gemini-test"
+    "gemini-4-neon"
    ],
    {}
   ],
@@ -1043,7 +1043,7 @@
   [
    "generate_structured",
    [
-    "gemini-test",
+    "gemini-4-neon",
     "<sha256:c0daa5402bebb753 len=18943>",
     "direction_analysis_video"
    ],
@@ -1078,7 +1078,7 @@
    [
     "job-1",
     "v7",
-    "gemini-test"
+    "gemini-4-neon"
    ],
    {}
   ],
@@ -1092,7 +1092,7 @@
   [
    "generate_structured",
    [
-    "gemini-test",
+    "gemini-4-neon",
     "<sha256:40ccfcbac1bf112b len=12943>",
     "direction_analysis_video"
    ],
@@ -1127,7 +1127,7 @@
    [
     "job-1",
     "v7",
-    "gemini-test"
+    "gemini-4-neon"
    ],
    {}
   ],

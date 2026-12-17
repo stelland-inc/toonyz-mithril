@@ -50,6 +50,9 @@ BASE = f"{BASE}+pv12-f3"
 # reading arms: its system text (the watcher craft bullet) and meta.prompt_version v4.step3-v1 -> v5.step3-v1, checked
 # call by call against the base 21950b0d3. Nothing else changed.
 BASE = f"{BASE}+cd104"
+# 12-18 (Gemini 4 Neon, 2b6443b9d): re-recorded on 2b6443b9d, where Direction (03, its editor and staging) is fixed
+# on gemini-4-neon whatever the run's model; only the model of those requests moved (and the hashes holding it).
+BASE = f"{BASE}+neon-2b6443b9d"
 OUT: dict[str, dict[str, str]] = {}
 ON = ("rc3_step3_planning_enabled",)
 SCRIPT = {"scenes": [w.E4_S1, w.E4_S2]}

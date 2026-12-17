@@ -348,7 +348,7 @@ async def process_direction_analysis(
                 await job_queue_service.cancel_job(job_id)
                 return {"job_id": job_id, "status": "cancelled"}
 
-            # 12-17: task direction_analysis (Astra on OpenAI; an explicit DIRECTION_ANALYSIS_LLM_* still wins).
+            # 12-18: task direction_analysis is fixed on Gemini 4 Neon (DIRECTION_ANALYSIS_LLM_* no longer move it).
             da_route = route_for_call(
                 "direction_analysis", settings.direction_analysis_llm_provider, settings.direction_analysis_llm_model,
                 legacy=("direction_analysis_llm_provider", "direction_analysis_llm_model"))

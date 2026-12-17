@@ -28,10 +28,12 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/rc3Places";
 import type { Rc3Direction, Rc3DirectionStatus, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReading";
+import { STORY_REASONING_CODE_WORDS, STORY_REASONING_STAGE_WORDS, readStoryReasoning } from "../utils/storyReasoning";
 import { SHOT_BUDGET } from "../utils/directionReading";
 import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
 import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
+import { DurationAdviceNote } from "./DurationAdviceNote";
 
 /** The codes and paths behind a sentence, one click away. */
 export function TechnicalDetails({ label, children }: { label: string; children: ReactNode }) {
@@ -349,7 +351,48 @@ export function reviewFindings(t: (key: TranslationKey) => string, ctx: Omit<Rev
       shotId: head && isShot(head) ? head : null,
     });
   });
+  items.push(...storyReasoningItems(t, direction, beatTexts, isShot));
   return items;
+}
+
+/**
+ * Production overhaul (12-18): the Story Reasoning review, read-only. A critical issue is a warning, any other a
+ * suggestion; none ever blocks approval. A review made before the latest Direction edit says so.
+ */
+function storyReasoningItems(
+  t: (key: TranslationKey) => string,
+  direction: Rc3Direction,
+  beatTexts: Record<string, string>,
+  isShot: (id: string) => boolean,
+): ReviewItem[] {
+  const review = readStoryReasoning(direction);
+  if (!review) return [];
+  if (review.status === "failed") {
+    return [{ key: "story-reasoning-failed", severity: "suggestion", group: "story", title: t("rc4_story_reasoning_failed"), testId: "story-reasoning-failed" }];
+  }
+  return review.issues.map((issue, index) => {
+    const shot = issue.refs.find(isShot) ?? null;
+    const beats = issue.refs.filter((ref) => !isShot(ref));
+    const lines = beats.map((id) => (beatTexts[id] ? `${id} “${beatTexts[id]}”` : id)).join(", ");
+    return {
+      key: `story-reasoning-${index}`,
+      severity: issue.severity === "critical" && !review.stale ? "warning" : "suggestion",
+      group: "story",
+      title: interpolate(t("rc4_story_reasoning_title"), { kind: t(STORY_REASONING_CODE_WORDS[issue.code]) }),
+      testId: "story-reasoning-issue",
+      shotId: shot,
+      why: issue.why,
+      action: issue.fix,
+      code: issue.code,
+      body: (
+        <div className="space-y-0.5 text-xs text-ink-muted">
+          {lines && <p>{interpolate(t("rc4_story_reasoning_lines"), { beats: lines })}</p>}
+          <p>{interpolate(t("rc4_story_reasoning_from"), { stage: t(STORY_REASONING_STAGE_WORDS[issue.introducedAt]) })}</p>
+          {review.stale && <p>{t("rc4_story_reasoning_stale")}</p>}
+        </div>
+      ),
+    };
+  });
 }
 
 function checkRow(t: (key: TranslationKey) => string, item: CheckItem, editable: boolean): ReviewItem {
@@ -551,6 +594,10 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
           </div>
         )}
 
+        {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
+        {direction.direction && (
+          <DurationAdviceNote projectId={projectId} runId={run.id} directionId={direction.id} refreshKey={`${direction.status}:${direction.direction?.shots?.length ?? 0}`} testId="direction-duration-advice" />
+        )}
         <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
         <ReviewContinue
           kind="direction"

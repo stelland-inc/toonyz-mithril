@@ -45,6 +45,9 @@ from tests.test_rc3_sc2_staging_off_baseline import (
 FIXTURE = Path(__file__).parent / "fixtures" / "rc4_e04_planning_off_baseline.json"
 WRITE = os.environ.get("E04_WRITE_OFF_BASELINE") == "1"
 BASE = "93c174340+pd-prompts-a20735f0f"  # re-recorded at the 2026-12-05 sandbox sync: only the PD's 2026-12-04 prompt text and versions moved
+# 12-18 (Gemini 4 Neon, 2b6443b9d): re-recorded on 2b6443b9d, where Direction (03, its editor and staging) is fixed
+# on gemini-4-neon whatever the run's model; only the model of those requests moved (and the hashes holding it).
+BASE = f"{BASE}+neon-2b6443b9d"
 
 ALL_SCENES = ("S02_MEETING", "S03_WARNING", "E4_S1", "E4_S2")
 # Every shot of the E-04 scenes gets a take; the SC-2 pair keeps SC-2's takes.
