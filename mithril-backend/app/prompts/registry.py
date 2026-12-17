@@ -98,6 +98,11 @@ from app.prompts.rc3_templates import (
     DIRECTION_SOURCE_TEMPLATES,
 )
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT, ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
+from app.prompts.rc3_script_narrative import NARRATIVE_SCRIPT_TEMPLATES
+from app.prompts.rc4_narrative_analysis import (
+    ACTIVE_RC4_NARRATIVE_ANALYSIS_PROMPT,
+    ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT,
+)
 from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
@@ -197,6 +202,11 @@ _BASE_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
+    # Stream B (2026-12-17): the narrative analysis and its repair, and the 02 templates with the narrative plan block,
+    # sent only with rc4_narrative_plan_enabled and a checked plan.
+    ACTIVE_RC4_NARRATIVE_ANALYSIS_PROMPT,
+    ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT,
+    *NARRATIVE_SCRIPT_TEMPLATES.values(),
     ACTIVE_RC3_DIRECTION_PROMPT,
     ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
     ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,

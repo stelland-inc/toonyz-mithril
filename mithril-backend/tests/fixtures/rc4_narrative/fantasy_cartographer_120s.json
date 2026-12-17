@@ -1,0 +1,849 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Cartographer's Ink",
+ "brief": {
+  "target_duration_sec": 120,
+  "purpose": "series_final"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Aren, an apprentice cartographer, draws maps whose ink makes roads real."
+   },
+   {
+    "id": "P0002",
+    "text": "His master Selka warns him that every road drawn costs the one who draws it a memory."
+   },
+   {
+    "id": "P0003",
+    "text": "In a drought, Prince Dain orders a road drawn to the lost river."
+   },
+   {
+    "id": "P0004",
+    "text": "Aren draws the first stretch and forgets his mother's face."
+   },
+   {
+    "id": "P0005",
+    "text": "The court's map hall is lined with silver maps of roads no one walks any more."
+   },
+   {
+    "id": "P0006",
+    "text": "Dain demands faster work and threatens Selka."
+   },
+   {
+    "id": "P0007",
+    "text": "Aren meets Moru, the river spirit, who says the river hid itself from the prince's dams."
+   },
+   {
+    "id": "P0008",
+    "text": "Moru asks Aren to draw a road for the villages, not for the prince."
+   },
+   {
+    "id": "P0009",
+    "text": "Selka confesses she once drew the dams for Dain's father and lost her own name."
+   },
+   {
+    "id": "P0010",
+    "text": "Guards chase Aren through the map hall."
+   },
+   {
+    "id": "P0011",
+    "text": "Aren draws the river's road through the villages, knowing it will take his memory of Selka."
+   },
+   {
+    "id": "P0012",
+    "text": "The river returns to the villages and passes the palace by."
+   },
+   {
+    "id": "P0013",
+    "text": "Selka finds Aren, who does not know her. She introduces herself as his teacher."
+   },
+   {
+    "id": "P0014",
+    "text": "Aren begins a new map with her."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "aren",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "An apprentice cartographer.",
+     "display_name": "Aren"
+    },
+    {
+     "entity_id": "selka",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "His master.",
+     "display_name": "Selka"
+    },
+    {
+     "entity_id": "dain",
+     "source_refs": [
+      "P0003"
+     ],
+     "facts": "The prince.",
+     "display_name": "Dain"
+    },
+    {
+     "entity_id": "moru",
+     "source_refs": [
+      "P0007"
+     ],
+     "facts": "The river spirit.",
+     "display_name": "Moru"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "The ink's magic.",
+     "result": "Its price is a memory.",
+     "knowledge_state": "Aren knows the price."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003",
+      "P0004",
+      "P0006"
+     ],
+     "cause": "Dain orders a road.",
+     "result": "Aren loses a memory.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0007",
+      "P0008",
+      "P0009"
+     ],
+     "cause": "Moru and Selka tell the truth.",
+     "result": "Aren turns against the prince.",
+     "knowledge_state": "Aren knows why the river hid."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0011",
+      "P0012"
+     ],
+     "cause": "Aren draws the villages' road.",
+     "result": "The river returns.",
+     "knowledge_state": "Aren forgets Selka."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0013",
+      "P0014"
+     ],
+     "cause": "Selka meets him again.",
+     "result": "They begin again.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "An apprentice whose maps make roads real gives up his memory of his teacher to bring a hidden river back to the villages instead of the prince.",
+  "central_conflict": "Aren must choose whom his magic serves, knowing each road costs him a memory.",
+  "protagonist_ids": [
+   "aren"
+  ],
+  "characters": [
+   {
+    "id": "aren",
+    "name": "Aren",
+    "motivation": "He wants to end the drought without becoming the prince's tool.",
+    "relationships": [
+     {
+      "with_id": "selka",
+      "relation": "master"
+     },
+     {
+      "with_id": "dain",
+      "relation": "prince he serves"
+     },
+     {
+      "with_id": "moru",
+      "relation": "spirit who asks his help"
+     }
+    ],
+    "arc": "From obedient apprentice to one who pays his own price."
+   },
+   {
+    "id": "selka",
+    "name": "Selka",
+    "motivation": "She wants to spare Aren her own mistake.",
+    "relationships": [
+     {
+      "with_id": "aren",
+      "relation": "apprentice"
+     }
+    ],
+    "arc": "She becomes his teacher a second time."
+   },
+   {
+    "id": "dain",
+    "name": "Dain",
+    "motivation": "He wants the river for the palace.",
+    "relationships": [
+     {
+      "with_id": "aren",
+      "relation": "his cartographer"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "moru",
+    "name": "Moru",
+    "motivation": "It wants the river to reach the people.",
+    "relationships": [
+     {
+      "with_id": "aren",
+      "relation": "the one it asks"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Aren's ink makes the roads he draws real.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 3,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "aren"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "The magic must be seen working.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Selka warns that every road costs its drawer a memory.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "selka",
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "aren",
+      "learns": "Each road drawn costs a memory."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The price is the story's engine.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Prince Dain orders a road drawn to the lost river.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "dain",
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The order starts the conflict.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Aren draws the first stretch and forgets his mother's face.",
+    "narrative_role": "rising_action",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The price paid once makes the later sacrifice clear.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "The map hall's silver maps of forgotten roads.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 0,
+     "character": 0,
+     "emotion": 1,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Description only.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Dain demands faster work and threatens Selka.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 2,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "dain",
+     "selka"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "Raises the stakes on Selka.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Moru says the river hid itself from the prince's dams.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "aren",
+     "moru"
+    ],
+    "causal_dependencies": [
+     "B003"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "aren",
+      "learns": "The river hid itself from the prince's dams."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "A revelation that changes whom Aren serves.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Moru asks Aren to draw the road for the villages.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "moru",
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B007"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "The request sets the choice.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "Selka confesses she drew the dams for Dain's father and lost her name.",
+    "narrative_role": "turning_point",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 4,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "selka",
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B006"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "aren",
+      "learns": "Selka drew the dams and lost her name."
+     }
+    ],
+    "must_preserve": false,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "Her past shows Aren what obedience costs.",
+    "source_refs": [
+     "P0009"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B010",
+    "scene_id": null,
+    "event": "Guards chase Aren through the map hall.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 0,
+     "emotion": 2,
+     "conflict": 1,
+     "causal": 0,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "aren"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Spectacle.",
+    "source_refs": [
+     "P0010"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B011",
+    "scene_id": null,
+    "event": "Aren draws the river's road through the villages, knowing he will forget Selka.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B008",
+     "B009"
+    ],
+    "pays_off": [
+     "B002",
+     "B004"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "aren",
+      "learns": "He no longer remembers Selka."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 20,
+    "reason_for_duration": "The sacrifice needs the longest hold.",
+    "source_refs": [
+     "P0011"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B012",
+    "scene_id": null,
+    "event": "The river returns to the villages and passes the palace by.",
+    "narrative_role": "falling_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 2,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 2,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [],
+    "causal_dependencies": [
+     "B011"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 9,
+    "reason_for_duration": "Shows what the sacrifice bought.",
+    "source_refs": [
+     "P0012"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B013",
+    "scene_id": null,
+    "event": "Selka finds Aren, who does not know her, and introduces herself as his teacher.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "selka",
+     "aren"
+    ],
+    "causal_dependencies": [
+     "B011"
+    ],
+    "pays_off": [
+     "B009"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "The cost lands here.",
+    "source_refs": [
+     "P0013"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B014",
+    "scene_id": null,
+    "event": "Aren begins a new map with her.",
+    "narrative_role": "resolution",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 2,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 1,
+     "causal": 0,
+     "climax_relevance": 2,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "aren",
+     "selka"
+    ],
+    "causal_dependencies": [
+     "B013"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "Hope after the loss.",
+    "source_refs": [
+     "P0014"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001",
+    "B002"
+   ],
+   "inciting_incident": "B003",
+   "rising_action": [
+    "B004",
+    "B005",
+    "B006",
+    "B008",
+    "B010"
+   ],
+   "turning_points": [
+    "B007",
+    "B009"
+   ],
+   "climax": "B011",
+   "falling_action": [
+    "B012"
+   ],
+   "resolution": [
+    "B013",
+    "B014"
+   ]
+  },
+  "climax": {
+   "beat_id": "B011",
+   "kind": "sacrifice",
+   "reason": "The guards' chase is the action peak, but the decisive moment is Aren drawing the road knowing it costs him Selka."
+  },
+  "adaptation": {
+   "target_duration_sec": 120,
+   "strategy": "Show the magic and its price early and make Aren pay it once, so the final road is understood as a sacrifice. Both revelations get room; the climax and the reunion take a third of the film.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B006",
+    "B007",
+    "B008",
+    "B009",
+    "B011",
+    "B012",
+    "B013",
+    "B014"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B005",
+     "reason": "Description only.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B010",
+     "reason": "The chase decides nothing; Dain's threat already carries the danger.",
+     "function_carried_by": "B006"
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 15,
+     "beat_ids": [
+      "B001",
+      "B002"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 8,
+     "beat_ids": [
+      "B003"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 46,
+     "beat_ids": [
+      "B004",
+      "B006",
+      "B007",
+      "B008",
+      "B009"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 20,
+     "beat_ids": [
+      "B011"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 31,
+     "beat_ids": [
+      "B012",
+      "B013",
+      "B014"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 120,
+   "tradeoffs": [
+    "The court and its guards are seen only through Dain; the danger of defying him is told, not chased."
+   ]
+  }
+ }
+}

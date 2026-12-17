@@ -211,6 +211,44 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         return None, None
 
 
+async def _narrative_plan(
+    job: Any,
+    recorder: CallRecorder,
+    inputs: rc3_script_step.ScriptInputs,
+    prepared: rc3_script_step.Prepared,
+    understood: rc3_script_step.Understood,
+) -> rc3_script_step.ScriptInputs:
+    """Stream B: run the narrative analysis, write its record, and return the inputs 02 is sent with.
+
+    With a plan: the plan and the 02 template with the plan block. Without one (skipped, fallback, or a sandbox candidate
+    template that has no plan variant): ``inputs`` unchanged, so 02 is the switch-off request.
+    """
+    from app.prompts.rc3_script_narrative import narrative_script_template
+    from app.services.rc4_narrative.analysis import run_stage
+
+    plan, fields = await run_stage(
+        recorder,
+        project_id=job.project_id,
+        run_id=job.id,
+        brief=prepared.brief,
+        paragraphs=prepared.paragraphs,
+        story_pack=understood.story_pack or {},
+        settings=settings,
+    )
+    template = narrative_script_template(inputs.script_template) if plan is not None else None
+    if plan is not None and template is None:
+        fields = {"narrativePlan": {**fields["narrativePlan"], "sentToScript": False, "notSentReason": "candidate"}}
+    elif plan is not None:
+        fields = {"narrativePlan": {**fields["narrativePlan"], "sentToScript": True}}
+    try:
+        await recorder.update(fields)
+    except Exception:
+        logger.warning(f"[RC3-SCRIPT] {job.id} the narrative plan record was not written", exc_info=True)
+    if plan is None or template is None:
+        return inputs
+    return replace(inputs, narrative_plan=plan, script_template=template)
+
+
 async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: CallRecorder, fail) -> dict:
     """The script job's steps; `process_rc3_script` turns an uncaught exception into a failure."""
     try:
@@ -379,6 +417,11 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
                 understood = replace(
                     understood, story_pack=understood.fields["storyPack"], remap_fields={}
                 )
+
+        if settings.rc4_narrative_plan_enabled:
+            # Stream B: read the whole story once more and plan how to tell it in the chosen length; 02 follows the
+            # plan. Never stops the run: without a plan, 02 is sent exactly as with the switch off.
+            inputs = await _narrative_plan(job, recorder, inputs, prepared, understood)
 
         current = await job_queue_service.get_job(job_id)
         if current and current.cancellation_requested:

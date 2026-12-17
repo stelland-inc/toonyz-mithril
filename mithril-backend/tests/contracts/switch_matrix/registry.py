@@ -430,6 +430,9 @@ SWITCHES: tuple[S, ...] = (
       "person sent a face crop is found in it by the identity crop call, embedded and compared with that crop; the "
       "frame records identityScore and never blocks, redraws or gates",
       needs=("rc3_identity_assets_enabled",)),
+    S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
+      "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
+      "and the script is checked against it, warn-only"),
 )
 
 
@@ -576,4 +579,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # #1121: read only by the page, through the config answer; no backend request reads it. Its test is
     # tests/test_rc3_background_set_text_switch.py.
     "rc3_background_set_text_enabled",
+    # Stream B (2026-12-17): read only by the script job's handler (rc3_script_generation._narrative_plan), which the
+    # matrix does not drive; the 02 request the matrix builds from recorded inputs has no plan, so it is unchanged. Off
+    # and on: tests/test_rc4_narrative_step2.py (the 02 request byte-identical off; the plan, its template and the
+    # check on).
+    "rc4_narrative_plan_enabled",
 })

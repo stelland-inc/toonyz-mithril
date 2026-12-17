@@ -16,7 +16,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.core import (
     rc3_fidelity,
@@ -25,6 +25,11 @@ from app.core import (
     rc3_source_version,
 )
 from app.core.rc3_switches import ScriptSwitches
+
+if TYPE_CHECKING:
+    # Only a type here: the step imports no service at load time (tests/test_rc3_script_step.py); the plan's readers
+    # are imported where a plan is present.
+    from app.services.rc4_narrative.schema import NarrativePlan
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +66,9 @@ class ScriptInputs:
     provider_id: str
     model: str
     switches: ScriptSwitches
+    # Stream B (rc4_narrative_plan_enabled): the checked narrative plan 02 follows, or None. The handler sets it (and the
+    # matching 02 template) only when the switch is on and the analysis produced a plan; None is the switch-off request.
+    narrative_plan: NarrativePlan | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +213,33 @@ async def _source_checks(
         return {}
 
 
+def _plan_view(plan: NarrativePlan) -> dict[str, Any]:
+    from app.services.rc4_narrative.prompt_view import script_view
+
+    return script_view(plan)
+
+
+def _with_plan_events(contract: dict[str, Any], plan: NarrativePlan) -> dict[str, Any]:
+    """Stream B: the critical on-screen beats' StoryPack events join ``required_events`` (02's own keep-this rule), after
+    any the contract already names."""
+    from app.services.rc4_narrative.prompt_view import required_event_ids
+
+    present = list(contract.get("required_events") or [])
+    extra = [e for e in required_event_ids(plan, list(contract.get("event_ids") or [])) if e not in present]
+    return {**contract, "required_events": present + extra} if extra else contract
+
+
+def _narrative_check(plan: NarrativePlan, script: dict[str, Any], brief: dict[str, Any], digest: str) -> dict[str, Any]:
+    """Stream B: ``{"narrativeCheck": …}``, the script against its plan (warn-only). Fail-open: {} when it raises."""
+    try:
+        from app.services.rc4_narrative.post_check import check
+
+        return {"narrativeCheck": check(plan, script, brief.get("target_duration_sec"), digest)}
+    except Exception:
+        logger.warning("[RC3-SCRIPT] the narrative check failed; the run goes on without it", exc_info=True)
+        return {}
+
+
 async def adapt(
     inputs: ScriptInputs,
     prepared: Prepared,
@@ -222,6 +257,14 @@ async def adapt(
     paragraphs = prepared.paragraphs
     fidelity_contract = inputs.fidelity_contract
     stage, schema_name, file_name = SCRIPT_STAGE
+    plan = inputs.narrative_plan
+    editorial_contract = {
+        **rc3_script.build_editorial_contract(paragraphs, story_pack),
+        # Audit P1.1: what must survive, from the fidelity contract.
+        **rc3_fidelity.editorial_inputs(fidelity_contract),
+    }
+    if plan is not None:
+        editorial_contract = _with_plan_events(editorial_contract, plan)
     reply = await ask(
         inputs.script_template,
         stage,
@@ -230,13 +273,11 @@ async def adapt(
         {
             "brief": brief,
             "StoryPack": story_pack,
-            "editorial_contract": {
-                **rc3_script.build_editorial_contract(paragraphs, story_pack),
-                # Audit P1.1: what must survive, from the fidelity contract.
-                **rc3_fidelity.editorial_inputs(fidelity_contract),
-            },
+            "editorial_contract": editorial_contract,
             "source": paragraphs,
             "timing_feedback": None,
+            # Stream B: the plan 02 follows (its template carries the matching block); absent with the switch off.
+            **({"narrative_plan": _plan_view(plan)} if plan is not None else {}),
             **prepared.canon_input,
         },
     )
@@ -302,5 +343,6 @@ async def adapt(
         **({"voiceoverRepairs": voiceover_repairs} if voiceover_repairs else {}),
         **({"lockedLineRepairs": locked_repairs} if locked_repairs else {}),
         **await _source_checks(inputs, prepared, story_pack, script, views["scriptDigest"]),
+        **(_narrative_check(plan, script, brief, views["scriptDigest"]) if plan is not None else {}),
     }
     return Adapted(blocked=False, fields=fields, check_errors=check_errors, script_digest=views["scriptDigest"])
