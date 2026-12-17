@@ -63,10 +63,12 @@ REFERENCE_NOT_SENT = "SC_REFERENCE_NOT_SENT"
 MOMENT_UNCLEAR = "SC_MOMENT_UNCLEAR"
 STATE_UNCLEAR = "SC_STATE_UNCLEAR"
 DOOR_SWING_UNCLEAR = "SC_DOOR_SWING_UNCLEAR"
+CHECK_FAILED = "SC_CHECK_FAILED"
 
 # The fact gate's ``LEVEL`` entries for these codes ("hold" / "note", as ``rc4_fact_gate.HOLD`` / ``NOTE``).
 LEVELS = {MOMENT_CONFLICT: "hold", PHYSICAL_CONFLICT: "hold", STALE_STATE: "hold", DOOR_SWING_CONFLICT: "hold",
-          REFERENCE_NOT_SENT: "hold", MOMENT_UNCLEAR: "note", STATE_UNCLEAR: "note", DOOR_SWING_UNCLEAR: "note"}
+          REFERENCE_NOT_SENT: "hold", MOMENT_UNCLEAR: "note", STATE_UNCLEAR: "note", DOOR_SWING_UNCLEAR: "note",
+          CHECK_FAILED: "note"}
 
 # Who wrote a piece of text, as the owner reads it (EN, KO), and the step that corrects it.
 STAGES = {
@@ -143,15 +145,76 @@ def _subject_like(sentence: str, start: int, end: int) -> bool:
     return not (_KO_OBJECT_PARTICLE.match(sentence[end:]) or _EN_OBJECT_BEFORE.search(sentence[:start]))
 
 
-def _who(sentence: str, start: int, end: int, names: dict[str, str], adjective: bool) -> Any:
-    """The person a state phrase at ``[start, end)`` is said of: an adjective right before a name ("잠든 미나", "the
-    sleeping Mina"), else the nearest subject before it, else the first subject after it; ``_NOBODY`` for the camera;
-    None when no one is named."""
+_AMBIGUOUS = object()  # a pronoun with two or more people named in its sentence: whose is not guessed
+# Where a clause starts (the subject of a phrase is looked for in its own clause first).
+_CLAUSE_EDGE = re.compile(r"[,;:()]|\b(?:and|but|while|as|who|which|where|whereas|when|whose)\b|"
+                          r"(?:고|며|면서|지만|는데|니)(?=\s)", re.I)
+# Words that may stand before a person's own verb without being another subject ("she", "her eyes", "still").
+_EN_SELF = frozenset({"she", "he", "they", "her", "his", "their", "eyes", "eye", "gaze", "still", "now", "also", "then",
+                      "is", "are", "was", "were", "with", "just", "both", "only", "already", "lies", "lying", "sits",
+                      "sitting", "stands", "standing", "s"})
+_EN_PRONOUN = re.compile(r"\b(?:she|he|her|his)\b", re.I)
+_KO_SELF = re.compile(r"그녀|그(?=[가는는의를])")
+# A Korean word with a subject particle that names something else ("고양이가", "달빛이"); adverbs in 이 are not one.
+_KO_SUBJECT = re.compile(r"([가-힣]{1,8})(?:가|이|께서)(?=\s|$)")
+_KO_ADVERB = frozenset({"같", "깊", "높", "많", "길", "넓", "굳", "깨끗", "조용", "가만", "멀", "가까", "천천", "살며시"})
+# A determiner right before a single word: it is a noun or a thing's adjective ("an alert", "the glare", "a startled
+# cat", "the searching lights"), never what a person does.
+_DETERMINER_BEFORE = re.compile(r"\b(?:a|an|the|its|this|that|no|any|some|every)\s+$", re.I)
+
+
+def _clause_start(sentence: str, start: int) -> int:
+    return max([m.end() for m in _CLAUSE_EDGE.finditer(sentence[:start])], default=0)
+
+
+def _other_subject(prefix: str, names: dict[str, str]) -> bool:
+    """The clause before a phrase has its own subject that is no person of the shot ("A cat watches", "the moonlight
+    watching", "고양이가 지켜본다", "rain is outside")."""
+    bare = re.sub(r"\b(?:on|in|at|by|from|under|beside|near|behind|across|over|into|onto|against|with|of|to|toward|"
+                  r"towards|inside|outside)\s+(?:(?:the|a|an|her|his|their|its|this|that)\s+)?[A-Za-z'-]+", " ", prefix,
+                  flags=re.I)
+    words = re.findall(r"[A-Za-z']+", bare)
+    named = {n.lower() for n in names}
+    if any(w.lower() not in _EN_SELF and w.lower() not in named and not w.lower().endswith("ly")
+           and w.lower().rstrip("'s") not in named for w in words):
+        return True
+    for m in _KO_SUBJECT.finditer(prefix):
+        word = m.group(1)
+        if word in names or _KO_SELF.match(word) or word in _KO_ADVERB or len(word) < 2 and m.group(0)[-1] == "이":
+            continue
+        return True
+    return False
+
+
+def _who(sentence: str, start: int, end: int, names: dict[str, str], closed: bool = False) -> Any:
+    """The person a state phrase at ``[start, end)`` is said of:
+
+    - a sleep word right after a name ("Mina sleeping", "Mina, asleep") or right before one ("the sleeping Mina",
+      "잠든 미나", "자고 있는 미나"): that name, whatever the sentence's subject (one watches the other sleep);
+    - else the nearest subject named in its own clause; ``_NOBODY`` when the clause has another subject (a cat, the
+      moonlight, the camera);
+    - else a pronoun with two or more people named in the sentence: ``_AMBIGUOUS``;
+    - else the nearest subject named before it in the sentence, then the first after it; None when no one is named."""
     found = _mentions(sentence, names)
-    if adjective:
-        right = [x for x in found if x[0] >= end and not sentence[end:x[0]].strip()]
+    if closed:
+        left = [x for x in found if x[1] <= start and re.fullmatch(r"(?:'s)?[\s,]*(?:is\s+|was\s+)?",
+                                                                       sentence[x[1]:start])]
+        if left:
+            return left[-1][2]
+        tail = re.match(r"(?:는|은|던)?\s*", sentence[end:])
+        right = [x for x in found if x[0] == end + (tail.end() if tail else 0)]
         if right:
             return right[0][2]
+    edge = _clause_start(sentence, start)
+    mine = [x for x in found if edge <= x[0] and x[1] <= start and _subject_like(sentence, x[0], x[1])]
+    if mine:
+        return mine[-1][2]
+    prefix = sentence[edge:start]
+    if _other_subject(prefix, names):
+        return _NOBODY
+    people = {x[2] for x in found if x[2] is not _NOBODY}
+    if len(people) > 1 and (_EN_PRONOUN.search(prefix) or _KO_SELF.search(prefix)):
+        return _AMBIGUOUS
     before = [x for x in found if x[1] <= start and _subject_like(sentence, x[0], x[1])]
     if before:
         return before[-1][2]
@@ -166,7 +229,6 @@ _CLOSED = re.compile(
     r"\bslumber(?:s|ing)?\b|\beyes\s+(?:are\s+|still\s+|firmly\s+|tightly\s+|squeezed\s+)*(?:closed|shut)\b|"
     r"\bunconscious\b|\bpassed\s+out\b|"
     r"잠든|잠들어\s*있|자고\s*있|잠자는|졸고\s*있|눈을\s*감(?:은|고|았|아\s*있)|눈이\s*감겨|의식을\s*잃|기절한", re.I)
-_ADJECTIVE = re.compile(r"(?:sleeping|dozing|잠든|잠자는|감은|기절한)$")
 _ALERT = re.compile(
     r"\blook(?:s|ing)?\s+(?:up\s+|down\s+|over\s+|straight\s+|directly\s+|intently\s+|back\s+|around\s+)?"
     r"(?:at|toward|towards|into|around)\b|\bgaz(?:e|es|ing)\s+(?:at|toward|towards|into|on|fixed)\b|"
@@ -178,9 +240,8 @@ _ALERT = re.compile(
     r"시선을\s*(?:고정|보내|던지|돌리)|내려다(?:보|본)|올려다(?:보|본)|들여다(?:보|본)|눈을\s*(?:크게\s*)?뜬\s*채|"
     r"읽(?:는|고|으며)", re.I)
 _REACTING = re.compile(
-    r"\breact(?:s|ing)?\b|\bflinch(?:es|ing)?\b|\bstartl(?:ed|es|ing)\b|\bturns?\s+(?:to|toward|towards)\b|"
-    r"\banswer(?:s|ing)\b|\brespond(?:s|ing)?\b|\bnods?\b|"
-    r"반응|움찔|흠칫|놀라|돌아보|대답|고개를\s*(?:끄덕|돌리)", re.I)
+    r"\breact(?:s|ing)?\b|\bflinch(?:es|ing)?\b|\bstartl(?:ed|es|ing)\b|\banswers\b|\bresponds?\b|"
+    r"반응|움찔|흠칫|놀라|돌아보|대답", re.I)
 # A gaze that is a direction of the head, not something looked at.
 _GAZE_NOTHING = re.compile(r"^(?:down|downward|away|none|null|closed|nowhere|inward|forward|ahead|lowered|-)$", re.I)
 
@@ -250,7 +311,19 @@ _UNBLOCKED = re.compile(
 _EMBRACE = re.compile(
     r"\b(?:embrac(?:e|es|ing)|hug(?:s|ging)?|in\s+each\s+other's\s+arms|hold(?:s|ing)?\s+each\s+other|"
     r"kiss(?:es|ing)?)\b|포옹|껴안|끌어안|부둥켜|안아\s*(?:준|주|들)|안긴|입을\s*맞", re.I)
-_AT_DOOR = re.compile(rf"\b(?:door|doorway|threshold|doorframe|door\s+frame|across)\b|{_KO_DOOR}|문간|문턱|문지방", re.I)
+# An embrace that needs the door open: in the doorway, across the threshold, through or across the door (never "by the
+# door", "near the door", "닫힌 문 앞에서": people on one side of a closed door embrace freely).
+_ACROSS_DOOR = re.compile(r"\b(?:in|into|on|at|across)\s+the\s+(?:\w+\s+)?(?:doorway|threshold|doorframe|door\s+frame)\b|"
+                          r"\b(?:through|across)\s+the\s+(?:\w+\s+)?(?:door|doorway|gap)\b|문간|문턱|문지방|문\s*(?:사이|틈)|"
+                          r"문을\s*사이에\s*(?:두고|둔)|문\s*너머", re.I)
+# The opening a door phrase is about: its kind, and the word that tells it from another of its kind ("front", "현관").
+_EN_OPENING = re.compile(r"\b(?:([a-z][a-z-]*)\s+)?(door|doorway|gate|window|drawer|hatch)s?\b", re.I)
+_KO_OPENING = re.compile(r"(?:([가-힣]{1,6})\s+)?(현관문|현관|대문|창문|서랍|창(?![가고구])|문(?![제장자화학서법단구의간턱지]))")
+_KO_KIND = {"현관문": ("door", "현관"), "현관": ("door", "현관"), "대문": ("door", "대문"), "창문": ("window", None),
+            "창": ("window", None), "서랍": ("drawer", None), "문": ("door", None)}
+_NOT_A_NAME = frozenset({"the", "a", "an", "her", "his", "their", "its", "this", "that", "closed", "shut", "open",
+                         "ajar", "half", "slightly", "same", "only", "one", "front's"})
+_KO_PARTICLE_END = re.compile(r"(?:이|가|은|는|을|를|도|에|의|와|과|로|서|고|며|면)$")
 _THROUGH = re.compile(
     r"\b(?:visible|seen|shown|we\s+see)\s+(?:through|beyond)\s+the\s+(?:\w+\s+)?(?:door|doorway|gap)\b|"
     r"\bthrough\s+the\s+(?:\w+\s+)?(?:door|doorway|gap)\b[^.]*\b(?:see|seen|visible|shows?)\b|"
@@ -325,13 +398,15 @@ _SWING_EN = (
     ("inward", re.compile(
         r"\b(?:opens?|opening|swings?|swung|swinging|pushes?\s+open|pulls?\s+open)\s+(?:\w+\s+){0,2}?"
         r"(?:inward|inwards|in\s+toward\s+the\s+room|into\s+the\s+room)\b|\binward[-\s](?:opening|swinging)\b|"
-        r"\binward\s+swing\b|\bswings?\s+in\b(?!\s*to\b)", re.I)),
+        r"\binward\s+swing\b|\bswings?\s+in\b(?!\s*(?:to|the|a|an|across|on|over|with|and|its|her|his|their)\b)",
+        re.I)),
     ("outward", re.compile(
         r"\b(?:opens?|opening|swings?|swung|swinging|pushes?\s+open|pulls?\s+open)\s+(?:\w+\s+){0,2}?"
         r"(?:outward|outwards|out\s+of\s+the\s+room)\b|\boutward[-\s](?:opening|swinging)\b|\boutward\s+swing\b|"
         r"\bswings?\s+out\b(?!\s*(?:of\s+(?:view|frame|sight)))", re.I)),
 )
-_OPEN_VERB_KO = r"(?:\S+\s*)?(?:열|연다|엽니|젖혀|밀려\s*열)"
+# an opening verb, never a noun that starts the same ("열쇠" key, "열기" heat)
+_OPEN_VERB_KO = r"(?:\S+\s*)?(?:열(?:리|린|려|고|며|어|었|게|면|자|립)|연다|연\s|엽니|젖혀|밀려\s*열)"
 _SWING_KO = (
     ("inward", re.compile(rf"(?:안쪽|안|실내\s*쪽|방\s*안(?:쪽)?)\s*(?:으로|쪽으로)\s*{_OPEN_VERB_KO}|안여닫이|안열림|"
                           r"안으로\s*열리는")),
@@ -374,7 +449,9 @@ def contract(shot: dict[str, Any] | None, frame: dict[str, Any] | None, inputs: 
     shot = shot if isinstance(shot, dict) else {}
     frame = frame if isinstance(frame, dict) else {}
     inputs = inputs if isinstance(inputs, dict) else {}
-    by_entity = {e: n for n, e in (names or {}).items()}
+    by_entity: dict[str, str] = {}
+    for n, e in (names or {}).items():
+        by_entity.setdefault(e, n)  # STAGING's own name first (``_names`` lists it first)
     entries = [_entry("direction", f"direction.{f}", shot.get(f), FRAME) for f in ("entry_state", "composition", "focus")]
     entries += [_entry("storyboard", f"storyboard.{f}", frame.get(f), FRAME)
                 for f in ("start_state", "visual_instruction")]
@@ -405,9 +482,11 @@ def contract(shot: dict[str, Any] | None, frame: dict[str, Any] | None, inputs: 
 
 def _hits(entries: list[dict[str, Any]], pattern: re.Pattern[str], names: dict[str, str], *,
           roles: tuple[str, ...] = (FRAME,), progression_too: bool = False, negated_too: bool = False,
-          adjective: re.Pattern[str] | None = None) -> list[dict[str, Any]]:
+          closed: bool = False, nouns: bool = False) -> list[dict[str, Any]]:
     """Every match of ``pattern`` in the entries of ``roles``: ``{entry, said, who}``. A sentence telling a change over
-    time is left out of the frame's words (``progression_too`` keeps it); a negated match never counts."""
+    time is left out of the frame's words (``progression_too`` keeps it); a negated match never counts. ``closed``: a
+    sleep word (whose it is reads the name beside it, ``_who``); ``nouns``: a one-word match right after a determiner is
+    a noun or a thing's adjective ("an alert", "the glare") and does not count."""
     out = []
     for e in entries:
         if e["role"] not in roles:
@@ -419,8 +498,10 @@ def _hits(entries: list[dict[str, Any]], pattern: re.Pattern[str], names: dict[s
                 if not negated_too and _negated(sentence, m.start()):
                     continue
                 said = m.group(0).strip()
+                if nouns and " " not in said and _DETERMINER_BEFORE.search(sentence[:m.start()]):
+                    continue
                 who = e.get("entity") if e.get("entity") is not None else _who(
-                    sentence, m.start(), m.end(), names, bool(adjective and adjective.search(said)))
+                    sentence, m.start(), m.end(), names, closed)
                 out.append({"entry": e, "said": said, "who": who, "sentence": sentence, "match": m})
     return out
 
@@ -485,13 +566,18 @@ def moment_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[str
     """Rule 1: one person asked for two moments in the frame's words (asleep or eyes closed, and looking, searching,
     alert or reacting). Whose state a phrase is follows the names; with one person in frame, an unnamed phrase is
     theirs. Unclear whose, or a waking shot's staging gaze (the gaze of the whole shot): a note."""
-    closed = [h for h in _hits(entries, _CLOSED, names, adjective=_ADJECTIVE) if h["who"] is not _NOBODY]
-    awake = [h for h in _hits(entries, _ALERT, names) + _hits(entries, _REACTING, names) if h["who"] is not _NOBODY]
+    closed = [h for h in _hits(entries, _CLOSED, names, closed=True) if h["who"] is not _NOBODY]
+    awake = [h for h in _hits(entries, _ALERT, names, nouns=True) + _hits(entries, _REACTING, names, nouns=True)
+             if h["who"] is not _NOBODY]
     if not closed or not awake:
         return []
     only = _single(people)
 
     def person(h: dict[str, Any]) -> Any:
+        """Whose a phrase is: its named person; an unnamed one is the only person in frame's; an ambiguous pronoun
+        is nobody's for sure (never a hold)."""
+        if h["who"] is _AMBIGUOUS:
+            return None
         return h["who"] if h["who"] is not None else only
 
     for c in closed:
@@ -511,7 +597,7 @@ def moment_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[str
                     "한 키프레임은 한 순간입니다. 같은 인물이 잠들어(눈 감고) 있으면서 동시에 무언가를 보거나 반응할 수 "
                     "없습니다. 프레임이 어느 순간인지 하나로 정해 주세요.",
                     person=pc)]
-    if any(c["who"] is None for c in closed) or any(a["who"] is None for a in awake):
+    if any(person(c) is None for c in closed) or any(person(a) is None for a in awake):
         c, a = closed[0], awake[0]
         return [_finding(MOMENT_UNCLEAR, shot_id, "moment", c, a,
                          "One instruction keeps someone asleep and another has someone looking or reacting; whose each "
@@ -532,9 +618,54 @@ def _door_claims(entries: list[dict[str, Any]], names: dict[str, str]) -> dict[s
     out["act:open"] = [h for h in _hits(entries, _ACT_OPEN, names, roles=acting, progression_too=True)]
     out["act:unblock"] = [h for h in _hits(entries, _ACT_UNBLOCK, names, roles=acting, progression_too=True)]
     out["embrace"] = [h for h in _hits(entries, _EMBRACE, names, roles=acting, progression_too=True)
-                      if _AT_DOOR.search(h["sentence"])]
+                      if _ACROSS_DOOR.search(h["sentence"])]
     out["through"] = _hits(entries, _THROUGH, names, roles=acting, progression_too=True)
     return out
+
+
+def _opening_in(text: str) -> list[tuple[int, str, str | None]]:
+    """``[(position, kind, name)]`` for each opening noun in ``text``: a door, gate, window, drawer or hatch, with the
+    word before it that names which ("front door", "현관문", "공방 문"), or None."""
+    out: list[tuple[int, str, str | None]] = []
+    for m in _EN_OPENING.finditer(text):
+        kind = "door" if m.group(2).lower() in ("door", "doorway") else m.group(2).lower()
+        word = (m.group(1) or "").lower()
+        out.append((m.start(2), kind, word if word and word not in _NOT_A_NAME else None))
+    for m in _KO_OPENING.finditer(text):
+        kind, name = _KO_KIND[m.group(2)]
+        word = m.group(1)
+        if name is None and word and not _KO_PARTICLE_END.search(word) and kind == "door":
+            name = word
+        out.append((m.start(2), kind, name))
+    return sorted(out)
+
+
+def _opening(hit: dict[str, Any], persist: bool = False) -> tuple[str, str | None] | None:
+    """The opening a door claim or action is about: the one its own words name; for a claim that names none ("neither
+    moves it", "그대로 둔다", "열지 않는다"), the nearest one before it in its sentence (then after it), unless the claim
+    names an object that is no opening ("nobody touches the food", "입을 열지 않는다", "unmoved by his plea": None)."""
+    own = _opening_in(hit["said"])
+    if own:
+        return own[0][1], own[0][2]
+    if not persist:
+        return None
+    if re.search(r"\b(?:the|his|her|their|a)\s+[a-z]+|\bby\b", hit["said"], re.I) or re.search(
+            r"[가-힣]+(?:을|를)\s", hit["said"]):
+        return None
+    sentence, at = hit["sentence"], hit["match"].start()
+    before = [x for x in _opening_in(sentence[:at])]
+    if before:
+        return before[-1][1], before[-1][2]
+    # Korean puts the object before the verb, English after "it": a following noun only for English
+    after = [x for x in _opening_in(sentence[hit["match"].end():]) if not re.search(r"[가-힣]", sentence)]
+    return (after[0][1], after[0][2]) if after else None
+
+
+def _same_opening(a: tuple[str, str | None] | None, b: tuple[str, str | None] | None) -> bool:
+    """Two phrases are about the same opening: the same kind, and no two different names ("front" and "bedroom")."""
+    if a is None or b is None or a[0] != b[0]:
+        return False
+    return a[1] is None or b[1] is None or a[1] == b[1]
 
 
 def physical_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[str, str], people: list[Any],
@@ -559,9 +690,12 @@ def physical_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[s
     moves = {"closed": opens, "open": claims["act:close"],
              "unmoved": opens + claims["act:close"] + claims["act:unblock"], "blocked": claims["act:unblock"]}
     for value, acts in moves.items():
-        keep = [h for h in claims[f"persist:{value}"]]
-        acts = [a for a in acts if not _negated(a["sentence"], a["match"].start())]
-        pairs = [(k, a) for k in keep for a in acts if not (k["entry"] is a["entry"] and k["sentence"] == a["sentence"])]
+        keep = [(h, _opening(h, persist=True)) for h in claims[f"persist:{value}"]]
+        keep = [(h, o) for h, o in keep if o is not None]  # a claim about no opening (a mouth, a plea, food)
+        moved = [(a, ("door", None) if a in claims["act:unblock"] else _opening(a))
+                 for a in acts if not _negated(a["sentence"], a["match"].start())]
+        pairs = [(k, a) for k, ko in keep for a, ao in moved
+                 if _same_opening(ko, ao) and not (k["entry"] is a["entry"] and k["sentence"] == a["sentence"])]
         if pairs:
             k, a = pairs[0]
             out.append(_finding(
@@ -580,7 +714,7 @@ def physical_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[s
         for o in outside:
             pi = i["who"] if i["who"] is not None else only
             po = o["who"] if o["who"] is not None else only
-            if pi is not None and pi is not _NOBODY and pi == po:
+            if pi is not None and pi not in (_NOBODY, _AMBIGUOUS) and pi == po:
                 out.append(_finding(PHYSICAL_CONFLICT, shot_id, "inside_and_outside", i, o,
                                     "The same person cannot be inside and outside in one frame.",
                                     "같은 인물이 한 프레임에서 안과 밖에 동시에 있을 수 없습니다.", person=pi))
@@ -593,13 +727,43 @@ def _noun_key(word: str) -> str:
     return _CONCEPT_OF.get(word, word[:-1] if word.endswith("s") and len(word) > 3 else word)
 
 
+# "her other phone", "a second cup", "다른 컵", "여분의 열쇠": a thing of the same kind, never the one held
+_ANOTHER = re.compile(r"\b(?:other|another|second|spare|extra|third)\b|다른|여분|두\s*번째|또\s*하나", re.I)
+
+
+def _another(hit: dict[str, Any]) -> bool:
+    """The words just before the object say it is another one of its kind."""
+    m = hit["match"]
+    if m.lastindex and m.lastindex >= 3 and m.group(2) and _ANOTHER.search(m.group(2)):
+        return True  # English: "her other phone", the words between the owner and the noun
+    return bool(re.match(r"[가-힣]", m.group(0))) and bool(_ANOTHER.search(hit["sentence"][max(0, m.start() - 8):m.start()]))
+
+
+def _ko_owner(hit: dict[str, Any]) -> str:
+    """The Korean owner word just before the object ("준의 휴대폰": "준의"), or ""."""
+    m = re.search(r"([가-힣]{1,8})의\s*$", hit["sentence"][:hit["match"].start()])
+    return m.group(0).strip() if m else ""
+
+
+def _owner(det: str, hit: dict[str, Any], names: dict[str, str]) -> Any:
+    """Whose the object is: the person a possessive names ("Joon's", "준의"), else the one holding or naming it."""
+    word = re.sub(r"(?:'s|의)$", "", det.strip())
+    by_name = {n.lower(): e for n, e in names.items()}
+    if word.lower() in by_name:
+        return by_name[word.lower()]
+    who = hit.get("who")
+    return who if isinstance(who, str) else None
+
+
 def _held_and_placed(entries: list[dict[str, Any]], shot_id: str, names: dict[str, str],
                      props: list[str] | None) -> list[dict[str, Any]]:
     held = [(h, _noun_key(h["match"].group(3)), h["match"].group(1)) for h in _hits(entries, _HELD_EN, names)]
     held += [(h, _noun_key(h["match"].group(1)), "") for h in _hits(entries, _HELD_HAND_EN, names)]
-    held += [(h, _noun_key(h["match"].group(1)), "") for h in _hits(entries, _HELD_KO, names)]
+    held += [(h, _noun_key(h["match"].group(1)), _ko_owner(h)) for h in _hits(entries, _HELD_KO, names)]
     placed = [(h, _noun_key(h["match"].group(3)), h["match"].group(1)) for h in _hits(entries, _PLACED_EN, names)]
-    placed += [(h, _noun_key(h["match"].group(1)), "") for h in _hits(entries, _PLACED_KO, names)]
+    placed += [(h, _noun_key(h["match"].group(1)), _ko_owner(h)) for h in _hits(entries, _PLACED_KO, names)]
+    held = [x for x in held if not _another(x[0])]
+    placed = [x for x in placed if not _another(x[0])]
     for h, noun, det_h in held:
         for p, other, det_p in placed:
             if noun != other or len(noun) < 2:
@@ -607,6 +771,10 @@ def _held_and_placed(entries: list[dict[str, Any]], shot_id: str, names: dict[st
             owners = {d.lower() for d in (det_h, det_p) if d and d.lower() not in ("a", "an", "the")}
             if len(owners) > 1:
                 continue  # her phone and his phone: two things
+            if det_p and det_p.lower() not in ("a", "an", "the", "her", "his", "their"):
+                a_owner, b_owner = _owner(det_h, h, names), _owner(det_p, p, names)
+                if a_owner is not None and b_owner is not None and a_owner != b_owner:
+                    continue  # Mina holds her phone; Joon's phone lies on the table
             same_kind = [d for d in props or [] if noun in {_noun_key(w) for w in re.findall(r"[A-Za-z가-힣-]+", d)}]
             if len(same_kind) > 1 or "a" in (det_h.lower(), det_p.lower()) or "an" in (det_h.lower(), det_p.lower()):
                 return [_finding(STATE_UNCLEAR, shot_id, f"held_and_placed:{noun}", h, p,
@@ -720,7 +888,7 @@ def _targets(entries: list[dict[str, Any]], names: dict[str, str], people: list[
             head = phrase.split()[-1] if phrase.split() else ""
             head = re.sub(r"'s$", "", head)
             who = h["who"] if h["who"] is not None else only
-            if who is None or who is _NOBODY:
+            if who is None or who is _NOBODY or who is _AMBIGUOUS:
                 continue
             key = ("person:" + str(by_name[phrase.lower()]) if phrase.lower() in by_name else
                    "person:" + str(by_name[head.lower()]) if head.lower() in by_name else _noun_key(head))
@@ -730,7 +898,10 @@ def _targets(entries: list[dict[str, Any]], names: dict[str, str], people: list[
     for e in entries:
         gaze = e.get("gaze")
         if e["source"] == "staging" and isinstance(gaze, str) and e["role"] in roles and not _GAZE_NOTHING.match(gaze):
-            key = f"person:{gaze}" if gaze in names.values() else _noun_key(gaze.replace("_", " ").split()[-1])
+            words = gaze.replace("_", " ").split()
+            if not words:  # "_", "  ": staging names no target
+                continue
+            key = f"person:{gaze}" if gaze in names.values() else _noun_key(words[-1])
             out.append(({"entry": e, "said": f"looking at {gaze}", "who": e.get("entity")}, e.get("entity"), key))
     return out
 
@@ -952,7 +1123,28 @@ def _waking(shot: dict[str, Any], frame: dict[str, Any] | None) -> bool:
 def shot_findings(direction_doc: dict[str, Any] | None, shot_id: str, *, frame: dict[str, Any] | None,
                   inputs: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None = None,
                   spec: dict[str, Any] | None = None, package: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Every shot-contract finding of one shot (rules 1 to 4), for ``rc4_fact_gate.check_shot``."""
+    """Every shot-contract finding of one shot (rules 1 to 4), for ``rc4_fact_gate.check_shot``. Never raises: words
+    the check cannot read are one note (``SC_CHECK_FAILED``), never a crash of the gate or the frame job."""
+    try:
+        return _shot_findings(direction_doc, shot_id, frame=frame, inputs=inputs, rooms=rooms, spec=spec,
+                              package=package)
+    except Exception as exc:  # noqa: BLE001 - the contract is advice on top of the gate's own checks
+        return [check_failed(shot_id, exc)]
+
+
+def check_failed(shot_id: str, exc: BaseException) -> dict[str, Any]:
+    """The note left when the shot contract itself fails on a shot's words: the gate's own checks still stand."""
+    return {"code": CHECK_FAILED, "level": LEVELS[CHECK_FAILED], "step": "step5", "subject": f"{shot_id}:contract",
+            "message": f"{shot_id}: the check that compares this shot's instructions with each other could not read "
+                       "them, so it was skipped for this shot. The other checks still ran.",
+            "messageKo": f"{shot_id}: 이 샷의 지시문끼리 비교하는 검사가 내용을 읽지 못해 이 샷은 건너뛰었습니다. 다른 "
+                         "검사는 그대로 실행되었습니다.",
+            "conflict": [], "error": type(exc).__name__}
+
+
+def _shot_findings(direction_doc: dict[str, Any] | None, shot_id: str, *, frame: dict[str, Any] | None,
+                   inputs: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None = None,
+                   spec: dict[str, Any] | None = None, package: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     from app.core import rc4_fact_gate as gate
 
     doc = direction_doc if isinstance(direction_doc, dict) else {}
@@ -1030,7 +1222,7 @@ def last_pass(prompt: str | None, shot_id: str, *, direction_doc: dict[str, Any]
     """The keyframe worker's call just before the image request is sent: ``prompt_findings`` with the shot's names and
     the people who must have a picture (in the spec's frame, with an approval the gate recorded, and not a face the
     source hides, ``no_picture``, which CD-109 sends no image on purpose). Without a spec nobody is required. Never
-    raises: a failure is no finding (the gate's own checks already ran)."""
+    raises: a failure is one ``SC_CHECK_FAILED`` note (the gate's own checks already ran)."""
     try:
         from app.core import rc3_scene_graph as sg
 
@@ -1043,5 +1235,7 @@ def last_pass(prompt: str | None, shot_id: str, *, direction_doc: dict[str, Any]
         needs = [e for e in cast if f"CHAR:{e}" in (approvals or {}) and e not in no_picture]
         return prompt_findings(prompt, shot_id, direction_doc=direction_doc, frame=frame, rooms=rooms, names=names,
                                people=cast, references=references, needs_sheet=needs, already=already)
-    except Exception:  # noqa: BLE001 - the last pass is defence in depth
-        return []
+    except Exception as exc:  # noqa: BLE001 - the last pass is defence in depth
+        failed = check_failed(shot_id, exc)
+        done = {(f.get("code"), f.get("subject")) for f in already or [] if isinstance(f, dict)}
+        return [] if (failed["code"], failed["subject"]) in done else [failed]

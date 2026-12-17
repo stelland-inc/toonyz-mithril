@@ -506,6 +506,9 @@ async def process_rc3_frame(job_id: str) -> dict:
 
         threshold = (carry or {}).get("threshold") if cd109 else None
         outside_rule: str | None = None
+        # the partners CD-109 sends no face image, whichever switch read the constraint: the shot contract's last pass
+        # takes them as left out on purpose, never as a missing reference
+        edge_no_face: set[str] = set()
         if cd109:
             if edge:
                 # CD-109 A: a partner's images for hair and outfit only, never the face; a partner whose face the
@@ -513,7 +516,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 edge_hidden = face_hidden | no_expression
                 if not identity_on and not settings.rc4_hidden_face_rules_enabled:
                     edge_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
-                references = rc3_identity.edge_references(references, edge, edge_hidden & set(edge))
+                edge_no_face = edge_hidden & set(edge)
+                references = rc3_identity.edge_references(references, edge, edge_no_face)
                 cd109_trace["edge"] = sorted(edge.values())
             # CD-109 C/D: the interior picture of a shot whose camera stands outside the door, or at a threshold that
             # gets its threshold SET (place sets and room rules on, a place record with elements).
@@ -1172,7 +1176,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 contract_last = rc4_shot_contract.last_pass(
                     image_request.prompt, shot_id, direction_doc=direction_doc, frame=frame, rooms=fact_gate_rooms,
                     spec=shot_spec, package=built, references=references, approvals=fact_gate.get("approvals"),
-                    no_picture=face_hidden | no_expression, already=fact_gate.get("findings"))
+                    no_picture=face_hidden | no_expression | edge_no_face, already=fact_gate.get("findings"))
             fact_gate = rc4_fact_gate.with_findings(
                 fact_gate, [*fact_gate_notes, *rc4_fact_gate.final_findings(references, fact_gate_approved, shot_id),
                             *contract_last])
