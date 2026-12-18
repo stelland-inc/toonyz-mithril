@@ -854,6 +854,7 @@ export default function Rc3SheetsStep() {
                         {card ? (
                           <CharacterCard
                             card={card}
+                            cards={flow.cards}
                             records={step3Records}
                             projectId={step.projectId ?? ''}
                             versions={outfitStatesOn}

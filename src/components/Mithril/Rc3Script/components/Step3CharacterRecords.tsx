@@ -314,6 +314,7 @@ export function FactRowView({
   setEditing,
   onOps,
   inCard = false,
+  quoteOf = (quote) => quote,
 }: {
   row: FactRow;
   changeable: boolean;
@@ -323,6 +324,8 @@ export function FactRowView({
   onOps: (ops: Step3Op[]) => void;
   /** On the character card (`CharacterCard`): its one Approve takes every suggestion, so a row offers no Accept. */
   inCard?: boolean;
+  /** How a story sentence is shown. */
+  quoteOf?: (quote: string) => string;
 }) {
   const { t, language } = useLanguage();
   const label = t(FIELD_KEYS[row.field]);
@@ -362,7 +365,7 @@ export function FactRowView({
             </p>
           )}
           {row.quote && (
-            <p className="break-words text-xs text-ink-muted">{interpolate(t('rc3_s3rec_quote'), { quote: row.quote })}</p>
+            <p className="break-words text-xs text-ink-muted">{interpolate(t('rc3_s3rec_quote'), { quote: quoteOf(row.quote) })}</p>
           )}
           {row.kind === 'differs' && (
             <p className="break-words text-xs text-ink-muted">

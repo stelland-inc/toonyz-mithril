@@ -8,7 +8,7 @@
  */
 
 import { containsHangul } from '@/lib/promptTranslate';
-import { acceptAllOps, ageOf, personViews, statePart, type FactRow, type LookField, type LookList, type PersonView, type VersionView } from './step3Records';
+import { acceptAllOps, ageOf, personName, personViews, statePart, type FactRow, type LookField, type LookList, type PersonView, type VersionView } from './step3Records';
 import type { Step3Op, Step3PageRecord, Step3RecordList, Step3State, Step3Text, Step3VersionKind } from './step3RecordsApi';
 
 const OUTFITS = { outfits: true } as const;
@@ -32,6 +32,14 @@ export function cardsByScriptId(list: Step3RecordList | null): Map<string, Chara
     }
   }
   return found;
+}
+
+/** A story sentence as a reader knows it: the story text names people by their script ID, the card by their name. */
+export function readableQuote(quote: string, cards: Map<string, CharacterCard>, language: string): string {
+  return quote.replace(/\b[A-Z]+_[A-Z0-9_]*[A-Z0-9]/g, (id) => {
+    const person = cards.get(id)?.person;
+    return (person && personName(person.record, language)) || id;
+  });
 }
 
 export function isDone(view: VersionView, approvals: boolean): boolean {

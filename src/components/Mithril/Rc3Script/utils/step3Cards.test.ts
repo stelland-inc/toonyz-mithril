@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { approvalPlan, cardOps, cardsByScriptId, drawOrder, openFields, versionOf, writtenText, type CharacterCard } from './step3Cards';
+import { approvalPlan, cardOps, cardsByScriptId, drawOrder, openFields, readableQuote, versionOf, writtenText, type CharacterCard } from './step3Cards';
 import { personViews } from './step3Records';
 import { FakeStep3Store, ageState, fact, person, storyFact } from './step3RecordsFake.testkit';
 import type { Step3RecordList } from './step3RecordsApi';
@@ -40,6 +40,14 @@ describe('cardsByScriptId', () => {
     expect(cardsByScriptId(listed(store)).get('A')?.done).toBe(false);
     store.phase5 = false;
     expect(cardsByScriptId(listed(store)).get('A')?.done).toBe(true);
+  });
+
+  it('a story sentence names the person, never their script ID; an ID nobody has stays', () => {
+    const store = new FakeStep3Store();
+    store.add(person('chr_a', { en: 'Ana' }, [ageState('st_kid', 'pre_teen')]));
+    store.uses = { chr_a: { st_kid: ['C_ANA_CHILD'] } };
+    const cards = cardsByScriptId(listed(store));
+    expect(readableQuote("C_ANA_CHILD's dress, seen by C_BEN", cards, 'en')).toBe("Ana's dress, seen by C_BEN");
   });
 
   it('an older server that does not say which version is used gives no cards', () => {

@@ -9,7 +9,7 @@ import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { REASONS, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
 import type { UsePicturePins } from '../hooks/usePicturePins';
 import { useTranslateOnSave } from '../../hooks/useTranslateOnSave';
-import { openFields, versionBase, versionOf, writtenText, type CharacterCard as Card } from '../utils/step3Cards';
+import { openFields, readableQuote, versionBase, versionOf, writtenText, type CharacterCard as Card } from '../utils/step3Cards';
 import { LOOK_LISTS, numberedNames, type FactRow, type LookField } from '../utils/step3Records';
 import type { Step3Op, Step3RecordList, Step3Text } from '../utils/step3RecordsApi';
 import { FAILURE_KEYS, FIELD_KEYS, FactRowView, ListAdder, PicturePinLine, approvalText, versionName, type Editing } from './Step3CharacterRecords';
@@ -34,6 +34,7 @@ const VERSION_NAMES: Partial<Record<FactRow['field'], TranslationKey>> = {
 export function CharacterCard({
   card,
   records,
+  cards,
   projectId,
   versions: versionsOn,
   pins,
@@ -43,6 +44,8 @@ export function CharacterCard({
 }: {
   card: Card;
   records: UseRc3Step3Records;
+  /** Everyone's cards by script ID, so a quoted sentence says their names. */
+  cards: Map<string, Card>;
   projectId: string;
   /** Whether versions of one person are on here (the server's outfit switch). */
   versions: boolean;
@@ -226,6 +229,7 @@ export function CharacterCard({
             setEditing={setEditing}
             onOps={change(row)}
             inCard
+            quoteOf={(quote) => readableQuote(quote, cards, language)}
           />
         ))}
       </ul>

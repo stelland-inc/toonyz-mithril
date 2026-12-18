@@ -28,8 +28,9 @@ const approved = vi.fn();
 
 function Harness({ versions = true, notes }: { versions?: boolean; notes?: string[] }) {
   const records = useRc3Step3Records('proj1', true);
-  const card = cardsByScriptId(records.list).get('A');
-  return card ? <CharacterCard card={card} records={records} projectId="proj1" versions={versions} notes={notes} onApproved={approved} /> : null;
+  const cards = cardsByScriptId(records.list);
+  const card = cards.get('A');
+  return card ? <CharacterCard card={card} cards={cards} records={records} projectId="proj1" versions={versions} notes={notes} onApproved={approved} /> : null;
 }
 function show(props: { versions?: boolean; notes?: string[] } = {}) {
   window.localStorage.setItem('language_override', 'en');
