@@ -48,6 +48,11 @@ export function sameTimelineEdit(a: Rc3TimelineEdit | null | undefined, b: Rc3Ti
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
+/** The timeline that has forgotten these shots, so `restoreTimeline` adds each one again, whole, in plan order. */
+export function withoutRemoved(edit: Rc3TimelineEdit, shotIds: string[]): Rc3TimelineEdit {
+  return { ...edit, shots: (edit.shots ?? []).filter((shot) => !shotIds.includes(shot.shotId)) };
+}
+
 /** True when the editor holds the plan's own timeline: same clips, same order, nothing changed. */
 export function isUntouchedTimeline(clips: TimelineClip[], baseClips: TimelineClip[]): boolean {
   if (clips.length !== baseClips.length) return false;

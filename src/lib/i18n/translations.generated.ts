@@ -6725,6 +6725,20 @@ export const TRANSLATIONS = {
   story_reader_unread_body: { ko: "이 프로젝트에는 원작이 있지만 지금은 글을 열 수 없습니다. 다시 시도해 주세요. 계속 안 되면 원작을 다시 올려 주세요.", en: "This project has a story, but its text can't be opened right now. Try again. If it keeps failing, add the story again." },
   story_reader_unread_no_file: { ko: "원작을 불러오지 못해 프로젝트 파일을 저장하지 않았습니다. 원작을 다시 불러온 뒤 저장해 주세요.", en: "The project file was not saved, because the story could not be opened. Load the story again, then save." },
   paid_kind_picture_crop: { ko: "얼굴·세부 그림 잘라내기", en: "Cut out the face and detail pictures" },
+  rc3_video_cap_required_again: { ko: "계획을 새로 만들려면 비용 한도를 입력하세요.", en: "Enter a cost limit to make a new plan." },
+  rc3_video_error_budget_reached: { ko: "비용 한도에 닿아 만들지 않았습니다. 비용 칸에서 한도를 올린 뒤 이 클립을 다시 만드세요.", en: "Not made: the cost limit was reached. Raise the limit under Cost and then make this clip." },
+  rc3_video_limit_short: { ko: "남은 클립 {count}개에 약 {need}가 필요한데 한도까지 {left} 남았습니다.", en: "The {count} clips left need about {need}. Only {left} is left under the limit." },
+  rc3_video_limit_raise: { ko: "한도를 {amount}로 올리기", en: "Raise the limit to {amount}" },
+  rc3_video_limit_change: { ko: "한도 바꾸기", en: "Change the limit" },
+  rc3_video_limit_new: { ko: "새 한도(USD)", en: "New limit (USD)" },
+  rc3_video_limit_save: { ko: "저장", en: "Save" },
+  rc3_video_limit_cancel: { ko: "취소", en: "Cancel" },
+  rc3_video_limit_note: { ko: "한도를 저장해도 비용은 들지 않습니다. 클립을 만들기 전에는 항상 먼저 확인합니다.", en: "Saving the limit costs nothing. You are always asked before a clip is made." },
+  paid_estimate_most: { ko: "대사를 여러 번 다시 만들면 최대 {amount}까지 들 수 있습니다.", en: "Up to {amount} if a spoken line needs more tries." },
+  error_video_service_unavailable: { ko: "지금은 영상 서비스를 쓸 수 없습니다. 만들어진 것도, 청구된 것도 없습니다. 관리자에게 영상 서비스 설정을 확인해 달라고 하세요.", en: "The video service cannot be used right now. Nothing was made or charged. Ask an admin to check the video service settings." },
+  rc3_cut_taken_out: { ko: "타임라인에서 뺀 클립:", en: "Clips you took out:" },
+  rc3_cut_put_back: { ko: "{shot} 되돌리기", en: "Put back {shot}" },
+  rc3_cut_put_back_all: { ko: "모두 되돌리기", en: "Put all back" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

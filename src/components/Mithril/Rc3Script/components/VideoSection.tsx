@@ -37,6 +37,7 @@ import {
   saveRc3LineDirection,
   subscribeToRc3Clips,
   subscribeToRc3VideoPlans,
+  saveRc3PlanBudget,
 } from "../../services/firestore/rc3Runs";
 import type {
   Rc3AssetSource,
@@ -79,7 +80,8 @@ import {
   VOICE_PREPARE_FAILED,
 } from "../utils/video";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
-import { formatUsd, makeAgainEstimate, planClipsEstimate, revoiceEstimate } from "../utils/clipCost";
+import { formatUsd, makeAgainEstimate, planClipsEstimate, revoiceEstimate, sumEstimates } from "../utils/clipCost";
+import { PlanCostLimit } from "./PlanCostLimit";
 import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
 import type { Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
 import {
@@ -94,7 +96,7 @@ import { FramesNeedLook } from "./FramesNeedLook";
 import { VisualQaLine } from "./VisualQaLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { IssueList } from "./DirectionReviewRail";
-import { actionFailureText, jobFailureText } from "@/lib/credits/refusal";
+import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -179,6 +181,14 @@ const CLIP_STATUS_KEYS: Record<Rc3ClipStatus, TranslationKey> = {
 };
 
 const IN_FLIGHT: Rc3ClipStatus[] = ["submitting", "queued_for_provider", "generating"];
+
+/**
+ * Its job is running or waiting for its turn. A chain's later clips are queued with no job of their own; a queued clip
+ * that has one was started, so the page shows it as being made, offers Stop, and not a second start (the server refuses
+ * that anyway).
+ */
+const clipInFlight = (clip: Rc3Clip | undefined): boolean =>
+  Boolean(clip && (IN_FLIGHT.includes(clip.status) || (clip.status === "queued" && clip.jobId)));
 
 type ClipState = "done" | "review" | "failed" | "busy" | "waiting";
 
@@ -443,7 +453,7 @@ function ShotRow({
   const [editing, setEditing] = useState(false);
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3ClipStatus = clip?.status ?? "queued";
-  const busy = IN_FLIGHT.includes(status);
+  const busy = clipInFlight(clip);
   const currentPrompt = rc3CurrentPrompt(plan, shotId);
   const edited = promptDiffersFromModel(plan, shotId);
   // A clip made from an older prompt gets its own label; the frame label stays for the other
@@ -1106,7 +1116,7 @@ function PlanDetail({
   const shotIds = jobs.map((job) => job.shot_ids[0]);
   const clipByShot = new Map(clips.map((clip) => [clip.shotId, clip]));
   const current = isRc3VideoPlanCurrent(plan, storyboard);
-  const anyInFlight = clips.some((clip) => IN_FLIGHT.includes(clip.status));
+  const anyInFlight = clips.some(clipInFlight);
   // #998 D1, D6: the page mirrors the backend; a queued clip also blocks an edit.
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
@@ -1146,30 +1156,52 @@ function PlanDetail({
   const [audioBlocked, setAudioBlocked] = useState<string | null>(null);
   // Handoff P0 (paid): what Generate's chain makes, as rc3 create_rc3_clip_job queues it: this shot, then every later
   // shot with no clip or a failed one, skipping shots whose input changed. The paid dialog shows this number.
-  const chainShots = (from: string): number => {
+  const unmade = (id: string) => {
+    const clip = clipByShot.get(id);
+    return (!clip || clip.status === "failed") && !changedShots.has(id);
+  };
+  const chainShots = (from: string): string[] => {
     const start = shotIds.indexOf(from);
-    if (start < 0) return 1;
-    return (
-      1 +
-      shotIds.slice(start + 1).filter((id) => {
-        const clip = clipByShot.get(id);
-        return (!clip || clip.status === "failed") && !changedShots.has(id);
-      }).length
+    return start < 0 ? [from] : [from, ...shotIds.slice(start + 1).filter(unmade)];
+  };
+  // What those clips may cost, from the server's rates: the same figure the clip's own button shows.
+  const speaks = (shotIdsOfJob: string[]) =>
+    shotIdsOfJob.some((id) =>
+      direction.direction?.shots
+        .find((shot) => shot.shot_id === id)
+        ?.primary_beat_ids.some((beatId) => dialogueBeats.has(beatId))
     );
+  const estimateFor = (ids: string[]) =>
+    sumEstimates(
+      ids.map((id) => {
+        const job = jobs.find((j) => j.shot_ids[0] === id);
+        return job ? makeAgainEstimate(planConfig?.clipCost, job.request_duration_sec, speaks(job.shot_ids)) : null;
+      })
+    );
+  const withEstimate = (estimate: { low: number; high: number } | null) =>
+    estimate ? { estimate: { low: estimate.low, high: estimate.high } } : {};
+  const unmadeShots = shotIds.filter(unmade);
+  // "Not now" in the confirmation is the person's own choice: nothing went wrong, so nothing is said in red.
+  const showRefusal = (response: { success: boolean; error?: string; notReady?: Rc3NotReadyShot[] }, shotId?: string) => {
+    if (response.success || response.notReady?.length || saidNotNow(response.error)) return;
+    const text = actionFailureText(response.error);
+    setClipError(shotId ? `${shotLabel(t, shotId)}: ${text}` : text);
   };
 
   const handleGenerate = async (audioMode?: "silent_draft") => {
     if (!nextShot) return;
     setSubmitting(true);
     setClipError(null);
-    const chainCount = chainShots(nextShot);
-    const response = audioMode
-      ? await submitJob(nextShot, true, undefined, { audioMode, chainCount })
-      : await submitJob(nextShot, true, undefined, { chainCount });
+    const chain = chainShots(nextShot);
+    const response = await submitJob(nextShot, true, undefined, {
+      ...(audioMode ? { audioMode } : {}),
+      chainCount: chain.length,
+      ...withEstimate(estimateFor(chain)),
+    });
     setSubmitting(false);
     setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(actionFailureText(response.error));
+    showRefusal(response);
   };
 
   // Stop: cancel the clip job(s) in flight. The chain ends with the cancelled job, and the
@@ -1178,7 +1210,7 @@ function PlanDetail({
   const handleStop = async () => {
     setStopping(true);
     setClipError(null);
-    const inFlight = clips.filter((clip) => IN_FLIGHT.includes(clip.status) && clip.jobId);
+    const inFlight = clips.filter((clip) => clipInFlight(clip) && clip.jobId);
     const results = await Promise.all(inFlight.map((clip) => cancelJob(clip.jobId as string)));
     const failed = results.find((result) => !result.success);
     if (failed) {
@@ -1196,9 +1228,12 @@ function PlanDetail({
 
   const handleRedo = async (shotId: string) => {
     setClipError(null);
-    const response = await submitJob(shotId, false);
+    const estimate = estimateFor([shotId]);
+    const response = estimate
+      ? await submitJob(shotId, false, undefined, withEstimate(estimate))
+      : await submitJob(shotId, false);
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${actionFailureText(response.error)}`);
+    showRefusal(response, shotId);
   };
 
   // CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video; the server checks
@@ -1217,9 +1252,15 @@ function PlanDetail({
   // Audio V5: the line again, onto the clip's own render; no Seedance call.
   const handleRevoice = async (shotId: string) => {
     setClipError(null);
-    const response = await submitJob(shotId, false, { reason: "re-voiced by the PD" });
+    const reason = { reason: "re-voiced by the PD" };
+    const clip = clipByShot.get(shotId);
+    const lengthSec = clip?.durationSec ?? jobs.find((job) => job.shot_ids[0] === shotId)?.request_duration_sec ?? 0;
+    const usd = revoiceEstimate(planConfig?.clipCost, lengthSec, clip?.lipsyncDelivery?.spoken);
+    const response = usd !== null
+      ? await submitJob(shotId, false, reason, withEstimate({ low: usd, high: usd }))
+      : await submitJob(shotId, false, reason);
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${actionFailureText(response.error)}`);
+    showRefusal(response, shotId);
   };
 
   // Play-in-order: the current clips of the plan, in direction order, in one player (R8).
@@ -1264,7 +1305,7 @@ function PlanDetail({
   const clipState = (shotId: string): ClipState => {
     const clip = clipByShot.get(shotId);
     if (!clip) return "waiting";
-    if (IN_FLIGHT.includes(clip.status)) return "busy";
+    if (clipInFlight(clip)) return "busy";
     if (clip.status === "failed") return "failed";
     if (clip.status !== "done") return "waiting";
     const frame = frames.find((f) => f.shotId === shotId);
@@ -1416,6 +1457,14 @@ function PlanDetail({
                 )}
               </p>
             )}
+            {plan.status === "ready" && (
+              <PlanCostLimit
+                budgetUsd={plan.budgetUsd}
+                spentUsd={spent}
+                remaining={{ count: unmadeShots.length, usd: estimateFor(unmadeShots)?.low ?? null }}
+                onSave={(budgetUsd) => saveRc3PlanBudget(projectId, run.id, direction.id, storyboard.id, plan.id, budgetUsd)}
+              />
+            )}
           </div>
           <div className="space-y-2">
             <div className={metaLabel}>{t("rc3_video_length")}</div>
@@ -1532,12 +1581,7 @@ function PlanDetail({
           {plan.waived.length > 0 && (
             <section className="space-y-1.5 text-sm text-ink-muted">
               <span className="font-semibold">{t("rc3_video_waived")}:</span>{" "}
-              {plan.waived.map((code) => (
-                <span key={code} className="mr-2 rounded-lg px-2 py-0.5 font-mono text-xs bg-surface-overlay">
-                  {code}
-                </span>
-              ))}
-              <span className="text-xs">{t("rc3_video_waived_note")}</span>
+              <span title={plan.waived.join(", ")}>{t("rc3_video_waived_note")}</span>
             </section>
           )}
           {plan.planWarnings?.includes("SPEECH_DOES_NOT_FIT") && (
@@ -1661,11 +1705,7 @@ function PlanDetail({
                     key={shotId}
                     shotId={shotId}
                     jobId={job.job_id}
-                    hasDialogue={job.shot_ids.some((id) =>
-                      direction.direction?.shots
-                        .find((shot) => shot.shot_id === id)
-                        ?.primary_beat_ids.some((beatId) => dialogueBeats.has(beatId))
-                    )}
+                    hasDialogue={speaks(job.shot_ids)}
                     deliveryTag={plan.dialogueDelivery?.[job.job_id] ?? ""}
                     onSaveDelivery={saveDelivery}
                     lengthSec={job.request_duration_sec}
@@ -1891,7 +1931,7 @@ export function VideoSection({
     if (!response.success) {
       // #1120: a refusal that lists its shots is shown shot by shot, in sentences.
       if (response.notReady?.length) setNotReady(response.notReady);
-      else setSubmitError(actionFailureText(response.error));
+      else if (!saidNotNow(response.error)) setSubmitError(actionFailureText(response.error));
       return;
     }
     if (response.jobId) {
@@ -1934,8 +1974,14 @@ export function VideoSection({
         <div className="flex flex-wrap items-center gap-3">
           {/* Handoff §5 Step 6: never a silently disabled Plan button; an empty limit says what is needed. */}
           {approved && !capValid && (
-            <span id="video-cap-reason" role="status" className="text-sm text-status-draft" data-testid="video-cap-reason">
-              {t("rc3_video_cap_required")}
+            <span
+              id="video-cap-reason"
+              role="status"
+              className={cn("text-sm", plans.length === 0 ? "text-status-draft" : "text-ink-subtle")}
+              data-testid="video-cap-reason"
+            >
+              {/* With a plan already there, a second one is optional: a hint, not a warning. */}
+              {t(plans.length === 0 ? "rc3_video_cap_required" : "rc3_video_cap_required_again")}
             </span>
           )}
           {submitError && <span className="text-sm text-status-failed">{submitError}</span>}
@@ -1956,7 +2002,7 @@ export function VideoSection({
               className="h-9 rounded-lg px-3 text-small tabular-nums [color-scheme:dark]"
               data-testid="video-cap-input"
               data-fix-id="video-cap"
-              aria-invalid={approved && !capValid ? true : undefined}
+              aria-invalid={approved && !capValid && (plans.length === 0 || capText !== "") ? true : undefined}
               aria-describedby={approved && !capValid ? "video-cap-reason" : undefined}
             />
           </label>

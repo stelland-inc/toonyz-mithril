@@ -1120,6 +1120,26 @@ export async function saveRc3TimelineEdit(
   }
 }
 
+/** Step 6: the cost limit of a plan that exists (saved by the backend, as above). Free: nothing is made. */
+export async function saveRc3PlanBudget(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  budgetUsd: number
+): Promise<void> {
+  const response = await fetch('/api/rc3-video-request/orchestrator/budget', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, budgetUsd }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The cost limit could not be saved.');
+  }
+}
+
 /** Handoff open item: whether the export burns captions in, kept on the video plan (saved by the backend, as above). */
 export async function saveRc3Captions(
   projectId: string,

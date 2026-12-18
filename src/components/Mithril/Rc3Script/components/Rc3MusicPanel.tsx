@@ -7,6 +7,7 @@ import { Button } from '@/features/studio/StudioButton';
 import { cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
+import { jobFailureText } from '@/lib/credits/refusal';
 import type { Rc3MusicTrack } from '../../services/firestore/types';
 import { Rc3StopJob } from './Rc3StopJob';
 
@@ -137,7 +138,7 @@ export function Rc3MusicPanel({
                   {track.status === 'failed' && (
                     <span className="text-xs text-status-failed">
                       {t('rc3_music_failed')}
-                      {track.error?.message ? `: ${track.error.message}` : ''}
+                      {track.error?.message ? `: ${jobFailureText(track.error.message)}` : ''}
                     </span>
                   )}
                   {track.status === 'completed' && (

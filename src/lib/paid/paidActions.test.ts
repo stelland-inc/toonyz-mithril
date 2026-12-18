@@ -56,6 +56,13 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     expect(matchPaidRequest('/api/rc3-clip/orchestrator/submit', 'POST', JSON.stringify({ shotId: 'S1', chain: true, chainCount: 7 }))?.quantity).toBe(7);
     expect(matchPaidRequest('/api/rc3-clip/orchestrator/submit', 'POST', JSON.stringify({ shotId: 'S1', chain: true }))?.quantity ?? null).toBeNull();
     expect(matchPaidRequest('/api/rc3-clip/orchestrator/submit', 'POST', JSON.stringify({ shotId: 'S1', chain: false }))?.quantity).toBe(1);
+    // What the page worked out from the server's rate: one figure, and the most when a line may need more tries.
+    const priced = (extra: object) => matchPaidRequest('/api/rc3-clip/orchestrator/submit', 'POST', JSON.stringify({ shotId: 'S1', ...extra }));
+    expect(priced({ estimateUsd: 0.5, estimateMaxUsd: 1.5 })).toMatchObject({ estimateUsd: 0.5, estimateMaxUsd: 1.5 });
+    expect(priced({ estimateUsd: 0.5, estimateMaxUsd: 0.5 })).not.toHaveProperty('estimateMaxUsd');
+    expect(priced({})?.estimateUsd).toBeNull();
+    // Changing a plan's limit makes nothing, so it is not asked about.
+    expect(matchPaidRequest('/api/rc3-video-request/orchestrator/budget', 'PUT', JSON.stringify({ budgetUsd: 20 }))).toBeNull();
   });
 
   it('gives each Step 3 sheet its own duplicate key', () => {

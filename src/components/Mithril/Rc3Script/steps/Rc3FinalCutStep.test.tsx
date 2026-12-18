@@ -42,6 +42,7 @@ const state = vi.hoisted(() => ({
   cancelCut: vi.fn(async (_jobId: string) => ({ success: true }) as { success: boolean; error?: string }),
   cancelMusic: vi.fn(async (_jobId: string) => ({ success: true }) as { success: boolean; error?: string }),
   toast: vi.fn(),
+  finalVideoUrl: null as string | null,
   // The page's completion handler, as the orchestrator receives it (P4-C-4 drives it directly).
   onCutUpdate: null as ((cut: Rc3Cut) => void) | null,
   // Owner decision R3: the Voice Bible as it is now.
@@ -64,6 +65,7 @@ vi.mock('./useRc3Step', () => ({
     projectId: 'proj1',
     enabled: true,
     approver: null,
+    finalVideoUrl: state.finalVideoUrl,
     stageIdOf: () => 44,
     goToStage: vi.fn(),
     rc3Selection: state.selection,
@@ -206,6 +208,7 @@ beforeEach(() => {
   state.clips = [clip('SH1'), clip('SH2')];
   state.cuts = [];
   state.running = false;
+  state.finalVideoUrl = null;
   state.musicTracks = [];
   state.musicRunning = false;
   state.mutedByEditor = [];
@@ -879,6 +882,40 @@ describe('Rc3FinalCutStep final approval (#1105 R11)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('the video set before final approval is approved with the same form: its reason, and the refusal in words', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, json: async () => ({ error: 'Job 0f0f0f0f-1111 not found', code: 'not_found' }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    state.finalVideoUrl = 'https://cdn/c1.mp4';
+    state.cuts = [cutDoc('c1', { videoUrl: 'https://cdn/c1.mp4', leftOut: [{ number: 2 }] as unknown as Rc3Cut['leftOut'] })];
+    wrap();
+    fireEvent.click(screen.getByTestId('legacy-approve-c1'));
+    expect(fetchMock).not.toHaveBeenCalled(); // it used to post with no reason, be refused, and say nothing
+    fireEvent.change(screen.getByTestId('legacy-approve-reason-c1'), { target: { value: 'the missing shot is cut on purpose' } });
+    fireEvent.click(screen.getByTestId('legacy-approve-confirm-button-c1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('legacy-approve-confirm-c1').textContent).toContain(t('error_action_failed_generic'))
+    );
+    expect(screen.getByTestId('legacy-approve-confirm-c1').textContent).not.toContain('0f0f0f0f');
+    vi.unstubAllGlobals();
+  });
+
+  it('after a withdrawal the cleared project video is not offered as an earlier one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
+    vi.stubGlobal('confirm', () => true);
+    state.finalVideoUrl = 'https://cdn/c1.mp4';
+    state.cuts = [cutDoc('c1', { videoUrl: 'https://cdn/c1.mp4' })];
+    state.heads = [head('c1')];
+    const view = wrap();
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_final_withdraw')));
+    });
+    state.heads = [{ ...(head('c1') as object), current: null }];
+    view.rerender(<LanguageProvider><Rc3FinalCutStep /></LanguageProvider>);
+    expect(screen.getByTestId('final-approval-none')).toBeTruthy();
+    expect(screen.queryByTestId('final-approval-legacy')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('shows the server refusal in the confirm', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ error: 'Source changed', code: 'inputs_changed' }) })));
     state.cuts = [cutDoc('c1')];
@@ -1011,6 +1048,45 @@ describe('Rc3FinalCutStep: the timeline is kept and exported as shown (final-cut
       vi.advanceTimersByTime(2000);
     });
     expect(state.saveTimeline).not.toHaveBeenCalled();
+  });
+
+  it('a clip taken out can be put back after a reload, whole and in its place, and that is saved', async () => {
+    vi.useFakeTimers();
+    const [sh2] = savedEdit.entries;
+    state.plans = [{ ...plan('newest'), timelineEdit: { ...savedEdit, entries: [sh2] } }];
+    wrap();
+    expect(screen.getByTestId('editor').textContent).toBe('SH2');
+    expect(screen.getByTestId('timeline-taken-out').textContent).toContain(t('rc3_cut_taken_out'));
+    await act(async () => {
+      fireEvent.click(screen.getByText(interpolate(t('rc3_cut_put_back'), { shot: '#1' })));
+    });
+    const seeded = state.editorProps.initialClips as { id: string; trimIn: number; trimOut: number }[];
+    // SH2 keeps its trim.
+    expect(seeded.map((c) => [c.id, c.trimIn, c.trimOut])).toEqual([['SH1', 0, 5], ['SH2', 1, 4]]);
+    expect(screen.queryByTestId('timeline-taken-out')).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    const edit = state.saveTimeline.mock.calls[0][5] as { entries: { id: string }[]; shots: { shotId: string }[] };
+    expect(edit.entries.map((e) => e.id)).toEqual(['SH1', 'SH2']);
+    expect(edit.shots.map((s) => s.shotId)).toEqual(['SH1', 'SH2']);
+  });
+
+  it('"Not now" to the export or the music is no failure', async () => {
+    const no = { success: false, error: t('paid_cancelled_notice') };
+    state.submitJob.mockResolvedValueOnce(no as never);
+    state.submitMusic.mockResolvedValueOnce(no as never);
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    await act(async () => {
+      fireEvent.click(screen.getByText('confirm-export'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_music_make_track')));
+    });
+    expect(state.submitJob).toHaveBeenCalledTimes(1);
+    expect(state.submitMusic).toHaveBeenCalledTimes(1);
+    expect(state.toast).not.toHaveBeenCalled();
   });
 
   it('keeps the edits of unchanged clips, drops and names those of a redrawn clip, and saves the result', async () => {

@@ -104,6 +104,9 @@ ROUTES = [
     # Handoff P1: the Step 7 timeline save writes the plan, so it checks the project and its series like a submit.
     ("timeline-save", rc3_cut_jobs, "save_rc3_timeline", models.Rc3TimelineSaveRequest,
      {**_SB, "plan_id": "pl", "timeline_edit": {"version": 1, "entries": [], "shots": []}}),
+    # Step 6 check: the plan's cost limit is a write on the plan as well.
+    ("plan-budget-save", rc3_video_request_jobs, "save_rc3_plan_budget", models.Rc3PlanBudgetRequest,
+     {**_SB, "plan_id": "pl", "budget_usd": 20.0}),
 ]
 # Routes of these modules that need no project check: they read no project (the script model list). The status and
 # cancel routes act on the caller's own job (``job.user_id == user.uid``). Cut accept writes the project's final video,

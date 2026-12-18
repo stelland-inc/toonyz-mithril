@@ -5,6 +5,7 @@ Additive test lane: nothing here touches A's video job. The result is the plan d
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -20,6 +21,7 @@ from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3PlanBudgetRequest,
     Rc3PromptEditRequest,
     Rc3PromptEditResponse,
     Rc3VideoRequestJobStatusResponse,
@@ -143,6 +145,31 @@ def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -
         status_code=_EDIT_STATUS.get(code, 422),
         detail={"code": code, "message": message or code, "errors": errors or []},
     )
+
+
+@router.put("/budget")
+async def save_rc3_plan_budget(request: Rc3PlanBudgetRequest, user: AuthenticatedUser) -> dict:
+    """Change a plan's cost limit (free: nothing is made). The change is recorded on the plan with who made it."""
+    await require_project_access(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)
+    runs = get_rc3_run_service()
+    ids = (request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id)
+    plan = await runs.get_video_plan(*ids)
+    if plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "plan_not_found", "message": "This video plan no longer exists. Reload the page."},
+        )
+    await runs.update_video_plan(*ids, {
+        "budgetUsd": request.budget_usd,
+        "budgetChange": {
+            "from": plan.get("budgetUsd"),
+            "to": request.budget_usd,
+            "by": user.uid,
+            "at": datetime.now(UTC).isoformat(),
+        },
+    })
+    return {"saved": True, "budget_usd": request.budget_usd}
 
 
 @router.post("/edit", response_model=Rc3PromptEditResponse)

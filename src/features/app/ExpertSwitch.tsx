@@ -25,7 +25,7 @@ export function ExpertSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'group h-9 items-center gap-2.5 rounded-full border px-3 text-small font-medium outline-none transition-colors duration-200',
+        'group h-9 shrink-0 items-center whitespace-nowrap gap-2.5 rounded-full border px-3 text-small font-medium outline-none transition-colors duration-200',
         'focus-visible:ring-2 focus-visible:ring-brand-strong/70 disabled:cursor-not-allowed disabled:opacity-50',
         checked ? 'border-brand-strong/35 bg-brand/[0.12] text-ink' : 'border-line-strong bg-white/[0.03] text-ink-muted hover:text-ink',
         className,

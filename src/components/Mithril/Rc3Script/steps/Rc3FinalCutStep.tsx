@@ -65,9 +65,12 @@ import {
   rc3CutSubmitClips,
   restoreTimeline,
   sameTimelineEdit,
+  shotIdOf,
   timelineEditFrom,
+  withoutRemoved,
 } from '../utils/timelineEdit';
 import { useRc3VoiceProfiles } from '../hooks/useRc3VoiceProfiles';
+import { actionFailureText, jobFailureText, saidNotNow } from '@/lib/credits/refusal';
 import type { TranslationKey } from '@/lib/i18n';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
@@ -156,7 +159,7 @@ function ExportVerdict({
     setError(null);
     const result = await onAccept(cut.id, reason.trim());
     setBusy(false);
-    if (!result.success) setError(result.error ?? '');
+    if (!result.success) setError(actionFailureText(result.error));
   };
   return (
     <div className="basis-full space-y-1.5 rounded-2xl border border-line bg-white/[0.02] px-4 py-3" data-testid={`cut-verdict-${cut.id}`} data-verdict={m.verdict}>
@@ -198,10 +201,13 @@ function ApproveAsFinal({
   cut,
   foreseen,
   onApprove,
+  testIdPrefix = 'cut-approve',
 }: {
   cut: Rc3Cut;
   foreseen: { leftOut: number; stale: number };
   onApprove: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  /** The same form also stands beside the project's earlier video. */
+  testIdPrefix?: string;
 }) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -220,17 +226,17 @@ function ApproveAsFinal({
     const result = await onApprove(cut.id, reason.trim());
     setBusy(false);
     if (result.success) setOpen(false);
-    else setError(result.error ?? '');
+    else setError(actionFailureText(result.error));
   };
   if (!open) {
     return (
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid={`cut-approve-${cut.id}`}>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid={`${testIdPrefix}-${cut.id}`}>
         {t('rc3_final_approve')}
       </Button>
     );
   }
   return (
-    <div className="basis-full space-y-1.5 rounded-2xl border border-line bg-white/[0.02] px-4 py-3" data-testid={`cut-approve-confirm-${cut.id}`}>
+    <div className="basis-full space-y-1.5 rounded-2xl border border-line bg-white/[0.02] px-4 py-3" data-testid={`${testIdPrefix}-confirm-${cut.id}`}>
       {codeLines.length > 0 && <div className="text-xs text-status-draft">{codeLines.join(' · ')}</div>}
       {codeLines.length > 0 && accepted && <div className="text-xs text-ink-muted">{t('rc3_final_reason_from_accept')}</div>}
       <div className="flex flex-wrap items-center gap-2">
@@ -241,14 +247,14 @@ function ApproveAsFinal({
             placeholder={t('rc3_final_reason_placeholder')}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            data-testid={`cut-approve-reason-${cut.id}`}
+            data-testid={`${testIdPrefix}-reason-${cut.id}`}
           />
         )}
         <Button
           size="sm"
           disabled={busy || (needsReason && reason.trim().length < 10)}
           onClick={() => void confirm()}
-          data-testid={`cut-approve-confirm-button-${cut.id}`}
+          data-testid={`${testIdPrefix}-confirm-button-${cut.id}`}
         >
           {t('rc3_final_approve')}
         </Button>
@@ -303,7 +309,7 @@ function CutRow({
       {cut.status === 'failed' && (
         <span className="text-status-failed">
           {t('rc3_cut_status_failed')}
-          {cut.error?.message ? `: ${cut.error.message}` : ''}
+          {cut.error?.message ? `: ${jobFailureText(cut.error.message)}` : ''}
         </span>
       )}
       {cut.status === 'cancelled' && <span className="text-ink-subtle">{t('rc3_cut_status_cancelled')}</span>}
@@ -480,7 +486,7 @@ function FinalCut({
         toast({
           variant: 'destructive',
           title: t('rc3_cut_status_failed'),
-          description: cut.error?.message,
+          description: cut.error?.message ? jobFailureText(cut.error.message) : undefined,
         });
       }
     },
@@ -603,6 +609,10 @@ function FinalCut({
   // The PD's timeline as last edited here (saved or not), and as last saved on the plan.
   const latestEditRef = useRef<Rc3TimelineEdit | null>(null);
   const savedEditRef = useRef<Rc3TimelineEdit | null>(plan.timelineEdit ?? null);
+  // Withdrawing clears the project's video; the project this page read at load still names it.
+  const [clearedVideoUrl, setClearedVideoUrl] = useState<string | null>(null);
+  // Counts the clips put back: each one rebuilds the editor from the timeline with that clip in it.
+  const [putBacks, setPutBacks] = useState(0);
   // The editor's seed: the saved timeline over the ready clips. A shot whose draw changed loses its edits (`reset`);
   // every other shot keeps them. Computed once per seed (a plan snapshot from our own save never reseeds).
   const seed = useMemo(
@@ -613,8 +623,15 @@ function FinalCut({
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [seedKey, speedLocked]
+    [seedKey, speedLocked, putBacks]
   );
+  // A clip taken out stays out after a reload, where Undo no longer reaches it: this puts it back, whole.
+  const putBack = (shotIds: string[]) => {
+    const edit = latestEditRef.current ?? planRef.current.timelineEdit;
+    if (!edit) return;
+    latestEditRef.current = withoutRemoved(edit, shotIds);
+    setPutBacks((n) => n + 1);
+  };
   const handleClipsChange = useCallback(
     (clips: TimelineClip[]) =>
       setEdited((prev) => (prev && prev.seedKey === seedKey && prev.clips === clips ? prev : { seedKey, clips })),
@@ -687,8 +704,8 @@ function FinalCut({
     const response = await submitMusicJob({ lengthSec: rc3MusicLengthSec(timelineSec) });
     if (response.success && response.jobId) {
       pickWhenDone.current.add(response.jobId);
-    } else {
-      toast({ variant: 'destructive', title: t('rc3_music_submit_failed'), description: response.error });
+    } else if (!saidNotNow(response.error)) {
+      toast({ variant: 'destructive', title: t('rc3_music_submit_failed'), description: actionFailureText(response.error) });
     }
   };
 
@@ -727,8 +744,8 @@ function FinalCut({
     setSubmitting(false);
     if (response.success) {
       setDialogOpen(false);
-    } else {
-      toast({ variant: 'destructive', title: t('rc3_cut_submit_failed'), description: response.error });
+    } else if (!saidNotNow(response.error)) {
+      toast({ variant: 'destructive', title: t('rc3_cut_submit_failed'), description: actionFailureText(response.error) });
     }
   };
 
@@ -745,6 +762,8 @@ function FinalCut({
   const resetLabels = (seed?.reset ?? []).map(
     (shotId) => cut.timelineClips.find((c) => c.id === shotId)?.label ?? shotId
   );
+  const onTimeline = new Set(timelineClips.map((c) => shotIdOf(c.id)));
+  const takenOut = cut.timelineClips.filter((c) => !onTimeline.has(c.id));
   const latest = cuts[0] ?? null;
   const earlier = cuts.slice(1);
   const runningCut = cuts.find((c) => c.status === 'pending' || c.status === 'running') ?? null;
@@ -773,12 +792,15 @@ function FinalCut({
       })
     : null;
   const legacy =
-    legacyVideoUrl && !finals.visible.some((h) => h.current)
+    legacyVideoUrl && legacyVideoUrl !== clearedVideoUrl && !finals.visible.some((h) => h.current)
       ? {
           videoUrl: legacyVideoUrl,
-          onApprove: (() => {
+          // The form of the export's own row: it asks for the reason the server needs, and says why it was refused.
+          approve: (() => {
             const match = cuts.find((c) => c.videoUrl === legacyVideoUrl && c.status === 'completed' && isRc3CutDeliverable(c));
-            return match ? () => void approveCut(match.id, '') : undefined;
+            return match ? (
+              <ApproveAsFinal cut={match} foreseen={foreseenFor(match)} onApprove={approveCut} testIdPrefix="legacy-approve" />
+            ) : undefined;
           })(),
         }
       : null;
@@ -803,7 +825,11 @@ function FinalCut({
                 })
             : undefined
         }
-        onWithdraw={() => withdrawFinalApproval({ projectId, partIndex })}
+        onWithdraw={async () => {
+          const result = await withdrawFinalApproval({ projectId, partIndex });
+          if (result.success) setClearedVideoUrl(legacyVideoUrl);
+          return result;
+        }}
       />
 
       {/* The episode at a glance, and the export */}
@@ -900,6 +926,24 @@ function FinalCut({
             onOpenChange={setDialogOpen}
             onConfirm={(options) => void handleExport(options)}
           />
+          {takenOut.length > 0 && (
+            <div
+              className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white/[0.02] px-4 py-2.5 text-xs text-ink-muted"
+              data-testid="timeline-taken-out"
+            >
+              <span>{t('rc3_cut_taken_out')}</span>
+              {takenOut.map((c) => (
+                <Button key={c.id} variant="outline" className="h-7 px-2.5 text-xs" onClick={() => putBack([c.id])}>
+                  {interpolate(t('rc3_cut_put_back'), { shot: c.label })}
+                </Button>
+              ))}
+              {takenOut.length > 1 && (
+                <Button variant="outline" className="h-7 px-2.5 text-xs" onClick={() => putBack(takenOut.map((c) => c.id))}>
+                  {t('rc3_cut_put_back_all')}
+                </Button>
+              )}
+            </div>
+          )}
           {resetLabels.length > 0 && (
             <p
               className="rounded-2xl border border-status-draft/25 bg-status-draft/[0.08] px-4 py-2 text-xs text-status-draft"
@@ -937,7 +981,7 @@ function FinalCut({
           </div>
           <section className="overflow-hidden rounded-3xl border border-line bg-black/50 p-4 shadow-card [&_.aspect-video]:mx-auto [&_.aspect-video]:max-w-[min(100%,calc((100vh_-_22rem)*16/9))]">
             <VideoTimelineEditor
-              key={seedKey}
+              key={`${seedKey}:${putBacks}`}
               initialClips={seed?.clips ?? cut.timelineClips}
               onClipsChange={handleClipsChange}
               speedLocked={speedLocked}

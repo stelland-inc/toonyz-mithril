@@ -120,8 +120,9 @@ function PaidActionDialog({
   const estimate = info?.estimateUsd ?? null;
   const cap = info?.capUsd ?? null;
   const remaining = balance.remainingUsd;
+  const most = info?.estimateMaxUsd ?? null;
   const charge = estimate ?? cap;
-  const short = balance.loaded && remaining !== null && charge !== null && remaining < charge;
+  const short = balance.loaded && remaining !== null && charge !== null && remaining < (most ?? charge);
 
   let balanceText: string;
   if (!balance.loaded) balanceText = t("paid_balance_loading");
@@ -175,6 +176,11 @@ function PaidActionDialog({
                 <Coins aria-hidden className="mb-1 size-6 text-brand-strong/70" />
               </div>
               {charge === null && <p className="mt-3 text-caption text-ink-subtle">{t("paid_estimate_unknown_note")}</p>}
+              {most !== null && (
+                <p className="mt-3 text-caption text-ink-subtle" data-testid="paid-estimate-most">
+                  {interpolate(t("paid_estimate_most"), { amount: money(most) })}
+                </p>
+              )}
               {estimate !== null && cap !== null && (
                 <p className="mt-3 text-caption text-ink-subtle">{interpolate(t("paid_cap_line"), { amount: money(cap) })}</p>
               )}

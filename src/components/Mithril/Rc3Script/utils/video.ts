@@ -13,7 +13,7 @@ import type {
   Rc3VideoPlan,
 } from '../../services/firestore/types';
 
-import { STEP3_CHANGED } from '@/lib/credits/refusal';
+import { STEP3_CHANGED, jobFailureText } from '@/lib/credits/refusal';
 import type { Translate } from '@/lib/i18n';
 import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
 
@@ -111,9 +111,11 @@ export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
  */
 export function rc3ClipErrorText(clip: Rc3Clip | undefined, t: Translate): string | null {
   if (!clip?.error) return null;
-  if (typeof clip.error === 'string') return clip.error;
+  if (typeof clip.error === 'string') return jobFailureText(clip.error);
   if (clip.error.code === 'BALANCE_TOO_LOW') return t('credit_clip_balance_too_low');
   // Phase B review M-4: CC-3 refused the clip in the worker (an approved Step 3 record changed).
   if (clip.error.code === STEP3_CHANGED) return t('rc3_job_refused_step3_changed');
-  return clip.error.message;
+  // Step 6 check: the worker's own line names the numbers only ("Recorded cost $15.25 reached the $15.00 cap").
+  if (clip.error.code === 'BUDGET_REACHED') return t('rc3_video_error_budget_reached');
+  return jobFailureText(clip.error.message);
 }

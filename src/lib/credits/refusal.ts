@@ -100,6 +100,7 @@ export const FRIENDLY_CODE_KEYS: Record<string, TranslationKey> = {
   already_running: 'error_already_running',
   network_error: 'error_network',
   backend_unreadable: 'error_server_problem',
+  VIDEO_PROVIDER_UNAVAILABLE: 'error_video_service_unavailable',
 };
 
 /** A developer's line (fallbacks such as "Failed to submit RC3 frame job", HTTP codes, stack traces). */
@@ -107,6 +108,7 @@ export function looksTechnical(text: string): boolean {
   return (
     /^Failed to \w+/i.test(text) ||
     /^Unknown error\b/i.test(text) ||
+    /^Job [0-9a-f-]{8,} not found/i.test(text) ||
     /\bJSON\b|Internal Server Error|Bad Gateway/i.test(text) ||
     /\b(RC3|HTTP|status code|Traceback|Exception|TypeError|undefined|null)\b/.test(text) ||
     /\b[A-Z][A-Za-z]*Error\b/.test(text) ||

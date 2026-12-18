@@ -2273,6 +2273,21 @@ class Rc3VideoRequestJobSubmitRequest(BaseModel):
     auto: Rc3AutoStart | None = None
 
 
+class Rc3PlanBudgetRequest(BaseModel):
+    """Change the cost limit of a video plan that exists (step 6 check, 2026-12-18).
+
+    A clip stopped at the limit could only go on in a new plan. This changes the number alone: nothing is made, and
+    every clip still asks first.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    budget_usd: float = Field(gt=0, le=10_000, allow_inf_nan=False)
+
+
 class Rc3PromptEditRequest(BaseModel):
     """Edit one shot's video prompt, or reset to the model's (#998 D2).
 

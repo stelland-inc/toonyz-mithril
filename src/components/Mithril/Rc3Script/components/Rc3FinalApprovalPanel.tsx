@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CheckCircle, Download, ExternalLink } from 'lucide-react';
 import { Panel } from '@/features/studio/Workspace';
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
+import { actionFailureText } from '@/lib/credits/refusal';
 import { cn } from '@/ui';
 import type { Rc3FinalApproval } from '../../services/firestore/types';
 import type { FinalApprovalChange } from '../utils/finalApproval';
@@ -39,7 +40,11 @@ export interface Rc3FinalApprovalPanelProps {
   /** One chip per part. */
   parts: { n: number; state: Rc3PartApprovalState }[];
   /** `finalVideoUrl` set before final approval, with no approval of the picked part. */
-  legacy: { videoUrl: string; onApprove?: () => void } | null;
+  legacy: {
+    videoUrl: string;
+    /** The approval form of the export that made this video, when it can be approved. */
+    approve?: ReactNode;
+  } | null;
   /** Opens the run, direction, storyboard and plan the approval was made from. */
   onOpenChain?: () => void;
   onWithdraw: () => Promise<{ success: boolean; error?: string }>;
@@ -92,7 +97,7 @@ export function Rc3FinalApprovalPanel({
     setError(null);
     const result = await onWithdraw();
     setBusy(false);
-    if (!result.success) setError(result.error ?? '');
+    if (!result.success) setError(actionFailureText(result.error));
   };
 
   const changeLine = (c: FinalApprovalChange) =>
@@ -168,11 +173,7 @@ export function Rc3FinalApprovalPanel({
             <a className="underline" href={legacy.videoUrl} target="_blank" rel="noreferrer">
               {t('rc3_cut_download')}
             </a>
-            {legacy.onApprove && (
-              <Button variant="outline" size="sm" onClick={legacy.onApprove}>
-                {t('rc3_final_approve')}
-              </Button>
-            )}
+            {legacy.approve}
           </div>
         )}
 

@@ -52,6 +52,8 @@ export interface PaidActionInfo {
   endpoint: string;
   /** Total estimate for this request, or null when no reliable estimate exists. */
   estimateUsd: number | null;
+  /** The most it may cost, when that is more than `estimateUsd` (a spoken line can need several tries). */
+  estimateMaxUsd?: number;
   /** How many items the request makes (frames, clips, ...), when the body says so. */
   quantity: number | null;
   /** A cost limit carried by the request itself (video plan budget), when present. */
@@ -109,7 +111,8 @@ const RULES: Rule[] = [
     path: /^\/api\/rc3-video-request\/orchestrator\/submit$/,
     estimate: () => PAID_ESTIMATE_USD.video_plan,
   },
-  { kind: 'clips', path: /^\/api\/rc3-clip\/orchestrator\/submit$/, quantity: shotCount },
+  // The page works the clips out from the server's own rate and sends the sum, for this dialog only.
+  { kind: 'clips', path: /^\/api\/rc3-clip\/orchestrator\/submit$/, quantity: shotCount, estimate: (b) => num(b.estimateUsd) },
   { kind: 'music', path: /^\/api\/rc3-music\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.music },
   // The export lays the sound bed, Foley and voices when those are on (rc3_sound.lay_sound books the ElevenLabs
   // cost); sounds made before are reused. The cost is not known before it runs.
@@ -205,10 +208,13 @@ export function matchPaidRequest(url: string, method: string | undefined, rawBod
   const body = parseBody(rawBody);
   const rule = RULES.find((r) => r.path.test(endpoint) && (!r.when || r.when(body)));
   if (!rule) return null;
+  const estimateUsd = rule.estimate ? rule.estimate(body) : null;
+  const most = num(body.estimateMaxUsd);
   return {
     kind: rule.kind,
     endpoint,
-    estimateUsd: rule.estimate ? rule.estimate(body) : null,
+    estimateUsd,
+    ...(estimateUsd !== null && most !== null && most > estimateUsd ? { estimateMaxUsd: most } : {}),
     quantity: rule.quantity ? rule.quantity(body) : null,
     capUsd: num(body.budgetUsd) ?? num(body.capUsd),
     projectId: typeof body.projectId === 'string' ? body.projectId : null,

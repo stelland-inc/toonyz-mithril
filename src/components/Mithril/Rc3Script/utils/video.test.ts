@@ -232,7 +232,12 @@ describe('rc3ClipErrorText (#1053 S9)', () => {
     expect(rc3ClipErrorText(clip({ code: 'BALANCE_TOO_LOW', message: 'raw english' }), t)).toBe(
       'Video generation stopped because the balance is too low.'
     );
-    expect(rc3ClipErrorText(clip({ code: 'BUDGET_REACHED', message: 'cap hit' }), t)).toBe('cap hit');
+    expect(rc3ClipErrorText(clip({ code: 'BUDGET_REACHED', message: 'cap hit' }), t)).toBe(
+      translate('rc3_video_error_budget_reached', 'en')
+    );
+    expect(rc3ClipErrorText(clip({ code: 'x', message: 'moderation' }), t)).toBe('moderation');
+    // An unexpected failure keeps the exception's own line in the server's log, not on the page.
+    expect(rc3ClipErrorText(clip({ code: 'provider_error', message: 'TypeError: x is None' }), t)).not.toContain('TypeError');
     // Phase B review M-4: CC-3's refusal in the worker reads in the page's words, in either language.
     expect(rc3ClipErrorText(clip({ code: 'step3_changed', message: 'raw english' }), t)).toBe(
       translate('rc3_job_refused_step3_changed', 'en')

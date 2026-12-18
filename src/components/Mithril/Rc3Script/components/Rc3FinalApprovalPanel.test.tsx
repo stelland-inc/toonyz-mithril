@@ -115,11 +115,9 @@ describe('Rc3FinalApprovalPanel (#1105 R10, R12)', () => {
   });
 
   it('legacy: line with the old video, shown only without an approval', () => {
-    const onApprove = vi.fn();
-    panel({ approval: null, legacy: { videoUrl: 'https://cdn/old.mp4', onApprove } });
+    panel({ approval: null, legacy: { videoUrl: 'https://cdn/old.mp4', approve: <button>approve form</button> } });
     expect(screen.getByTestId('final-approval-legacy').textContent).toContain(t('rc3_final_legacy'));
-    fireEvent.click(screen.getByText(t('rc3_final_approve')));
-    expect(onApprove).toHaveBeenCalled();
+    expect(screen.getByTestId('final-approval-legacy').textContent).toContain('approve form');
     cleanup();
     panel({ legacy: { videoUrl: 'https://cdn/old.mp4' } });
     expect(screen.queryByTestId('final-approval-legacy')).toBeNull();
