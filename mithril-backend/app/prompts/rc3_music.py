@@ -26,7 +26,14 @@ RESPONSE_SCHEMA = {
 }
 
 
-def _render_brief(purposes: list[str], length_sec: int) -> str:
+TIMES_LINE = (
+    "The seconds in front of each scene say when it plays. Where the music should turn, name that second in the prompt, "
+    "and keep one theme through the whole piece. "
+)
+
+
+def _render_brief(purposes: list[str], length_sec: int, timed: bool = False) -> str:
+    """``timed`` (audit gap 10, ``rc4_music_scene_times_enabled``): the purposes carry their scene's seconds."""
     scenes = "\n".join(f"{i}. {purpose}" for i, purpose in enumerate(purposes, 1))
     return (
         "You write the brief for the background music of a short story video. "
@@ -37,7 +44,7 @@ def _render_brief(purposes: list[str], length_sec: int) -> str:
         "single underscore that follows the story's turns: name the mood at the start, how it "
         "changes where the story turns, and how it ends, in that order. Name instruments, tempo "
         "and texture in plain words. Keep it sparse and low in the mix so spoken dialogue stays "
-        "clear. Do not name any artist, band, song, film or franchise. Do not ask for vocals, "
+        f"clear. {TIMES_LINE if timed else ''}Do not name any artist, band, song, film or franchise. Do not ask for vocals, "
         "singing, lyrics, choir or spoken words. "
         f"The prompt is at most {MAX_PROMPT_CHARS} characters. "
         f"Also list the moods you used, in order, as at most {MAX_MOODS} short English words. "

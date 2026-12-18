@@ -386,6 +386,7 @@ async def voice_layer(
     *,
     on_tts: OnTts | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
+    acknowledged: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audio V6: one laid line voiced the way a lip-synced one is (Voice Bible voice, language,
     dictionary, delivery), with its word times. ``{audio, words, voiceId, profile, language}``."""
@@ -395,7 +396,8 @@ async def voice_layer(
     voice_id = await listed_voice(project_id, speaker)
     if not voice_id:
         raise ValueError(f"no voice for {speaker}")
-    voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id)
+    ack = {"acknowledged": acknowledged} if acknowledged is not None else {}
+    voice_id, profile = await choose_voice(project_id, speaker, gender, voice_id, **ack)
     voice_id, language, v3_options, _ = await voice_plan(project_id, text, voice_id, profile)
     if settings.rc3_relationships_enabled:
         # W8: an active persona or possession with its own voice speaks with it.

@@ -1770,6 +1770,38 @@ class Settings(BaseSettings):
     # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Only that next picture acts for a
     # place without a plan. In no quality profile. Off: nothing is read and every request is byte-identical.
     rc3_place_plan_enabled: bool = False
+    # --- Steps 6-7 audit · the video as one whole (2026-12-19). Append-only; every switch off by default, in no quality
+    # profile, and off sends and writes what it did before. -------------------------------------------------------------
+    # Who says each line is told to the video model: only the mouth of a person in the picture moves; a voice-over and
+    # someone out of the picture are heard with no mouth moving; and the copy of the line that 06 already wrote into its
+    # own text is taken out, so no line is asked for twice. With rc4_revoice_layers_enabled, a line the voice step lays
+    # afterwards is not asked for at all (the render keeps its room sound without an invented voice).
+    rc4_native_line_wording_enabled: bool = False
+    # The voice step after the render (CC-13) also lays the lines no visible mouth says: voice-overs and people out of the
+    # picture, alone or after the one lip-synced line, each in its approved voice (Audio V6's layering; needs
+    # rc3_dialogue_director_enabled and what CC-13 needs). It also covers a clip drawn from its references in place of
+    # its keyframe. Two people who both speak in the picture still keep "needs a listen". A line that does not fit in the
+    # clip holds the clip; nothing ships with a line missing.
+    rc4_revoice_layers_enabled: bool = False
+    # The final cut's sound where two clips meet (app/core/rc4_cut_joins.py): a fade of 0.08 s at both sides, the picture
+    # untouched; every speaking clip brought to one loudness (at most 6 dB); and, where a shared scene sound runs, each
+    # clip's own background a step lower outside its lines. ffmpeg only, $0.
+    rc4_cut_audio_joins_enabled: bool = False
+    # How two scenes meet in the final cut, from where and when they play: the same place and time is a plain cut, another
+    # place or time a 0.3 s dip through black, into or out of a dream 0.6 s; and one scene's background sound crosses over
+    # into the next (0.5 s either side). Acts with rc3_transitions_enabled and rc3_scene_graph_enabled. $0.
+    rc4_scene_joins_enabled: bool = False
+    # A glance (a detail, a look, a step closer, with nobody speaking) is planned at about 2.5 s on screen: the clip is
+    # still rendered at 4 s, the shortest there is, and the Final cut opens with it cut shorter. The planner counts the
+    # seconds on screen. Acts with rc3_duration_planner_enabled and the scene graph's transitions. $0.
+    rc4_on_screen_length_enabled: bool = False
+    # A shot that goes straight on from the one before opens on that clip's last picture only while it still looks like
+    # the picture approved for this shot (the same limit as the opening check, 0.5); else on the approved picture. Changes
+    # the owner's decision of 2026-12-15 (CC-13 Q3), so it needs the owner's yes. ffmpeg only, $0.
+    rc4_chain_match_enabled: bool = False
+    # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
+    # theme. The same two calls as before, made only when the user asks for a track.
+    rc4_music_scene_times_enabled: bool = False
 
 
 @lru_cache

@@ -75,6 +75,19 @@ def similarity_args(video: str, image: str) -> list[str]:
     ]
 
 
+def seam_args(before: str, at_before: float, after: str, at_after: float) -> list[str]:
+    """The picture ``before`` stops on (``at_before`` seconds) against the one ``after`` starts on."""
+    graph = (
+        f"[0:v]trim=end_frame=1,{_SIMILARITY_FILTER}[a];"
+        f"[1:v]trim=end_frame=1,{_SIMILARITY_FILTER}[b];[a][b]ssim"
+    )
+    return [
+        "-hide_banner", "-nostats", "-ss", f"{max(0.0, at_before):.3f}", "-i", before,
+        "-ss", f"{max(0.0, at_after):.3f}", "-i", after,
+        "-filter_complex", graph, "-an", "-f", "null", "-",
+    ]
+
+
 def parse_cuts(log: str, duration: float) -> list[float]:
     """Scene changes inside the clip, in seconds, away from both ends."""
     times = [round(float(t), 2) for t in _PTS.findall(log)]

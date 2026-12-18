@@ -866,6 +866,18 @@ def refresh_frame_prompts(
     return refreshed
 
 
+def chain_current(clip: dict[str, Any], clips: list[dict[str, Any]]) -> bool:
+    """False when the clip opened on the last frame of the clip before it (``frameMode`` ``chain``) and that clip was
+    made again since, so the two no longer meet. A clip with no recorded frame key, or whose earlier clip is gone, has
+    nothing to compare."""
+    key = clip.get("chainedFromFrameKey")
+    if clip.get("frameMode") != "chain" or not key:
+        return True
+    before = next((c for c in clips if c.get("shotId") == clip.get("chainedFrom")), None)
+    now = (before or {}).get("lastFrameKey")
+    return not now or now == key
+
+
 def clip_is_current(
     clip: dict[str, Any],
     frame: dict[str, Any],
@@ -878,6 +890,7 @@ def clip_is_current(
     picks: dict[str, str] | None = None,
     scene_texts: dict[str, dict[str, str]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
+    clips: list[dict[str, Any]] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
@@ -898,8 +911,13 @@ def clip_is_current(
 
     #1037 D9: with ``scene_texts`` the clip's ``sceneText`` (``{}`` when absent) must equal its
     shot's set now; the pinned frame is checked the same way.
+
+    With ``clips`` (the plan's clips), a clip that opened on the last frame of the clip before must still follow that
+    very frame (``chain_current``).
     """
     recorded = clip.get("providerPrompt")
+    if clips is not None and not chain_current(clip, clips):
+        return False
     if scene_texts is not None and not rc3_scene_text.current(
         clip.get("sceneText"), scene_texts.get(clip.get("shotId"))
     ):
@@ -1136,6 +1154,21 @@ def lipsync_renders(plan_doc: dict[str, Any], most: int):
 
 
 # --- Batch 13 (intent rc3-unchanged-shots-are-paid-again): clip reuse by input digest ---------
+
+def native_renders(plan_doc: dict[str, Any], frames: list[dict[str, Any]], *, references: bool, voice_after: bool):
+    """Shot id → the Seedance renders it may pay for now that the model makes the sound itself (#1041): one, and two for a
+    dialogue clip sent with voice samples, which is rendered again without them when they are refused.
+
+    ``references``: samples can be made at all (a voice key). ``voice_after`` (CC-13): a clip that opens on its keyframe
+    sends none, so only a clip that falls back to the reference mode (a character its frame was not drawn with) may."""
+    sampled = lipsync_renders(plan_doc, 2)
+    drawn = {f.get("shotId"): {r.get("assetId") for r in f.get("references") or []} for f in frames}
+    enters = {
+        j["shot_ids"][0] for j in (plan_doc.get("plan") or {}).get("jobs") or []
+        if any(a.startswith("CHAR:") and a not in drawn.get(j["shot_ids"][0], set()) for a in j.get("reference_ids") or [])
+    }
+    return lambda shot_id: sampled(shot_id) if references and (not voice_after or shot_id in enters) else 1
+
 
 REUSED_FIELDS = (
     "videoKey", "videoUrl", "dialogueAudio", "lipsyncStatus", "lipsyncReason", "lipsyncFit",

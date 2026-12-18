@@ -419,6 +419,17 @@ describe('Rc3FinalCutStep (#1017)', () => {
     expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
   });
 
+  it('names the joins where the picture may jump', () => {
+    const seam = { after: 'SH1', before: 'SH2', kind: 'continuous', similarity: 0.31, weak: true };
+    state.cuts = [
+      cutDoc('c1', { seams: [seam, { ...seam, after: 'SH2', before: 'SH3', similarity: 0.9, weak: false }] }),
+      cutDoc('c2', { seams: [{ ...seam, similarity: null, weak: false }] }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-seams-c1').textContent).toBe(interpolate(t('rc3_cut_seams_weak'), { shots: 'SH1 → SH2' }));
+    expect(screen.queryByTestId('cut-seams-c2')).toBeNull();
+  });
+
   it('shows how many vocal cues the cut laid (audio V7)', () => {
     state.cuts = [
       cutDoc('c2', { vocalLayer: { cues: 3, laid: [{ entityId: 'C_A', kind: 'pain', event: null, startSec: 1, pan: 0 }],
@@ -691,10 +702,21 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     expect(state.submitMusic).not.toHaveBeenCalled();
   });
 
-  it('a track this tab asked for is picked when it lands', async () => {
-    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+  it('the first track of a film is switched on when it lands (audit gap 10)', async () => {
+    withMusic();
     wrap();
     fireEvent.click(screen.getByTestId('music-make-track'));
+    await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
+    await act(async () => {});
+    act(() => state.onTrackUpdate?.(track('mj1')));
+    expect(state.setPlanMusic.mock.calls[0][5]).toEqual({ trackId: 'mj1', enabled: true });
+  });
+
+  it('a track this tab asked for is picked when it lands', async () => {
+    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+    state.musicTracks = [track('t0')];
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_music_new_track')));
     await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
     state.setPlanMusic.mockClear();
     act(() => state.onTrackUpdate?.(track('mj1')));

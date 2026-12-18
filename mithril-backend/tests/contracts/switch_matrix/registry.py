@@ -464,6 +464,47 @@ SWITCHES: tuple[S, ...] = (
       "scene's tension, what not to show yet) from the reading Direction already wrote"),
     S("rc3_story_repair_enabled", "C", "Audit G6: with the story review and the editor pass on, the review runs before "
       "staging and what Direction itself got wrong goes to the editor once more"),
+    # Steps 6-7 audit (2026-12-19): the video as one whole.
+    S("rc4_native_line_wording_enabled", "C", "Steps 6-7 audit: the clip says whose mouth moves for each line (a person in "
+      "the picture, a voice-over, someone out of the picture), and 06's own copy of the line is taken out",
+      # It words the line part of every voiced clip submit, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled",
+                 "rc4_revoice_layers_enabled")),
+    S("rc4_revoice_layers_enabled", "C", "Steps 6-7 audit: the voice step after the render also lays voice-overs and lines "
+      "of people out of the picture, and covers clips drawn from their references",
+      needs=("rc3_dialogue_director_enabled", "rc3_first_frame_mode_enabled", "rc4_first_frame_voiced_enabled",
+             "rc3_revoice_enabled"),
+      # Its flip turns first-frame mode on (``needs``), so it changes every clip submit, as CC-13's does.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_cut_audio_joins_enabled", "C", "Steps 6-7 audit: in the final cut every join has a short sound fade, speaking "
+      "clips are brought to one loudness, and a clip's own background steps back under a shared scene sound"),
+    S("rc4_scene_joins_enabled", "C", "Steps 6-7 audit: two scenes meet by where and when they play (plain cut, 0.3 s dip, "
+      "0.6 s for a dream) and one background sound crosses over into the next",
+      needs=("rc3_transitions_enabled", "rc3_scene_graph_enabled")),
+    S("rc4_on_screen_length_enabled", "C", "Steps 6-7 audit: a glance nobody speaks in is planned at about 2.5 s on "
+      "screen while its clip is rendered at 4 s; the planner counts the seconds on screen",
+      needs=("rc3_duration_planner_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_shot_contract_enabled", "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_chain_match_enabled", "C", "Steps 6-7 audit: a continued shot opens on the last picture of the clip before "
+      "only while it still looks like the shot's approved picture",
+      needs=("rc3_first_frame_mode_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"),
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_music_scene_times_enabled", "C", "Steps 6-7 audit: the music track's brief is told when each scene plays"),
 )
 
 
@@ -638,4 +679,11 @@ NOT_REACHED: frozenset[str] = frozenset({
     # G6: acts on the review's reply, after the Direction call a driven request ends at. Off and on:
     # tests/test_rc4_story_repair.py.
     "rc3_story_repair_enabled",
+    # Steps 6-7 audit (2026-12-19): read only by the final cut's worker (ffmpeg on finished clips), which the matrix does
+    # not drive. Off and on: tests/test_rc4_cut_joins.py (off: the same ffmpeg arguments and cut doc).
+    "rc4_cut_audio_joins_enabled",
+    "rc4_scene_joins_enabled",
+    # The same audit: read only by the music track's job, which the matrix does not drive. Off and on:
+    # tests/test_rc3_music_handler.py and tests/test_rc3_music_prompt.py.
+    "rc4_music_scene_times_enabled",
 })

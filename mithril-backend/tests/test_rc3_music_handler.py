@@ -90,7 +90,8 @@ def env(monkeypatch):
     e.job = make_job()
     e.queue = FakeQueue(e.job)
 
-    async def brief(purposes, length_sec, api_key):
+    async def brief(purposes, length_sec, api_key, **timed):
+        e.timed = timed
         e.briefs.append((purposes, length_sec))
         if e.brief_error:
             raise e.brief_error
@@ -113,6 +114,7 @@ def env(monkeypatch):
         gemini_api_key="g",
         elevenlabs_api_key="e",
         elevenlabs_music_cost_per_min=0.15,
+        rc4_music_scene_times_enabled=False,
     )
     e.settings = settings
     monkeypatch.setattr(handler, "get_settings", lambda: settings)
@@ -142,6 +144,18 @@ async def test_happy_path_writes_a_completed_track_and_books_both_calls(env):
     assert [b[0] for b in env.bookings] == ["gemini_text", "elevenlabs_music"]
     assert env.bookings[1][1] == pytest.approx(0.085)
     assert env.queue.statuses[-1] == JobStatus.COMPLETED and env.queue.failures == []
+
+
+@pytest.mark.asyncio
+async def test_the_brief_is_told_when_each_scene_plays_with_the_switch(env):
+    """Steps 6-7 audit, gap 10."""
+    await handler.process_rc3_music("music-1234567890")
+    assert env.timed == {}
+    env.settings.rc4_music_scene_times_enabled = True
+    for scene, sec in zip(env.runs.run["script"]["scenes"], (10, 24), strict=False):
+        scene["estimated_duration_sec"] = sec
+    await handler.process_rc3_music("music-1234567890")
+    assert env.timed == {"timed": True} and env.briefs[-1][0][0] == "(0-10 s) 시작"
 
 
 @pytest.mark.asyncio

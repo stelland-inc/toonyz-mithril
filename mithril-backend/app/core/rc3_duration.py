@@ -37,6 +37,10 @@ WORDS_PER_SEC = 2.6  # English
 LEAD_SEC = 0.5  # the speech onset (rc3_dialogue.ONSET_ALLOWANCE_S)
 TAIL_SEC = 0.7  # a beat after the last word
 SPEECH_LOAD_WARN = 0.65
+# Steps 6-7 audit (gap 6): a glance is on screen about this long. Its clip is still rendered at RENDER_MIN and cut shorter.
+GLANCE_MIN, GLANCE_SEC = 2, 2.5
+GLANCE_WEIGHT = 2.0  # above TARGET_WEIGHT: a glance is held longer only to reach the target's tolerance
+GLANCE_KINDS = frozenset({"insert", "reaction", "cut_in"})
 TARGET_WEIGHT = 1.5  # the cost of one second between the plan total and the target
 
 FITS, OVER, UNDER = "fits", "over_infeasible", "under"
@@ -96,6 +100,19 @@ def speech_load(script: dict[str, Any] | None, target: Any) -> dict[str, Any] | 
     }
 
 
+def glances(direction_doc: dict[str, Any], script: dict[str, Any]) -> frozenset[str]:
+    """Gap 6 (``rc4_on_screen_length_enabled``): the shots that are only a glance: a detail, a look or a step closer by
+    the staging's own label, with nobody speaking. Never a shot the next one goes straight on from: that one starts at
+    this clip's last picture."""
+    from app.core import rc3_scene_graph as sg
+
+    speech = shot_speech(direction_doc.get("direction") or {}, script)
+    into = {shot_id: sg.transition_into(direction_doc, shot_id) or {} for shot_id in speech}
+    goes_on = {t.get("previous") for t in into.values() if t.get("kind") == "continuous"}
+    return frozenset(s for s, t in into.items()
+                     if t.get("kind") in GLANCE_KINDS and not speech[s]["beats"] and s not in goes_on)
+
+
 def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:
     """E2E 2026-11-18 (L-1): the shortest whole render, from ``floor``, whose clip carries a line of ``seconds`` with
     lip sync by the clip's own rule (``rc3_dialogue.fits_duration``). Past ``RENDER_MAX`` it is the first length that
@@ -110,7 +127,7 @@ def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:
 
 def needs(
     direction: dict[str, Any], script: dict[str, Any], measured: dict[str, dict[str, Any]] | None = None,
-    shares: dict[str, float] | None = None, stretch_max: float | None = None,
+    shares: dict[str, float] | None = None, stretch_max: float | None = None, glance: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """Each shot's input to the solver, in direction order.
 
@@ -122,6 +139,8 @@ def needs(
     plan) a dialogue shot's need is also long enough for the clip to lip-sync its line, by the same rule the clip
     applies (``rc3_dialogue.fits_duration``). It was speech + 1.2 s, so a 7.2 s line got a 9 s shot whose clip can
     lip-sync only 6.3 s, and the line was laid unsynced. Without it, as before.
+
+    ``glance`` (``glances``): these shots count for about 2.5 s on screen, whatever their scene's estimate gives them.
     """
     speech = shot_speech(direction, script)
     out = []
@@ -148,11 +167,13 @@ def needs(
             "needSec": need,
             "desiredSec": round(share, 2) if share else float(need),
         })
+        if shot_id in glance and not found["beats"]:
+            out[-1].update({"glance": True, "needSec": GLANCE_MIN, "desiredSec": GLANCE_SEC})
     return out
 
 
 def _bounds(shot: dict[str, Any]) -> tuple[int, int]:
-    low = min(max(RENDER_MIN, int(shot["needSec"])), RENDER_MAX)
+    low = min(max(GLANCE_MIN if shot.get("glance") else RENDER_MIN, int(shot["needSec"])), RENDER_MAX)
     high = RENDER_MAX if shot["kind"] == "dialogue" else max(low, ACTION_MAX)
     if shot.get("floorSec"):
         # Stream C (rc4_beat_shot_allocation_enabled): a climax or resolution shot is never cut below its share.
@@ -163,7 +184,7 @@ def _bounds(shot: dict[str, Any]) -> tuple[int, int]:
 def _cost(shot: dict[str, Any], seconds: int) -> float:
     # Stream C: ``weight`` (only with the beat allocation) makes a more important shot's deviation cost more, so the
     # solver takes seconds from minor shots first. Absent, the cost is exactly as before.
-    weight = shot.get("weight", 1.0)
+    weight = shot.get("weight", 1.0) * (GLANCE_WEIGHT if shot.get("glance") else 1.0)
     return weight * abs(seconds - shot["desiredSec"]) + 0.5 * max(0, seconds - TESTED_MAX)
 
 
@@ -180,10 +201,13 @@ def solve(shots: list[dict[str, Any]], target: Any) -> dict[str, Any]:
     tol = tolerance(target)
     # Sandbox QA 2026-11-15: the scenes' shares summed to about 80 s for a 60 s target, so the closest
     # fit to them sat at the top of the tolerance (66 s). Each share is scaled to the target first.
-    wanted = sum(s["desiredSec"] for s in shots)
-    if wanted > 0:
-        scale = float(target) / wanted
-        shots = [{**s, "shareSec": s["desiredSec"], "desiredSec": round(s["desiredSec"] * scale, 2)} for s in shots]
+    # A glance keeps its length; the others share what is left.
+    held = sum(s["desiredSec"] for s in shots if s.get("glance"))
+    wanted = sum(s["desiredSec"] for s in shots) - held
+    if wanted > 0 and float(target) > held:
+        scale = (float(target) - held) / wanted
+        shots = [s if s.get("glance") else
+                 {**s, "shareSec": s["desiredSec"], "desiredSec": round(s["desiredSec"] * scale, 2)} for s in shots]
     # best[total] = (cost, lengths); built shot by shot.
     best: dict[int, tuple[float, list[int]]] = {0: (0.0, [])}
     for shot in shots:
@@ -212,7 +236,7 @@ def _record(shots, lengths, target, tol, verdict, too_long) -> dict[str, Any]:
     planned = [
         {
             **{k: s[k] for k in ("shotId", "kind", "lines", "speechSec", "speechSource", "needSec", "desiredSec")},
-            "renderSec": seconds,
+            "renderSec": max(RENDER_MIN, seconds),
             "onScreenSec": seconds,
             "truncation": False,
         }

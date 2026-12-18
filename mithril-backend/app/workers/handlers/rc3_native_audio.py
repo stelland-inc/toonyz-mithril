@@ -44,6 +44,8 @@ class NativeResult:
     stopped: str | None = None             # why a needed render was not made (veto / error)
     report: dict[str, Any] = field(default_factory=dict)
     report_key: str | None = None
+    # Where a render asked to speak nothing spoke all the same ([] = nowhere); None when nobody listened.
+    own_speech: list[dict] | None = None
 
 
 @dataclass
@@ -189,12 +191,16 @@ async def run_seedance_only(
     media: Media,
     before_regen: BeforeRegen | None = None,
     report_sink: ReportSink | None = None,
+    listen: bool = False,
 ) -> NativeResult:
     """Render once and ship Seedance's own audio as is.
 
     A refused render with voice references re-renders once without them (budget and cancel
     checked first). Captions: with lines, the audio is transcribed once for word times; a failure
-    there leaves the clip without timing, it never stops it.
+    there leaves the clip without timing, it never stops it. What was heard is compared with the
+    script (the attempt's ``cer``, which the clip's audio check reads); a difference only warns.
+    ``listen``: a render asked for no speech, because its lines are laid afterwards, is listened to
+    as well, so speech it made all the same is known (``own_speech``).
     """
     result = NativeResult(None)
     report: dict[str, Any] = {"lines": [line["text"] for line in lines], "attempts": []}
@@ -227,8 +233,17 @@ async def run_seedance_only(
             beats = [{"id": line["beat_id"], "text": line["text"]} for line in lines]
             result.dialogue_timing = lipsync_warp.beat_timing(beats, words)
             report["heard"] = " ".join(str(w.get("text", "")) for w in words)
+            said = " ".join(line["text"] for line in lines)
+            report["attempts"][-1]["cer"] = lipsync_warp.word_check(said, words, same_count=False)[1]
         except Exception:
             logger.warning("[NATIVE-AUDIO] %s caption timing failed", label, exc_info=True)
+    elif listen:
+        try:
+            words = await _transcribe(outcome.video_path, label, tmpdir, media, transcribe_fn)
+            report["heard"] = " ".join(str(w.get("text", "")) for w in words)
+            result.own_speech = [{"startSec": w["start"], "endSec": w["end"]} for w in words]
+        except Exception:
+            logger.warning("[NATIVE-AUDIO] %s could not be listened to", label, exc_info=True)
     return await _finish(result, report, report_sink, label)
 
 

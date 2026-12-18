@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.rc3_dialogue import MOUTH, NARRATION, OFF_SCREEN
+
 # Seedance takes at most 3 audio references (third-party doc claim, #1041).
 MAX_REFERENCES = 3
 
@@ -52,13 +54,28 @@ def with_sound_suffix(prompt: str, *, has_line: bool) -> str:
     return f"{prompt}; {SOUND_SUFFIX if has_line else SOUND_SUFFIX_NO_LINE}"
 
 
-def speak_lines_prompt(prompt: str, lines: list[dict[str, Any]], labels: dict[str | None, str]) -> str:
-    """The prompt names every line in order with its speaker. A code constant."""
-    spoken = "; ".join(
-        f"{labels.get(line.get('speaker') or None, NARRATOR_LABEL)} says: {{{line['text']}}}"
-        for line in lines
-    )
-    return f"{prompt}; in order, {spoken}"
+def _sourced_line(name: str, text: str, source: str) -> str:
+    """One line with whose mouth, if any, moves for it."""
+    if source == NARRATION:
+        return f"{name} in voice-over, heard only, nobody's mouth moves: {{{text}}}"
+    if source == OFF_SCREEN:
+        return f"{name}, not visible, says: {{{text}}}, nobody in the picture speaks it"
+    return f"{name} says: {{{text}}}, only {name}'s mouth moves"
+
+
+def speak_lines_prompt(prompt: str, lines: list[dict[str, Any]], labels: dict[str | None, str],
+                       sources: dict[str, str] | None = None) -> str:
+    """The prompt names every line in order with its speaker. A code constant. ``sources``
+    (``rc3_dialogue.line_sources``, rc4_native_line_wording_enabled): and whose mouth moves for it."""
+    parts = []
+    for line in lines:
+        name = labels.get(line.get("speaker") or None, NARRATOR_LABEL)
+        if sources is None:
+            parts.append(f"{name} says: {{{line['text']}}}")
+        else:
+            source = NARRATION if not line.get("speaker") else sources.get(line.get("beat_id"), MOUTH)
+            parts.append(_sourced_line(name, line["text"], source))
+    return f"{prompt}; in order, {'; '.join(parts)}"
 
 
 def audio_roster(names: list[str]) -> str:
@@ -71,11 +88,12 @@ def native_prompt(
     lines: list[dict[str, Any]],
     labels: dict[str | None, str],
     reference_names: list[str],
+    sources: dict[str, str] | None = None,
 ) -> str:
     """The prompt Seedance gets: the scene, every line with its speaker, the voice roster, sound."""
     if not lines:
         return with_sound_suffix(prompt, has_line=False)
-    text = speak_lines_prompt(prompt, lines, labels)
+    text = speak_lines_prompt(prompt, lines, labels, sources)
     if reference_names:
         text = f"{text}; {audio_roster(reference_names)}"
     return with_sound_suffix(text, has_line=True)

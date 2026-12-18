@@ -285,6 +285,7 @@ function CutRow({
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
   const deliverable = cut.status === 'completed' && isRc3CutDeliverable(cut);
   const fact = 'rounded-full border border-line bg-white/[0.03] px-2.5 py-1';
+  const weakSeams = (cut.seams ?? []).filter((s) => s.weak);
   return (
     <div
       className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-surface-raised/40 px-4 py-3.5 text-sm"
@@ -332,7 +333,7 @@ function CutRow({
         <ApproveAsFinal cut={cut} foreseen={foreseen} onApprove={onApprove} />
       )}
       {/* What the export found in the sound */}
-      {cut.status === 'completed' && (cut.soundBed || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
+      {cut.status === 'completed' && (cut.soundBed || weakSeams.length > 0 || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
         <div className="flex basis-full flex-wrap items-center gap-1.5 text-xs">
           {cut.soundBed && (
             <span className={cn(fact, cut.soundBed.mixed ? 'text-ink-muted' : 'text-status-draft')} data-testid={`cut-sound-${cut.id}`}>
@@ -359,6 +360,11 @@ function CutRow({
                     l: cut.jlCuts.overlaps.filter((o) => o.kind === 'L').length,
                   })
                 : interpolate(t('rc3_cut_jl_unmixed'), { error: cut.jlCuts.error ?? '' })}
+            </span>
+          )}
+          {weakSeams.length > 0 && (
+            <span className={cn(fact, 'text-status-draft')} data-testid={`cut-seams-${cut.id}`}>
+              {interpolate(t('rc3_cut_seams_weak'), { shots: weakSeams.map((s) => `${s.after} → ${s.before}`).join(', ') })}
             </span>
           )}
           <AudioQaLine qa={cut.audioQa} testId={`cut-audio-qa-${cut.id}`} />
@@ -535,6 +541,9 @@ function FinalCut({
   // Tracks this tab asked for: when one lands it is picked (D8). A track that lands for an
   // enabled plan with nothing picked is picked too, so a reload mid-job still ends picked.
   const pickWhenDone = useRef<Set<string>>(new Set());
+  // The first track of a film: making it is asking for music, so it is switched on as it lands (audit gap 10). Later
+  // ones only replace it, since the switch may have been turned off meanwhile.
+  const firstTrack = useRef<string | null>(null);
   const planMusic = useCallback(
     (fields: Parameters<typeof setRc3PlanMusic>[5]) =>
       setRc3PlanMusic(projectId, run.id, direction.id, storyboard.id, plan.id, fields),
@@ -546,7 +555,8 @@ function FinalCut({
       if (track.status === 'completed') {
         const current = planRef.current.music;
         if (pickWhenDone.current.delete(track.id) || (current?.enabled && !current.trackId)) {
-          void planMusic({ trackId: track.id });
+          const first = firstTrack.current === track.id;
+          void planMusic(first ? { trackId: track.id, enabled: true } : { trackId: track.id });
         }
       } else if (track.status === 'failed') {
         pickWhenDone.current.delete(track.id);
@@ -707,6 +717,7 @@ function FinalCut({
     const response = await submitMusicJob({ lengthSec: rc3MusicLengthSec(timelineSec) });
     if (response.success && response.jobId) {
       pickWhenDone.current.add(response.jobId);
+      if (!musicTracks.some((track) => track.status === 'completed')) firstTrack.current = response.jobId;
     } else if (!saidNotNow(response.error)) {
       toast({ variant: 'destructive', title: t('rc3_music_submit_failed'), description: actionFailureText(response.error) });
     }

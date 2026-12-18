@@ -1095,7 +1095,7 @@ async def carry_clips(
                     if c.get("shotId") in old_frames
                     and rc3_video.clip_is_current(
                         c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
-                        voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
+                        voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only, clips=clips,
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})
