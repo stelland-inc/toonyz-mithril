@@ -94,6 +94,21 @@ def _facts(direction, script=SCRIPT, reading=None, notes=None, brief=BRIEF):
     return [(f["shot_id"], f["code"]) for f in editor.code_facts(direction, script, brief, reading, notes)]
 
 
+def test_a_split_asked_for_at_the_most_shots_says_the_number():
+    """Paid test 2026-12-19: the editor split a long line, made one shot too many, and the paid edit was thrown away."""
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][2]["beats"][0]["text"] = "가" * 60
+
+    def detail(seconds):
+        return editor.code_facts(_direction(), script, {**BRIEF, "target_duration_sec": seconds}, None, None)[0]["detail"]
+
+    shots = len(_direction()["shots"])
+    full = next(sec for sec in range(5, 60) if editor.budget_report(_direction(), sec)["high"] == shots)
+    assert f"지금 샷은 {shots}개이고 최대 {shots}개다" in detail(full)
+    roomy = next(sec for sec in range(5, 60) if editor.budget_report(_direction(), sec)["high"] == shots + 1)
+    assert "최대 " + str(shots) + "개다" not in detail(roomy)
+
+
 def test_a_clean_draft_has_no_facts():
     assert _facts(_direction()) == []
 

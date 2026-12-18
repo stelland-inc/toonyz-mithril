@@ -73,11 +73,16 @@ def code_facts(
     timelines on): ``WATCHER_SEEN`` is a take that shows a watcher of a dream, memory or vision in a shot that does not
     place them, and ``REACTION_UNSEEN`` spares such a watcher; None: neither changes."""
     facts: list[dict[str, Any]] = []
+    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
+    # Paid test 2026-12-19: at the most shots the length allows, an edit that only split a shot was thrown away
+    # (``SHOT_BUDGET``) after it was paid for; so the numbers are said where a split is asked for.
+    full = (f" 지금 샷은 {budget['shots']}개이고 최대 {budget['high']}개다. 한 샷을 나누면 이웃한 다른 두 샷을 하나로 묶어 "
+            f"{budget['high']}개를 넘기지 않는다.") if budget and budget["shots"] >= budget["high"] else ""
     for shot_id, (count, seconds) in reading_rules.lines_too_long(direction, script).items():
         facts.append({
             "shot_id": shot_id, "code": "LINES_TOO_LONG",
             "detail": f"대사 {count}개를 말하고 반응하는 데 {seconds}초가 필요하다. 클립은 최대 {rc3_duration.TESTED_MAX}초다. "
-                      "대사 beat를 다른 샷으로 나눈다.",
+                      "대사 beat를 다른 샷으로 나눈다." + full,
         })
     for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script, watchers):
         facts.append({
@@ -105,7 +110,6 @@ def code_facts(
                 "detail": f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
             })
     facts += rc3_key_shots.weak(direction, reading)
-    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
     if budget and (budget.get("over") or budget.get("under")):
         facts.append({
             "shot_id": None, "code": "SHOT_BUDGET",
