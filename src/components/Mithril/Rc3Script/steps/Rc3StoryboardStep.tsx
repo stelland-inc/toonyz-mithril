@@ -24,7 +24,7 @@ export default function Rc3StoryboardStep() {
   }
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
-      <WorkspaceToolbar>
+      <WorkspaceToolbar slot>
       <WorkspaceTitle icon={LayoutGrid} title={t('rc3_storyboard_step_title')} />
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"

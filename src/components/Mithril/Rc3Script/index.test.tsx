@@ -31,7 +31,7 @@ const mithrilState = {
     | undefined,
   storySetupStatus: undefined as { sourceRevision?: string; step?: string; batchJobId?: string } | undefined,
   pipelineSettings: undefined as
-    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3Brief?: Record<string, unknown> }
+    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3Brief?: Record<string, unknown>; rc3BriefLog?: unknown[] }
     | undefined,
   pipelineSettingsLoaded: false,
   setPipelineSettings: (...args: unknown[]) => mockSetPipelineSettings(...args),
@@ -825,22 +825,72 @@ describe('Rc3Script page', () => {
         </LanguageProvider>
       );
 
-    it('lays the step out as settings | toolbar over the document | review, bounded from xl', async () => {
+    it('puts the script first: settings closed to one line, the review and the drafts beside the script', async () => {
       showRuns([readyRunDoc('ws-run')]);
       renderStep();
       await waitFor(() => expect(screen.getByText('WORKSPACE STORY')).toBeTruthy());
-      const workspace = screen.getByTestId('rc3-script-workspace');
-      expect(workspace.className).toContain("xl:[grid-template-areas:'left_toolbar_right'_'left_center_right']");
-      expect(workspace.className).toContain('xl:h-full');
-      const settings = screen.getByTestId('script-settings-column');
-      expect(settings.className).toContain('[grid-area:left]');
-      expect(within(settings).getByText(t('rc3_ws_brief'))).toBeTruthy();
-      expect(within(settings).getByText(t('rc3_script_runs'))).toBeTruthy();
-      // The settings and the versions each scroll inside themselves.
-      expect(within(settings).getByText(t('rc3_ws_brief')).closest('section')!.className).toContain('xl:shrink');
-      expect(screen.getByText(t('rc3_script_run')).closest('[class*="grid-area:toolbar"]')).toBeTruthy();
+      const settings = screen.getByTestId('script-settings');
+      expect(within(settings).getByRole('button', { name: new RegExp(t('rc3_settings_change')) }).getAttribute('aria-expanded')).toBe('false');
+      expect(within(settings).getByText(DEFAULT_BRIEF_FORM.style)).toBeTruthy();
       expect(screen.getByTestId('script-editor').className).toContain('[grid-area:center]');
-      expect(screen.getByTestId('script-review-column').className).toContain('[grid-area:right]');
+      const review = screen.getByTestId('script-review-column');
+      expect(review.className).toContain('[grid-area:right]');
+      expect(within(review).getByText(t('rc3_script_runs'))).toBeTruthy();
+    });
+
+    it('opens the settings before the first script', async () => {
+      showRuns([]);
+      renderStep();
+      await waitFor(() => expect(screen.getByText(t('rc3_script_no_runs'))).toBeTruthy());
+      expect(within(screen.getByTestId('script-settings')).getByRole('button', { name: new RegExp(t('rc3_settings_close')) }).getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('saves a change by itself, with what was there before, and no Apply button', async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { targetDuration: '60s', customInstruction: 'FIRST NOTES' };
+      showRuns([]);
+      const view = renderStep();
+      fireEvent.change(await screen.findByDisplayValue('FIRST NOTES'), { target: { value: 'SECOND NOTES' } });
+      expect(screen.queryByTestId('rc3-brief-apply')).toBeNull();
+      // Leaving the step at once (Next, Previous, another step) still saves it.
+      view.unmount();
+      await waitFor(() => expect(mockSetPipelineSettings).toHaveBeenCalledTimes(1));
+      const patch = mockSetPipelineSettings.mock.calls[0][0];
+      expect(patch.rc3Brief.productionConditions).toBe('SECOND NOTES');
+      expect(patch.rc3BriefLog.map((e: { brief: { productionConditions: string } }) => e.brief.productionConditions)).toEqual(['FIRST NOTES', 'SECOND NOTES']);
+    });
+
+    it('saves nothing when the producer changed nothing', async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { targetDuration: '90s', customInstruction: 'FROM SETUP' };
+      showRuns([]);
+      const view = renderStep();
+      await screen.findByDisplayValue('FROM SETUP');
+      view.unmount();
+      expect(mockSetPipelineSettings).not.toHaveBeenCalled();
+    });
+
+    it('brings back an earlier version, and writes only from the settings in use', async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      const brief = (notes: string) => ({ targetDurationSec: 60, style: 'INK', productionConditions: notes, allowVoiceover: false });
+      mithrilState.pipelineSettings = {
+        targetDuration: '60s',
+        rc3Brief: brief('NEW NOTES'),
+        rc3BriefLog: [
+          { brief: brief('OLD NOTES'), at: '2026-12-17T10:00:00.000Z', by: 'PD' },
+          { brief: brief('NEW NOTES'), at: '2026-12-18T10:00:00.000Z', by: 'PD' },
+        ],
+      };
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'j' });
+      showRuns([]);
+      renderStep();
+      fireEvent.click(await screen.findByTestId('script-settings-history'));
+      expect(screen.getAllByTestId('script-settings-version')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('button', { name: t('rc3_settings_use_again') }));
+      expect(screen.getByDisplayValue('OLD NOTES')).toBeTruthy();
+      fireEvent.click(screen.getByText(t('rc3_script_run')));
+      await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+      expect(mockSubmitJob.mock.calls[0][0].brief.production_conditions).toBe('OLD NOTES');
     });
 
     it('puts the outdated notice at the top of the document', async () => {
@@ -850,13 +900,6 @@ describe('Rc3Script page', () => {
       await waitFor(() => expect(screen.getByText('WORKSPACE STORY')).toBeTruthy());
       expect(within(screen.getByTestId('script-editor')).getByText(t('rc3_script_outdated_title'))).toBeTruthy();
       expect(screen.getByTestId('rc3-review-outdated')).toBeTruthy();
-    });
-
-    it('shows the empty state in the document cell when there is no script yet', async () => {
-      showRuns([]);
-      renderStep();
-      await waitFor(() => expect(screen.getByText(t('rc3_script_no_runs'))).toBeTruthy());
-      expect(screen.getByText(t('rc3_script_no_runs')).closest('[class*="grid-area:center"]')).toBeTruthy();
     });
 
     it("the tool page (the old workflow's projects) keeps its layout", async () => {

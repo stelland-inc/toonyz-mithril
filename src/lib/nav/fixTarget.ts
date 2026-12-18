@@ -54,7 +54,8 @@ function laidOut(el: HTMLElement): boolean {
 
 /** Show one rendered element: open its folds, scroll, focus, highlight. True when found. */
 export function revealNow(id: string, root: ParentNode = document, isShown: (el: HTMLElement) => boolean = laidOut): boolean {
-  const node = root.querySelector<HTMLElement>(fixSelector(id));
+  // A place that answers to several ids (the open frame: the failed one, the changed one) lists them in `data-fix-also`.
+  const node = root.querySelector<HTMLElement>(`${fixSelector(id)}, [data-fix-also~="${id.replace(/["\\]/g, '\\$&')}"]`);
   if (!node) return false;
   for (let el: HTMLElement | null = node; el; el = el.parentElement) {
     if (el instanceof HTMLDetailsElement && !el.open) el.open = true;
@@ -62,7 +63,11 @@ export function revealNow(id: string, root: ParentNode = document, isShown: (el:
   // Still inside a closed tab: not shown yet (the step's tab opens on the next announcement).
   if (!isShown(node)) return false;
   // Hidden tab panels and folds may need a frame to lay out before scrolling.
-  node.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  node.scrollIntoView?.({
+    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    // A panel taller than the screen shows from its top, not from its middle.
+    block: node.offsetHeight > window.innerHeight * 0.7 ? 'start' : 'center',
+  });
   const focusable = node.matches('input,select,textarea,button,[tabindex]')
     ? node
     : node.querySelector<HTMLElement>('input,select,textarea,button,[tabindex]:not([tabindex="-1"])') ?? node;
@@ -84,7 +89,11 @@ export function revealWhenReady(id: string, waitMs = WAIT_MS, isShown?: (el: HTM
   const started = Date.now();
   return new Promise((resolve) => {
     const tick = () => {
-      if (revealNow(id, document, isShown)) return resolve(true);
+      if (revealNow(id, document, isShown)) {
+        // The step may have mounted between the last announcement and now; it then still has to open the right shot.
+        announce();
+        return resolve(true);
+      }
       // The step may have mounted or loaded its rows since: ask it again to open the right tab.
       announce();
       if (Date.now() - started > waitMs) return resolve(false);

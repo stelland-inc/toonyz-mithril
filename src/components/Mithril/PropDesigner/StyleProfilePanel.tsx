@@ -11,6 +11,8 @@ interface StyleProfilePanelProps {
   projectId: string;
   profile: StyleProfile | null;
   onSave: (anchors: string[], styleRules: string) => Promise<void>;
+  /** Open from the start, where it is a page of its own. */
+  defaultOpen?: boolean;
 }
 
 const MAX_ANCHORS = 4;
@@ -19,9 +21,10 @@ export default function StyleProfilePanel({
   projectId,
   profile,
   onSave,
+  defaultOpen = false,
 }: StyleProfilePanelProps) {
   const { t } = useLanguage();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [anchors, setAnchors] = useState<string[]>(profile?.anchors ?? []);
   const [styleRules, setStyleRules] = useState(profile?.styleRules ?? "");
   const [isSaving, setIsSaving] = useState(false);

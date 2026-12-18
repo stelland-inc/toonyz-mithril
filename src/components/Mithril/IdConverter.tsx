@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { nanoid } from "nanoid";
-import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, CheckCircle2, Settings2, Replace, ArrowRight, Sparkles, Type, FileUp } from "lucide-react";
+import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, Replace, Type, FileUp } from "lucide-react";
 import { Button, ConfirmDialog, Field, NumberStepper, SegmentedControl, Select, Spinner, Textarea, cn } from "@/ui";
-import { Panel, SegmentTabs, StatusPill, WorkspaceTitle, WorkspaceToolbar } from "@/features/studio/Workspace";
+import { FollowColumn, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
@@ -160,7 +160,6 @@ function IdConverterStage() {
     refreshStorySplit,
     storySplitter,
     storyAdaptation,
-    goToNextStage,
     storySetupBlock,
     setStorySetupSaveState,
   } = useMithril();
@@ -1986,6 +1985,19 @@ function IdConverterStage() {
     }, 400);
     return () => clearTimeout(timer);
   }, [pasteKey, pasteDraft]);
+  // Leaving the step within that moment keeps the last words too.
+  const pasteDraftRef = useRef(pasteDraft);
+  pasteDraftRef.current = pasteDraft;
+  useEffect(
+    () => () => {
+      try {
+        if (pasteKey && pasteDraftRef.current) window.localStorage.setItem(pasteKey, pasteDraftRef.current);
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    [pasteKey]
+  );
   const submitPastedText = async () => {
     const used = await submitStoryText(pasteDraft, t("story_setup_pasted_name"), "paste");
     if (used) setPasteDraft("");
@@ -2010,7 +2022,6 @@ function IdConverterStage() {
   const readingPreparedText = !state.originalFullText && !!convertedText;
   const showUnread = storyUnread && hasAppliedStory && !appliedText;
   const appliedCharCount = appliedText.length;
-  const blockText = storySetupBlock && storySetupBlock !== "loading" ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
   const canContinue = storySetupBlock === null;
   const extraLength = customInstruction.length;
 
@@ -2042,6 +2053,8 @@ function IdConverterStage() {
     });
   }
 
+  const showReader = readerParts.length > 0 || showUnread || isPreparing;
+
   const statusPill = isPreparing ? (
     <StatusPill tone="running">{t("story_setup_status_preparing")}</StatusPill>
   ) : canContinue ? (
@@ -2058,35 +2071,6 @@ function IdConverterStage() {
       onDragLeave={handleDrag}
       onDrop={handleDrop}
     >
-      <WorkspaceToolbar
-        actions={
-          <>
-            <span className="hidden sm:inline-flex">
-              {failedSettings ? (
-                <SaveUndoneStatus onTryAgain={tryFailedSaveAgain} onKeepSaved={keepSavedSettings} />
-              ) : (
-                <SaveStatus state={settingsAutosave.state} pending={settingsAutosave.pending} onRetry={() => void settingsAutosave.retry()} />
-              )}
-            </span>
-            {hasAppliedStory && currentProjectId && (
-              <Button variant="secondary" size="sm" onClick={saveProject}>
-                <Download aria-hidden />
-                {t("id_converter_save_project")}
-              </Button>
-            )}
-            {(hasAppliedStory || pending) && (
-              <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} className="hover:bg-status-failed/10 hover:text-status-failed">
-                <RotateCcw aria-hidden />
-                {t("story_setup_reset")}
-              </Button>
-            )}
-          </>
-        }
-      >
-        <WorkspaceTitle icon={BookOpen} title={t("id_converter_title")} />
-        {statusPill}
-      </WorkspaceToolbar>
-
       {pending && (
         <PendingStoryNotice
           fileName={pending.fileName}
@@ -2099,12 +2083,21 @@ function IdConverterStage() {
         />
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
-        {/* Left: the story and the settings it will be adapted with */}
-        <div className="min-w-0 space-y-5">
+      {/* Until there is a story there is nothing to preview: one centred column, no empty tabs. */}
+      <div
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)] items-start gap-5",
+          showReader ? "lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]" : "mx-auto max-w-[46rem]"
+        )}
+        data-testid="story-setup-layout"
+        data-preview={showReader ? "true" : "false"}
+      >
+        {/* Left: the story and the settings it will be adapted with, in the order they are needed */}
+        <FollowColumn className="space-y-5">
           <Panel
+            data-fix-id="setup-story"
             title={t("story_setup_your_story")}
-            icon={BookOpen}
+            step={{ n: 1, done: hasAppliedStory && !isPreparing }}
             aside={
               <SegmentTabs<"text" | "file">
                 label={t("story_setup_your_story")}
@@ -2118,6 +2111,7 @@ function IdConverterStage() {
             }
             bodyClassName="space-y-5"
           >
+            {!showReader && <p className="text-small leading-relaxed text-ink-muted">{t("story_setup_start_hint")}</p>}
             <Field label={t("upload_type_label")}>
               <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
                 {uploadTypes.map(({ id, icon: Icon, title, desc }) => {
@@ -2301,6 +2295,24 @@ function IdConverterStage() {
               </dl>
             )}
 
+            {(hasAppliedStory || pending) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {statusPill}
+                <div className="ml-auto flex flex-wrap items-center gap-1">
+                  {hasAppliedStory && currentProjectId && (
+                    <Button variant="ghost" size="sm" onClick={saveProject}>
+                      <Download aria-hidden />
+                      {t("id_converter_save_project")}
+                    </Button>
+                  )}
+                  <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} className="hover:bg-status-failed/10 hover:text-status-failed">
+                    <RotateCcw aria-hidden />
+                    {t("story_setup_reset")}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {notice && <p role="status" className="rounded-2xl border border-line bg-white/[0.03] px-4 py-3 text-small text-ink-muted">{notice}</p>}
             {error && (
               <div role="alert" className="space-y-2 rounded-2xl border border-status-failed/30 bg-status-failed/10 p-4">
@@ -2335,10 +2347,11 @@ function IdConverterStage() {
           )}
 
           <Panel
+            data-fix-id="setup-settings"
             title={t("id_converter_video_config")}
-            icon={Settings2}
+            step={{ n: 2, done: videoConfigComplete }}
             aside={
-              <span className="sm:hidden">
+              <span className="shrink-0">
                 {failedSettings ? (
                   <SaveUndoneStatus onTryAgain={tryFailedSaveAgain} onKeepSaved={keepSavedSettings} />
                 ) : (
@@ -2467,11 +2480,11 @@ function IdConverterStage() {
               </div>
             )}
           </Panel>
-        </div>
+        </FollowColumn>
 
         {/* Right: the original story, as a page to read */}
+        {showReader && (
         <StoryReader
-          className="lg:sticky lg:top-[calc(var(--ws-sticky-top,0px)+0.5rem)]"
           parts={readerParts}
           activeKey={readerParts.some((part) => part.key === readerKey) ? readerKey : readerParts[0]?.key}
           onActiveKeyChange={(key) => setReaderKey(key === "pending" ? "pending" : "applied")}
@@ -2490,6 +2503,7 @@ function IdConverterStage() {
               )}
             </>
           }
+          analysisWaits={!isPreparing && state.glossary.length === 0 && splitParts.length === 0 ? t("story_reader_analysis_waits") : undefined}
           analysis={
             <StoryAnalysis
               glossary={state.glossary}
@@ -2517,29 +2531,8 @@ function IdConverterStage() {
             </div>
           }
         />
-      </div>
-
-      {/* What happens next: the script is written from the applied story (never from a draft). */}
-      <section
-        className={cn(
-          "flex flex-col gap-4 rounded-3xl border px-5 py-4 sm:flex-row sm:items-center",
-          canContinue ? "border-brand-strong/35 bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.16),rgb(var(--m-brand)/0.03))]" : "border-line bg-surface-raised/40"
         )}
-      >
-        <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", canContinue ? "bg-brand-gradient text-white shadow-glow" : "bg-white/[0.06] text-ink-muted")}>
-          {canContinue ? <Sparkles className="size-[18px]" aria-hidden /> : <CheckCircle2 className="size-[18px]" aria-hidden />}
-        </span>
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <p className="text-small font-semibold text-ink">{t("story_setup_handoff_title")}</p>
-          <p className="text-small text-ink-muted">
-            {canContinue ? (pending ? t("story_setup_handoff_pending") : t("story_setup_handoff_ready")) : blockText ?? t("story_setup_block_loading")}
-          </p>
-        </div>
-        <Button onClick={goToNextStage} disabled={!canContinue} className="w-full shrink-0 sm:w-auto">
-          {t("story_setup_continue")}
-          <ArrowRight aria-hidden />
-        </Button>
-      </section>
+      </div>
 
       <ConfirmDeleteDialog
         open={!!glossaryWarning && glossaryWarning.canRevert}

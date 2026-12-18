@@ -23,6 +23,7 @@ import type {
 } from "../services/firestore/types";
 import { isRc3CutDeliverable } from "../Rc3Script/utils/finalCut";
 import { runSourceMatch, withoutOutdated, type SourceState } from "../Rc3Script/utils/sourceVersion";
+import type { FixTarget } from "@/lib/nav/fixTarget";
 import { STORY_SETUP_BLOCK_KEYS, type StorySetupBlock } from "./gate";
 
 /**
@@ -499,6 +500,65 @@ export function rc3StepOverview(facts: Rc3StepFacts): Rc3StepOverview {
   return { status, prerequisite, episodeComplete: status.finalCut?.state === "complete" };
 }
 
+// ── Where a reason is fixed ──────────────────────────────────────────────────────────────────────────────
+
+/** The step a "do this first" reason is about. */
+const PREREQUISITE_STEP: Partial<Record<TranslationKey, Rc3StepKey>> = {
+  rc3_prereq_script: "script",
+  rc3_prereq_direction: "direction",
+  rc3_prereq_storyboard: "storyboard",
+  rc3_prereq_video: "video",
+};
+
+/** The place (`data-fix-id` / `data-fix-also`) where each reason is dealt with. A reason left out needs no one. */
+const FIX_AT: Partial<Record<TranslationKey, { step: Rc3StepKey; id: string }>> = {
+  story_setup_block_no_story: { step: "setup", id: "setup-story" },
+  story_setup_block_chapters_stale: { step: "setup", id: "setup-story" },
+  story_setup_block_split_missing: { step: "setup", id: "setup-story" },
+  story_setup_block_settings_save_failed: { step: "setup", id: "setup-settings" },
+  story_setup_block_settings_missing: { step: "setup", id: "setup-settings" },
+  rc3_status_script_none: { step: "script", id: "script-run" },
+  rc3_status_script_outdated: { step: "script", id: "script-run" },
+  rc3_status_script_failed: { step: "script", id: "script-run" },
+  rc3_status_script_waiting: { step: "script", id: "script-approve" },
+  rc3_status_sheets_missing: { step: "sheets", id: "sheets-missing" },
+  rc3_status_direction_sheets_first: { step: "sheets", id: "sheets-missing" },
+  rc3_status_direction_none: { step: "direction", id: "direction-run" },
+  rc3_status_direction_failed: { step: "direction", id: "direction-run" },
+  rc3_status_direction_outdated_script: { step: "direction", id: "direction-run" },
+  rc3_status_direction_outdated_sheets: { step: "direction", id: "direction-run" },
+  rc3_status_direction_waiting: { step: "direction", id: "direction-approve" },
+  rc3_status_storyboard_none: { step: "storyboard", id: "storyboard-run" },
+  rc3_status_storyboard_outdated: { step: "storyboard", id: "storyboard-run" },
+  rc3_status_storyboard_failed: { step: "storyboard", id: "storyboard-run" },
+  rc3_status_storyboard_frames_failed: { step: "storyboard", id: "frame:failed" },
+  rc3_status_storyboard_frames_changed: { step: "storyboard", id: "frame:changed" },
+  rc3_status_storyboard_frames: { step: "storyboard", id: "frame:open" },
+  rc3_status_video_none: { step: "video", id: "video-cap" },
+  rc3_status_video_plan_outdated: { step: "video", id: "video-cap" },
+  rc3_status_video_plan_failed: { step: "video", id: "video-cap" },
+  rc3_status_video_clips_failed: { step: "video", id: "clip:failed" },
+  rc3_status_video_clips_changed: { step: "video", id: "clip:changed" },
+  rc3_status_video_clips: { step: "video", id: "clip:open" },
+  rc3_status_final_none: { step: "finalCut", id: "final-export" },
+  rc3_status_final_parts: { step: "finalCut", id: "final-export" },
+  rc3_status_final_outdated: { step: "finalCut", id: "final-export" },
+  rc3_status_final_approve: { step: "finalCut", id: "final-exports" },
+  rc3_status_final_export_problem: { step: "finalCut", id: "final-exports" },
+};
+
+/** Where a status or a "do this first" reason is dealt with, or null when there is nothing for the producer to do. */
+export function rc3FixFor(reason: TranslationKey, overview: Rc3StepOverview | null | undefined): FixTarget | null {
+  const first = PREREQUISITE_STEP[reason];
+  if (first) {
+    // The earlier step's own state says what to do there.
+    const own = overview?.status[first]?.reason;
+    return (own && own !== reason ? rc3FixFor(own, overview) : null) ?? { stage: RC3_STEP_STAGE_IDS[first] };
+  }
+  const at = FIX_AT[reason];
+  return at ? { stage: RC3_STEP_STAGE_IDS[at.step], id: at.id } : null;
+}
+
 // ── What's left ──────────────────────────────────────────────────────────────────────────────────────────
 
 export interface Rc3ChecklistItem {
@@ -511,6 +571,8 @@ export interface Rc3ChecklistItem {
   state: Rc3StepState;
   reason: TranslationKey;
   params?: Record<string, string | number>;
+  /** Where it is dealt with; null when there is nothing to do there (a job running). */
+  fix: FixTarget | null;
 }
 
 /**
@@ -532,6 +594,7 @@ export function rc3WhatsLeft(overview: Rc3StepOverview, current: Rc3StepKey): Rc
       state: status.state,
       reason: status.reason,
       params: status.params,
+      fix: rc3FixFor(status.reason, overview),
     });
   }
   return items;

@@ -1,5 +1,6 @@
 "use client";
 
+import { FixLink } from "./StageRail";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 /**
@@ -21,18 +22,21 @@ interface PrevNextButtonsProps {
   stacked?: boolean;
   /** Set when the current stage isn't ready to advance; doubles as the tooltip. */
   nextBlockedReason?: string | null;
+  /** The smaller pair shown in the app header once the step's own row has scrolled away. */
+  compact?: boolean;
 }
 
-export function PrevNextButtons({ currentStage, firstStageId = 1, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false, nextBlockedReason = null }: PrevNextButtonsProps) {
+export function PrevNextButtons({ currentStage, firstStageId = 1, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false, nextBlockedReason = null, compact = false }: PrevNextButtonsProps) {
   const isLastStage = currentStage === lastStageId;
   const isFirstStage = currentStage === firstStageId;
   const isNextBlocked = !!nextBlockedReason;
+  const size = compact ? "h-9 text-[13px]" : "h-10 text-sm";
   return (
     <div className={stacked ? "flex flex-col gap-2 w-full" : "flex items-center gap-2"}>
       <button
         onClick={onPrev}
         disabled={isFirstStage}
-        className={`flex h-10 items-center gap-1 px-4 rounded-full font-ui text-sm font-medium border outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${stacked ? "w-full justify-center" : ""} ${
+        className={`flex ${size} items-center gap-1 ${compact ? "px-3" : "px-4"} rounded-full whitespace-nowrap font-ui font-medium border outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${stacked ? "w-full justify-center" : ""} ${
           isFirstStage
             ? "text-ink-subtle/60 border-transparent cursor-not-allowed"
             : "text-ink border-line-strong bg-white/[0.03] hover:border-brand-strong/50 hover:bg-brand-soft"
@@ -45,7 +49,7 @@ export function PrevNextButtons({ currentStage, firstStageId = 1, lastStageId, o
         onClick={isLastStage ? onFinish : onNext}
         disabled={isNextBlocked}
         title={nextBlockedReason ?? undefined}
-        className={`group flex h-10 items-center gap-1 px-5 rounded-full font-ui text-sm font-semibold outline-none transition-[filter,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-brand-strong/70 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${stacked ? "w-full justify-center" : ""} ${
+        className={`group flex ${size} items-center gap-1 ${compact ? "px-4" : "px-5"} rounded-full whitespace-nowrap font-ui font-semibold outline-none transition-[filter,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-brand-strong/70 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${stacked ? "w-full justify-center" : ""} ${
           isNextBlocked
             ? "bg-white/[0.06] text-ink-subtle cursor-not-allowed"
             : "bg-brand-gradient text-white shadow-glow hover:brightness-110"
@@ -59,12 +63,12 @@ export function PrevNextButtons({ currentStage, firstStageId = 1, lastStageId, o
 }
 
 /** Why Next is disabled, as text next to the buttons (it used to be a tooltip only). */
-export function NextBlockedNote({ reason, className = "" }: { reason?: string | null; className?: string }) {
+export function NextBlockedNote({ reason, className = "", onFix }: { reason?: string | null; className?: string; /** Opens the place where it is dealt with. */ onFix?: () => void }) {
   if (!reason) return null;
   return (
     <p role="status" className={`flex min-w-0 items-center gap-2 font-ui text-small text-ink-muted ${className}`}>
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-status-draft" />
-      <span className="truncate" title={reason}>{reason}</span>
+      {onFix ? <FixLink onClick={onFix} text={reason} className="hover:text-ink" /> : <span className="truncate" title={reason}>{reason}</span>}
     </p>
   );
 }

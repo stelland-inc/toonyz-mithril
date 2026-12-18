@@ -237,6 +237,58 @@ describe('the page switch (step3Records)', () => {
   });
 });
 
+describe('cards before drawings (owner, 18 Dec 2026)', () => {
+  const person = {
+    recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,
+    waiting: ['record'], approvedParts: [],
+    content: { recordKey: 'chr_hayun', kind: 'person', names: { display: { en: 'Hayun' }, aliases: [] }, role: null, shared: {}, visualReference: null, behaviour: {}, states: [] },
+  };
+  const answer = (records: unknown[], change = true) =>
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
+      String(url).includes('rc3-step3-records')
+        ? new Response(JSON.stringify({ records, more: false, questions: [], available: { read: true, change, approve: false, answer: false } }), { status: 200 })
+        : new Response('{}', { status: 200 })
+    );
+  const drawings = async () =>
+    within(await screen.findByTestId('step3-character-views')).getByRole('button', { name: new RegExp(t('rc3_step3_view_drawings')) }) as HTMLButtonElement;
+
+  it('nothing drawn and a card still open: the drawings are locked, and the note opens that card', async () => {
+    answer([person]);
+    show(serverConfig(false, true));
+    expect((await screen.findByTestId('step3-drawings-locked')).textContent).toContain('Hayun');
+    expect((await drawings()).disabled).toBe(true);
+  });
+
+  it('a project that has drawings already is never shut out of them', async () => {
+    answer([person]);
+    show(serverConfig(false, true));
+    cleanup();
+    page.rows = [{ ...ROWS[0], imageRef: 'https://cdn/h.png' }, ...ROWS.slice(1)];
+    render(
+      <LanguageProvider>
+        <Rc3SheetsStep />
+      </LanguageProvider>
+    );
+    expect((await drawings()).disabled).toBe(false);
+    expect(screen.queryByTestId('step3-drawings-locked')).toBeNull();
+  });
+
+  it('someone who may not fill the cards in is not stopped by them', async () => {
+    answer([person], false);
+    show(serverConfig(false, true));
+    await waitFor(async () => expect((await drawings()).disabled).toBe(false));
+  });
+
+  it('a project the records are not for (403) shows its drawings alone', async () => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
+      String(url).includes('rc3-step3-records') ? new Response(JSON.stringify({ detail: 'forbidden' }), { status: 403 }) : new Response('{}', { status: 200 })
+    );
+    show(serverConfig(false, true));
+    await waitFor(() => expect(screen.queryByTestId('step3-character-views')).toBeNull());
+    expect(screen.getByRole('navigation', { name: t('rc3_sheets_title') })).toBeTruthy();
+  });
+});
+
 describe('the cast side by side (S3-207, G-03), on the same switch', () => {
   const HAYUN = {
     recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,

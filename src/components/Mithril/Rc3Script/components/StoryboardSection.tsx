@@ -5,7 +5,8 @@ import { STEP3_CHANGED } from "@/lib/credits/refusal";
 import { Rc3Progress } from "./Rc3Progress";
 import { AlertCircle, AlertTriangle, CheckCircle, Clock, Cpu, ExternalLink, ImageIcon, LayoutGrid, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { cn } from "@/ui";
-import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { Disclosure, FollowColumn, Panel, ReviewPanel, StatusDot, StatusPill, ToolbarRow, type StatusTone } from "@/features/studio/Workspace";
+import { showBelow, useFixReveal } from "@/lib/nav/useFixReveal";
 import { entityLabels, spellId } from "../utils/entityLabels";
 import { shotLabel, shotShortLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
@@ -441,7 +442,7 @@ function FrameCard({
               {showFollowing && laterShots.length > 0 && (
                 <Button
                   variant="outline"
-                  className="gap-2"
+                  className="h-auto min-h-10 max-w-full gap-2 whitespace-normal py-2 text-left"
                   onClick={() => onRedraw(shotId, true)}
                   disabled={busy || redrawing || heldBy.length > 0 || onHold}
                   title={interpolate(t("rc3_storyboard_redraw_following_hint"), { shots: laterShots.map((id) => shotLabel(t, id)).join(", ") })}
@@ -944,6 +945,20 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
       setUseAnywayState("failed");
     }
   };
+  // "2 pictures failed" and the like, clicked anywhere in the studio, open the first such frame here.
+  const frameFor = (id: string) => {
+    const at = (state: FrameState) => boardFrames.find((f) => frameState(f.shot_id) === state)?.shot_id;
+    if (id === "frame:failed") return at("failed");
+    if (id === "frame:changed") return boardFrames.find((f) => frameState(f.shot_id) === "review" && frameOf(f.shot_id)?.approval)?.shot_id ?? at("review");
+    if (id === "frame:open") return at("review") ?? firstOpen?.shot_id;
+    return undefined;
+  };
+  useFixReveal((id) => {
+    if (!id.startsWith("frame:")) return;
+    const shotId = frameFor(id);
+    if (!shotId) return false;
+    setOpenShotId(shotId);
+  });
   const showFrame = (shotId: string) => {
     setOpenShotId(shotId);
     setTimeout(() => document.querySelector(`[data-frame-card="${shotId}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 0);
@@ -965,6 +980,9 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const acceptedErrors = new Set(direction.approval?.override?.codes ?? []);
   const step4First = (direction.checkErrors ?? []).some((code) => code.startsWith("FACT:") && !acceptedErrors.has(code));
   const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
+  // Notes alone never stop the work: they fold to one line, so the frames are what the page opens on.
+  const reviewIsQuiet =
+    !autoError && factTasks.length === 0 && !storyboard.error && shownCheckErrors.length === 0 && storyboard.status !== "review" && !stale && !frameError;
   const reviewHasContent = Boolean(
     autoError ||
       factTasks.length > 0 ||
@@ -1044,7 +1062,16 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
 
       {/* Review: problems, notes and the way past a review */}
       {reviewHasContent && (
-      <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
+      <ReviewPanel
+        title={t("rc3_ws_checks")}
+        icon={ShieldCheck}
+        quiet={reviewIsQuiet}
+        aside={
+          reviewIsQuiet && storyboard.issues.length > 0 ? (
+            <span className="text-[12px] font-medium text-status-draft">{interpolate(t("rc3_review_notes_count"), { n: storyboard.issues.length })}</span>
+          ) : undefined
+        }
+      >
         <div className="space-y-4">
           {autoError && (
             <div role="alert" className="text-sm text-status-failed">
@@ -1100,7 +1127,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               onRepair={(shotId, action, reason) => bindingApi.bind(shotId, action, reason)}
             />
           )}
-          <IssueList title={t("rc3_storyboard_issues")} issues={storyboard.issues} />
+          <IssueList title={t("rc3_storyboard_issues")} issues={storyboard.issues} onOpenShot={showGrid ? showFrame : undefined} />
           <ReviewContinue
             kind="storyboard"
             status={storyboard.status}
@@ -1120,14 +1147,13 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
           )}
           {frameError && <p className="text-sm text-status-failed">{frameError}</p>}
         </div>
-      </Panel>
+      </ReviewPanel>
       )}
 
       {showGrid && !stale && <KeyframeStartPanel api={keyframes} onOpenShot={showFrame} />}
 
       {showGrid && storyboard.storyboard && (
         <section className="space-y-4">
-          {editable && <p className="px-1 text-sm text-ink-muted">{t("rc3_storyboard_edit_intro")}</p>}
           {editable && editApi.conflict && (
             <div role="alert" className="rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-3 text-sm text-status-draft">
               {t("rc3_storyboard_edit_conflict")}
@@ -1163,6 +1189,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   {t("rc3_storyboard_frames")}
                 </span>
               </h3>
+              {editable && <p className="px-2 pb-3 text-[13px] leading-relaxed text-ink-subtle">{t("rc3_storyboard_edit_intro")}</p>}
               <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 2xl:grid-cols-4">
                 {boardFrames.map((storyboardFrame) => {
                   const shotId = storyboardFrame.shot_id;
@@ -1178,7 +1205,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                         aria-pressed={active}
                         aria-label={`${shotLabel(t, shotId)}, ${stateText(state)}`}
                         title={shotId}
-                        onClick={() => setOpenShotId(shotId)}
+                        onClick={() => {
+                          setOpenShotId(shotId);
+                          showBelow("frame:open");
+                        }}
                         className={cn(
                           "group relative block aspect-video w-full overflow-hidden rounded-2xl border bg-black/50 outline-none transition-[border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/60",
                           active ? "border-brand-strong shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.45)]" : "border-line hover:border-white/25"
@@ -1208,7 +1238,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
             </nav>
 
             {/* The open frame. Every frame stays mounted (as before); only the open one is shown. */}
-            <ul className="min-w-0 xl:sticky xl:top-[var(--ws-sticky-top,0px)] xl:max-h-[calc(100vh-16rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
+            <FollowColumn from="xl" data-fix-also="frame:open frame:changed frame:failed">
+              <ul className="min-w-0">
               {boardFrames.map((storyboardFrame) => (
                 <FrameCard
                   key={storyboardFrame.shot_id}
@@ -1246,6 +1277,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                 />
               ))}
             </ul>
+            </FollowColumn>
           </div>
 
           {((editable && storyboard.edited) || (storyboard.edits?.length ?? 0) > 0) && (
@@ -1428,9 +1460,9 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
 
   return (
     <section className="space-y-5" data-testid="storyboard-section">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-surface-raised/30 px-5 py-3.5 shadow-card">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h4 className="text-small font-semibold text-ink">{t("rc3_storyboard_title")}</h4>
+      <ToolbarRow>
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h4 className="text-small font-medium text-ink-muted">{t("rc3_storyboard_title")}</h4>
           {storyboards.length > 0 && (
             <div role="group" aria-label={t("rc3_storyboard_list")} className="flex flex-wrap gap-1.5">
               {storyboards.map((storyboard, index) => {
@@ -1466,15 +1498,16 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
               {t("rc3_storyboard_cancel")}
             </Button>
           )}
-          <Button variant={storyboards.length === 0 ? "default" : "outline"} className="gap-2" onClick={() => handleRun()} disabled={!canRun}>
+          <Button variant={storyboards.length === 0 ? "default" : "outline"} className="gap-2" data-fix-id="storyboard-run" onClick={() => handleRun()} disabled={!canRun}>
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
             {submitting ? t("rc3_storyboard_running") : t("rc3_storyboard_run")}
           </Button>
         </div>
-      </div>
+      </ToolbarRow>
 
       {/* What "Make the storyboard" does and does not do, before it is pressed. */}
-      <p className="px-1 text-sm text-ink-muted" data-testid="storyboard-text-only">
+      {/* With one already made, making another is optional: said to the button's reader, and by the yes it asks for. */}
+      <p className={storyboards.length > 0 ? "sr-only" : "px-1 text-sm text-ink-muted"} data-testid="storyboard-text-only">
         {typeof config?.storyboardUsd === "number"
           ? interpolate(t("rc3_storyboard_text_only_cost"), { cost: formatSpendLabel(config.storyboardUsd, t("credit_unit")) })
           : t("rc3_storyboard_text_only")}

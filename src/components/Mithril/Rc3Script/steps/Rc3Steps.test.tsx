@@ -545,8 +545,8 @@ describe('RC3 stepper steps', () => {
       expect(mounted).toEqual(['room-review-mock-bgDoc1', 'room-review-mock-bgDoc2']);
       expect(screen.getByTestId('room-review-mock-bgDoc1').getAttribute('data-project')).toBe('proj1');
       // the rest of the rows is unchanged: names, Draw buttons and the drawn count
-      expect(screen.getByText('Cafe')).toBeTruthy();
-      expect(screen.getByText('Park')).toBeTruthy();
+      expect(screen.getByText('Cafe', { selector: 'span' })).toBeTruthy();
+      expect(screen.getByText('Park', { selector: 'span' })).toBeTruthy();
       expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 1, total: 4 }))).toBeTruthy();
     });
   });
