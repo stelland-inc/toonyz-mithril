@@ -15,7 +15,7 @@ import copy
 from typing import Any
 
 from app.core import rc3_direction_reading as reading_rules
-from app.core import rc3_duration, rc3_watchers
+from app.core import rc3_duration, rc3_key_shots, rc3_watchers
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_shot_budget import budget_report
@@ -68,7 +68,7 @@ def code_facts(
     the shots' takes, when the direction has them.
 
     ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``WATCHER_SEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``,
-    ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
+    ``KEY_WEAK`` (G4, ``rc3_key_shots.weak``), ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
     (STEP4_FINAL_QUALITY_REPORT.md). ``watchers`` (CD-104, ``rc3_watchers.Watchers``; the job passes them only with the
     timelines on): ``WATCHER_SEEN`` is a take that shows a watcher of a dream, memory or vision in a shot that does not
     place them, and ``REACTION_UNSEEN`` spares such a watcher; None: neither changes."""
@@ -104,6 +104,7 @@ def code_facts(
                 "shot_id": shot["shot_id"], "code": "KEY_CROWDED",
                 "detail": f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
             })
+    facts += rc3_key_shots.weak(direction, reading)
     budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
     if budget and (budget.get("over") or budget.get("under")):
         facts.append({
@@ -111,6 +112,14 @@ def code_facts(
             "detail": f"샷 {budget['shots']}개. 목표 {budget['targetSec']}초에는 {budget['low']}~{budget['high']}개.",
         })
     return facts
+
+
+def knowledge_facts(warnings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Direction's own continuity warnings (``rc4_continuity`` ``check_direction``: acting that plays a fact before the
+    character learns it) as facts the editor can act on (audit G6, 2026-12-19)."""
+    return [{"shot_id": w.get("ref"), "code": w["code"],
+             "detail": f"{(w.get('message') or {}).get('ko', '')} 이 샷의 연기를 그 사실을 아직 모르는 사람으로 쓴다."}
+            for w in warnings]
 
 
 # --------------------------------------------------------------------------- the call

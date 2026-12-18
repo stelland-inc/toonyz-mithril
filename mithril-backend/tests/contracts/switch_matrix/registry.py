@@ -458,6 +458,8 @@ SWITCHES: tuple[S, ...] = (
       "upstream"),
     S("rc4_cast_gate_enabled", "C", "Audit G1a: with the fact gate off, a shot whose person is not approved, or whose "
       "sheet shows another version of them, is held before 05 and before its keyframe is paid for"),
+    S("rc4_shot_intent_enabled", "C", "Audit G5: 05 is sent shot_intent (the moments that must land, their effect, the "
+      "scene's tension, what not to show yet) from the reading Direction already wrote"),
 )
 
 
@@ -626,4 +628,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Direction and storyboard audit G1a (2026-12-19): the people-only check acts where the Step 3 records can be read and
     # the whole fact gate is off, which no driven request has. Off and on: tests/test_rc4_cast_gate.py.
     "rc4_cast_gate_enabled",
+    # G5: acts where the direction has a reading, which no driven request has. Off and on: tests/test_rc3_key_shots.py.
+    "rc4_shot_intent_enabled",
 })

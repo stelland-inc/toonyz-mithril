@@ -1555,6 +1555,12 @@ class Settings(BaseSettings):
     # nothing is read or written (tests/test_rc4_cast_gate.py).
     rc4_cast_gate_enabled: bool = False
 
+    # Direction and storyboard audit G5 (2026-12-19): 05 is sent ``shot_intent``, one line per shot from the reading
+    # Direction already wrote (is this a moment that must land, its effect, the scene's tension, why this camera, what
+    # not to show yet), with its block (app/prompts/rc4_shot_intent.py). No new call. Off, or a direction with no
+    # reading: the 05 request is unchanged (tests/test_rc3_key_shots.py).
+    rc4_shot_intent_enabled: bool = False
+
     # Fact authority, Slice 4 (owner brief 2026-12-13, "structured prompt compiler"): with the fact gate on and the
     # shot's approved layout planned, every keyframe and clip request is compiled as a render contract
     # (app/core/rc4_render_contract.py): approved facts (LOOK, WORLD/SCALE, story state) and shot instructions (first

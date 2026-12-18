@@ -521,6 +521,7 @@ async def _editor_pass(
     watchers: "rc3_watchers.Watchers | None" = None,
     approved_facts: dict[str, Any] | None = None,
     narrative: dict[str, Any] | None = None,
+    story_facts: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None,
 ) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
     """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
 
@@ -529,6 +530,7 @@ async def _editor_pass(
     ``watchers`` (CD-104): measured into the facts of the draft and of the edit alike (``code_facts``); None or empty:
     the facts are exactly as before. ``narrative`` (Stream C): the ``beat_plan`` / ``story_continuity`` fields 03 was
     sent, sent to the editor too with their blocks; None or empty: the editor's request is exactly as before.
+    ``story_facts`` (G6): what the continuity check finds in a direction, measured on the draft and the edit alike.
     """
     seeing = {"watchers": watchers} if watchers else {}
     script, brief = run["script"], run.get("brief")
@@ -539,7 +541,7 @@ async def _editor_pass(
         draft_direction, _, draft_errors = checked(reply["payload"])
         facts = rc3_direction_editor.code_facts(
             draft_direction, script, brief, reading, split.notes if split is not None else [], **seeing
-        )
+        ) + (story_facts(draft_direction) if story_facts is not None else [])
         record.update({"facts": facts, "factsAfter": facts})
 
         async def keep_status(fields: dict[str, Any]) -> None:
@@ -585,7 +587,8 @@ async def _editor_pass(
         if payload is not None:
             edited_direction, _, edited_errors = checked(payload)
             edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes,
-                                                           **seeing)
+                                                           **seeing) + (
+                story_facts(edited_direction) if story_facts is not None else [])
         outcome, reason = rc3_direction_editor.choose(
             edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
             edited_facts=edited_facts,
@@ -1402,6 +1405,14 @@ async def process_rc3_direction(job_id: str) -> dict:
             )
             return linked, repairs, errors
 
+        def story_facts(drafted: dict[str, Any]) -> list[dict[str, Any]]:
+            """G6: the continuity findings of a direction, so the editor can fix them (advice: an error finds none)."""
+            try:
+                return rc3_direction_editor.knowledge_facts(continuity_reader.check_direction(drafted))
+            except Exception:  # noqa: BLE001 - advice only; never costs the paid direction
+                logger.warning(f"[RC3-DIRECTION] {job_id}: continuity not checked before the edit", exc_info=True)
+                return []
+
         # Step 4 editor pass: only a direction marked for it. A second call edits the draft; the draft is kept when the
         # call fails or the edit breaks a check the draft passed.
         editor_fields: dict[str, Any] = {}
@@ -1411,6 +1422,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 provider_id=provider_id, model=model, api_key=api_key, **seeing,
                 **({"approved_facts": approved_facts} if approved_facts is not None else {}),
                 **({"narrative": narrative_extra} if narrative_extra else {}),
+                **({"story_facts": story_facts} if continuity_reader is not None else {}),
             )
             issues = reply["issues"]
         direction, acting_repairs, check_errors = checked(reply["payload"])

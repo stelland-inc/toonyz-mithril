@@ -24,6 +24,7 @@ from app.core import (
     rc3_env_config,
     rc3_handoff_carry,
     rc3_identity,
+    rc3_key_shots,
     rc3_scene_graph,
     rc3_scene_text,
     rc3_step3_access,
@@ -40,6 +41,7 @@ from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts import rc3_shot_facts as facts_prompts
 from app.prompts import rc3_step3_planning as planning_prompts
+from app.prompts import rc4_shot_intent
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
@@ -358,6 +360,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             template = facts_prompts.door_block(template)
             if rc3_door_hands_off.in_facts(payload.get("shot_facts")):
                 template = facts_prompts.hands_off(template)  # hands off the door: what blocked_with means
+        # G5 (rc4_shot_intent_enabled): the moments Direction says must land, shot by shot, with their block, last. No
+        # reading on the direction: nothing is sent.
+        if settings.rc4_shot_intent_enabled and (intent := rc3_key_shots.shot_intent(direction_doc)):
+            payload = {**payload, rc3_key_shots.FIELD: intent}
+            template = rc4_shot_intent.storyboard(template)
         # Fact authority, Slice 1 (rc4_fact_gate_enabled): each shot's places, people and objects against the owner's
         # approvals, and Direction's words against them, before 05 is paid for. A hold stops the job here as CD-109's
         # errors do: the storyboard is left in review with ``factGate`` (its tasks, by the step that owns each fact) and
