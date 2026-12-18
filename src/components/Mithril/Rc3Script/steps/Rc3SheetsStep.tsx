@@ -37,7 +37,7 @@ import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
 import { useCharacterFlow } from '../hooks/useCharacterFlow';
-import { CharacterCard } from '../components/CharacterCard';
+import { CharacterCard, type HiddenFace } from '../components/CharacterCard';
 import { CharacterCardsBar } from '../components/CharacterCardsBar';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
 import { usePicturePins } from '../hooks/usePicturePins';
@@ -47,13 +47,14 @@ import { step3EffectsOf, type Step3DirectionState } from '@/lib/rc4/step3Impact'
 import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { alikeNotes } from '../utils/step3AlikeNotes';
 import { openFields } from '../utils/step3Cards';
+import { hiddenFaces } from '../utils/hiddenFace';
 import { useExpertMode } from '@/features/app/hooks';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { ConnectedPlaces } from '../components/ConnectedPlaces';
 import { PlacePlanCard, plannedPlace } from '../components/PlacePlanCard';
 import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
-import { personViews, textIn } from '../utils/step3Records';
+import { personName, personViews, textIn } from '../utils/step3Records';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -230,7 +231,57 @@ export default function Rc3SheetsStep() {
     sheets,
     fromCards: recordsOn && config?.sheetFromRecord === true,
     forDraw: identityOn ? identity.forDraw : undefined,
+    onApproved: identityOn ? (ids) => keepHidden(ids) : undefined,
   });
+  // A face the script keeps from the viewer stays hidden in every picture once its card is approved, unless the person
+  // says on the card that it may be shown.
+  const [faceShown, setFaceShown] = useState<ReadonlySet<string>>(new Set());
+  const hiddenInScript = useMemo(
+    () => hiddenFaces(scenesOf(up.run?.script), (id) => {
+      const known = flow.cards.get(id);
+      return (known && personName(known.person.record, 'ko')) || undefined;
+    }),
+    [up.run?.script, flow.cards]
+  );
+  const identityRecordOf = (id: string) =>
+    identityOn && identity.listProject === step.projectId ? (identity.list?.records?.[id] ?? null) : undefined;
+  const saveFace = async (id: string, hidden: boolean): Promise<boolean> => {
+    const saved = identityRecordOf(id);
+    if (saved === undefined || isFaceHidden(saved) === hidden) return true;
+    const others = (saved?.constraints ?? []).filter((c) => c.kind !== 'face_hidden');
+    return identity.saveRecord(
+      id,
+      {
+        inheritsFrom: saved?.inheritsFrom ?? null,
+        ageNote: saved?.ageNote ?? '',
+        constraints: hidden ? [...others, { kind: 'face_hidden' }] : others,
+      },
+      saved?.version ?? 0
+    );
+  };
+  async function keepHidden(ids: string[]) {
+    for (const id of ids) if (hiddenInScript.has(id) && !faceShown.has(id)) await saveFace(id, true);
+  }
+  const hiddenFaceOf = (id: string, done: boolean): HiddenFace | undefined => {
+    const saved = identityRecordOf(id);
+    const quote = hiddenInScript.get(id) ?? '';
+    if (saved === undefined || (!quote && !isFaceHidden(saved))) return undefined;
+    return {
+      quote,
+      hidden: isFaceHidden(saved) || (!done && !faceShown.has(id)),
+      busy: identity.busy.includes(id),
+      onChange: (hidden) => {
+        setFaceShown((prev) => {
+          const next = new Set(prev);
+          if (hidden) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+        // Before the approval a script's face is only decided here; approving the card saves it.
+        if (done || !hidden) void saveFace(id, hidden);
+      },
+    };
+  };
   const cardsRef = useRef(flow.cards);
   cardsRef.current = flow.cards;
 
@@ -891,6 +942,7 @@ export default function Rc3SheetsStep() {
                             pins={picturePinsOn ? picturePins : undefined}
                             pictureOf={picturePinsOn ? pictureOfCard : undefined}
                             notes={alike.get(card.person.record.recordKey)}
+                            hiddenFace={hiddenFaceOf(row.id, card.done)}
                             onApproved={flow.approved}
                           />
                         ) : (

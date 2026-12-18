@@ -6868,6 +6868,11 @@ export const TRANSLATIONS = {
   rc3_pplan_before: { ko: "이 정리 이전에 그린 그림", en: "Drawn before this list. New pictures will follow it." },
   rc3_pplan_draw_again: { ko: "그림 {count}장 다시 그리기 (약 ${cost})", en: "Draw these {count} pictures again (about ${cost})" },
   rc3_wait_can_leave: { ko: "몇 분 걸릴 수 있습니다. 이 페이지를 떠나도 작업은 계속됩니다.", en: "This can take a few minutes. It keeps going if you leave this page." },
+  rc3_card_face_hidden: { ko: "모든 그림에서 얼굴을 숨깁니다", en: "The face stays hidden in every picture" },
+  rc3_card_face_shown: { ko: "대본은 얼굴을 숨기지만 그림에는 얼굴이 나옵니다", en: "The script hides this face, but the pictures show it" },
+  rc3_card_face_quote: { ko: "대본: \"{quote}\"", en: "Script: \"{quote}\"" },
+  rc3_card_face_show: { ko: "얼굴 보여 주기", en: "Show the face" },
+  rc3_card_face_hide: { ko: "얼굴 숨기기", en: "Keep it hidden" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

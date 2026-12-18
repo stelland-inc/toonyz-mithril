@@ -51,6 +51,7 @@ export function useCharacterFlow({
   sheets,
   fromCards = false,
   forDraw,
+  onApproved,
 }: {
   projectId: string | null;
   enabled: boolean;
@@ -61,6 +62,8 @@ export function useCharacterFlow({
   /** Whether a picture is drawn from its card here (the server's switch). */
   fromCards?: boolean;
   forDraw?: Rc3DrawIdentity;
+  /** What else an approval saves, by script ID, before anyone is drawn (a face the script hides). */
+  onApproved?: (ids: string[]) => Promise<unknown>;
 }) {
   const { list, busy, offers } = records;
   const cards = useMemo(() => cardsByScriptId(enabled ? list : null), [enabled, list]);
@@ -173,19 +176,18 @@ export function useCharacterFlow({
   // --- approving -----------------------------------------------------------------------------------------------------------
   const [approving, setApproving] = useState(false);
   const approved = useCallback(
-    (after: Step3RecordList, approvedNow: CharacterCard[]) => {
+    async (after: Step3RecordList, approvedNow: CharacterCard[]) => {
       const now = cardsByScriptId(after);
-      const changed = new Set([
-        ...corrected,
-        ...rows.filter((row) => approvedNow.some((card) => sameCard(card, now.get(row.id)))).map((row) => row.id),
-      ]);
+      const ids = rows.filter((row) => approvedNow.some((card) => sameCard(card, now.get(row.id)))).map((row) => row.id);
+      const changed = new Set([...corrected, ...ids]);
       setCorrected(changed);
+      if (onApproved) await onApproved(ids);
       const mine = rows.map((row) => ({ row, card: now.get(row.id) })).filter((x) => x.card);
       const due = (row: Rc3SheetRow, card?: CharacterCard) =>
         needsDrawing(row, card) || (fromCards && drawnBeforeCard(row, card, changed.has(row.id)));
       if (mine.length > 0 && mine.every((x) => x.card?.done) && mine.some((x) => due(x.row, x.card))) setWish((n) => n + 1);
     },
-    [rows, corrected, fromCards]
+    [rows, corrected, fromCards, onApproved]
   );
   const approveAll = async () => {
     setApproving(true);
@@ -195,7 +197,7 @@ export function useCharacterFlow({
         after = await records.approveCard(card.person.record.recordKey, card.view.state.stateKey);
         if (!after) return;
       }
-      if (after) approved(after, approvable);
+      if (after) await approved(after, approvable);
     } finally {
       setApproving(false);
     }

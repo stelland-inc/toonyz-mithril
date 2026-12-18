@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, History, Loader2, Pencil, Plus, Sparkles } from 'lucide-react';
+import { Check, EyeOff, History, Loader2, Pencil, Plus, Sparkles } from 'lucide-react';
 
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Field, Input, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -19,6 +19,14 @@ import { FAILURE_KEYS, FIELD_KEYS, FactRowView, ListAdder, PicturePinLine, appro
  * facts are on it already; for the rest the person writes them, or lets AI work them out. One press approves the card as
  * it stands. A change to an approved card asks first: correct it, or keep it and make a new version of the same person.
  */
+
+/** A face the script keeps from the viewer: its sentence, whether pictures will hide the face, and the way to change it. */
+export interface HiddenFace {
+  quote: string;
+  hidden: boolean;
+  busy: boolean;
+  onChange: (hidden: boolean) => void;
+}
 
 type Pending = { ops: Step3Op[]; field: FactRow['field'] };
 
@@ -40,6 +48,7 @@ export function CharacterCard({
   pins,
   pictureOf,
   notes = [],
+  hiddenFace,
   onApproved,
 }: {
   card: Card;
@@ -53,6 +62,8 @@ export function CharacterCard({
   pictureOf?: (cardId: string) => string | null;
   /** Who in the same scene looks too much like this person, in words. */
   notes?: string[];
+  /** Set when the script hides this person's face, or the pictures do. */
+  hiddenFace?: HiddenFace;
   /** The list as it is after an approval, so the page can go on to the drawings. */
   onApproved: (list: Step3RecordList, approvedNow: Card[]) => void;
 }) {
@@ -209,6 +220,29 @@ export function CharacterCard({
               whereOf={(field) => `states.${view.state.stateKey}.${field}`}
             />
           )}
+        </div>
+      )}
+
+      {hiddenFace && (
+        <div
+          data-testid="character-card-hidden-face"
+          data-hidden={hiddenFace.hidden}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white/[0.03] px-4 py-3"
+        >
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="flex items-center gap-2 text-small font-medium text-ink">
+              <EyeOff aria-hidden className="size-4 shrink-0 text-ink-muted" />
+              {t(hiddenFace.hidden ? 'rc3_card_face_hidden' : 'rc3_card_face_shown')}
+            </p>
+            {hiddenFace.quote && (
+              <p className="text-xs leading-relaxed text-ink-muted">
+                {interpolate(t('rc3_card_face_quote'), { quote: readableQuote(hiddenFace.quote, cards, language) })}
+              </p>
+            )}
+          </div>
+          <Button size="sm" variant="secondary" disabled={off || hiddenFace.busy} onClick={() => hiddenFace.onChange(!hiddenFace.hidden)}>
+            {t(hiddenFace.hidden ? 'rc3_card_face_show' : 'rc3_card_face_hide')}
+          </Button>
         </div>
       )}
 
