@@ -117,11 +117,16 @@ const RULES: Rule[] = [
   {
     kind: 'image_draw',
     path: /^\/api\/rc3-world\/orchestrator$/,
-    // The router's sub-action travels as `decision`; only "draw" makes a picture (rc3_world.py).
-    when: (b) => ['stateSheets', 'abilities', 'backgroundViews'].includes(String(b.action)) && b.decision === 'draw',
+    // The router's sub-action travels as `decision`; "draw" and the ability's "draw_effect" make a picture
+    // (rc3_world.py: both pass enforce_spend before a paid image call). Any later draw_* counts too.
+    when: (b) =>
+      ['stateSheets', 'abilities', 'backgroundViews'].includes(String(b.action)) && /^draw(_|$)/.test(String(b.decision)),
   },
   { kind: 'image_draw', path: /^\/api\/rc3-bible\/views\/draw$/ },
   { kind: 'picture_check', path: /^\/api\/rc3-identity\/crops$/ },
+  // Step 3 approved crops: cutting reads the pinned picture with a paid vision call (rc4_picture_pins.cut_crops);
+  // deciding on a cut and sending the whole picture are free.
+  { kind: 'picture_check', path: /^\/api\/rc4-picture-pins\/crops$/, when: (b) => b.action === 'cut' },
   { kind: 'picture_check', path: /^\/api\/rc3-places\/(read|people)$/ },
   { kind: 'story_guide', path: /^\/api\/series-video-guide(\/.*)?\/(generate|regenerate|submit)$/, estimate: () => PAID_ESTIMATE_USD.story_guide },
 ];

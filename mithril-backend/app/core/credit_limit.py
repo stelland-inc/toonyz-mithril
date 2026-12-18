@@ -37,6 +37,9 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # slice per episode. Provisional, not measured: about $0.03 on the default Flash-Lite for a 60-episode series, about
     # $0.12 on 3.8 Flash; re-tune from the ledger's ``series_video_guide`` rows.
     "series_video_guide": 0.10,
+    # Handoff P0: one cut of a pinned picture's crops is one vision read of the picture. Provisional, not measured
+    # (about $0.01 on Flash); re-tune from the ledger's ``identity-crop-*`` rows.
+    "rc4_picture_crops": 0.02,
 }
 
 # 12-17 (Stream B): with ``rc4_narrative_plan_enabled`` Step 2 makes one more call, the narrative analysis of the

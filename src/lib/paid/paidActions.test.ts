@@ -30,6 +30,8 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     ['Step 6 make clips', '/api/rc3-clip/orchestrator/submit', { shotIds: ['S01_SH01'] }, 'clips'],
     ['Step 7 make a music track', '/api/rc3-music/orchestrator/submit', {}, 'music'],
     ['Step 7 export (may lay paid sound)', '/api/rc3-cut/orchestrator/submit', {}, 'final_export'],
+    ['Abilities: draw an effect picture', '/api/rc3-world/orchestrator', { action: 'abilities', decision: 'draw_effect' }, 'image_draw'],
+    ['Step 3: cut crops from a pinned picture', '/api/rc4-picture-pins/crops', { action: 'cut', force: true }, 'picture_check'],
   ])('%s', (_label, path, body, kind) => {
     expect(post(path, body as Record<string, unknown>)).toBe(kind);
   });
@@ -42,6 +44,10 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     ['continuing after review', '/api/rc3-review/orchestrator/continue', {}],
     ['stopping a frame job', '/api/rc3-frame/orchestrator/cancel', {}],
     ['accepting an export', '/api/rc3-cut/orchestrator/accept', {}],
+    ['describing a background view', '/api/rc3-world/orchestrator', { action: 'backgroundViews', decision: 'describe' }],
+    ['approving an ability', '/api/rc3-world/orchestrator', { action: 'abilities', decision: 'approve' }],
+    ['deciding on cut crops', '/api/rc4-picture-pins/crops', { action: 'decide', decision: 'approved' }],
+    ['sending the whole picture', '/api/rc4-picture-pins/crops', { action: 'whole' }],
   ])('stays free: %s', (_label, path, body) => {
     expect(post(path, body as Record<string, unknown>)).toBeNull();
   });
