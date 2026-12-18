@@ -285,6 +285,7 @@ function CutRow({
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
   const deliverable = cut.status === 'completed' && isRc3CutDeliverable(cut);
   const fact = 'rounded-full border border-line bg-white/[0.03] px-2.5 py-1';
+  const weakSeams = (cut.seams ?? []).filter((s) => s.weak);
   return (
     <div
       className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-surface-raised/40 px-4 py-3.5 text-sm"
@@ -332,7 +333,7 @@ function CutRow({
         <ApproveAsFinal cut={cut} foreseen={foreseen} onApprove={onApprove} />
       )}
       {/* What the export found in the sound */}
-      {cut.status === 'completed' && (cut.soundBed || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
+      {cut.status === 'completed' && (cut.soundBed || weakSeams.length > 0 || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
         <div className="flex basis-full flex-wrap items-center gap-1.5 text-xs">
           {cut.soundBed && (
             <span className={cn(fact, cut.soundBed.mixed ? 'text-ink-muted' : 'text-status-draft')} data-testid={`cut-sound-${cut.id}`}>
@@ -359,6 +360,11 @@ function CutRow({
                     l: cut.jlCuts.overlaps.filter((o) => o.kind === 'L').length,
                   })
                 : interpolate(t('rc3_cut_jl_unmixed'), { error: cut.jlCuts.error ?? '' })}
+            </span>
+          )}
+          {weakSeams.length > 0 && (
+            <span className={cn(fact, 'text-status-draft')} data-testid={`cut-seams-${cut.id}`}>
+              {interpolate(t('rc3_cut_seams_weak'), { shots: weakSeams.map((s) => `${s.after} → ${s.before}`).join(', ') })}
             </span>
           )}
           <AudioQaLine qa={cut.audioQa} testId={`cut-audio-qa-${cut.id}`} />

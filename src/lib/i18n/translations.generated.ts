@@ -6776,6 +6776,7 @@ export const TRANSLATIONS = {
   whats_left_show: { ko: "보기", en: "Show me" },
   rc3_video_check_errors_plain: { ko: "영상 계획 자동 검사 중 {n}개를 통과하지 못했습니다. 영상 계획을 다시 만들어 주세요. 기술 정보에 실패한 항목이 있습니다.", en: "{n} of the video plan's automatic checks did not pass. Plan the video again; the technical details list what failed." },
   rc3_video_clip_before_changed: { ko: "앞 클립을 다시 만들어 이어지지 않을 수 있습니다. 이 클립도 다시 만들어 주세요", en: "The clip before it was made again, so the two may no longer join. Make this one again too" },
+  rc3_cut_seams_weak: { ko: "이어지는 장면인데 그림이 튈 수 있습니다: {shots}", en: "These shots should run on as one, but the picture may jump: {shots}" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

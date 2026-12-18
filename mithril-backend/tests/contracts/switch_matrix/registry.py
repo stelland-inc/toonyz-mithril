@@ -476,6 +476,11 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
                  "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
                  "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_cut_audio_joins_enabled", "C", "Steps 6-7 audit: in the final cut every join has a short sound fade, speaking "
+      "clips are brought to one loudness, and a clip's own background steps back under a shared scene sound"),
+    S("rc4_scene_joins_enabled", "C", "Steps 6-7 audit: two scenes meet by where and when they play (plain cut, 0.3 s dip, "
+      "0.6 s for a dream) and one background sound crosses over into the next",
+      needs=("rc3_transitions_enabled", "rc3_scene_graph_enabled")),
 )
 
 
@@ -641,4 +646,8 @@ NOT_REACHED: frozenset[str] = frozenset({
     # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
     # (off: no new field and the redraw choice unchanged).
     "rc4_qa_story_severity_enabled",
+    # Steps 6-7 audit (2026-12-19): read only by the final cut's worker (ffmpeg on finished clips), which the matrix does
+    # not drive. Off and on: tests/test_rc4_cut_joins.py (off: the same ffmpeg arguments and cut doc).
+    "rc4_cut_audio_joins_enabled",
+    "rc4_scene_joins_enabled",
 })

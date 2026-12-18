@@ -1751,6 +1751,14 @@ class Settings(BaseSettings):
     # its keyframe. Two people who both speak in the picture still keep "needs a listen". A line that does not fit in the
     # clip holds the clip; nothing ships with a line missing.
     rc4_revoice_layers_enabled: bool = False
+    # The final cut's sound where two clips meet (app/core/rc4_cut_joins.py): a fade of 0.08 s at both sides, the picture
+    # untouched; every speaking clip brought to one loudness (at most 6 dB); and, where a shared scene sound runs, each
+    # clip's own background a step lower outside its lines. ffmpeg only, $0.
+    rc4_cut_audio_joins_enabled: bool = False
+    # How two scenes meet in the final cut, from where and when they play: the same place and time is a plain cut, another
+    # place or time a 0.3 s dip through black, into or out of a dream 0.6 s; and one scene's background sound crosses over
+    # into the next (0.5 s either side). Acts with rc3_transitions_enabled and rc3_scene_graph_enabled. $0.
+    rc4_scene_joins_enabled: bool = False
 
 
 @lru_cache

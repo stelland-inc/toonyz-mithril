@@ -4859,6 +4859,11 @@ export interface Rc3Cut {
     mixed: boolean;
     error: string | null;
   };
+  /** Where a shot goes straight on from the one before: how alike the two pictures at the cut are (warn only). */
+  seams?: { after: string; before: string; kind: string; similarity: number | null; weak: boolean }[];
+  /** Steps 6-7 audit: the dips between two scenes, and the level each clip's sound was brought to. */
+  sceneJoins?: { after: string; before: string; dipSec: number }[];
+  audioLevels?: { shotId: string; lufs: number | null; gainDb: number }[];
   createdBy: string;
   createdAt: Timestamp | null;
 }

@@ -47,6 +47,9 @@ _FOLEY = {
 }
 
 
+# How far one scene's bed runs under the other where two meet (``rc4_scene_joins_enabled``).
+BED_LEAD_SEC = 0.5
+
 FOLEY_VERBS = frozenset(_FOLEY)
 
 
@@ -177,6 +180,7 @@ def segments(
     rates: list[float] | None = None,
     own_effects: frozenset[str] = frozenset(),
     own_voices: frozenset[str] = frozenset(),
+    bed_lead: float = 0.0,
 ) -> dict[str, list[dict[str, Any]]]:
     """Lay the plan on a cut: ``{beds, music, foley, vocal}`` in seconds.
 
@@ -187,6 +191,8 @@ def segments(
 
     ``own_effects``: shots whose clip was made with its own effects, so no Foley cue is laid over them (it would play
     twice). ``own_voices``: those of them where someone speaks, so no gasp or breath is laid either.
+    ``bed_lead``: where one bed follows another, the next one starts this much before its picture and the one before ends
+    this much after the cut, so they cross over each other.
     """
     scene_of = {}
     for scene in (plan or {}).get("scenes") or []:
@@ -238,6 +244,13 @@ def segments(
             music.append({"scene_id": mkey, "prompt": cue["prompt"], "start": t, "length": length})
         music_key = mkey
         t += length
+    if bed_lead > 0:
+        cuts = [(a, b, min(bed_lead, a["length"] / 2, b["length"] / 2)) for a, b in zip(beds, beds[1:], strict=False)
+                if abs(a["start"] + a["length"] - b["start"]) < 1e-6]
+        for a, b, lead in cuts:
+            a["length"] += lead
+            b["start"] -= lead
+            b["length"] += lead
     for segment in (*beds, *music):
         segment["start"] = round(segment["start"], 3)
         segment["length"] = round(segment["length"], 3)

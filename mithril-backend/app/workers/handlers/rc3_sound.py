@@ -113,6 +113,7 @@ async def lay_sound(
     rates: list[float] | None = None,
     music: bool = True,
     own_effects: frozenset[str] = frozenset(),
+    bed_lead: float = 0.0,
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
 
@@ -126,7 +127,7 @@ async def lay_sound(
     settings = get_settings()
     api_key = settings.elevenlabs_api_key or ""
     laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates,
-                                    own_effects=own_effects)
+                                    own_effects=own_effects, bed_lead=bed_lead)
     skipped_music = 0
     if not music:
         skipped_music = len(laid["music"])
