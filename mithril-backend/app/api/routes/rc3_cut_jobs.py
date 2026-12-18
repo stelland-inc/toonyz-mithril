@@ -25,6 +25,7 @@ from app.models.job import (
     Rc3CutJobStatusResponse,
     Rc3CutJobSubmitRequest,
 )
+from app.services import rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
 from app.workers.tasks import process_rc3_cut_job
 
@@ -78,8 +79,10 @@ async def submit_rc3_cut_job(
     try:
         job = await get_job_queue_service().create_rc3_cut_job(request, user.uid)
     except Rc3StoryboardRefused as refused:
+        # CC-3: a cut of a direction whose approved Step 3 records changed is a conflict, not a missing plan.
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(refused)
+            status_code=status.HTTP_409_CONFLICT if refused.reason == "step3_changed" else status.HTTP_404_NOT_FOUND,
+            detail=rc4_step3_staleness.http_detail(refused.reason, str(refused)),  # Phase A review M-3
         ) from refused
 
     await process_rc3_cut_job.kiq(job.id)
@@ -170,6 +173,14 @@ async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: Authen
     )
     if refusal:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
+    from app.services import rc4_fact_sync
+
+    if rc4_fact_sync.enabled():
+        # Slice 6 (S6-2): a cut whose clips were made before an approved fact changed is not the final video.
+        stale = await rc4_fact_sync.accept_refusal(runs, ids[:4], ids[4], job_id, cut)
+        if stale:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail={"code": rc4_fact_sync.sync.ACCEPT_REFUSED, "message": stale})
     override = {
         "by": user.uid,
         "reason": request.reason.strip(),

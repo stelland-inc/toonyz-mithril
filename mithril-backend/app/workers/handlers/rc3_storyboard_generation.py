@@ -19,6 +19,7 @@ from app.api.deps import CurrentUser
 from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
+    rc3_door_hands_off,
     rc3_env_config,
     rc3_handoff_carry,
     rc3_identity,
@@ -26,9 +27,11 @@ from app.core import (
     rc3_scene_text,
     rc3_step3_access,
     rc3_step3_planning,
-    rc3_step45_consistency,
     rc3_step5_request_fixes,
+    rc3_step45_consistency,
     rc3_storyboard,
+    rc3_world_model,
+    rc4_fact_gate,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
@@ -38,12 +41,14 @@ from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
-from app.services import rc4_render_pins
+from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_fact_gate as rc4_fact_gate_service
+from app.services import rc4_identity_records, rc4_render_pins, rc4_step3_staleness
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
-    SUPPORTED_PROVIDERS,
     DIRECTION_CHANGED_MESSAGE,
     SCRIPT_CHANGED_MESSAGE,
+    SUPPORTED_PROVIDERS,
     CallRecorder,
     RunStoppedError,
     call_stage,
@@ -114,7 +119,7 @@ async def _step3_looks(job: Any, runs: Any, project_id: str, run_id: str, run: d
         logger.warning(f"[RC3-STORYBOARD] {job.id}: {len(direction['changed'])} Step 3 record(s) changed since "
                        f"direction {direction_id} was planned; recorded, not refused")
     try:
-        hidden = rc3_identity.face_hidden_ids(await runs.list_identity_records(project_id))
+        hidden = rc3_identity.face_hidden_ids(await rc4_identity_records.read(runs, project_id))
     except Exception:  # noqa: BLE001 - who hides a face is not known: no look is sent
         logger.warning(f"[RC3-STORYBOARD] {job.id}: the identity records could not be read; no Step 3 looks",
                        exc_info=True)
@@ -166,10 +171,12 @@ async def queue_storyboard_frames(
         # Batch 3: only each scene's first shot now; every later shot is drawn after the one
         # before it (the frame handler chains them) so it can see that shot's frame.
         direction_doc = await runs.get_direction(project_id, run_id, direction_id) or {}
+        shot_ids = [f["shot_id"] for f in storyboard["frames"]]
         starts = set(
-            rc3_storyboard.scene_starts(
-                direction_doc.get("direction"), [f["shot_id"] for f in storyboard["frames"]]
-            )
+            # World model: a scene that goes on in the same place waits for the last frame of the scene before.
+            rc3_world_model.chain_starts(direction_doc.get("direction"), shot_ids)
+            if settings.rc3_world_model_enabled
+            else rc3_storyboard.scene_starts(direction_doc.get("direction"), shot_ids)
         )
     for order, frame in enumerate(storyboard["frames"]):
         shot_id = frame["shot_id"]
@@ -213,6 +220,37 @@ async def queue_storyboard_frames(
     return queued, failed_to_queue
 
 
+async def store_step4_holds(runs: Any, project_id: str, run_id: str, direction_id: str,
+                            direction_doc: dict[str, Any], fact_gate: dict[str, Any]) -> None:
+    """Slice 3 (review R1): the camera-side holds the storyboard gate found (``FACT_VIEWPOINT_*``, Step 4's to decide)
+    written onto the Direction as its ``factCheck`` and ``FACT:`` codes, only when the Direction has none for its
+    current text (an older one) and only onto that same text and stands. Never raises: the storyboard's own record
+    stands either way."""
+    from app.core import rc4_direction_facts as dfacts
+
+    codes = {rc4_fact_gate.VIEWPOINT_MISSING, rc4_fact_gate.VIEWPOINT_CONFLICT, rc4_fact_gate.VIEWPOINT_UNKNOWN}
+    held = {shot: [f for f in record.get("findings") or [] if f.get("code") in codes]
+            for shot, record in (fact_gate.get("shots") or {}).items()}
+    held = {shot: found for shot, found in held.items() if found}
+    existing = direction_doc.get("factCheck") or {}
+    if not held or existing.get("directionDigest") == direction_doc.get("directionDigest"):
+        return
+    text, stands = direction_doc.get("directionDigest"), rc4_fact_gate.viewpoints_digest(direction_doc)
+    record = dfacts.summary(held, text, stands)
+
+    def decide(current: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not current or current.get("directionDigest") != text or rc4_fact_gate.viewpoints_digest(current) != stands:
+            return None
+        errors = [*(e for e in current.get("checkErrors") or [] if not str(e).startswith("FACT:")),
+                  *dfacts.codes(record)]
+        return {"factCheck": record, "checkErrors": errors}
+
+    try:
+        await runs.transact_direction(project_id, run_id, direction_id, decide)
+    except Exception:  # noqa: BLE001 - the storyboard's record already holds the shots
+        logger.warning(f"[RC3-STORYBOARD] the Step 4 holds were not stored on direction {direction_id}", exc_info=True)
+
+
 async def process_rc3_storyboard(job_id: str) -> dict:
     """Run RC3 05 for one job, write the storyboard doc, and queue the frame jobs."""
     job_queue_service = get_job_queue_service()
@@ -233,8 +271,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
 
     recorder = CallRecorder(f"rc3/{project_id}/{run_id}/storyboard/{job_id}", update_storyboard, job=job)
 
-    async def fail(code: str, message: str) -> dict:
-        await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}})
+    async def fail(code: str, message: str, error_code: str | None = None) -> dict:
+        # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
+        # and any other failure clears an earlier one. Off: the write is as before.
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
 
@@ -269,6 +310,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
+        # Phase B review M-4 (CC-3, rc4_step3_staleness_enabled): a storyboard queued before an approved Step 3 record
+        # changed is refused here, before 05 is paid for, against the job's own build. Off: nothing is read.
+        stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
+        if stale is not None:
+            return await fail("invalid_request", stale, rc4_step3_staleness.STEP3_CHANGED)
 
         profile = storyboard_doc.get("providerProfile") or rc3_storyboard.image_provider_profile(
             rc3_storyboard.DEFAULT_ASPECT
@@ -301,6 +347,15 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks}
                 template = planning_prompts.storyboard(template)
             await update_storyboard({"step3Planning": step3_record})
+            if looks is not None and settings.rc4_cast_context_enabled:
+                # CC-4 (review H-2): exactly whom 05 was sent looks for, scene by scene, with their approved versions
+                # and a digest of the block itself, before 05 is called.
+                sent_pairs = (step3_record.get("storyboard") or {}).get("sent") or []
+                sent_scenes: dict[str, list[str]] = {}
+                for scene_id, script_id in sent_pairs:
+                    sent_scenes.setdefault(scene_id, []).append(script_id)
+                await update_storyboard({"castContext": await rc4_cast_context_service.for_sent(
+                    runs, project_id, run_id, "storyboard", [i for _s, i in sent_pairs], looks, sent_scenes)})
         # CD-109: the Step 4 gate's facts and its findings before 05 (None: the gate is off or did not run); fix pass
         # M1: the scenes the reader skipped, for the record's unchecked shots.
         gate_facts: list[dict[str, Any]] | None = None
@@ -317,7 +372,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             skipped: list[dict[str, Any]] = []
             # S2-A A2/A3 (rc3_step5_request_fixes_enabled, with CD-109 on): blocking wording and carried descriptions
             # without their momentary state; what was dropped is recorded with the facts.
-            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings)) as fixes:
+            with rc3_step5_request_fixes.applied(rc3_step5_request_fixes.enabled(settings),
+                                                 hands_off=rc3_door_hands_off.enabled(settings)) as fixes:
                 rc3_step5_request_fixes.prime(direction_doc)  # fix pass H-1: what each scene carries
                 facts = rc3_handoff_carry.shot_facts(
                     direction_doc, [s.get("shot_id") for s in direction_doc["direction"].get("shots") or []],
@@ -363,6 +419,43 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if fixes is not None and facts:
             # S2-A fix pass M-4: the facts' blocked_by and the block's wording, said in the template
             template = facts_prompts.door_block(template)
+            if rc3_door_hands_off.in_facts(payload.get("shot_facts")):
+                template = facts_prompts.hands_off(template)  # hands off the door: what blocked_with means
+        # Fact authority, Slice 1 (rc4_fact_gate_enabled): each shot's places, people and objects against the owner's
+        # approvals, and Direction's words against them, before 05 is paid for. A hold stops the job here as CD-109's
+        # errors do: the storyboard is left in review with ``factGate`` (its tasks, by the step that owns each fact) and
+        # no 05 call. Off: nothing is read or written.
+        fact_gate_package: tuple[Any, Any] | None = None
+        fact_gate_sources: dict[str, Any] | None = None
+        fact_gate_rooms: dict[str, dict[str, Any]] = {}
+        if settings.rc4_fact_gate_enabled:
+            fact_gate_package = await rc4_fact_gate_service.package(runs, project_id, run_id)
+            fact_gate_sources = await live_asset_sources(runs, project_id, direction_doc)
+            fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
+            fact_gate = rc4_fact_gate_service.storyboard_shots(
+                direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
+                frames=None, keyframe_fixes=settings.rc3_keyframe_fixes_enabled, rooms=fact_gate_rooms,
+                aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
+            if fact_gate["status"] == rc4_fact_gate.HELD:
+                await update_storyboard({
+                    "status": "review",
+                    "issues": [],
+                    "checkErrors": rc4_fact_gate.error_codes(fact_gate),
+                    "factGate": fact_gate,
+                })
+                # Slice 3 (review R1): a Direction approved before its own check existed shows on its Step 4 page what
+                # only Step 4 can decide (the camera side), with the choice; choosing makes it need approval again.
+                await store_step4_holds(runs, project_id, run_id, direction_id, direction_doc, fact_gate)
+                await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+                return {
+                    "job_id": job_id,
+                    "status": "completed",
+                    "storyboard_status": "review",
+                    "check_errors": rc4_fact_gate.error_codes(fact_gate),
+                    "frames_queued": [],
+                    "frames_carried": [],
+                    "frames_not_queued": [],
+                }
         try:
             reply = await call_stage(
                 recorder,
@@ -420,6 +513,17 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 gate_before, gate_after,
                 rc3_step45_consistency.unchecked(direction_doc, gate_facts, gate_skipped, storyboard,
                                                  camera_unchecked))
+        # Fact authority, Slice 1: 05's own words against the approved facts (an outfit or a door 05 changed), and the
+        # versions each shot was written from, for the keyframe's stale check; a hold joins checkErrors.
+        fact_gate_after: dict[str, Any] | None = None
+        if fact_gate_package is not None:
+            fact_gate_after = rc4_fact_gate_service.storyboard_shots(
+                direction_doc, built=fact_gate_package[0], refused=fact_gate_package[1], sources=fact_gate_sources,
+                frames=list(storyboard.get("frames") or []), keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
+                rooms=fact_gate_rooms,
+                aspect_ratio=(storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
+            check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
+                                             if c not in check_errors)]
         await update_storyboard(
             {
                 "status": reply["status"],
@@ -435,6 +539,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                     else {}
                 ),
                 **({"consistency": consistency} if consistency is not None else {}),
+                **({"factGate": fact_gate_after} if fact_gate_after is not None else {}),
             }
         )
 

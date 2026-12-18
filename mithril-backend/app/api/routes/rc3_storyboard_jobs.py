@@ -5,13 +5,16 @@ storyboard doc `projects/{projectId}/rc3Runs/{runId}/directions/{directionId}/st
 which the frontend reads through Firestore.
 """
 
+import copy
 import logging
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
 from app.api.rc3_spend import enforce_spend, storyboard_ctx
+from app.config import get_settings
 from app.core import rc3_auto_start, rc3_storyboard
 from app.models.job import (
     JobError,
@@ -88,6 +91,7 @@ async def submit_rc3_storyboard_job(
                 "shot_input_changed",
                 "script_changed",
                 "sheets_changed",
+                "step3_changed",  # CC-3
                 *rc3_auto_start.AUTO_START_CODES,
             )
             else status.HTTP_404_NOT_FOUND
@@ -106,6 +110,13 @@ async def submit_rc3_storyboard_job(
 
 
 _EDIT_STATUS = {
+    "recompile_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,  # Slice 4: a read failed, nothing written
+    "recompile_off": status.HTTP_409_CONFLICT,
+    "recompile_needed": status.HTTP_409_CONFLICT,
+    "resync_off": status.HTTP_409_CONFLICT,  # Slice 6
+    "resync_needs_rewrite": status.HTTP_409_CONFLICT,
+    "resync_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+    "resync_direction_not_approved": status.HTTP_409_CONFLICT,  # Slice 6 review R-9: a retry cannot help
     "storyboard_not_found": status.HTTP_404_NOT_FOUND,
     "shot_not_found": status.HTTP_404_NOT_FOUND,
     "storyboard_changed": status.HTTP_409_CONFLICT,
@@ -180,6 +191,8 @@ async def edit_rc3_storyboard(
         raise _edit_error("invalid_source_ko", "source_ko must name only fields being edited")
 
     storyboard = doc["storyboard"]
+    contract_on = get_settings().rc4_fact_gate_enabled and get_settings().rc4_render_contract_enabled
+    fact_stamps: dict[str, Any] | None = None  # Slice 6: written only by reset=resync
     try:
         if request.reset == "all":
             new_storyboard, records = rc3_storyboard.reset_storyboard(
@@ -189,6 +202,66 @@ async def edit_rc3_storyboard(
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=keep needs shot_id")
             new_storyboard, records = rc3_storyboard.keep_frame(doc, direction, request.shot_id)
+            if contract_on:
+                # Slice 4 (S4-5): a frame whose text contradicts the corrected Direction or the approved facts is not
+                # kept as it is; it is compiled again.
+                compiled = await _recompile(service, request, direction, storyboard)
+                if compiled["fields"]:
+                    raise _edit_error("recompile_needed", "This frame's text contradicts the Direction or the approved "
+                                      "facts; rewrite it from the Direction instead of keeping it")
+        elif request.reset == "recompile":
+            # Slice 4 (S4-5): the frame written again from the current Direction and the approved facts: each sentence
+            # that contradicts them is removed (an emptied start gets the shot's structured start); nothing is appended.
+            if not contract_on:
+                raise _edit_error("recompile_off", "Rewriting a frame from the Direction is not switched on")
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=recompile needs shot_id")
+            compiled = await _recompile(service, request, direction, storyboard)
+            if compiled["fields"]:
+                new_storyboard, records = rc3_storyboard.apply_frame_edit(storyboard, request.shot_id,
+                                                                          compiled["fields"])
+                records = [{**r, "kind": "recompile", "removed": compiled["removed"]} for r in records]
+            else:
+                rc3_storyboard._find_frame(storyboard, request.shot_id)
+                new_storyboard = copy.deepcopy(storyboard)
+                records = [{"kind": "recompile", "shotId": request.shot_id, "field": None, "before": None,
+                            "after": None, "removed": compiled["removed"]}]
+        elif request.reset == "resync":
+            # Slice 6 (fact synchronisation): the frame brought up to date with the approved records at $0. With the
+            # render contract on, Slice 4's recompile first; then the gate's own text checks of the words against the
+            # records now. Words that still contradict a fact are refused (the storyboard needs the model again); words
+            # that fit are kept, and the versions they were checked against are recorded with the edit. No fact and no
+            # approval is written.
+            from app.services import rc4_fact_sync as fact_sync_service
+
+            if not fact_sync_service.enabled():
+                raise _edit_error("resync_off", "Bringing a frame up to date is not switched on")
+            if not request.shot_id:
+                raise _edit_error("shot_not_found", "reset=resync needs shot_id")
+            compiled = (await _recompile(service, request, direction, storyboard) if contract_on
+                        else {"fields": {}, "removed": []})
+            if compiled["fields"]:
+                new_storyboard, records = rc3_storyboard.apply_frame_edit(storyboard, request.shot_id,
+                                                                          compiled["fields"])
+                records = [{**r, "kind": "resync", "removed": compiled["removed"]} for r in records]
+            else:
+                rc3_storyboard._find_frame(storyboard, request.shot_id)
+                new_storyboard = copy.deepcopy(storyboard)
+                records = [{"kind": "resync", "shotId": request.shot_id, "field": None, "before": None,
+                            "after": None, "removed": compiled["removed"]}]
+            try:
+                checked = await fact_sync_service.resync_check(
+                    service, request.project_id, request.run_id, direction, doc, request.shot_id,
+                    rc3_storyboard._find_frame(new_storyboard, request.shot_id), direction_id=request.direction_id)
+            except fact_sync_service.ResyncDirectionNotApprovedError:
+                raise _edit_error("resync_direction_not_approved", "Approve the Direction first, then check this "
+                                  "frame's words again")
+            except fact_sync_service.ResyncUnavailableError as exc:
+                raise _edit_error("resync_unavailable", f"The approved facts could not be read: {exc}")
+            if checked["holds"]:
+                raise _edit_error("resync_needs_rewrite", "This frame's words contradict an approved fact, or changed "
+                                  "since in a way no check covers; write the storyboard again for it", checked["holds"])
+            fact_stamps = {request.shot_id: checked["stamp"]}
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
@@ -234,14 +307,17 @@ async def edit_rc3_storyboard(
             request.editor.model_dump(),
             request.reason,
             source_ko_change={
-                "reset": request.reset,
+                "reset": None if request.reset in ("recompile", "resync") else request.reset,
                 "shot_id": request.shot_id,
-                "fields": request.fields,
-                "source_ko": request.source_ko,
+                # Slice 4: a recompiled field's Korean reading copy is stale (Slice 6: a resynced one too)
+                "fields": {r["field"]: None for r in records if r.get("field")}
+                if request.reset in ("recompile", "resync") else request.fields,
+                "source_ko": None if request.reset in ("recompile", "resync") else request.source_ko,
             }
             if request.reset != "keep"
             else None,
             shot_directions=shot_directions,
+            **({"fact_stamps": fact_stamps} if fact_stamps else {}),
         )
     except Rc3StoryboardEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
@@ -251,6 +327,21 @@ async def edit_rc3_storyboard(
         f"{appended} record(s)"
     )
     return Rc3StoryboardEditResponse(storyboard_digest=new_digest, edits_appended=appended)
+
+
+async def _recompile(service: Any, request: Any, direction: dict[str, Any], storyboard: dict[str, Any]) -> dict[str, Any]:
+    """Slice 4 (S4-5): the fields 05's frame gets when compiled again (``rc4_render_contract.recompile_plan``)."""
+    from app.services import rc4_render_contract as contract_service
+
+    frame = next((f for f in storyboard.get("frames") or [] if f.get("shot_id") == request.shot_id), None)
+    if frame is None:
+        raise _edit_error("shot_not_found", f"Shot {request.shot_id} is not in this storyboard")
+    try:
+        return await contract_service.recompile_plan(
+            service, request.project_id, request.run_id, direction, frame, request.shot_id,
+            keyframe_fixes=get_settings().rc3_keyframe_fixes_enabled)
+    except contract_service.RecompileUnavailableError as exc:
+        raise _edit_error("recompile_unavailable", f"The Direction or the approved facts could not be read: {exc}")
 
 
 @router.post("/binding", response_model=Rc3StoryboardEditResponse)

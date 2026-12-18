@@ -79,6 +79,25 @@ def test_exit_2_is_a_kill_only_with_a_collection_error_in_the_output(output, exp
     assert classify(2, None, output) == expected
 
 
+@pytest.mark.parametrize("output,expected", [
+    ("ImportError while loading conftest '/w/copy-0/mithril-backend/tests/conftest.py'.\ntests/conftest.py:3: in "
+     "<module>\n    from app.job import Job\nE   pydantic.errors.PydanticUserError: Decorators defined with "
+     "incorrect fields\n", ("killed", "import error")),
+    ("ERROR: usage: python -m pytest [options] [file_or_dir]\npytest: error: unrecognized arguments: --bad\n",
+     ("infrastructure", "exit 4")),
+    ("", ("infrastructure", "exit 4")),
+    ("    ImportError while loading conftest (quoted, not pytest's own line)\n", ("infrastructure", "exit 4")),
+])
+def test_exit_4_is_a_kill_only_when_a_conftest_failed_to_import(output, expected):
+    assert classify(4, None, output) == expected
+
+
+@pytest.mark.parametrize("code", [0, 1, 3, 5])
+def test_the_conftest_import_line_changes_no_other_exit_code(code):
+    output = "ImportError while loading conftest '/x/tests/conftest.py'.\n"
+    assert classify(code, None, output) == classify(code, None, "")
+
+
 def test_a_child_killed_by_sigkill_makes_the_launcher_die_by_sigkill():
     code = subprocess.run([PY, "-I", "-c", G.LAUNCHER, "60", "30", "--", PY, "-c",
                            "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"]).returncode

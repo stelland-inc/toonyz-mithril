@@ -1255,6 +1255,14 @@
     "hash": "3b045226fbd6",
     "version": "v3.facts-v4.doorblock-v1-en"
   },
+  "rc3_storyboard_facts_doorblock_handsoff": {
+    "hash": "13231b1307c5",
+    "version": "v3.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_facts_doorblock_handsoff_en": {
+    "hash": "b6f528a35e37",
+    "version": "v3.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_storyboard_facts_en": {
     "hash": "1151c68c8487",
     "version": "v3.facts-v4-en"
@@ -1270,6 +1278,14 @@
   "rc3_storyboard_facts_framing_doorblock_en": {
     "hash": "fa359d474f70",
     "version": "v3.facts-v4.framing-v1.doorblock-v1-en"
+  },
+  "rc3_storyboard_facts_framing_doorblock_handsoff": {
+    "hash": "9ca40c39a1ba",
+    "version": "v3.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_facts_framing_doorblock_handsoff_en": {
+    "hash": "79d44f7a8c5f",
+    "version": "v3.facts-v4.framing-v1.doorblock-v1.handsoff-v1-en"
   },
   "rc3_storyboard_facts_framing_en": {
     "hash": "5bac692aa526",
@@ -1295,6 +1311,14 @@
     "hash": "bf577ff14abd",
     "version": "v2.facts-v4.doorblock-v1-en"
   },
+  "rc3_storyboard_room_facts_doorblock_handsoff": {
+    "hash": "26f99b61979a",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_room_facts_doorblock_handsoff_en": {
+    "hash": "b7598553de3d",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_storyboard_room_facts_en": {
     "hash": "df1003fc5728",
     "version": "v2.facts-v4-en"
@@ -1310,6 +1334,14 @@
   "rc3_storyboard_room_facts_framing_doorblock_en": {
     "hash": "ebc7bb1fb6f2",
     "version": "v2.facts-v4.framing-v1.doorblock-v1-en"
+  },
+  "rc3_storyboard_room_facts_framing_doorblock_handsoff": {
+    "hash": "88530190d1b6",
+    "version": "v2.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_room_facts_framing_doorblock_handsoff_en": {
+    "hash": "67846786edbd",
+    "version": "v2.facts-v4.framing-v1.doorblock-v1.handsoff-v1-en"
   },
   "rc3_storyboard_room_facts_framing_en": {
     "hash": "d4a533f05324",
@@ -1335,6 +1367,14 @@
     "hash": "13f0d0d9e5e4",
     "version": "v2.step3-v1.facts-v4.doorblock-v1-en"
   },
+  "rc3_storyboard_room_step3_facts_doorblock_handsoff": {
+    "hash": "aa0d968bf816",
+    "version": "v2.step3-v1.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_room_step3_facts_doorblock_handsoff_en": {
+    "hash": "4842e0e1a2e6",
+    "version": "v2.step3-v1.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_storyboard_room_step3_facts_en": {
     "hash": "46ed2228e76d",
     "version": "v2.step3-v1.facts-v4-en"
@@ -1350,6 +1390,14 @@
   "rc3_storyboard_room_step3_facts_framing_doorblock_en": {
     "hash": "a33d2357d8a5",
     "version": "v2.step3-v1.facts-v4.framing-v1.doorblock-v1-en"
+  },
+  "rc3_storyboard_room_step3_facts_framing_doorblock_handsoff": {
+    "hash": "77f369a1e9f6",
+    "version": "v2.step3-v1.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_room_step3_facts_framing_doorblock_handsoff_en": {
+    "hash": "b9dd5d644cf5",
+    "version": "v2.step3-v1.facts-v4.framing-v1.doorblock-v1.handsoff-v1-en"
   },
   "rc3_storyboard_room_step3_facts_framing_en": {
     "hash": "d0fb6bfa9c95",
@@ -1375,6 +1423,14 @@
     "hash": "47e47aeef28f",
     "version": "v3.step3-v1.facts-v4.doorblock-v1-en"
   },
+  "rc3_storyboard_step3_facts_doorblock_handsoff": {
+    "hash": "312d4b13587d",
+    "version": "v3.step3-v1.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_step3_facts_doorblock_handsoff_en": {
+    "hash": "d84c8f57abf7",
+    "version": "v3.step3-v1.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_storyboard_step3_facts_en": {
     "hash": "6841ce781291",
     "version": "v3.step3-v1.facts-v4-en"
@@ -1390,6 +1446,14 @@
   "rc3_storyboard_step3_facts_framing_doorblock_en": {
     "hash": "2652260cfd88",
     "version": "v3.step3-v1.facts-v4.framing-v1.doorblock-v1-en"
+  },
+  "rc3_storyboard_step3_facts_framing_doorblock_handsoff": {
+    "hash": "0acadaa0ce32",
+    "version": "v3.step3-v1.facts-v4.framing-v1.doorblock-v1.handsoff-v1"
+  },
+  "rc3_storyboard_step3_facts_framing_doorblock_handsoff_en": {
+    "hash": "168c923ab13c",
+    "version": "v3.step3-v1.facts-v4.framing-v1.doorblock-v1.handsoff-v1-en"
   },
   "rc3_storyboard_step3_facts_framing_en": {
     "hash": "51a74c06e317",
@@ -1415,6 +1479,14 @@
     "hash": "9e5b8d2aaeaa",
     "version": "v3.facts-v4.doorblock-v1-en"
   },
+  "rc3_video_request_facts_doorblock_handsoff": {
+    "hash": "284558d1137c",
+    "version": "v3.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_video_request_facts_doorblock_handsoff_en": {
+    "hash": "9fd66470eeae",
+    "version": "v3.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_video_request_facts_en": {
     "hash": "8a8b673b14d4",
     "version": "v3.facts-v4-en"
@@ -1438,6 +1510,14 @@
   "rc3_video_request_neighbours_facts_doorblock_en": {
     "hash": "bb5fb407ee64",
     "version": "v2.facts-v4.doorblock-v1-en"
+  },
+  "rc3_video_request_neighbours_facts_doorblock_handsoff": {
+    "hash": "9f34a02936cd",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_video_request_neighbours_facts_doorblock_handsoff_en": {
+    "hash": "727022068483",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1-en"
   },
   "rc3_video_request_neighbours_facts_en": {
     "hash": "3549ac667bf6",
@@ -1463,6 +1543,14 @@
     "hash": "4c53a37316d8",
     "version": "v2.facts-v4.doorblock-v1-en"
   },
+  "rc3_video_request_neighbours_room_facts_doorblock_handsoff": {
+    "hash": "223de0721ba5",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_video_request_neighbours_room_facts_doorblock_handsoff_en": {
+    "hash": "5b7d9318e5e9",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_video_request_neighbours_room_facts_en": {
     "hash": "fb599241f74f",
     "version": "v2.facts-v4-en"
@@ -1487,6 +1575,14 @@
     "hash": "c7acb04fcc9c",
     "version": "v2.facts-v4.doorblock-v1-en"
   },
+  "rc3_video_request_room_facts_doorblock_handsoff": {
+    "hash": "64e8ba6f6393",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1"
+  },
+  "rc3_video_request_room_facts_doorblock_handsoff_en": {
+    "hash": "6eef3438fe75",
+    "version": "v2.facts-v4.doorblock-v1.handsoff-v1-en"
+  },
   "rc3_video_request_room_facts_en": {
     "hash": "23230a98eff3",
     "version": "v2.facts-v4-en"
@@ -1497,6 +1593,10 @@
   },
   "rc3_visual_qa_structured": {
     "hash": "266a51f78f91",
+    "version": "v1"
+  },
+  "rc4_visual_facts": {
+    "hash": "4698d8a4fff9",
     "version": "v1"
   },
   "series_video_guide": {

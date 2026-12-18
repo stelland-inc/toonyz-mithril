@@ -61,12 +61,20 @@ export function spendRefusalTextWith(fields: SpendRefusalFields, t: Translate): 
   });
 }
 
+/**
+ * CC-3 (Phase A review M-3): an approved Step 3 character or item changed after the direction was made; every job that
+ * would draw from it is refused with this code, said in the page's own words in either language.
+ */
+export const STEP3_CHANGED = 'step3_changed';
+
 /** What a submit hook returns as `error`: the localized refusal, else the proxy's message. */
 export function submitFailureText(
   data: SpendRefusalFields & { error?: unknown },
   fallback: string,
+  language: Language = readStoredLanguage(),
 ): string {
-  const refusal = spendRefusalText(data);
+  const refusal = spendRefusalText(data, language);
   if (refusal) return refusal;
+  if (data.code === STEP3_CHANGED) return translate('rc3_job_refused_step3_changed', language);
   return typeof data.error === 'string' && data.error ? data.error : fallback;
 }

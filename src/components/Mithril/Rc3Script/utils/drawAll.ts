@@ -1,0 +1,124 @@
+import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import type { Rc3SheetRow } from './sheets';
+
+/** #1158 (spec D9): how many entries of one batch draw at once. The backend allows 6 image calls across all projects. */
+export const DRAW_ALL_LIMIT = 3;
+
+type Row = Pick<Rc3SheetRow, 'kind' | 'id' | 'docId' | 'imageRef'>;
+
+/** The same key as `rowKey` (`useRc3Sheets`), which this pure file does not import. */
+const keyOf = (row: Pick<Row, 'kind' | 'id'>) => `${row.kind}:${row.id}`;
+
+export interface DrawAllView<R extends Row = Row> {
+  rows: readonly R[];
+  /** The row is drawing now, in this batch or by its own button. */
+  drawing: (key: string) => boolean;
+  /** The identity list, or null when identity assets are off. */
+  list: Rc3IdentityList | null;
+}
+
+export interface DrawAllPlan<R extends Row = Row> {
+  draw: R[];
+  /** A sheet of another episode can be reused (spec D6). */
+  series: R[];
+  /** With the age switch: the base's face is not approved, so there is nothing to anchor on (spec D12). */
+  unapproved: R[];
+  /** Linked to a character that has no sheet and gets none here (spec D11). */
+  blocked: R[];
+}
+
+/**
+ * The character whose new picture this row must wait for. Null with the age switch on: the anchor is then the base's
+ * approved face, which a drawing cannot supply, so there is no order to keep (`faceMissing` leaves the row out).
+ */
+function baseOf(row: Row, list: Rc3IdentityList | null): string | null {
+  if (row.kind !== 'character' || !list || list.variantBases) return null;
+  return list.records?.[row.id]?.inheritsFrom ?? null;
+}
+
+const faceMissing = (row: Row, list: Rc3IdentityList | null): boolean => {
+  const base = row.kind === 'character' ? list?.variantBases?.[row.id] : undefined;
+  return Boolean(base && !base.faceUrl);
+};
+
+/** Whether the row is linked to another version of its character, by whichever source the server uses. */
+export const isLinked = (row: Row, list: Rc3IdentityList | null): boolean =>
+  baseOf(row, list) !== null || (row.kind === 'character' && Boolean(list?.variantBases?.[row.id]));
+
+/** 'ready': the base has its picture; 'drawing': one is on its way; 'none': neither. */
+function baseState(baseId: string, view: DrawAllView): 'ready' | 'drawing' | 'none' {
+  const key = `character:${baseId}`;
+  if (view.drawing(key)) return 'drawing';
+  const card = view.rows.find((row) => keyOf(row) === key);
+  if (card?.imageRef || view.list?.rows.find((row) => row.entityId === baseId)?.sheetImageRef) return 'ready';
+  return 'none';
+}
+
+/** What "Draw all remaining" draws, and what it leaves out and why. */
+export function planDrawAll<R extends Row>(view: DrawAllView<R>, reusable: (row: R) => boolean): DrawAllPlan<R> {
+  const remaining = view.rows.filter((row) => row.docId && !row.imageRef && !view.drawing(keyOf(row)));
+  const series = remaining.filter(reusable);
+  const unapproved = remaining.filter((row) => !series.includes(row) && faceMissing(row, view.list));
+  const candidates = remaining.filter((row) => !series.includes(row) && !unapproved.includes(row));
+
+  // Grown from the rows that wait for nothing, so a chain is followed and a loop of links is never let in.
+  const accepted = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of candidates) {
+      if (accepted.has(keyOf(row))) continue;
+      const base = baseOf(row, view.list);
+      if (base === null || accepted.has(`character:${base}`) || baseState(base, view) !== 'none') {
+        accepted.add(keyOf(row));
+        grew = true;
+      }
+    }
+  }
+  return {
+    draw: candidates.filter((row) => accepted.has(keyOf(row))),
+    series,
+    unapproved,
+    blocked: candidates.filter((row) => !accepted.has(keyOf(row))),
+  };
+}
+
+/** The waiting rows to start now, and those that can no longer be drawn. `active` is how many of the batch are drawing. */
+export function nextDrawAll(
+  pending: readonly string[],
+  active: number,
+  view: DrawAllView
+): { start: string[]; skip: string[]; drop: string[] } {
+  const start: string[] = [];
+  const skip: string[] = [];
+  const drop: string[] = [];
+  const waiting: Array<{ key: string; base: string }> = [];
+  for (const key of pending) {
+    const row = view.rows.find((r) => keyOf(r) === key);
+    // Gone, drawn meanwhile, or started by its own button: never paid for a second time here.
+    if (!row?.docId || row.imageRef || view.drawing(key)) {
+      drop.push(key);
+      continue;
+    }
+    if (faceMissing(row, view.list)) {
+      skip.push(key);
+      continue;
+    }
+    const base = baseOf(row, view.list);
+    if (base === null || baseState(base, view) === 'ready') start.push(key);
+    else waiting.push({ key, base });
+  }
+  // A waiting row goes on waiting only while its base draws, or is reached by rows that are still to be drawn.
+  const coming = new Set(start);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const { key, base } of waiting) {
+      if (coming.has(key)) continue;
+      if (coming.has(`character:${base}`) || baseState(base, view) === 'drawing') {
+        coming.add(key);
+        grew = true;
+      }
+    }
+  }
+  skip.push(...waiting.filter(({ key }) => !coming.has(key)).map(({ key }) => key));
+  return { start: start.slice(0, Math.max(0, DRAW_ALL_LIMIT - active)), skip, drop };
+}

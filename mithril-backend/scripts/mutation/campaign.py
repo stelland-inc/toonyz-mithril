@@ -5,15 +5,21 @@
    busy again, release the lock and queue again. The whole wait is bounded (``Options.max_wait_s``).
 3. Make ``jobs`` copies of ``git archive <commit> -- <backend_dir>`` (plus overlay files). Each copy must match the
    commit's blob ids exactly, and the copies must be byte-identical.
-4. List the sites (``operators.py``). In a diff campaign, keep only the sites of scopes changed since ``--since``.
+4. List the sites (``operators.py``). In a diff campaign, keep only the sites whose block changed since ``--since``
+   (``scope.py``; the target's ``diff_granularity``: a class member or function by default, or tool 1.2.0's
+   function-or-``<module>`` scopes with ``"module"``).
 5. Run the selected tests on the **unparsed original** first. It must pass, or the campaign would prove nothing, and it
    must take at most a third of the guard timeout (review L-5).
 6. For every mutant: write it into a copy, run the tests under the guard (``guard.py``), write the original bytes back,
    check their SHA-256, and check that the run left the copy as it was (review H-2). Outcomes (review M-1):
    - exit 1 is killed by the tests, exit 2 is killed by a collection error, exit 0 survived;
+   - exit 4 whose output shows pytest's ``ImportError while loading conftest`` is killed by an **import error**: the
+     mutated module (or a module that imports it) failed while a conftest imported it. The unparsed original passed
+     the same command in the same copy first (step 5), so the mutant broke the import. Counted apart
+     (``killed_by_import_error``) and named in ``summary.txt``, because it shows nothing about the tests;
    - a guard termination kills the mutant, with its reason;
-   - anything else (a signal from outside the guard, pytest exit 3/4/5) is an infrastructure result. It is run once
-     more; a second infrastructure result stops the campaign. It is never cached.
+   - anything else (a signal from outside the guard, pytest exit 3/5, exit 4 without that line) is an infrastructure
+     result. It is run once more; a second infrastructure result stops the campaign. It is never cached.
    Allowed cached results are used and stored (``cache.py``).
 7. Check every copy against its full manifest and every worktree against its first state, release the lock, and write
    the evidence (``evidence.py``). Survivors are listed with their register status; none is ever called equivalent.
@@ -53,7 +59,7 @@ from .operators import OPERATOR_SET, Site, mutate, sites
 from .register import load_register, match
 from .sandbox import (CopyError, digest, git_worktrees, make_copy, manifest, manifest_diff, quick_snapshot,
                       resolve_commit, same_state, sha256_bytes, sha256_file, show_file, worktree_state)
-from .scope import changed_scopes, scope_hashes
+from .scope import diff_selection, scope_hashes
 from .support import support_files
 from .target import Target
 
@@ -99,6 +105,9 @@ class Options:
 
 
 COLLECTION_ERROR = re.compile(r"\d+ errors? during collection|^ERROR collecting ", re.MULTILINE)
+# pytest's own words when importing a conftest raises (any exception: ConftestImportFailure); it then exits 4.
+CONFTEST_IMPORT_ERROR = re.compile(r"^ImportError while loading conftest ", re.MULTILINE)
+IMPORT_ERROR_BY = "import error"
 OUTPUT_TAIL_BYTES = 64 * 1024
 
 
@@ -112,7 +121,11 @@ def classify(code: int | None, reason: str | None, output: str | None = None) ->
     """(outcome, by) of one finished run (reviews M-1, N-1, N-2).
 
     Exit 2 is a kill only when the run's output shows a collection error (a mutant that breaks an import); pytest
-    also exits 2 when it is interrupted, and that is an infrastructure result. Exit 125 is the launcher's own error."""
+    also exits 2 when it is interrupted, and that is an infrastructure result. Exit 4 is a kill (``import error``) only
+    when the output shows that a conftest failed to import: a mutant of a module a conftest imports (pd6-job-model, a
+    renamed pydantic validator). It is called only after the unmutated baseline passed the same command, so the
+    mutant caused it; any other exit 4 (a usage error) is an infrastructure result. Exit 125 is the launcher's own
+    error."""
     if reason:
         return "killed", f"guard:{reason}"
     if code == 0:
@@ -123,6 +136,8 @@ def classify(code: int | None, reason: str | None, output: str | None = None) ->
         if output is not None and COLLECTION_ERROR.search(output):
             return "killed", "collection"
         return "infrastructure", "exit 2 without a collection error (pytest was interrupted)"
+    if code == 4 and output is not None and CONFTEST_IMPORT_ERROR.search(output):
+        return "killed", IMPORT_ERROR_BY
     return "infrastructure", f"exit {code}"
 
 
@@ -385,10 +400,14 @@ def _campaign(opts: Options, evidence: dict, campaign_dir: Path, log, stop: thre
     unparsed = ast.unparse(tree)
     all_sites = sites(tree, t.message_calls)
     hashes = scope_hashes(tree)
+    block_of: dict[int, str] = {}  # site index -> its diff block, in a diff campaign
     if opts.scope == "diff":
         base_src = show_file(opts.repo, base, module_rel)
-        diff = changed_scopes(base_src.decode("utf-8") if base_src is not None else None, tree)
-        selected = [s for s in all_sites if s.scope in set(diff["changed"])]
+        diff, keys = diff_selection(t.diff_granularity, base_src.decode("utf-8") if base_src is not None else None,
+                                    tree, all_sites)
+        changed = set(diff["changed"])
+        selected = [s for s, key in zip(all_sites, keys) if key in changed]
+        block_of = {s.index: key for s, key in zip(all_sites, keys)}
         evidence["mode"]["diff"] = diff
     else:
         selected = list(all_sites)
@@ -458,6 +477,8 @@ def _campaign(opts: Options, evidence: dict, campaign_dir: Path, log, stop: thre
     for n, site in enumerate(selected):
         source = mutate(tree, site)
         rec = _record(n, site, register_status=None)
+        if site.index in block_of:
+            rec["block"] = block_of[site.index]
         if source is None or source == unparsed:
             rec.update(outcome="not_written")
             records[n] = rec
@@ -513,8 +534,8 @@ def _campaign(opts: Options, evidence: dict, campaign_dir: Path, log, stop: thre
                     raise InfrastructureError(
                         f"two infrastructure results for {site.label}: {[a['code'] for a in attempts]} (a signal "
                         "from outside the guard, a backstop of the launcher (SIGXCPU or its wall clock), the "
-                        "launcher's own error 125, an interrupted pytest (exit 2 without a collection error), or "
-                        "pytest exit 3/4/5)")
+                        "launcher's own error 125, an interrupted pytest (exit 2 without a collection error), "
+                        "pytest exit 4 without a conftest import error, or pytest exit 3/5)")
                 log(f"INFRASTRUCTURE {site.label}: {by}; running it once more")
             rec.update(outcome=outcome, by=by, exit_code=r.code, seconds=r.seconds, peak_mb=r.peak_mb,
                        leftover=r.leftover, summary=attempts[-1]["summary"])
@@ -527,7 +548,8 @@ def _campaign(opts: Options, evidence: dict, campaign_dir: Path, log, stop: thre
             records[n] = rec
             tag = "KILLED  " if rec["outcome"] == "killed" else "SURVIVED"
             log(f"{tag} {site.label}" + (f"  (guard: {r.reason}, {r.seconds} s, peak {r.peak_mb} MB)"
-                                          if r.reason else "") + (f"  (by {by})" if by == "collection" else ""))
+                                          if r.reason else "")
+                + (f"  (by {by})" if by in ("collection", IMPORT_ERROR_BY) else ""))
 
     def guarded_worker(k: int) -> None:
         try:
@@ -600,6 +622,7 @@ def _campaign(opts: Options, evidence: dict, campaign_dir: Path, log, stop: thre
         "killed": sum(r["outcome"] == "killed" for r in final),
         "killed_by_tests": sum(r.get("by") == "tests" and r["outcome"] == "killed" for r in final),
         "killed_by_collection_error": sum(r.get("by") == "collection" for r in final),
+        "killed_by_import_error": sum(r.get("by") == IMPORT_ERROR_BY for r in final),
         "killed_by_guard_timeout": sum(r.get("by") == "guard:timeout" for r in final),
         "killed_by_guard_memory": sum(r.get("by") == "guard:memory cap" for r in final),
         "survived": len(survivors),

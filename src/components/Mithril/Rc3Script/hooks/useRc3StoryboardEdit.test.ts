@@ -116,6 +116,28 @@ describe('useRc3StoryboardEdit', () => {
     expect(all).not.toHaveProperty('shotId');
   });
 
+  it('recompile sends reset=recompile with the shot id and no fields (Slice 4)', async () => {
+    reply(true, 200, { storyboardDigest: 'sd1' });
+    const { result } = setup();
+
+    await act(() => result.current.recompile('SH1'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shotId: 'SH1', reset: 'recompile' });
+    expect(body).not.toHaveProperty('fields');
+  });
+
+  it('resync sends reset=resync with the shot id and no fields (Slice 6)', async () => {
+    reply(true, 200, { storyboardDigest: 'sd1' });
+    const { result } = setup();
+
+    await act(() => result.current.resync('SH1'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shotId: 'SH1', reset: 'resync' });
+    expect(body).not.toHaveProperty('fields');
+  });
+
   it('keep sends reset=keep with the shot id and no translation (#1027 R5)', async () => {
     reply(true, 200, { storyboardDigest: 'sd1' });
     const { result } = setup();

@@ -2033,7 +2033,9 @@ class Rc3StoryboardEditRequest(BaseModel):
     # The PD's Korean original per edited field, kept as a reading copy (#1010 D6). Optional.
     source_ko: dict[str, str | None] | None = None
     reason: str | None = None
-    reset: Literal["shot", "all", "keep"] | None = None
+    # Slice 6: "resync" checks one frame's words again against the approved records now (after the recompile, with the
+    # render contract on) and, when they still fit, records the versions it was checked against.
+    reset: Literal["shot", "all", "keep", "recompile", "resync"] | None = None
     editor: Rc3Editor
 
 
@@ -2192,6 +2194,20 @@ class Rc3FrameRestoreRequest(BaseModel):
     shot_id: str
     image_key: str
     base_image_key: str
+
+
+class Rc3FrameFactsAcceptRequest(BaseModel):
+    """Fact authority, Slice 5: the owner accepts a keyframe that failed its hard fact checks and waits for them
+    (``visualFacts.status`` ``owner_review``), as it is, with a reason. ``image_key`` is the picture as the page saw it
+    (the optimistic lock): a picture drawn since is never accepted by this."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str = Field(min_length=1, max_length=128)
+    image_key: str = Field(min_length=1, max_length=1024)
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class Rc3FrameRestoreResponse(BaseModel):

@@ -72,6 +72,9 @@ ROUTES = [
     ("direction-submit", rc3_direction_jobs, "submit_rc3_direction_job", models.Rc3DirectionJobSubmitRequest, _RUN),
     ("direction-edit", rc3_direction_jobs, "edit_rc3_direction", models.Rc3DirectionEditRequest,
      {**_DIR, "base_digest": "g", "editor": ED}),
+    # Slice 3: the owner's camera side for a shot, written onto the Direction
+    ("direction-viewpoint", rc3_direction_jobs, "set_rc3_viewpoint", rc3_direction_jobs.Rc3ViewpointRequest,
+     {**_DIR, "base_digest": "g", "shot_id": "sh", "stand": "zone_a"}),
     ("storyboard-submit", rc3_storyboard_jobs, "submit_rc3_storyboard_job", models.Rc3StoryboardJobSubmitRequest, _DIR),
     ("storyboard-edit", rc3_storyboard_jobs, "edit_rc3_storyboard", models.Rc3StoryboardEditRequest,
      {**_SB, "base_digest": "g", "editor": ED}),
@@ -80,6 +83,9 @@ ROUTES = [
     ("frame-submit", rc3_frame_jobs, "submit_rc3_frame_job", models.Rc3FrameJobSubmitRequest, {**_SB, "shot_id": "sh"}),
     ("frame-restore", rc3_frame_jobs, "restore_rc3_frame", models.Rc3FrameRestoreRequest,
      {**_SB, "shot_id": "sh", "image_key": "k1", "base_image_key": "k0"}),
+    # Slice 5: the owner accepts a keyframe that failed its hard fact checks (tested in test_rc4_slice5_visual_facts.py)
+    ("frame-accept-facts", rc3_frame_jobs, "accept_rc3_frame_facts", models.Rc3FrameFactsAcceptRequest,
+     {**_SB, "shot_id": "sh", "image_key": "k1", "reason": "as drawn"}),
     ("video-request-submit", rc3_video_request_jobs, "submit_rc3_video_request_job",
      models.Rc3VideoRequestJobSubmitRequest, {**_SB, "budget_usd": 1.0}),
     ("video-prompt-edit", rc3_video_request_jobs, "edit_rc3_video_prompt", models.Rc3PromptEditRequest,

@@ -184,6 +184,7 @@ class _FakeRuns(LockFakes):
     def __init__(self, direction=None, storyboard=None, frame=None, run=True, storyboards=None):
         self._init_locks()
         self.storyboards = storyboards or []
+        self.art_style = ""
         self.run = {"script": SCRIPT, "brief": {"style": "brief style"}, "model": {"provider": "gemini", "model": "m"}} if run else None
         self.direction = direction
         self.storyboard = storyboard
@@ -202,6 +203,11 @@ class _FakeRuns(LockFakes):
 
     async def get_project(self, project_id):
         return {"aspectRatio": "1:1"}
+
+    async def get_rc3_art_style(self, project_id):
+        if isinstance(self.art_style, Exception):
+            raise self.art_style
+        return self.art_style
 
     async def list_storyboards(self, project_id, run_id, direction_id):
         return self.storyboards
@@ -282,6 +288,30 @@ async def test_storyboard_create_records_settings_profile_and_running_doc(monkey
     assert data["providerProfile"]["aspect_ratio"] == "9:16"
     assert "approval" not in data
     assert ref.docs[0]["rc3_direction_id"] == "d"
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_takes_the_projects_drawing_style_first(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc())
+    runs.art_style = " watercolor "
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    settings = runs.created[0][4]["imageSettings"]
+    assert (settings["stylePrompt"], settings["stylePromptSource"]) == ("watercolor", "project")
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_stops_when_the_drawing_style_cannot_be_read(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc())
+    runs.art_style = RuntimeError("firestore down")
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(RuntimeError):
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    assert ref.docs == [] and runs.created == []
 
 
 @pytest.mark.asyncio

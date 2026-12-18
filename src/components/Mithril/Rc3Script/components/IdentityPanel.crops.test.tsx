@@ -284,3 +284,24 @@ describe('crop cut and crop decision share the card\'s busy mark (fix pass 9; ru
     expect(reads).toEqual([...readsBefore, 'p2']);
   });
 });
+
+describe('CC-2 phase review L-b: with the approved crops on, crops are decided in Step 3', () => {
+  function Step3Page() {
+    const identity = useRc3Identity('p1', true, 'k1');
+    return <IdentityPanel entityId={A} drawn others={OTHERS} identity={identity} cropsInStep3 />;
+  }
+
+  it('shows no crops and no crop actions here, only where they are decided', async () => {
+    render(
+      <LanguageProvider>
+        <Step3Page />
+      </LanguageProvider>
+    );
+    expect((await screen.findByTestId(`identity-crops-in-step3-${A}`)).textContent).toBe(t('rc3_identity_crops_in_step3'));
+    await waitFor(() => expect(api.fetchRc3Identity).toHaveBeenCalled());
+    for (const key of ['rc3_identity_recut', 'rc3_identity_approve', 'rc3_identity_reject', 'rc3_identity_cut'] as const) {
+      expect(screen.queryByText(t(key))).toBeNull();
+    }
+    expect(screen.queryByAltText(t('rc3_identity_crop_face'))).toBeNull();
+  });
+});

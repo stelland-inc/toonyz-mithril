@@ -14,6 +14,8 @@ const mockSubscribePlans = vi.fn();
 const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
 const mockEditKeep = vi.fn();
+const mockEditRecompile = vi.fn();
+const mockEditResync = vi.fn();
 const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
@@ -77,6 +79,8 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
     save: mockEditSave,
     reset: mockEditReset,
     keep: mockEditKeep,
+    recompile: mockEditRecompile,
+    resync: mockEditResync,
     pending: false,
     errorCodes: mockEditErrors.codes,
     errorShotId: mockEditErrors.shotId,
@@ -360,6 +364,25 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('video-section-stub')).toBeNull();
   });
 
+  it("Phase B review M-4: a storyboard or frame CC-3 refused in the worker reads in the page's words", () => {
+    show([storyboard({ status: 'failed', storyboard: null, errorCode: 'step3_changed',
+                       error: { stage: null, message: 'raw english refusal' } })]);
+    renderSection();
+    expect(document.body.textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(screen.queryByText(/raw english refusal/)).toBeNull();
+  });
+
+  it("Phase B review M-4: a refused frame reads in the page's words; another failure keeps its own text", () => {
+    show([storyboard()], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'raw english refusal',
+                                            errorCode: 'step3_changed' }),
+                          frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED',
+                                            errorCode: null })]);
+    renderSection();
+    expect(screen.getByTestId('frame-SH1').textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(screen.getByTestId('frame-SH1').textContent).not.toContain('raw english refusal');
+    expect(screen.getByTestId('frame-SH2').textContent).toContain('IMAGE FAILED');
+  });
+
   it('a failed storyboard shows its error and no grid', () => {
     show([storyboard({ status: 'failed', storyboard: null, error: { stage: 'rc3_storyboard', message: 'schema broke' } })]);
     renderSection();
@@ -386,6 +409,46 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-scene-text-no-room-SH1')).toBeNull();
     expect(screen.getByTestId('frame-scene-text-no-room-SH2').textContent).toBe(t('rc3_scene_text_no_room'));
     expect(screen.queryByTestId('frame-scene-text-SH2')).toBeNull();
+  });
+
+  it('a keyframe held by the fact check says so in plain words and lists what it waits for (review M6)', () => {
+    const factGate = { status: 'hold', tasks: [{ step: 'step3', code: 'FACT_VIEW_MISSING', level: 'hold', subject: 'room_hall',
+      name: 'the corridor', message: 'SH2 sees room_hall from about (1.0, 2.0) m', shots: ['SH2'] }] };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null,
+      error: 'FACT_GATE_HOLD: FACT_VIEW_MISSING. Step 3: SH2 sees room_hall', factGate } as never)]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH2');
+    expect(card.textContent).toContain(t('rc3_fact_frame_held'));
+    expect(card.textContent).toContain(t('rc3_fact_view_missing'));
+    expect(card.textContent).toContain('the corridor');
+    const surface = Array.from(card.querySelectorAll('*')).filter((n) => !n.closest('details')).map((n) => n.childNodes)
+      .flatMap((nodes) => Array.from(nodes)).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');
+    expect(surface).not.toContain('FACT_');
+    expect(surface).not.toContain('room_hall');
+  });
+
+  it('a frame held for its own storyboard text offers the rewrite; one held for Step 3 does not (Slice 4)', () => {
+    mockConfig.value = { renderContract: true };
+    const held = (code: string, step: string) => ({ status: 'hold', tasks: [{ step, code, level: 'hold', subject: 'SH2',
+      message: 'm', shots: ['SH2'] }] });
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never })], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'FACT_GATE_HOLD',
+      factGate: held('FACT_VIEW_MISSING', 'step3') } as never), frame('SH2', 1, { status: 'failed', imageKey: null,
+      imageUrl: null, error: 'FACT_GATE_HOLD', factGate: held('FACT_FIRST_MOMENT', 'step5') } as never)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-recompile-held-SH1')).toBeNull();
+    fireEvent.click(screen.getByTestId('frame-recompile-held-SH2'));
+    expect(mockEditRecompile).toHaveBeenCalledWith('SH2');
+  });
+
+  it('says how many storyboard sentences the facts-first request left out, the sentences in the fold (Slice 4)', () => {
+    const renderContract = { validation: { removed: [{ code: 'RC_PROSE_NOT_IN_VIEW', sentence: 'The shelf is in the '
+      + 'background.', fact: 'the shoe shelf is not in this camera\'s view' }] } };
+    show([storyboard()], [frame('SH1', 0, { renderContract } as never), frame('SH2', 1)]);
+    renderSection();
+    const line = screen.getByTestId('frame-contract-removed-SH1');
+    expect(line.textContent).toContain(t('rc3_contract_removed_line').replace('{n}', '1'));
+    expect(line.querySelector('details')?.textContent).toContain('The shelf is in the background.');
+    expect(screen.queryByTestId('frame-contract-removed-SH2')).toBeNull();
   });
 
   it('renders each shot with image, beat text, start state, instruction, sheets and missing sheets', () => {
@@ -808,6 +871,18 @@ describe('StoryboardSection frame editing (#997)', () => {
     expect(screen.getByText(t('rc3_storyboard_edit_conflict'))).toBeTruthy();
   });
 
+  it('says a refused rewrite or keep in plain words, never as a code (Slice 4)', () => {
+    mockEditErrors.codes = ['recompile_needed', 'recompile_off', 'recompile_unavailable'];
+    mockEditErrors.shotId = 'SH1';
+    show([editable()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH1');
+    for (const code of ['recompile_needed', 'recompile_off', 'recompile_unavailable'] as const) {
+      expect(within(card).getByText(t(`rc3_storyboard_edit_error_${code}`))).toBeTruthy();
+      expect(within(card).queryByText(code)).toBeNull();
+    }
+  });
+
   it('shows the edited badge, original and reset only for a frame that differs from the model copy', () => {
     show(
       [
@@ -1109,6 +1184,55 @@ describe('per-shot notes (#1027)', () => {
 
     fireEvent.click(screen.getByTestId('frame-keep-SH1'));
     expect(mockEditKeep).toHaveBeenCalledWith('SH1');
+  });
+
+  it('offers Rewrite from the Direction beside Keep only where the server runs the render contract (Slice 4, S4-5)', () => {
+    mockConfig.value = { renderContract: true };
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned() })],
+      [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('frame-recompile-SH1'));
+    expect(mockEditRecompile).toHaveBeenCalledWith('SH1');
+    expect(screen.getByTestId('frame-recompile-SH1').textContent).toBe(t('rc3_storyboard_recompile'));
+  });
+
+  it('lists nothing and reads nothing about out-of-date parts while fact synchronisation is off (Slice 6)', async () => {
+    mockConfig.value = { renderContract: true };
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('storyboard-fact-sync')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc4-fact-sync'))).toBe(false);
+  });
+
+  it('with fact synchronisation on, lists an out-of-date frame and checks its words again for free (Slice 6)', async () => {
+    mockConfig.value = { factSync: true };
+    const report = {
+      status: 'stale',
+      direction: { layer: 'direction', id: 'direction', status: 'current', causes: [], offers: [] },
+      frames: [{ layer: 'frame', id: 'SH1', status: 'stale', causes: [{ kind: 'outfit', subject: 'chr_a' }],
+        offers: [{ action: 'recompile_frame', paid: false }, { action: 'rewrite_storyboard', paid: true }] }],
+      keyframes: [], clips: [], cuts: [],
+    };
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc4-fact-sync')
+        ? { ok: true, status: 200, json: async () => report }
+        : { ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
+    mockEditResync.mockResolvedValue({ success: true, storyboardDigest: 'x' });
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    const button = await screen.findByTestId('storyboard-fact-sync-resync-SH1');
+    const asked = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/api/rc4-fact-sync'));
+    expect(String(asked?.[0])).toBe('/api/rc4-fact-sync?projectId=p1&runId=run-1&directionId=dir-1&storyboardId=sb-12345678');
+    fireEvent.click(button);
+    await waitFor(() => expect(mockEditResync).toHaveBeenCalledWith('SH1'));
+  });
+
+  it('offers no rewrite without the render contract, even with the fact check', () => {
+    mockConfig.value = { renderContract: false };
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned(),
+      factGate: { status: 'pass', held: [], tasks: [] } } as never)], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-recompile-SH1')).toBeNull();
   });
 
   it('shows no note for a storyboard without shotDirections', () => {

@@ -387,7 +387,8 @@ describe('plain words', () => {
       expect((TRANSLATIONS[key] as Record<string, string>).ko, key).toBeTruthy();
     }
     const same = keys.filter((k) => translate(k, 'ko') === translate(k, 'en'));
-    expect(same.sort()).toEqual(['rc3_s3rec_candidate', 'rc3_s3rec_no_value', 'rc3_s3rec_value_label']);
+    // CC-5: the outfit's name beside its age is a pattern only ("{age} · {outfit}"), the same in both languages.
+    expect(same.sort()).toEqual(['rc3_s3rec_candidate', 'rc3_s3rec_no_value', 'rc3_s3rec_outfit_version', 'rc3_s3rec_value_label']);
   });
 
   it('a record that cannot be read is counted, not shown; with none there is a plain note', async () => {

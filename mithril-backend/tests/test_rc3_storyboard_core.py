@@ -3,6 +3,8 @@
 import copy
 import json
 
+import pytest
+
 from app.core import rc3_direction
 from app.core import rc3_storyboard as core
 from app.prompts.rc3 import contracts
@@ -141,6 +143,21 @@ def test_settings_prefer_image_gen_then_fall_back_with_source():
     }
     fallback = core.resolve_image_settings(None, None, {"style": "brief"})
     assert (fallback["aspectRatio"], fallback["aspectSource"]) == ("16:9", "default")
+
+
+def test_projects_drawing_style_wins_over_image_gen_and_brief():
+    settings = core.resolve_image_settings(
+        {"stylePrompt": "ink"}, None, {"style": "brief"}, art_style=" watercolor "
+    )
+    assert (settings["stylePrompt"], settings["stylePromptSource"]) == ("watercolor", "project")
+
+
+@pytest.mark.parametrize("art_style", [None, "", "   "])
+def test_unset_drawing_style_changes_nothing(art_style):
+    for image_gen in ({"stylePrompt": "ink"}, {}):
+        assert core.resolve_image_settings(
+            image_gen, None, {"style": "brief"}, art_style=art_style
+        ) == core.resolve_image_settings(image_gen, None, {"style": "brief"})
 
 
 def test_unsupported_aspect_is_ignored():

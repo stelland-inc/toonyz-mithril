@@ -187,6 +187,51 @@ SWITCHES: tuple[S, ...] = (
       # request record digests.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc4_rc3_reference_roles_enabled",
                  "rc4_request_record_enabled")),
+    # Hands off the door (2026-12-14): off leaves every request byte-identical (tests/test_rc3_door_hands_off.py); on,
+    # the same file.
+    S("rc3_door_hands_off_enabled", "C",
+      "Hands off the door: with S2-A on, a door blocked by a foot or body (by staging's own words) worded 'foot in the "
+      "gap, hands off the door' on STAGING's door line, in the 05/06 facts (blocked_with, KO rule) and the keyframe "
+      "check; the STAGING-wins line covers how a door is blocked",
+      needs=("rc3_step5_request_fixes_enabled", "rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled",
+             "rc3_scene_graph_enabled"),
+      # It changes the same keyframe, clip, 05 and 06 requests as S2-A's blocking wording, and the facts the request
+      # record digests; with its needs on, the matrix's keyframe and clip requests that the render, roles, pins, crops
+      # and fact-gate switches also change.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_first_frame_voiced_enabled",
+                 "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled")),
+    # Fact authority, Slice 1 (2026-12-10): off leaves every request and stored write byte-identical
+    # (tests/test_rc4_fact_gate_off_baseline.py); on, tests/test_rc4_fact_gate.py. It removes requests (a held shot is
+    # not drawn, a held storyboard makes no 05 call) and adds none.
+    S("rc4_fact_gate_enabled", "C",
+      "Fact authority: a shot whose visible places, people or objects are not approved by the owner, whose Direction/05 "
+      "words contradict them, or whose pictures to send are not approved, is held before any paid call (keyframe, "
+      "05, the 06 plan and each clip), with tasks per step",
+      needs=("rc3_scene_graph_enabled",),
+      # A held shot sends none of the keyframe, plan (06) or clip requests these switches change.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled")),
+    # World model prototype (2026-12-10, SC002-SC003 first): off, nothing is read and every request is byte-identical
+    # (tests/test_rc3_world_model.py, the CD-105/106/109 and S2-A off baselines); on, a place with no approved record
+    # draws as before.
+    S("rc3_world_model_enabled", "C",
+      "World model: a place's approved rc4.world.v1 record (rooms, doors, furniture, the cast's heights in metres, the "
+      "approved pictures with their camera) plans each keyframe: the camera solved from staging, WORLD and SCALE in "
+      "place of SET, the room picture only for a camera looking its way (else crops of what is in view), the previous "
+      "frame labelled when the view changes, soft layout and size questions, and a scene going on in the same place "
+      "chained after the scene before",
+      needs=("rc3_scene_graph_enabled",),
+      # It replaces the SET forms of the place sets, room rules, CD-109 and C-05, adds references the roles legend and
+      # the request record describe, adds questions to the keyframe check, and changes the sequential chain.
+      interacts=("rc3_place_sets_enabled", "rc3_room_rules_enabled", "rc3_step45_consistency_enabled",
+                 "rc4_approved_room_text_enabled", "rc3_sequential_keyframes_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled", "rc3_visual_qa_enabled")),
+    S("rc3_world_guide_enabled", "C",
+      "World model: a flat layout guide image rendered from the record for the shot's camera (MS and wider)",
+      needs=("rc3_world_model_enabled",)),
     # #1120: off leaves every request, refusal and stored write as before (tests/test_cd109_off_baseline.py); on,
     # tests/test_cd109_keyframe_acceptance.py and tests/test_rc3_frame_approval.py.
     S("rc3_keyframe_gate_warn_enabled", "C",
@@ -194,9 +239,15 @@ SWITCHES: tuple[S, ...] = (
       "reason held until the director approves it; a background failing on doubled items alone is not 'people'; the "
       "refusal names shots, not codes",
       needs=("rc3_step45_consistency_enabled", "rc3_handoff_carry_enabled", "rc3_scene_graph_enabled"),
-      # It acts inside CD-109's gate, so it shares what that gate shares.
+      # It acts inside CD-109's gate, so it shares what that gate shares. Sandbox sync 2026-12-16: driven with its needs
+      # it changes exactly CD-109's 72 requests, so it also shares the clip requests of the integration switches added
+      # since (hands off, age variants, crops, fact gate, fact sync, first-frame voice, pins, render contract, visual
+      # facts); declared here so each pair is recorded together.
       interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
-                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled")),
+                 "rc4_rc3_reference_roles_enabled", "rc4_request_record_enabled",
+                 "rc3_door_hands_off_enabled", "rc4_age_variants_enabled", "rc4_approved_crops_enabled",
+                 "rc4_fact_gate_enabled", "rc4_fact_sync_enabled", "rc4_first_frame_voiced_enabled",
+                 "rc4_picture_pins_enabled", "rc4_render_contract_enabled", "rc4_visual_facts_enabled")),
     # #1121: read only by the page, through /rc3-approvals/config; no backend request changes. Its test is
     # tests/test_rc3_background_set_text_switch.py.
     S("rc3_background_set_text_enabled", "C",
@@ -247,6 +298,138 @@ SWITCHES: tuple[S, ...] = (
       "each character's approved Step 3 record (hair, outfit, marks, a hidden face); English only (Question B)",
       # It acts only where the check runs and the LOOK system it checks against is on.
       needs=("rc3_visual_qa_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
+    # Character consistency (audit 2026-12-11, roadmap CC-1..CC-14), work/character-identity.
+    S("rc4_step3_staleness_enabled", "CC", "CC-3: a direction whose approved Step 3 records changed feeds nothing "
+      "(approval, storyboard, frame, video plan, clip and cut refuse step3_changed, and the storyboard, frame, plan and "
+      "clip jobs ask again before any paid call, Phase B review M-4); carry-over only between directions built from the "
+      "same records"),
+    S("rc4_record_voices_enabled", "CC", "CC-7: native clip voices are the Voice Bible voices the plan measured; gender "
+      "and life stage from the approved Step 3 record; a voice the Bible refuses stops the clip",
+      # Review M-1: the plan and its clips read the same approved records only while CC-3 refuses a changed one.
+      needs=("rc4_step3_staleness_enabled",),
+      # Both change the voiced clips' requests (the fact gate checks the clip's pictures; CC-7 picks its voices).
+      interacts=("rc4_fact_gate_enabled",)),
+    S("rc4_picture_pins_enabled", "CC", "CC-1: with the fact gate, a person's sheet picture is approved only by the "
+      "owner's pin for the state's current approved version (the Direction no longer stands in)",
+      needs=("rc4_fact_gate_enabled",),
+      # It acts only inside the fact gate, so it meets every switch the gate meets: the gate's own interactions, the gate
+      # itself, and CC-7 (both change the voiced clips' requests). Phase A review M-4: in the local set the gate holds
+      # every shot, so this flip and its pairs equal the gate's footprint and reach no on-path; they prove the switch is
+      # byte-identical off only. The on-paths are tested in tests/test_rc4_cc1_picture_pins.py.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_fact_gate_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_approved_crops_enabled", "CC", "CC-2: with CC-1's pins, keyframes and clips send only the crops the owner "
+      "approved for each person's pinned picture; none is cut while drawing, and a person without them holds the shot",
+      needs=("rc4_picture_pins_enabled", "rc4_fact_gate_enabled", "rc3_identity_assets_enabled"),
+      # Like CC-1 it acts only inside the fact gate, so it meets every switch the gate meets, the gate and CC-1 included.
+      # Phase A review M-4: as for CC-1, the flip and pairs reach no on-path (the gate holds every shot in the local set);
+      # the on-paths are tested in tests/test_rc4_cc2_approved_crops.py and tests/test_rc4_cc2_handlers.py. Its crop
+      # labels meet CC-11 (rc4_record_names_enabled), which is NOT_REACHED here.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_record_voices_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_render_contract_enabled", "C", "Fact authority Slice 4: with the fact gate and the shot's approved layout, "
+      "keyframe requests are compiled as FACTS and SHOT with contradicting prose removed and each object's design "
+      "picture sent; the clip repeats its keyframe's WORLD and holds when the keyframe is not current",
+      needs=("rc4_fact_gate_enabled",),
+      # Like CC-1 it acts only inside the fact gate, so it meets every switch the gate meets. In the local set the gate
+      # holds every shot, so this flip and its pairs equal the gate's footprint and reach no on-path; the on-paths are
+      # tested in tests/test_rc4_slice4_render_contract_jobs.py, the off paths in test_rc4_render_contract_off_baseline.
+      # CC-1 and CC-2 act inside the gate too, so the clip's reads meet theirs.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled")),
+    S("rc4_visual_facts_enabled", "C", "Fact authority Slice 5 (with CC-9's hair anchors): each keyframe drawn through "
+      "the render contract is checked against it (door swing and hinge, camera angle, approved hair, invented doors, "
+      "windows, archways, leaves and wall finishes) and redrawn with corrections when a calibrated kind fails, then "
+      "left to the owner; the solver keeps a camera within 40° down; a clip starts only from a keyframe that passed",
+      needs=("rc4_fact_gate_enabled", "rc4_render_contract_enabled"),
+      # Like Slice 4 it acts only inside the fact gate and the contract, so it meets every switch they meet. In the
+      # local set the gate holds every shot, so this flip and its pairs equal the gate's footprint (its needs turn the
+      # gate on) and reach no on-path of its own; the on-paths are tested in
+      # tests/test_rc4_slice5_visual_facts.py, the off paths in tests/test_rc4_slice5_visual_facts_off_baseline.py. Its
+      # hair questions read C-06's approved looks; its redraw is Batch 6's redraw job, next to Batch 6's own check. It
+      # meets CC-13 (rc4_first_frame_voiced_enabled), the hands-off door (rc3_door_hands_off_enabled) and CC-5/CC-12
+      # (rc4_age_variants_enabled) on the clip submit, which each of them changes as the gate does.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc3_visual_qa_enabled", "rc3_qa_calibration_enabled", "rc4_approved_crops_enabled",
+                 "rc4_age_variants_enabled", "rc4_approved_look_text_enabled", "rc4_fact_gate_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_fact_sync_enabled", "C", "Fact authority Slice 6: what was made from an older approved version is listed as "
+      "stale with its reasons (05 frames, keyframes, clips with their voices, cuts); the cut refuses a stale or "
+      "unchecked take, a stale cut cannot be accepted as the final video, a 05 frame can be brought up to date at $0; "
+      "redraws are only offered",
+      needs=("rc4_fact_gate_enabled",),
+      # It changes no request: it reads what the gate, the contract, CC-3 and the Voice Bible record, refuses at the cut
+      # (not driven here) and copies a draw's gate record into its history entry. Its flip turns the gate on (``needs``),
+      # so the flip and its pairs equal the gate's footprint. The on-paths are tested in
+      # tests/test_rc4_slice6_fact_sync.py and tests/test_rc4_slice6_fact_sync_jobs.py, the off paths in
+      # tests/test_rc4_slice6_fact_sync_off_baseline.py. Through the gate it meets every switch the gate meets, as Slices
+      # 4 and 5 do (declared below so each pair is recorded).
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled",
+                 "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled", "rc4_approved_crops_enabled",
+                 "rc4_fact_gate_enabled", "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_cast_context_enabled", "CC", "CC-4: keyframes, storyboards (05), video plans (06), clips, their visual QA "
+      "checks and the clip's voices store a cast context (profile, digest, versions) of what each was sent; the job's "
+      "one-package memo opens with it or with CC-6, CC-7 or CC-11 (Phase B review M-3)",
+      # Phase B review L-8: it records for 05 through the planning switch, for 06 through CC-6, for QA through D-04 and
+      # C-06, and for the voices through CC-7; it labels as CC-11 sent. NOT_REACHED here (it changes no request).
+      interacts=("rc3_step3_planning_enabled", "rc4_approved_look_text_enabled", "rc4_record_check_questions_enabled",
+                 "rc4_record_names_enabled", "rc4_record_voices_enabled", "rc4_video_plan_look_enabled")),
+    S("rc4_cast_integrity_enabled", "CC", "CC-8: a keyframe's references, identity crops and cast context travel with "
+      "its picture into history and back on a restore; with the shot spec, no sheet of someone staging does not place "
+      "in the shot is sent (slice 2)", needs=("rc3_reference_integrity_enabled", "rc3_shot_spec_enabled")),
+    S("rc4_record_names_enabled", "CC", "CC-11: the reference labels of one person's pictures at two ages say which age, "
+      "from the approved Step 3 record (names and prompt text unchanged)",
+      # Phase B review L-8: its age words meet CC-2's crop labels and CC-7's native voice labels. NOT_REACHED here.
+      interacts=("rc4_approved_crops_enabled", "rc4_record_voices_enabled")),
+    S("rc4_video_plan_look_enabled", "CC", "CC-6: the video plan (06) describes each character by its approved Step 3 look "
+      "(C-12's words) in place of the Korean sheet description; asset IDs unchanged",
+      needs=("rc4_step3_staleness_enabled",)),
+    S("rc4_trait_classes_enabled", "CC", "CC-5: with C-06's approved look text, each character's LOOK line is said in two "
+      "lines by trait class (identity: anchors then state anchors; what they wear); the same words",
+      # It acts only where C-06 found an approved look, so it needs C-06 and what C-06 needs.
+      needs=("rc4_approved_look_text_enabled", "rc3_scene_graph_enabled", "rc3_sheet_look_enabled")),
+    S("rc4_step3_outfit_states_enabled", "CC", "CC-5 (D-CC-1): the Step 3 page may add outfits to an age (each approved on "
+      "its own) and the server refuses to approve a version that lacks a field a drawing needs",
+      needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled")),
+    S("rc4_age_variants_enabled", "CC", "CC-12 (D-CC-2): one person at two ages is one identity from the approved record: "
+      "the cast context carries each variant's base and shared anchors, its sheet is anchored on the base state's "
+      "approved face crop, findings compare by record, and its keyframe adds the base face when the budget allows",
+      needs=("rc3_step3_foundation_enabled", "rc3_step3_records_enabled", "rc3_identity_assets_enabled",
+             "rc4_fact_gate_enabled", "rc4_picture_pins_enabled", "rc4_approved_crops_enabled"),
+      # Like CC-1 and CC-2 its keyframe path acts only inside the fact gate with pins and approved crops, so it meets every
+      # switch they meet, they and the render contract included; in the local set the gate holds every shot, so the flip
+      # and its pairs equal their footprint and reach no on-path (byte-identical off only). The on-paths are tested in
+      # tests/test_rc4_cc12_age_variants.py.
+      # CC-13's flip turns first-frame mode on, and the hands-off door flip turns S2-A's blocking wording on, so with this
+      # flip each changes every silent clip draw (no shared code).
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_first_frame_voiced_enabled",
+                 "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled")),
+    S("rc4_first_frame_voiced_enabled", "CC", "CC-13 (D-CC-3): in first-frame mode a voiced shot also opens on its "
+      "approved keyframe, sent with no reference audio; the approved voice is laid afterwards by a queued re-voice, and "
+      "the cut refuses the render until then",
+      needs=("rc3_first_frame_mode_enabled", "rc3_revoice_enabled"),
+      # It decides the voiced clips' mode and voices with CC-7 (the voice gate and the record recorded on the mark). Its
+      # flip turns first-frame mode on (``needs``), so it changes every clip submit, as the switches below do; on this
+      # episode's local set its own part (no voice reference in first-frame mode) is reached only where a voice
+      # reference would be made. The on-paths are tested in tests/test_rc4_cc13_first_frame_voice.py, the off path
+      # against the base in tests/test_rc4_cc13_off_baseline.py.
+      interacts=("rc3_handoff_carry_enabled", "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
+                 "rc4_record_voices_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled")),
+    S("rc4_identity_drift_enabled", "CC", "CC-10 (G-20): a shadow identity drift metric; after a keyframe is kept, each "
+      "person sent a face crop is found in it by the identity crop call, embedded and compared with that crop; the "
+      "frame records identityScore and never blocks, redraws or gates",
+      needs=("rc3_identity_assets_enabled",)),
 )
 
 
@@ -315,6 +498,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc3_voiceover_enabled",
     "rc3_world_checks_enabled",
     "rc3_world_state_enabled",
+    # The world model: the episode has no approved world record, so every draw is the switched-off one (fail-open).
+    "rc3_world_guide_enabled",
+    "rc3_world_model_enabled",
     "rc3_zone_views_enabled",
     "rc4_adaptation_rules_enabled",
     # C-05: reached by every keyframe draw and clip submit, but its seam asks K-4b only for an opted-in project and K-4b
@@ -327,6 +513,22 @@ NOT_REACHED: frozenset[str] = frozenset({
     # or off; with the Step 3 records switch off (the matrix's local set) it reads nothing either. Its on behaviour is
     # tests/test_rc4_render_c07_pins.py; off, gate closed, wired and broken, tests/test_rc4_render_c07_pins_off.py.
     "rc4_render_pins_enabled",
+    # CC-3: read by the job creators, the Direction approval route and the carry-over (none driven here), and it reads only
+    # through the Step 3 package's gate, which the matrix's local set keeps closed, so no request changes. Its on and off
+    # behaviour is tests/test_rc4_cc3_step3_staleness.py.
+    "rc4_step3_staleness_enabled",
+    # CC-10: it changes no request. After a keyframe is kept it records an identity score (its own crop and embedding
+    # calls, which change nothing the draw sent); the matrix records the draws' requests, not that shadow score. Its on and
+    # off behaviour is tests/test_rc4_cc10_identity_drift.py.
+    "rc4_identity_drift_enabled",
+    # CC-6: reached by the 06 request, but it reads only through the Step 3 package's gate, which the matrix's local set
+    # keeps closed (no opted-in project), so 06 is sent the sheet descriptions as before. Its on and off requests are
+    # tests/test_rc4_cc6_video_plan_look.py. It leaves this list when a project is opted in to the Step 3 records.
+    "rc4_video_plan_look_enabled",
+    # CC-11: reached by every keyframe draw and clip submit, but it reads only through the Step 3 package's gate, which
+    # the matrix's local set keeps closed, so no name or label changes. Its on and off behaviour is
+    # tests/test_rc4_cc11_record_names.py. It leaves this list when a project is opted in to the Step 3 records.
+    "rc4_record_names_enabled",
     # C-06: reached where a keyframe or clip builds a LOOK block, but it reads only through the Step 3 package's gate,
     # which the matrix's local set keeps closed (the Step 3 records switch off), so no request changes. Its on requests
     # are tests/test_rc4_render_c06_approved_look.py; off, gate closed, wired and broken,
@@ -355,6 +557,22 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_record_check_questions_enabled",
     "rc4_hidden_face_rules_enabled",
     "rc4_room_records_enabled",
+    # CC-4: its memo is opened by app/workers/tasks.py, which the matrix does not drive; its castContext is written only
+    # with a finished keyframe or clip (which the local set holds before), with 05's Step 3 looks (the planning switch,
+    # off in the local set) and with CC-6's 06 looks (off in the local set). On: tests/test_rc4_cc4_cast_context.py.
+    "rc4_cast_context_enabled",
+    # CC-8: slice 1 is reached only by a redraw over an earlier picture (its history entry) and by the restore route,
+    # which the matrix does not drive. Slice 2 is reached by every keyframe draw with the shot spec, but the local set's
+    # storyboard names only people staging places in each shot, so no sheet is dropped and no request changes. On:
+    # tests/test_rc4_cc8_cast_integrity.py and tests/test_rc4_cc8_strict_cast.py.
+    "rc4_cast_integrity_enabled",
+    # CC-5: reached where a keyframe or clip builds a LOOK block with C-06's approved looks, but those read only through
+    # the Step 3 package's gate, which the matrix's local set keeps closed, so no look is found and no line changes. On:
+    # tests/test_rc4_cc5_trait_classes.py (the keyframe and clip on C-06's real package).
+    "rc4_trait_classes_enabled",
+    # CC-5: read only by the Step 3 record routes and the config (the page), which the matrix does not drive. On and off:
+    # tests/test_rc4_cc5_trait_classes.py and Step3CharacterRecords.outfits.test.tsx.
+    "rc4_step3_outfit_states_enabled",
     # #1121: read only by the page, through the config answer; no backend request reads it. Its test is
     # tests/test_rc3_background_set_text_switch.py.
     "rc3_background_set_text_enabled",

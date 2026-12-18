@@ -28,6 +28,7 @@ from app.services import rc3_places as places_service
 from app.workers.handlers import rc3_frame_generation as frame_handler
 from app.workers.handlers import rc3_storyboard_generation as storyboard_handler
 from app.workers.handlers import rc3_video_request_generation as request_handler
+from tests.test_rc3_direction_reading import same_template
 from tests.test_rc3_frame_handler import env  # noqa: F401  (fixture)
 from tests.test_rc3_places import RECORD as FIXTURE_RECORD
 from tests.test_rc3_places import no_people_calls  # noqa: F401  (fixture)
@@ -102,7 +103,7 @@ def test_the_room_block_follows_the_language_block_and_has_its_own_templates():
     ids = {x.id: x for x in ALL_PROMPT_TEMPLATES}
     for template in (t.ACTIVE_RC3_STORYBOARD_ROOM_PROMPT, t.ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
                      t.ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT):
-        assert ids[template.id] is template and template.version == "v2"
+        assert same_template(ids[template.id], template) and template.version == "v2"  # L5-14: not `is`
     hashes = {x.content_hash for x in (t.ACTIVE_RC3_STORYBOARD_PROMPT, t.ACTIVE_RC3_STORYBOARD_ROOM_PROMPT,
                                        t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT, t.ACTIVE_RC3_VIDEO_REQUEST_ROOM_PROMPT,
                                        t.ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_ROOM_PROMPT)}

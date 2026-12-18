@@ -10,7 +10,8 @@ Every reference gets a ``kind`` and a ``tier``:
 - **optional**, left out in this order when the budget is short: ``neighbour_after`` (the next shot),
   ``neighbour_before`` / ``previous_shot``, ``sheet_not_in_frame`` (a character or item the shot spec does not put in
   frame), ``background_extra`` (a second place's background), ``effect`` (an ability's effect sheet), and last
-  ``crop_face`` (decision D12; the last character's face first, as ``rc3_identity.fit_limit``).
+  ``crop_face`` (decision D12; the last character's face first, as ``rc3_identity.fit_limit``). CC-12: before all of
+them, ``age_anchor`` (a variant's base face, the same person at another age).
 When the mandatory references alone exceed the budget the draw fails before anything is paid, with
 ``REFERENCE_BUDGET_EXCEEDED`` naming them. The budget is the provider maximum less the style anchors (decision D9: they
 are counted until a probe shows the provider does not count them). Every reference left out is recorded with a reason.
@@ -33,8 +34,11 @@ BEHIND_DOOR_MARK = "behindDoor"
 CROP_FACE, CROP_BODY, SHEET, ITEM, EFFECT = "crop_face", "crop_body", "sheet", "item", "effect"
 SHEET_NOT_IN_FRAME = "sheet_not_in_frame"
 NEIGHBOUR_BEFORE, NEIGHBOUR_AFTER, PREVIOUS_SHOT = "neighbour_before", "neighbour_after", "previous_shot"
+# CC-12 (``rc4_age_variants_enabled``): a variant's base face, the same person at another age (a reference marked
+# ``ageAnchor``): optional, and the first left out, so it is sent only when the budget allows.
+AGE_ANCHOR, AGE_ANCHOR_MARK = "age_anchor", "ageAnchor"
 # Left out first to last.
-DROP_ORDER = (NEIGHBOUR_AFTER, NEIGHBOUR_BEFORE, PREVIOUS_SHOT, SHEET_NOT_IN_FRAME, BACKGROUND_BEHIND_DOOR,
+DROP_ORDER = (AGE_ANCHOR, NEIGHBOUR_AFTER, NEIGHBOUR_BEFORE, PREVIOUS_SHOT, SHEET_NOT_IN_FRAME, BACKGROUND_BEHIND_DOOR,
               BACKGROUND_EXTRA, EFFECT, CROP_FACE)
 CONTINUITY = (NEIGHBOUR_BEFORE, NEIGHBOUR_AFTER, PREVIOUS_SHOT)
 
@@ -59,7 +63,9 @@ def classify(references: list[dict[str, Any]], spec: dict[str, Any] | None,
     for slot, ref in enumerate(references):
         asset_id = str(ref.get("assetId") or "")
         entity = _entity(asset_id)
-        if ref.get("role") == "background" and ref.get(BEHIND_DOOR_MARK):
+        if ref.get(AGE_ANCHOR_MARK) is True:
+            kind = AGE_ANCHOR
+        elif ref.get("role") == "background" and ref.get(BEHIND_DOOR_MARK):
             kind = BACKGROUND_BEHIND_DOOR
         elif ref.get("role") == "background":
             kind = BACKGROUND_EXTRA if background_seen else BACKGROUND

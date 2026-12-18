@@ -140,9 +140,13 @@ export function formFromRunBrief(form: Rc3BriefForm, brief: Record<string, unkno
 /**
  * The brief sent with a script job. Audit F6b (owner-approved Option A): `genre` is Story setup's genre as its
  * canonical id (`toWorkGenreId`), placed after `style`; left out when there is none, so the brief is then as before.
- * No prompt text refers to it yet.
+ * No prompt text refers to it yet. #1156: `artStyle`, the drawing style set on the Sheets step, wins over the
+ * form's style; the page has no style input of its own.
  */
-export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null } = {}): Record<string, unknown> {
+export function buildBrief(
+  form: Rc3BriefForm,
+  opts: { genre?: string | null; artStyle?: string | null } = {}
+): Record<string, unknown> {
   return {
     package_version: 'RC3',
     purpose: form.purpose.trim() || DEFAULT_BRIEF_FORM.purpose,
@@ -151,7 +155,7 @@ export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null } =
     dialogue_language: 'ko',
     // Audio V6: narration only when the feature is on and the PD chose it for this run.
     allow_voiceover: isRc3VoiceoverEnabled() && Boolean(form.allowVoiceover),
-    style: form.style.trim() || DEFAULT_BRIEF_FORM.style,
+    style: opts.artStyle?.trim() || form.style.trim() || DEFAULT_BRIEF_FORM.style,
     ...(opts.genre ? { genre: opts.genre } : {}),
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',

@@ -203,7 +203,8 @@ def _entity(asset_id: str) -> str:
 
 
 def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: dict[str, Any],
-             items: dict[str, str] | None = None, partners: list[str] | None = None) -> dict[str, Any]:
+             items: dict[str, str] | None = None, partners: list[str] | None = None,
+             strict: bool = False) -> dict[str, Any]:
     """Reconcile the storyboard's references with the spec.
 
     Returns ``{assetIds, missing, added, dropped}``: ``missing`` are visible characters with no drawn
@@ -221,6 +222,12 @@ def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: d
     result then has ``partners``: the partner sheets it holds, kept or appended. A partner's sheet is never in
     ``added`` (review B1: ``added`` is a person the storyboard did not name, which the acceptance gate fails). None, as
     before.
+
+    ``strict`` (CC-8 slice 2, ``rc4_cast_integrity_enabled``; audit gap G-11): a character sheet of someone who is
+    neither in the visible cast nor a partner at the frame edge is dropped even when staging does not know them (another
+    scene's person, an ID the graph has never seen), where it would otherwise be kept. The result then has
+    ``outsideScene``: those sheets (also in ``dropped``). Only with a spec: without a staging graph nothing is known
+    about who is in frame. False, as before.
     """
     if not spec:
         return {"assetIds": list(asset_ids), "missing": [], "added": [], "dropped": []}
@@ -234,13 +241,16 @@ def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: d
     known_characters = set(spec.get("knownCharacters") or [])
     known_props = set(spec.get("knownProps") or [])
     edge = [p for p in partners or [] if p not in visible]
-    kept, dropped = [], []
+    kept, dropped, outside = [], [], []
     for asset_id in asset_ids:
         entity = _entity(asset_id)
         if asset_id.startswith("CHAR:") and entity in edge and drawn(asset_id):
             kept.append(asset_id)  # CD-109 A: a partner's drawn sheet, for hair and outfit only
         elif asset_id.startswith("CHAR:") and entity in known_characters and entity not in visible:
             dropped.append(asset_id)  # staging puts this character off screen
+        elif strict and asset_id.startswith("CHAR:") and entity not in visible and entity not in edge:
+            dropped.append(asset_id)  # CC-8 slice 2: someone staging does not place in this shot at all
+            outside.append(asset_id)
         elif asset_id.startswith("ITEM:") and entity in known_props and entity not in props:
             dropped.append(asset_id)  # staging puts this item elsewhere
         else:
@@ -259,8 +269,13 @@ def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: d
         if asset_id and prop.get("heldBy") and drawn(asset_id) and asset_id not in kept:
             kept.append(asset_id)  # CD-106 F-7: a held Step 3 item's sheet
             added.append(asset_id)
+    # Review L-1: an alias (one prop doc, two IDs) of someone whose sheet is kept or added is that person, not someone
+    # outside the scene; its duplicate sheet stays dropped.
+    docs = {(asset_sources.get(a) or {}).get("docId") for a in kept if a.startswith("CHAR:")} - {None, ""}
+    outside = [a for a in outside if (asset_sources.get(a) or {}).get("docId") not in docs]
+    strict_part = {"outsideScene": outside} if strict else {}
     if partners is None:
-        return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped}
+        return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped, **strict_part}
     held = []
     for entity in edge:
         asset_id = char_assets.get(entity)
@@ -268,4 +283,4 @@ def validate(spec: dict[str, Any] | None, asset_ids: list[str], asset_sources: d
             if asset_id not in kept:
                 kept.append(asset_id)
             held.append(asset_id)
-    return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped, "partners": held}
+    return {"assetIds": kept, "missing": missing, "added": added, "dropped": dropped, "partners": held, **strict_part}

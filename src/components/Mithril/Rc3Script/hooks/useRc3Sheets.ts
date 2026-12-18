@@ -840,6 +840,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   );
 
   const stylePrompt = (): string => {
+    // #1156: the drawing style set on this step wins, as it does for new storyboards (`resolve_image_settings`).
+    const set = pipelineSettingsRef.current?.rc3ArtStyle?.trim();
+    if (set) return set;
     const fromProject = getProjectStylePrompt(currentProject);
     if (fromProject) return fromProject;
     const brief = run?.brief?.style;

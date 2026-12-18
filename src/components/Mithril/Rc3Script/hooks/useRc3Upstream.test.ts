@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toRc3Direction, toRc3Frame, toRc3Run, toRc3Storyboard } from '../../services/firestore/rc3Runs';
@@ -7,6 +7,8 @@ import type { Rc3Direction, Rc3Frame, Rc3Run, Rc3Storyboard } from '../../servic
 
 let runs: Rc3Run[] = [];
 let directions: Rc3Direction[] = [];
+let holdDirections = false;
+let heldDirections: ((d: Rc3Direction[]) => void) | null = null;
 let storyboards: Rc3Storyboard[] = [];
 let framesByStoryboard: Record<string, Rc3Frame[]> = {};
 let sheetDocs: { props: unknown[]; backgrounds: unknown[]; loaded: boolean } = {
@@ -27,6 +29,10 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
       return () => {};
     },
     subscribeToRc3Directions: (_p: string, _r: string, cb: (d: Rc3Direction[]) => void) => {
+      if (holdDirections) {
+        heldDirections = cb;
+        return () => {};
+      }
       cb(directions);
       return () => {};
     },
@@ -65,6 +71,8 @@ const approvedDirection = (id: string, scriptDigest: string, createdAt: number) 
 beforeEach(() => {
   runs = [approvedRun('d2')];
   directions = [];
+  holdDirections = false;
+  heldDirections = null;
   storyboards = [];
   framesByStoryboard = {};
   sheetDocs = { props: [], backgrounds: [], loaded: false };
@@ -465,5 +473,24 @@ describe('useRc3Upstream: why an approved direction is left out (S3-007 R-M3)', 
 
     expect(result.current.directions.map((d) => d.id)).toEqual(['same']);
     expect(result.current.unavailableDirections).toEqual([]);
+  });
+});
+
+describe('useRc3Upstream directionsLoaded (CC-14 review M-1)', () => {
+  it('is false until the run\'s directions are read, then true, even when there are none', () => {
+    holdDirections = true;
+    const { result } = renderHook(() => useRc3Upstream('p1', true, 2, selection));
+    expect(result.current.direction).toBeNull();
+    expect(result.current.directionsLoaded).toBe(false);
+    act(() => heldDirections?.([]));
+    expect(result.current.directionsLoaded).toBe(true);
+    expect(result.current.direction).toBeNull();
+  });
+
+  it('is false with no run, and below the directions depth', () => {
+    runs = [];
+    expect(renderHook(() => useRc3Upstream('p1', true, 2, selection)).result.current.directionsLoaded).toBe(false);
+    runs = [approvedRun('d2')];
+    expect(renderHook(() => useRc3Upstream('p1', true, 1, selection)).result.current.directionsLoaded).toBe(false);
   });
 });

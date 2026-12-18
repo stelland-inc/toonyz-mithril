@@ -12,6 +12,7 @@ import { stageKey } from '@/lib/rc3/voiceStages';
 import { REASONS, START, type Step3Failure, type UseRc3Step3Records } from '../hooks/useRc3Step3Records';
 import {
   acceptAllOps,
+  addOutfitOp,
   approvalNames,
   genderChoice,
   numberedNames,
@@ -23,6 +24,9 @@ import {
   typedText,
   GENDER_CHOICES,
   GENDER_FIELD,
+  HEIGHT_FIELD,
+  heightLooksLikeMetres,
+  heightText,
   LOOK_LISTS,
   type FactRow,
   type LookList,
@@ -34,6 +38,10 @@ import {
 import type { Step3Op, Step3PageRecord, Step3Text } from '../utils/step3RecordsApi';
 import { carriesSomething } from '../utils/step3Carried';
 import { Step3Questions } from './Step3Questions';
+import { cropStatus, pinStatus, type CropKind, type CropStatus } from '@/lib/rc4/picturePins';
+import { pinTarget, type UsePicturePins } from '../hooks/usePicturePins';
+import { anyEffect, NO_EFFECTS, type Step3DirectionState, type Step3Effects, type Step3Impact } from '@/lib/rc4/step3Impact';
+import { Step3DownstreamPanel, Step3PersonImpactLine } from './Step3Downstream';
 
 /**
  * Stream G wave 1 (S3-201): the character page on the Step 3 records. One card per person; inside it, one tab per
@@ -48,6 +56,7 @@ export const ORIGIN_KEYS: Record<RowKind, TranslationKey> = {
   suggestion: 'rc3_s3rec_origin_suggestion',
   notStated: 'rc3_s3rec_origin_not_stated',
   shared: 'rc3_s3rec_origin_shared',
+  fromAge: 'rc3_s3rec_origin_from_age',
   differs: 'rc3_s3rec_origin_differs',
   conflict: 'rc3_s3rec_origin_conflict',
 };
@@ -64,6 +73,7 @@ export const FIELD_KEYS: Record<FactRow['field'], TranslationKey> = {
   marks: 'rc3_s3rec_field_marks',
   accessories: 'rc3_s3rec_field_accessories',
   gender: 'rc3_s3rec_field_gender',
+  height: 'rc3_s3rec_field_height',
 };
 
 /** C4: a gender choice in the page's words, by its English word (the stored text's). */
@@ -93,6 +103,7 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   busy: 'rc3_s3rec_fail_busy',
   unreadable: 'rc3_s3rec_read_failed',
   seriesNotYet: 'rc3_s3rec_fail_series',
+  notReady: 'rc3_s3rec_fail_not_ready',
   failed: 'rc3_s3rec_fail_failed',
 };
 
@@ -102,6 +113,7 @@ export const ORIGIN_TONE: Record<RowKind, string> = {
   suggestion: 'border-status-draft/40 text-status-draft',
   notStated: 'border-line-strong text-ink-subtle',
   shared: 'border-line-strong text-ink-muted',
+  fromAge: 'border-line-strong text-ink-muted',
   differs: 'border-status-failed/30 text-status-failed',
   conflict: 'border-status-failed/40 text-status-failed',
 };
@@ -226,6 +238,72 @@ function GenderEditor({
   );
 }
 
+/** W6: a height in centimetres, saved as "<n> cm" in every language (the only form the server keeps). */
+function HeightEditor({
+  label,
+  initial,
+  needsReason,
+  disabled,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial: Step3Text | null;
+  needsReason: boolean;
+  disabled: boolean;
+  onSave: (text: Step3Text, reason: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLanguage();
+  const [value, setValue] = useState((initial?.en ?? '').replace(/ cm$/, ''));
+  const [reason, setReason] = useState('');
+  const text = heightText(value);
+  const ready = text !== null && (!needsReason || reason.trim().length > 0);
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready && text) onSave(text, reason);
+      }}
+      data-testid="height-editor"
+    >
+      <label className="flex min-w-[8rem] flex-col gap-1 text-xs text-ink-muted">
+        {interpolate(t('rc3_s3rec_height_label'), { field: label })}
+        <input
+          inputMode="decimal"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="h-9 w-28 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          data-testid="height-input"
+        />
+        {heightLooksLikeMetres(value) && (
+          <span className="text-status-failed" role="alert" data-testid="height-metres">
+            {t('rc3_s3rec_height_metres')}
+          </span>
+        )}
+      </label>
+      {needsReason && (
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-ink-muted">
+          {t('rc3_s3rec_reason_label')}
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            className="h-9 rounded-xl border border-line-strong bg-canvas/60 px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          />
+        </label>
+      )}
+      <Button size="sm" type="submit" disabled={disabled || !ready} data-testid="height-save">
+        {t('rc3_s3rec_save')}
+      </Button>
+      <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+        {t('rc3_s3rec_cancel')}
+      </Button>
+      <p className="w-full text-xs text-ink-muted">{t('rc3_s3rec_height_hint')}</p>
+    </form>
+  );
+}
+
 function FactRowView({
   row,
   changeable,
@@ -322,7 +400,26 @@ function FactRowView({
           }}
         />
       )}
-      {open && row.field !== GENDER_FIELD && (
+      {open && row.field === HEIGHT_FIELD && (
+        <HeightEditor
+          label={label}
+          initial={open.mode === 'edit' || open.mode === 'change' ? row.value : null}
+          needsReason={open.mode === 'differ'}
+          disabled={disabled}
+          onCancel={() => setEditing(null)}
+          onSave={(text, reason) => {
+            const op =
+              open.mode === 'edit'
+                ? rowOps.edit(row, text)
+                : open.mode === 'differ'
+                  ? rowOps.differ(row, text, reason.trim())
+                  : rowOps.decide(row, text);
+            setEditing(null);
+            onOps([op]);
+          }}
+        />
+      )}
+      {open && row.field !== GENDER_FIELD && row.field !== HEIGHT_FIELD && (
         <RowEditor
           label={label}
           initial={open.mode === 'edit' || open.mode === 'change' ? shown : ''}
@@ -391,7 +488,70 @@ function ListAdder({
 
 export function versionName(view: VersionView, language: string, t: (key: TranslationKey) => string): string {
   const { state } = view;
-  return state.ageCategory ? t(stageKey(state.ageCategory)) : textIn(state.label, language) || t('rc3_s3rec_version_unnamed');
+  const own = state.ageCategory ? t(stageKey(state.ageCategory)) : textIn(state.label, language) || t('rc3_s3rec_version_unnamed');
+  // CC-5 (outfit switch): an outfit is named with its age ("Adult · School uniform").
+  if (!view.age) return own;
+  const age = view.age.ageCategory ? t(stageKey(view.age.ageCategory)) : textIn(view.age.label, language);
+  return age ? interpolate(t('rc3_s3rec_outfit_version'), { age, outfit: own }) : own;
+}
+
+/**
+ * CC-5 (D-CC-1): add one more outfit to an age: its name and, if the owner wants, what is worn. It keeps everything
+ * else of that age and is used only once the owner approves it, like any version.
+ */
+function OutfitAdder({ age, disabled, onOps }: { age: VersionView; disabled: boolean; onOps: (ops: Step3Op[]) => void }) {
+  const { t, language } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [wearing, setWearing] = useState('');
+  if (!open) {
+    return (
+      <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setOpen(true)} data-testid="step3-outfit-add">
+        {t('rc3_s3rec_outfit_add')}
+      </Button>
+    );
+  }
+  const label = typedText(name, language);
+  return (
+    <form
+      data-testid="step3-outfit-form"
+      className="w-full space-y-2 rounded-2xl border border-line p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!label) return;
+        setOpen(false);
+        setName('');
+        setWearing('');
+        onOps([addOutfitOp(age.state, label, typedText(wearing, language))]);
+      }}
+    >
+      <p className="text-xs text-ink-muted">{t('rc3_s3rec_outfit_hint')}</p>
+      <label className="flex flex-col gap-1 text-xs text-ink-muted">
+        {t('rc3_s3rec_outfit_name')}
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className="rounded-lg border border-line bg-surface px-2 py-1 text-sm text-ink"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-ink-muted">
+        {t('rc3_s3rec_outfit_wearing')}
+        <input
+          value={wearing}
+          onChange={(event) => setWearing(event.target.value)}
+          className="rounded-lg border border-line bg-surface px-2 py-1 text-sm text-ink"
+        />
+      </label>
+      <div className="flex gap-2">
+        <Button size="sm" type="submit" disabled={disabled || !label}>
+          {t('rc3_s3rec_save')}
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => setOpen(false)}>
+          {t('rc3_s3rec_cancel')}
+        </Button>
+      </div>
+    </form>
+  );
 }
 
 export function approvalText(view: VersionView, record: Step3PageRecord, t: (key: TranslationKey) => string): string {
@@ -400,16 +560,215 @@ export function approvalText(view: VersionView, record: Step3PageRecord, t: (key
   return t('rc3_s3rec_not_approved');
 }
 
+/** CC-1: the picture the owner approved for this look, and the button that approves the one its sheet shows now. */
+const PIN_LINES = {
+  pinned: 'rc3_s3pin_pinned', changed: 'rc3_s3pin_changed', old: 'rc3_s3pin_old', none: 'rc3_s3pin_none',
+} as const;
+const PIN_FAILURES: Record<string, TranslationKey> = {
+  drawn_from_an_older_version: 'rc3_s3pin_failed_older',
+  drawn_from_another_record: 'rc3_s3pin_failed_other',
+  state_has_no_sheet: 'rc3_s3pin_no_sheet_linked',
+  sheet_has_no_picture: 'rc3_s3pin_failed_no_sheet',
+  sheet_changed: 'rc3_s3pin_failed_changed',
+  record_changed: 'rc3_s3pin_failed_changed',
+};
+
+const CROP_LINES: Record<CropStatus, TranslationKey> = {
+  none: 'rc3_s3crops_none',
+  waiting: 'rc3_s3crops_waiting',
+  approved: 'rc3_s3crops_approved',
+  approvedNewCut: 'rc3_s3crops_new_cut',
+  whole: 'rc3_s3crops_whole',
+  rejected: 'rc3_s3crops_rejected',
+};
+
+const CROP_KIND_LABELS: Record<CropKind, TranslationKey> = {
+  face: 'rc3_s3crops_face',
+  body: 'rc3_s3crops_body',
+  torso: 'rc3_s3crops_torso',
+};
+
+const CROP_FAILURES: Record<string, TranslationKey> = {
+  crop_failed: 'rc3_s3crops_failed_cut',
+  crops_changed: 'rc3_s3crops_failed_changed',
+  crops_unreadable: 'rc3_s3crops_failed_changed',
+  sheet_changed: 'rc3_s3pin_failed_changed',
+  cut_changed: 'rc3_s3crops_failed_changed',
+  no_pin: 'rc3_s3crops_failed_changed',
+};
+
+/**
+ * CC-2: the crops of a pinned picture, shown only while the pin is current (`pinned`). Drawing uses only the crops the
+ * owner approves here; it never cuts crops itself, and a person without approved crops holds the shot.
+ */
+function PinCropsLine({
+  pins,
+  record,
+  stateKey,
+  pinnedImage,
+  disabled,
+}: {
+  pins: UsePicturePins;
+  record: Step3PageRecord;
+  stateKey: string;
+  pinnedImage: string;
+  disabled: boolean;
+}) {
+  const { t } = useLanguage();
+  const pin = pins.pins.find((p) => p.recordKey === record.recordKey && p.stateKey === stateKey);
+  const status = cropStatus(pin);
+  const cut = pin?.crops?.cut ?? null;
+  const shown = status === 'approved' || status === 'rejected' ? pin?.crops?.decision?.refs ?? {} : cut?.refs ?? {};
+  // A cut not decided yet (waiting, or waiting beside approved crops or the whole picture).
+  const pending = cut && cut.cutId !== pin?.crops?.decision?.cutId ? cut : null;
+  const busy = pins.busy !== null;
+  return (
+    <div className="space-y-1" data-testid="step3-pin-crops" data-crops={status}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {(['face', 'body', 'torso'] as CropKind[]).map((kind) =>
+            shown[kind] ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a small preview of the exact crop to be approved
+              <img
+                key={kind}
+                src={shown[kind]}
+                alt={t(CROP_KIND_LABELS[kind])}
+                title={t(CROP_KIND_LABELS[kind])}
+                className="size-10 rounded-md border border-line object-contain"
+              />
+            ) : null
+          )}
+          <p className={cn('text-xs', status === 'approved' || status === 'approvedNewCut' || status === 'whole' ? 'text-ink-muted' : 'text-status-draft')}>
+            {t(CROP_LINES[status])}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {pending && (status === 'waiting' || status === 'approvedNewCut' || status === 'whole') && (
+            <>
+              <Button
+                size="sm"
+                variant="default"
+                disabled={disabled || busy}
+                onClick={() => void pins.decideCrops(record.recordKey, stateKey, pending.cutId, 'approved')}
+              >
+                {t('rc3_s3crops_approve')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled || busy}
+                onClick={() => void pins.decideCrops(record.recordKey, stateKey, pending.cutId, 'rejected')}
+              >
+                {t('rc3_s3crops_reject')}
+              </Button>
+            </>
+          )}
+          <Button
+            size="sm"
+            variant={status === 'none' ? 'default' : 'outline'}
+            disabled={disabled || busy}
+            onClick={() => void pins.cutCrops(record.recordKey, stateKey, pinnedImage, status !== 'none')}
+          >
+            {t(status === 'none' ? 'rc3_s3crops_cut' : 'rc3_s3crops_cut_again')}
+          </Button>
+          {(status === 'none' || status === 'waiting' || status === 'rejected') && (
+            // Phase review M-2: when the crops cannot be cut, or none suits, the owner may send the whole picture.
+            <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => void pins.sendWhole(record.recordKey, stateKey, pinnedImage)}>
+              {t('rc3_s3crops_use_whole')}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PicturePinLine({
+  pins,
+  record,
+  stateKey,
+  cardId,
+  pictureOf,
+  disabled,
+}: {
+  pins: UsePicturePins;
+  record: Step3PageRecord;
+  stateKey: string;
+  cardId: string | null;
+  pictureOf?: (cardId: string) => string | null;
+  disabled: boolean;
+}) {
+  const { t } = useLanguage();
+  // Review H-1: the picture the owner sees is the one sent as the precondition; the server refuses if it changed.
+  const current = cardId && pictureOf ? pictureOf(cardId) : null;
+  const status = pinStatus(pins.pins, record.recordKey, stateKey, record.approvedVersion, current);
+  const target = pinTarget(record.recordKey, stateKey);
+  const failed = pins.failure?.target === target ? pins.failure.code : null;
+  if (!cardId) {
+    return (
+      <p className="border-t border-line pt-3 text-xs text-status-draft" data-testid="step3-picture-pin" data-pin="unlinked">
+        {t('rc3_s3pin_no_sheet_linked')}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1 border-t border-line pt-3" data-testid="step3-picture-pin" data-pin={status}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {current && (
+            // eslint-disable-next-line @next/next/no-img-element -- a small preview of the exact picture to be approved
+            <img src={current} alt={t('rc3_s3pin_preview')} className="size-10 rounded-md border border-line object-cover" />
+          )}
+          <p className={cn('text-xs', status === 'pinned' ? 'text-ink-muted' : 'text-status-draft')}>
+            {interpolate(t(PIN_LINES[status]), { version: record.approvedVersion ?? '' })}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant={status === 'pinned' ? 'outline' : 'default'}
+          disabled={disabled || pins.busy !== null || !current || record.approvedVersion === null}
+          onClick={() => {
+            if (current && record.approvedVersion !== null) {
+              void pins.pin(record.recordKey, stateKey, current, record.approvedVersion);
+            }
+          }}
+        >
+          {pins.busy === target && <Loader2 className="mr-1 size-3.5 animate-spin" aria-hidden />}
+          {t('rc3_s3pin_button')}
+        </Button>
+      </div>
+      {pins.cropsOn && status === 'pinned' && current && (
+        <PinCropsLine pins={pins} record={record} stateKey={stateKey} pinnedImage={current} disabled={disabled} />
+      )}
+      {failed && (
+        <p role="alert" className="text-xs text-status-failed">
+          {t(PIN_FAILURES[failed] ?? CROP_FAILURES[failed] ?? 'rc3_s3pin_failed')}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function PersonCard({
   person,
   records,
   disabled,
   failure,
+  pins,
+  pictureOf,
+  impact,
+  outfits = false,
 }: {
   person: PersonView;
   records: UseRc3Step3Records;
   disabled: boolean;
   failure: Step3Failure | null;
+  pins?: UsePicturePins;
+  pictureOf?: (cardId: string) => string | null;
+  /** CC-14: CC-3's verdict on the direction in use, only while CC-3's switch is on (absent: nothing is said). */
+  impact?: Step3Impact | null;
+  /** CC-5: the outfit switch (outfits may be added to an age; a version that needs information cannot be approved). */
+  outfits?: boolean;
 }) {
   const { t, language } = useLanguage();
   const { record } = person;
@@ -453,6 +812,7 @@ function PersonCard({
 
       <div className="space-y-4 px-5 py-4">
         {!record.changeable && <p className="text-xs text-ink-muted">{t('rc3_s3rec_read_only')}</p>}
+        {impact !== undefined && <Step3PersonImpactLine impact={impact} person={person} />}
         {failure && (
           <p role="alert" className="text-sm text-status-failed">
             {t(FAILURE_KEYS[failure])}
@@ -552,6 +912,7 @@ function PersonCard({
             </ul>
             {record.changeable && (
               <div className="flex flex-wrap gap-2">
+                {outfits && view.state.kind === 'age' && <OutfitAdder age={view} disabled={off} onOps={onOps} />}
                 {LOOK_LISTS.map((field) => (
                   <ListAdder
                     key={field}
@@ -574,17 +935,42 @@ function PersonCard({
               {view.canApprove && (
                 <Button
                   size="sm"
-                  disabled={off}
+                  disabled={off || (outfits && (view.readiness === 'needsInformation' || view.ageFirst || view.personFirst))}
                   onClick={() => void records.approve(record, approvalNames(view, record).named)}
                 >
                   {t('rc3_s3rec_approve_version')}
                 </Button>
               )}
             </div>
+            {outfits && view.canApprove && view.readiness === 'needsInformation' && (
+              <p className="text-xs text-ink-muted" data-testid="step3-approve-needs-information">
+                {t('rc3_s3rec_approve_needs_information')}
+              </p>
+            )}
+            {outfits && view.canApprove && view.readiness !== 'needsInformation' && view.ageFirst && (
+              <p className="text-xs text-ink-muted" data-testid="step3-approve-age-first">
+                {t('rc3_s3rec_approve_age_first')}
+              </p>
+            )}
+            {outfits && view.canApprove && view.readiness !== 'needsInformation' && !view.ageFirst && view.personFirst && (
+              <p className="text-xs text-ink-muted" data-testid="step3-approve-person-first">
+                {t('rc3_s3rec_approve_person_first')}
+              </p>
+            )}
             {view.canApprove && approvalNames(view, record).withPerson && (
               <p className="text-xs text-ink-muted" data-testid="step3-approve-with-person">
                 {t('rc3_s3rec_approve_with_person')}
               </p>
+            )}
+            {pins && view.approval !== 'notApproved' && (
+              <PicturePinLine
+                pins={pins}
+                record={record}
+                stateKey={view.state.stateKey}
+                cardId={view.state.sheet?.cardId ?? null}
+                pictureOf={pictureOf}
+                disabled={off}
+              />
             )}
           </section>
         )}
@@ -692,10 +1078,34 @@ function StartRecords({ records }: { records: UseRc3Step3Records }) {
  * `cast` (S3-207, G-03): the cast side by side (`Step3CastSideBySide`), drawn above the person cards when there is a
  * person; the page passes it, so this page draws exactly as before without it.
  */
-export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3Records; cast?: ReactNode }) {
-  const { t } = useLanguage();
+export function Step3CharacterRecords({
+  records,
+  cast,
+  pins,
+  pictureOf,
+  effects = NO_EFFECTS,
+  impact = null,
+  direction = 'none',
+  outfits = false,
+}: {
+  records: UseRc3Step3Records;
+  cast?: ReactNode;
+  /** CC-1: the owner's picture pins (only with the picture pins switch). */
+  pins?: UsePicturePins;
+  /** CC-1: the picture a sheet card shows now, by its document ID. */
+  pictureOf?: (cardId: string) => string | null;
+  /** CC-14: the character-identity effects that run (`step3EffectsOf`); none by default, and the page is as before. */
+  effects?: Step3Effects;
+  /** CC-14: CC-3's verdict on the direction in use (with `effects.staleness`). */
+  impact?: Step3Impact | null;
+  /** CC-14: what the page knows about the direction later steps use now (review M-1). */
+  direction?: Step3DirectionState;
+  /** CC-5: the outfit switch (`outfitStates` in the config); off by default, and the page is as before. */
+  outfits?: boolean;
+}) {
+  const { t, language } = useLanguage();
   const { list } = records;
-  const people = list ? personViews(list.records) : [];
+  const people = list ? personViews(list.records, { outfits }) : [];
   const unreadable = list ? list.records.filter((r) => !r.readable).length : 0;
   const failureFor = (target: string) => (records.failure?.target === target ? records.failure.why : null);
   const questionFailure =
@@ -711,7 +1121,11 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
         <h3 id="step3-records-title" className="text-sm font-semibold text-ink">
           {t('rc3_s3rec_title')}
         </h3>
-        <p className="max-w-4xl text-sm text-ink-muted">{t('rc3_s3rec_intro')}</p>
+        {/* CC-14: with a character-identity switch on, what is approved here does reach later steps, so the old
+            "does not change what is sent yet" is not said. */}
+        <p className="max-w-4xl text-sm text-ink-muted" data-testid="step3-records-intro">
+          {t(anyEffect(effects) ? 'rc3_s3fx_intro' : 'rc3_s3rec_intro')}
+        </p>
       </div>
       {!list && records.loading && <p className="px-1 text-sm text-ink-muted">{t('rc3_s3rec_loading')}</p>}
       {records.readFailure && (
@@ -747,6 +1161,26 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
             <p className="px-1 text-xs text-ink-muted">{interpolate(t('rc3_s3rec_unreadable'), { count: unreadable })}</p>
           )}
           {list.more && <p className="px-1 text-xs text-ink-muted">{t('rc3_s3rec_more')}</p>}
+          {people.length > 0 && (
+            <Step3DownstreamPanel
+              effects={effects}
+              impact={impact}
+              direction={direction}
+              people={people}
+              pins={effects.pins && pins ? pins.pins : null}
+              pictureOf={pictureOf}
+              nameOf={(recordKey) => {
+                // Any record of the list (a person or an item); one the page cannot read is not named.
+                const record = list.records.find((r) => r.recordKey === recordKey && r.readable);
+                return record ? personName(record, language) || t('rc3_s3rec_unnamed') : '';
+              }}
+              lookName={(person, view) => {
+                const name = personName(person.record, language) || t('rc3_s3rec_unnamed');
+                const names = numberedNames(person.versions.map((v) => versionName(v, language, t)));
+                return person.versions.length > 1 ? `${name} (${names[person.versions.indexOf(view)]})` : name;
+              }}
+            />
+          )}
           {people.length > 0 && cast}
           <div className="space-y-4">
             {people.map((person) => (
@@ -756,6 +1190,10 @@ export function Step3CharacterRecords({ records, cast }: { records: UseRc3Step3R
                 records={records}
                 disabled={false}
                 failure={failureFor(person.record.recordKey)}
+                pins={pins}
+                pictureOf={pictureOf}
+                impact={effects.staleness && direction === 'inUse' ? impact : undefined}
+                outfits={outfits}
               />
             ))}
           </div>

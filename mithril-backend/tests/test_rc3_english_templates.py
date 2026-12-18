@@ -92,7 +92,9 @@ def test_every_template_with_a_korean_block_has_an_english_sibling():
     """R4: walks the registry, so a new RC3 template with the block gets a sibling or fails here."""
     carrying = {t.id for t in _BASE_TEMPLATES if _has_korean_block(t)}
     assert carrying == set(ENGLISH_TEMPLATES)
-    assert len(carrying) == 63
+    # 61 on sandbox; 73 after the 2026-12-16 sandbox sync: integration's twelve hands-off door-block templates
+    # (rc3_door_hands_off_enabled, off) carry the block, so each gets its English sibling.
+    assert len(carrying) == 73
     registered = {t.id for t in ALL_PROMPT_TEMPLATES}
     assert {f"{base}_en" for base in carrying} <= registered
 

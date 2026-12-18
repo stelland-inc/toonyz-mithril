@@ -2807,7 +2807,6 @@ rc3_script_source,원작 파트,,Story part,,,,,,
 rc3_script_source_part,파트 {n},,Part {n},,,,,,
 rc3_script_no_source,아직 원작 글이 없습니다. 먼저 ‘원작 준비’ 단계에서 원작을 올려 주세요.,,There is no story text yet. Upload the story in the Story setup step first.,,,,,,
 rc3_script_target_duration,길이(초),,Length (seconds),,,,,,
-rc3_script_style,화풍,,Art style,,,,,,
 rc3_script_conditions,작성 지침,,Notes for the writer,,,,,,
 rc3_script_conditions_hint,"꼭 들어갈 사건, 숨길 내용, 넣으면 안 되는 내용을 평범한 문장으로 적어 주세요.",,"In plain sentences: what must happen, what stays secret, and what must not be added.",,,,,,
 rc3_script_allow_voiceover,"내레이션 허용",,"Allow narration"
@@ -3256,15 +3255,28 @@ rc3_sheets_title,캐릭터·배경,,Characters & Places,,,,,,
 rc3_sheets_intro,연출은 시작하는 순간의 설정화를 사용합니다. 나중에 설정화를 바꾸면 연출을 다시 실행해 주세요. 설정화가 없어도 연출은 진행됩니다. 장면에 자동으로 붙지 않는 소품도 여기서 그려 두면 연출에서 샷마다 직접 넣을 수 있습니다.,,"Direction uses the sheets as they are when it starts, so if you change one later, run direction again. Direction can also start without sheets. Props drawn here can be added to single shots in Direction, even when they are not picked up automatically.", run direction again. Direction still runs without sheets. Items that are not linked to a shot automatically can be drawn here too; add them to a shot by hand in Direction.,,,,,
 rc3_sheets_create,설정화 준비,,Prepare sheets,,,,,,
 rc3_sheets_creating,준비 중…,,Preparing…,,,,,,
+rc3_sheets_draw_all,남은 설정화 모두 그리기 ({count}),,Draw all remaining ({count}),,,,,,
+rc3_sheets_draw_all_stop,중지,,Stop,,,,,,
+rc3_sheets_draw_all_stopping,그리던 설정화를 마치는 중…,,Finishing the sheets already started…,,,,,,
+rc3_sheets_draw_all_title,설정화 {count}개를 그릴까요?,,Sheets to draw: {count}. Start?,,,,,,
+rc3_sheets_draw_all_split,캐릭터 {characters} · 배경 {places} · 소품 {props},,Characters {characters} · Places {places} · Props {props},,,,,,
+rc3_sheets_draw_all_cost,그림마다 비용이 듭니다. 끝날 때까지 이 페이지를 열어 두세요.,,Each picture is a paid generation. Keep this page open until it finishes.,,,,,,
+rc3_sheets_draw_all_no_style,아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다.,,"No art style is set, so drawings may look like photos.",,,,,,
+rc3_sheets_draw_all_series,시리즈의 설정화를 쓸 수 있어 제외: {count},,"Left out, as a sheet from the series can be reused: {count}",,,,,,
+rc3_sheets_draw_all_unapproved,기준 얼굴이 승인되지 않아 제외: {names},,Left out until their base face is approved: {names},,,,,,
+rc3_sheets_draw_all_skipped,연결된 인물의 설정화가 없어 그리지 않음: {names},,"Not drawn, as the character they are linked to has no sheet: {names}",,,,,,
+rc3_sheets_draw_all_no_links,인물 연결 정보를 확인하지 못해 시작하지 않았습니다. 다시 시도해 주세요.,,"Couldn't check which characters are linked, so nothing was started. Please try again.",,,,,,
+rc3_sheets_prepare_title,준비가 필요한 설정화가 있습니다,,Some sheets need preparing,,,,,,
+rc3_sheets_prepare_body,대본에 나오는 캐릭터·배경·소품 중 {count}개가 아직 준비되지 않았습니다. ‘설정화 준비’를 누르면 그릴 수 있는 상태가 됩니다. 이때 그림을 그리거나 기존 설정화를 바꾸지는 않습니다.,,"Characters, places and props from your script still to prepare: {count}. Press Prepare sheets to make them ready to draw. This does not draw anything or change sheets you already have.",,,,,,
 rc3_sheets_draw,그리기,,Draw
 rc3_sheets_redraw,다시 그리기,,Redraw
 rc3_sheets_draw_new,새로 그리기,,Draw new
-rc3_sheets_no_style_hint,아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다. 위 ‘화풍 기준’에 기준 이미지를 올려 주세요.,,"No art style is set, so drawings may look like photos. Upload reference images under “Art style” above."
+rc3_sheets_no_style_hint,아트 스타일이 정해지지 않아 사진처럼 그려질 수 있습니다. 위 ‘화풍 기준’에 기준 이미지를 올리거나 ‘그림 스타일’을 입력해 주세요.,,"No art style is set, so drawings may look like photos. Upload reference images under “Art style” above, or enter a drawing style."
 rc3_sheets_drawing,그리는 중…,,Drawing…
 rc3_sheets_characters,캐릭터,,Characters
 rc3_sheets_backgrounds,배경,,Places,,,,,,
 rc3_sheets_items,소품,,Props,,,,,,
-rc3_sheets_drawn_count,{total}개 중 {drawn}개 완성,,{drawn} of {total} drawn,,,,,,
+rc3_sheets_drawn_count,{drawn}/{total} 완성,,{drawn}/{total} drawn,,,,,,
 rc3_sheets_no_entry,준비 전,,Not prepared yet,,,,,,
 rc3_sheets_drawn,완성,,Drawn,,,,,,
 rc3_sheets_not_drawn,아직 안 그림,,Not drawn yet
@@ -4048,6 +4060,12 @@ rc3_video_revoice_queued,"다시 녹음 대기 중",,"Re-voice queued"
 rc3_video_revoice_running,"다시 녹음 중",,"Re-voicing"
 rc3_video_revoice_done,"대사를 다시 녹음함 (이전 버전은 기록에 있음)",,"Line re-voiced (the earlier draw is in the history)"
 rc3_video_revoice_failed,"다시 녹음 실패: {error}",,"Re-voice failed: {error}"
+rc3_video_voice_waiting,"목소리 대기 중: 이 클립은 키프레임에서 시작하며, 승인된 목소리를 입힐 때까지 최종 영상에 들어가지 않습니다",,"Waiting for its voice: this clip opens on its keyframe and stays out of the final cut until its approved voice is added"
+rc3_video_voice_waiting_retry,"목소리 대기 중: 목소리 작업을 시작하지 못했습니다. ‘대사만 다시 녹음’을 눌러 승인된 목소리를 입히세요. 그때까지 최종 영상에 들어가지 않습니다",,"Waiting for its voice: it could not be started. Press Re-voice the line to add the approved voice; until then the clip stays out of the final cut"
+rc3_video_voice_held,"보류됨: 새 목소리를 입히지 못했습니다. ‘대사만 다시 녹음’으로 다시 시도하세요. 그때까지 최종 영상에 들어가지 않습니다",,"Held: the new voice could not be added. Use Re-voice the line to try again; until then the clip stays out of the final cut"
+rc3_video_voice_listen,"들어보기 필요: 이 클립은 영상이 만든 목소리를 그대로 씁니다. 들어본 뒤 ‘목소리 확인 완료로 표시’를 누르세요. 그때까지 최종 영상에 들어가지 않습니다",,"Needs a listen: this clip keeps the voice made with the video. Listen to it, then press Mark voice as checked; until then the clip stays out of the final cut"
+rc3_video_voice_check,목소리 확인 완료로 표시,,Mark voice as checked
+rc3_video_voice_checked,목소리 확인됨: {name},,Voice checked by {name}
 rc3_video_error_voice_prepare_failed,대사 목소리를 준비하지 못해 이 샷의 영상을 만들지 않았습니다. 다른 음성 모델로 대신 읽지 않았습니다. ‘다시 만들기’로 다시 시도하세요.,,"The line's voice could not be prepared, so this shot's video was not made. No other voice model read the line instead. Use Make again to try again.",,,,,,
 rc3_video_error_line_does_not_fit,"이 대사는 {line}초인데 이 샷은 입 모양을 {limit}초까지만 맞출 수 있어서, 목소리와 입이 어긋나지 않도록 영상을 만들지 않았습니다. 샷을 더 길게 잡거나 대사를 줄이세요.",,"This line takes {line} s, but this shot can match the mouth for only {limit} s, so its video was not made: the voice would not match the mouth. Plan the shot longer, or shorten the line.",,,,,,
 rc3_video_error_line_does_not_fit_plain,대사가 이 샷에서 입 모양을 맞출 수 있는 길이보다 길어서 영상을 만들지 않았습니다. 샷을 더 길게 잡거나 대사를 줄이세요.,,"This line is longer than this shot can match to the mouth, so its video was not made. Plan the shot longer, or shorten the line.",,,,,,
@@ -5182,6 +5200,7 @@ rc3_direction_approve_blocked,승인되지 않았습니다. 위의 ‘고쳐야 
 rc3_direction_approve_not_ready,아직 완료되지 않은 연출이라 승인할 수 없습니다.,,"This direction isn't finished yet, so it can't be approved."
 rc3_direction_approve_direction_changed,승인되지 않았습니다. 화면을 연 뒤 연출이 바뀌었습니다. 바뀐 연출을 확인한 뒤 다시 승인하세요.,,"Not approved: the direction changed after you opened it. Look at the new version, then approve again."
 rc3_direction_approve_script_changed,승인되지 않았습니다. 이 연출을 만든 뒤 대본이 바뀌었습니다. 연출을 다시 만드세요.,,Not approved: the script changed after this direction was made. Make the direction again.
+rc3_direction_approve_step3_changed,승인되지 않았습니다. 이 연출을 만든 뒤 ‘캐릭터·배경’ 단계에서 승인된 인물이나 물건이 바뀌었습니다. 연출을 다시 만드세요.,,Not approved: an approved character or item in the Characters & Places step changed after this direction was made. Make the direction again.
 rc3_direction_edit_locked_v4,"이 연출은 장면 상태를 확인한 채로 만들어져 여기서 샷을 고칠 수 없습니다. 샷을 바꾸려면 연출을 다시 실행하고, 그대로 쓰려면 승인하세요.",,"This direction was made with checked scene states, so its shots can't be edited here. To change a shot, run Direction again; to use it as it is, approve it."
 rc3_advice_text_cut_off,{ref}: 다음 문구가 중간에 끊긴 것 같습니다: {fields}. 확인하고 고치세요.,,{ref}: this text looks cut off mid-sentence: {fields}. Check it and complete it.
 rc3_stage_posture_standing,서 있음,,Standing
@@ -5790,6 +5809,18 @@ rc3_s3rec_story_value,원작에서는: {value},,The story says: {value}
 rc3_s3rec_reason,이유: {reason},,Reason: {reason}
 rc3_s3rec_accept_all,이 모습의 제안 모두 받아들이기,,Accept all suggestions for this version
 rc3_s3rec_approve_version,이 모습 승인,,Approve this version
+rc3_s3pin_pinned,이 모습의 그림이 승인되어 있습니다 (모습 {version}).,,The picture for this look is approved (version {version}).
+rc3_s3pin_old,승인된 그림은 이 모습을 다시 승인하기 전의 것입니다. 지금 그림을 승인해 주세요.,,The approved picture is from before this look was approved again. Approve the current picture.
+rc3_s3pin_none,이 모습에는 아직 승인된 그림이 없습니다. 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,This look has no approved picture yet. Shots with this character wait until one is approved.
+rc3_s3pin_button,지금 그림 승인,,Approve the current picture
+rc3_s3pin_failed,그림을 승인하지 못했습니다. 아무것도 바뀌지 않았습니다.,,The picture could not be approved. Nothing was changed.
+rc3_s3pin_failed_older,이 그림은 이 모습의 예전 버전으로 그려졌습니다. 지금 모습으로 다시 그린 뒤 승인해 주세요.,,"This picture was drawn from an older version of this look. Draw it again from the current look, then approve it."
+rc3_s3pin_failed_other,이 그림은 다른 인물이나 다른 모습으로 그려졌습니다.,,This picture was drawn for another character or another look.
+rc3_s3pin_failed_no_sheet,이 모습에는 아직 그림이 없습니다. 먼저 그려 주세요.,,This look has no picture yet. Draw one first.
+rc3_s3pin_changed,이 모습의 그림이 승인된 뒤 다시 그려졌거나 바뀌었습니다. 지금 그림을 승인해 주세요.,,The picture changed after it was approved for this look. Approve the current picture.
+rc3_s3pin_no_sheet_linked,이 모습에는 아직 연결된 설정화가 없어 여기서 그림을 승인할 수 없습니다.,,"This look has no design sheet linked to it yet, so its picture cannot be approved here."
+rc3_s3pin_failed_changed,보고 있는 동안 그림이나 모습이 바뀌었습니다. 다시 확인한 뒤 승인해 주세요.,,"The picture or the look changed while you were looking. Check it again, then approve."
+rc3_s3pin_preview,승인할 그림,,The picture to approve
 rc3_s3rec_approve_person,이름과 모든 나이에 같은 점 승인,,Approve the name and what is the same at every age
 rc3_s3rec_fail_not_available,아직 준비 중인 기능입니다. 저장된 것은 없습니다.,,This is not available yet. Nothing was saved.
 rc3_s3rec_fail_changed,그사이 기록이 바뀌었습니다. 지금 보이는 내용을 확인하고 다시 해 주세요.,,The record changed in the meantime. Check what is shown now and try again.
@@ -5815,6 +5846,16 @@ rc3_s3rec_start,대본에서 인물 기록 만들기,,Make character records fro
 rc3_s3rec_starting,기록을 만드는 중…,,Making the records…
 rc3_s3rec_start_nothing,대본에서 아직 인물을 찾지 못했습니다.,,No characters were found in the script yet.
 rc3_s3rec_fail_series,시리즈에 속한 프로젝트의 인물 기록은 아직 만들 수 없습니다. 만들어진 것은 없습니다.,,Character records for a project in a series cannot be made yet. Nothing was made.
+rc3_s3rec_fail_not_ready,이 모습은 아직 정할 것이 남아 있어 승인되지 않았습니다. 승인된 것은 없습니다.,,This version still needs information before it can be approved. Nothing was approved.
+rc3_s3rec_approve_needs_information,위의 정할 것을 모두 정하면 승인할 수 있습니다.,,You can approve this version once everything listed above is decided.
+rc3_s3rec_approve_age_first,이 옷차림은 나이의 모습 일부를 그대로 씁니다. 그 나이에 아직 승인하지 않은 변경이 있으니 나이를 먼저 승인하세요.,,"This outfit uses part of its age's look, and that age has changes you have not approved yet. Approve the age first."
+rc3_s3rec_approve_person_first,이 모습은 모든 나이에 같은 점의 일부를 그대로 씁니다. 거기에 아직 승인하지 않은 변경이 있으니 이름과 모든 나이에 같은 점을 먼저 승인하세요.,,"This version uses part of what is the same at every age, and that has changes you have not approved yet. Approve the name and what is the same at every age first."
+rc3_s3rec_origin_from_age,이 나이의 모습과 같음,,Same as this age
+rc3_s3rec_outfit_add,이 나이의 다른 옷차림 추가,,Add another outfit for this age
+rc3_s3rec_outfit_hint,새 옷차림은 이 나이의 다른 모습은 그대로 두고 입은 옷만 바꿉니다. 따로 승인해야 그림에 쓰입니다.,,A new outfit keeps everything else of this age and changes only what is worn. It is used in pictures only after you approve it.
+rc3_s3rec_outfit_name,옷차림 이름 (예: 교복),,Outfit name (for example: school uniform)
+rc3_s3rec_outfit_wearing,입은 옷 (나중에 정해도 됩니다),,What is worn (you can decide this later)
+rc3_s3rec_outfit_version,{age} · {outfit},,{age} · {outfit}
 rc3_s3rec_start_partial_records,일부 시트나 메모를 아직 넣지 못했습니다(기록 {count}개). 다시 시도해 주세요.,,Some sheets or notes could not be added yet ({count} records). Try again.
 rc3_s3rec_start_partial_links,이전 시트와의 연결 {count}개를 아직 옮겨 오지 못했습니다. 다시 시도해 주세요.,,{count} links to older sheets could not be carried over yet. Try again.
 rc3_s3rec_start_partial_links_refused,"이전 시트와의 연결 {count}개는 기록과 맞지 않아 옮기지 않았습니다.",,"{count} links to older sheets were not carried over: the records do not allow them."
@@ -5866,6 +5907,405 @@ rc3_step3_mark_changed_title,연출 이후 인물이 바뀌었습니다,,Charact
 rc3_step3_mark_changed_hint,이 스토리보드는 연출 때와 다른 승인된 인물 정보로 만들었습니다. 맞추려면 연출을 다시 만드세요.,,This storyboard used approved character details that differ from the ones its direction was planned with. Make the direction again to match them.,,,,,,
 rc3_step3_mark_changed_names,바뀐 인물: {names},,Changed: {names},,,,,,
 rc3_step3_mark_unchecked,연출과 인물 정보를 비교하지 못했습니다,,Could not check the characters against Direction,,,,,,
+rc4_pack_title,장소 자료,,Place pack,,,,,,
+rc4_pack_left,아직 제안으로 남은 항목 {n}개. 모두 내 디자인이 되어야 이 장소를 승인할 수 있어요.,,{n} entries are still suggestions. Every entry must be your design before you can approve this place.,,,,,,
+rc4_pack_done,모든 항목이 내 디자인입니다.,,Every entry is your design.,,,,,,
+rc4_pack_accept,받기,,Accept,,,,,,
+rc4_pack_remove,빼기,,Remove,,,,,,
+rc4_pack_layout,방 배치,,Room layout,,,,,,
+rc4_pack_size,가로 {w} m · 세로 {d} m · 높이 {h} m,,{w} m wide · {d} m deep · {h} m high,,,,,,
+rc4_pack_no_layout,아직 방 배치가 없어요.,,No room layout yet.,,,,,,
+rc4_pack_doorways,이어진 곳,,Connected places,,,,,,
+rc4_pack_door_outside,바깥으로 이어짐,,leads outside,,,,,,
+rc4_pack_opens_here,이 방 쪽으로 열림,,opens into this room,,,,,,
+rc4_pack_opens_there,건너편 쪽으로 열림,,opens into the other side,,,,,,
+rc4_pack_pictures,장소 사진,,Place pictures,,,,,,
+rc4_pack_no_pictures,아직 장소 사진이 없어요. 사진이 없는 방향은 그릴 수 없어요.,,No place pictures yet. A direction with no picture cannot be drawn.,,,,,,
+rc4_pack_role_master,기준 사진,,Main picture,,,,,,
+rc4_pack_role_view,다른 방향,,Another direction,,,,,,
+rc4_pack_role_plate,빈 배경,,Empty background,,,,,,
+rc4_pack_people_fail,이 사진에 사람이 보여요. 빈 장소 사진이어야 해요.,,People appear in this picture. It must show the empty place.,,,,,,
+rc4_pack_technical,기술 정보,,Technical details,,,,,,
+rc3_fact_tasks_title,그리기 전에 정할 것,,To settle before drawing,,,,,,
+rc3_fact_tasks_hint,승인한 사실로만 그려요. 아래 항목이 해결될 때까지 해당 샷은 그리지 않고 비용도 들지 않아요.,,"Shots are drawn only from facts you approved. Until each item below is settled, its shots are not drawn and nothing is charged.",,,,,,
+rc3_fact_tasks_notes_only,막힌 샷은 없어요. 아래는 참고할 점이에요.,,No shot is held. The points below are for your information.,,,,,,
+rc3_fact_notes_title,참고할 점,,Points to note,,,,,,
+rc3_fact_level_hold,그리기 멈춤,,Held,,,,,,
+rc3_fact_level_note,참고,,Note,,,,,,
+rc3_fact_fix_at,고칠 곳:,,Fix it in,,,,,,
+rc3_fact_shots,기다리는 샷:,,Shots waiting:,,,,,,
+rc3_fact_technical,기술 정보,,Technical details,,,,,,
+rc3_fact_step_script,2단계 (대본),,Step 2 (Script),,,,,,
+rc3_fact_step_characters_places,3단계 (캐릭터와 장소),,Step 3 (Characters & Places),,,,,,
+rc3_fact_step_direction,4단계 (연출),,Step 4 (Direction),,,,,,
+rc3_fact_step_storyboard,5단계 (스토리보드),,Step 5 (Storyboard),,,,,,
+rc3_fact_step_other,다른 단계,,another step,,,,,,
+rc3_fact_other,확인이 필요한 사실이 있어요,,A fact needs checking,,,,,,
+rc3_fact_place_not_approved,장소가 아직 승인되지 않았어요,,A place is not approved yet,,,,,,
+rc3_fact_place_no_reference,승인된 장소에 사진이 없어요,,An approved place has no picture,,,,,,
+rc3_fact_layout_note,장소 배치가 아직 승인되지 않았어요,,A place layout is not approved yet,,,,,,
+rc3_fact_view_missing,카메라가 보는 방향의 승인된 장소 사진이 없어요,,No approved place picture shows what the camera sees,,,,,,
+rc3_fact_world_unplaced,승인된 장소 배치 안에 이 샷을 놓을 수 없어요,,This shot cannot be placed in the approved layout,,,,,,
+rc3_fact_cast_not_approved,등장인물이 아직 승인되지 않았어요,,A character is not approved yet,,,,,,
+rc3_fact_cast_no_reference,승인된 등장인물에 사진이 없어요,,An approved character has no picture,,,,,,
+rc3_fact_prop_unlinked,소품이 캐릭터·장소 단계의 항목과 연결되지 않았어요,,An object is not linked to an item from Characters & Places,,,,,,
+rc3_fact_prop_not_approved,소품이 아직 승인되지 않았어요,,An object is not approved yet,,,,,,
+rc3_fact_prop_no_reference,승인된 소품에 사진이 없어요,,An approved object has no picture,,,,,,
+rc3_fact_door_conflict,문 정보가 서로 맞지 않아요,,The door facts contradict each other,,,,,,
+rc3_fact_outfit_conflict,옷차림 정보가 서로 맞지 않아요,,The outfit facts contradict each other,,,,,,
+rc3_fact_source_unavailable,확인에 필요한 자료를 읽을 수 없어요,,The facts needed for the check could not be read,,,,,,
+rc3_fact_stale,승인 뒤에 사실이 바뀌었어요,,A fact changed after approval,,,,,,
+rc3_fact_picture_not_approved,승인되지 않은 사진이 쓰일 뻔했어요,,A picture that is not approved was about to be used,,,,,,
+rc3_fact_reference_not_approved,참고 사진이 승인되지 않았어요,,A reference picture is not approved,,,,,,
+rc3_fact_reference_untraced,참고 사진의 출처를 확인할 수 없어요,,Where a reference picture came from cannot be traced,,,,,,
+rc3_fact_sheet_not_step3_card,캐릭터 시트가 캐릭터·장소 단계의 카드와 맞지 않아요,,A character sheet does not match its Characters & Places card,,,,,,
+rc3_fact_keyframe_unchecked,키프레임이 사실 확인을 거치지 않았어요,,The keyframe was not fact-checked,,,,,,
+rc3_fact_keyframe_stale,키프레임을 그린 뒤 사실이 바뀌었어요,,Facts changed after the keyframe was drawn,,,,,,
+rc3_fact_picture_changed,승인 뒤에 사진이 다시 그려졌어요,,A picture was redrawn after approval,,,,,,
+rc3_fact_prop_dressing,배경 소품이 항목과 연결되지 않았어요,,A set-dressing object is not linked to an item,,,,,,
+rc3_fact_door_unconfirmed,문 방향이 확정되지 않았어요,,The door direction is not confirmed,,,,,,
+rc3_fact_outfit_later,옷차림은 나중 단계에서 확인해요,,The outfit is checked at a later step,,,,,,
+rc3_fact_anchor_left_out,기준 사진 하나가 빠졌어요,,A key reference picture was left out,,,,,,
+rc4_pack_block_layout,장소 배치(크기와 모양)가 없어요,,The place has no layout (its size and shape),,,,,,
+rc4_pack_block_master,이 장소의 기준 사진이 없어요,,The place has no main picture,,,,,,
+rc4_pack_block_binding,"이 장소가 이야기 속 배경에도, 이어진 장소의 문에도 연결되지 않았어요",,The place is tied neither to a story background nor to a doorway of a connected place,,,,,,
+rc4_pack_block_picture,이어진 장소에 사진이 하나도 없어요,,The connected place has no picture,,,,,,
+rc4_pack_block_suggested,장소 자료에 아직 제안으로 남은 항목이 있어요,,The place pack still has suggestions to accept or remove,,,,,,
+rc4_pack_block_people,장소 사진 하나에 사람이 보여요,,A place picture shows people,,,,,,
+rc4_pack_block_shape,장소 자료를 읽을 수 없어요,,The place pack cannot be read,,,,,,
+rc4_pack_accept_all,사진을 뺀 제안 모두 받기,,Accept all suggestions except pictures,,,,,,
+rc4_pack_accept_picture,받기 (빈 장소가 맞아요),,Accept (it shows the empty place),,,,,,
+rc4_pack_place_unknown,이름 없는 장소,,an unnamed place,,,,,,
+rc4_pack_door_to,{place}(으)로 이어짐,,leads to {place},,,,,,
+rc4_pack_opens_unknown,어느 쪽으로 열리는지 정해지지 않음,,which way it opens is not set,,,,,,
+rc4_pack_swing_flip,여는 방향 바꾸기,,Swap which way it opens,,,,,,
+rc4_pack_furniture_title,가구와 물건,,Furniture and objects,,,,,,
+rc4_pack_box,가로 {w} m · 세로 {d} m · 높이 {h} m,,"{w} m × {d} m, {h} m high",,,,,,
+rc4_pack_spots_title,이야기 속 자리,,Story spots,,,,,,
+rc4_pack_spot_unnamed,이름 없는 자리,,an unnamed spot,,,,,,
+rc4_pack_spot_in,{place}에 있음,,in {place},,,,,,
+rc4_pack_links_title,연결,,Links,,,,,,
+rc4_pack_item_link,{name}: 캐릭터·장소 단계의 소품과 연결됨,,{name} is an item from Characters & Places,,,,,,
+rc4_pack_binding_row,이 장소가 이야기의 배경이에요,,This place is a story background,,,,,,
+rc4_pack_import_open,측정된 배치 가져오기,,Bring in a measured layout,,,,,,
+rc4_pack_import_title,측정된 배치 가져오기 (제안으로만 들어와요),,Bring in a measured layout (it comes in as suggestions only),,,,,,
+rc4_pack_import_none,이 프로젝트에는 측정된 배치가 없어요.,,This project has no measured layout.,,,,,,
+rc4_pack_import_which,이 기록은 측정된 어느 방인가요?,,Which measured room is this record?,,,,,,
+rc4_pack_import_pick,방 고르기,,Choose a room,,,,,,
+rc4_pack_import_link,{name}은(는) 어느 기록인가요?,,Which record is {name}?,,,,,,
+rc4_pack_import_not_joined,이어지지 않음,,Not connected,,,,,,
+rc4_pack_import_create,새로 이어진 장소로 만들기,,Make it a new connected place,,,,,,
+rc4_pack_import_go,가져오기,,Bring it in,,,,,,
+rc4_pack_err_unmapped,문으로 이어진 장소가 어느 기록인지 모두 정해 주세요.,,Say which record every place a doorway leads to is.,,,,,,
+rc4_pack_err_no_world,그 방의 측정된 배치를 찾을 수 없어요.,,No measured layout of that room was found.,,,,,,
+rc4_pack_err_nothing,이 배치의 모든 항목이 이미 정해져 있어요.,,Every entry of this layout is decided already.,,,,,,
+rc4_pack_err_picture,측정된 사진 하나의 주소를 알 수 없어요.,,One measured picture has no address.,,,,,,
+rc3_fact_frame_held,사실 확인에서 멈췄어요. 아무것도 그리지 않았고 비용도 들지 않았어요.,,Held by the fact check: nothing was drawn and nothing was charged.,,,,,,
+rc4_pack_start_title,이 장소의 배치 시작하기,,Start this place's layout,,,,,,
+rc4_pack_start_join,배치 기준,,Layout,,,,,,
+rc4_pack_start_own,이 장소만의 배치,,A layout of its own,,,,,,
+rc4_pack_start_go,시작하기,,Start,,,,,,
+rc4_pack_edit_title,직접 정하기,,Set it yourself,,,,,,
+rc4_pack_edit_hint,"위치는 배치의 모서리에서 잰 미터예요. 여기서 정한 항목은 내 디자인이 되고, 장소는 따로 승인해야 해요.",,Positions are metres from the layout's corner. What you set here is your design; the place still needs your approval.,,,,,,
+rc4_pack_edit_size,크기,,Size,,,,,,
+rc4_pack_edit_picture,사진 추가,,Add a picture,,,,,,
+rc4_pack_edit_doorway,문 추가,,Add a doorway,,,,,,
+rc4_pack_edit_furniture,가구 놓기,,Place furniture,,,,,,
+rc4_pack_edit_save,저장,,Save,,,,,,
+rc4_pack_f_x,시작 x (m),,starts at x (m),,,,,,
+rc4_pack_f_y,시작 y (m),,starts at y (m),,,,,,
+rc4_pack_f_width,가로 (m),,width (m),,,,,,
+rc4_pack_f_depth,세로 (m),,depth (m),,,,,,
+rc4_pack_f_height,높이 (m),,height (m),,,,,,
+rc4_pack_f_address,이 프로젝트에 저장된 사진 주소,,address of one of this project's pictures,,,,,,
+rc4_pack_f_role,사진 종류,,kind of picture,,,,,,
+rc4_pack_f_cam_x,카메라 x (m),,camera x (m),,,,,,
+rc4_pack_f_cam_y,카메라 y (m),,camera y (m),,,,,,
+rc4_pack_f_cam_z,카메라 높이 (m),,camera height (m),,,,,,
+rc4_pack_f_facing,"보는 방향 (도, 0 = 위쪽 벽)",,"facing (degrees, 0 = top wall)",,,,,,
+rc4_pack_f_view_width,보이는 폭 (도),,view width (degrees),,,,,,
+rc4_pack_f_name,이름,,name,,,,,,
+rc4_pack_f_kind,종류,,kind,,,,,,
+rc4_pack_kind_door,문,,door,,,,,,
+rc4_pack_kind_arch,아치 (늘 열림),,archway (always open),,,,,,
+rc4_pack_f_from_x,한쪽 끝 x,,one end x,,,,,,
+rc4_pack_f_from_y,한쪽 끝 y,,one end y,,,,,,
+rc4_pack_f_to_x,다른 끝 x,,other end x,,,,,,
+rc4_pack_f_to_y,다른 끝 y,,other end y,,,,,,
+rc4_pack_f_leads,이어지는 곳,,leads to,,,,,,
+rc4_pack_f_outside,바깥,,the outside,,,,,,
+rc4_pack_f_opens,여는 방향,,opens into,,,,,,
+rc4_pack_f_object,방에 있는 물건,,object in the room,,,,,,
+rc4_pack_err_twice,이 장소에는 이미 배치가 있어요.,,This place has its layout already.,,,,,,
+rc4_pack_err_no_pack,그 장소에는 아직 배치가 없어요. 배치를 먼저 시작해 주세요.,,That place has no layout yet. Start one first.,,,,,,
+rc4_pack_edit_background,이야기 속 배경,,Story background,,,,,,
+rc4_pack_edit_background_load,이 장소가 어느 배경인지 고르기,,Choose which story background this place is,,,,,,
+rc4_pack_edit_background_none,그림이 있는 배경이 아직 없어요.,,No background with a picture yet.,,,,,,
+rc4_wb_title,장소 월드 빌더,,Place world builder,,,,,,
+rc4_wb_tab_overview,개요,,Overview,,,,,,
+rc4_wb_tab_layout,배치도,,Layout,,,,,,
+rc4_wb_tab_objects,물건,,Objects,,,,,,
+rc4_wb_tab_placement,놓인 위치,,Placement,,,,,,
+rc4_wb_tab_views,배경 사진,,Background views,,,,,,
+rc4_wb_anchor,고정 방식,,Fixed to,,,,,,
+rc4_wb_anchor_floor,바닥,,the floor,,,,,,
+rc4_wb_anchor_wall,벽,,a wall,,,,,,
+rc4_wb_anchor_ceiling,천장,,the ceiling,,,,,,
+rc4_wb_at,"위치 ({x}, {y}) m",,"at ({x}, {y}) m",,,,,,
+rc4_wb_back_word,뒤쪽 이름 (예: 머리판),,back is called (e.g. headboard),,,,,,
+rc4_wb_cat_furniture,가구,,furniture,,,,,,
+rc4_wb_cat_fixture,붙박이,,fixture,,,,,,
+rc4_wb_cat_structural,구조물,,structural,,,,,,
+rc4_wb_cat_prop,소품,,prop,,,,,,
+rc4_wb_cat_decor,장식,,decoration,,,,,,
+rc4_wb_category,종류,,category,,,,,,
+rc4_wb_ceiling,천장 높이,,Ceiling height,,,,,,
+rc4_wb_centre_x,중심 x (m),,centre x (m),,,,,,
+rc4_wb_centre_y,중심 y (m),,centre y (m),,,,,,
+rc4_wb_colour,색,,colour,,,,,,
+rc4_wb_confirm_view,이 사진이 지금 배치와 맞아요,,This picture still matches the layout,,,,,,
+rc4_wb_connected,이어진 곳,,Connected to,,,,,,
+rc4_wb_corner,모서리 {n},,Corner {n},,,,,,
+rc4_wb_define_design,{name}의 디자인 정하기,,Define the design of {name},,,,,,
+rc4_wb_depth_cm,깊이 (cm),,depth (cm),,,,,,
+rc4_wb_design_size,{name} · {w} × {d} × {h} cm (디자인의 크기),,{name} · {w} × {d} × {h} cm (the design's size),,,,,,
+rc4_wb_dims_cm,가로 {w} × 깊이 {d} × 높이 {h} cm,,{w} × {d} × {h} cm (W × D × H),,,,,,
+rc4_wb_edit,고치기,,Edit,,,,,,
+rc4_wb_elevation,바닥에서 높이 (m),,height above floor (m),,,,,,
+rc4_wb_faces,{dir}쪽을 향함,,faces {dir},,,,,,
+rc4_wb_floor,바닥,,Floor,,,,,,
+rc4_wb_front_back,앞: {front} · 뒤: {back},,front: {front} · back: {back},,,,,,
+rc4_wb_front_word,앞쪽 이름 (예: 발치),,front is called (e.g. foot),,,,,,
+rc4_wb_gap_design,{name}: 디자인이 없어요,,{name}: no design,,,,,,
+rc4_wb_gap_design_short,디자인이 아직 없어요,,No design yet,,,,,,
+rc4_wb_gap_layout,배치(크기와 모양)가 없어요,,No layout (size and shape),,,,,,
+rc4_wb_gap_master,기준 사진이 없어요,,No main picture,,,,,,
+rc4_wb_gap_orientation,{name}: 어느 쪽을 향하는지 정해지지 않았어요,,{name}: which way it faces is not set,,,,,,
+rc4_wb_gap_reference,{name}: 디자인 사진이 없어요,,{name}: no design picture,,,,,,
+rc4_wb_gap_size,{name}: 크기가 없어요,,{name}: no size,,,,,,
+rc4_wb_gap_size_conflict,{name}: 놓인 크기와 디자인 크기가 달라요,,{name}: its placed size differs from its design's,,,,,,
+rc4_wb_gap_stale_view,{id}: 승인 뒤에 배치가 바뀌어서 이 사진이 지금 배치를 보여 주는지 다시 확인이 필요해요,,{id}: the layout changed since this picture was approved; check that it still shows the place as it is now,,,,,,
+rc4_wb_height_cm,높이 (cm),,height (cm),,,,,,
+rc4_wb_hinge,경첩,,Hinge,,,,,,
+rc4_wb_hinge_a,첫째 끝,,first end,,,,,,
+rc4_wb_hinge_b,둘째 끝,,second end,,,,,,
+rc4_wb_level_missing,없음,,Missing,,,,,,
+rc4_wb_level_conflict,맞지 않음,,Conflict,,,,,,
+rc4_wb_level_stale,오래됨,,Stale,,,,,,
+rc4_wb_level_suggested,제안,,Suggested,,,,,,
+rc4_wb_look,생김새,,look,,,,,,
+rc4_wb_material,재질,,material,,,,,,
+rc4_wb_missing_none,빠진 것이 없어요,,Nothing is missing,,,,,,
+rc4_wb_missing_title,빠진 것과 맞지 않는 것,,Missing or conflicting,,,,,,
+rc4_wb_mode_select,선택·이동,,Select and move,,,,,,
+rc4_wb_mode_outline,방 모양,,Room outline,,,,,,
+rc4_wb_mode_doorway,문 추가,,Add a doorway,,,,,,
+rc4_wb_mode_spot,이야기 자리,,Story spot,,,,,,
+rc4_wb_mode_hint_select,"물건을 끌어 옮기고, 보라색 손잡이로 돌려요.",,Drag an object to move it; turn it with its purple handle.,,,,,,
+rc4_wb_mode_hint_outline,"모서리를 끌거나, 벽을 눌러 모서리를 더해요.",,"Drag a corner, or click a wall to add a corner.",,,,,,
+rc4_wb_mode_hint_doorway,문이 있는 벽을 눌러요. 크기와 경첩은 오른쪽에서 정해요.,,Click the wall the doorway is in; set its size and hinge on the right.,,,,,,
+rc4_wb_mode_hint_spot,"Direction의 자리를 고르고, 배치도에서 그 위치를 눌러요.",,"Pick the Direction's spot, then click where it is on the plan.",,,,,,
+rc4_wb_mounted,바닥에서 {z} m 위에 고정,,mounted {z} m above the floor,,,,,,
+rc4_wb_name,이름,,Name,,,,,,
+rc4_wb_new_doorway,새 문,,new doorway,,,,,,
+rc4_wb_no_direction,아직 Direction이 없어요,,No Direction yet,,,,,,
+rc4_wb_no_orientation,방향 없음,,no orientation,,,,,,
+rc4_wb_no_reference,디자인 사진 없음,,No design picture,,,,,,
+rc4_wb_no_size,크기 없음,,No size,,,,,,
+rc4_wb_no_words,재질·색·생김새가 없어요,,"No material, colour or look",,,,,,
+rc4_wb_none,없음,,none,,,,,,
+rc4_wb_objects_count,물건,,Objects,,,,,,
+rc4_wb_objects_value,놓인 물건 {n}개 · 디자인 {all}개 중 {d}개 확정,,{n} placed · {d} of {all} designs decided,,,,,,
+rc4_wb_pick_spot,자리 고르기,,Pick a spot,,,,,,
+rc4_wb_placed_as,놓인 곳: {names},,Placed as: {names},,,,,,
+rc4_wb_plan_label,방의 배치도. 위가 북쪽이에요.,,"The room's plan, north up.",,,,,,
+rc4_wb_plan_legend,실선: 내 디자인 · 점선: 제안 · 짧은 점선: 벽·천장에 고정 · 파란 부채꼴: 사진의 카메라 · 주황: 오래된 사진 · 초록 점: 이야기 자리,,Solid: your design · dashed: suggested · dotted: mounted · blue wedges: picture cameras · amber: stale picture · green dots: story spots,,,,,,
+rc4_wb_plan_tools,배치도 도구,,Plan tools,,,,,,
+rc4_wb_ref_crop,이 장소 사진에서 잘라낸 부분,,its crop from a picture of this place,,,,,,
+rc4_wb_ref_picture,이 프로젝트의 사진,,a picture of this project,,,,,,
+rc4_wb_ref_view,어느 사진,,which picture,,,,,,
+rc4_wb_reference,디자인 사진,,design picture,,,,,,
+rc4_wb_rotation,"앞이 향하는 방향 (도, 0 = 북)",,"facing (degrees, 0 = north)",,,,,,
+rc4_wb_rotation_hint,"방향은 물건의 앞쪽이 향하는 쪽이에요: 0 북, 90 동, 180 남, 270 서.",,"Facing is where the object's front points: 0 north, 90 east, 180 south, 270 west.",,,,,,
+rc4_wb_select_hint,"배치도에서 물건, 문, 자리, 사진 또는 모서리를 고르세요.",,"Select an object, doorway, spot, picture or corner on the plan.",,,,,,
+rc4_wb_size,크기,,Size,,,,,,
+rc4_wb_size_value,"{w} × {d} m, {a} m², 모서리 {corners}개",,"{w} × {d} m, {a} m², {corners} corners",,,,,,
+rc4_wb_spot_unused,이 Direction의 샷에서는 쓰이지 않아요,,Not used by this Direction's shots,,,,,,
+rc4_wb_spot_used,이 Direction의 샷 {n}개가 이 자리를 써요,,{n} shots of this Direction use this spot,,,,,,
+rc4_wb_staging_door,Direction의 문,,Direction's door,,,,,,
+rc4_wb_status,상태,,Status,,,,,,
+rc4_wb_status_approved,승인됨,,Approved,,,,,,
+rc4_wb_status_pending,승인을 기다려요,,Waiting for approval,,,,,,
+rc4_wb_undesigned,디자인이 없는 물건이 있어요. 이 물건이 보이는 샷은 그리지 않아요.,,Some objects have no design. Shots that show them are held.,,,,,,
+rc4_wb_unknown,알 수 없음,,unknown,,,,,,
+rc4_wb_view_design,내 디자인,,Your design,,,,,,
+rc4_wb_view_stale,배치가 바뀐 뒤라 쓰지 않아요,,Not used: the layout changed since it was approved,,,,,,
+rc4_wb_view_suggested,제안 (아직 쓰지 않아요),,Suggested (not used yet),,,,,,
+rc4_wb_view_words,"{role} · 카메라 ({x}, {y}) m, 높이 {z} m, {dir}쪽, 폭 {fov}°",,"{role} · camera at ({x}, {y}) m, {z} m high, looking {dir}, {fov}° wide",,,,,,
+rc4_wb_views_count,배경 사진,,Background views,,,,,,
+rc4_wb_views_needed_hint,"샷의 카메라가 보는 방향의 사진이 없으면 그 샷은 멈추고, 스토리보드의 확인 목록에 필요한 사진이 나와요.",,A shot whose camera looks where no picture looks is held; the storyboard's checks list the picture it needs.,,,,,,
+rc4_wb_views_value,{n}개 · 오래됨 {s}개,,{n} · {s} stale,,,,,,
+rc4_wb_wall,벽,,wall,,,,,,
+rc4_wb_wall_label,벽 {n} · {m} m · {side},,wall {n} · {m} m · {side},,,,,,
+rc4_wb_width_cm,너비 (cm),,width (cm),,,,,,
+rc4_wb_width_m,너비 (m),,width (m),,,,,,
+rc3_s3rec_field_height,키,,Height,,,,,,
+rc3_s3rec_height_label,{field} (cm 단위),,{field} (cm),,,,,,
+rc3_s3rec_height_hint,승인한 키만 장면의 크기 비교에 쓰여요. 이야기가 크기를 바꾸면(변신) 그 버전에서 따로 정해요.,,"Only an approved height is used to keep people and rooms in scale. If the story changes a size (a transformation), set it on that version.",,,,,,
+rc4_wb_number_needed,"위치, 높이, 방향은 숫자로 적어 주세요",,"Write the position, height and facing as numbers",,,,,,
+rc4_wb_wall_needed,벽에 거는 물건은 어느 벽인지 골라 주세요,,Pick the wall a wall-mounted object hangs on,,,,,,
+rc4_wb_design_pick,물건 디자인,,Object design,,,,,,
+rc4_wb_staging_kept,이 목록에 없는 연출 문 {n}개도 그대로 이어져 있어요,,{n} more Direction doors not listed here stay linked,,,,,,
+rc3_s3rec_height_metres,키는 센티미터로 적어 주세요 (1.58이 아니라 158),,"Write the height in centimetres (158, not 1.58)",,,,,,
+rc4_wb_block_size,{name}의 배치 크기가 물건 디자인 크기와 달라요,,{name} is placed at a size other than its design's,,,,,,
+rc4_wb_block_design,{name}이(가) 없는 물건 디자인을 가리키고 있어요,,{name} points to an object design that is not there,,,,,,
+rc4_wb_block_wall,{name}이(가) 거는 벽이 없거나 그 벽에 닿아 있지 않아요,,{name} names a wall that is not there or that it does not touch,,,,,,
+rc4_wb_block_master_stale,대표 사진이 예전 배치를 보여 줘요. 지금 배치를 보여 주는지 확인하거나 새 사진을 넣어 주세요,,"The main picture shows an earlier layout. Confirm it still shows the place, or add a new one",,,,,,
+rc4_wb_block_pictures_stale,모든 사진이 예전 배치를 보여 줘요. 확인하거나 새 사진을 넣어 주세요,,"Every picture shows an earlier layout. Confirm them, or add a new one",,,,,,
+rc4_wb_block_layout,"카메라가 이 배치를 읽을 수 없어요: 물건이나 위치가 방 밖에 있거나, 문이 벽 위에 있지 않거나, 문이 이 방 자신으로 이어져요",,"The camera cannot read this layout: something stands outside the room, a doorway is not on a wall, or a doorway leads to the room itself",,,,,,
+rc4_fact_door_title,Direction이 승인된 문과 다른 문을 썼어요,,The Direction describes a door other than the approved one,,,,,,
+rc4_fact_door_why,Step 3에서 승인한 문(재질·모양)이 사실이에요. 글이 다르면 그림이 엇갈려요.,,The door approved at Step 3 (its material and look) is the fact. Text that says otherwise makes the pictures disagree.,,,,,,
+rc4_fact_door_action,"샷의 글을 승인된 문에 맞게 고치거나, 승인된 사실로 Direction을 다시 만드세요. 문이 정말 다르다면 Step 3에서 바꾸세요.",,"Correct the shot's text to the approved door, or make the Direction again with the approved facts. If the door really is different, change it at Step 3.",,,,,,
+rc4_fact_outfit_title,Direction이 승인된 옷과 다른 옷을 입혔어요,,The Direction dresses someone in clothes other than their approved outfit,,,,,,
+rc4_fact_outfit_why,이야기 속 사건 없이 옷이 바뀌면 같은 인물이 샷마다 달라 보여요.,,Clothes that change without a story event make the same person look different from shot to shot.,,,,,,
+rc4_fact_outfit_action,"샷의 글을 승인된 옷에 맞게 고치세요. 옷이 정말 바뀐다면 Step 3에 그 상태를, Step 2에 사건을 더하세요.",,"Correct the shot's text to the approved outfit. If the outfit really changes, add that state at Step 3 and the event at Step 2.",,,,,,
+rc4_fact_object_title,Direction이 승인된 물건의 재질을 바꿨어요,,The Direction gives an approved object another material,,,,,,
+rc4_fact_object_why,Step 3에서 승인한 물건의 디자인이 사실이에요.,,The object's design approved at Step 3 is the fact.,,,,,,
+rc4_fact_object_action,샷의 글을 승인된 디자인에 맞게 고치세요.,,Correct the shot's text to the approved design.,,,,,,
+rc4_fact_first_moment_title,샷의 첫 순간이 이미 다음 순간을 보여 줘요,,The shot's first moment already shows what happens next,,,,,,
+rc4_fact_first_moment_why,키프레임은 샷의 첫 순간이에요. 예를 들어 잠에서 깨는 샷은 눈을 감고 시작해야 해요.,,"The keyframe is the shot's first moment. A shot of someone waking up, for example, starts with their eyes closed.",,,,,,
+rc4_fact_first_moment_action,"샷이 시작하는 모습에는 변화 전의 모습을 쓰고, 변화는 샷 안에서 일어나게 하고, 그 결과는 샷이 끝나는 모습에 쓰세요.",,"Write the moment before the change as the start, let the change happen during the shot, and put its result in the end state.",,,,,,
+rc4_fact_viewpoint_title,이 샷에서 카메라가 어느 쪽에 서는지 정해지지 않았어요,,Nobody has chosen which side the camera stands on in this shot,,,,,,
+rc4_fact_viewpoint_why,"문 양쪽에 인물이 있고 화면은 한쪽만 보여요. 아무것도 추측하지 않으니, 정할 때까지 이 샷은 그리지 않아요.",,"People stand on both sides of a door and the frame shows one side. Nothing is guessed, so the shot is not drawn until you choose.",,,,,,
+rc4_fact_viewpoint_action,아래에서 카메라가 설 자리를 고른 뒤 Direction을 다시 승인하세요.,,"Choose where the camera stands below, then approve the Direction again.",,,,,,
+rc4_fact_viewpoint_unknown_title,정한 카메라 자리가 이 장면에 없어요,,The camera position chosen is not part of this scene,,,,,,
+rc4_fact_unchecked_title,승인된 사실과 대조하지 못했어요,,The Direction could not be checked against the approved facts,,,,,,
+rc4_fact_unchecked_why,대조하지 못한 Direction은 승인할 수 없어요.,,A Direction that could not be checked cannot be approved.,,,,,,
+rc4_fact_unchecked_action,잠시 후 다시 시도하세요.,,Try again in a moment.,,,,,,
+rc4_fact_viewpoint_pick,카메라가 설 자리,,Where the camera stands,,,,,,
+rc4_fact_viewpoint_side,이쪽에서: {place} ({people}),,From this side: {place} ({people}),,,,,,
+rc4_fact_viewpoint_unnamed,이름 없는 쪽,,the unnamed side,,,,,,
+rc4_fact_viewpoint_eyes,{name}이(가) 선 자리에서,,From where {name} stands,,,,,,
+rc4_fact_viewpoint_saved,저장했어요. Direction을 다시 승인하세요.,,Saved. Approve the Direction again.,,,,,,
+rc4_fact_viewpoint_failed,카메라 자리를 저장하지 못했어요.,,The camera position could not be saved.,,,,,,
+rc4_fact_detail_label,작성된 내용과 승인된 사실,,"What was written, and what is approved",,,,,,
+rc4_fact_approve_refused,승인된 사실과 맞지 않는 샷이 있어 승인하지 않았어요. 검토 결과의 '승인을 막는 문제'를 먼저 고치세요.,,Not approved: some shots disagree with the approved facts. Fix the items under 'In the way of approval' first.,,,,,,
+rc4_fact_viewpoint_conflict_title,Direction이 말하는 시선과 카메라 자리가 달라요,,The Direction's point of view and the camera's side disagree,,,,,,
+rc4_fact_viewpoint_conflict_why,"글은 한 인물의 시선이라고 하는데, 배치는 카메라를 문 반대편에 둬요. 어느 쪽인지는 직접 정해 주세요.",,"The text says the shot is seen through one person's eyes, but the blocking puts the camera on the other side of the door. Choose which one is meant.",,,,,,
+rc3_s3crops_none,이 그림에서 아직 얼굴·전신 부분 그림을 잘라내지 않았습니다. 잘라내고 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,No face and full-body crops have been cut from this picture yet. Shots with this character wait until they are cut and approved.
+rc3_s3crops_waiting,잘라낸 부분 그림을 확인하고 승인해 주세요. 승인하기 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,Check the cut crops and approve them. Shots with this character wait until they are approved.
+rc3_s3crops_approved,승인된 부분 그림만 장면에 쓰입니다.,,Only the approved crops are used in shots.
+rc3_s3crops_rejected,부분 그림을 거절했습니다. 다시 잘라내 주세요. 그 전에는 이 인물이 나오는 장면을 그리지 않습니다.,,The crops were rejected. Cut them again; shots with this character wait until then.
+rc3_s3crops_cut,부분 그림 잘라내기,,Cut the crops
+rc3_s3crops_cut_again,다시 잘라내기,,Cut again
+rc3_s3crops_approve,부분 그림 승인,,Approve the crops
+rc3_s3crops_reject,거절,,Reject
+rc3_s3crops_face,얼굴,,Face
+rc3_s3crops_body,전신,,Head to toe
+rc3_s3crops_torso,옷과 체형 (얼굴 없음),,Outfit and build (no face)
+rc3_s3crops_failed_cut,부분 그림을 잘라내지 못했습니다. 다시 시도해 주세요.,,The crops could not be cut. Try again.
+rc3_s3crops_failed_changed,부분 그림이나 그림이 그사이 바뀌었습니다. 페이지를 새로 고친 뒤 다시 해 주세요.,,The crops or the picture changed meanwhile. Reload the page and try again.
+rc3_s3crops_new_cut,승인된 부분 그림이 계속 쓰입니다. 새로 잘라낸 부분 그림이 승인을 기다립니다.,,The approved crops are still used. A new cut waits for approval.
+rc3_s3crops_whole,이 모습에는 부분 그림 대신 승인된 그림 전체가 쓰입니다. 부분 그림을 잘라내 승인하면 그것으로 바뀝니다.,,The whole approved picture is used for this look instead of crops. Cut and approve crops to replace it.
+rc3_s3crops_use_whole,그림 전체 쓰기,,Use the whole picture
+rc3_identity_crops_in_step3,부분 그림은 3단계 인물 카드의 승인된 모습마다 잘라내고 승인합니다. 장면에는 그곳에서 승인된 것만 쓰입니다.,,Crops are cut and approved for each approved look on the Step 3 character card. Shots use only the ones approved there.
+rc3_job_refused_step3_changed,이 연출을 만든 뒤 3단계에서 승인된 인물이나 물건이 바뀌었습니다. 승인된 기록으로 연출을 새로 만들어 주세요.,,An approved character or item in Step 3 changed after this direction was made. Make a new direction from the approved records.
+rc3_storyboard_recompile,Direction 기준으로 다시 쓰기,,Rewrite from the Direction,,,,,,
+rc3_contract_object_reference_missing,가구 디자인 사진을 보낼 수 없어요,,A piece of furniture's design picture cannot be sent,,,,,,
+rc3_contract_object_reference_stale,가구 디자인 사진이 예전 배치의 사진에서 잘라낸 것이에요,,A furniture design picture is cut from a picture of an earlier layout,,,,,,
+rc3_contract_reference_budget,꼭 보내야 하는 디자인 사진이 그림 모델이 받을 수 있는 수보다 많아요,,More design pictures must be sent than the image model takes,,,,,,
+rc3_contract_keyframe_uncompiled,키프레임이 사실 기준 요청 없이 그려졌어요,,The keyframe was drawn without the facts-first request,,,,,,
+rc3_contract_keyframe_stale,키프레임을 그린 뒤 사실이나 샷 지시가 바뀌었어요,,The facts or the shot's instructions changed after the keyframe was drawn,,,,,,
+rc3_contract_prose_removed,스토리보드 문장 하나가 승인된 사실과 맞지 않아 요청에서 빠졌어요,,A storyboard sentence contradicted the approved facts and was left out of the request,,,,,,
+rc3_contract_unapproved_block,그림에서 읽은 장소 설명은 승인된 사실이 아니라서 요청에서 빠졌어요,,A place description read from a picture is not an approved fact and was left out,,,,,,
+rc3_contract_removed_line,"스토리보드 문장 {n}개가 승인된 사실과 맞지 않아 요청에서 빠졌어요.",,"{n} storyboard sentence(s) contradicted the approved facts and were left out of the request.",,,,,,
+rc3_storyboard_edit_error_recompile_needed,이 프레임 문장이 Direction이나 승인된 사실과 맞지 않아요. 그대로 두지 말고 Direction 기준으로 다시 쓰세요.,,This frame's text contradicts the Direction or the approved facts. Rewrite it from the Direction instead of keeping it.,,,,,,
+rc3_storyboard_edit_error_recompile_off,Direction 기준으로 다시 쓰기가 이 서버에서 꺼져 있어요.,,Rewriting from the Direction is not switched on on this server.,,,,,,
+rc3_storyboard_edit_error_recompile_unavailable,Direction이나 승인된 사실을 읽지 못해서 아무것도 바꾸지 않았어요. 잠시 후 다시 해 보세요.,,The Direction or the approved facts could not be read; nothing was changed. Try again shortly.,,,,,,
+rc3_contract_unavailable,이 샷의 사실 기준 요청을 만들 수 없었어요,,The facts-first request of this shot could not be compiled,,,,,,
+rc3_facts_keyframe_failed,"키프레임 그림이 승인된 사실과 다르거나, 맞는지 확인되지 않았어요 (문 방향, 카메라 각도, 머리 모양 등). 다시 그리거나 그대로 승인하세요",,"The keyframe picture contradicts the approved facts, or could not be confirmed against them (door swing, camera angle, hair and so on). Draw it again or accept it as it is",,,,,,
+rc3_facts_keyframe_unchecked,키프레임 그림이 승인된 사실과 맞는지 확인하지 못했어요. 다시 그리거나 그대로 승인하세요,,The keyframe picture could not be checked against the approved facts. Draw it again or accept it as it is,,,,,,
+rc3_s3fx_title,여기서 정한 내용이 다음 단계에 주는 영향,,What your choices here change later,,,,,,
+rc3_s3fx_direction_none,다음 단계에서 쓰는 승인된 연출(4단계)이 아직 없습니다. 연출은 만들 때 여기서 승인된 인물 그대로 만들어집니다.,,"No approved direction (Step 4) is in use yet. When a direction is made, it is made from the people as they are approved here.",,,,,,
+rc3_s3fx_direction_current,지금 쓰는 연출(4단계)은 여기서 승인된 인물 그대로 만들어졌습니다.,,The direction in use (Step 4) was made from the people exactly as they are approved here.,,,,,,
+rc3_s3fx_direction_changed_title,연출(4단계)을 새로 만들어야 합니다,,The direction (Step 4) needs to be made again,,,,,,
+rc3_s3fx_direction_changed_names,지금 쓰는 연출을 만든 뒤 여기서 바뀐 인물·물건: {names}.,,Changed here after the direction in use was made: {names}.,,,,,,
+rc3_s3fx_direction_changed_someone,지금 쓰는 연출을 만든 뒤 여기서 승인된 인물이나 물건이 바뀌었습니다.,,A character or item approved here changed after the direction in use was made.,,,,,,
+rc3_s3fx_direction_changed_action,"이 연출과 이 연출로 만든 스토리보드, 그림, 영상 계획, 클립, 최종 편집은 더 진행할 수 없습니다. 4단계에서 연출을 새로 만들어 주세요.",,"That direction, and the storyboard, pictures, video plan, clips and final cut made from it, cannot go on. Make a new direction in Step 4.",,,,,,
+rc3_s3fx_direction_unknown,지금 쓰는 연출(4단계)이 여기서 승인된 인물로 만들어졌는지 확인할 수 없습니다. 이 기록을 쓰기 전에 만든 연출일 수 있습니다.,,We can't check whether the direction in use (Step 4) was made from the people approved here. It may have been made before these records were used.,,,,,,
+rc3_s3fx_looks_ready,승인된 모습마다 승인된 그림이 있습니다.,,Every approved look has an approved picture.,,,,,,
+rc3_s3fx_looks_ready_crops,승인된 모습마다 승인된 그림과 승인된 자른 부분(또는 그림 전체 사용)이 있습니다.,,Every approved look has an approved picture and approved crops (or the whole picture).,,,,,,
+rc3_s3fx_looks_need_picture,그림 승인이 필요한 모습: {looks}.,,Looks that need their picture approved: {looks}.,,,,,,
+rc3_s3fx_looks_need_crops,자른 부분 승인(또는 그림 전체 사용 선택)이 필요한 모습: {looks}.,,"Looks that need their crops approved, or the whole picture chosen: {looks}.",,,,,,
+rc3_s3fx_looks_wait,이 모습이 나오는 장면은 승인될 때까지 그리지 않습니다. 아래 인물 카드에서 승인할 수 있습니다.,,Shots with these looks are not drawn until they are approved. You can approve them in the person cards below.,,,,,,
+rc3_s3fx_details,여기서 정한 내용이 바꾸는 것,,What each choice here affects,,,,,,
+rc3_s3fx_effect_staleness,"연출(4단계)을 만든 뒤 이 회차에 나오는 인물이나 물건을 다시 승인하거나, 처음 승인하거나, 다르게 연결하면, 그 연출과 그 뒤의 모든 단계(스토리보드, 그림, 영상 계획, 클립, 최종 편집)를 새 연출로 다시 만들어야 합니다.",,"If, after the direction (Step 4) was made, you approve a person or item of this episode again, approve one for the first time, or link one differently, that direction and every step after it (storyboard, pictures, video plan, clips, final cut) must be made again from a new direction.",,,,,,
+rc3_s3fx_effect_pins,다음 단계의 그림은 모습마다 여기서 승인한 그림을 기준으로 그립니다.,,Pictures in later steps are drawn from the picture you approve here for each look.,,,,,,
+rc3_s3fx_effect_crops,그림을 그릴 때 여기서 승인한 얼굴·몸 자른 부분(또는 그렇게 고른 경우 그림 전체)을 함께 보냅니다.,,"When a picture is drawn, it is sent the face and body crops you approve here (or the whole picture, if you chose that).",,,,,,
+rc3_s3fx_effect_cast,각 장면은 연출이 그 장면에 배치한 인물만으로 그립니다. 다른 인물의 그림은 보내지 않습니다.,,Each shot is drawn only with the people the direction places in it; other people's pictures are not sent.,,,,,,
+rc3_s3fx_effect_labels,"한 인물이 두 나이로 나오면, 그리기에 보내는 그림 이름에 여기서 승인한 나이가 붙습니다(예: 미나 (어린이)).",,"When one person appears at two ages, the age you approve here is added to their name on the pictures sent for drawing (for example, Mina (child)).",,,,,,
+rc3_s3fx_effect_video_plan,영상 계획은 각 인물을 여기서 승인한 모습으로 설명합니다.,,The video plan describes each person with the look you approve here.,,,,,,
+rc3_s3fx_effect_voices,클립에서 각 인물의 목소리는 여기서 승인한 성별과 나이대로 정해집니다.,,"In clips, each person's voice is chosen from the gender and life stage you approve here.",,,,,,
+rc3_s3fx_person_changed,지금 쓰는 연출(4단계)을 만든 뒤 여기서 바뀌었습니다. 4단계에서 연출을 새로 만들어 주세요.,,Changed here after the direction in use (Step 4) was made. Make a new direction in Step 4.,,,,,,
+rc3_s3fx_person_would_change,지금 쓰는 연출(4단계)은 이 인물의 승인 버전 {version}(으)로 만들어졌습니다. 이 변경을 승인하면 그 연출과 그 뒤 단계를 다시 만들어야 할 수 있습니다.,,"The direction in use (Step 4) was made from approved version {version} of this person. If you approve this change, that direction and the steps after it may have to be made again.",,,,,,
+rc3_s3fx_person_used,지금 쓰는 연출(4단계)은 이 인물의 승인 버전 {version}(으)로 만들어졌습니다.,,The direction in use (Step 4) was made from approved version {version} of this person.,,,,,,
+rc3_s3fx_sheet_older_version,"이 그림은 승인 버전 {version}(으)로 그렸고, 지금은 버전 {now}이(가) 승인되어 있습니다. 모습이 바뀌었다면 다시 그려 주세요.",,This picture was drawn from approved version {version}; version {now} is approved now. Draw it again if the look changed.,,,,,,
+rc3_s3fx_intro,값마다 어디에서 왔는지 함께 보여 줍니다. 여기서 승인한 내용은 다음 단계에서 쓰입니다.,,Each value shows where it came from. What you approve here is used by the later steps.,,,,,,
+rc3_s3fx_direction_changed_names_more,지금 쓰는 연출을 만든 뒤 여기서 바뀐 인물·물건: {names} 외.,,Changed here after the direction in use was made: {names} and others.,,,,,,
+rc3_s3fx_direction_dropped,승인된 연출(4단계)이 있지만 지금은 다음 단계에서 쓰이지 않습니다. 연출을 만든 뒤 대본이나 디자인 시트가 바뀌었습니다. 4단계에서 확인해 주세요.,,"An approved direction (Step 4) exists, but later steps do not use it now: the script or a design sheet changed after it was made. Check it in Step 4.",,,,,,
+rc4_fs_title,승인 내용이 바뀐 뒤의 결과물,,Made before an approval changed,,,,,,
+rc4_fs_intro,"아래 결과물은 그 뒤에 바뀐 승인 내용(인물, 옷차림, 목소리, 물건, 장소 등)으로 만들어졌습니다. 다시 만들기 전까지는 다음 단계에 쓰이지 않습니다. 유료 작업은 여기서 시작되지 않습니다.",,"These were made from approved details (a person, an outfit, a voice, an item, a place…) that have changed since. They are not used in later steps until they are made again. Nothing paid starts from here.",,,,,,
+rc4_fs_all_current,여기 있는 결과물은 모두 지금 승인된 내용으로 만들어졌습니다.,,Everything here was made from the details approved now.,,,,,,
+rc4_fs_reading,확인하는 중…,,Checking…,,,,,,
+rc4_fs_failed,지금은 확인할 수 없습니다. 잠시 뒤 다시 확인해 주세요.,,Could not check right now. Try again in a moment.,,,,,,
+rc4_fs_check_again,다시 확인,,Check again,,,,,,
+rc4_fs_status_stale,지금 내용과 다름,,Out of date,,,,,,
+rc4_fs_status_unknown,확인 안 됨,,Not checked,,,,,,
+rc4_fs_layer_direction,연출,,Direction,,,,,,
+rc4_fs_layer_frame,스토리보드 장면 설명,,Storyboard words,,,,,,
+rc4_fs_layer_keyframe,장면 그림,,Shot picture,,,,,,
+rc4_fs_layer_clip,클립,,Clip,,,,,,
+rc4_fs_layer_cut,완성 영상,,Finished video,,,,,,
+rc4_fs_changed,바뀐 것: {list},,What changed: {list},,,,,,
+rc4_fs_kind_character,인물,,a person,,,,,,
+rc4_fs_kind_gender,성별,,gender,,,,,,
+rc4_fs_kind_outfit,옷차림,,outfit,,,,,,
+rc4_fs_kind_look,모습,,look,,,,,,
+rc4_fs_kind_age,나이,,age,,,,,,
+rc4_fs_kind_voice,목소리,,voice,,,,,,
+rc4_fs_kind_object,물건,,an item,,,,,,
+rc4_fs_kind_place,장소 배치,,place layout,,,,,,
+rc4_fs_kind_facing,향하는 방향,,which way it faces,,,,,,
+rc4_fs_kind_scale,크기,,size,,,,,,
+rc4_fs_kind_door,문,,a door,,,,,,
+rc4_fs_kind_camera,카메라 위치,,camera position,,,,,,
+rc4_fs_kind_picture,승인된 그림,,an approved picture,,,,,,
+rc4_fs_kind_instructions,이 장면의 연출 지시,,the direction for this shot,,,,,,
+rc4_fs_kind_direction,연출 승인,,the direction's approval,,,,,,
+rc4_fs_kind_upstream,앞 단계 결과물이 지금 내용과 다름,,an earlier step is out of date,,,,,,
+rc4_fs_kind_redrawn,장면 그림을 다시 그림,,its picture was drawn again,,,,,,
+rc4_fs_kind_direction_not_approved,연출이 아직 승인되지 않음 (연출을 먼저 승인해 주세요),,the direction is not approved yet (approve it first),,,,,,
+rc4_fs_kind_no_staging,이 장면의 배치가 아직 없음 (연출 단계에서 만들어 주세요),,this shot has no staging yet (make it in the Direction step),,,,,,
+rc4_fs_kind_records_not_ready,승인된 인물·장소 정보를 아직 쓸 수 없음 (인물·장소 단계에서 마무리해 주세요),,the approved characters and places cannot be used yet (finish them in Characters & Places),,,,,,
+rc4_fs_kind_not_read,지금은 읽을 수 없음 (잠시 뒤 다시 확인해 주세요),,could not be read just now (check again in a moment),,,,,,
+rc4_fs_kind_unchecked,이 확인 기능 전에 만들어졌거나 읽을 수 없음,,"made before this check, or could not be read",,,,,,
+rc4_fs_kind_other,다른 승인 내용,,another approved detail,,,,,,
+rc4_fs_fix_with,고치는 방법:,,To fix:,,,,,,
+rc4_fs_offer_recompile_frame,장면 설명 다시 확인,,Check the words again,,,,,,
+rc4_fs_offer_rewrite_storyboard,스토리보드 다시 쓰기,,Write the storyboard again,,,,,,
+rc4_fs_offer_remake_direction,연출 다시 만들기,,Make the direction again,,,,,,
+rc4_fs_offer_redraw_keyframe,그림 다시 그리기,,Draw the picture again,,,,,,
+rc4_fs_offer_redraw_clip,클립 다시 만들기,,Make the clip again,,,,,,
+rc4_fs_offer_revoice_clip,대사만 다시 녹음,,Voice the line again,,,,,,
+rc4_fs_offer_recut,완성 영상 다시 합치기,,Put the finished video together again,,,,,,
+rc4_fs_free,무료,,free,,,,,,
+rc4_fs_paid,유료 · 해당 단계에서 직접 시작,,paid · start it from its own step,,,,,,
+rc4_fs_final_video,지금 프로젝트의 완성 영상입니다,,This is the project's finished video now,,,,,,
+rc4_fs_resync_done,장면 설명이 지금 승인된 내용과 맞습니다.,,The words match the details approved now.,,,,,,
+rc4_fs_resync_needs_rewrite,이 장면 설명은 무료로 다시 확인할 수 없거나 지금 승인된 내용과 맞지 않습니다. 스토리보드를 다시 써야 합니다(유료).,,"These words contradict the details approved now, or changed in a way no free check covers. The storyboard needs writing again (paid).",,,,,,
+rc4_fs_resync_approve_direction,연출이 아직 승인되지 않았습니다. 연출을 먼저 승인한 뒤 장면 설명을 다시 확인해 주세요.,,"The direction is not approved yet. Approve the direction first, then check the words again.",,,,,,
+rc4_fs_resync_failed,장면 설명을 다시 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.,,Could not check the words again. Try again in a moment.,,,,,,
+rc4_fs_more,그 밖에 {n}개,,and {n} more,,,,,,
 rc3_blocked_title_story,원작 읽기에서 멈춰 대본을 쓰지 않았습니다,,"Reading the story stopped, so no script was written"
 rc3_blocked_title_script,대본 작성 AI가 대본을 쓰지 않고 멈췄습니다,,The script writer stopped without writing a script
 rc3_blocked_body_story,AI가 원작에서 대본에 필요한 내용을 찾지 못했습니다. 아래는 AI가 남긴 이유입니다.,,The model couldn't find what a script needs in the story text. Its reasons are below.
@@ -5949,3 +6389,18 @@ mithril_output_language_ask_title,결과를 영어로 작성할까요?,,Write th
 mithril_output_language_ask_body,영어 원고로 보입니다. 작성 언어는 프로젝트 설정에서 바꿀 수 있습니다.,,This story looks English. You can change the language in the project settings.
 mithril_output_language_ask_ko,한국어로 작성,,Write in Korean
 mithril_output_language_ask_en,영어로 작성,,Write in English
+mithril_output_language_mismatch_ko_title,한국어로 계속 작성할까요?,,Keep writing in Korean?
+mithril_output_language_mismatch_ko_body,"영어 원고로 보이지만, 이 프로젝트는 한국어로 작성합니다.",,"This story looks English, but the project writes in Korean."
+mithril_output_language_mismatch_en_title,영어로 계속 작성할까요?,,Keep writing in English?
+mithril_output_language_mismatch_en_body,"한국어 원고로 보이지만, 이 프로젝트는 영어로 작성합니다.",,"This story looks Korean, but the project writes in English."
+mithril_output_language_keep_ko,한국어 유지,,Keep Korean
+mithril_output_language_keep_en,영어 유지,,Keep English
+mithril_output_language_switch_ko,한국어로 변경,,Switch to Korean
+mithril_output_language_switch_en,영어로 변경,,Switch to English
+rc3_script_genre,장르,,Genre
+rc3_script_genre_none,선택한 장르가 없습니다,,No genre chosen
+rc3_script_genre_change,변경,,Change
+rc3_sheets_art_style,그림 스타일,,Drawing style
+rc3_sheets_art_style_hint,설정화와 콘티 그림에 함께 쓰입니다. 바꾸면 다음에 그리는 설정화와 새로 만드는 콘티부터 적용됩니다.,,"Used for both sheets and storyboard frames. A change applies to the next sheet you draw and the next new storyboard."
+rc3_sheets_art_style_apply,적용,,Apply
+rc3_sheets_art_style_failed,저장하지 못했습니다. 다시 시도해 주세요.,,Couldn't save. Please try again.

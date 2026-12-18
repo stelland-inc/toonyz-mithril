@@ -13,6 +13,10 @@ They cannot be read: no approved look is used (``identity_unreadable``), so a hi
 **Fail open.** Nothing here raises to a handler. A refusal, a read or a build that fails: every character keeps today's
 line, and the record says why (``refused``). Logged once per draw, with no record content.
 
+**CC-5 (``rc4_trait_classes_enabled``).** With it on, every look found is marked ``classed``: its LOOK line says the
+person's identity (anchors, then this age's state anchors) on one line and what they wear on the next. Off, the looks
+and every line are byte-identical.
+
 **What it costs once switched on.** Per keyframe and per clip with a LOOK block: the run, its stored text, one read-only
 store transaction (the package) and the identity records. With C-07 on too, the package is built once for each. Part of
 the activation check.
@@ -24,9 +28,10 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from app.config import get_settings
 from app.core import rc3_identity, rc3_scene_graph
 from app.core import rc4_approved_look as looks_core
-from app.services import rc4_render_pins
+from app.services import rc4_identity_records, rc4_render_pins
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +44,7 @@ async def looks_for_shot(runs: Any, project_id: str, run_id: str, direction_doc:
     if built is None:
         return {}, looks_core.record(job_id=job_id, refused=refused)
     try:
-        hidden = rc3_identity.face_hidden_ids(await runs.list_identity_records(project_id))
+        hidden = rc3_identity.face_hidden_ids(await rc4_identity_records.read(runs, project_id))
     except Exception:  # noqa: BLE001 - who hides a face is not known: no approved look is used
         logger.warning(f"[RC4-LOOK] the identity records of shot {shot_id} could not be read", exc_info=True)
         return {}, looks_core.record(job_id=job_id, refused=looks_core.IDENTITY_UNREADABLE)
@@ -50,6 +55,9 @@ async def looks_for_shot(runs: Any, project_id: str, run_id: str, direction_doc:
     except Exception:  # noqa: BLE001 - looks that cannot be made leave the draw as today
         logger.warning(f"[RC4-LOOK] the approved looks of shot {shot_id} could not be made", exc_info=True)
         return {}, looks_core.record(job_id=job_id, refused=looks_core.BUILD_FAILED)
+    if get_settings().rc4_trait_classes_enabled is True:
+        # CC-5: each look is said in two lines, identity and what it wears (``rc4_approved_look.body``); off, as before.
+        found = {entity: looks_core.classed(look) for entity, look in found.items()}
     return found, looks_core.record(job_id=job_id, sources=sources, fallback=fallback)
 
 

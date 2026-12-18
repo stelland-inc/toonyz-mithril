@@ -36,6 +36,7 @@ from app.core import (
     rc3_scene_graph,
     rc3_sound_plan,
     rc3_visual_qa,
+    rc4_first_frame_voice,
     story_position,
     video_cut,
 )
@@ -229,6 +230,19 @@ async def process_rc3_cut(job_id: str) -> dict:
         plan_shots = [j["shot_ids"][0] for j in (plan_doc.get("plan") or {}).get("jobs", [])]
         clips_by_shot = {c["shotId"]: c for c in await runs.list_clips(*ids, plan_id)}
         _check_clip_keys(requested, clips_by_shot)
+        # CC-13: a first-frame render still waiting for its approved voice is not cut in (the job's code is one of its
+        # error codes; the message opens with CUT_PENDING).
+        pending = rc4_first_frame_voice.cut_refusal(requested, clips_by_shot)
+        if pending:
+            raise CutFailedError("invalid_request", pending)
+        from app.services import rc4_fact_sync
+
+        if rc4_fact_sync.enabled():
+            # Slice 6 (S6-2): a take made before an approved fact changed (or one whose record of what it was made from
+            # is missing) is not cut in; nothing is read or rendered (the job's message opens with FACT_SYNC_STALE).
+            stale = await rc4_fact_sync.cut_refusal(runs, ids, plan_id, requested, clips_by_shot)
+            if stale:
+                raise CutFailedError("invalid_request", stale)
         dialogue_check: dict[str, Any] | None = None
         if get_settings().rc3_dialogue_director_enabled and plan_doc.get("dialogueRecord"):
             # Audio V6 (test 7): each line of the record against what its clip voiced.

@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.core import rc3_identity as identity
-from app.core import rc3_visual_qa
+from app.core import rc3_visual_qa, rc4_record_names
+from app.core import rc4_picture_pins as pins_core
 from app.core.rc3_direction import CHARACTER_PREFIX
 
 logger = logging.getLogger(__name__)
@@ -27,16 +28,58 @@ def ledger_job(job_id: str, user_id: str, project_id: str, kind: str = "rc3_iden
     return SimpleNamespace(id=job_id, user_id=user_id, project_id=project_id, type=SimpleNamespace(value=kind))
 
 
-async def crops_for(
-    runs: Any, job: Any, project_id: str, name: str, image_ref: str, image: bytes | None = None,
-    *, cut_now: bool = True, force: bool = False,
-) -> dict[str, Any] | None:
-    """The crops of one sheet image: cached, or cut now (one paid call) when ``cut_now``, or None."""
+async def crop_reply(job: Any, s3_prefix: str, name: str, file_name: str, image: bytes, api_key: str,
+                     stage: str = "rc3_identity_crop") -> dict[str, Any] | None:
+    """The identity crop call on one picture (the boxes of ``name``'s face, body and torso), or None when every attempt
+    failed. Booked on the ledger through ``job`` and recorded under ``s3_prefix``/``file_name``. Shared by the sheet crops
+    (``crops_for``) and CC-10's drift metric, which asks the same prompt about a drawn keyframe (``stage`` names it)."""
     from app.config import get_settings
     from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
     from app.providers.llm import get_llm_provider
-    from app.services.s3 import download_image, upload_image
     from app.workers.handlers.rc3_calls import CallRecorder, call_stage
+
+    settings = get_settings()
+
+    async def keep(_: dict[str, Any]) -> None:
+        return None
+
+    recorder = CallRecorder(s3_prefix, keep, job=job)
+    # Sandbox QA 2026-11-15: one of five replies had a malformed box and the retry was clean, so a
+    # failed reply is asked once more (each call is a cheap Flash call, booked).
+    for attempt in range(1, CROP_ATTEMPTS + 1):
+        try:
+            return await call_stage(
+                recorder,
+                provider=get_llm_provider("gemini"),
+                provider_id="gemini",
+                model=settings.rc3_visual_qa_model,
+                api_key=api_key,
+                template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
+                stage=stage,
+                schema_name="identity_crop",
+                file_name=file_name,
+                payload={"name": name},
+                schema=identity.reply_schema(),
+                validator=identity.reply_errors,
+                media=[(image, rc3_visual_qa.image_mime(image))],
+            )
+        except Exception as exc:
+            logger.warning(f"[RC3-IDENTITY] crop call {attempt} for {name} failed: {exc}")
+    return None
+
+
+async def crops_for(
+    runs: Any, job: Any, project_id: str, name: str, image_ref: str, image: bytes | None = None,
+    *, cut_now: bool = True, force: bool = False, cut_id: str | None = None,
+) -> dict[str, Any] | None:
+    """The crops of one sheet image: cached, or cut now (one paid call) when ``cut_now``, or None.
+
+    CC-2 (``cut_id``, rc4_approved_crops_enabled; the caller passes ``image``, the pinned bytes, and ``force``): the
+    crops go to new files under ``cut_id``, so a later cut never overwrites crops the owner approved, and the document
+    records the SHA-256 of the sheet bytes they were cut from (``sheetSha256``)."""
+    from app.config import get_settings
+    from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
+    from app.services.s3 import download_image, upload_image
 
     key = identity.crop_key(image_ref)
     if not force:
@@ -59,41 +102,24 @@ async def crops_for(
         logger.warning(f"[RC3-IDENTITY] could not read the sheet of {name}: {exc}")
         return None
 
-    async def keep(_: dict[str, Any]) -> None:
-        return None
-
-    recorder = CallRecorder(f"rc3/{project_id}/identity-crops", keep, job=job)
-    reply = None
-    # Sandbox QA 2026-11-15: one of five replies had a malformed box and the retry was clean, so a
-    # failed reply is asked once more (each call is a cheap Flash call, booked).
-    for attempt in range(1, CROP_ATTEMPTS + 1):
-        try:
-            reply = await call_stage(
-                recorder,
-                provider=get_llm_provider("gemini"),
-                provider_id="gemini",
-                model=settings.rc3_visual_qa_model,
-                api_key=api_key,
-                template=ACTIVE_RC3_IDENTITY_CROP_PROMPT,
-                stage="rc3_identity_crop",
-                schema_name="identity_crop",
-                file_name=f"{key}.json",
-                payload={"name": name},
-                schema=identity.reply_schema(),
-                validator=identity.reply_errors,
-                media=[(image, rc3_visual_qa.image_mime(image))],
-            )
-            break
-        except Exception as exc:
-            logger.warning(f"[RC3-IDENTITY] crop call {attempt} for {name} failed: {exc}")
+    reply = await crop_reply(job, f"rc3/{project_id}/identity-crops", name, f"{key}.json", image, api_key)
     if reply is None:
         return None
     record = identity.checked(reply, width, height)
     crops: dict[str, str] = {}
+    cut_shas: dict[str, str] = {}
     try:
         for kind, box in record["boxes"].items():
+            piece = identity.cut(image, box)
+            if cut_id:
+                import hashlib
+
+                cut_shas[kind] = hashlib.sha256(piece).hexdigest()  # CC-2 review L-2: the bytes the owner will see
             crops[kind] = await upload_image(
-                identity.cut(image, box), f"mithril/rc3/{project_id}/identity/{key}/{kind}.png", "image/png"
+                piece,
+                (f"mithril/rc3/{project_id}/identity/{key}/{cut_id}/{kind}.png" if cut_id
+                 else f"mithril/rc3/{project_id}/identity/{key}/{kind}.png"),
+                "image/png",
             )
     except Exception as exc:
         logger.warning(f"[RC3-IDENTITY] could not store the crops of {name}: {exc}")
@@ -108,6 +134,13 @@ async def crops_for(
         "promptVersion": ACTIVE_RC3_IDENTITY_CROP_PROMPT.version,
         "model": settings.rc3_visual_qa_model,
     }
+    if cut_id:
+        import hashlib
+
+        doc.update(cutId=cut_id, sheetSha256=hashlib.sha256(image).hexdigest(), cropSha256=cut_shas)
+        # The cut is kept in the pin (``rc4_picture_pins.cut_of``); the shared cache, and any approval on it, is left as
+        # it was: an approved document is never overwritten.
+        return doc
     try:
         await runs.set_identity_crop(project_id, key, doc)
     except Exception:
@@ -117,6 +150,10 @@ async def crops_for(
 
 # CD-109: a face-hidden character with no usable crops, left out of the references (``hidden_needs_crops``).
 HIDDEN_NO_CROPS = "face_hidden_no_crops"
+# CC-2: an approved state sheet (the fact gate checked it was drawn from the pinned picture) is sent whole, never cut.
+STATE_SHEET_WHOLE = "approved_state_sheet"
+# CC-2 phase review M-2: the owner chose to send the pinned picture whole for this look (no crops).
+OWNER_WHOLE = "owner_chose_whole_picture"
 
 
 async def identity_references(
@@ -132,6 +169,8 @@ async def identity_references(
     cut_now: bool = True,
     limit: int | None = None,
     hidden_needs_crops: bool = False,
+    pins: dict[str, Any] | None = None,
+    state_sheets: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """The references with each character sheet replaced by its crops, and what was chosen per entity.
 
@@ -142,6 +181,12 @@ async def identity_references(
     ``hidden_needs_crops`` (CD-109, ``rc3_step45_consistency_enabled``; spot-check note 1): a face-hidden character with
     no usable crops is sent no image instead of its whole sheet (the sheet shows the face); its hair and outfit reach the
     prompt as text. Off: the whole sheet, as before.
+    ``pins`` (CC-2, rc4_approved_crops_enabled: CC-1's ``{asset ID: pin}``): a person's pinned picture is replaced by
+    the crops the owner approved for it and nothing else; no crop is cut here. A pinned picture with no approved crops,
+    or a sheet that is neither the pinned picture nor an approved state sheet, is sent no image and marked ``held`` (the
+    caller holds the shot). An approved state sheet (``state_sheets``: the pictures the fact gate approved as owner-approved
+    state sheets, review H-1/M-1: never a field on the reference) is sent whole, never cut, and a hidden face with no
+    approved crops is sent no image.
     """
     entries: list[tuple[dict[str, Any], str | None, str, dict[str, Any] | None, dict[str, Any] | None]] = []
     for reference in references:
@@ -151,7 +196,24 @@ async def identity_references(
             entries.append((reference, None, "", None, None))
             continue
         name = names.get(entity) or reference.get("name") or entity
-        doc = await crops_for(runs, job, project_id, name, reference["imageRef"], cut_now=cut_now)
+        if pins is not None:
+            pin = pins.get(asset_id)
+            pinned = isinstance(pin, dict) and pin.get("imageRef") == reference["imageRef"]
+            if not pinned and reference["imageRef"] in state_sheets:
+                entries.append((reference, entity, name, None, {"use": None, "reason": STATE_SHEET_WHOLE}))
+                continue
+            doc = pins_core.approved_crops(pin) if pinned else None
+            if doc is None and pinned and pins_core.whole_approved(pin):
+                entries.append((reference, entity, name, None,
+                                {"use": None, "reason": OWNER_WHOLE, "drawnAs": pins_core.WHOLE}))
+                continue
+            if doc is None:
+                entries.append((reference, entity, name, None,
+                                {"use": None, "reason": pins_core.crops_refusal(pin, reference["imageRef"]),
+                                 "held": True}))
+                continue
+        else:
+            doc = await crops_for(runs, job, project_id, name, reference["imageRef"], cut_now=cut_now)
         pick = identity.choose(
             doc,
             face_hidden=entity in face_hidden,
@@ -161,9 +223,18 @@ async def identity_references(
         entries.append((reference, entity, name, doc, pick))
     if limit is not None:
         characters = [e for e in entries if e[1]]
-        fitted = identity.fit_limit([e[4]["use"] for e in characters], len(entries) - len(characters), limit)
-        for entry, use in zip(characters, fitted, strict=True):
-            if use is not None and use != entry[4]["use"]:
+
+        def counted(entry: tuple) -> list[str] | None:
+            # CC-2 review L-4: a held person, or a hidden face sent no image, takes no place in the limit.
+            pick = entry[4]
+            if pins is not None and (pick.get("held") or (pick["use"] is None and entry[1] in face_hidden)):
+                return []
+            return pick["use"]
+
+        counts = [counted(e) for e in characters]
+        fitted = identity.fit_limit(counts, len(entries) - len(characters), limit)
+        for entry, count, use in zip(characters, counts, fitted, strict=True):
+            if count is entry[4]["use"] and use is not None and use != entry[4]["use"]:
                 entry[4].update(use=use, reason="clip_limit")
     out: list[dict[str, Any]] = []
     chosen: dict[str, dict[str, Any]] = {}
@@ -171,16 +242,38 @@ async def identity_references(
         if not entity or pick is None:
             out.append(reference)
             continue
-        if pick["use"] is None and hidden_needs_crops and entity in face_hidden:
+        if pick.get("held"):
+            chosen[entity] = {"crops": None, "reason": pick["reason"], "held": True}
+            continue
+        if (chosen.get(entity) or {}).get("held"):
+            continue  # CC-2: a person held once stays held, whatever its other pictures
+        if pick["use"] is None and (hidden_needs_crops or pins is not None) and entity in face_hidden:
             chosen[entity] = {"crops": [], "reason": HIDDEN_NO_CROPS}
             continue
         if pick["use"] is None:
             out.append(reference)
-            chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True}
+            chosen[entity] = {"crops": None, "reason": pick["reason"], "legacyReference": True,
+                              **({"drawnAs": pick["drawnAs"]} if pick.get("drawnAs") else {})}
             continue
-        out.extend(identity.replace(reference, doc or {}, pick["use"], name))
+        # CC-11 (rc4_record_names_enabled): the crops' labels say the age of one person seen at two ages; the crop call
+        # itself is given the name as before (review L-3).
+        out.extend(identity.replace(reference, doc or {}, pick["use"], rc4_record_names.aged(entity, name) or name))
         chosen[entity] = {"crops": pick["use"], "reason": pick["reason"], "cropKey": (doc or {}).get("key")}
     return out, chosen
+
+
+def pinned_drawn(chosen: dict[str, dict[str, Any]] | None) -> dict[str, str]:
+    """CC-2 phase review M-1: what each person's pinned picture was sent as (``CHAR:<id>`` -> the approved cut's ID, or
+    ``WHOLE`` when the owner chose the whole picture), from ``identity_references(pins=...)``'s choices, for the
+    keyframe's record (``rc4_fact_gate.with_crops``)."""
+    out: dict[str, str] = {}
+    for entity, c in sorted((chosen or {}).items()):
+        if not isinstance(c, dict):
+            continue
+        drawn = c.get("drawnAs") or c.get("cropKey")  # a held person has neither
+        if isinstance(drawn, str) and drawn:
+            out[f"{CHARACTER_PREFIX}{entity}"] = drawn
+    return out
 
 
 async def style_anchor(runs: Any, project_id: str) -> tuple[bytes | None, dict[str, Any] | None]:

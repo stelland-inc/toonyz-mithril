@@ -409,8 +409,12 @@ def test_the_handler_compares_after_building_and_before_the_identity_read_and_ne
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute | ast.Name):
             first.setdefault(node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id,
                              (node.lineno, node.col_offset))
-    order = [first[n] for n in ("package_for", "direction_package", "list_identity_records", "storyboard_block")]
+    # Phase B review L-7: the identity read goes through the job's memo (``rc4_identity_records.read``).
+    order = [first[n] for n in ("package_for", "direction_package", "read", "storyboard_block")]
     assert order == sorted(order)
+    reads = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "read"]
+    assert [ast.unparse(r.func) for r in reads] == ["rc4_identity_records.read"]  # the one "read" is the identity read
 
 
 # --- the Direction submit route: the copy on the direction --------------------------------------------------------------

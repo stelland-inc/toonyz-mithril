@@ -45,3 +45,17 @@ describe('rc3AutoStartErrorText', () => {
     ).toBe('Could not start Direction (x_failed). Start it from the Pick step.');
   });
 });
+
+describe('CC-3 (Phase A review M-3): a job refused because Step 3 changed', () => {
+  it('is said in the page words in either language, never the server sentence', () => {
+    const data = { code: 'step3_changed', error: 'An approved character or item in Step 3 changed after this direction was made: C_X.' };
+    expect(submitFailureText(data, 'fallback', 'ko')).toBe(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(submitFailureText(data, 'fallback', 'en')).toBe(translate('rc3_job_refused_step3_changed', 'en'));
+    expect(translate('rc3_job_refused_step3_changed', 'ko')).not.toBe(translate('rc3_job_refused_step3_changed', 'en'));
+  });
+
+  it('leaves every other refusal as it was', () => {
+    expect(submitFailureText({ code: 'sheets_changed', error: 'server words' }, 'fallback', 'ko')).toBe('server words');
+    expect(submitFailureText({ error: '' }, 'fallback', 'ko')).toBe('fallback');
+  });
+});

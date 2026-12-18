@@ -84,14 +84,43 @@ async def record_looks(
         return {}, looks_core.record(job_id=job_id, refused=looks_core.BUILD_FAILED)
 
 
-def record_fields(found: dict[str, Any] | None, items: list[dict[str, Any]] | None) -> dict[str, Any]:
+def record_fields(found: dict[str, Any] | None, items: list[dict[str, Any]] | None,
+                  cast: dict[str, Any] | None = None) -> dict[str, Any]:
     """D-04: ``run_check``'s ``record_questions`` argument for a read (``record_looks``'s record), or {} when nothing was
-    read (the switch off): the check then stores exactly what it stores today."""
+    read (the switch off): the check then stores exactly what it stores today. CC-4 (``cast``, ``record_cast``): the
+    record also carries the cast context of the questions."""
     if found is None:
         return {}
     from app.core import rc4_record_check_questions
 
-    return {"record_questions": rc4_record_check_questions.record(found, items)}
+    record = rc4_record_check_questions.record(found, items)
+    return {"record_questions": {**record, "castContext": cast} if cast is not None else record}
+
+
+async def record_cast(runs: Any, project_id: str, run_id: str, found: dict[str, Any] | None,
+                      items: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """CC-4 slice 3 (``rc4_cast_context_enabled``): the cast context of a check's record questions (D-04), read before
+    the check is called: whose approved facts became questions, their records' versions (through the job's one package),
+    and a digest of exactly those questions. None with the switch off, without record questions, or when none was
+    asked."""
+    if not settings.rc4_cast_context_enabled or found is None:
+        return None
+    from app.core import rc4_record_check_questions
+    from app.services import rc4_cast_context
+
+    try:
+        asked = [i for i in items or () if isinstance(i, dict) and i.get("kind") in rc4_record_check_questions.KINDS
+                 and i.get("about")]
+        if not asked:
+            return None
+        return await rc4_cast_context.for_sent(
+            runs(), project_id, run_id, "qa", [i["about"] for i in asked],
+            [{k: i.get(k) for k in ("kind", "about", "question")} for i in asked])
+    except rc4_cast_context.core.UnknownProfileError:
+        raise
+    except Exception:  # noqa: BLE001 - review L-3: the record never costs the check
+        logger.warning("[RC3-QA] the record questions' cast context could not be built", exc_info=True)
+        return None
 
 
 def _entity(asset_id: str) -> str:

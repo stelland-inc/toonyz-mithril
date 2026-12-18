@@ -77,7 +77,23 @@ async def _paragraphs(run: dict[str, Any]) -> list[dict[str, str]] | None:
 
 
 async def package_for(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, Any] | None, str | None]:
-    """``(package, None)``, or ``(None, why)`` when there is none to pin from. The gate is asked before anything is read."""
+    """``(package, None)``, or ``(None, why)`` when there is none to pin from. The gate is asked before anything is read.
+
+    CC-4 (``rc4_cast_context.one_package``, opened by a job with ``rc4_cast_context_enabled``): inside a job's memo the
+    first answer for a project and run is the answer to every later call of that job (one build per job, and every reader
+    of the job sees the same approved records). Outside one, every call builds as before."""
+    from app.core import rc4_cast_context
+
+    memo = rc4_cast_context.memo()
+    if memo is None:
+        return await _package_for(runs, project_id, run_id)
+    key = (project_id, run_id)
+    if key not in memo:
+        memo[key] = await _package_for(runs, project_id, run_id)
+    return memo[key]
+
+
+async def _package_for(runs: Any, project_id: str, run_id: str) -> tuple[dict[str, Any] | None, str | None]:
     settings = get_settings()
     if not access.enabled(settings):
         return None, package_module.OFF
@@ -173,11 +189,16 @@ def _same_inputs(stored: dict[str, Any], run: dict[str, Any], direction_doc: Any
 
 
 def compare_direction_package(stored: Any, built: dict[str, Any], run: dict[str, Any],
-                              direction_doc: Any) -> dict[str, Any]:
+                              direction_doc: Any, *, any_stored: bool = False) -> dict[str, Any]:
     """The storyboard's ``directionPackage`` for the document its direction stored (``stored``, None when there is none)
-    and the package built now. Pure; never raises (anything it cannot read is ``unknown``)."""
+    and the package built now. Pure; never raises (anything it cannot read is ``unknown``).
+
+    CC-3 (``any_stored``): a direction that did not plan from the package (planning switch off) is compared too, against
+    the package it stored when it was made, whose own digest then stands for the one it planned from."""
     try:
         planned = _planned_digest(direction_doc)
+        if planned is None and any_stored and isinstance(stored, dict) and isinstance(stored.get("digest"), str):
+            planned = stored["digest"]
         if planned is None:
             return _direction_record(UNKNOWN, reason=NOT_PLANNED)
         if stored is None:

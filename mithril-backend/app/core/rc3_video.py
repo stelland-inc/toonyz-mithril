@@ -397,6 +397,7 @@ def video_payload(
     room_sets: dict[str, Any] | None = None,
     keyframes: dict[str, Any] | None = None,
     shot_facts: list[dict[str, Any]] | None = None,
+    assets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -414,6 +415,9 @@ def video_payload(
     CD-106 (``rc3_handoff_carry_enabled``): with ``shot_facts`` (``rc3_handoff_carry.shot_facts`` for the plan's shots)
     another input, last, which the facts block of the 06 system text reads. None or empty leaves the payload
     byte-identical.
+
+    CC-6 (``rc4_video_plan_look_enabled``): ``assets`` in place of the Direction's (its characters described by their
+    approved Step 3 look, ``rc4_video_plan_look``). None leaves the payload byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -421,7 +425,7 @@ def video_payload(
         "script": run["script"],
         "direction": direction,
         "storyboard": storyboard,
-        "assets": direction_doc["assets"],
+        "assets": direction_doc["assets"] if assets is None else assets,
         "brief": brief,
         "job_context": _job_context(run["script"], direction, shot_ids, brief),
         "generation_plan": plan,

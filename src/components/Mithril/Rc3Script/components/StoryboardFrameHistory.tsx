@@ -21,6 +21,7 @@ const RESTORE_ERROR_KEYS: Record<string, TranslationKey> = {
   storyboard_not_ready: "rc3_frame_restore_error_storyboard_not_ready",
   script_changed: "rc3_frame_restore_error_script_changed",
   sheets_changed: "rc3_frame_restore_error_sheets_changed",
+  step3_changed: "rc3_job_refused_step3_changed", // CC-3 (Phase A review M-3)
   direction_changed: "rc3_frame_restore_error_direction_changed",
   direction_not_found: "rc3_frame_restore_error_not_found",
   storyboard_not_found: "rc3_frame_restore_error_not_found",

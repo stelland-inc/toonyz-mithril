@@ -1248,6 +1248,100 @@ class Settings(BaseSettings):
     # crops and records as they are now and records what changed since (renderPins.keyframe): reported, never
     # redrawn. No request changes; off, nothing is read or written.
     rc4_render_pins_enabled: bool = False
+    # CC-3 (character consistency audit 2026-12-11, G-03/G-15; app/services/rc4_step3_staleness.py): a Direction whose
+    # approved Step 3 records changed since it stored its package feeds nothing. Direction approval, the storyboard
+    # (05), a frame draw or restore, the video plan (06), a clip (and its re-voice) and the final cut each refuse
+    # ``step3_changed`` (409) naming the changed script IDs, and a carry-over copies frames and clips only from a
+    # Direction built from the same approved records. Compares the package the Direction stored (E-03) with one built now
+    # (C-07's gated reader): an unknown answer (no stored package, records switch off, a read that fails) refuses
+    # nothing. Phase B review M-4: the storyboard, frame, video-plan and clip jobs (re-voice too) also ask when they run,
+    # before anything is paid for, against the job's own build (the job's one-package memo opens with this switch), and
+    # a refused job fails with ``step3_changed`` (``errorCode``, or the clip's error code), shown in the page's words.
+    # Off: nothing is read and every response and document is as before. In no quality profile.
+    rc4_step3_staleness_enabled: bool = False
+    # CC-7 (character consistency audit 2026-12-11, G-05; app/core/rc4_record_voice.py): a clip's voices come from the
+    # speakers' approved Step 3 records and the Voice Bible. The native clip's voice references (#1041) are the Voice
+    # Bible voices the plan measured and gated (``choose_voice``), not the #1033 pick or a hash, and a voice the Bible does
+    # not allow stops the clip (VOICE_NOT_APPROVED); in the clip, its re-voice and the plan's line measurement, a
+    # speaker's gender is the approved record's (else the glossary's) and a staged character's life stage is its record
+    # state's where the glossary has that stage (the plan's voice gate uses the same rule). Each native reference records
+    # its profile and record. Reads the Step 3 package through C-07's gated reader; with no package a speaker's gender and
+    # stage come from the glossary, but the native voice is still the measured one (with the Voice Bible off, the listed
+    # voice the measurement uses, no longer the #1033 description cue). Turn on only with rc4_step3_staleness_enabled
+    # (review M-1: the plan and its clips must read the same approved records). Off: nothing is read and every request
+    # is as before. In no profile.
+    rc4_record_voices_enabled: bool = False
+    # CC-13 (character consistency audit 2026-12-11, G-14; owner decision D-CC-3 of 2026-12-14;
+    # app/core/rc4_first_frame_voice.py): with rc3_first_frame_mode_enabled, a voiced shot also opens on its approved
+    # keyframe as Seedance's real first frame. No reference audio is made or sent (that mode cannot carry it); Seedance
+    # speaks the line in its own voice, and the clip is marked ``voiceAfter``: a re-voice (Audio V5; this switch acts only
+    # with rc3_revoice_enabled) is queued that lays the line in the speaker's approved voice and keeps the render's own
+    # track (effects, ambience) under it, ducked while a voice speaks (owner, 2026-12-15, Q2), and the final cut refuses
+    # the unvoiced render until it is voiced. A shot the re-voice cannot voice (several speakers, layered lines, no
+    # voice, no key) is marked ``unavailable``, keeps Seedance's voice (its speakers still pass the Voice Bible gate) and
+    # is shown as needing a listen (Q1); a failed re-voice is marked ``failed`` and the clip is held from the cut until a
+    # re-voice works or it is made again (Q4). Without this switch (or without re-voice), first-frame mode sends a
+    # voiced shot in the reference mode with its voice references, as it should have before (the conflict fix). Off:
+    # every request is as before. In no profile.
+    rc4_first_frame_voiced_enabled: bool = False
+    # CC-10 (character consistency audit 2026-12-11, G-20; app/core/rc4_identity_drift.py): a shadow identity drift
+    # metric. After a keyframe is drawn (and kept: not sent back for a redraw by its checks), each person whose face crop
+    # was sent with it is found in the drawn picture by the identity crop call (the same vision prompt as the sheet
+    # crops), that face is embedded with gemini-embedding-2 and compared (cosine) with the embedding of the face crop it
+    # was sent (cached once per crop picture in projects/{p}/rc4IdentityEmbeddings). The frame doc records
+    # ``identityScore`` (per person: a score, or ``unscored`` with the reason). scripts/rc3_identity_drift_report.py
+    # reports an episode's score distribution and each person's drift across shots. Record only: it never blocks,
+    # redraws, holds or gates anything, and a failure never fails the keyframe. Any gate waits for an AUC >= 0.8 on
+    # owner-labelled frames and the owner's word. Cost when on: one crop call and one embedding per scored person per
+    # frame, plus one embedding per new crop picture (expected <= $0.05 per frame; run card
+    # docs/audit/character-identity-2026-12-11/RUN_CARD_CC10_DRIFT.md, not approved). Acts only with
+    # rc3_identity_assets_enabled (the face crops it compares with). Off: nothing is read, called or written. In no
+    # profile.
+    rc4_identity_drift_enabled: bool = False
+    # CC-6 (character consistency audit 2026-12-11, G-04; app/core/rc4_video_plan_look.py): the video plan (06) is sent
+    # each character's approved Step 3 look (C-12's words: shared traits, the base age state, the ID's own state; costume
+    # included; the face left out where it is hidden) as that character asset's description, in place of the Korean
+    # sheet description; asset IDs are unchanged. A character with no usable approved look keeps its description. The
+    # plan records which characters were described from which record version (videoPlanLook). Reads the Step 3 package
+    # through C-07's gated reader and the face-hidden constraints. Turn on only with rc4_step3_staleness_enabled (a plan
+    # written from records that later change must not feed clips). Off: nothing is read and the 06 request is as before.
+    # In no profile.
+    rc4_video_plan_look_enabled: bool = False
+    # CC-11 (character consistency audit 2026-12-11, G-13; app/core/rc4_record_names.py): the pictures of one person at
+    # two ages are told apart in their reference labels: when the approved Step 3 record links IDs at different ages,
+    # each ID's keyframe labels, crop labels, clip roster lines and native speaker labels add its age ("Narin (child)'s
+    # face"). Names are never replaced and prompt text is unchanged. Reads the Step 3 package through C-07's gated
+    # reader. Off: nothing is read and every label is as before. In no profile.
+    rc4_record_names_enabled: bool = False
+    # CC-1 (character consistency audit 2026-12-11, G-01/G-02/G-10; app/core/rc4_picture_pins.py): with the fact gate on,
+    # a person's sheet picture is approved only by the owner's pin (POST /rc4-picture-pins: the picture the state's sheet
+    # card holds, its SHA-256, under the record's current approved version), never by the Direction's approval. A pin made
+    # under an older version, for another card, or for another picture holds the shot; the keyframe also holds when the
+    # bytes at the pinned address are not the pinned bytes. Needs rc4_fact_gate_enabled to act. Off: nothing is read and
+    # every request is as before. In no profile.
+    rc4_picture_pins_enabled: bool = False
+    # CC-2 (character consistency audit 2026-12-11, G-02): the identity crops of a person's pinned picture are cut when
+    # the owner asks in Step 3 (one cheap vision call, to new files every time) and approved or rejected by the owner,
+    # with each crop's SHA-256 stored in the pin. Keyframes and clips then use only the approved crops of the pinned
+    # picture: no crop is cut while drawing, an auto or rejected crop is never sent, and a person whose pinned picture has
+    # no approved crops holds the shot (FACT_CAST_NO_REFERENCE) instead of sending the whole sheet. An approved state
+    # sheet is sent whole (never cut automatically). Needs rc4_picture_pins_enabled (and so the fact gate) and
+    # rc3_identity_assets_enabled to act. Off: nothing is read and every request is as before. In no profile.
+    rc4_approved_crops_enabled: bool = False
+    # CC-4 (character consistency audit 2026-12-11, section 6.2): one cast context per consumer profile
+    # (app/core/rc4_cast_context.py): keyframes, clips, storyboards and video plans store castContext (the profile, the
+    # digest of what each was sent of the approved versions and pictures, the versions). A keyframe, clip, storyboard or
+    # video plan job builds the Step 3 package once (a memo shared by every reader of the job) with this switch or with
+    # CC-6, CC-7 or CC-11 on (Phase B review M-3: the memo changes no request). Direction's planning profile is not
+    # offered (CD-61). Off (and those three off): every build and document as before. In no profile.
+    rc4_cast_context_enabled: bool = False
+    # CC-8 (character consistency audit G-09): a keyframe's references, identity crops and cast context travel with its
+    # picture into history and come back with it on a restore (never the outgoing draw's). Built on R0.4's reference
+    # budget (rc3_reference_integrity_enabled, its prerequisite). Slice 2 (G-11): with the shot spec
+    # (rc3_shot_spec_enabled), a keyframe sends no character sheet of someone staging does not place in the shot (neither
+    # in its visible cast nor a partner at the frame edge), even someone the scene's graph does not know; recorded as
+    # specCheck.outsideScene. Off: history entries, restores and the sheets sent as before. In no profile.
+    rc4_cast_integrity_enabled: bool = False
     # C-06 (S3-205, M7): with the scene graph's staging and the sheet look on, the LOOK block of a keyframe gives each
     # character with an approved Step 3 record version for its state in the scene that version's look text (shared
     # traits filled in, the state's own and the scene's outfit or condition applied, the owner's correction included),
@@ -1265,6 +1359,28 @@ class Settings(BaseSettings):
     # version is drawn as today, and the draw records why. Off, the route answers 404, the page reads nothing and every
     # sheet request is byte-identical.
     rc4_sheet_from_record_enabled: bool = False
+    # CC-5 (character consistency audit 2026-12-11, G-07; app/core/rc4_approved_look.py TRAIT_CLASSES): with C-06's
+    # approved look text, each character's LOOK line for keyframes and clips is said in two lines: who the person is
+    # (anchors: gender, hair colour, eyes, face, skin, build, marks; then this age's state anchors: apparent age,
+    # hairstyle) and what they wear (outfit, accessories, what they carry). The same words, only ordered by class and
+    # split. Needs rc4_approved_look_text_enabled to act. Off: every LOOK line byte-identical. In no profile.
+    rc4_trait_classes_enabled: bool = False
+    # CC-5 (G-16, G-17; owner decision D-CC-1, 2026-12-14): on the Step 3 character page the owner may add outfits to an
+    # age (several per age; each an outfit state of its own, approved on its own like any version, never automatically),
+    # and the server refuses to approve a version that still lacks a field a drawing needs (the required fields of
+    # app/core/rc3_step3_required_fields.json, the page's list too; an outfit takes what it does not say from its age,
+    # then from the shared traits). Acts only where the Step 3 records page does (rc3_step3_records_enabled with the
+    # foundation switch). Off: the page offers no outfit, the change route refuses it, and approval is as before. In no
+    # profile.
+    rc4_step3_outfit_states_enabled: bool = False
+    # CC-12 (character consistency audit 2026-12-11, G-12; owner decision D-CC-2, 2026-12-14): one person at two ages is
+    # one identity, read from the approved Step 3 record (``app/core/rc4_age_variants.py``): the oldest approved age is
+    # the base; a variant shares eye colour, skin, face shape, the shared marks and the hair colour unless its age says
+    # otherwise. With it, the cast context's draw and qa people carry the base state and the shared anchors; a variant's
+    # sheet on the character page is anchored on the base state's approved face crop instead of ``inheritsFrom``; the
+    # identity findings compare colours by record; and a keyframe of a variant adds the base face, labelled, when the
+    # budget allows (fact gate, pins and approved crops on). Off: everything as before. In no profile.
+    rc4_age_variants_enabled: bool = False
     # CD-105 (audit cd105-2026-12-08, F-1/F-2/F-3/F-4a/F-5a/F-5b/F-8; owner: "make sure no information gets lost between
     # steps"): who stands on which side of a door reaches the keyframe and the clip, also for a place without a
     # Background Bible room. The clip's STAGING keeps the keyframe's split place; each in-frame line names its zone and
@@ -1311,6 +1427,64 @@ class Settings(BaseSettings):
     # drops its momentary state (ringing, vibrating, an alarm on screen). Off: byte-identical
     # (tests/test_s2a_off_baseline.py).
     rc3_step5_request_fixes_enabled: bool = False
+    # Hands off the door (2026-12-14; docs/audit/hand-on-door-2026-12-14; app/core/rc3_door_hands_off.py): with S2-A on
+    # (rc3_step5_request_fixes.enabled), a door someone blocks with a foot or their body, by staging's own words (the
+    # block's detail and the blocker's performance in that shot; a hand word means nothing is added), is worded "foot in
+    # the gap, hands off the door" on STAGING's door line (keyframe and clip), in the 05/06 facts (blocked_with, with a KO
+    # rule) and asked in the keyframe check; the "STAGING wins" line then covers how a door is blocked. In no profile.
+    # Off: byte-identical (tests/test_rc3_door_hands_off.py).
+    rc3_door_hands_off_enabled: bool = False
+    # Fact authority, Slice 1 (owner 2026-12-10: "Approved information is the source of truth"; app/core/rc4_fact_gate.py):
+    # the fact status of what each shot shows and a pre-generation gate. The storyboard job stops before 05 is paid for
+    # when a shot needs a fact that is missing, not approved by the owner, or contradicted by Direction, and adds 05's
+    # own contradictions to checkErrors; the keyframe job holds a shot before any paid call. Each hold is a task for the
+    # step that owns the fact, recorded as ``factGate``; no fact is ever written or assumed. Needs the Step 3 package
+    # (the Step 3 records gate) and the scene graph's stamped readers; without them every shot is held. Off:
+    # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
+    rc4_fact_gate_enabled: bool = False
+
+    # Fact authority, Slice 4 (owner brief 2026-12-13, "structured prompt compiler"): with the fact gate on and the
+    # shot's approved layout planned, every keyframe and clip request is compiled as a render contract
+    # (app/core/rc4_render_contract.py): approved facts (LOOK, WORLD/SCALE, story state) and shot instructions (first
+    # moment, FRAMING, 05/06 prose, PERFORMANCE) in two sections; prose that contradicts the snapshot removed and
+    # reported; each object in view sent its approved design picture; the contract stored on the keyframe and its clip
+    # held unless compiled from the same facts and instructions; 05 recompiled from a corrected Direction. Needs
+    # rc4_fact_gate_enabled to act. Off: byte-identical (tests/test_rc4_render_contract_off_baseline.py).
+    rc4_render_contract_enabled: bool = False
+
+    # Fact authority Slice 5 (2026-12-14, with CC-9's hair anchors): after a keyframe is drawn through the render
+    # contract, one vision check asks hard multiple-choice questions computed from that contract alone (an open door's
+    # swing and hinge side, the camera angle against the solved pitch, each person's approved hair colour and length,
+    # invented doors/windows/archways, a leaf in an archway, an invented structural wall finish) and code judges the
+    # answers (app/core/rc4_visual_facts.py). A failure of a calibrated kind is redrawn through the same contract (every
+    # check asked again) up to rc4_visual_facts_max_redraws times; otherwise the frame waits for the owner (redraw, or
+    # accept it explicitly with a reason). A clip whose keyframe did not pass holds. The solver also never looks down
+    # more steeply than 40 degrees unless the Direction asks for overhead. Acts only with rc4_fact_gate_enabled and
+    # rc4_render_contract_enabled. Off: byte-identical (tests/test_rc4_slice5_visual_facts_off_baseline.py).
+    rc4_visual_facts_enabled: bool = False
+    rc4_visual_facts_max_redraws: int = 2
+
+    # Fact authority Slice 6 (2026-12-15, owner decision packet item 8): fact synchronisation. When an approved fact
+    # changes (a character, gender, voice, outfit, object, place, facing or scale), every storyboard frame, keyframe,
+    # clip and cut made from the older version is listed as stale with its reasons (app/core/rc4_fact_sync.py, read by
+    # GET /rc4-fact-sync), the cut refuses a stale or unchecked take, a stale cut cannot be accepted as the final video,
+    # and a 05 frame can be brought up to date at $0 (reset=resync) when its words still fit the new facts. Redraws are
+    # only offered, never started. It reads what CC-3, Slice 4 and Slice 5 record, never a second fingerprint. Acts only
+    # with rc4_fact_gate_enabled. Off: byte-identical (tests/test_rc4_slice6_fact_sync_off_baseline.py).
+    rc4_fact_sync_enabled: bool = False
+
+    # World model prototype (2026-12-10, owner brief "integrated spatial, scale & story continuity"; SC002-SC003 first):
+    # a keyframe whose place has an approved ``rc4.world.v1`` record (projects/{p}/rc3WorldModels/{BG:...}; rooms,
+    # doors, furniture and the cast's heights in metres, plus the approved pictures with their camera) is planned from
+    # that one record (app/core/rc3_world_model.py): the camera is solved from staging, the WORLD and SCALE blocks
+    # replace SET, the room picture is sent only when its camera looked the same way (else crops of what is in view;
+    # never a room picture for a corridor shot), the previous frame is labelled when the view changes, the soft QA asks
+    # layout and size, and a scene that goes on in the same place waits for the last frame of the scene before. A place
+    # with no approved record, or a shot the record cannot place, is drawn exactly as before. Off by default and in
+    # every profile; off, nothing is read and the request is byte-identical.
+    rc3_world_model_enabled: bool = False
+    # With the world model: a flat layout guide image rendered from the record for the shot's camera (MS and wider).
+    rc3_world_guide_enabled: bool = False
 
     # --- Stream F1 · CEO Feature 1, adaptation fidelity (master plan 2026-11-27 §2, §3). Append-only; every switch off
     # by default, and off leaves the stored data byte-identical (snapshot in tests/test_rc3_adaptation_rules.py). ------

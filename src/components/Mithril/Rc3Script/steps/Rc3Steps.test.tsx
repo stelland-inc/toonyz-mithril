@@ -519,6 +519,125 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText('Homemade Cake')).toBeTruthy();
   });
 
+  describe('sheets step prepare box (#1158)', () => {
+    const mock = sheetsMock as Record<string, unknown>;
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+    });
+    afterEach(() => {
+      for (const key of ['rows', 'loading', 'creating', 'createEntries']) delete mock[key];
+    });
+
+    it('says how many entries to prepare, and holds the only Prepare button', () => {
+      const createEntries = vi.fn();
+      mock.createEntries = createEntries;
+      wrap(<Rc3SheetsStep />);
+      const box = screen.getByTestId('sheets-prepare');
+      expect(box.textContent).toContain(t('rc3_sheets_prepare_title'));
+      expect(box.textContent).toContain(interpolate(t('rc3_sheets_prepare_body'), { count: 2 }));
+      const button = screen.getByText(t('rc3_sheets_create'), { selector: 'button, button *' }).closest('button') as HTMLButtonElement;
+      expect(box.contains(button)).toBe(true);
+      fireEvent.click(button);
+      expect(createEntries).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts only the unprepared entries when others are already drawn', () => {
+      mock.rows = [
+        { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1', imageRef: 'https://img/mina.png' },
+        { ...sheetRow, kind: 'character', id: 'C_JUN', label: 'Jun', docId: null, imageRef: null },
+      ];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.getByText(/^1\/2 /)).toBeTruthy();
+      const box = screen.getByTestId('sheets-prepare');
+      expect(box.textContent).toContain(interpolate(t('rc3_sheets_prepare_body'), { count: 1 }));
+      // The box also shows beside finished sheets, so it must not say that nothing is drawn.
+      expect(box.textContent).not.toMatch(/Nothing is drawn yet|아직 그림은 그리지/);
+    });
+
+    it('is gone once every entry is prepared', () => {
+      mock.rows = [{ ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' }];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByTestId('sheets-prepare')).toBeNull();
+    });
+
+    it('does not show while the rows load', () => {
+      mock.loading = true;
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByTestId('sheets-prepare')).toBeNull();
+    });
+
+    it('stays while preparing, with its button disabled', () => {
+      mock.creating = true;
+      wrap(<Rc3SheetsStep />);
+      const button = screen.getByText(t('rc3_sheets_creating')).closest('button') as HTMLButtonElement;
+      expect(screen.getByTestId('sheets-prepare').contains(button)).toBe(true);
+      expect(button.disabled).toBe(true);
+    });
+
+    it('shows the count as drawn/total', () => {
+      wrap(<Rc3SheetsStep />);
+      expect(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 })).toMatch(/^0\/4 /);
+      expect(screen.getByText(/^0\/4 /)).toBeTruthy();
+    });
+  });
+
+  describe('sheets step draw all (#1158)', () => {
+    const mock = sheetsMock as Record<string, unknown>;
+    const draw = vi.fn(async () => {});
+    const prepared = [
+      { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' },
+      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: 'b1' },
+      { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'p2' },
+      { ...sheetRow, kind: 'item', id: 'I_CAKE', label: 'Cake', docId: 'p3', imageRef: 'https://cdn/cake.png' },
+    ];
+    const drawAll = (count: number) => interpolate(t('rc3_sheets_draw_all'), { count });
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+      mock.rows = prepared;
+      mock.draw = draw;
+      sheetsMock.states = {};
+      draw.mockClear();
+    });
+    afterEach(() => {
+      for (const key of ['rows', 'draw', 'styleText']) delete mock[key];
+      sheetsMock.states = {};
+    });
+
+    it('is not offered while an entry still needs preparing, nor when nothing remains', () => {
+      mock.rows = [...prepared, { ...sheetRow, kind: 'item', id: 'I_NEW', label: 'New', docId: null }];
+      const view = wrap(<Rc3SheetsStep />);
+      expect(screen.queryByText(drawAll(3))).toBeNull();
+      view.unmount();
+      mock.rows = [prepared[3]];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByText(drawAll(0))).toBeNull();
+    });
+
+    it('asks first, with the split and the cost, then draws only the entries without a picture', async () => {
+      wrap(<Rc3SheetsStep />);
+      fireEvent.click(screen.getByText(drawAll(3)));
+      const details = await screen.findByTestId('draw-all-details');
+      expect(details.textContent).toContain(interpolate(t('rc3_sheets_draw_all_split'), { characters: 1, places: 1, props: 1 }));
+      expect(details.textContent).toContain(t('rc3_sheets_draw_all_cost'));
+      expect(details.textContent).not.toContain(t('rc3_sheets_draw_all_no_style'));
+      expect(draw).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByText(t('rc3_sheets_draw')));
+      await waitFor(() => expect(draw).toHaveBeenCalledTimes(3));
+      const drawn = (draw.mock.calls as unknown as Array<[{ id: string }]>).map(([r]) => r.id);
+      expect(drawn.sort()).toEqual(['C_MINA', 'I_SWORD', 'L_CAFE']);
+    });
+
+    it('draws nothing when cancelled, and warns when no style is set', async () => {
+      mock.styleText = '';
+      wrap(<Rc3SheetsStep />);
+      fireEvent.click(screen.getByText(drawAll(3)));
+      expect((await screen.findByTestId('draw-all-details')).textContent).toContain(t('rc3_sheets_draw_all_no_style'));
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByText(t('cancel')));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(draw).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sheets step room review (RC4 E2-3)', () => {
     const rowsMock = sheetsMock as Record<string, unknown>;
     afterEach(() => {
@@ -833,6 +952,50 @@ describe('sheets step: earlier sheets (#1020)', () => {
     wrap(<Rc3SheetsStep />);
     expect(screen.getByTestId('sheet-current-older-C_MINA')).toBeTruthy();
     expect(screen.queryByTestId('sheet-current-record-C_MINA')).toBeNull();
+  });
+
+  it('CC-14: with picture pins on, a sheet drawn from an older approved version than the one approved now says so', async () => {
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    const list = (approvedVersion: number) => ({
+      records: [{ recordKey: 'rec_1', readable: true, changeable: true, content: null, approvedVersion, pendingVersion: null,
+        decisions: 2, waiting: [], approvedParts: [] }],
+      more: false, questions: [], available: { read: true, change: false, approve: false, answer: false, start: false },
+    });
+    const answer = (approvedVersion: number) =>
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (String(url).startsWith('/api/rc3-step3-records') && !String(url).includes('/cast') ? list(approvedVersion) : { pins: [], scenes: [], results: [] }),
+      }));
+    sheets.rows = [mina({ currentDraw: { ...draw('https://cdn/cur.webp', 'x'), fromRecord } })];
+    rc3Config.value = { step3Foundation: true, step3Records: true, picturePins: true };
+    vi.stubGlobal('fetch', answer(4));
+    wrap(<Rc3SheetsStep />);
+    expect((await screen.findByTestId('sheet-current-record-older-C_MINA')).textContent).toBe(
+      interpolate(t('rc3_s3fx_sheet_older_version'), { version: '3', now: '4' })
+    );
+    cleanup();
+    // The same version: no line. Pins off (the switch off): no line either, whatever the record says.
+    vi.stubGlobal('fetch', answer(3));
+    wrap(<Rc3SheetsStep />);
+    await screen.findByTestId('step3-records');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('sheet-current-record-older-C_MINA')).toBeNull();
+    cleanup();
+    rc3Config.value = { step3Foundation: true, step3Records: true };
+    vi.stubGlobal('fetch', answer(4));
+    wrap(<Rc3SheetsStep />);
+    await screen.findByTestId('step3-records');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('sheet-current-record-older-C_MINA')).toBeNull();
+    expect(screen.getByTestId('sheet-current-record-C_MINA')).toBeTruthy();
   });
 
   it('shows the restore error on its own row only', () => {

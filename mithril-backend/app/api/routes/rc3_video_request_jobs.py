@@ -85,6 +85,7 @@ async def submit_rc3_video_request_job(
                 "budget_unset",
                 "script_changed",
                 "sheets_changed",
+                "step3_changed",  # CC-3
                 "direction_changed",
                 *rc3_auto_start.AUTO_START_CODES,
             )

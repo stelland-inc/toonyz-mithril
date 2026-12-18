@@ -610,12 +610,16 @@ export function isRc3DirectionSheetsCurrent(
   );
 }
 
-/** True only while the approval still matches the direction the page shows. */
+/**
+ * True only while the approval still matches the direction the page shows: its text and, since Slice 3, the camera
+ * sides the owner chose (a side chosen or changed after the approval needs approving again).
+ */
 export function isRc3DirectionApproved(direction: Rc3Direction): boolean {
   return Boolean(
     direction.approval &&
       direction.directionDigest &&
-      direction.approval.directionDigest === direction.directionDigest
+      direction.approval.directionDigest === direction.directionDigest &&
+      (direction.approval.viewpointsDigest ?? null) === (direction.viewpointsDigest ?? null)
   );
 }
 
@@ -1257,6 +1261,33 @@ export async function markRc3ClipDraw(
     { chosenVideoKey: videoKey },
     { merge: true }
   );
+}
+
+/**
+ * CC-13 (owner 2026-12-16): the person listened to the clip's current render (`videoKey`), which keeps the voice made
+ * with the video, and found the voice right. The server checks the person may decide and records who and when; it
+ * refuses a clip that changed since (`clip_changed`) or does not need a listen.
+ */
+export async function markRc3ClipVoiceChecked(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  shotId: string,
+  videoKey: string,
+  approver: { id: string; name: string }
+): Promise<void> {
+  await postApproval('/api/rc3-approvals/clip-voice-check', {
+    projectId,
+    runId,
+    directionId,
+    storyboardId,
+    planId,
+    shotId,
+    videoKey,
+    approverName: approver.name,
+  });
 }
 
 /** Newest first, same rule as runs, directions and storyboards. */
