@@ -23,7 +23,7 @@ from app.models.job import (
     Rc3MusicJobSubmitRequest,
 )
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
-from app.services.rc3_running_guard import refuse_if_running
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_music_job
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,12 @@ async def submit_rc3_music_job(
     await enforce_spend(user.uid, "rc3_music")
 
     try:
-        job = await get_job_queue_service().create_rc3_music_job(request, user.uid)
+        job = await create_once(
+            request.project_id,
+            "rc3_music",
+            {"rc3_plan_id": request.plan_id},
+            lambda: get_job_queue_service().create_rc3_music_job(request, user.uid),
+        )
     except Rc3StoryboardRefused as refused:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(refused)

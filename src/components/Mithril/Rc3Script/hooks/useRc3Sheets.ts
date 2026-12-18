@@ -71,6 +71,8 @@ import { buildRc3SheetRows, copyOutdated, homePlaceOf, promptBasisOf, promptDesc
 import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
+import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
+import { readStoredLanguage, submitFailureText } from '@/lib/credits/refusal';
 
 /**
  * RC3 sheets step (#991 D7). Creates the prop / background entries the approved script names,
@@ -98,7 +100,7 @@ export const MAX_REFERENCES = 4;
 function readAsBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the image.'));
+    reader.onerror = () => reject(new PlainError(translate('rc3_sheet_err_read_image', readStoredLanguage())));
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : '';
       resolve(result.slice(result.indexOf(',') + 1));
@@ -320,8 +322,17 @@ class PersonGuardError extends Error {
   }
 }
 
-function message(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+/** An error whose text was written for the person (a server refusal already worded, a page sentence): shown as is. */
+class PlainError extends Error {}
+
+/**
+ * Handoff §4.3: the card says what failed in the page language. Only text written for the person is shown as is; a
+ * storage or network error is logged and replaced by the sentence for that action.
+ */
+function message(err: unknown, fallbackKey: TranslationKey): string {
+  if ((err instanceof PlainError || err instanceof PersonGuardError) && err.message) return err.message;
+  if (err) console.warn('[rc3-sheets]', err);
+  return translate(fallbackKey, readStoredLanguage());
 }
 
 export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseRc3Sheets {
@@ -448,7 +459,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         setError(null);
       }
     } catch (err) {
-      if (aliveRef.current && projectRef.current === projectId) setError(message(err, 'Could not load sheets.'));
+      if (aliveRef.current && projectRef.current === projectId) setError(message(err, 'rc3_sheet_err_load'));
     } finally {
       if (aliveRef.current && projectRef.current === projectId) setLoading(false);
     }
@@ -491,7 +502,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         setError(null);
       }
     } catch (err) {
-      if (aliveRef.current) setError(message(err, 'Could not create entries.'));
+      if (aliveRef.current) setError(message(err, 'rc3_sheet_err_create'));
     } finally {
       creatingRef.current = false;
       if (aliveRef.current) setCreating(false);
@@ -570,7 +581,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         if (saved) void track(ensureDescriptionEnRef.current(saved));
         return true;
       } catch (err) {
-        setState(key, { status: 'failed', error: message(err, 'Could not save the description.') });
+        setState(key, { status: 'failed', error: message(err, 'rc3_sheet_err_save_description') });
         return false;
       }
     },
@@ -616,7 +627,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         write.stored({ promptBasis: null, promptSourceKo: null });
         return null;
       } catch (err) {
-        return message(err, 'Could not rebuild the prompt.');
+        return message(err, 'rc3_sheet_err_rebuild_prompt');
       }
     },
     [projectId, writePlacePrompt]
@@ -648,7 +659,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         write.stored({ prompt: finalValue, promptSourceKo: sourceKo, promptBasis: basis });
         return null;
       } catch (err) {
-        return message(err, 'Could not save the prompt.');
+        return message(err, 'rc3_sheet_err_save_prompt');
       }
     },
     [projectId, translateOnSave, rebuildPromptImpl, writePlacePrompt]
@@ -715,7 +726,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         await updateProp(projectId, now.docId, { rc3LookSuggestionKept: now.description });
         patchRow(now, { lookSuggestionKept: now.description });
       } catch (err) {
-        setState(rowKey(now), { status: 'failed', error: message(err, 'Could not save the choice.') });
+        setState(rowKey(now), { status: 'failed', error: message(err, 'rc3_sheet_err_save_choice') });
       }
     },
     [projectId, patchRow, setState]
@@ -807,7 +818,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       if (current().length + images.length > MAX_REFERENCES) {
         setState(key, {
           status: 'failed',
-          error: `A sheet takes at most ${MAX_REFERENCES} reference images.`,
+          error: interpolate(translate('rc3_sheet_err_reference_limit', readStoredLanguage()), { max: MAX_REFERENCES }),
         });
         return;
       }
@@ -822,7 +833,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         await updateProp(projectId, row.docId, { referenceImageRefs: next });
         patchRow(row, { referenceImageRefs: next });
       } catch (err) {
-        setState(key, { status: 'failed', error: message(err, 'Could not upload the reference.') });
+        setState(key, { status: 'failed', error: message(err, 'rc3_sheet_err_upload_reference') });
       }
     },
     [projectId, patchRow, setState]
@@ -838,7 +849,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         await updateProp(projectId, row.docId, { referenceImageRefs: next });
         patchRow(row, { referenceImageRefs: next });
       } catch (err) {
-        setState(rowKey(row), { status: 'failed', error: message(err, 'Could not remove the reference.') });
+        setState(rowKey(row), { status: 'failed', error: message(err, 'rc3_sheet_err_remove_reference') });
       }
     },
     [projectId, patchRow, setState]
@@ -942,7 +953,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         patchRow(row, { descriptionEn: copy, descriptionEnBasis: source, ...(mode && { descriptionEnMode: mode, descriptionSetKo: null }) });
         return null;
       } catch (err) {
-        return message(err, 'Could not save the English description.');
+        return message(err, 'rc3_sheet_err_save_english');
       } finally {
         descriptionEnRunsRef.current.delete(key);
       }
@@ -1067,7 +1078,12 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       }),
     });
     const data = (await res.json()) as { error?: string; jobId?: string };
-    if (!res.ok) throw new Error(data?.error || 'Sheet generation failed.');
+    if (!res.ok) {
+      // The server's refusal in plain words (already running, a spend refusal, ...); a technical one becomes the sentence.
+      throw new PlainError(
+        submitFailureText(data as Parameters<typeof submitFailureText>[0], translate('rc3_sheet_err_draw', readStoredLanguage()))
+      );
+    }
     // CP1.3: the drawing went; when it went without the identity reference, or with one the card could not show
     // before the click, the card says so.
     if (notice && aliveRef.current) {
@@ -1128,7 +1144,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       if (edited) {
         // Show it, never retry it: the PD sees exactly what was sent.
         throw new PersonGuardError(
-          body?.error || 'Background image generation failed.',
+          body?.error || translate('rc3_sheet_err_draw', readStoredLanguage()),
           personAssocSentences(original)
         );
       }
@@ -1146,9 +1162,11 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         ({ response, body } = await request(used));
       }
     }
-    if (!response.ok) throw new Error(body?.error || 'Background image generation failed.');
+    if (!response.ok) {
+      throw new PlainError(submitFailureText(body ?? {}, translate('rc3_sheet_err_draw', readStoredLanguage())));
+    }
     await recordPromptProvenance(pid, body.promptProvenance);
-    if (!body.imageBase64) throw new Error('No image was generated.');
+    if (!body.imageBase64) throw new PlainError(translate('rc3_sheet_err_no_image', readStoredLanguage()));
     // #1020 S8: each RC3 draw gets its own S3 key, so the image it replaces is still there.
     const url = await uploadBackgroundImage(pid, docId, BG_ANGLE, body.imageBase64, undefined, nanoid(10));
     // One transaction: the medium angle, `referenceImageRef`, and the record of the image it replaces.
@@ -1242,7 +1260,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
             setState(key, { status: 'idle' });
           } catch (err) {
             processedJobIdsRef.current.delete(job.id);
-            setState(key, { status: 'failed', error: message(err, 'Could not save the sheet.') });
+            setState(key, { status: 'failed', error: message(err, 'rc3_sheet_err_save_sheet') });
           }
         })();
       } else if (changed) {
@@ -1256,7 +1274,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       const key = rowKey(rowAtClick);
       if (!projectId || drawingRef.current.has(key)) return;
       if (!rowAtClick.docId) {
-        setState(key, { status: 'failed', error: 'Create entries first.' });
+        setState(key, { status: 'failed', error: translate('rc3_sheet_err_create_first', readStoredLanguage()) });
         return;
       }
       drawingRef.current.add(key);
@@ -1269,7 +1287,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         // S3-005 review R-2: the box holds instructions that are not stored (their save failed), and a drawing follows the box's instructions
         // exactly: never draw (a paid call) from others. The card says why; they are saved by leaving the box again.
         const unsaved = promptEditsRef.current.get(projectKey(rowAtClick));
-        if (unsaved && unsaved.text !== null) throw new Error(unsaved.error ?? 'The prompt is still being saved.');
+        if (unsaved && unsaved.text !== null) throw new PlainError(unsaved.error ?? translate('rc3_sheet_err_prompt_saving', readStoredLanguage()));
         // CP1.3: a notice speaks of the last draw only.
         setIdentityNoticeState((prev) => {
           if (prev.projectId !== projectId || !(key in prev.byRow)) return prev;
@@ -1293,7 +1311,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       } catch (err) {
         setState(key, {
           status: 'failed',
-          error: message(err, 'Sheet generation failed.'),
+          error: message(err, 'rc3_sheet_err_draw'),
           ...(err instanceof PersonGuardError && err.sentences.length > 0 && { personSentences: err.sentences }),
           ...(err instanceof PersonGuardError && err.nothingLeft && { personNothingLeft: true }),
         });

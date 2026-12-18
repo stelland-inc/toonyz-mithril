@@ -9,6 +9,7 @@ import { step3CardNames, step3IdNames, step3SpelledName, step3VersionWord } from
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { jobFailureText } from '@/lib/credits/refusal';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -68,7 +69,7 @@ const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_character
 
 /** RC3 stepper step: character and background sheets for one approved script (#991 D7). */
 export default function Rc3SheetsStep() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const step = useRc3Step();
   // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
@@ -364,7 +365,7 @@ export default function Rc3SheetsStep() {
                 />
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
-              {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
+              {sheets.error && <span className="text-sm text-status-failed">{jobFailureText(sheets.error, language)}</span>}
               {/* Only offered while some entries still need a sheet slot; otherwise there is nothing to prepare. */}
               {(missingEntries || sheets.creating) && (
                 <UiButton
@@ -727,7 +728,7 @@ export default function Rc3SheetsStep() {
                           {state?.status === 'failed' && (
                             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
                               {t('rc3_sheets_failed')}:{' '}
-                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : state.error}
+                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : jobFailureText(state.error, language)}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (

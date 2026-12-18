@@ -27,7 +27,7 @@ from app.models.job import (
 )
 from app.services import provider_readiness, rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
-from app.services.rc3_running_guard import refuse_if_running
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_clip_job
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,12 @@ async def submit_rc3_clip_job(
     await enforce_spend(user.uid, "rc3_clip", clip_ctx(request))
 
     try:
-        job = await get_job_queue_service().create_rc3_clip_job(request, user.uid)
+        job = await create_once(
+            request.project_id,
+            "rc3_clip",
+            {"rc3_plan_id": request.plan_id, "rc3_shot_id": request.shot_id},
+            lambda: get_job_queue_service().create_rc3_clip_job(request, user.uid),
+        )
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT

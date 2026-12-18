@@ -39,6 +39,43 @@ os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
 os.environ["CLOUDSDK_CONFIG"] = os.path.join(tempfile.gettempdir(), f"mithril-tests-without-gcloud-login-{os.getpid()}")
 
 
+class MemoryStartClaims:
+    """In-memory start claims (rc3_running_guard): ``create`` semantics, one winner per key."""
+
+    def __init__(self):
+        self.held: set[str] = set()
+
+    async def claim(self, key: str) -> bool:
+        if key in self.held:
+            return False
+        self.held.add(key)
+        return True
+
+    async def release(self, key: str) -> None:
+        self.held.discard(key)
+
+
+@pytest.fixture(autouse=True)
+def rc3_start_guard_in_memory(monkeypatch):
+    """Handoff P0-2: submit routes look for a running job and take a start claim. Here that never reaches a Firestore
+    client: no job is running and claims live in memory. A test that needs running jobs passes its own finder.
+
+    CI's prompt-guard job has no FastAPI, so the module cannot be imported there; nothing that job runs submits a job."""
+    try:
+        from app.services import rc3_running_guard
+    except ImportError:
+        yield None
+        return
+
+    async def no_running_jobs(project_id, job_type):
+        return []
+
+    claims = MemoryStartClaims()
+    monkeypatch.setattr(rc3_running_guard, "_unfinished_jobs", no_running_jobs)
+    monkeypatch.setattr(rc3_running_guard, "_claims", claims)
+    yield claims
+
+
 @pytest.fixture(autouse=True)
 def rc3_project_language(monkeypatch):
     """#1122: ``call_stage`` reads the project's ``outputLanguage``. Here every project is Korean unless a test

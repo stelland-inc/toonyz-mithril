@@ -8,12 +8,19 @@ script is being written, two people on one project. Each would be charged in ful
 "this is already running" and show it. A job counts while it is unfinished (the statuses ``rc3_inflight`` counts) and
 younger than ``rc3_inflight.STUCK_AFTER``: a crashed worker never marks its job failed, and a stuck job must never
 block the step for good. Fail-open: a read error lets the submit through, which is the behaviour before this guard.
+
+Two starts sent at the same moment could both pass that check before either job exists. ``create_once`` closes it: the
+submit first takes a claim record for its target (created only if none exists, so one of two wins), looks for a running
+job again while holding it, creates the job, and drops the claim. A claim left behind by a crashed process is taken
+over after ``CLAIM_STALE_AFTER``. Fail-open as above: a claim that cannot be written lets the submit through.
 """
 
+import hashlib
+import json
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol, TypeVar
 
 from fastapi import HTTPException, status
 
@@ -32,9 +39,83 @@ TARGET_FIELDS: dict[str, tuple[str, ...]] = {
     "rc3_video_request": ("rc3_storyboard_id",),
     "rc3_clip": ("rc3_plan_id", "rc3_shot_id"),
     "rc3_music": ("rc3_plan_id",),
+    # Step 3 character and item sheets (and the older prop designer): one drawing of a sheet at a time.
+    "prop_design_sheet": ("prop_id",),
 }
 
 Finder = Callable[[str, str], Awaitable[list[dict[str, Any]]]]
+T = TypeVar("T")
+
+CLAIMS_COLLECTION = "rc3_start_claims"
+# A claim is held for one job creation (seconds); one older than this was left by a process that stopped.
+CLAIM_STALE_AFTER = timedelta(minutes=2)
+
+
+class Claims(Protocol):
+    async def claim(self, key: str) -> bool: ...
+
+    async def release(self, key: str) -> None: ...
+
+
+def claim_key(project_id: str, job_type: str, target: dict[str, Any]) -> str:
+    """One key per project, job type and target; a hash, so ids with slashes make a valid document id."""
+    fields = {field: target.get(field) for field in TARGET_FIELDS[job_type]}
+    raw = json.dumps([project_id, job_type, fields], sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+class FirestoreClaims:
+    """Claims as documents of ``rc3_start_claims``, written by the backend only (the admin client)."""
+
+    async def claim(self, key: str) -> bool:
+        from google.api_core.exceptions import AlreadyExists, FailedPrecondition, NotFound
+
+        from app.services.firestore import get_db
+
+        db = get_db()
+        ref = db.collection(CLAIMS_COLLECTION).document(key)
+        now = datetime.now(UTC)
+        try:
+            await ref.create({"claimedAt": now})
+            return True
+        except AlreadyExists:
+            pass
+        snapshot = await ref.get()
+        if not snapshot.exists:
+            # Dropped between the two calls: one more try, which only one of two requests can win.
+            try:
+                await ref.create({"claimedAt": now})
+                return True
+            except AlreadyExists:
+                return False
+        claimed_at = (snapshot.to_dict() or {}).get("claimedAt")
+        if isinstance(claimed_at, datetime) and now - claimed_at < CLAIM_STALE_AFTER:
+            return False
+        # Left by a process that stopped: taken over only if nobody changed it since it was read.
+        try:
+            await ref.update({"claimedAt": now}, option=db.write_option(last_update_time=snapshot.update_time))
+            return True
+        except (FailedPrecondition, NotFound):
+            return False
+
+    async def release(self, key: str) -> None:
+        from app.services.firestore import get_db
+
+        await get_db().collection(CLAIMS_COLLECTION).document(key).delete()
+
+
+_claims: Claims = FirestoreClaims()
+
+
+def _refusal(job_id: str | None) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": ALREADY_RUNNING,
+            "message": "This is already running. The result will show here when it finishes.",
+            "jobId": job_id,
+        },
+    )
 
 
 async def _unfinished_jobs(project_id: str, job_type: str) -> list[dict[str, Any]]:
@@ -81,11 +162,35 @@ async def refuse_if_running(
     if job is None:
         return
     logger.info(f"[RC3-RUNNING] {job_type} for {target} already running as {job.get('id')}; second submit refused")
-    raise HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail={
-            "code": ALREADY_RUNNING,
-            "message": "This is already running. The result will show here when it finishes.",
-            "jobId": job.get("id"),
-        },
-    )
+    raise _refusal(job.get("id"))
+
+
+async def create_once(
+    project_id: str,
+    job_type: str,
+    target: dict[str, Any],
+    create: Callable[[], Awaitable[T]],
+    *,
+    finder: Finder | None = None,
+    claims: Claims | None = None,
+) -> T:
+    """Create the job only if no other start of the same work runs or is being created right now (409 otherwise)."""
+    store = claims or _claims
+    key = claim_key(project_id, job_type, target)
+    try:
+        claimed = await store.claim(key)
+    except Exception:
+        logger.warning(f"[RC3-RUNNING] claim for {job_type} {target} not written; submit let through", exc_info=True)
+        claimed = None
+    if claimed is False:
+        logger.info(f"[RC3-RUNNING] {job_type} for {target} is being started by another request; refused")
+        raise _refusal(None)
+    try:
+        await refuse_if_running(project_id, job_type, target, finder=finder)  # again, now that the claim is held
+        return await create()
+    finally:
+        if claimed:
+            try:
+                await store.release(key)
+            except Exception:
+                logger.warning(f"[RC3-RUNNING] claim {key} not dropped; it lapses after {CLAIM_STALE_AFTER}", exc_info=True)

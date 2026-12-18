@@ -24,7 +24,7 @@ from app.models.job import (
     Rc3SemanticReviewJobSubmitRequest,
 )
 from app.services.firestore import Rc3SemanticReviewRefused, get_job_queue_service
-from app.services.rc3_running_guard import refuse_if_running
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.handlers.rc3_semantic_review_generation import enqueue
 
 logger = logging.getLogger(__name__)
@@ -54,8 +54,13 @@ async def submit_rc3_semantic_review_job(
     await enforce_spend(user.uid, "rc3_semantic_review")
 
     try:
-        job = await get_job_queue_service().create_rc3_semantic_review_job(
-            request.project_id, request.run_id, request.script_digest, user.uid, core.MANUAL
+        job = await create_once(
+            request.project_id,
+            "rc3_semantic_review",
+            {"rc3_run_id": request.run_id, "rc3_script_digest": request.script_digest},
+            lambda: get_job_queue_service().create_rc3_semantic_review_job(
+                request.project_id, request.run_id, request.script_digest, user.uid, core.MANUAL
+            ),
         )
     except Rc3SemanticReviewRefused as refused:
         raise HTTPException(

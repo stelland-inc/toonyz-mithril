@@ -34,7 +34,7 @@ from app.services.firestore import (
     get_rc3_run_service,
     sheets_changed_message,
 )
-from app.services.rc3_running_guard import refuse_if_running
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_video_request_job
 
 logger = logging.getLogger(__name__)
@@ -80,12 +80,17 @@ async def submit_rc3_video_request_job(
 
     # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
     # An auto-start keeps its own refusals (already_started / already_exists, #1023).
-    if request.auto is None:
+    if getattr(request, "auto", None) is None:
         await refuse_if_running(request.project_id, "rc3_video_request", {"rc3_storyboard_id": request.storyboard_id})
     await enforce_spend(user.uid, "rc3_video_request")
 
     try:
-        job = await get_job_queue_service().create_rc3_video_request_job(request, user.uid)
+        create = lambda: get_job_queue_service().create_rc3_video_request_job(request, user.uid)  # noqa: E731
+        job = await (
+            create_once(request.project_id, "rc3_video_request", {"rc3_storyboard_id": request.storyboard_id}, create)
+            if getattr(request, "auto", None) is None
+            else create()
+        )
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT

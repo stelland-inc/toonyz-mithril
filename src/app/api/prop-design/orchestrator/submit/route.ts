@@ -6,6 +6,7 @@ import { correlationHeaders } from "@/lib/observability/correlation";
 
 import * as Sentry from "@sentry/nextjs";
 import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
+import { submitError } from "@/app/api/rc3-script/orchestrator/autoStart";
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
@@ -238,10 +239,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data.detail || "Failed to submit prop design job" },
-        { status: response.status }
-      );
+      // Its {code, message, jobId} (already_running, a spend refusal) reaches the page whole, as for the RC3 submits.
+      return NextResponse.json(submitError(data.detail, "Failed to submit prop design job"), { status: response.status });
     }
 
     // Transform response to camelCase

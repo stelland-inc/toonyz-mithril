@@ -19,6 +19,7 @@ from app.models.job import (
     PropDesignSheetJobSubmitRequest,
 )
 from app.services.firestore import get_job_queue_service
+from app.services.rc3_running_guard import create_once
 from app.workers.tasks import process_prop_design_sheet_job
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,13 @@ async def submit_prop_design_sheet_job(
 
     # Create job in Firestore
     logger.debug(f"[PROP-API] Creating job in Firestore...")
-    job = await job_queue_service.create_prop_design_sheet_job(request, user.uid)
+    # Handoff P0-2: a second drawing of a sheet still being drawn is refused (409 already_running), not charged twice.
+    job = await create_once(
+        request.project_id,
+        "prop_design_sheet",
+        {"prop_id": request.prop_id},
+        lambda: job_queue_service.create_prop_design_sheet_job(request, user.uid),
+    )
     logger.info(f"[PROP-API] ✓ Job created: {job.id}")
 
     # Queue for processing (pass API key through task queue, not stored in DB)

@@ -6699,6 +6699,22 @@ export const TRANSLATIONS = {
   rc3_video_planned_over: { ko: "모든 클립을 한 번씩 만들면 약 {amount}로 예상되어 최대 예산 {cap}보다 많습니다. 한도에 닿으면 클립 생성이 멈춥니다.", en: "Making every clip once is estimated at about {amount}, above your {cap} limit. Clips stop when the limit is reached." },
   style_save_failed_short: { ko: "저장하지 못함", en: "Couldn't save" },
   style_save_failed: { ko: "그림체를 저장하지 못했습니다. 입력한 내용은 그대로 있습니다. 다시 시도해 주세요.", en: "The art style could not be saved. What you typed is still here, so try again." },
+  rc3_sheet_err_load: { ko: "시트를 불러오지 못했습니다. 페이지를 새로고침해 주세요.", en: "The sheets could not be loaded. Reload the page." },
+  rc3_sheet_err_create: { ko: "항목을 만들지 못했습니다. 다시 시도해 주세요.", en: "The entries could not be created. Try again." },
+  rc3_sheet_err_create_first: { ko: "먼저 항목을 만들어 주세요.", en: "Create the entries first." },
+  rc3_sheet_err_save_description: { ko: "설명을 저장하지 못했습니다. 입력한 내용은 칸에 남아 있으니 다시 시도해 주세요.", en: "The description could not be saved. What you typed is still in the box, so try again." },
+  rc3_sheet_err_save_english: { ko: "영어 설명을 저장하지 못했습니다. 다시 시도해 주세요.", en: "The English description could not be saved. Try again." },
+  rc3_sheet_err_save_prompt: { ko: "프롬프트를 저장하지 못했습니다. 다시 시도해 주세요.", en: "The prompt could not be saved. Try again." },
+  rc3_sheet_err_rebuild_prompt: { ko: "프롬프트를 다시 만들지 못했습니다. 다시 시도해 주세요.", en: "The prompt could not be rebuilt. Try again." },
+  rc3_sheet_err_prompt_saving: { ko: "프롬프트를 아직 저장하는 중입니다. 저장이 끝나면 다시 그려 주세요.", en: "The prompt is still being saved. Draw again once it is saved." },
+  rc3_sheet_err_save_choice: { ko: "선택을 저장하지 못했습니다. 다시 시도해 주세요.", en: "The choice could not be saved. Try again." },
+  rc3_sheet_err_upload_reference: { ko: "참고 이미지를 올리지 못했습니다. 다시 시도해 주세요.", en: "The reference image could not be uploaded. Try again." },
+  rc3_sheet_err_remove_reference: { ko: "참고 이미지를 빼지 못했습니다. 다시 시도해 주세요.", en: "The reference image could not be removed. Try again." },
+  rc3_sheet_err_read_image: { ko: "이미지를 읽지 못했습니다. 다른 파일로 시도해 주세요.", en: "The image could not be read. Try another file." },
+  rc3_sheet_err_reference_limit: { ko: "시트 하나에는 참고 이미지를 최대 {max}장까지 넣을 수 있습니다.", en: "A sheet takes at most {max} reference images." },
+  rc3_sheet_err_save_sheet: { ko: "그린 시트를 저장하지 못했습니다. 다시 그려 주세요.", en: "The finished sheet could not be saved. Draw it again." },
+  rc3_sheet_err_draw: { ko: "시트를 그리지 못했습니다. 다시 시도해 주세요.", en: "The sheet could not be drawn. Try again." },
+  rc3_sheet_err_no_image: { ko: "그림이 만들어지지 않았습니다. 다시 그려 주세요.", en: "No picture came back. Draw it again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

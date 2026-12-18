@@ -39,7 +39,7 @@ from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
 )
-from app.services.rc3_running_guard import refuse_if_running
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import SUPPORTED_PROVIDERS
 from app.workers.tasks import process_rc3_script_job
@@ -111,7 +111,12 @@ async def submit_rc3_script_job(
     await enforce_spend(user.uid, "rc3_script")
 
     try:
-        job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
+        job = await create_once(
+            request.project_id,
+            "rc3_script",
+            {"part_index": request.part_index},
+            lambda: get_job_queue_service().create_rc3_script_job(request, user.uid),
+        )
     except Rc3ScriptRefused as refused:
         # Audit RC3-03: a page that read an earlier story. A plain message: the page shows `detail` as is. Audit N3: the
         # reason goes in a header, so a page can word it in the producer's language; `detail` keeps its shape.

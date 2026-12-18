@@ -2,6 +2,10 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sheetLookText } from '@/lib/rc3/sheetLook';
+import { translate, type TranslationKey } from '@/lib/i18n';
+
+// Handoff §4.3: a failed save or draw shows the plain sentence for that action, never the raw error (logged instead).
+const sheetError = (key: TranslationKey) => translate(key, 'ko');
 
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
 import type { BackgroundDocument, PropDocument, Rc3Run } from '../../services/firestore/types';
@@ -436,6 +440,26 @@ describe('useRc3Sheets', () => {
     expect(m.applyPropSheetDraw).not.toHaveBeenCalled();
   });
 
+  it('a sheet already being drawn elsewhere says so in plain words; a technical refusal becomes the sentence', async () => {
+    m.getProps.mockResolvedValue([prop()]);
+    fetchMock
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({ code: 'already_running', error: 'This is already running.', jobId: 'first' }),
+      })
+      .mockResolvedValueOnce(fail(500, 'Failed to submit prop design job'));
+    const { result } = await mount();
+    const row = () => result.current.rows.find((r) => r.kind === 'character')!;
+    await act(() => result.current.draw(row()));
+    expect(result.current.states['character:C_MINA']).toEqual({
+      status: 'failed',
+      error: translate('error_already_running', 'ko'),
+    });
+    await act(() => result.current.draw(row()));
+    expect(result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_draw') });
+  });
+
   it('refuses to draw a row with no entry yet', async () => {
     const { result } = await mount();
     await act(() => result.current.draw(result.current.rows[0]));
@@ -580,7 +604,7 @@ describe('useRc3Sheets editing (#1000)', () => {
     m.updateProp.mockRejectedValueOnce(new Error('denied'));
     const hook = await mount();
     await act(() => hook.result.current.saveDescription(rowOf(hook, 'character'), 'x'));
-    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'denied' });
+    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_description') });
   });
 });
 
@@ -652,7 +676,7 @@ describe('useRc3Sheets references (#1000)', () => {
     const hook = await mount();
     await act(() => hook.result.current.addReferences(charRow(hook), [png()]));
     expect(m.updateProp).not.toHaveBeenCalled();
-    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 's3 down' });
+    expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_upload_reference') });
   });
 });
 
@@ -744,7 +768,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
       await act(async () => first.resolve(undefined));
       expect(rowOf(hook, 'character')).toMatchObject({ prompt: 'one', promptBasis: 'Red hair.' });
       expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: '둘', failed: true, refused: true });
-      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'translator down' });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_prompt') });
 
       // 'three' is acknowledged only after a Rebuild that was asked for later: the row stays rebuilt.
       const second = held();
@@ -876,7 +900,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
       expect(rowOf(hook, 'background')).toMatchObject({ prompt: 'five', promptBasis: 'A cafe.' });
       // The PD's newer words and the reason stay: the replaced Rebuild ends without clearing them.
       expect(hook.result.current.unsavedPrompt!(row)).toEqual({ text: 'six', failed: true, refused: true });
-      expect(hook.result.current.states['background:L_CAFE']).toEqual({ status: 'failed', error: 'write refused' });
+      expect(hook.result.current.states['background:L_CAFE']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_prompt') });
     });
 
     it('"Create entries" of one project that ends after the page moved on never shows its rows there', async () => {
@@ -922,11 +946,11 @@ describe('useRc3Sheets drawing (#1000)', () => {
       await act(() => hook.result.current.rebuildPrompt(row));
       expect(hook.result.current.unsavedPrompt!(row)).toBeNull();
       expect(rowOf(hook, 'character').promptBasis).toBe('Red hair.');
-      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_rebuild_prompt') });
       m.updateProp.mockRejectedValueOnce(new Error('description refused'));
       await act(() => hook.result.current.saveDescription(row, 'Blue hair.'));
       await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'stored now')));
-      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'description refused' });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_description') });
     });
 
     it('Draw waits for an edit left after it was pressed, and refuses when that one could not be saved', async () => {
@@ -951,7 +975,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
         await drawing;
       });
       expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
-      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_prompt') });
     });
 
     it('Draw sends the edit left after it was pressed once that one is stored, never the one before it', async () => {
@@ -1205,7 +1229,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
       m.updatePropDesignSheetPrompt.mockRejectedValue(new Error('write refused'));
       await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'character'), 'not stored')));
       await act(() => hook.result.current.draw(rowOf(hook, 'character')));
-      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'write refused' });
+      expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_prompt') });
       await act(() => hook.result.current.removeAndDraw(rowOf(hook, 'character')));
       expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/submit'))).toHaveLength(0);
       m.updatePropDesignSheetPrompt.mockReset().mockResolvedValue(undefined);
@@ -1381,7 +1405,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
       const hook = await mount();
       await act(async () => emitJobs([jobDoc()]));
       await waitFor(() =>
-        expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: 'denied' })
+        expect(hook.result.current.states['character:C_MINA']).toEqual({ status: 'failed', error: sheetError('rc3_sheet_err_save_sheet') })
       );
       await act(async () => emitJobs([jobDoc()]));
       await waitFor(() => expect(m.applyPropSheetDraw).toHaveBeenCalledTimes(2));
@@ -2049,7 +2073,7 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
       await waitFor(() => expect(accepted).toBe(true));
       // Only the failed write was attempted; the stale suggestion was not written; the error stays on the card.
       expect(descriptions()).toEqual(['20대, 검은 머리']);
-      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: 'offline' });
+      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: sheetError('rc3_sheet_err_save_description') });
       const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
       expect(now.description).toBe(personality);
       // The PD's text is only in the box: no suggestion is offered, and a further Accept writes nothing.
@@ -2173,7 +2197,7 @@ describe('Step 3 M0 (S3-004 b, S3-005)', () => {
       m.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
       await act(() => hook.result.current.acceptLookSuggestion!(row, suggestion));
       expect(descriptions()).toEqual([suggestion.text]);
-      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: 'offline' });
+      expect(hook.result.current.states['character:C_MINA']).toMatchObject({ status: 'failed', error: sheetError('rc3_sheet_err_save_description') });
       const now = hook.result.current.rows.find((r) => r.kind === 'character')!;
       expect(now.description).toBe(personality);
       expect(hook.result.current.lookSuggestion!(now)).toEqual(suggestion);
@@ -2778,7 +2802,7 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
       const { hook, child } = await drawChild(withFace);
       expect(hook.result.current.states[`character:${child.id}`]).toMatchObject({
         status: 'failed',
-        error: 'prompt builder bug (clause)',
+        error: sheetError('rc3_sheet_err_draw'),
       });
       expect(fetchMock.mock.calls.filter(([url]) => url === SUBMIT)).toHaveLength(0);
     });
@@ -2790,7 +2814,7 @@ describe('M0 CP1.2: the next drawing the card shows is what Draw sends', () => {
         const { hook, child } = await drawChild(reply);
         expect(hook.result.current.states[`character:${child.id}`]).toMatchObject({
           status: 'failed',
-          error: 'prompt builder bug (always)',
+          error: sheetError('rc3_sheet_err_draw'),
         });
         expect(fetchMock.mock.calls.filter(([url]) => url === SUBMIT)).toHaveLength(0);
         hook.unmount();
