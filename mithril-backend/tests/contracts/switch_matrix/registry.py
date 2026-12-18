@@ -456,6 +456,26 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_qa_story_severity_enabled", "C", "Production overhaul: the keyframe and clip checks grade each finding by how "
       "much it breaks the story (critical/major/minor), apart from picture notes; no automatic redraw when the cause is "
       "upstream"),
+    # Steps 6-7 audit (2026-12-19): the video as one whole.
+    S("rc4_native_line_wording_enabled", "C", "Steps 6-7 audit: the clip says whose mouth moves for each line (a person in "
+      "the picture, a voice-over, someone out of the picture), and 06's own copy of the line is taken out",
+      # It words the line part of every voiced clip submit, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled",
+                 "rc4_revoice_layers_enabled")),
+    S("rc4_revoice_layers_enabled", "C", "Steps 6-7 audit: the voice step after the render also lays voice-overs and lines "
+      "of people out of the picture, and covers clips drawn from their references",
+      needs=("rc3_dialogue_director_enabled", "rc3_first_frame_mode_enabled", "rc4_first_frame_voiced_enabled",
+             "rc3_revoice_enabled"),
+      # Its flip turns first-frame mode on (``needs``), so it changes every clip submit, as CC-13's does.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
 )
 
 

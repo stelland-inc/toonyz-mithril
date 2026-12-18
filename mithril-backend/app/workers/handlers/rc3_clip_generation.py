@@ -1355,7 +1355,8 @@ async def _generate_in(
         # from a second read. They must be the same lines, or a voiced shot could go out unmarked. Nothing is paid yet.
         raise ClipStopped(SCRIPT_CHANGED, f"{SCRIPT_CHANGED}: the script could not be read the same way twice, so this "
                           "clip was not rendered. Nothing was charged; try again.", chain=False)
-    if first_frame and voiced_lines and rc4_first_frame_voice.enabled(settings):
+    if ((first_frame or rc4_voice_after.lays_layers()) and voiced_lines
+            and rc4_first_frame_voice.enabled(settings)):
         try:
             voice_after = await rc4_voice_after.plan(project_id, plan_job, direction_doc, spoken_script, plan_doc,
                                                      voiced_lines, voice_identity=settings.rc3_voice_identity_enabled)
@@ -1484,6 +1485,8 @@ async def _generate_in(
     # below is byte-identical when off. Merge (#1057): the native lines wrap the prompt with rc4's
     # blocks above, and the provider-text clean runs after, so no ID reaches Seedance either way.
     native_found: dict[str, Any] = {}
+    line_sources: dict[str, str] | None = None  # whose mouth says each line (rc4_native_line_wording_enabled)
+    render_speaks_nothing = False  # every line is laid afterwards, so the render was asked for none
     voice_cast: dict[str, Any] | None = None  # CC-4 slice 3: the native voices' cast context (switch on only)
     voice_refs_dropped = False  # CC-4 review H-1: set when a render was retried without the voice references
     native_labels: dict[str | None, str] = {}
@@ -1498,6 +1501,25 @@ async def _generate_in(
             if (r.get("assetId") or "").startswith(rc3_binding.CHARACTER_PREFIX) and r.get("name")
         }
         native_labels = native_core.label_map(native_found["lines"], roster_names)
+        if settings.rc4_native_line_wording_enabled and native_found["lines"]:
+            direction = direction_doc.get("direction") or {}
+            line_sources = rc3_dialogue.line_sources(
+                plan_job, direction, spoken_script,
+                {s: rc3_scene_graph.in_frame_of(direction_doc, s) for s in plan_job.get("shot_ids") or []})
+            laid_after = (voice_after or {}).get("status") in (rc4_first_frame_voice.NEEDED, rc4_first_frame_voice.FAILED)
+            asked = [line for line in native_found["lines"] if not (
+                laid_after and line.get("speaker")
+                and line_sources.get(line["beat_id"], rc3_dialogue.MOUTH) != rc3_dialogue.MOUTH)]
+            render_speaks_nothing = not asked
+            # 06 wrote the line into its own text too: said once, below, or not at all when the voice step lays it.
+            asked_beats = {line["beat_id"] for line in asked}
+            for line in native_found["lines"]:
+                mark = LINE_BELOW if line["beat_id"] in asked_beats else SILENT_LINE
+                for text in (_raw_beat_text(spoken_script, line["beat_id"]), line["text"]):
+                    sent_prompt = _without_line(sent_prompt, text, mark)
+            native_found = {**native_found, "lines": asked}
+            if render_speaks_nothing:
+                sent_prompt = f"{sent_prompt.rstrip()}\n{NOBODY_SPEAKS}"
         record_voices = rc4_record_voice_service.enabled(settings)
         if settings.rc4_cast_context_enabled and record_voices and native_found.get("lines"):
             # CC-4 slice 3: whose approved Step 3 voice facts (CC-7: gender, life stage) choose the voices, their
@@ -1529,7 +1551,7 @@ async def _generate_in(
             # CC-4 review H-1: which considered speakers were voiced (a reference made and sent); no new read.
             voice_cast = {**voice_cast, "voiced": sorted({r.speaker for r in native_refs})}
         sent_prompt = native_core.native_prompt(
-            sent_prompt, native_found["lines"], native_labels, [r.name for r in native_refs]
+            sent_prompt, native_found["lines"], native_labels, [r.name for r in native_refs], line_sources
         )
     # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
@@ -1943,6 +1965,7 @@ async def _generate_in(
             media=media,
             before_regen=before_regen,
             report_sink=native_report_sink,
+            **({"listen": True} if render_speaks_nothing else {}),
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
         if native_result.video_path is None:
@@ -1958,6 +1981,11 @@ async def _generate_in(
                 for r in native_refs
             ],
         }
+        lipsync_report = native_result.report  # the audio check reads how well the words were heard
+        if native_result.own_speech is not None and voice_after is not None:
+            voice_after = {**voice_after, "ownSpeech": native_result.own_speech}
+        if render_speaks_nothing:
+            ship_fields.update({"lipsyncStatus": None, "dialogueTiming": None, "lipsyncVoice": None})
         if native_found["lines"]:
             ship_fields.update(
                 {
@@ -2135,6 +2163,9 @@ async def _generate_in(
     if await shot_frame_changed_since(runs, project_id, run_id, direction_id, ids[3], frame):
         raise ClipStopped(STORYBOARD_CHANGED, STORYBOARD_CHANGED_MESSAGE, chain=False)
 
+    if previous.get("dialogueLayers") and "dialogueLayers" not in ship_fields:
+        # A new draw has no lines laid yet: the earlier draw's are not its own.
+        ship_fields = {"dialogueLayers": None, "lipsyncFallback": None, **ship_fields}
     if previous.get("audioSource") and "audioSource" not in ship_fields:
         # #1041: a redo that no longer uses native audio must not keep the old draw's audio fields.
         ship_fields = {
@@ -2361,6 +2392,7 @@ async def _lay_dialogue(
     lipsynced: bool,
     book_tts: Any,
     book_stt: Any,
+    acknowledged: dict[str, Any] | None = None,
 ) -> bytes:
     """Audio V6: voice each line and mix it into the clip in order; updates ``ship_fields``
     (``dialogueTiming``, ``dialogueAudio``, ``dialogueLayers``). Fail-open: any error keeps the
@@ -2375,7 +2407,8 @@ async def _lay_dialogue(
         return video
     try:
         voiced = [
-            await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=book_tts, on_stt=book_stt)
+            await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=book_tts, on_stt=book_stt,
+                                          **({"acknowledged": acknowledged} if acknowledged is not None else {}))
             for line in lines
         ]
         durations = [max((w["end"] for w in v["words"]), default=0.0) for v in voiced]
@@ -2439,7 +2472,9 @@ async def _audio_qa(
         timing = ship_fields.get("dialogueTiming") or []
         checks = rc3_audio_qa.clip_checks(
             measured,
-            voiced=ship_fields.get("dialogueAudio") == "voice",
+            # A clip that speaks in the video model's own sound is judged as a voiced one too.
+            voiced=ship_fields.get("dialogueAudio") == "voice"
+            or (ship_fields.get("audioSource") == native_core.SOURCE_NATIVE and bool(report and report.get("lines"))),
             last_word_end=max((t.get("endSec") or 0 for t in timing), default=None),
             cer=rc3_audio_qa.line_cer(report),
         )
@@ -2558,7 +2593,8 @@ async def _revoice_in(
             "The line's voice could not be prepared, so the clip was left as it was and no other voice model "
             "was used. Try again.",
         )
-    if not isinstance(prepared, rc3_lipsync.Prepared):
+    layers = rc4_voice_after.layers_of(prepared)
+    if not isinstance(prepared, rc3_lipsync.Prepared) and not layers:
         why = getattr(prepared, "reason", None) or "no line"
         raise ClipStopped("revoice_unavailable", f"The line cannot be voiced ({why})")
 
@@ -2574,12 +2610,13 @@ async def _revoice_in(
 
     aligned = settings.rc3_alignment_enabled
     attempt: dict[str, Any] = {"attempt": 1, "revoice": True}
-    report = {"spoken_text": prepared.text, "ref_words": prepared.line.words, "attempts": [attempt],
-              "revoice": True}
+    main = prepared if isinstance(prepared, rc3_lipsync.Prepared) else None  # None: every line is a laid one
+    report = {"spoken_text": main.text if main else " ".join(line["text"] for line in layers),
+              "ref_words": main.line.words if main else [], "attempts": [attempt], "revoice": True}
     result = LipsyncResult(status="fallback", video_path=None, raw_video_path=raw_path, report=report)
     fallback_kind: str | None = None
     fallback_timing: list[dict] = []
-    if previous.get("lipsyncStatus") == "applied":
+    if main and previous.get("lipsyncStatus") == "applied":
         ref_path = Path(tmpdir) / f"{shot_id}_ref_v3.mp3"
         ref_path.write_bytes(prepared.line.audio)
         reasons = await check_render(
@@ -2593,6 +2630,8 @@ async def _revoice_in(
             result.reason = reasons[0]
     if result.status == "applied":
         ship_path = result.video_path
+    elif main is None:
+        ship_path, fallback_kind = raw_path, "closed_mouth"
     else:
         # A silent clip's render had no line to time, so the line is laid as over a closed mouth.
         closed = previous.get("lipsyncFallback") == "closed_mouth" or bool(silent_raw)
@@ -2616,6 +2655,32 @@ async def _revoice_in(
             fallback_timing = await rc3_lipsync.placed_timing(
                 rc3_lipsync.plain_line_path(tmpdir), prepared.beats, onset, timer
             )
+
+    laid: dict[str, Any] = {}
+    if layers:
+        # The lines no visible mouth says, in their approved voices, after the synced line or over closed mouths.
+        laid = {"dialogueTiming": result.dialogue_timing if result.status == "applied" else fallback_timing}
+        with open(ship_path, "rb") as f:
+            under = f.read()
+        voiced_video = await _lay_dialogue(
+            under, layers, laid, tmpdir, media, project_id, direction_doc, plan_job,
+            clip_sec=float(previous.get("durationSec") or 5.0), has_audio=main is not None, lipsynced=main is not None,
+            book_tts=book_tts, book_stt=book_stt,
+            acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None)
+        outcome = laid["dialogueLayers"]
+        if outcome.get("error"):
+            raise ClipStopped("revoice_failed", f"The other lines of this shot could not be voiced: {outcome['error']}")
+        if outcome["overflow"]:
+            # Never shipped with a line missing: the clip stays held until the shot is longer or the line shorter.
+            raise ClipStopped("revoice_failed", f"{len(outcome['overflow'])} of this shot's lines do not fit in the clip. "
+                              "Make the shot longer, or shorten the line, then make the clip again.")
+        ship_path = os.path.join(tmpdir, "voiced_layers.mp4")
+        with open(ship_path, "wb") as f:
+            f.write(voiced_video)
+        if result.status == "applied":
+            result.dialogue_timing = laid["dialogueTiming"]
+        else:
+            fallback_timing = laid["dialogueTiming"]
 
     # CC-13 (owner, 2026-12-15, Q2): a first-frame render keeps its own track under the new voice, ducked while a voice
     # speaks. Off (or another clip): the voice replaces the track, as before.
@@ -2655,9 +2720,11 @@ async def _revoice_in(
         "lipsyncStatus": result.status,
         "lipsyncReason": result.reason,
         "lipsyncReportKey": report_key,
-        "lipsyncVoice": {"speaker": prepared.speaker, "voiceId": prepared.voice_id, "profile": prepared.voice_profile},
-        "lipsyncDelivery": prepared.delivery,
-        "lipsyncLanguage": prepared.language,
+        "lipsyncVoice": {"speaker": main.speaker, "voiceId": main.voice_id, "profile": main.voice_profile}
+        if main else None,
+        "lipsyncDelivery": main.delivery if main else None,
+        "lipsyncLanguage": main.language if main else None,
+        **({"dialogueLayers": laid["dialogueLayers"]} if layers else {}),
         "lipsyncTiming": _timing_record(result, fallback_timing, aligned),
         "lipsyncFallback": fallback_kind,
         "revoice": {"status": "done", "jobId": job.id, "reason": reason, "at": datetime.now(UTC).isoformat(),
@@ -2669,7 +2736,7 @@ async def _revoice_in(
         # Owner 2026-12-16: a re-voice is a new voice; the earlier render's check does not carry over.
         **({rc4_first_frame_voice.CHECKED: None} if previous.get(rc4_first_frame_voice.CHECKED) else {}),
     }
-    if settings.rc3_voice_delivery_enabled:
+    if settings.rc3_voice_delivery_enabled and main:
         # Audit P3.1: the re-voice's take; the same take as before means the audio did not change.
         fields["lipsyncTake"] = rc3_lipsync.take_record(prepared.line, prepared.delivery)
         before = (previous.get("lipsyncTake") or {}).get("digest")
@@ -2795,16 +2862,25 @@ _QUOTES = (("\"", "\""), ("\u201c", "\u201d"), ("'", "'"), ("\u2018", "\u2019"),
 SILENT_LINE = "(no spoken words)"
 
 
-def _without_line(prompt: str, spoken_text: str) -> str:
+LINE_BELOW = "(the line given below)"
+
+
+def _raw_beat_text(script: dict[str, Any], beat_id: str) -> str:
+    """The beat's text as the script has it, as 06 read it."""
+    return next((str(b.get("text") or "") for scene in script.get("scenes") or [] for b in scene.get("beats") or []
+                 if b.get("beat_id") == beat_id), "")
+
+
+def _without_line(prompt: str, spoken_text: str, mark: str = SILENT_LINE) -> str:
     """Audit P2.4 (VOX-15): the prompt with every quoted copy of the line, and every bare copy of a
     line of six characters or more, replaced by a neutral mark. Only exact copies are touched."""
     line = (spoken_text or "").strip()
     if not line:
         return prompt
     for left, right in _QUOTES:
-        prompt = prompt.replace(f"{left}{line}{right}", SILENT_LINE)
+        prompt = prompt.replace(f"{left}{line}{right}", mark)
     if sum(1 for ch in line if not ch.isspace()) >= 6:
-        prompt = prompt.replace(line, SILENT_LINE)
+        prompt = prompt.replace(line, mark)
     return prompt
 
 

@@ -1738,6 +1738,20 @@ class Settings(BaseSettings):
     # Off: no read, no call, no field.
     rc3_story_reasoning_enabled: bool = False
 
+    # --- Steps 6-7 audit · the video as one whole (2026-12-19). Append-only; every switch off by default, in no quality
+    # profile, and off sends and writes what it did before. -------------------------------------------------------------
+    # Who says each line is told to the video model: only the mouth of a person in the picture moves; a voice-over and
+    # someone out of the picture are heard with no mouth moving; and the copy of the line that 06 already wrote into its
+    # own text is taken out, so no line is asked for twice. With rc4_revoice_layers_enabled, a line the voice step lays
+    # afterwards is not asked for at all (the render keeps its room sound without an invented voice).
+    rc4_native_line_wording_enabled: bool = False
+    # The voice step after the render (CC-13) also lays the lines no visible mouth says: voice-overs and people out of the
+    # picture, alone or after the one lip-synced line, each in its approved voice (Audio V6's layering; needs
+    # rc3_dialogue_director_enabled and what CC-13 needs). It also covers a clip drawn from its references in place of
+    # its keyframe. Two people who both speak in the picture still keep "needs a listen". A line that does not fit in the
+    # clip holds the clip; nothing ships with a line missing.
+    rc4_revoice_layers_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
