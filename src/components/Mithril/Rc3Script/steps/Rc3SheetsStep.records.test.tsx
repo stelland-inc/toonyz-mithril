@@ -293,6 +293,27 @@ describe('cards before drawings (owner, 19 Dec 2026)', () => {
     expect(submits()).toEqual([]); // each drawing goes through the page's own draw
   });
 
+  it('a picture drawn before its card is offered to be drawn again from it; one drawn from it is left alone', async () => {
+    store.records.get('chr_mira')!.content.states![0].appearance = full;
+    const drawn = (row: Rc3SheetRow, source: object | null): Rc3SheetRow =>
+      ({ ...row, imageRef: `https://cdn/${row.id}.png`, currentDraw: { imageRef: 'x', prompt: null, promptSourceKo: null, promptBasis: null, drawnAt: null, references: [], description: null, ...(source && { fromRecord: { schema: 's', source, fallback: null } }) } }) as unknown as Rc3SheetRow;
+    const rows = [
+      drawn(ROWS[0], null),
+      drawn(ROWS[1], { recordKey: 'chr_mira', stateKey: 'st_m', version: 99, digest: null, faceHiddenBy: [] }),
+      ...ROWS.slice(2),
+    ];
+    show({ ...serverConfig(false, true), sheetFromRecord: true }, rows);
+    fireEvent.click(await screen.findByTestId('character-cards-approve-all'));
+    await waitFor(() => expect(page.draws).toEqual(['C_HAYUN_PRESENT']));
+  });
+
+  it('with no guess kept, what is left can still be given to AI, for a cost', async () => {
+    store.fill = { status: 'done', guesses: {} } as never;
+    show(serverConfig(false, true));
+    fireEvent.click(await screen.findByTestId('character-cards-guess'));
+    await waitFor(() => expect(store.requests.find((r) => r.path.endsWith('/fill'))?.body).toMatchObject({ guess: true }));
+  });
+
   it('someone who may not fill the cards in is not stopped by them', async () => {
     fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
       new Response(JSON.stringify(String(url).startsWith('/api/rc3-step3-records') ? { ...store.list(), available: { read: true, change: false, approve: false, answer: false, start: false } } : {}), { status: 200 })

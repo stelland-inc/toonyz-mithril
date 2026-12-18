@@ -6797,7 +6797,7 @@ export const TRANSLATIONS = {
   rc3_cards_read_button: { ko: "이야기에서 채우기", en: "Fill in from the story" },
   rc3_cards_read_failed: { ko: "이야기를 끝까지 읽지 못했습니다. 카드는 그대로입니다.", en: "The story could not be read to the end. The cards are unchanged." },
   rc3_cards_read_again: { ko: "다시 시도", en: "Try again" },
-  rc3_cards_gaps: { ko: "이야기에 없는 정보가 남은 카드 {n}장. 카드에서 직접 정하거나 AI에게 맡기세요.", en: "{n} cards still miss something the story does not say. Decide it on the card, or let AI do it." },
+  rc3_cards_gaps: { ko: "이야기에 없는 정보가 남은 카드: {n}장. 카드에서 직접 정하거나 AI에게 맡기세요.", en: "Cards still missing something the story does not say: {n}. Decide it on the card, or let AI do it." },
   rc3_cards_gaps_button: { ko: "남은 것 모두 AI로 채우기", en: "Let AI fill in the rest" },
   rc3_cards_approve: { ko: "카드를 확인하고 승인하세요. 모두 승인하면 그림을 그립니다.", en: "Check the cards and approve them. Once all are approved, everyone is drawn." },
   rc3_cards_approve_button: { ko: "{n}장 모두 승인", en: "Approve all {n}" },
@@ -6806,6 +6806,8 @@ export const TRANSLATIONS = {
   rc3_cards_draw_button: { ko: "인물 {n}명 그리기", en: "Draw {n} characters" },
   rc3_cards_progress_label: { ko: "승인된 인물 카드", en: "Approved character cards" },
   rc3_cards_progress: { ko: "{total}장 중 {done}장 승인", en: "{done} of {total} approved" },
+  rc3_cards_older: { ko: "지금 카드보다 먼저 그려진 그림: {n}장. 다시 그리면 카드와 같아집니다.", en: "Pictures drawn before their card was approved: {n}. Draw them again so they match the card." },
+  rc3_cards_older_button: { ko: "카드대로 다시 그리기", en: "Draw again from the cards" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

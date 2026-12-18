@@ -54,7 +54,7 @@ export function CharacterCard({
   /** Who in the same scene looks too much like this person, in words. */
   notes?: string[];
   /** The list as it is after an approval, so the page can go on to the drawings. */
-  onApproved: (list: Step3RecordList) => void;
+  onApproved: (list: Step3RecordList, approvedNow: Card[]) => void;
 }) {
   const { t, language } = useLanguage();
   const { save: translate } = useTranslateOnSave();
@@ -125,7 +125,7 @@ export function CharacterCard({
 
   const approve = async () => {
     const after = await records.approveCard(record.recordKey, view.state.stateKey);
-    if (after) onApproved(after);
+    if (after) onApproved(after, [card]);
   };
 
   const waits = view.canApprove || suggestions > 0 || (person.recordWaits && view.approval !== 'notApproved');

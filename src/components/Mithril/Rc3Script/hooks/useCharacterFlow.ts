@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { askPaidTogether } from '@/lib/paid/paidGuard';
+import { newerApprovedVersion } from '../utils/step3Downstream';
 import type { CardsProgress } from '../components/CharacterCardsBar';
 import { cardsByScriptId, drawOrder, openFields, type CharacterCard } from '../utils/step3Cards';
 import type { Step3RecordList } from '../utils/step3RecordsApi';
@@ -19,6 +20,24 @@ export function needsDrawing(row: Pick<Rc3SheetRow, 'imageRef' | 'currentDraw'>,
 }
 
 /**
+ * Whether the picture there shows someone else than the approved card says: it was drawn before there was an approved
+ * card, or this card was changed and approved again since (`corrected`). Offered to be drawn again, never done alone.
+ */
+export function drawnBeforeCard(
+  row: Pick<Rc3SheetRow, 'imageRef' | 'currentDraw'>,
+  card: CharacterCard | undefined,
+  corrected: boolean
+): boolean {
+  if (!row.imageRef || !card?.done) return false;
+  const from = row.currentDraw?.fromRecord;
+  if (!from?.source) return !from || from.fallback === 'not_approved' || from.fallback === 'no_record';
+  return corrected && newerApprovedVersion([card.person.record], from.source) !== null;
+}
+
+const sameCard = (a: CharacterCard, b: CharacterCard | undefined) =>
+  a.person.record.recordKey === b?.person.record.recordKey && a.view.state.stateKey === b.view.state.stateKey;
+
+/**
  * Owner decisions 2026-12-19: the characters' way through step 3. The cards are made when the step is first opened (free),
  * an earlier episode's cards are brought in, the story is read into them after one yes to its cost, and once the last
  * card is approved everyone without a picture is drawn after one yes to the whole cost. A project that has its cards
@@ -30,6 +49,7 @@ export function useCharacterFlow({
   records,
   rows,
   sheets,
+  fromCards = false,
   forDraw,
 }: {
   projectId: string | null;
@@ -38,6 +58,8 @@ export function useCharacterFlow({
   /** The characters of the script shown. */
   rows: Rc3SheetRow[];
   sheets: Pick<UseRc3Sheets, 'draw' | 'states' | 'createEntries' | 'creating' | 'loading'>;
+  /** Whether a picture is drawn from its card here (the server's switch). */
+  fromCards?: boolean;
   forDraw?: Rc3DrawIdentity;
 }) {
   const { list, busy, offers } = records;
@@ -48,14 +70,20 @@ export function useCharacterFlow({
   );
   const open = here.filter((card) => openFields(card.view).length > 0);
   const approvable = here.filter((card) => !card.done && openFields(card.view).length === 0);
-  const undrawn = rows.filter((row) => cards.get(row.id)?.done && needsDrawing(row, cards.get(row.id)));
+  const [corrected, setCorrected] = useState<ReadonlySet<string>>(new Set());
+  const missing = rows.filter((row) => cards.get(row.id)?.done && needsDrawing(row, cards.get(row.id)));
+  const older = rows.filter(
+    (row) => fromCards && !missing.includes(row) && drawnBeforeCard(row, cards.get(row.id), corrected.has(row.id))
+  );
+  const undrawn = [...missing, ...older];
   const progress: CardsProgress = {
     total: here.length,
     done: here.filter((card) => card.done).length,
     open: open.length,
     guessable: open.filter((card) => (list?.fill?.guesses?.[card.person.record.recordKey]?.[card.view.state.stateKey] ?? []).length > 0).length,
     approvable: approvable.length,
-    undrawn: undrawn.length,
+    undrawn: missing.length,
+    older: older.length,
   };
 
   // --- the first cards, what earlier episodes know of them, and the story read into them ---------------------------------
@@ -145,12 +173,19 @@ export function useCharacterFlow({
   // --- approving -----------------------------------------------------------------------------------------------------------
   const [approving, setApproving] = useState(false);
   const approved = useCallback(
-    (after: Step3RecordList) => {
+    (after: Step3RecordList, approvedNow: CharacterCard[]) => {
       const now = cardsByScriptId(after);
+      const changed = new Set([
+        ...corrected,
+        ...rows.filter((row) => approvedNow.some((card) => sameCard(card, now.get(row.id)))).map((row) => row.id),
+      ]);
+      setCorrected(changed);
       const mine = rows.map((row) => ({ row, card: now.get(row.id) })).filter((x) => x.card);
-      if (mine.length > 0 && mine.every((x) => x.card?.done) && mine.some((x) => needsDrawing(x.row, x.card))) setWish((n) => n + 1);
+      const due = (row: Rc3SheetRow, card?: CharacterCard) =>
+        needsDrawing(row, card) || (fromCards && drawnBeforeCard(row, card, changed.has(row.id)));
+      if (mine.length > 0 && mine.every((x) => x.card?.done) && mine.some((x) => due(x.row, x.card))) setWish((n) => n + 1);
     },
-    [rows]
+    [rows, corrected, fromCards]
   );
   const approveAll = async () => {
     setApproving(true);
@@ -160,7 +195,7 @@ export function useCharacterFlow({
         after = await records.approveCard(card.person.record.recordKey, card.view.state.stateKey);
         if (!after) return;
       }
-      if (after) approved(after);
+      if (after) approved(after, approvable);
     } finally {
       setApproving(false);
     }

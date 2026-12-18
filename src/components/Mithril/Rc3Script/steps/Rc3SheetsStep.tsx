@@ -216,6 +216,7 @@ export default function Rc3SheetsStep() {
     records: step3Records,
     rows: characters,
     sheets,
+    fromCards: recordsOn && config?.sheetFromRecord === true,
     forDraw: identityOn ? identity.forDraw : undefined,
   });
   const cardsRef = useRef(flow.cards);

@@ -26,6 +26,8 @@ export interface CardsProgress {
   approvable: number;
   /** Characters with a finished card and no drawing yet. */
   undrawn: number;
+  /** Characters whose picture was drawn before the card they have now. */
+  older: number;
 }
 
 export function CharacterCardsBar({
@@ -112,8 +114,14 @@ export function CharacterCardsBar({
     if (gaps)
       return {
         text: interpolate(t('rc3_cards_gaps'), { n: progress.open }),
-        action: progress.guessable > 0 && (
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => void records.guess()} data-testid="character-cards-guess">
+        action: (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={() => void (progress.guessable > 0 ? records.guess() : records.fill({ guess: true }))}
+            data-testid="character-cards-guess"
+          >
             <Sparkles aria-hidden />
             {t('rc3_cards_gaps_button')}
           </Button>
@@ -137,6 +145,16 @@ export function CharacterCardsBar({
           <Button size="sm" variant="primary" disabled={busy} onClick={onDrawAll} data-testid="character-cards-draw">
             <Wand2 aria-hidden />
             {interpolate(t('rc3_cards_draw_button'), { n: progress.undrawn })}
+          </Button>
+        ),
+      };
+    if (progress.older > 0)
+      return {
+        text: interpolate(t('rc3_cards_older'), { n: progress.older }),
+        action: (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={onDrawAll} data-testid="character-cards-redraw">
+            <Wand2 aria-hidden />
+            {t('rc3_cards_older_button')}
           </Button>
         ),
       };
