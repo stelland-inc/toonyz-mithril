@@ -78,7 +78,8 @@ export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runI
     let current = true;
     readPlacePlan(projectId, runId)
       .then((next) => {
-        if (current) setRead({ key: `${projectId}/${runId ?? ''}`, view: next });
+        // An answer that is no plan (a server without it) shows nothing.
+        if (current && Array.isArray(next?.groups)) setRead({ key: `${projectId}/${runId ?? ''}`, view: next });
       })
       // The cards show what they had; the next poll or action reads again.
       .catch(() => undefined);

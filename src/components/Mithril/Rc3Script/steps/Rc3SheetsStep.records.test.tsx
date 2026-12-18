@@ -47,7 +47,7 @@ const page = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
-  return { ...actual, useRc3Config: () => page.config };
+  return { ...actual, useRc3Config: () => page.config, useRc3ProjectConfig: () => page.config };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
   useRc3Identity: (...args: unknown[]) => (page.identityArgs.push(args), {

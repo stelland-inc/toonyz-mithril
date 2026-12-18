@@ -38,7 +38,7 @@ const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | n
 const identityList = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
-  return { ...actual, useRc3Config: () => rc3Config.value };
+  return { ...actual, useRc3Config: () => rc3Config.value, useRc3ProjectConfig: () => rc3Config.value };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
   useRc3Identity: () => ({

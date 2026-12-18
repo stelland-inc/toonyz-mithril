@@ -14,7 +14,7 @@ import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/fi
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
-import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useRc3ProjectConfig } from '@/lib/rc3/useRc3Config';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
 import { LookSuggestion } from '../components/LookSuggestion';
@@ -51,6 +51,8 @@ import { useExpertMode } from '@/features/app/hooks';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { ConnectedPlaces } from '../components/ConnectedPlaces';
+import { PlacePlanCard } from '../components/PlacePlanCard';
+import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
 import { personViews, textIn } from '../utils/step3Records';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
@@ -90,7 +92,7 @@ export default function Rc3SheetsStep() {
   const { expert } = useExpertMode();
   const [moreVoices, setMoreVoices] = useState(false);
   const [selectedByKind, setSelectedByKind] = useState<Partial<Record<Rc3SheetRow['kind'], string>>>({});
-  const config = useRc3Config();
+  const config = useRc3ProjectConfig(step.projectId);
   const identityOn = Boolean(config?.identityAssets);
   // Step 3 M0 (S3-001): the foundation switch (the "No look stated" mark, the versions-of-one-person block). Off, neither
   // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
@@ -210,6 +212,8 @@ export default function Rc3SheetsStep() {
   }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
 
   // Owner decisions 2026-12-19: one card per character and version, filled in and approved before the drawing.
+  const placePlanOn = config?.placePlan === true;
+  const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null);
   const flow = useCharacterFlow({
     projectId: step.projectId,
     enabled: recordsOn && step.enabled,
@@ -911,21 +915,27 @@ export default function Rc3SheetsStep() {
                           />
                         </div>
                       )}
+                      {placePlanOn && row.kind === 'background' && (
+                        // Owner, 2026-12-19: what is in this place and what its doors open onto, worked out from the script.
+                        <div className="border-t border-line px-6 py-5 empty:hidden">
+                          <PlacePlanCard place={row.id} plan={placePlan} />
+                        </div>
+                      )}
                       {/* Identity and place tools, full width under the sheet */}
                       {((!card && (identityTools || ownVoice)) ||
-                        (!config?.roomRecords && row.kind === 'background' && row.docId && step.projectId)) && (
+                        (!config?.roomRecords && !placePlanOn && row.kind === 'background' && row.docId && step.projectId)) && (
                         <div className="space-y-4 border-t border-line px-6 py-5">
                           {!card && ownVoice}
                           {!card && identityTools}
-                          {!config?.roomRecords && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                          {!config?.roomRecords && !placePlanOn && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Intent rc3-one-background-for-every-zone: views for other zones of this place.
                             <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
-                          {!config?.roomRecords && config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                          {!config?.roomRecords && !placePlanOn && config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Audit P1.4: the place as a set: record, plate walls, people checks.
                             <PlaceSetPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
-                          {!config?.roomRecords && row.kind === 'background' && row.docId && step.projectId && (
+                          {!config?.roomRecords && !placePlanOn && row.kind === 'background' && row.docId && step.projectId && (
                             // RC4 E2-3: the owner's review of the Bible room this sheet is bound to (hidden when off or unbound).
                             <RoomReviewPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
@@ -934,7 +944,7 @@ export default function Rc3SheetsStep() {
                     </article>
                   );
                 })}
-                {config?.roomRecords && activeKind === 'background' && step.projectId && (
+                {config?.roomRecords && !placePlanOn && activeKind === 'background' && step.projectId && (
                   // S3-302: the project's room page, once, in place of each background's three room panels.
                   <RoomRecordPage runId={up.run?.id ?? null} projectId={step.projectId} />
                 )}
