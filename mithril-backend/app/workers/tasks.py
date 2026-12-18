@@ -1775,6 +1775,26 @@ async def process_rc3_semantic_review_job(job_id: str) -> dict:
 
 @broker.task
 @isolate_job_scope
+async def process_rc3_character_cards(project_id: str, fill_id: str, uid: str) -> dict:
+    """Step 3 task (owner decision 2026-12-19): fill the character cards from the story. Its document, not a job, says how
+    it stands (``projects/{id}/rc3Step3/fill``); a task delivered twice pays once (``rc3_step3_fill.run_fill``)."""
+    from app.api.deps import CurrentUser
+    from app.api.rc3_access import has_project_access
+    from app.services import rc3_step3_fill
+    from app.services.firestore import get_db
+    from app.services.rc3_step3_store import Rc3Step3Store
+
+    if not await has_project_access(project_id, CurrentUser(uid=uid)):
+        logger.warning(f"[STEP3-FILL-TASK] {project_id}: refused, its user may not use the project")
+        await rc3_step3_fill.finish(get_db(), project_id, fill_id, {"status": "failed", "error": "forbidden"})
+        return {"status": "failed", "error": "forbidden"}
+    result = await rc3_step3_fill.run_fill(get_db(), Rc3Step3Store(get_db()), project_id, fill_id, uid)
+    logger.info(f"[STEP3-FILL-TASK] {project_id}/{fill_id}: {result}")
+    return result
+
+
+@broker.task
+@isolate_job_scope
 async def process_rc3_music_job(job_id: str) -> dict:
     """RC3 task: make one instrumental music track for a video plan (#1044)."""
     from app.workers.handlers.rc3_music_generation import process_rc3_music

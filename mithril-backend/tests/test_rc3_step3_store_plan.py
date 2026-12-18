@@ -1145,7 +1145,9 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
                      "core/rc3_step3_link_plan.py", "services/rc3_step3_first_records.py"}
     for module in ("rc3_step3_scope", "rc3_step3_link_plan"):
         readers = {place for place, text in sources.items() if module in text}
-        assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py"}, module
+        # The carry's rules ask which age a version belongs to (``age_of``); they plan and write nothing.
+        carry = {"core/rc3_step3_carry.py"} if module == "rc3_step3_link_plan" else set()
+        assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py", *carry}, module
     store_users = {place for place, text in sources.items() if "rc3_step3_store" in text.replace("rc3_step3_store_plan", "")}
     # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read and change through the store.
     # E-03 (S3-107, A19-D7 RR1-I1): the direction handler makes the store for the package's entry point and reads nothing
@@ -1160,7 +1162,9 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py",
                            "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
                            "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py",
-                           "workers/handlers/rc3_voices.py"}
+                           "workers/handlers/rc3_voices.py",
+                           # Owner decision 2026-12-19: the carry between episodes and the fill from the story
+                           "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py"}
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------

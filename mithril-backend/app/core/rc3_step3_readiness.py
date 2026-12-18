@@ -90,11 +90,12 @@ def missing_for_approval(record: Any, state_key: str) -> list[str] | None:
     return [field for field in REQUIRED if not field_counts(record, state_key, field)]
 
 
-def outfit_state(key: str, modifies: str, label: dict[str, str]) -> dict[str, Any]:
-    """D-CC-1: one more outfit of one age, as the page adds it. It brings no fact and no card (each is added after, by
+def outfit_state(key: str, modifies: str, label: dict[str, str], kind: str = records.OUTFIT) -> dict[str, Any]:
+    """D-CC-1: one more outfit of one age, as the page adds it (or, owner decision 2026-12-19, another condition of the
+    same person: cut hair, a bandaged leg). It brings no fact and no card (each is added after, by
     its own operation, and approved like any version); it modifies the age state it names and applies where an ID stands
     for it (an owner's answer links one). Several outfits may modify one age."""
-    return {"stateKey": key, "kind": records.OUTFIT, "label": dict(label) if isinstance(label, dict) else label,
+    return {"stateKey": key, "kind": kind, "label": dict(label) if isinstance(label, dict) else label,
             "ageCategory": None, "modifies": modifies, "appearance": {}, "appliesTo": records.BY_IDS, "sheet": None}
 
 

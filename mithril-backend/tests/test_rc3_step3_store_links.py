@@ -195,12 +195,11 @@ def test_a_link_written_around_the_store_is_refused_and_logged(caplog):
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_a_project_that_names_a_series_is_refused():
+def test_an_episode_of_a_series_links_its_own_records():
     client, store = twice()
     client.docs["projects/p1"] = {"seriesId": "s1"}
-    assert resolve(store, 5, qa.RUN_1).code == "SERIES_GATE_CLOSED"
-    with pytest.raises(P.PlanError):
-        run(store.questions(PROJECT, qa.run(qa.RUN_2)))
+    assert resolve(store, 5, qa.RUN_1).outcome == S.WRITTEN
+    assert run(store.questions(PROJECT, qa.run(qa.RUN_1)))["questions"] == []
 
 
 def test_the_link_request_record_is_the_stores():

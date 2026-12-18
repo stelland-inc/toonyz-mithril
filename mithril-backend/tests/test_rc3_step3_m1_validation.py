@@ -824,8 +824,8 @@ def series_record_docs():
 def test_a5_a_series_record_not_confirmed_for_an_episode_is_never_read_as_approved_through_the_store(server, backend):
     """A5 through the store's read paths (Q13 conditions 2 and 4): an approved series record that no episode confirmed is
     out of reach on every path while the series gate is closed (``SERIES_GATE_CLOSED``): a page read, the package read,
-    the questions read, a change, a confirmation, a resolve; a project whose document names the series is refused on
-    the routes too. Nothing is written."""
+    the questions read, a change, a confirmation, a resolve. A project whose document names the series shows its own
+    records, never the series' (owner decision 2026-12-19). Nothing is written."""
     from tests.test_rc3_step3_store_plan import KEY
 
     from tests.test_rc3_step3_store_plan import approved
@@ -860,10 +860,10 @@ def test_a5_a_series_record_not_confirmed_for_an_episode_is_never_read_as_approv
 
     before, codes, writes, http, after = play(backend, server, scenario, docs)
     assert codes == {"read_record": "SERIES_GATE_CLOSED", "read_for_package": "SERIES_GATE_CLOSED",
-                     "questions": "SERIES_GATE_CLOSED", "read_record of a project in the series": "SERIES_GATE_CLOSED"}
+                     "questions": "SERIES_GATE_CLOSED", "read_record of a project in the series": None}
     assert writes == {"change": (S.REFUSED, "SERIES_GATE_CLOSED"), "confirm": (S.REFUSED, "SERIES_GATE_CLOSED"),
                       "resolve": (S.REFUSED, "SERIES_GATE_CLOSED")}
-    assert http == {"detail": {"code": "series_gate_closed", "message": "These records cannot be read here"}}
+    assert [r["recordKey"] for r in http["records"]] == [KEY]  # the project's own
     assert any(p.startswith(f"projects/{SERIES_PROJECT}/rc3Characters/") for p in before)
     assert canonical(after) == canonical(before)
 

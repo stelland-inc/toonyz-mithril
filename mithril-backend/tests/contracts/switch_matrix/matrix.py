@@ -48,6 +48,10 @@ def local_values() -> dict[str, Any]:
         if name not in Settings.model_fields:
             continue
         out[name] = raw if name == "rc3_quality_profile" else raw.strip().lower() == "true"
+    # The matrix holds each switch's own requests; its slice episode has no character cards. Since the owner opened the
+    # cards to every project (2026-12-19) the list is kept empty here, as these recordings were made; what the cards
+    # change of a request is held by their own tests.
+    out["rc3_step3_records_projects_csv"] = ""
     return out
 
 

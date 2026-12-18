@@ -16,6 +16,13 @@ suggestion, approves a version, and answers the questions the resolver raises. W
 - ``POST /rc3-step3-records/start`` (first records, M1V-D1, CD-79): the project's first records, made from what it
   already has by M1-5's plan and written by the Store (``rc3_step3_first_records``: one ``resolve`` of the glossary's
   run in ``script:import``'s name, then the plan's sheets and age suggestions). Not a decision: no session reference;
+- ``POST /rc3-step3-records/use`` (owner decision 2026-12-19): which version of a person this episode uses (a bandaged
+  leg, or the original again), carried out by ``Rc3Step3Store.submit_links``. A decision: with the session reference;
+- ``GET`` and ``POST /rc3-step3-records/carry`` (the same decision): what earlier episodes of the series decided of this
+  episode's people, and bringing it in (``rc3_step3_carry``). Only between projects of the one person who asks;
+- ``POST /rc3-step3-records/fill`` (the same decision): **the one paid route here**: the cards filled from the story by one
+  AI call (``rc3_step3_fill``), started as a task, one at a time per project. The page asks for a yes to the cost first;
+- ``POST /rc3-step3-records/guesses``: the guesses that call kept, put on a card as suggestions. Free;
 - ``GET  /rc3-step3-records/cast`` (S3-207, G-03): which records share which scenes of the script of one run, for the cast
   side by side. Read through the K-3 package's entry point (``rc3_step3_package.build_for_episode``), the one gated
   reader of the episode's links, with the run's script as the server stores it and no paragraphs; only each scene's
@@ -66,6 +73,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_owner
 from app.api.rc3_session_ref import SessionReference, references_can_be_made
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_script_characters as script_characters
 from app.core import rc3_step3_access as access
@@ -75,6 +83,8 @@ from app.core import rc3_step3_readiness as readiness
 from app.core import rc3_step3_records as records
 from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_versions as versions
+from app.services import rc3_step3_carry as carry_service
+from app.services import rc3_step3_fill as fill_service
 from app.services import rc3_step3_first_records as first_records
 from app.services import rc3_step3_store as store_module
 
@@ -89,15 +99,20 @@ PAGE_OPERATIONS = frozenset({"design", "accept", "reject", "override", "choose"}
 # only that: ``{"op": "addState", "kind": "outfit", "modifies": <age stateKey>, "label": {ko|en}, "outfit"?: {ko|en}}``.
 # The server makes the state (its key, no fact, no card, applied by ID: ``rc3_step3_readiness.outfit_state``) and, with
 # ``outfit``, the owner's design of what it wears; one outfit per change. Approving it is the owner's, like any version.
+# Owner decision 2026-12-19: the same person in another condition (cut hair, a bandaged leg) is a version too, added the
+# same way with ``kind`` ``condition`` or ``transformation``; ``look`` says what differs: ``{field: {ko|en}}``.
 OUTFIT_OPERATION = "addState"
 _OUTFIT_FIELDS = frozenset({"op", "kind", "modifies", "label"})
-_OUTFIT_TEXT = "outfit"
+_OUTFIT_TEXT, _LOOK = "outfit", "look"
+_VERSION_KINDS = (records.OUTFIT, records.CONDITION, records.TRANSFORMATION)
+_LOOK_FIELDS = frozenset({*records.APPEARANCE, *records.APPEARANCE_LISTS})
 # Where a record's documents of persons live (the planner's ``record_path`` for a key that is not a prop's).
 CHARACTERS = "rc3Characters"
 MOST_RECORDS = 200  # a page lists at most this many records; more is said, never cut silently
 # The reasons the server writes when the page gives none (M1-3: every decision of the log says why).
 APPROVE_REASON = "approved on the character page"
 ANSWER_REASON = "answered on the character page"
+USE_REASON = "chosen for this episode on the character page"
 # The frozen evidence project: the shared rule's (``rc3_step3_access``), which the package reads too.
 FROZEN_PROJECTS = access.FROZEN_PROJECTS
 _REQUEST_ID = r"^[A-Za-z0-9_-]{8,128}$"
@@ -221,20 +236,27 @@ async def record_keys(root: str) -> tuple[list[str], bool]:
     return sorted(keys), more
 
 
-def available(start: bool = False) -> dict[str, bool]:
-    """What the routes carry out. Approve and answer need a usable session reference key on the server (SA-D7): without
+def available(start: bool = False, change: bool = True) -> dict[str, bool]:
+    """What the routes carry out. ``change``: whether this person may change the cards (``change_allowed``); one who may
+    not is offered no decision either, so the page never asks them for what they cannot do. Approve and answer need a usable session reference key on the server (SA-D7): without
     one every decision is refused, so the page does not offer them (a key that is set but too short included, review L1).
     ``start`` (FRR-5): whether this person may start the first records here (``start_allowed``); only the list says so."""
-    decides = references_can_be_made()
-    return {"read": True, "change": True, "approve": decides, "answer": decides, "start": start}
+    decides = change and references_can_be_made()
+    return {"read": True, "change": change, "approve": decides, "answer": decides, "start": start}
 
 
 async def start_allowed(project_id: str, user: AuthenticatedUser, scope_open: bool) -> bool:
     """FRR-5: whether the start would let this person through: the project's scope is open to the Store (no series),
     and the person is its owner, on the writers list and on the Store's approver allowlist. Asked after the list's own
     access check, so it reveals nothing of the opt-in list to anyone who may not read the project."""
+    return scope_open and await change_allowed(project_id, user)
+
+
+async def change_allowed(project_id: str, user: AuthenticatedUser) -> bool:
+    """Whether a change by this person would be taken: the project's owner, on the writers list and on the Store's approver
+    allowlist. Asked after the access check, as ``start_allowed``."""
     uid = getattr(user, "uid", None)
-    if not scope_open or not isinstance(uid, str) or not uid or uid not in get_settings().rc3_step3_records_writers:
+    if not isinstance(uid, str) or not uid or uid not in get_settings().rc3_step3_records_writers:
         return False
     if get_store().refuses(f"owner:{uid}"):
         return False
@@ -269,17 +291,23 @@ async def list_records(project_id: str, user: AuthenticatedUser, run_id: str | N
         made = page_record(key, await read_for_page(root, key))
         if made is not None:
             shown.append(made)
-    questions, scope_open = await open_questions(root, project_id, run_id)
-    return {"records": shown, "more": more, "questions": questions,
-            "available": available(start=await start_allowed(project_id, user, scope_open))}
+    questions, uses, scope_open = await open_questions(root, project_id, run_id)
+    writes = await change_allowed(project_id, user)
+    client = get_client()
+    return {"records": shown, "more": more, "questions": questions, "uses": uses,
+            "fill": fill_service.for_page(await fill_service.read_fill(client, project_id), shown),
+            "carried": await carry_service.note(client, project_id),
+            "available": available(start=writes and scope_open, change=writes)}
 
 
-async def open_questions(root: str, project_id: str, run_id: str | None) -> tuple[list[dict[str, Any]], bool]:
+async def open_questions(root: str, project_id: str,
+                         run_id: str | None) -> tuple[list[dict[str, Any]], dict[str, dict[str, list[str]]], bool]:
     """The resolver's open questions (first records, CD-79): the run as the server makes it (``server_run``: the
     glossary's, and with ``run_id`` the people its script adds, CD-103; the very run ``/answer`` resolves again) read
     against the episode's links and answer log (Store Phase 3), each in M1-4's own shape, which the page and ``/answer``
     take. Read only. A read the Store refuses for the project's scope, or an episode it cannot read, lists no question
-    (logged): the records listing answers as before. The second value says whether the Store read the episode at all
+    (logged): the records listing answers as before. The second value: which version each record's IDs stand for in this
+    episode (``{recordKey: {stateKey: [id]}}``). The last says whether the Store read the episode at all
     (FRR-5: no start is offered where it cannot)."""
     try:
         entries, report = await run_and_report(root, project_id, run_id)
@@ -290,8 +318,8 @@ async def open_questions(root: str, project_id: str, run_id: str | None) -> tupl
         if not isinstance(code, str):
             raise
         logger.info("[STEP3-RECORDS] %s: no questions listed: %s", root, code)
-        return [], False
-    return report["questions"], True
+        return [], {}, False
+    return report["questions"], report.get("uses") or {}, True
 
 
 @router.get("/record")
@@ -389,16 +417,20 @@ def new_outfit_key(record_key: str, request_id: str) -> str:
 
 
 def outfit_ops(op: dict[str, Any], record_key: str, request_id: str) -> list[dict[str, Any]]:
-    """CC-5: the Store's operations for one outfit the page adds: the state, then (with ``outfit``) its outfit as the
-    owner's design. Anything else in it is refused, as is an outfit that is not one (422)."""
-    if not _OUTFIT_FIELDS <= set(op) <= _OUTFIT_FIELDS | {_OUTFIT_TEXT} or op["kind"] != records.OUTFIT or not (
+    """CC-5: the Store's operations for one version the page adds: the state, then what differs in it (``outfit``, or each
+    field of ``look``) as the owner's design. Anything else in it is refused, as is a version that is not one (422)."""
+    look = op.get(_LOOK, {_OUTFIT_TEXT: op[_OUTFIT_TEXT]} if _OUTFIT_TEXT in op else {})
+    if not _OUTFIT_FIELDS <= set(op) <= _OUTFIT_FIELDS | {_OUTFIT_TEXT, _LOOK} or {_OUTFIT_TEXT, _LOOK} <= set(op) or (
+            op["kind"] not in _VERSION_KINDS) or not (
             isinstance(op["modifies"], str) and re.fullmatch(_RECORD_KEY, op["modifies"])) or not facts.is_text(
-            op["label"]) or (_OUTFIT_TEXT in op and not facts.is_text(op[_OUTFIT_TEXT])):
-        raise _refused("operation", "The page can only add an outfit to an age, with its name", 422)
+            op["label"]) or not isinstance(look, dict) or not set(look) <= _LOOK_FIELDS or not all(
+            facts.is_text(text) for text in look.values()):
+        raise _refused("operation", "The page can only add a version to an age, with its name and what differs", 422)
     key = new_outfit_key(record_key, request_id)
-    made = [{"op": OUTFIT_OPERATION, **readiness.outfit_state(key, op["modifies"], op["label"])}]
-    if _OUTFIT_TEXT in op:
-        made.append({"op": "design", "where": f"states.{key}.{_OUTFIT_TEXT}", "text": op[_OUTFIT_TEXT]})
+    made = [{"op": OUTFIT_OPERATION, **readiness.outfit_state(key, op["modifies"], op["label"], op["kind"])}]
+    for field, text in look.items():
+        item = "[+]" if field in records.APPEARANCE_LISTS else ""
+        made.append({"op": "design", "where": f"states.{key}.{field}{item}", "text": text})
     return made
 
 
@@ -413,7 +445,7 @@ def change_request(body: Step3ChangeRequest) -> bytes:
         if outfits and name == OUTFIT_OPERATION:
             added += 1
             if added > 1:
-                raise _refused("operation", "Add one outfit at a time", 422)
+                raise _refused("operation", "Add one version at a time", 422)
             ops += outfit_ops(op, body.record_key, body.request_id)
             continue
         if name not in PAGE_OPERATIONS:
@@ -662,3 +694,120 @@ async def start_records(body: Step3StartRequest, user: AuthenticatedUser) -> dic
     else:
         outcome = "nothing_new"
     return {"outcome": outcome, "answer": summary, "stored": done["outcome"]}
+
+
+# --- the cards of a story told in episodes, and filled from it (owner decision 2026-12-19) ------------------------------
+
+
+class Step3UseRequest(BaseModel):
+    project_id: str
+    record_key: str = Field(pattern=_RECORD_KEY)
+    state_key: str = Field(pattern=_RECORD_KEY)
+    request_id: str = Field(pattern=_REQUEST_ID)
+
+
+@router.post("/use")
+async def use_version(body: Step3UseRequest, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
+    """Which version of a person this episode uses from now on."""
+    root = await _allowed(body.project_id, user, write=True)
+    request = {"requestId": body.request_id, "kind": store_module.USE, "reason": USE_REASON,
+               "recordKey": body.record_key, "stateKey": body.state_key}
+    return answered(await get_store().submit_links(request, root=root, by=writer(user),
+                                                   session_ref=_decided_in(session_ref)))
+
+
+class Step3CarryRequest(BaseModel):
+    project_id: str
+    record_keys: list[str] | None = Field(default=None, max_length=MOST_RECORDS)
+
+
+async def _earlier(work: Any) -> Any:
+    """What the carry answers, its Store refusals worded as the list's are."""
+    try:
+        return await work
+    except ValueError as err:
+        code = getattr(err, "code", None)
+        if not isinstance(code, str):
+            raise
+        raise _refused(code.lower(), "These records cannot be read here") from err
+
+
+@router.get("/carry")
+async def carry_offers(project_id: str, user: AuthenticatedUser) -> dict:
+    """Who could be brought in from an earlier episode, and from which. [] for a person who may not change the cards."""
+    await _allowed(project_id, user, write=False)
+    if not await change_allowed(project_id, user):
+        return {"offers": []}
+    found = await _earlier(carry_service.plan(get_client(), get_store(), project_id, writer(user).split(":", 1)[1]))
+    return {"offers": carry_service.offer(found)}
+
+
+@router.post("/carry")
+async def carry_cards(body: Step3CarryRequest, user: AuthenticatedUser, session_ref: SessionReference) -> dict:
+    await _allowed(body.project_id, user, write=True)
+    uid = writer(user).split(":", 1)[1]
+    return await _earlier(carry_service.carry(get_client(), get_store(), body.project_id, uid, session_ref,
+                                              body.record_keys))
+
+
+class Step3FillRequest(BaseModel):
+    project_id: str
+    run_id: str | None = Field(default=None, pattern=_RUN_ID)
+    record_keys: list[str] | None = Field(default=None, min_length=1, max_length=MOST_RECORDS)
+    guess: bool = False
+
+
+_FILL_REFUSALS = {
+    fill_service.ALREADY_RUNNING: "The cards are being filled already",
+    fill_service.NOTHING_OPEN: "Every card has its details already",
+    fill_service.NO_STORY: "There is no story text to read yet",
+}
+
+
+@router.post("/fill")
+async def fill_cards(body: Step3FillRequest, user: AuthenticatedUser) -> dict:
+    """Start filling the cards from the story. Paid: the page asked for a yes to the cost before it sent this, and what is
+    refused here is refused before anything is paid."""
+    root = await _allowed(body.project_id, user, write=True)
+    uid = writer(user).split(":", 1)[1]
+    if get_store().refuses(f"owner:{uid}"):
+        raise _refused("not_approver", "Only the people the server lists can change records", status.HTTP_403_FORBIDDEN)
+    people = await _earlier(fill_service.open_cards(get_store(), body.project_id, body.record_keys))
+    if not people:
+        raise _refused(fill_service.NOTHING_OPEN, _FILL_REFUSALS[fill_service.NOTHING_OPEN])
+    if not await fill_service.story_paragraphs(body.project_id, await fill_service.read_run(body.project_id, body.run_id)):
+        raise _refused(fill_service.NO_STORY, _FILL_REFUSALS[fill_service.NO_STORY])
+    await enforce_spend(uid, fill_service.core.STAGE)
+    try:
+        fill = await fill_service.begin(get_client(), body.project_id, uid, record_keys=body.record_keys,
+                                        guess=body.guess, run_id=body.run_id)
+    except fill_service.FillRefused as err:
+        raise _refused(err.code, _FILL_REFUSALS.get(err.code, "The cards cannot be filled now")) from err
+    from app.workers.tasks import process_rc3_character_cards
+
+    try:
+        await process_rc3_character_cards.kiq(body.project_id, fill["fillId"], uid)
+    except Exception as err:
+        await fill_service.finish(get_client(), body.project_id, fill["fillId"],
+                                  {"status": fill_service.FAILED, "error": "queue_failed"})
+        raise _refused("busy", "The work could not be started; try again", status.HTTP_503_SERVICE_UNAVAILABLE) from err
+    logger.info("[STEP3-FILL] %s started by %s", root, uid)
+    return {"outcome": "started", "fillId": fill["fillId"], "people": len(people)}
+
+
+class Step3GuessesRequest(BaseModel):
+    project_id: str
+    record_key: str | None = Field(default=None, pattern=_RECORD_KEY)
+    state_key: str | None = Field(default=None, pattern=_RECORD_KEY)
+
+
+@router.post("/guesses")
+async def use_guesses(body: Step3GuessesRequest, user: AuthenticatedUser) -> dict:
+    """"Let AI fill it in": what the paid call worked out for a card, put on it as suggestions. Free, nothing approved."""
+    await _allowed(body.project_id, user, write=True)
+    uid = writer(user).split(":", 1)[1]
+    if get_store().refuses(f"owner:{uid}"):
+        raise _refused("not_approver", "Only the people the server lists can change records", status.HTTP_403_FORBIDDEN)
+    used = await fill_service.use_guesses(get_store(), get_client(), body.project_id, state_key=body.state_key,
+                                          record_keys=None if body.record_key is None else [body.record_key])
+    return {"outcome": "written" if used["fields"] else "nothing_new", "answer": used}

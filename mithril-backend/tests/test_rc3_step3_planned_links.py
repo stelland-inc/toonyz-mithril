@@ -538,7 +538,7 @@ def test_a_plan_says_who_and_why_and_comes_from_a_plan():
         with pytest.raises(P.PlanError) as caught:
             L.plan_planned(ROOT, ep.episode(), ep.current, run=OLDER, links=older_links(ep), by=by, at=at, reason=reason)
         assert caught.value.code == "WRITER"
-    assert L.SOURCES == ("resolve", "answer", "plan")
+    assert L.SOURCES == ("resolve", "answer", "plan", "use")
 
 
 def test_a_records_planned_link_given_twice_is_refused():
@@ -648,7 +648,7 @@ def test_a_plan_request_of_any_other_shape_is_refused_before_anything_is_read(bo
 def test_the_plan_requests_shape_is_checked_by_the_stores_intake():
     good = plan_body(1, [GOOD_LINK])
     assert S.link_request_of(good) == good and S.link_request_of(good) is not good
-    assert S.LINK_KINDS == ("resolve", "answer", "plan") and S.PLAN == "plan"
+    assert S.LINK_KINDS == ("resolve", "answer", "plan", "use") and S.PLAN == "plan"
 
 
 def test_a_plan_for_a_series_or_a_project_that_is_not_there_is_refused_and_nothing_is_written():

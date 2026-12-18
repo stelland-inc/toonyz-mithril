@@ -1279,8 +1279,10 @@ class Settings(BaseSettings):
     # model. Default OFF; in no quality profile.
     rc3_step3_records_enabled: bool = False
     # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
-    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
-    rc3_step3_records_projects_csv: str = ""
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Owner decision
+    # 2026-12-19: the cards are open to every project, so the default is "*" (every project). Who may change a card is
+    # still the writers list below.
+    rc3_step3_records_projects_csv: str = "*"
     # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
     # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
     # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.

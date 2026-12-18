@@ -424,7 +424,8 @@ def test_review_i1_a_repeated_outfit_request_gets_the_earlier_answer(outfits):
     assert len([s for s in db.content()["states"] if s["kind"] == "outfit"]) == 1
 
 
-@pytest.mark.parametrize("op", [outfit_op(kind="age"), outfit_op(kind="condition"), outfit_op(stateKey="st_x"),
+@pytest.mark.parametrize("op", [outfit_op(kind="age"), outfit_op(kind="mood"), outfit_op(look={"shoes": {"en": "x"}}),
+                                outfit_op(look={"hairStyle": "bob"}), outfit_op(outfit={"en": "x"}, look={}), outfit_op(stateKey="st_x"),
                                 outfit_op(appliesTo="moments"), outfit_op(appearance={}), outfit_op(sheet=None),
                                 outfit_op(label="교복"), outfit_op(label={}), outfit_op(outfit="교복"),
                                 outfit_op(modifies=None), outfit_op(modifies="st adult"),

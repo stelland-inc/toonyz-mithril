@@ -155,7 +155,7 @@ def test_accessories_go_with_the_outfit_only_when_every_item_can_be_sent():
     entry["facts"][f"states.{age}.accessories[1]"] = {"en": "a wristwatch"}
     assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform",
                                                         "accessories": "a red scarf, a wristwatch"}, None, [])
-    entry["facts"][f"states.{age}.accessories[1]"] = {"ko": "손목시계"}
+    entry["facts"][f"states.{age}.accessories[1]"] = {"en": " "}
     assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform"}, None,
                                                        [{"reason": P.NO_LANGUAGE, "field": "accessories"}])
 
@@ -276,7 +276,8 @@ def test_nothing_approved_sends_nothing():
     ({"en": "calm‮​\x07 voice x"}, ("calm voice x", None)),
     ({"en": "x" * P.MOST_FACT_CHARS}, ("x" * P.MOST_FACT_CHARS, None)),
     ({"en": "x" * (P.MOST_FACT_CHARS + 1)}, (None, P.TOO_LONG)),
-    ({"ko": "조용함"}, (None, P.NO_LANGUAGE)),
+    ({"ko": "조용함"}, ("조용함", None)),
+    ({"ko": " "}, (None, P.NO_LANGUAGE)),
     ({"en": " ​  "}, (None, P.NO_LANGUAGE)),
     ({"en": 3}, (None, P.NO_LANGUAGE)),
     ("plain", ("plain", None)),
@@ -808,10 +809,10 @@ def test_a_visibility_rule_of_the_scene_hides_the_face_words_without_a_source_co
     assert "eyes" not in json.dumps(block) and "hair black" in json.dumps(block)
 
 
-def test_a_look_with_one_fact_not_in_english_is_not_sent_at_all():
-    """F19: C-06's rule: a look is all in English or not sent (never a look with a fact silently missing)."""
+def test_a_look_with_one_fact_with_no_words_is_not_sent_at_all():
+    """F19: C-06's rule: a look is sent whole or not at all (never a look with a fact silently missing)."""
     built = package()
-    built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]["facts"]["shared.eyes"] = {"ko": "갈색 눈"}
+    built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]["facts"]["shared.eyes"] = {"en": " "}
     block, part = P.storyboard_block(built, {"scenes": [w.E4_S1]})
     assert [p["ids"] for p in block["scenes"][0]["people"]] == [["C_MIRA"]]
     assert {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.NO_LANGUAGE} in part["leftOut"]

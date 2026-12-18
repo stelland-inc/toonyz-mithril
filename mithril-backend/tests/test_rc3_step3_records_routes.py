@@ -163,9 +163,15 @@ def test_the_page_switch_is_off_by_default_and_in_no_profile(name):
         assert getattr(Settings(_env_file=None, rc3_quality_profile=profile), name) is False
 
 
-def test_no_project_is_opted_in_by_default():
-    assert Settings.model_fields["rc3_step3_records_projects_csv"].default == ""
-    assert Settings(_env_file=None).rc3_step3_records_projects == frozenset()
+def test_every_project_is_opted_in_by_default_but_the_frozen_one():
+    from app.core import rc3_step3_access as access
+
+    defaults = Settings(_env_file=None, rc3_step3_foundation_enabled=True, rc3_step3_records_enabled=True)
+    assert Settings.model_fields["rc3_step3_records_projects_csv"].default == access.EVERY_PROJECT == "*"
+    assert access.opted_in("any_project", defaults) and not access.opted_in("IvPqLgt2BOLTYtxQHMAu", defaults)
+    named = Settings(_env_file=None, rc3_step3_records_projects_csv="a", rc3_step3_foundation_enabled=True,
+                     rc3_step3_records_enabled=True)
+    assert access.opted_in("a", named) and not access.opted_in("b", named)
     assert Settings(_env_file=None, rc3_step3_records_projects_csv=" a, ,b ").rc3_step3_records_projects == {"a", "b"}
 
 
@@ -202,7 +208,11 @@ def test_the_routes_are_mounted_behind_the_rc3_gate():
     assert paths == {("/rc3-step3-records", ("GET",)), ("/rc3-step3-records/record", ("GET",)),
                      ("/rc3-step3-records/change", ("POST",)), ("/rc3-step3-records/approve", ("POST",)),
                      ("/rc3-step3-records/answer", ("POST",)), ("/rc3-step3-records/cast", ("GET",)),
-                     ("/rc3-step3-records/start", ("POST",))}  # first records (CD-79)
+                     ("/rc3-step3-records/start", ("POST",)),  # first records (CD-79)
+                     # owner decision 2026-12-19
+                     ("/rc3-step3-records/use", ("POST",)), ("/rc3-step3-records/carry", ("GET",)),
+                     ("/rc3-step3-records/carry", ("POST",)), ("/rc3-step3-records/fill", ("POST",)),
+                     ("/rc3-step3-records/guesses", ("POST",))}
 
 
 # --- Question C and who may ---------------------------------------------------------------------------------------
@@ -750,13 +760,15 @@ def test_the_store_is_made_once_on_the_servers_client(monkeypatch):
 
 
 def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
+    """The fill (owner decision 2026-12-19) is checked, counted and queued here; its call is the worker's."""
     import ast
     from pathlib import Path
 
     source = Path(route.__file__).read_text(encoding="utf-8")
     imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
     assert imported <= {"__future__", "typing", "fastapi", "pydantic", "app.api.deps", "app.api.rc3_access",
-                        "app.api.rc3_session_ref", "app.config", "app.core", "app.services", "app.services.firestore"}
+                        "app.api.rc3_session_ref", "app.api.rc3_spend", "app.config", "app.core", "app.services",
+                        "app.services.firestore", "app.workers.tasks"}
     assert "rc3_step3_import" not in source and "rc3_step3_store_plan" not in source
     for word in ("prompt", "gemini", "openai", "image_request", "ledger"):
         assert word not in source.lower()
@@ -934,15 +946,12 @@ def test_the_store_is_built_with_the_servers_approver_configuration_and_never_gi
     assert len(built) == 1 and [k.arg for k in built[0].keywords] == [] and len(built[0].args) == 1
 
 
-@pytest.mark.parametrize(("project", "code"), [(None, "no_project"), ({"seriesId": "s1"}, "series_gate_closed")])
+@pytest.mark.parametrize(("project", "code"), [(None, "no_project")])
 def test_a_read_the_projects_scope_does_not_allow_is_refused_and_never_a_server_error(on, project, code):
     db = on
     db.create()
     place = SC.project_root(PROJECT_ID)
-    if project is None:
-        db.docs.pop(place, None)
-    else:
-        db.docs[place] = project
+    db.docs.pop(place, None)
     status, got = status_of(route.list_records(PROJECT_ID, OWNER_USER))
     assert (status, got) == (409, code)
     assert status_of(route.read_record(PROJECT_ID, KEY, OWNER_USER))[0] == 409

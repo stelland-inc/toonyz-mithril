@@ -330,14 +330,13 @@ def test_the_start_needs_no_session_reference_because_it_decides_nothing(on, mon
     assert start()["stored"] == "written"
 
 
-def test_a_project_in_a_series_is_refused_plainly_and_nothing_is_written(on, monkeypatch):
+def test_an_episode_of_a_series_gets_its_own_first_records(on, monkeypatch):
+    """Owner decision 2026-12-19: cards are open to every project; an episode keeps its own, never under the series."""
     db = on
-    sources = qa_project(monkeypatch)
+    qa_project(monkeypatch)
     db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
-    before = copy.deepcopy(db.docs)
-    assert status_of(route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)) == (
-        409, "series_gate_closed")
-    assert db.docs == before and sources.reads == []  # the Store's scope is asked before the project's own data
+    assert start()["stored"] == "written"
+    assert len(record_keys(db.docs)) == 4 and not any(path.startswith("series/") for path in db.docs)
     assert SC.SERIES_GATE_OPEN is False
 
 
@@ -640,12 +639,12 @@ def test_a_question_of_several_ids_is_answered_for_one_id_with_all_its_ids_named
     assert len(record_keys(db.docs)) == 5
 
 
-def test_a_project_in_a_series_lists_no_question_and_reads_as_before(on, monkeypatch):
+def test_an_episode_of_a_series_with_no_card_yet_is_listed_empty_and_may_start(on, monkeypatch):
     db = on
     qa_project(monkeypatch)
     db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
     listed = run(route.list_records(PROJECT_ID, OWNER_USER))
-    assert listed["records"] == [] and listed["questions"] == []
+    assert listed["records"] == [] and listed["available"]["start"] is True
 
 
 def test_an_error_while_listing_questions_that_names_no_refusal_is_not_hidden(on, monkeypatch):
@@ -780,9 +779,9 @@ def test_a_question_listing_the_store_refuses_is_logged(on, monkeypatch, caplog)
     db = on
     qa_project(monkeypatch)
     caplog.set_level("INFO")
-    db.docs[SC.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    _pin_elsewhere(db)
     run(route.list_records(PROJECT_ID, OWNER_USER))
-    assert f"[STEP3-RECORDS] {ROOT}: no questions listed: SERIES_GATE_CLOSED" in caplog.text
+    assert f"[STEP3-RECORDS] {ROOT}: no questions listed: SCOPE_MOVED" in caplog.text
 
 
 def _pin_elsewhere(db):
@@ -791,7 +790,6 @@ def _pin_elsewhere(db):
 
 @pytest.mark.parametrize(("arrange", "code"), [
     (lambda db: db.docs.pop(SC.project_root(PROJECT_ID)), "no_project"),
-    (lambda db: db.docs.__setitem__(SC.project_root(PROJECT_ID), {"seriesId": "not an id!"}), "series_id"),
     (lambda db: db.docs.__setitem__(SC.pin_path(PROJECT_ID), {"doc": {}, "meta": {}}), "pin_stored"),
     (_pin_elsewhere, "scope_moved"),
 ])
@@ -1134,7 +1132,8 @@ def test_the_budget_stays_under_the_proxys_sixty_seconds():
     ("admin", None, False),  # reads the project, may not start
     ("owner", lambda db, mp: mp.setattr(get_settings(), "rc3_step3_records_writers_csv", ADMIN.uid), False),
     ("owner", lambda db, mp: mp.setattr(route, "_store", S.Rc3Step3Store(route._client, approvers=("someone",))), False),
-    ("owner", lambda db, mp: db.docs.__setitem__(SC.project_root(PROJECT_ID), {"seriesId": "series1"}), False),
+    ("owner", lambda db, mp: db.docs.__setitem__(SC.project_root(PROJECT_ID), {"seriesId": "series1"}), True),
+    ("owner", lambda db, mp: _pin_elsewhere(db), False),
 ])
 def test_the_start_is_offered_only_to_who_may_start_it(on, monkeypatch, who, arrange, expected):
     db = on

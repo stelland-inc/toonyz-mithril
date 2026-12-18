@@ -457,10 +457,10 @@ def test_an_answer_with_the_run_in_a_project_whose_scope_is_closed_is_refused_no
     db = decides
     project(monkeypatch)
     start()
-    db.docs[scope.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    db.docs[scope.pin_path(PROJECT_ID)] = {"doc": {}, "meta": {}}
     before = copy.deepcopy(db.docs)
     status, code = status_of(answer_new())
-    assert status == 409 and code == "series_gate_closed"
+    assert status == 409 and code == "pin_stored"
     assert db.docs == before
 
 
@@ -586,10 +586,10 @@ def test_refusals_of_the_run_say_what_is_wrong(decides, monkeypatch):
     start()
     from app.core import rc3_step3_scope as scope
 
-    route.get_client().docs[scope.project_root(PROJECT_ID)] = {"seriesId": "series1"}
+    route.get_client().docs[scope.pin_path(PROJECT_ID)] = {"doc": {}, "meta": {}}
     with pytest.raises(HTTPException) as closed:
         run(answer_new())
-    assert closed.value.detail == {"code": "series_gate_closed", "message": "These records cannot be read here"}
+    assert closed.value.detail == {"code": "pin_stored", "message": "These records cannot be read here"}
 
 
 def test_an_error_reading_the_run_that_names_no_refusal_is_not_hidden(decides, monkeypatch):
@@ -1068,7 +1068,7 @@ async def test_m1_a_package_that_is_refused_drafts_nothing_and_says_why(voices, 
 
 
 @pytest.mark.asyncio
-async def test_m1_a_series_scope_has_no_records_so_the_speaker_is_drafted(voices, monkeypatch):
+async def test_m1_an_episode_of_a_series_with_no_records_has_its_speaker_drafted(voices, monkeypatch):
     step3_on(monkeypatch)
     from app.core import rc3_step3_scope as scope
     from tests import test_rc3_step3_store_links as links
