@@ -46,6 +46,12 @@ _NOISE = re.compile(r"[\s\"'“”‘’「」『』.,!?…·~\-—–:;()\[\]]+
 
 SAME, CLOSE, PARAPHRASE = 0.97, 0.85, 0.6
 
+MAX_POINT_CHARS = 300  # a must-have point's text
+MAX_POINT_PARAGRAPHS = 50  # broad suggestions already reach 19 (#1147 D6)
+
+EMPTY_TEXT, TEXT_TOO_LONG, NO_KNOWN_PARAGRAPH, TOO_MANY_PARAGRAPHS = (
+    "empty_text", "text_too_long", "no_known_paragraph", "too_many_paragraphs")
+
 
 def normalise(text: str | None) -> str:
     """Comparable form: NFC, no spaces, quotes or punctuation, lower case."""
@@ -71,17 +77,19 @@ def quoted_spans(paragraphs: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 def candidates(paragraphs: list[dict[str, str]], story_pack: dict[str, Any] | None) -> dict[str, Any]:
-    """What the PD can pick from: every quoted line, and 01's events as moments (by their sources)."""
+    """What the PD can pick from: every quoted line, 01's events as moments (by their sources), and the paragraphs a
+    must-have point can cite (#1147)."""
     lines = [{"lineId": f"L{index + 1:03d}", **span} for index, span in enumerate(quoted_spans(paragraphs))]
     moments = []
     for event in (story_pack or {}).get("events") or []:
-        refs = [r for r in event.get("source_refs") or [] if isinstance(r, str)]
+        refs = list(dict.fromkeys(r for r in event.get("source_refs") or [] if isinstance(r, str)))
         if not refs:
             continue
         description = " → ".join(x for x in (event.get("cause"), event.get("result")) if x)
         moments.append({"momentId": f"M-{refs[0]}-{len(moments) + 1}", "sourceRefs": refs,
                         "description": description[:300]})
-    return {"lines": lines, "moments": moments}
+    return {"lines": lines, "moments": moments,
+            "paragraphs": [{"id": p["id"], "text": p.get("text") or ""} for p in paragraphs]}
 
 
 def clean_contract(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -> dict[str, Any]:
@@ -102,17 +110,126 @@ def clean_contract(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -
         })
     moments = []
     for moment in raw.get("requiredMoments") or []:
-        refs = [r for r in moment.get("sourceRefs") or [] if known(r)]
+        refs = list(dict.fromkeys(r for r in moment.get("sourceRefs") or [] if known(r)))
         if refs:
             moments.append({
                 "momentId": str(moment.get("momentId") or f"M{len(moments) + 1:03d}")[:40],
-                "sourceRefs": refs[:20],
-                "description": str(moment.get("description") or "")[:300],
+                "sourceRefs": refs[:MAX_POINT_PARAGRAPHS],
+                "description": str(moment.get("description") or "").strip()[:MAX_POINT_CHARS],
             })
     policy = raw.get("dialoguePolicy") if raw.get("dialoguePolicy") in POLICIES else "light_edit"
     contract = {"lockedLines": lines, "requiredMoments": moments, "dialoguePolicy": policy}
     contract["digest"] = hashlib.sha256(json.dumps(contract, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return contract
+
+
+def invalid_points(raw: dict[str, Any], paragraph_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """The must-have points ``clean_contract`` would change or drop, as ``[{index, momentId, reason}]`` (#1147 D6).
+
+    ``reason`` is one of ``empty_text``, ``text_too_long`` (over 300 characters), ``no_known_paragraph`` (none, or none
+    that the run has) and ``too_many_paragraphs`` (over 50). The caller refuses the save, so a point never vanishes
+    silently. When the run's paragraphs are not known, only the paragraphs' number is judged."""
+    found = []
+    for index, moment in enumerate(raw.get("requiredMoments") or []):
+        refs = [r for r in moment.get("sourceRefs") or [] if isinstance(r, str)]
+        known = [r for r in refs if paragraph_ids is None or r in paragraph_ids]
+        text = str(moment.get("description") or "").strip()
+        if not normalise(text):
+            reason = EMPTY_TEXT
+        elif len(text) > MAX_POINT_CHARS:
+            reason = TEXT_TOO_LONG
+        elif not known:
+            reason = NO_KNOWN_PARAGRAPH
+        elif len(set(known)) > MAX_POINT_PARAGRAPHS:
+            reason = TOO_MANY_PARAGRAPHS
+        else:
+            continue
+        found.append({"index": index, "momentId": moment.get("momentId"), "reason": reason})
+    return found
+
+
+_QUOTE_PAIRS = {"“": "”", "\"": "\"", "「": "」", "『": "』"}
+_NOISE_CHARS = set(" \t\r\n\"'“”‘’「」『』.,!?…·~-—–:;()[]")
+
+
+def _norm(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFC", text) if c not in _NOISE_CHARS).lower()
+
+
+_SOURCE_ID = re.compile(r"(?<![A-Za-z0-9_])[A-Z]_[A-Z0-9_]*[A-Z0-9]")
+
+
+def writes_ids(text: str | None) -> bool:
+    """Whether the source names its characters and places by glossary ID (``C_LEON_PRESENT``)."""
+    return bool(_SOURCE_ID.search(text or ""))
+
+
+def _with_names(text: str, names: dict[str, str]) -> list[str]:
+    """The text with each known ID written as its name, in the forms a line can use: the whole name, its first word
+    and its last (“엘리사 오베른” is also “엘리사”). An unknown ID stays."""
+    if not names or not writes_ids(text):
+        return [text]
+    forms = (lambda n: n, lambda n: n.split()[0], lambda n: n.split()[-1])
+    return list(dict.fromkeys(
+        _SOURCE_ID.sub(lambda m: form(names[m[0]]) if (names.get(m[0]) or "").strip() else m[0], text)  # noqa: B023
+        for form in forms))
+
+
+def source_quotes(paragraphs: list[dict[str, str]]) -> str:
+    """The source's own quoted lines, normalised and joined. The paragraphs are joined first and the quotes read after,
+    because a quote can run over several paragraphs (a line break inside a quote is a cut of the source, not its end).
+    A quote ends at its own closing mark, so one inside it (“그 『책』을…”) is part of it."""
+    joined = "".join(p.get("text") or "" for p in paragraphs)
+    out, start, close = [], 0, None
+    for i, ch in enumerate(joined):
+        if close is None:
+            start, close = i + 1, _QUOTE_PAIRS.get(ch)
+        elif ch == close:
+            out.append(_norm(joined[start:i]))
+            close = None
+    return "|".join(out)
+
+
+def _sentences(text: str) -> list[str]:
+    """Cut at sentence ends and ellipses, with the spaces kept. A breath of a few characters is left out."""
+    return [s for s in re.split(r"[.!?…。]+", unicodedata.normalize("NFC", text)) if len(_norm(s)) >= 3]
+
+
+def _stem(word: str) -> str:
+    """The start of a word, so another ending or particle is still the same word (“부끄러워” and “부끄러운데”)."""
+    return word[:2] if "가" <= word[0] <= "힣" else word[:4]
+
+
+def _adds_words(sentence: str, quotes: str) -> bool:
+    """Whether a sentence says what the source's dialogue does not: two of its words, or half of them, are nowhere in it.
+    A line that only shortens, joins or rewords the source's dialogue keeps its words."""
+    words = [w for w in map(_norm, sentence.split()) if w]
+    new = sum(_stem(w) not in quotes for w in words)
+    return new >= 2 or 2 * new >= len(words)
+
+
+def made_up_lines(
+    script: dict[str, Any] | None, paragraphs: list[dict[str, str]], names: dict[str, str] | None = None
+) -> list[dict[str, str]]:
+    """The spoken lines of a script that say what the source's own quotes do not: ``[{beat_id, text}]`` (#1147 D13, R12).
+
+    A sentence is the source's own when it is inside one quote of the source, whole or cut, also over several paragraphs.
+    One that only rewords the source's dialogue is not listed either (``_adds_words``): most adapted lines do, and a
+    warning on each would hide the made-up ones. The words are compared, not the meaning, so a line made up from words
+    the source's dialogue uses elsewhere is not found. A sentence of a few characters is skipped. Voice-over is not spoken, so it is never
+    listed. Unlike ``DIALOGUE_INVENTED``, a beat whose cited paragraphs have no quote is judged too. Advice only.
+
+    ``names`` (ID to name) is for a source that writes IDs: the script says “레온” where it has ``C_LEON_PRESENT``."""
+    joined = "".join(p.get("text") or "" for p in paragraphs)
+    quotes = [q for text in _with_names(joined, names or {}) for q in source_quotes([{"text": text}]).split("|")]
+    every = "|".join(quotes)
+    found = []
+    for beat in _beats(script):
+        if beat.get("kind") != "dialogue" or beat.get("delivery") != "spoken":
+            continue
+        if any(not any(_norm(s) in q for q in quotes) and _adds_words(s, every) for s in _sentences(beat.get("text") or "")):
+            found.append({"beat_id": beat.get("beat_id", ""), "text": beat.get("text", "")})
+    return found
 
 
 def _beats(script: dict[str, Any]) -> list[dict[str, Any]]:
@@ -237,6 +354,11 @@ def restore_locked_lines(
         entry["lineIds"].append(line["lineId"])
         beat["text"] = new
     return fixed, list(repairs.values())
+
+
+def has_must_have_points(contract: dict[str, Any] | None) -> bool:
+    """Whether 02 gets ``must_keep_source_refs`` from this contract, and so needs the rule that explains it (#1147)."""
+    return bool((contract or {}).get("requiredMoments"))
 
 
 def editorial_inputs(contract: dict[str, Any] | None) -> dict[str, Any]:

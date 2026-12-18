@@ -180,7 +180,7 @@ async def test_the_route_stores_a_cleaned_contract(monkeypatch):
         return {"source": {"s3Key": "k"}}
 
     async def download(key, **_):
-        return "\n".join(p["text"] for p in PARAGRAPHS)
+        return "\n\n".join(p["text"] for p in PARAGRAPHS)
 
     service = SimpleNamespace(set_fidelity_contract=set_fidelity_contract, get_run=get_run)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
@@ -189,7 +189,7 @@ async def test_the_route_stores_a_cleaned_contract(monkeypatch):
     request = route.Rc3FidelityContractRequest(
         project_id="p", part_index=0, run_id="r",
         locked_lines=[{"text": "내일 다시 올게.", "sourceRef": "P0001"}, {"text": "x", "sourceRef": "P0099"}],
-        required_moments=[{"sourceRefs": ["P0003"]}], dialogue_policy="verbatim_default")
+        required_moments=[{"sourceRefs": ["P0003"], "description": "늦잠"}], dialogue_policy="verbatim_default")
     out = await route.put_rc3_fidelity(request, SimpleNamespace(uid="u1"))
     assert out["contract"]["version"] == 1
     _, _, contract, editor = stored[0]
@@ -499,3 +499,259 @@ async def test_the_page_is_told_when_the_stored_contract_is_for_an_earlier_story
     out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
     assert out["skipped"] is None
     assert [r["lineIds"] for r in out["restorable"]] == [["L1"]]  # the same changed line, now offered back
+
+
+# --- #1147: the API for must-have points ----------------------------------------------------------------------------
+
+def _put(route, **kw):
+    return route.Rc3FidelityContractRequest(project_id="p", run_id="r", **kw)
+
+
+def _point(text="늦잠을 잔다", refs=("P0003",), **kw):
+    return {"momentId": "M-1", "description": text, "sourceRefs": list(refs), **kw}
+
+
+def test_invalid_points_name_each_case_of_d6():
+    ids = {"P0001", "P0002", "P0003"}
+    many = {f"P{i:04d}" for i in range(1, 52)}
+    raw = lambda *moments: {"requiredMoments": list(moments)}  # noqa: E731
+    assert fid.invalid_points(raw(_point()), ids) == []
+    assert [x["reason"] for x in fid.invalid_points(raw(_point("  ")), ids)] == [fid.EMPTY_TEXT]
+    assert [x["reason"] for x in fid.invalid_points(raw(_point("가" * 301)), ids)] == [fid.TEXT_TOO_LONG]
+    assert fid.invalid_points(raw(_point("가" * 300)), ids) == []
+    assert [x["reason"] for x in fid.invalid_points(raw(_point(refs=())), ids)] == [fid.NO_KNOWN_PARAGRAPH]
+    assert [x["reason"] for x in fid.invalid_points(raw(_point(refs=("P9999",))), ids)] == [fid.NO_KNOWN_PARAGRAPH]
+    assert [x["reason"] for x in fid.invalid_points(raw(_point(refs=sorted(many))), many)] == [fid.TOO_MANY_PARAGRAPHS]
+    ok_50 = sorted(many)[:50]
+    assert fid.invalid_points(raw(_point(refs=ok_50)), many) == []
+    # The second point is the one named, by its place in the list.
+    assert [(x["index"], x["momentId"]) for x in fid.invalid_points(raw(_point(), _point("", momentId="M-2")), ids)] == [(1, "M-2")]
+    # Without the run's paragraphs, a point with any paragraph is not judged against them.
+    assert fid.invalid_points(raw(_point(refs=("P9999",))), None) == []
+
+
+def test_a_point_keeps_up_to_50_paragraphs():
+    refs = [f"P{i:04d}" for i in range(1, 61)]
+    kept = fid.clean_contract({"requiredMoments": [_point(refs=refs)]}, set(refs))["requiredMoments"][0]["sourceRefs"]
+    assert kept == refs[:50]
+
+
+def test_the_suggestions_carry_the_paragraphs_to_pick_from():
+    assert fid.candidates(PARAGRAPHS, None)["paragraphs"] == PARAGRAPHS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("moment,reason", [
+    (_point(""), "empty_text"), (_point("가" * 301), "text_too_long"),
+    (_point(refs=("P9999",)), "no_known_paragraph"), (_point(refs=()), "no_known_paragraph")])
+async def test_an_invalid_point_is_refused_and_nothing_is_stored(monkeypatch, moment, reason):
+    from fastapi import HTTPException
+
+    from app.api.routes import rc3_fidelity as route
+
+    saved = []
+
+    async def download(key, **_):
+        return "\n\n".join(p["text"] for p in PARAGRAPHS)
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _route_service({"s3Key": "k"}, saved=saved))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    with pytest.raises(HTTPException) as caught:
+        await route.put_rc3_fidelity(_put(route, required_moments=[_point(), moment]), SimpleNamespace(uid="u1"))
+    assert caught.value.status_code == 422
+    assert caught.value.detail["code"] == "invalid_must_have_points"
+    assert [(x["index"], x["reason"]) for x in caught.value.detail["points"]] == [(1, reason)]
+    assert saved == []  # the stored contract stays as it was
+
+
+@pytest.mark.asyncio
+async def test_two_points_on_the_same_paragraphs_are_both_stored(monkeypatch):
+    from app.api.routes import rc3_fidelity as route
+
+    saved = []
+
+    async def download(key, **_):
+        return "\n\n".join(p["text"] for p in PARAGRAPHS)
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _route_service({"s3Key": "k"}, saved=saved))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    await route.put_rc3_fidelity(
+        _put(route, required_moments=[_point("가", momentId="A"), _point("나", momentId="B")]), SimpleNamespace(uid="u1"))
+    assert [(m["momentId"], m["description"]) for m in saved[0]["requiredMoments"]] == [("A", "가"), ("B", "나")]
+
+
+MADE_UP_SOURCE = "그가 말했다. “약속이야.”\n\n배신자가 있다는 것을 그는 알았다."
+
+
+def _made_up_service(stored):
+    async def get_run(project_id, run_id):
+        return {"source": {"s3Key": "k", "sourceRevision": "rev-2"}, "storyPack": {"entities": []},
+                "script": script(beat("B1", "약속이야.", ["P0001"]), beat("B2", "우리 중에 배신자가 있어요.", ["P0002"]),
+                                {**beat("B3", "배신자가 있다는 것을 그는 알았다.", ["P0002"]), "delivery": "voiceover"})}
+
+    async def get_fidelity_contract(project_id, part_index):
+        return stored
+
+    return SimpleNamespace(get_run=get_run, get_fidelity_contract=get_fidelity_contract)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("moments,expected", [
+    ([_point("배신자가 있다", refs=("P0002",))], ["B2"]),  # the made-up spoken line; the source's line and voice-over are not
+    ([], []),  # no points: nothing changes
+])
+async def test_the_page_is_warned_about_made_up_lines_only_with_points(monkeypatch, moments, expected):
+    from app.api.routes import rc3_fidelity as route
+
+    async def download(key, **_):
+        return MADE_UP_SOURCE
+
+    stored = _contract([], moments, story={"sourceRevision": "rev-2", "textDigest": fid.text_digest(MADE_UP_SOURCE)})
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _made_up_service(stored))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert [x["beat_id"] for x in out["madeUpLines"]] == expected
+    assert out["candidates"]["paragraphs"][0]["id"] == "P0001"
+
+
+@pytest.mark.asyncio
+async def test_no_warning_when_the_contract_of_another_story_is_not_used(monkeypatch):
+    from app.api.routes import rc3_fidelity as route
+
+    async def download(key, **_):
+        return MADE_UP_SOURCE
+
+    stored = _contract([], [_point("배신자가 있다", refs=("P0002",))],
+                       story={"sourceRevision": "rev-1", "textDigest": fid.text_digest(MADE_UP_SOURCE)})
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _made_up_service(stored))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert out["skipped"] == fid.STORY_CHANGED and out["madeUpLines"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_contract_saved_before_this_change_still_loads(monkeypatch):
+    """R8: no new field is needed in the stored contract, and the old shape is returned as it was stored."""
+    from app.api.routes import rc3_fidelity as route
+
+    old = {"lockedLines": [], "requiredMoments": [{"momentId": "M-P0003-1", "sourceRefs": ["P0003"], "description": ""}],
+           "dialoguePolicy": "light_edit", "digest": "d", "version": 3}
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _made_up_service(old))
+    _allow_access(monkeypatch, route)
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"))
+    assert out["contract"] == old and out["madeUpLines"] == []
+    assert fid.editorial_inputs(old)["must_keep_source_refs"] == [{"source_refs": ["P0003"], "moment": ""}]
+
+
+def test_a_point_that_is_accepted_is_stored_whole():
+    """D6: what ``invalid_points`` lets through, ``clean_contract`` does not cut."""
+    ids = {f"P{i:04d}" for i in range(1, 61)}
+    refs = sorted(ids)[:50]
+    raw = {"requiredMoments": [_point("  " + "가" * 299 + "끝" + "  ", refs=[refs[0]] * 10 + refs)]}
+    assert fid.invalid_points(raw, ids) == []
+    stored = fid.clean_contract(raw, ids)["requiredMoments"][0]
+    assert stored["description"] == "가" * 299 + "끝" and stored["sourceRefs"] == refs
+
+
+def test_a_suggestion_lists_each_paragraph_once():
+    """The page matches a saved point to a suggestion by its paragraphs, so both are stored without repeats."""
+    pack = {"events": [{"source_refs": ["P0003", "P0003", "P0001"], "cause": "a", "result": "b"}]}
+    moment = fid.candidates(PARAGRAPHS, pack)["moments"][0]
+    assert moment["sourceRefs"] == ["P0003", "P0001"]
+    assert fid.clean_contract({"requiredMoments": [moment]})["requiredMoments"][0]["sourceRefs"] == moment["sourceRefs"]
+
+
+@pytest.mark.parametrize("line", ["그 『마도서』를 당장 가져와라.", '그가 "도망쳐라" 하고 외쳤습니다.'])
+def test_the_sources_own_line_with_a_quote_inside_gives_no_warning(line):
+    source = [{"id": "P0001", "text": f"“{line}”"}, {"id": "P0002", "text": "왕국에 배신자가 있다."}]
+    spoken = script(beat("B1", line, ["P0001"]), beat("B2", "왕국에 배신자가 있다.", ["P0002"]))
+    assert [x["beat_id"] for x in fid.made_up_lines(spoken, source)] == ["B2"]
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_message_names_each_point(monkeypatch):
+    """The Next.js route passes on only ``message`` and ``code``, so the message itself must say which point."""
+    from fastapi import HTTPException
+
+    from app.api.routes import rc3_fidelity as route
+
+    async def download(key, **_):
+        return "\n\n".join(p["text"] for p in PARAGRAPHS)
+
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: _route_service({"s3Key": "k"}, saved=[]))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    moments = [_point(), _point("배신자가 있다", refs=("P9999",)), _point("")]
+    with pytest.raises(HTTPException) as caught:
+        await route.put_rc3_fidelity(_put(route, required_moments=moments), SimpleNamespace(uid="u1"))
+    message = caught.value.detail["message"]
+    assert "Point 2 (“배신자가 있다”)" in message and "Point 3" in message and "Point 1" not in message
+
+
+# --- a source that writes glossary IDs instead of names (#1147 D13) ---
+
+ID_NAMES = {"C_LEON_PRESENT": "레온", "C_ELISA_PRESENT": "엘리사 오베른", "L_HALL_PRESENT": "연회장"}
+ID_SOURCE = ("“어미가 미안하다, C_LEON_PRESENT.”\n\n“C_ELISA_PRESENT를 L_HALL_PRESENT에서 보았다.”\n\n"
+             "C_LEON_PRESENT은 어미를 고쳐 주고 싶었다.")
+ID_LINES = script(beat("B1", "어미가 미안하다, 레온.", ["P0001"]), beat("B2", "엘리사를 연회장에서 보았다.", ["P0002"]),
+                  beat("B3", "엘리사 오베른을 연회장에서 보았다.", ["P0002"]), beat("B4", "레온은 어미를 고쳐 주고 싶었다.", ["P0003"]))
+
+
+def test_a_name_the_source_writes_as_an_id_gives_no_warning():
+    paragraphs = [{"id": f"P{n:04d}", "text": t} for n, t in enumerate(ID_SOURCE.split("\n\n"), 1)]
+    found = [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs, ID_NAMES)]
+    assert found == ["B4"]  # narration; B3 only changes a particle
+    assert "B2" in [x["beat_id"] for x in fid.made_up_lines(ID_LINES, paragraphs)]  # without the names
+
+
+@pytest.mark.asyncio
+async def test_the_page_reads_the_names_of_a_source_with_ids(monkeypatch):
+    from app.api.routes import rc3_fidelity as route
+
+    async def download(key, **_):
+        return ID_SOURCE
+
+    async def get_run(project_id, run_id):
+        return {"source": {"s3Key": "k", "sourceRevision": "rev-2"}, "storyPack": {"entities": []}, "script": ID_LINES}
+
+    async def get_data(project_id):
+        return {"glossary": [{"name": name, "type": "CHARACTER", "variants": [{"id": i}]} for i, name in ID_NAMES.items()]}
+
+    stored = _contract([], [_point(refs=("P0003",))],
+                       story={"sourceRevision": "rev-2", "textDigest": fid.text_digest(ID_SOURCE)})
+    service = _made_up_service(stored)
+    service.get_run = get_run
+    monkeypatch.setattr(route, "get_rc3_run_service", lambda: service)
+    monkeypatch.setattr(route, "get_id_converter_service", lambda: SimpleNamespace(get_data=get_data))
+    monkeypatch.setattr(route, "download_text_object", download)
+    _allow_access(monkeypatch, route)
+    out = await route.get_rc3_fidelity("p", SimpleNamespace(uid="u1"), run_id="r")
+    assert [x["beat_id"] for x in out["madeUpLines"]] == ["B4"]
+
+
+SPOKEN_SOURCE = [
+    {"id": "P0001", "text": "“이 어미는 조금도 안 부끄러운데? 실수는 누구나 할 수 있는 거다.”"},
+    {"id": "P0002", "text": "“심장의 반만 달라고요. 친구에게 부탁할 거예요.”"},
+    {"id": "P0003", "text": "아이는 망가진 어미의 몸을 고칠 수 있을 거라 여긴 것이다."},
+]
+
+
+@pytest.mark.parametrize("line,warned", [
+    ("이 어미는 조금도 안 부끄러워. 실수는 누구나 할 수 있는 거란다.", False),  # other endings
+    ("친구에게 심장의 반만 달라고 부탁할 거예요.", False),  # two lines joined
+    ("친구에게 심장의 반만 달라고 해서 아픈 어머니를 고쳐 드릴 거예요.", True),  # the source's line with a made-up end
+    ("망가진 몸을 고칠 수 있어요.", True),  # narration
+    ("배신자다!", True),  # one word, and the source never says it
+])
+def test_only_a_line_that_adds_something_is_warned_about(line, warned):
+    assert bool(fid.made_up_lines(script(beat("B1", line, ["P0002"])), SPOKEN_SOURCE)) is warned
+
+
+def test_a_reworded_english_line_gives_no_warning():
+    source = [{"id": "P0001", "text": "“I never blamed you for anything, Leon.” He was the traitor in the palace."}]
+    lines = script(beat("B1", "Leon, I have never blamed you.", ["P0001"]), beat("B2", "The traitor is in the palace.", ["P0001"]))
+    assert [x["beat_id"] for x in fid.made_up_lines(lines, source)] == ["B2"]
