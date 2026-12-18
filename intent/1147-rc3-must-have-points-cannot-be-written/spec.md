@@ -51,7 +51,7 @@ Covers the intent's outcome 1. Outcomes 2 and 3 get their own specs.
 | D10 | The check | `REQUIRED_MOMENT_MISSING` is unchanged. | Checking the meaning is outcome 3. |
 | D11 | Number of points | No limit. The trial tries three at once. | Only one has been tested. |
 | D12 | Voice-over off | The panel says that a point found only in narration may not be possible without voice-over. Adding a point never turns voice-over on. | It is the PD's choice for each run, and it changes the audio. |
-| D13 | Made-up dialogue | When a run has must-have points, the page warns about each spoken line that is not in the source's own dialogue. It is advice: it blocks nothing and is not a check error. | With voice-over off, 1 of 5 trial scripts still made up a line, and nothing reported it. `DIALOGUE_INVENTED` does not catch it: it skips a beat whose cited paragraphs have no quote (fact 10). |
+| D13 | Made-up dialogue | When a run has must-have points, the page warns about each spoken line that is not in the source's own dialogue. It is advice: it blocks nothing and is not a check error. | With voice-over off, 1 of 5 trial scripts still made up a line, and nothing reported it. `DIALOGUE_INVENTED` does not catch it: it skips a beat whose cited paragraphs have no quote (fact 10). On sandbox it also happened once with voice-over allowed (question 6). |
 
 ## 4. The rule (wording confirmed 2026-12-16)
 
@@ -116,7 +116,8 @@ say something the source does not?
 
 **It passes when:**
 - no script in N1, W1 or S1 has new spoken dialogue made from narration (changed after the Part 4 result, question 5: at most
-  1 of 5 in N1, because the page warns about it (D13); still none in W1 and S1);
+  1 of 5 in N1, because the page warns about it (D13); still none in W1 and S1, which both had none. For the released feature,
+  a rare one with voice-over allowed is accepted too, question 6);
 - the point is clear in at least 4 of 5 scripts in W1, and in S1;
 - no voice-over in W1 or S1 says something the source does not;
 - every N1 script either makes the point clear or names it in `issues`.
@@ -136,3 +137,5 @@ Expected cost: 25 new scripts, 50 calls, about $2.10 at the $0.08 to $0.09 per s
 4. Should the must-have feature be on in production? Its setting there has not been checked. (Owner; needed before release)
 5. ~~With voice-over off, 02 may still sometimes make up a spoken line for a must-have point (1 of 5 in N1). Is that acceptable if
    the PD is warned about it (D13)?~~ Yes: rafiisakh-io, and joonghoshin-ux as passed on by rafiisakh-io (2026-12-16).
+6. ~~With voice-over allowed, 02 also made up a spoken line once on sandbox (1 of 5 runs; 0 of 15 in the trial). Is a rare one
+   acceptable there too, with the same warning (D13)?~~ Yes: rafiisakh-io (2026-12-18). The rule's text stays as it is.

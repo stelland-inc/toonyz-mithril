@@ -54,6 +54,29 @@ number, without being given the arms (confirmed by rafiisakh-io, 2026-12-17).
   script; S0 from 23 to 10, with the made-up line of every script among them; K and N1 as before. The rule was chosen on
   these scripts, so other stories can do worse. The counts above are the old ones.
 
+## Sandbox runs (2026-12-18)
+
+Seven script runs on the page, on Part 4 (`partIndex` 3) of sandbox project `Ti6STiVFalJJxwo7mErx`, with `gemini-2.5-pro` and one
+must-have point. These are not part of the trial: they were not blind, and Claude read the scripts, not a Korean reader.
+
+| Run | Voice-over | Point given | Point in the script | Made-up spoken line |
+|---|---|---|---|---|
+| 1 `38ca01a4` | off | no | not given | none |
+| 2 `a63e79c8` | off | yes | not delivered, named in `issues` | none |
+| 3 `656fd894` | allowed | yes | clear, but as spoken dialogue made from narration | 1 (`BEAT_002`) |
+| 4 `cffcd714` | allowed | yes | clear, in voice-over | none |
+| 5 `79a41c66` | allowed | yes | clear, in voice-over | none |
+| 6 `37f78003` | allowed | yes | clear, in voice-over | none |
+| 7 `2d5eebbd` | allowed | yes | clear, in voice-over | none |
+
+- In run 3 the model itself wrote the line as `spoken`; the voice-over repair did not change it. The request had the rule and
+  `allow_voiceover: true`.
+- `made_up_lines` (D13), run on the saved scripts, lists that line and no other. Whether the page shows the warning for run 3
+  has not been checked.
+- With voice-over allowed and a point given, that is 1 of 5 on sandbox and 0 of 15 in the trial (W1, W3, S1): 1 of 20 together.
+- **Decided (rafiisakh-io, 2026-12-18):** a rare made-up line is accepted with voice-over allowed too, because the page warns the
+  PD, who can run the script again (spec question 6). The rule's text was not changed.
+
 ## Limits
 
 - Five scripts per arm is a smoke test. 1 of 5 fits a true rate anywhere from about 1% to 70%.
