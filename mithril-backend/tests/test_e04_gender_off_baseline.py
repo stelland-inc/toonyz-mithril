@@ -18,6 +18,10 @@ approved gender in C-06's words. Everything else must stay exactly as the base m
 The fixture (``fixtures/e04_gender_off_baseline.json``) holds the SHA-256 of each part. Written with
 ``E04_GENDER_BASELINE_WRITE=<path>`` on a ``git archive`` of the base with only this file and the support's worlds
 added. Offline and $0.
+
+Recorded again on 2026-12-19 on a ``git archive`` of 4f458e939 (where the writer first gave the old file byte for byte)
+with only two deliberate changes copied in: ``model_text`` sends a Korean-only value as typed (owner decision), and the
+planning record's ``sent`` is a list of maps (Firestore refuses a list inside a list).
 """
 
 from __future__ import annotations

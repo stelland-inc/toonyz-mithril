@@ -54,7 +54,7 @@ def _render_brief(purposes: list[str], length_sec: int, timed: bool = False) -> 
 
 ACTIVE_RC3_MUSIC_BRIEF_PROMPT = PromptTemplate(
     id="rc3_music_brief",
-    version="v1",
+    version="v2",
     model=MODEL_NAME,
     _render=_render_brief,
     _hash_extra=(repr(RESPONSE_SCHEMA), str(MAX_PROMPT_CHARS), str(MAX_MOODS)),

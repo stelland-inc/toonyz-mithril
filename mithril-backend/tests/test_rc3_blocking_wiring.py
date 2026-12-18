@@ -74,7 +74,7 @@ BASE_LOCK = Path(__file__).parent / "fixtures" / "rc3_sc2_base_prompts_lock_8617
 # Base entries a later change bumped on purpose, with their new versions; every other base entry stays as SC-2 found it.
 # CD-104 (2026-12-08): the watcher of a dream, memory or vision, in the direction craft and take rules.
 CHANGED_LATER = {"rc3_direction_editor": "v3", "rc3_direction_editor_takes": "v3", "rc3_direction_reading": "v5",
-                 "rc3_direction_reading_source": "v5.source-v2"}
+                 "rc3_direction_reading_source": "v5.source-v2", "rc3_music_brief": "v2"}
 
 
 @pytest.fixture
