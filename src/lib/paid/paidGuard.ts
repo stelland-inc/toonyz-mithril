@@ -15,6 +15,7 @@
  * every confirmed request is recorded in `window.__MITHRIL_PAID_LOG__`.
  */
 
+import { withPlainServerErrors } from '@/lib/api/plainServerErrors';
 import { submitFailureText } from '@/lib/credits/refusal';
 import { matchPaidRequest, type PaidActionInfo } from './paidActions';
 
@@ -94,6 +95,8 @@ export function setPaidGuardMessages(next: PaidGuardMessages): void {
   messages = next;
 }
 const inFlight = new Set<string>();
+/** Work the person already said yes to (`askPaidAhead`): its request goes without a second dialog. */
+const granted = new Set<string>();
 let originalFetch: typeof fetch | null = null;
 
 function refusal(status: number, code: string, message: string): Response {
@@ -146,7 +149,7 @@ export function createGuardedFetch(base: typeof fetch): typeof fetch {
         update(entry, { state: 'cancelled' });
         return refusal(428, PAID_NO_CONFIRMER_CODE, messages.unconfirmed);
       }
-      const ok = await confirmer(info);
+      const ok = granted.has(info.dedupeKey) || (await confirmer(info));
       if (!ok) {
         update(entry, { state: 'cancelled' });
         return refusal(499, PAID_CANCELLED_CODE, messages.cancelled);
@@ -174,6 +177,7 @@ export function createGuardedFetch(base: typeof fetch): typeof fetch {
           throw error;
         }
       }
+      if (response.ok) granted.delete(info.dedupeKey);
       void readOutcome(response, entry);
       return response;
     } finally {
@@ -197,11 +201,27 @@ async function readOutcome(response: Response, entry: number): Promise<void> {
   }
 }
 
+/**
+ * Ask before work that leads up to a paid request and itself uses AI (a sheet's description is put into English before
+ * the sheet is drawn): nothing may run before the yes. `body` names the same item as the request that follows, which
+ * then goes without asking again. Null when the person said no; else call the returned function when the work is over,
+ * so an unused yes never covers a later press.
+ */
+export async function askPaidAhead(url: string, body: Record<string, unknown>): Promise<(() => void) | null> {
+  const info = matchPaidRequest(url, 'POST', JSON.stringify(body));
+  if (!info || typeof window === 'undefined' || !window.__mithrilPaidGuardInstalled__) return () => {};
+  if (!confirmer || !(await confirmer(info))) return null;
+  granted.add(info.dedupeKey);
+  return () => {
+    granted.delete(info.dedupeKey);
+  };
+}
+
 /** Wrap `window.fetch` once per page. Safe to call more than once. */
 export function installPaidFetchGuard(): void {
   if (typeof window === 'undefined' || window.__mithrilPaidGuardInstalled__) return;
   originalFetch = window.fetch.bind(window);
-  window.fetch = createGuardedFetch(originalFetch);
+  window.fetch = createGuardedFetch(withPlainServerErrors(originalFetch));
   window.__mithrilPaidGuardInstalled__ = true;
 }
 
@@ -213,6 +233,7 @@ export function isPaidGuardRefusal(code: unknown): boolean {
 /** Test hook: forget in-flight keys and the confirmer. */
 export function __resetPaidGuardForTests(): void {
   inFlight.clear();
+  granted.clear();
   confirmer = null;
   activity = [];
 }

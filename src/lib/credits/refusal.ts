@@ -99,6 +99,7 @@ export const FRIENDLY_CODE_KEYS: Record<string, TranslationKey> = {
   // Handoff P0-2: the server refuses a second start of work still running (rc3_running_guard).
   already_running: 'error_already_running',
   network_error: 'error_network',
+  backend_unreadable: 'error_server_problem',
 };
 
 /** A developer's line (fallbacks such as "Failed to submit RC3 frame job", HTTP codes, stack traces). */
@@ -106,6 +107,7 @@ export function looksTechnical(text: string): boolean {
   return (
     /^Failed to \w+/i.test(text) ||
     /^Unknown error\b/i.test(text) ||
+    /\bJSON\b|Internal Server Error|Bad Gateway/i.test(text) ||
     /\b(RC3|HTTP|status code|Traceback|Exception|TypeError|undefined|null)\b/.test(text) ||
     /\b[A-Z][A-Za-z]*Error\b/.test(text) ||
     /^[a-z]+(_[a-z]+)+$/.test(text.trim())
@@ -122,6 +124,11 @@ export function jobFailureText(error: unknown, language: Language = readStoredLa
   if (/quota|rate.?limit|\b429\b|too many requests|resource.?exhausted/i.test(text)) return translate('error_provider_quota', language);
   if (/timed? ?out|timeout|deadline exceeded/i.test(text)) return translate('error_provider_timeout', language);
   return looksTechnical(text) ? translate('error_job_failed_generic', language) : text;
+}
+
+/** The text of a "Not now" in the confirmation: the person's own choice, so a page shows no error for it. */
+export function saidNotNow(error: unknown): boolean {
+  return error === translate('paid_cancelled_notice', 'ko') || error === translate('paid_cancelled_notice', 'en');
 }
 
 /** A browser's own words for a request that never reached the server. */

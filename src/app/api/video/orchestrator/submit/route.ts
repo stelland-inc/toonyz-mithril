@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
@@ -201,7 +202,7 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       Sentry.captureException(error);
       return NextResponse.json(
-        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        unreadableBackend(responseText),
         { status: 502 }
       );
     }

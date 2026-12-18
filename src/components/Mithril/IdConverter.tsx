@@ -430,6 +430,10 @@ function IdConverterStage() {
     storySplitter.isLoading,
   ]);
 
+  // The stored story could not be read (not the same as no story): the reader says so and offers to try again, and the
+  // project file is not saved without its story.
+  const [storyUnread, setStoryUnread] = useState(false);
+
   // Reload data from Firestore with retry for eventual consistency
   const reloadData = useCallback(async (retryCount = 0, clearLoadingOnComplete = false, expectGlossary = false) => {
     if (!currentProjectId) return;
@@ -448,6 +452,7 @@ function IdConverterStage() {
 
         // Fetch text from S3 if textFileUrl exists, otherwise use legacy originalFullText
         let originalFullText = doc.originalFullText || "";
+        let unread = false;
         if (doc.textFileUrl) {
           try {
             // Use proxy to avoid CORS issues on Vercel deployment
@@ -455,13 +460,17 @@ function IdConverterStage() {
             const textResponse = await readStoredText(proxyUrl);
             if (textResponse.ok) {
               originalFullText = await textResponse.text();
+            } else {
+              unread = true;
             }
           } catch (fetchErr) {
+            unread = true;
             console.error("[IdConverter] reloadData - Error fetching text from S3:", fetchErr);
           }
         }
 
         const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc, preparedTextFetch()) : "";
+        setStoryUnread(unread);
         setState({
           fileName: doc.fileName,
           originalFullText,
@@ -660,6 +669,7 @@ function IdConverterStage() {
         if (doc) {
           // Fetch text from S3 if textFileUrl exists, otherwise use legacy originalFullText
           let originalFullText = doc.originalFullText || "";
+          let unread = false;
           if (doc.textFileUrl) {
             try {
               // Use proxy to avoid CORS issues on Vercel deployment
@@ -668,14 +678,17 @@ function IdConverterStage() {
               if (textResponse.ok) {
                 originalFullText = await textResponse.text();
               } else {
+                unread = true;
                 console.error("[IdConverter] Failed to fetch text from S3:", textResponse.status);
               }
             } catch (fetchErr) {
+              unread = true;
               console.error("[IdConverter] Error fetching text from S3:", fetchErr);
             }
           }
 
           const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc, preparedTextFetch()) : "";
+          setStoryUnread(unread);
           setState({
             fileName: doc.fileName,
             originalFullText,
@@ -1841,8 +1854,23 @@ function IdConverterStage() {
     [currentProjectId]
   );
 
+  const [retryingStory, setRetryingStory] = useState(false);
+  const retryStory = useCallback(async () => {
+    setRetryingStory(true);
+    setError(null);
+    try {
+      await reloadData();
+    } finally {
+      setRetryingStory(false);
+    }
+  }, [reloadData]);
+
   // Save project as JSON
   const saveProject = useCallback(() => {
+    if (storyUnread && !state.originalFullText) {
+      setError(t("story_reader_unread_no_file"));
+      return;
+    }
     const element = document.createElement("a");
     const file = new Blob([JSON.stringify(state, null, 2)], {
       type: "application/json",
@@ -1852,7 +1880,7 @@ function IdConverterStage() {
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
-  }, [state]);
+  }, [state, storyUnread, t]);
 
   // Upload type change handler - save to Firestore
   // Audit RC3-03: switching a novel that has episodes to one chapter replaces them with one part, so ask first.
@@ -1980,6 +2008,7 @@ function IdConverterStage() {
   // Some projects keep their story only as the prepared text (no original on this doc); read that then.
   const appliedText = state.originalFullText || convertedText;
   const readingPreparedText = !state.originalFullText && !!convertedText;
+  const showUnread = storyUnread && hasAppliedStory && !appliedText;
   const appliedCharCount = appliedText.length;
   const blockText = storySetupBlock && storySetupBlock !== "loading" ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
   const canContinue = storySetupBlock === null;
@@ -2477,8 +2506,14 @@ function IdConverterStage() {
               <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong">
                 <FileUp className="size-5" aria-hidden />
               </span>
-              <p className="text-small font-semibold text-ink">{t("story_reader_empty_title")}</p>
-              <p className="text-small text-ink-muted">{t("story_reader_empty_body")}</p>
+              <p className="text-small font-semibold text-ink">{t(showUnread ? "story_reader_unread_title" : "story_reader_empty_title")}</p>
+              <p className="text-small text-ink-muted">{t(showUnread ? "story_reader_unread_body" : "story_reader_empty_body")}</p>
+              {showUnread && (
+                <Button variant="secondary" size="sm" onClick={() => void retryStory()} disabled={retryingStory}>
+                  {retryingStory && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                  {t("error_try_again")}
+                </Button>
+              )}
             </div>
           }
         />

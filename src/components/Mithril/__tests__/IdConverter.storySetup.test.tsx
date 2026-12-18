@@ -1321,3 +1321,28 @@ describe("Story setup: asking the content language of an English story (#1122 R1
     nothingStarted();
   });
 });
+
+describe("Story setup: the stored story cannot be read", () => {
+  it("says so instead of 'No story yet', saves no project file without it, and opens it on a second try", async () => {
+    const served = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      broken && String(url).startsWith("/api/mithril/s3/proxy") ? new Response("{}", { status: 502 }) : served(url, init)
+    );
+    (loadConvertedText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("502")).mockRejectedValueOnce(new Error("502"));
+    const createObjectURL = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL }));
+    renderStage();
+
+    await screen.findByText(t("story_reader_unread_title"));
+    expect(screen.queryByText(t("story_reader_empty_title"))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("id_converter_save_project") }));
+    expect(await screen.findByText(t("story_reader_unread_no_file"))).toBeTruthy();
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: t("error_try_again") }));
+    await waitFor(() => expect(screen.queryByText(t("story_reader_unread_title"))).toBeNull());
+    expect(screen.queryByText(t("story_reader_unread_no_file"))).toBeNull();
+  });
+});

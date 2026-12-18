@@ -55,7 +55,7 @@ import { StoryboardSection } from "./StoryboardSection";
 import { approvalLabels, docVersions } from "../utils/revision";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
-import { jobFailureText } from "@/lib/credits/refusal";
+import { jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
 /** How many direction versions have a button of their own. */
 const SHOWN_VERSIONS = 3;
@@ -696,7 +696,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
       }
       // A start with a reason that was refused keeps the list on screen, with the reason why.
       if (!(reason && stopped)) setStep3Stop(null);
-      setSubmitError(step3RefusalText(response.code, t) ?? response.error ?? "");
+      setSubmitError(saidNotNow(response.error) ? null : step3RefusalText(response.code, t) ?? response.error ?? "");
       return;
     }
     setStep3Stop(null);

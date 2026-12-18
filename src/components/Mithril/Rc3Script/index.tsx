@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CircleStop, History, Play, Save, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
+import { Check, History, Play, Save, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
 import { Button, Checkbox, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
 import {
   Disclosure,
@@ -24,6 +24,8 @@ import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
+import { Rc3StopJob } from "./components/Rc3StopJob";
+import { saidNotNow } from "@/lib/credits/refusal";
 import { rc3NextBlock } from "../storySetup/stageCompletion";
 import {
   applySavedBrief,
@@ -350,7 +352,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       // Audit N3: a new story still being prepared, or a length beyond what a script may ask for (an older project's
       // saved length), is said in the producer's language.
       const refusal = submitRefusalKey(response.code);
-      setSubmitError(refusal ? t(refusal) : response.error ?? "");
+      setSubmitError(refusal ? t(refusal) : saidNotNow(response.error) ? null : response.error ?? "");
       return;
     }
     if (response.jobId) setSelectedRunId(response.jobId);
@@ -378,10 +380,16 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         <>
           {submitError && <span className="text-small text-status-failed">{submitError}</span>}
           {selectedRun?.status === "running" && (
-            <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
-              <CircleStop aria-hidden />
-              {t("rc3_script_cancel")}
-            </Button>
+            <Rc3StopJob
+              jobId={selectedRun.jobId}
+              status={selectedRun.status}
+              label={t("rc3_script_cancel")}
+              onStop={(jobId) => {
+                setSubmitError(null);
+                return cancelJob(jobId);
+              }}
+              testId="rc3-script-stop"
+            />
           )}
           {applyError && <span className="text-small text-status-failed">{t("rc3_script_apply_failed")}</span>}
           {briefDirty && (

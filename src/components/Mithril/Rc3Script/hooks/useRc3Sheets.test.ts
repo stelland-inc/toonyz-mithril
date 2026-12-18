@@ -119,6 +119,7 @@ import type { Rc3SheetWriteResult } from '../../services/firestore/rc3Sheets';
 import { rc3GenreLabel, submittedPrompt } from '../utils/sheetJobs';
 import { promptBasisOf, promptDescription } from '../utils/sheets';
 import { useRc3Sheets } from './useRc3Sheets';
+import { setPaidConfirmer } from '@/lib/paid/paidGuard';
 
 /** What a writer in `rc3Sheets.ts` returns for a landed image with no earlier entries. */
 const written = (imageRef: string, prompt: string | null, sheetDrawnAt: number, extra: Partial<Rc3SheetWriteResult> = {}) => ({
@@ -290,6 +291,25 @@ describe('useRc3Sheets', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body.prompt).toContain('A red-haired girl');
     expect(body.prompt).not.toContain('붉은 머리 소녀');
+  });
+
+  it('P0-1: "Not now" comes before the English copy: no AI call, no draw, and no error on the card', async () => {
+    m.getProps.mockResolvedValue([prop({ description: '붉은 머리 소녀' })]);
+    window.__mithrilPaidGuardInstalled__ = true;
+    const asked = vi.fn(async () => false);
+    const unregister = setPaidConfirmer(asked);
+    try {
+      const { result } = await mount();
+      const row = result.current.rows.find((r) => r.kind === 'character')!;
+      await act(() => result.current.draw(row));
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(m.translate).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(Object.values(result.current.states).map((state) => state.status)).toEqual(['idle']);
+    } finally {
+      unregister();
+      window.__mithrilPaidGuardInstalled__ = undefined;
+    }
   });
 
   it('#1097 D12: the pending record keeps the English copy the prompt used', async () => {

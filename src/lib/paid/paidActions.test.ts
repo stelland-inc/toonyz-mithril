@@ -20,7 +20,7 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     ['Step 3 design a voice', '/api/rc3-voice-bible/orchestrator', { action: 'design' }, 'voice_design'],
     ['Step 3 voice sample', '/api/rc3-voice-bible/orchestrator', { action: 'reference' }, 'voice_sample'],
     ['Step 3 speak a line', '/api/audio/tts/synthesize', {}, 'voice_sample'],
-    ['Step 3 face crops check', '/api/rc3-identity/crops', {}, 'picture_check'],
+    ['Step 3 face crops check', '/api/rc3-identity/crops', {}, 'picture_crop'],
     ['Step 3 read a place', '/api/rc3-places/read', {}, 'picture_check'],
     ['Step 4 make the direction', '/api/rc3-direction/orchestrator/submit', {}, 'direction'],
     ['Step 5 make the storyboard', '/api/rc3-storyboard/orchestrator/submit', {}, 'storyboard'],
@@ -31,7 +31,7 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     ['Step 7 make a music track', '/api/rc3-music/orchestrator/submit', {}, 'music'],
     ['Step 7 export (may lay paid sound)', '/api/rc3-cut/orchestrator/submit', {}, 'final_export'],
     ['Abilities: draw an effect picture', '/api/rc3-world/orchestrator', { action: 'abilities', decision: 'draw_effect' }, 'image_draw'],
-    ['Step 3: cut crops from a pinned picture', '/api/rc4-picture-pins/crops', { action: 'cut', force: true }, 'picture_check'],
+    ['Step 3: cut crops from a pinned picture', '/api/rc4-picture-pins/crops', { action: 'cut', force: true }, 'picture_crop'],
   ])('%s', (_label, path, body, kind) => {
     expect(post(path, body as Record<string, unknown>)).toBe(kind);
   });

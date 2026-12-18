@@ -27,6 +27,7 @@ export type PaidKind =
   | 'sheet_draw'
   | 'image_draw'
   | 'picture_check'
+  | 'picture_crop'
   | 'story_guide'
   | 'final_export';
 
@@ -39,6 +40,8 @@ export const PAID_ESTIMATE_USD = {
   music: 0.1,
   meaning_review: 0.1,
   story_guide: 0.1,
+  /** One cut of the face and detail pictures (rc4_picture_crops). */
+  picture_crop: 0.01,
   /** One keyframe (FRAME_USD). */
   frame: 0.17,
 } as const;
@@ -126,10 +129,15 @@ const RULES: Rule[] = [
       ['stateSheets', 'abilities', 'backgroundViews'].includes(String(b.action)) && /^draw(_|$)/.test(String(b.decision)),
   },
   { kind: 'image_draw', path: /^\/api\/rc3-bible\/views\/draw$/ },
-  { kind: 'picture_check', path: /^\/api\/rc3-identity\/crops$/ },
+  { kind: 'picture_crop', path: /^\/api\/rc3-identity\/crops$/, estimate: () => PAID_ESTIMATE_USD.picture_crop },
   // Step 3 approved crops: cutting reads the pinned picture with a paid vision call (rc4_picture_pins.cut_crops);
   // deciding on a cut and sending the whole picture are free.
-  { kind: 'picture_check', path: /^\/api\/rc4-picture-pins\/crops$/, when: (b) => b.action === 'cut' },
+  {
+    kind: 'picture_crop',
+    path: /^\/api\/rc4-picture-pins\/crops$/,
+    when: (b) => b.action === 'cut',
+    estimate: () => PAID_ESTIMATE_USD.picture_crop,
+  },
   { kind: 'picture_check', path: /^\/api\/rc3-places\/(read|people)$/ },
   { kind: 'story_guide', path: /^\/api\/series-video-guide(\/.*)?\/(generate|regenerate|submit)$/, estimate: () => PAID_ESTIMATE_USD.story_guide },
 ];

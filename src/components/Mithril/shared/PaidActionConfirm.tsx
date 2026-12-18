@@ -28,6 +28,7 @@ export const PAID_KIND_KEYS: Record<PaidKind, TranslationKey> = {
   sheet_draw: "paid_kind_sheet_draw",
   image_draw: "paid_kind_image_draw",
   picture_check: "paid_kind_picture_check",
+  picture_crop: "paid_kind_picture_crop",
   story_guide: "paid_kind_story_guide",
   final_export: "paid_kind_final_export",
 };

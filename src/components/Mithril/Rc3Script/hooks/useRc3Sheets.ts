@@ -73,6 +73,7 @@ import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } 
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
 import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import { readStoredLanguage, submitFailureText } from '@/lib/credits/refusal';
+import { askPaidAhead } from '@/lib/paid/paidGuard';
 
 /**
  * RC3 sheets step (#991 D7). Creates the prop / background entries the approved script names,
@@ -1280,7 +1281,18 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       }
       drawingRef.current.add(key);
       setState(key, { status: 'generating' });
+      let release: (() => void) | null = null;
       try {
+        // Handoff P0-1: the English copy below is an AI call too, so the yes comes before it, not before the drawing only.
+        const place = rowAtClick.kind === 'background';
+        release = await askPaidAhead(
+          place ? '/api/generate_bg_sheet/generate-image' : '/api/prop-design/orchestrator/submit',
+          { projectId, ...(place ? { backgroundId: rowAtClick.docId } : { propId: rowAtClick.docId }) }
+        );
+        if (!release) {
+          setState(key, { status: 'idle' });
+          return;
+        }
         // A prompt or description edit still saving must land first (see `pendingRef`), and an Accept of the prompt
         // guard's suggestion still running (S3-004b fix pass B1), so the draw sends the text the card ends with.
         await Promise.allSettled([...acceptsRef.current]);
@@ -1317,6 +1329,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           ...(err instanceof PersonGuardError && err.nothingLeft && { personNothingLeft: true }),
         });
       } finally {
+        release?.();
         drawingRef.current.delete(key);
       }
     },

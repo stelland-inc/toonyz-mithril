@@ -5,6 +5,7 @@ import {
   PAID_DUPLICATE_CODE,
   PAID_NO_CONFIRMER_CODE,
   __resetPaidGuardForTests,
+  askPaidAhead,
   createGuardedFetch,
   setPaidConfirmer,
 } from './paidGuard';
@@ -161,5 +162,44 @@ describe('paid activity (handoff 4.2)', () => {
     await expect(first).rejects.toThrow('offline');
     expect(getPaidActivity()[0].state).toBe('unknown');
     off();
+  });
+});
+
+describe('asking before AI work that leads up to a paid request', () => {
+  const url = '/api/prop-design/orchestrator/submit';
+  const item = { projectId: 'p', propId: 'x' };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks once: the request that follows goes without a second dialog, the next press asks again', async () => {
+    vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
+    const confirm = vi.fn(async () => true);
+    setPaidConfirmer(confirm);
+    const guarded = createGuardedFetch(vi.fn(async () => ok()));
+    const release = await askPaidAhead(url, item);
+    expect(release).toBeTypeOf('function');
+    await guarded(url, post({ ...item, prompt: 'written after the yes' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    await guarded(url, post(item));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('covers only the item asked for, and nothing once released', async () => {
+    vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
+    const confirm = vi.fn(async () => true);
+    setPaidConfirmer(confirm);
+    const guarded = createGuardedFetch(vi.fn(async () => ok()));
+    const release = await askPaidAhead(url, item);
+    await guarded(url, post({ ...item, propId: 'y' }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    release?.();
+    await guarded(url, post(item));
+    expect(confirm).toHaveBeenCalledTimes(3);
+  });
+
+  it('is a no when the person says no or nothing can ask', async () => {
+    vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
+    expect(await askPaidAhead(url, item)).toBeNull();
+    setPaidConfirmer(async () => false);
+    expect(await askPaidAhead(url, item)).toBeNull();
   });
 });

@@ -6720,6 +6720,11 @@ export const TRANSLATIONS = {
   rc3_sheet_err_no_image: { ko: "그림이 만들어지지 않았습니다. 다시 그려 주세요.", en: "No picture came back. Draw it again." },
   story_setup_split_save_failed: { ko: "설정을 저장하지 못해서 에피소드를 나누지 않았습니다. 에피소드 만들기를 다시 눌러 주세요.", en: "The settings could not be saved, so the story was not split. Press Create episodes again." },
   error_action_failed_generic: { ko: "요청이 처리되지 않았습니다. 다시 시도해 주세요.", en: "That did not go through. Try again." },
+  error_server_problem: { ko: "서버에 문제가 생겼습니다. 잠시 후 다시 시도해 주세요.", en: "The server had a problem. Please try again in a moment." },
+  story_reader_unread_title: { ko: "원작을 불러오지 못했습니다", en: "Your story could not be opened" },
+  story_reader_unread_body: { ko: "이 프로젝트에는 원작이 있지만 지금은 글을 열 수 없습니다. 다시 시도해 주세요. 계속 안 되면 원작을 다시 올려 주세요.", en: "This project has a story, but its text can't be opened right now. Try again. If it keeps failing, add the story again." },
+  story_reader_unread_no_file: { ko: "원작을 불러오지 못해 프로젝트 파일을 저장하지 않았습니다. 원작을 다시 불러온 뒤 저장해 주세요.", en: "The project file was not saved, because the story could not be opened. Load the story again, then save." },
+  paid_kind_picture_crop: { ko: "얼굴·세부 그림 잘라내기", en: "Cut out the face and detail pictures" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
