@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadRc3Config, RC3_CONFIG_RETRY_DELAYS_MS, resetRc3ConfigForTests, useRc3Config } from './useRc3Config';
+import { loadRc3Config, RC3_CONFIG_RETRY_DELAYS_MS, resetRc3ConfigForTests, useRc3Config, useRc3ProjectConfig } from './useRc3Config';
 
 // S3-007 R-M1 (owner decision of 2026-11-24): a failed config read is tried again a bounded number of times.
 const CONFIG = { qualityProfile: 'rc3.v4', reviewOverride: false, workflowContract: false, exportContract: false, providerReadiness: false };
@@ -147,5 +147,33 @@ describe('useRc3Config: reading the server switches again after a failure', () =
     await wait(10 * 60_000);
     expect(configReads()).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('useRc3ProjectConfig: the room page is opened project by project', () => {
+  const answers = (listed: string[]) =>
+    fetchMock.mockImplementation(async (url: string) => {
+      const id = new URL(url, 'http://x').searchParams.get('projectId');
+      return { ok: true, status: 200, json: async () => ({ ...CONFIG, roomRecords: id === null || listed.includes(id) }) };
+    });
+
+  it('keeps the place tools where the room page is not opened', async () => {
+    answers(['p1']);
+    const hook = renderHook(({ id }) => useRc3ProjectConfig(id), { initialProps: { id: 'p2' } });
+    await flush();
+    await flush();
+    expect(hook.result.current?.roomRecords).toBe(false);
+    hook.rerender({ id: 'p1' });
+    await flush();
+    expect(hook.result.current?.roomRecords).toBe(true);
+    expect(hook.result.current?.qualityProfile).toBe('rc3.v4');
+  });
+
+  it('asks nothing more where the room page is off for everyone', async () => {
+    fetchMock.mockResolvedValue(ok());
+    const hook = renderHook(() => useRc3ProjectConfig('p1'));
+    await flush();
+    expect(hook.result.current).toEqual(CONFIG);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
