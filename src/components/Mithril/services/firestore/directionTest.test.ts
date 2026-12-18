@@ -4,6 +4,7 @@ vi.mock('@/lib/firestore', () => ({ db: {} }));
 
 const wheres: Array<[string, string, unknown]> = [];
 let emit: (snap: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => void = () => {};
+let fail: (e: Error) => void = () => {};
 
 vi.mock('firebase/firestore', () => ({
   collection: (_db: unknown, name: string) => ({ name }),
@@ -12,8 +13,9 @@ vi.mock('firebase/firestore', () => ({
     return { f, op, v };
   },
   query: (c: unknown, ...rest: unknown[]) => ({ c, rest }),
-  onSnapshot: (_q: unknown, cb: typeof emit) => {
+  onSnapshot: (_q: unknown, cb: typeof emit, onErr: (e: Error) => void) => {
     emit = cb;
+    fail = onErr;
     return () => {};
   },
 }));
@@ -49,5 +51,15 @@ describe('subscribeToDirectionTestJobs', () => {
       ],
     });
     expect(cb.mock.calls[0][0].map((j: { id: string }) => j.id)).toEqual(['new', 'mid', 'old']);
+  });
+
+  it('reports a listener error to the caller', () => {
+    const onError = vi.fn();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    subscribeToDirectionTestJobs('u1', () => {}, onError);
+    const err = new Error('permission-denied');
+    fail(err);
+    expect(onError).toHaveBeenCalledWith(err);
+    log.mockRestore();
   });
 });

@@ -6393,6 +6393,10 @@ export const TRANSLATIONS = {
   direction_test_error_generic: { ko: "요청을 보내지 못했습니다. 다시 시도해 주세요.", en: "Couldn't send the request. Please try again." },
   direction_test_image_read_failed: { ko: "이미지를 읽지 못했습니다.", en: "Couldn't read that image." },
   direction_test_by_user: { ko: "작성자 {id}", en: "By {id}" },
+  direction_test_generating_hint: { ko: "영상을 만드는 중입니다. 몇 분 걸릴 수 있어요.", en: "Making the clip. This can take a few minutes." },
+  direction_test_failed_no_detail: { ko: "영상을 만들지 못했습니다. 다시 시도해 주세요.", en: "The clip could not be made. Please try again." },
+  direction_test_cancelled: { ko: "취소됨", en: "Cancelled" },
+  direction_test_list_stopped: { ko: "목록이 더 이상 갱신되지 않습니다. 페이지를 새로고침해 주세요.", en: "The list stopped updating. Reload the page." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

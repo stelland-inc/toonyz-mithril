@@ -5,12 +5,15 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 import type { JobQueueDocument } from '../services/firestore/jobQueue';
 
 let push: (jobs: JobQueueDocument[]) => void = () => {};
-const subscribe = vi.fn((_uid: string | null, cb: (jobs: JobQueueDocument[]) => void) => {
+let stop: () => void = () => {};
+const subscribe = vi.fn((_uid: string | null, cb: (jobs: JobQueueDocument[]) => void, onError?: () => void) => {
   push = cb;
+  stop = onError ?? (() => {});
   return () => {};
 });
 vi.mock('../services/firestore/directionTest', () => ({
-  subscribeToDirectionTestJobs: (uid: string | null, cb: (jobs: JobQueueDocument[]) => void) => subscribe(uid, cb),
+  subscribeToDirectionTestJobs: (uid: string | null, cb: (jobs: JobQueueDocument[]) => void, onError?: () => void) =>
+    subscribe(uid, cb, onError),
 }));
 
 import TryList from './TryList';
@@ -37,12 +40,38 @@ describe('TryList', () => {
         <TryList userId="u1" isAdmin={false} />
       </LanguageProvider>
     );
-    expect(subscribe).toHaveBeenLastCalledWith('u1', expect.any(Function));
+    expect(subscribe).toHaveBeenLastCalledWith('u1', expect.any(Function), expect.any(Function));
     act(() => push([job({})]));
     expect(screen.getAllByTestId('direction-test-try')).toHaveLength(1);
     expect(screen.queryByTestId('try-video')).toBeNull();
+    expect(screen.getByTestId('try-generating')).toBeTruthy();
     act(() => push([job({ status: 'completed', video_url: 'https://cdn/v.mp4' })]));
     expect(screen.getByTestId('try-video').getAttribute('src')).toBe('https://cdn/v.mp4');
+    expect(screen.queryByTestId('try-generating')).toBeNull();
+  });
+
+  it('shows the error of a failed try, or a fallback when it has none', () => {
+    render(
+      <LanguageProvider>
+        <TryList userId="u1" isAdmin={false} />
+      </LanguageProvider>
+    );
+    act(() => push([job({ status: 'failed', error_message: 'provider said no' })]));
+    expect(screen.getByTestId('try-error').textContent).toContain('provider said no');
+    expect(screen.queryByTestId('try-generating')).toBeNull();
+    act(() => push([job({ status: 'failed', error_message: undefined })]));
+    expect(screen.getByTestId('try-error').textContent).not.toBe('');
+  });
+
+  it('says so when the live list stops', () => {
+    render(
+      <LanguageProvider>
+        <TryList userId="u1" isAdmin={false} />
+      </LanguageProvider>
+    );
+    expect(screen.queryByTestId('try-list-stopped')).toBeNull();
+    act(() => stop());
+    expect(screen.getByTestId('try-list-stopped')).toBeTruthy();
   });
 
   it('subscribes without a user filter for an admin and names other authors', () => {
@@ -51,7 +80,7 @@ describe('TryList', () => {
         <TryList userId="admin1" isAdmin />
       </LanguageProvider>
     );
-    expect(subscribe).toHaveBeenLastCalledWith(null, expect.any(Function));
+    expect(subscribe).toHaveBeenLastCalledWith(null, expect.any(Function), expect.any(Function));
     act(() => push([job({ user_id: 'other' })]));
     expect(screen.getByTestId('direction-test-try').textContent).toContain('other');
   });
