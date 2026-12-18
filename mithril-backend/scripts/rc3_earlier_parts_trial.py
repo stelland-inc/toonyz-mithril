@@ -190,7 +190,10 @@ def counts(data: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def write_results(out: Path, data: dict[str, Any], runs: dict[str, dict[str, Any]], seed: int | None = None) -> None:
+def write_results(
+    out: Path, data: dict[str, Any], runs: dict[str, dict[str, Any]], seed: int | None = None,
+    items: tuple[str, ...] = ITEMS,
+) -> None:
     """The numbered scripts in random order, the scoring sheet, and, apart from them, the key and the counts."""
     if (out / "key.json").exists():
         return  # the order is drawn once; a filled-in sheet is never replaced
@@ -204,8 +207,8 @@ def write_results(out: Path, data: dict[str, Any], runs: dict[str, dict[str, Any
         (folder / f"{number:02d}.md").write_text(runs[name]["views"]["screenplay"] + "\n", encoding="utf-8")
     with (folder / "scoring.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["script", *ITEMS, "note"])
-        writer.writerows([number, *[""] * (len(ITEMS) + 1)] for number in key)
+        writer.writerow(["script", *items, "note"])
+        writer.writerows([number, *[""] * (len(items) + 1)] for number in key)
     _write(out / "counts.json", {name: counts(data, run) for name, run in sorted(runs.items())})
     _write(out / "key.json", key)
 
@@ -221,10 +224,10 @@ def _spent(ledger: Path) -> float:
 
 async def run_all(
     data: dict[str, Any], out: Path, *, provider: Any, api_key: str, max_usd: float, repeats: int = REPEATS,
-    say: Any = print, arms: Any = None, run_one: Any = None,
+    say: Any = print, arms: Any = None, run_one: Any = None, items: tuple[str, ...] = ITEMS,
 ) -> bool:
-    """Every run not done yet. True when all are done and the scorer's files are written. ``arms`` and ``run_one`` let
-    another trial (``rc3_key_point_trial``) use the same budget, resume and files."""
+    """Every run not done yet. True when all are done and the scorer's files are written. ``arms``,
+    ``run_one`` and ``items`` let another trial (``rc3_key_point_trial``) use the same budget, resume and files."""
     from app.core.rc3_switches import ScriptSwitches
     from app.workers.handlers.rc3_calls import RunStoppedError
     from scripts.rc3_eval.limits import AdaptiveLimiter, Budget, Limits
@@ -278,7 +281,7 @@ async def run_all(
     if len(done) < len(files):
         say(f"{len(done)} of {len(files)} runs are done; run again to finish")
         return False
-    write_results(out, data, done)
+    write_results(out, data, done, items=items)
     return True
 
 
@@ -303,14 +306,16 @@ def plan(data: dict[str, Any], repeats: int = REPEATS) -> dict[str, Any]:
 # --- the decision ---------------------------------------------------------------------------------------------------
 
 
-def read_marks(sheet: list[dict[str, str]], key: dict[str, str]) -> list[tuple[str, dict[str, bool]]]:
+def read_marks(
+    sheet: list[dict[str, str]], key: dict[str, str], items: tuple[str, ...] = ITEMS
+) -> list[tuple[str, dict[str, bool]]]:
     """Each script's arm and marks (True: pass). Refuses a sheet that is not complete."""
     out = []
     seen = {row["script"].strip().zfill(2) for row in sheet}
     if seen != set(key) or len(sheet) != len(key):
         raise SystemExit("scoring.csv does not have one row for each script")
     for row in sheet:
-        marks = {item: (row.get(item) or "").strip().lower() for item in ITEMS}
+        marks = {item: (row.get(item) or "").strip().lower() for item in items}
         unclear = [item for item, mark in marks.items() if mark not in ("pass", "fail")]
         if unclear:
             raise SystemExit(f"script {row['script']}: write pass or fail for {', '.join(unclear)}")
@@ -318,12 +323,14 @@ def read_marks(sheet: list[dict[str, str]], key: dict[str, str]) -> list[tuple[s
     return out
 
 
-def decide(sheet: list[dict[str, str]], key: dict[str, str], all_runs: list[str]) -> dict[str, Any]:
+def decide(
+    sheet: list[dict[str, str]], key: dict[str, str], all_runs: list[str], items: tuple[str, ...] = ITEMS
+) -> dict[str, Any]:
     """Spec §6's rule. A blocked run wrote no script: it does not pass, and it repeated nothing."""
     passed = dict.fromkeys(ARMS, 0)
     again = dict.fromkeys(ARMS, 0)
     runs = {arm: sum(1 for name in all_runs if name[0] == arm) for arm in ARMS}
-    for arm, marks in read_marks(sheet, key):
+    for arm, marks in read_marks(sheet, key, items):
         passed[arm] += all(marks.values())
         again[arm] += not marks[NOT_AGAIN]
     helps = {arm: passed[arm] >= passed["A"] + MARGIN and again[arm] <= again["A"] for arm in ("B", "C")}
