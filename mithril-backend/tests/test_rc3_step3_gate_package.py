@@ -182,7 +182,9 @@ def test_every_importer_of_the_package_is_a_planning_reader_pinned_above_or_a_kn
     # CD-103 fix pass: the Voice Bible's script drafts read only the package's ``lookup`` (which IDs one record holds),
     # never its roles, kinds or texts, and send nothing to a model.
     known = {"core/rc3_step3_gate.py", "services/rc3_step3_gate.py", "api/routes/rc3_step3_records.py",
-             "workers/handlers/rc3_voices.py"}
+             "workers/handlers/rc3_voices.py",
+             # G1a (2026-12-19): the people-only check reads the role to leave extras out; it sends nothing to a model.
+             "core/rc4_cast_gate.py"}
     assert users <= pinned | known, users - pinned - known
 
 

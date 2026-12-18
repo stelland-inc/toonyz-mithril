@@ -98,6 +98,7 @@ from app.core import rc3_step3_access as access
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_records as records
 from app.core import rc3_step3_versions as versions
+from app.core import rc4_picture_pins as picture_pins
 
 SCHEMA = "rc3.step3.package.v2"
 # Stored by E-03 before the A-19 amendment (E-04b): no ``roles`` or ``kinds``; read as role and kind unknown.
@@ -410,7 +411,8 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
         out_scenes[scene_id] = {"cited": [f"P{n:04d}" for n in cited], "cast": cast}
 
     pins = {"records": {key: {"version": e["version"], "digest": e["digest"]} for key, e in entries.items()},
-            "sheets": {key: {**{s: st["sheet"] for s, st in e["states"].items() if st["sheet"] is not None},
+            # A version without a card of its own is drawn on the card of the age it changes (``sheet_of``).
+            "sheets": {key: {**{s: sheet for s in e["states"] if (sheet := picture_pins.sheet_of(e, s)) is not None},
                              **({"record": e["sheet"]} if e.get("sheet") is not None else {})}
                        for key, e in entries.items()},
             "rooms": None}

@@ -566,6 +566,31 @@ async def test_on_05_is_sent_approved_looks_last_with_its_block(monkeypatch):
         ["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
 
 
+def test_05_reads_the_approved_look_in_place_of_the_sheets_older_description():
+    """G9 (audit 2026-12-19): never two answers about one person; places, objects and people with no look are as they were."""
+    looks = {"scenes": [{"scene_id": "S1", "people": [{"ids": ["C_A"], "look": "hair cut short"},
+                                                       {"ids": ["C_B"], "look": "wearing a coat"}]},
+                        {"scene_id": "S2", "people": [{"ids": ["C_A"], "look": "hair cut short"},
+                                                       {"ids": ["C_B"], "look": "wearing pyjamas"}]}]}
+    assets = [{"asset_id": i, "kind": "character", "description": f"old {i}"} for i in ("CHAR:C_A", "CHAR:C_B", "CHAR:C_C")]
+    assets.append({"asset_id": "BG:C_A", "kind": "background", "description": "a room"})
+    kept = copy.deepcopy(assets)
+    sent = {a["asset_id"]: a["description"] for a in P.assets_with_looks(assets, looks)}
+    assert sent == {"CHAR:C_A": "hair cut short", "CHAR:C_B": "", "CHAR:C_C": "old CHAR:C_C", "BG:C_A": "a room"}
+    assert assets == kept  # the stored direction's assets are never changed
+
+
+@pytest.mark.asyncio
+async def test_on_the_storyboard_job_sends_those_descriptions(monkeypatch):
+    real, seen = P.assets_with_looks, []
+    monkeypatch.setattr(P, "assets_with_looks", lambda assets, looks: seen.append(looks) or real(
+        [*assets, {"asset_id": "CHAR:C_MIRA", "description": "an old coat"}], looks))
+    _, job = await base.storyboard_requests(monkeypatch, "storyboard_records_on", on=ON)
+    user = _user(job.sent[0])
+    assert seen == [user[P.STORYBOARD_FIELD]]
+    assert user["assets"][-1] == {"asset_id": "CHAR:C_MIRA", "description": "wearing a green apron"}
+
+
 @pytest.mark.asyncio
 async def test_on_the_room_block_comes_before_the_step3_block(monkeypatch):
     _, job = await base.storyboard_requests(monkeypatch, "storyboard_room_records_on", on=ON)

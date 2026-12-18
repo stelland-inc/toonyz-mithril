@@ -221,6 +221,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_shot_contract.py::_people": (CONSUMER, None, "the spec's visible cast and the staged performances"),
     C + "rc4_shot_contract.py::_walk_door_states": (CONSUMER, None, "shot_facts' doors through CD-109's mapping"),
     C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "the scene graph's names, then prompt_findings"),
+    "app/services/rc4_cast_gate.py::shots": (CONSUMER, None, "_spec, per shot (G1a: the people-only check)"),
+    "app/services/rc4_cast_gate.py::_spec": (CONSUMER, None, "shot_spec, dispatched (who staging has in the shot)"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
     "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),

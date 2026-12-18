@@ -42,7 +42,7 @@ import { CharacterCardsBar } from '../components/CharacterCardsBar';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
 import { usePicturePins } from '../hooks/usePicturePins';
 import { useStep3Impact } from '../hooks/useStep3Impact';
-import { newerApprovedVersion } from '../utils/step3Downstream';
+import { newerApprovedVersion, sheetOfOtherVersion } from '../utils/step3Downstream';
 import { step3EffectsOf, type Step3DirectionState } from '@/lib/rc4/step3Impact';
 import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { alikeNotes } from '../utils/step3AlikeNotes';
@@ -51,7 +51,7 @@ import { useExpertMode } from '@/features/app/hooks';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { ConnectedPlaces } from '../components/ConnectedPlaces';
-import { personViews } from '../utils/step3Records';
+import { personViews, textIn } from '../utils/step3Records';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -836,6 +836,17 @@ export default function Rc3SheetsStep() {
                                   version: String(drawnFromRecordVersion(row.currentDraw)),
                                   now: String(now),
                                 })}
+                              </p>
+                            );
+                          })()}
+                          {!generating && row.kind === 'character' && row.docId && (() => {
+                            // The picture shows another version of this person than the episode uses (long hair, not cut).
+                            const other = sheetOfOtherVersion(recordList?.records ?? [], step3Cast, row.docId, row.currentDraw?.fromRecord?.source);
+                            return other === null ? null : (
+                              <p className="mt-1 text-xs text-status-draft" data-testid={`sheet-current-version-${row.id}`}>
+                                {other.drawn
+                                  ? interpolate(t('rc3_s3_sheet_other_version'), { drawn: textIn(other.drawn.label, language), used: textIn(other.used.label, language) })
+                                  : interpolate(t('rc3_s3_sheet_version_not_drawn'), { used: textIn(other.used.label, language) })}
                               </p>
                             );
                           })()}

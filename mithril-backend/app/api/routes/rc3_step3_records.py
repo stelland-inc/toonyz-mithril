@@ -416,9 +416,11 @@ def new_outfit_key(record_key: str, request_id: str) -> str:
     return f"{readiness.OUTFIT_PREFIX}{digest[:12]}"
 
 
-def outfit_ops(op: dict[str, Any], record_key: str, request_id: str) -> list[dict[str, Any]]:
-    """CC-5: the Store's operations for one version the page adds: the state, then what differs in it (``outfit``, or each
-    field of ``look``) as the owner's design. Anything else in it is refused, as is a version that is not one (422)."""
+def outfit_ops(op: dict[str, Any], record_key: str, request_id: str,
+               cards: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """CC-5: the Store's operations for one version the page adds: the state, the sheet card of the age it changes
+    (``cards``, by state: its picture is drawn on that card), then what differs in it (``outfit``, or each field of
+    ``look``) as the owner's design. Anything else in it is refused, as is a version that is not one (422)."""
     look = op.get(_LOOK, {_OUTFIT_TEXT: op[_OUTFIT_TEXT]} if _OUTFIT_TEXT in op else {})
     if not _OUTFIT_FIELDS <= set(op) <= _OUTFIT_FIELDS | {_OUTFIT_TEXT, _LOOK} or {_OUTFIT_TEXT, _LOOK} <= set(op) or (
             op["kind"] not in _VERSION_KINDS) or not (
@@ -428,15 +430,27 @@ def outfit_ops(op: dict[str, Any], record_key: str, request_id: str) -> list[dic
         raise _refused("operation", "The page can only add a version to an age, with its name and what differs", 422)
     key = new_outfit_key(record_key, request_id)
     made = [{"op": OUTFIT_OPERATION, **readiness.outfit_state(key, op["modifies"], op["label"], op["kind"])}]
+    if (cards or {}).get(op["modifies"]):
+        made.append({"op": "sheet", "cardId": cards[op["modifies"]], "stateKey": key})
     for field, text in look.items():
         item = "[+]" if field in records.APPEARANCE_LISTS else ""
         made.append({"op": "design", "where": f"states.{key}.{field}{item}", "text": text})
     return made
 
 
-def change_request(body: Step3ChangeRequest) -> bytes:
+async def base_cards(root: str, body: Step3ChangeRequest) -> dict[str, str]:
+    """The sheet card of each state of the record, read only when the page adds a version; {} when it cannot be read (the
+    version is then drawn on the card of its age all the same: ``rc4_picture_pins.sheet_of``)."""
+    if not outfit_states_on() or not any(op.get("op") == OUTFIT_OPERATION for op in body.ops):
+        return {}
+    read = await read_for_page(root, body.record_key)
+    content = versions.current(read.history) if read.history and not read.stored_errors else {}
+    return {s["stateKey"]: s["sheet"]["cardId"] for s in content.get("states") or [] if s.get("sheet")}
+
+
+def change_request(body: Step3ChangeRequest, cards: dict[str, str] | None = None) -> bytes:
     """The Store's ``change`` request, as bytes. Only the PD's own operations; who asks and when are never in it. CC-5:
-    with the outfit switch, one outfit added to an age (``outfit_ops``)."""
+    with the outfit switch, one outfit added to an age (``outfit_ops``; ``cards``: ``base_cards``)."""
     outfits = outfit_states_on()
     ops: list[dict[str, Any]] = []
     added = 0
@@ -446,7 +460,7 @@ def change_request(body: Step3ChangeRequest) -> bytes:
             added += 1
             if added > 1:
                 raise _refused("operation", "Add one version at a time", 422)
-            ops += outfit_ops(op, body.record_key, body.request_id)
+            ops += outfit_ops(op, body.record_key, body.request_id, cards)
             continue
         if name not in PAGE_OPERATIONS:
             raise _refused("operation", "The page can only type, accept, reject or settle a value",
@@ -472,7 +486,7 @@ def answered(result: store_module.StoreResult) -> dict:
 @router.post("/change")
 async def change_record(body: Step3ChangeRequest, user: AuthenticatedUser) -> dict:
     root = await _allowed(body.project_id, user, write=True)
-    raw = change_request(body)
+    raw = change_request(body, await base_cards(root, body))
     return answered(await get_store().submit(raw, root=root, by=writer(user)))
 
 

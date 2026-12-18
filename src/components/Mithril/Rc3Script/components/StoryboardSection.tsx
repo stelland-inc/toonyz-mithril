@@ -111,6 +111,7 @@ const FRAME_STATUS_KEYS: Record<Rc3FrameStatus, TranslationKey> = {
 };
 
 const STYLE_SOURCE_KEYS: Record<Rc3ImageSettings["stylePromptSource"], TranslationKey> = {
+  project: "rc3_storyboard_source_project",
   imageGen: "rc3_storyboard_source_imageGen",
   brief: "rc3_storyboard_source_brief",
 };

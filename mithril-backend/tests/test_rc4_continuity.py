@@ -324,7 +324,11 @@ async def test_continuity_and_allocation_reach_the_editor_pass(env, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_a_direction_acting_note_that_knows_too_early_is_a_warning(env, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("edit", [None, "fixes", "leaves"])
+async def test_a_direction_acting_note_that_knows_too_early_is_a_warning(env, monkeypatch, edit):  # noqa: F811
+    """With the editor pass (audit G6, 2026-12-19) the editor is told it, and what it fixed is no longer a warning."""
+    from tests.test_rc3_direction_editor import EDITOR_VERSION, _edited
+
     plan = make_plan([
         {"id": "B001", "role": "setup", "importance": "major", "sec": 4, "scene": "SC1", "chars": ["p1"]},
         {"id": "B002", "role": "climax", "importance": "critical", "sec": 4, "scene": "SC2", "deps": ["B001"],
@@ -341,9 +345,24 @@ async def test_a_direction_acting_note_that_knows_too_early_is_a_warning(env, mo
     script["scenes"].append(later)
     env.runs.run["script"] = script
     reply = direction_reply()
-    reply["payload"]["shots"][0]["acting"][0]["instruction"] = "안도하지만, the helper betrayed the hero and he knows."
-    await _process(env, [reply])
+    too_early = "안도하지만, the helper betrayed the hero and he knows."
+    reply["payload"]["shots"][0]["acting"][0]["instruction"] = too_early
+    if edit is None:
+        await _process(env, [reply])
+    else:
+        env.runs.doc["directionEditor"] = EDITOR_VERSION
+        second = _edited()
+        if edit == "leaves":
+            second["payload"]["shots"][0]["acting"][0]["instruction"] = too_early
+        await _process(env, [reply, second])
+        told = json.loads(env.provider.calls[1]["prompt"])["code_found"]
+        assert [f["shot_id"] for f in told if f["code"] == continuity.KNOWLEDGE_BEFORE_LEARNED] == [
+            env.runs.doc["direction"]["shots"][0]["shot_id"]]
+        assert env.runs.doc["editorPass"]["outcome"] == "edited"
     warnings = env.runs.doc["continuity"]["warnings"]
+    if edit == "fixes":
+        assert warnings == []
+        return
     assert [(w["code"], w["detail"]["source"]) for w in warnings] == [
         (continuity.KNOWLEDGE_BEFORE_LEARNED, "direction")]
     assert not any("KNOWLEDGE" in code for code in env.runs.doc["checkErrors"])  # advice, never a check error

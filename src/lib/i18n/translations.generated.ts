@@ -6808,6 +6808,9 @@ export const TRANSLATIONS = {
   rc3_cards_progress: { ko: "{total}장 중 {done}장 승인", en: "{done} of {total} approved" },
   rc3_cards_older: { ko: "지금 카드보다 먼저 그려진 그림: {n}장. 다시 그리면 카드와 같아집니다.", en: "Pictures drawn before their card was approved: {n}. Draw them again so they match the card." },
   rc3_cards_older_button: { ko: "카드대로 다시 그리기", en: "Draw again from the cards" },
+  rc3_fact_sheet_other_version: { ko: "시트 그림이 이 화에서 쓰는 모습과 달라요. 시트를 다시 그려 주세요", en: "The sheet picture shows another look than this episode uses. Draw the sheet again" },
+  rc3_s3_sheet_other_version: { ko: "이 그림은 \"{drawn}\" 모습이에요. 이 화에서는 \"{used}\" 모습을 써요. 시트를 다시 그려 주세요", en: "This picture shows \"{drawn}\". This episode uses \"{used}\". Draw the sheet again" },
+  rc3_s3_sheet_version_not_drawn: { ko: "이 화에서는 \"{used}\" 모습을 쓰는데 아직 그리지 않았어요. 시트를 다시 그려 주세요", en: "This episode uses \"{used}\", which is not drawn yet. Draw the sheet again" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

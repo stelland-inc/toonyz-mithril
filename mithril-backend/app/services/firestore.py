@@ -3143,6 +3143,7 @@ class JobQueueService:
             await runs.get_image_gen_settings(request.project_id),
             await runs.get_project(request.project_id),
             run.get("brief"),
+            request.project_style,
         )
         # #1023: an auto-start claims its per-version lock last, after every refusal and read.
         lock_key = None

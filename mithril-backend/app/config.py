@@ -1547,6 +1547,19 @@ class Settings(BaseSettings):
     # (the Step 3 records gate) and the scene graph's stamped readers; without them every shot is held. Off:
     # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
     rc4_fact_gate_enabled: bool = False
+    # G1a (Direction and storyboard audit 2026-12-19; app/core/rc4_cast_gate.py): the people part of the gate above, for a
+    # project whose places and objects are not approved yet. Acts only while rc4_fact_gate_enabled is off. A shot is held,
+    # before 05 and before any picture is paid for, while a person in it (not an extra) has no approved Step 3 card, no
+    # sheet picture, or a sheet that shows another version of them than this episode uses (G2, rc4_sheet_version); the
+    # hold is recorded as ``factGate`` with what to do. A project that does not use the Step 3 cards is not held. Off:
+    # nothing is read or written (tests/test_rc4_cast_gate.py).
+    rc4_cast_gate_enabled: bool = False
+
+    # Direction and storyboard audit G5 (2026-12-19): 05 is sent ``shot_intent``, one line per shot from the reading
+    # Direction already wrote (is this a moment that must land, its effect, the scene's tension, why this camera, what
+    # not to show yet), with its block (app/prompts/rc4_shot_intent.py). No new call. Off, or a direction with no
+    # reading: the 05 request is unchanged (tests/test_rc3_key_shots.py).
+    rc4_shot_intent_enabled: bool = False
 
     # Fact authority, Slice 4 (owner brief 2026-12-13, "structured prompt compiler"): with the fact gate on and the
     # shot's approved layout planned, every keyframe and clip request is compiled as a render contract
@@ -1615,7 +1628,8 @@ class Settings(BaseSettings):
     # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
     rc4_room_records_enabled: bool = False
     # B-03 (S3-302): the projects whose room page reads and writes room records (Question C, the owner's opt-in), as
-    # comma-separated project IDs. Empty (the default): none. The frozen evidence project is refused whatever it says.
+    # comma-separated project IDs, or ``*`` for every project, as for the Step 3 cards. Empty (the default): none. The
+    # frozen evidence project is refused whatever it says.
     rc4_room_records_projects: str = ""
 
     # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
@@ -1737,6 +1751,12 @@ class Settings(BaseSettings):
     # script line or shot is changed. Fail-open: a failed or timed-out review is recorded and never fails the Direction.
     # Off: no read, no call, no field.
     rc3_story_reasoning_enabled: bool = False
+
+    # Direction and storyboard audit G6 (2026-12-19), with rc3_story_reasoning_enabled and the editor pass: the review runs
+    # before staging instead of at the end, and its critical or major issues that Direction itself caused go to the
+    # editor once more (stage rc3_direction_editor, recorded as ``storyRepair``); issues from the script stay notes. At
+    # most one extra paid call. Off: the review runs at the end and changes nothing (tests/test_rc4_story_repair.py).
+    rc3_story_repair_enabled: bool = False
 
 
 @lru_cache

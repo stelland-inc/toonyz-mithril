@@ -106,6 +106,8 @@ def plan(project_id: str, record: dict[str, Any], from_project: str, earlier: di
             ops.append({"op": "addState", "stateKey": key, "kind": version["kind"], "label": dict(version["label"]),
                         "ageCategory": None, "modifies": mine["stateKey"], "appearance": {},
                         "appliesTo": records.BY_IDS, "sheet": None})
+            if mine.get("sheet"):  # drawn on this episode's own card of that age, never the earlier episode's
+                ops.append({"op": "sheet", "cardId": mine["sheet"]["cardId"], "stateKey": key})
             ops += _copy(version.get("appearance") or {}, {}, f"states.{key}")
     return ops[:MOST_OPS], use
 

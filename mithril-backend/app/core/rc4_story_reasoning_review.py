@@ -369,3 +369,18 @@ def record(
         "directionDigest": direction_digest,
         "reviewedAt": reviewed_at,
     }
+
+
+# ------------------------------------------------------------------------------------------------- the repair round
+
+
+def repairable(review: dict[str, Any] | None, direction: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Audit G6 (2026-12-19): the review's critical and major issues that Direction itself caused, as facts for the editor
+    (``{shot_id, code, detail}``). An issue from the script or the story is never one: it is fixed in its own step."""
+    shots = (direction or {}).get("shots") or []
+    ids = {s.get("shot_id") for s in shots}
+    of_beat = {b: s.get("shot_id") for s in shots for b in s.get("primary_beat_ids") or []}
+    return [{"shot_id": next((r if r in ids else of_beat[r] for r in i["refs"] if r in ids or r in of_beat), None),
+             "code": i["code"], "detail": f"이야기 검토에서 찾은 문제: {i['why']} 고치는 방법: {i['fix']}"}
+            for i in (review or {}).get("issues") or []
+            if i.get("severity") in ("critical", "major") and i.get("introducedAt") == "direction"]
