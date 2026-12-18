@@ -1534,6 +1534,16 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
           </span>
           <p className="max-w-sm text-sm text-ink-muted">{t("rc3_storyboard_none")}</p>
         </div>
+      ) : running ? (
+        <div
+          role="status"
+          className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-white/[0.015] text-center"
+          data-testid="storyboard-waiting"
+        >
+          <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong motion-reduce:animate-none" />
+          <p className="text-sm text-ink-muted">{t("rc3_storyboard_running")}</p>
+          <p className="text-xs text-ink-subtle">{t("rc3_wait_can_leave")}</p>
+        </div>
       ) : (
         selected && (
           <StoryboardDetail

@@ -2952,6 +2952,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     // Done only by the step's own status; a step without one (still loading) is not done.
     return (stageId: number) => {
       const key = rc3StepKeyOf(stageId);
+      // Characters & Places has no "complete" of its own: it is done once a direction was approved on what it holds now.
+      if (key === "sheets" && rc3StepOverview?.status.sheets?.state === "ready") {
+        return rc3StepOverview.status.direction?.state === "complete";
+      }
       return key ? rc3StepOverview?.status[key]?.state === "complete" : undefined;
     };
   }, [isRc3Project, rc3StepOverview]);
