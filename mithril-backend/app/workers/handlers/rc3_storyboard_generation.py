@@ -25,8 +25,10 @@ from app.core import (
     rc3_handoff_carry,
     rc3_identity,
     rc3_key_shots,
+    rc3_scene_entry,
     rc3_scene_graph,
     rc3_scene_text,
+    rc3_script,
     rc3_step3_access,
     rc3_step3_planning,
     rc3_step5_request_fixes,
@@ -330,6 +332,11 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 gate_facts = copy.deepcopy(facts)
                 gate_skipped = copy.deepcopy(skipped)
                 gate_before = rc3_step45_consistency.before_storyboard(direction_doc, gate_facts)
+                try:  # G8: how each scene opens, words against the staged start. Warnings only
+                    gate_before += rc3_scene_entry.check(
+                        direction_doc, gate_facts, rc3_script.entity_names(run.get("storyPack") or {}))
+                except Exception:  # noqa: BLE001 - advice only; never costs the storyboard
+                    logger.warning(f"[RC3-STORYBOARD] {job_id}: the scenes' openings were not checked", exc_info=True)
                 before_errors = rc3_step45_consistency.error_codes(gate_before)
                 if before_errors:
                     await update_storyboard({
