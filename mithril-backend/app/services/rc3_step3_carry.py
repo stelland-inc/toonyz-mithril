@@ -119,7 +119,7 @@ async def plan(client: Any, store: store_module.Rc3Step3Store, project_id: str, 
 def offer(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What the page is told of a plan: who can be brought in, and from where."""
     return [{"recordKey": f["recordKey"], "fromProjectId": f["fromProjectId"], "title": f["title"],
-             "episodeNumber": f["episodeNumber"], "fields": sum(o["op"] != "addState" for o in f["ops"]),
+             "episodeNumber": f["episodeNumber"], "fields": sum(o["op"] not in ("addState", "sheet") for o in f["ops"]),
              "versions": sum(o["op"] == "addState" for o in f["ops"])} for f in found]
 
 

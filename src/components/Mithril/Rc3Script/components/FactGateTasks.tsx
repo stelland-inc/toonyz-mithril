@@ -31,6 +31,7 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   FACT_REFERENCE_NOT_APPROVED: "rc3_fact_reference_not_approved",
   FACT_REFERENCE_UNTRACED: "rc3_fact_reference_untraced",
   FACT_SHEET_NOT_STEP3_CARD: "rc3_fact_sheet_not_step3_card",
+  FACT_SHEET_OTHER_VERSION: "rc3_fact_sheet_other_version",
   FACT_KEYFRAME_UNCHECKED: "rc3_fact_keyframe_unchecked",
   FACT_KEYFRAME_STALE: "rc3_fact_keyframe_stale",
   FACT_PICTURE_CHANGED: "rc3_fact_picture_changed",

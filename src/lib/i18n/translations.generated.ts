@@ -6775,6 +6775,9 @@ export const TRANSLATIONS = {
   rc3_step_make_video_go: { ko: "영상 단계에서 만들기", en: "Make them in Video" },
   whats_left_show: { ko: "보기", en: "Show me" },
   rc3_video_check_errors_plain: { ko: "영상 계획 자동 검사 중 {n}개를 통과하지 못했습니다. 영상 계획을 다시 만들어 주세요. 기술 정보에 실패한 항목이 있습니다.", en: "{n} of the video plan's automatic checks did not pass. Plan the video again; the technical details list what failed." },
+  rc3_fact_sheet_other_version: { ko: "시트 그림이 이 화에서 쓰는 모습과 달라요. 시트를 다시 그려 주세요", en: "The sheet picture shows another look than this episode uses. Draw the sheet again" },
+  rc3_s3_sheet_other_version: { ko: "이 그림은 \"{drawn}\" 모습이에요. 이 화에서는 \"{used}\" 모습을 써요. 시트를 다시 그려 주세요", en: "This picture shows \"{drawn}\". This episode uses \"{used}\". Draw the sheet again" },
+  rc3_s3_sheet_version_not_drawn: { ko: "이 화에서는 \"{used}\" 모습을 쓰는데 아직 그리지 않았어요. 시트를 다시 그려 주세요", en: "This episode uses \"{used}\", which is not drawn yet. Draw the sheet again" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -66,6 +66,21 @@ def _state(content: dict[str, Any], state_key: str) -> dict[str, Any] | None:
     return next((s for s in content.get("states") or [] if isinstance(s, dict) and s.get("stateKey") == state_key), None)
 
 
+def sheet_of(content: dict[str, Any] | None, state_key: Any) -> dict[str, Any] | None:
+    """The sheet card of one state: its own, else (a version: an outfit, a haircut, a bandage) the one of the age it
+    changes, whose card it is drawn on until it has its own. None: neither names a card."""
+    states = (content or {}).get("states")
+    by_key = states if isinstance(states, dict) else {
+        s.get("stateKey"): s for s in states or [] if isinstance(s, dict)}
+    state = by_key.get(state_key) if isinstance(state_key, str) else None
+    base = by_key.get(state.get("modifies")) if isinstance(state, dict) and state.get("modifies") else None
+    for holder in (state, base):
+        sheet = holder.get("sheet") if isinstance(holder, dict) else None
+        if isinstance(sheet, dict) and isinstance(sheet.get("cardId"), str) and sheet["cardId"]:
+            return sheet
+    return None
+
+
 _LOOK_FIELDS = (*records.APPEARANCE, *records.IDENTITY, *records.APPEARANCE_LISTS)
 
 
@@ -110,7 +125,7 @@ def make(*, record_key: str, state_key: str, version: int, approved: dict[str, A
     state = _state(content, state_key)
     if state is None or f"{PART_PREFIX}{state_key}" not in (approved.get("parts") or []):
         return None, NOT_APPROVED
-    card = (state.get("sheet") or {}).get("cardId")
+    card = (sheet_of(content, state_key) or {}).get("cardId")
     if not isinstance(card, str) or not card:
         return None, NO_CARD
     if not isinstance(prop, dict) or prop.get("id") != card:

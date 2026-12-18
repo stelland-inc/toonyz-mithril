@@ -7,6 +7,7 @@ paid call is never made here ($0).
 from __future__ import annotations
 
 import copy
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -462,3 +463,27 @@ def test_the_cost_of_a_fill_is_known_to_the_credit_check_and_the_writer_is_the_c
     assert JOB_ESTIMATE_USD[fill_core.STAGE] == 0.15 and RC3_STAGE_TASKS[fill_core.STAGE] == fill_core.TASK
     assert fill.writer() == f"model:{fixed_route(fill_core.TASK).model}"
     assert versions.facts.writer_kind(fill.writer()) == "model" and resolver.CHARACTER and records.AGE == "age"
+
+
+# --- a version is drawn on the card of its age (Direction and storyboard audit 2026-12-19, G2) --------------------------
+
+
+def card(project, record, card_id):
+    """The sheet card of the person's age, set as the first records' start does."""
+    raw = json.dumps({"requestId": f"card_request_{project}", "kind": "change", "recordKey": record["recordKey"],
+                      "reason": "its sheet", "decisions": record["decisions"],
+                      "ops": [{"op": "sheet", "cardId": card_id, "stateKey": age_key(record)}]}).encode()
+    assert run(route.get_store().submit(raw, root=f"projects/{project}", by=f"owner:{OWNER_ID}")).outcome == "written"
+    return person_of(project)
+
+
+def test_a_version_added_or_carried_is_drawn_on_this_episodes_card_of_its_age(series):
+    record = card(ONE, fill_in(ONE), "prop_one")
+    card(TWO, person_of(TWO), "prop_two")
+    short = add_version(ONE, record, "Short hair", {"hairStyle": "cut short"})
+    assert short["sheet"] == {"cardId": "prop_one"}
+    use(ONE, record["recordKey"], short["stateKey"])
+    done = bring()
+    assert done["carried"][0]["versions"] == 1
+    carried = next(s for s in person_of(TWO)["content"]["states"] if s["kind"] == "condition")
+    assert carried["sheet"] == {"cardId": "prop_two"}  # never the earlier episode's card

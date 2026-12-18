@@ -84,7 +84,9 @@ describe('FactGateTasks', () => {
       'WORLD_UNPLACED', 'VIEW_MISSING', 'ANCHOR_LEFT_OUT', 'DOOR_UNCONFIRMED',
       // 2026-12-17: these had no words, so a held shot's reason read only "something else"
       'OBJECT_DESIGN_MISSING', 'HEIGHT_UNKNOWN', 'VIEWPOINT_MISSING', 'VIEWPOINT_UNKNOWN', 'VIEWPOINT_CONFLICT', 'FIRST_MOMENT',
-      'OBJECT_CONFLICT'].map((c) => `FACT_${c}`);
+      'OBJECT_CONFLICT',
+      // G2 (2026-12-19): the picture of another version of the person
+      'SHEET_OTHER_VERSION'].map((c) => `FACT_${c}`);
     // Slice 4: the render contract's codes
     codes.push(...['OBJECT_REFERENCE_MISSING', 'OBJECT_REFERENCE_STALE', 'REFERENCE_BUDGET', 'KEYFRAME_UNCOMPILED',
       'KEYFRAME_STALE', 'PROSE_CAMERA', 'PROSE_NOT_IN_VIEW', 'PROSE_ORIENTATION', 'PROSE_FINISH', 'PROSE_LOOK',
