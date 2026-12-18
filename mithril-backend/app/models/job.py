@@ -2151,6 +2151,9 @@ class Rc3StoryboardJobSubmitRequest(BaseModel):
     # Partial readiness: write the storyboard although some shots are held by the fact gate. The held shots stay held
     # (never drawn); with no shot passing the gate, nothing is written. Default: any held shot stops it, at no cost.
     continue_with_held: bool = False
+    # G7 (audit 2026-12-19): the words of the project's chosen style, which only the page knows. Used for the keyframes
+    # before the run's own style, as the sheets use it; left out when the project chose none.
+    project_style: str | None = Field(default=None, max_length=2000)
 
 
 class Rc3StoryboardJobStatusResponse(BaseModel):

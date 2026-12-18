@@ -407,6 +407,20 @@ def storyboard_block(package: dict[str, Any], script: Any, face_hidden: Any = ()
     return ({"scenes": scenes} if scenes else None), part
 
 
+def assets_with_looks(assets: list[dict[str, Any]], looks: dict[str, Any]) -> list[dict[str, Any]]:
+    """G9 (audit 2026-12-19): 05's ``assets``, each person whose approved look is sent (``storyboard_block``'s value)
+    described by that look in place of the sheet's older description, so 05 never reads two answers. A person whose look
+    changes between scenes gets an empty description: the scene's look is the one to read. A copy; everyone else and
+    every place and object is as given."""
+    said: dict[str, set[str]] = {}
+    for scene in looks.get("scenes") or []:
+        for person in scene.get("people") or []:
+            for script_id in person.get("ids") or []:
+                said.setdefault(f"CHAR:{script_id}", set()).add(person["look"])
+    return [{**a, "description": next(iter(found)) if len(found) == 1 else ""}
+            if (found := said.get(a.get("asset_id"))) else a for a in assets]
+
+
 def record(package: dict[str, Any] | None, *, refused: str | None = None,
            parts: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """What a direction or storyboard records of its planning reads (``step3Planning``): IDs and codes, never a text."""

@@ -19,6 +19,8 @@ interface Rc3StoryboardSubmitRequest {
   auto?: { trigger: string };
   /** The person chose to write the text although the fact check holds some shots. */
   continueWithHeld?: boolean;
+  /** The words of the style chosen for the project: the keyframes are drawn in it, as the sheets are. */
+  projectStyle?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -44,6 +46,7 @@ export async function POST(request: NextRequest) {
         direction_id: body.directionId,
         auto: autoField(body.auto),
         ...(body.continueWithHeld === true ? { continue_with_held: true } : {}),
+        ...(typeof body.projectStyle === "string" && body.projectStyle.trim() ? { project_style: body.projectStyle.trim() } : {}),
       }),
     });
 

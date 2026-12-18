@@ -3908,7 +3908,7 @@ export type Rc3StoryboardStatus = 'running' | 'blocked' | 'review' | 'failed' | 
 /** Where the image style / aspect used for the frames came from (D7). */
 export interface Rc3ImageSettings {
   stylePrompt: string;
-  stylePromptSource: 'imageGen' | 'brief';
+  stylePromptSource: 'project' | 'imageGen' | 'brief';
   aspectRatio: string;
   aspectSource: 'imageGen' | 'project' | 'default';
 }

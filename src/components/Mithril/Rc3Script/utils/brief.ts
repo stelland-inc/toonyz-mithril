@@ -1,4 +1,5 @@
 import type { Rc3SavedBrief } from '../../services/firestore/types';
+import { pickStageStyle } from '../../Studio/styleConfig';
 
 /**
  * RC3 brief (#980 spec 5.1): the package's `data/brief.example.json` fields, with the four
@@ -168,11 +169,19 @@ export function formFromRunBrief(form: Rc3BriefForm, brief: Record<string, unkno
 }
 
 /**
+ * G7 (audit 2026-12-19): the style the script is written for: what the producer typed, else the style chosen for the
+ * project (the one the sheets are drawn in), else the app's own. A style the app wrote itself is not a typed one.
+ */
+export function briefStyle(form: Rc3BriefForm, projectStyle: string): string {
+  return pickStageStyle(form.style, projectStyle, DEFAULT_BRIEF_FORM.style);
+}
+
+/**
  * The brief sent with a script job. Audit F6b (owner-approved Option A): `genre` is Story setup's genre as its
  * canonical id (`toWorkGenreId`), placed after `style`; left out when there is none, so the brief is then as before.
  * No prompt text refers to it yet.
  */
-export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null } = {}): Record<string, unknown> {
+export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null; projectStyle?: string } = {}): Record<string, unknown> {
   return {
     package_version: 'RC3',
     purpose: form.purpose.trim() || DEFAULT_BRIEF_FORM.purpose,
@@ -181,7 +190,7 @@ export function buildBrief(form: Rc3BriefForm, opts: { genre?: string | null } =
     dialogue_language: 'ko',
     // Audio V6: narration only when the feature is on and the PD chose it for this run.
     allow_voiceover: isRc3VoiceoverEnabled() && Boolean(form.allowVoiceover),
-    style: form.style.trim() || DEFAULT_BRIEF_FORM.style,
+    style: briefStyle(form, opts.projectStyle ?? '').trim(),
     ...(opts.genre ? { genre: opts.genre } : {}),
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',

@@ -280,7 +280,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         if settings.rc3_step3_planning_enabled:
             looks, step3_record = await _step3_looks(job, runs, project_id, run_id, run, direction_id, direction_doc)
             if looks is not None:
-                payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks}
+                payload = {**payload, rc3_step3_planning.STORYBOARD_FIELD: looks,
+                           "assets": rc3_step3_planning.assets_with_looks(payload["assets"], looks)}
                 template = planning_prompts.storyboard(template)
             await update_storyboard({"step3Planning": step3_record})
             if looks is not None and settings.rc4_cast_context_enabled:

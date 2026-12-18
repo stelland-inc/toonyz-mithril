@@ -78,6 +78,15 @@ describe("RC3 storyboard proxies: admin forwards", () => {
     expect(JSON.parse(init.body)).toEqual({ project_id: "p1", run_id: "run1", direction_id: "dir1" });
   });
 
+  it("submit passes the project's style on, and leaves an empty one out (G7)", async () => {
+    for (const [projectStyle, sent] of [[" ink wash ", { project_style: "ink wash" }], [" ", {}], [7, {}]] as const) {
+      mockFetch.mockClear();
+      backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
+      await submit(post("/s", { projectId: "p1", runId: "run1", directionId: "dir1", projectStyle }));
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ project_id: "p1", run_id: "run1", direction_id: "dir1", ...sent });
+    }
+  });
+
   it("submit passes the backend's unapproved-direction refusal through with its status", async () => {
     backendReturns({ detail: "The direction is not approved (or changed since)" }, false, 409);
 

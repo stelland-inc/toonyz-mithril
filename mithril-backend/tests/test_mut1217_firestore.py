@@ -323,6 +323,15 @@ async def test_a_direction_approved_over_its_check_errors_is_refused_with_them(w
 
 
 @pytest.mark.asyncio
+async def test_a_storyboard_is_drawn_in_the_style_chosen_for_the_project(world):
+    """G7 (2026-12-19): the page sends the project's style, the one its sheets are drawn in."""
+    job = await _submit(world, project_style="Ink wash, muted colours")
+    board = world.db.get(f"projects/p1/rc3Runs/r1/directions/d1/storyboards/{job.id}")
+    assert (board["imageSettings"]["stylePrompt"], board["imageSettings"]["stylePromptSource"]) == (
+        "Ink wash, muted colours", "project")
+
+
+@pytest.mark.asyncio
 async def test_shots_whose_beats_changed_are_named(world):
     world.monkeypatch.setattr(rc3_direction, "beats_changed", lambda direction, script: ["S02_SH01", "S03_SH01"])
     assert await _refused(_submit(world)) == (
