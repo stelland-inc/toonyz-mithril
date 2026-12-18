@@ -1,5 +1,6 @@
 "use client";
 
+import { jobFailureText } from "@/lib/credits/refusal";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertOctagon,
@@ -598,8 +599,8 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
 
         {direction.error && (
           <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3.5 py-3 text-sm text-status-failed">
-            <span className="font-semibold">{t("rc3_script_error")}</span>
-            {direction.error.stage ? <span className="font-mono text-xs"> ({direction.error.stage})</span> : null}: {direction.error.message}
+            <span className="font-semibold" title={[direction.error.stage, direction.error.message].filter(Boolean).join(": ")}>{t("rc3_script_error")}</span>{": "}
+              {jobFailureText(direction.error.message)}
           </div>
         )}
 

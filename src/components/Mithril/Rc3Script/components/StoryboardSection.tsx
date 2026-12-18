@@ -1081,9 +1081,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
           )}
           {storyboard.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
-              <span className="font-semibold">{t("rc3_script_error")}</span>
-              {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}:{" "}
-              {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : storyboard.error.message}
+              <span className="font-semibold" title={[storyboard.error.stage, storyboard.error.message].filter(Boolean).join(": ")}>{t("rc3_script_error")}</span>{": "}
+              {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : jobFailureText(storyboard.error.message)}
             </div>
           )}
           <FactGateTasks gate={factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />

@@ -79,6 +79,9 @@ describe('jobFailureText', () => {
     );
     expect(jobFailureText('deadline exceeded after 600s', 'en')).toMatch(/took too long/);
     expect(jobFailureText('KeyError: shot_facts', 'en')).toBe('This could not be finished. Try again.');
+    expect(jobFailureText('InvalidArgument: 400 Property step3Planning contains an invalid nested entity.', 'en')).toBe(
+      'This could not be finished. Try again.'
+    );
     expect(jobFailureText('failed', 'en')).toBe('This could not be finished. Try again.');
     expect(jobFailureText('The door is shut in this shot but open in the last one.', 'en')).toBe(
       'The door is shut in this shot but open in the last one.'

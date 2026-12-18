@@ -291,7 +291,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             if looks is not None and settings.rc4_cast_context_enabled:
                 # CC-4 (review H-2): exactly whom 05 was sent looks for, scene by scene, with their approved versions
                 # and a digest of the block itself, before 05 is called.
-                sent_pairs = (step3_record.get("storyboard") or {}).get("sent") or []
+                sent_pairs = [(x["scene"], x["id"]) for x in (step3_record.get("storyboard") or {}).get("sent") or []]
                 sent_scenes: dict[str, list[str]] = {}
                 for scene_id, script_id in sent_pairs:
                     sent_scenes.setdefault(scene_id, []).append(script_id)

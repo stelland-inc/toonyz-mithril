@@ -112,6 +112,8 @@ export function looksTechnical(text: string): boolean {
     /\bJSON\b|Internal Server Error|Bad Gateway/i.test(text) ||
     /\b(RC3|HTTP|status code|Traceback|Exception|TypeError|undefined|null)\b/.test(text) ||
     /\b[A-Z][A-Za-z]*Error\b/.test(text) ||
+    // An exception's class name first ("InvalidArgument: 400 …").
+    /^[A-Z][a-z]+[A-Z][A-Za-z]*: /.test(text) ||
     /^[a-z]+(_[a-z]+)+$/.test(text.trim())
   );
 }

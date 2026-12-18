@@ -342,7 +342,8 @@ def _each_scene(package: dict[str, Any], script: Any, person_of,
     None, notes)`` or ``(None, why, notes)``) for each approved member a line names: once for the member's approved IDs
     together (``per_id`` False: Direction, whose facts are the record's), or once for each of them (``per_id`` True:
     staging and the storyboard, whose outfit and look are the ID's state's, MC-3). Bounded; and the step's part of the
-    record (``sent``, ``leftOut``, and ``notes`` for what an ID was sent without)."""
+    record (``sent``, ``leftOut``, and ``notes`` for what an ID was sent without): lists of maps, since Firestore refuses a
+    list directly inside a list (paid test 2026-12-19: every direction failed on it before its first call)."""
     scenes: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
     noted: list[dict[str, Any]] = []
@@ -362,7 +363,7 @@ def _each_scene(package: dict[str, Any], script: Any, person_of,
                     people.append({"ids": group, **fields})
         scenes.append({"scene_id": scene_id, "people": people})
     kept = _bounded(scenes, left)
-    return kept, {"sent": [[s["scene_id"], i] for s in kept for p in s["people"] for i in p["ids"]],
+    return kept, {"sent": [{"scene": s["scene_id"], "id": i} for s in kept for p in s["people"] for i in p["ids"]],
                   "leftOut": left, "notes": noted}
 
 

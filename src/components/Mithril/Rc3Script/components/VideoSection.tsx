@@ -774,7 +774,7 @@ function ShotRow({
                         ? t("rc3_video_revoice_error_voice_prepare_failed")
                         : clip.revoice.error?.code === STEP3_CHANGED
                           ? t("rc3_job_refused_step3_changed")
-                          : clip.revoice.error?.message ?? "",
+                          : jobFailureText(clip.revoice.error?.message),
                   })
                 : t(
                     clip.revoice.status === "done"
@@ -1600,9 +1600,8 @@ function PlanDetail({
         <div className="space-y-4">
           {plan.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
-              <span className="font-semibold">{t("rc3_script_error")}</span>
-              {plan.error.stage ? <span className="font-mono text-xs"> ({plan.error.stage})</span> : null}:{" "}
-              {plan.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : plan.error.message}
+              <span className="font-semibold" title={[plan.error.stage, plan.error.message].filter(Boolean).join(": ")}>{t("rc3_script_error")}</span>{": "}
+              {plan.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : jobFailureText(plan.error.message)}
             </div>
           )}
           {plan.plan &&
