@@ -1815,6 +1815,8 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                                     f"{p['distance']:.1f} m apart{where}), near enough to talk face to face?",
                         "expect": "yes", "correction": f"Draw {p['aName']} and {p['bName']} about {p['distance']:.1f} m "
                                                        f"apart{where}, neither deep inside a room."})
+    if planned(record):
+        out += plan_checks(record, plan)
     people = [p for p in plan["placed"].values() if not p["lying"]]
     shown = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     people = sorted((p for p in people if p["entityId"] in shown), key=lambda p: -p["height"])
@@ -1833,6 +1835,42 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                                 "question": f"Is the {it['label']} taller than {tallest['name']}?", "expect": "yes",
                                 "correction": f"The {it['label']} is about {h:.2f} m tall; {tallest['name']} about "
                                               f"{tallest['height']:.2f} m."})
+    return out
+
+
+PLAN_CHECK = "place_plan"  # the one kind of layout check that may ask for the automatic redraw (``rc3_visual_qa_redraw_kinds``)
+
+
+def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> list[dict[str, Any]]:
+    """The three mistakes that break a planned place (owner decision 2026-12-19), each hard: an open door hinged or
+    opening the wrong way, a landmark missing or on the wrong side, and a door or window the place does not have."""
+    seen, cam = plan["view"], plan["camera"]
+    marks = {o["objectId"]: o for o in record.get("objects") or [] if o.get("landmark")}
+
+    def ask(question: str, expect: str, correction: str) -> dict[str, Any]:
+        return {"kind": PLAN_CHECK, "severity": "hard", "question": question, "expect": expect, "correction": correction}
+
+    out: list[dict[str, Any]] = []
+    for it in seen["items"]:
+        o = _opening_for(record, it["id"]) if it["kind"] == "opening" and it["state"] != "closed" else None
+        if o and o.get("kind") == "door" and o.get("hinge") and it["box"]["area"] >= 0.02:
+            words = door_words(record, o, cam, seen["cameraRoom"])
+            edge = next((e for e in ("left", "right") if f"{HINGED} {e} edge" in words), None)
+            if edge:
+                way = "toward the camera" if words.endswith("toward the camera") else "away from the camera"
+                out.append(ask(f"Is the {it['label']} hinged on its {edge} edge as seen here and opening {way}?", "yes",
+                               f"Hinge the {it['label']} on its {edge} edge as seen here, opening {way}."))
+    big = sorted((it for it in seen["items"] if it["kind"] == "object" and it["id"] in marks
+                  and it["room"] == seen["cameraRoom"] and it["box"]["area"] >= 0.02), key=lambda it: -it["box"]["area"])
+    for it in big[:most]:
+        side = _screen_word(it["box"]["uc"])
+        where = f"on the {side} of the frame" if side != "center" else "near the middle of the frame"
+        out.append(ask(f"Is the {it['label']} visible {where}?", "yes", f"Show the {it['label']} {where}."))
+    names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening"))
+    out.append(ask(f"Is there any door or window in the picture other than the {', the '.join(names)}?" if names
+                   else "Is there any door or window in the picture?", "no",
+                   f"Draw no door or window other than the {', the '.join(names)}." if names
+                   else "Draw no door and no window: none is in view here."))
     return out
 
 

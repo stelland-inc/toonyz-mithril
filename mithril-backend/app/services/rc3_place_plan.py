@@ -23,6 +23,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from app.core import rc3_place_names
 from app.core import rc3_place_plan as core
 from app.core.model_routing import FIXED_ROUTES, fixed_route
 from app.services import rc3_step3_fill
@@ -496,6 +497,28 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
 
 
 # --- for the steps that read the plan ----------------------------------------------------------------------------------
+
+
+async def next_place(project_id: str, place: str, carry: dict[str, Any] | None, sources: dict[str, Any]
+                     ) -> dict[str, Any] | None:
+    """The place a shot shows across its door, with the picture the direction took of it (``sources``: its
+    ``assetSources``), for a shot the layout could not place: ``{key, name, imageRef, description, outside}``. None with
+    the switch off, when the shot shows no far side, or when the place or its picture is not known (fail-open)."""
+    from app.config import get_settings
+
+    outside = rc3_place_names.stands_outside(carry)
+    if not get_settings().rc3_place_plan_enabled or not (outside or (carry or {}).get("farSide")):
+        return None
+    try:
+        backgrounds = await _runs().list_backgrounds(project_id)
+        record = rc3_place_names.by_place(await records(project_id)).get(place)
+        near = rc3_place_names.beside(place, backgrounds, record)
+        found = rc3_place_names.across(carry, near)
+    except Exception:  # noqa: BLE001 - the shot is drawn as before
+        logger.warning("[PLACE-PLAN] %s: the place beyond %s could not be read", project_id, place, exc_info=True)
+        return None
+    image = (sources.get(f"BG:{found['key']}") or {}).get("imageRef") or found["imageRef"] if found else None
+    return {**found, "imageRef": image, "outside": outside} if image else None
 
 
 async def planned_records(project_id: str) -> list[dict[str, Any]]:

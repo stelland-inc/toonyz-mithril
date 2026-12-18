@@ -395,3 +395,22 @@ def test_the_worker_task_refuses_a_stranger(at, monkeypatch):
     monkeypatch.setattr(video_key_access, "has_project_access", no)
     start()
     assert run(tasks.process_rc3_place_plan(*at.queued[0]))["error"] == "forbidden" and not at.asked
+
+
+def test_the_worker_task_itself_works_out_the_places_and_draws_them(at, monkeypatch):
+    """The task body is run, not only the service: a wrong import inside it shows nowhere else."""
+    from app.api import video_key_access
+    from app.workers import tasks
+
+    asked = []
+
+    async def yes(project_id, user):
+        asked.append((project_id, user.uid))
+        return True
+
+    monkeypatch.setattr(video_key_access, "has_project_access", yes)
+    start()
+    assert run(tasks.process_rc3_place_plan(*at.queued[-1]))["status"] == "done"
+    draw()
+    assert run(tasks.process_rc3_place_plan(*at.queued[-1]))["status"] == "done"
+    assert asked == [(PROJECT, "u1")] * 2 and len(stored(at)["pictures"]) == 4

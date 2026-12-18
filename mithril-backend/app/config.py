@@ -1745,10 +1745,11 @@ class Settings(BaseSettings):
     # rc3_world_model_enabled reads, so with that switch every shot of the place and of the place beyond its door is
     # planned from it. Directing and staging are sent the plan's fixed names of spots and doors (staging is checked against
     # them, one repair inside its own), keyframes keep the place's own picture as the look where the plan has none yet,
-    # a shot that looks across a door the solver cannot place is sent the next place's picture and words, and three layout
-    # checks (hinge side, landmark's side, an extra door or window) may ask for the one automatic redraw. Two exact pictures
-    # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Nothing acts for a place without a
-    # plan. In no quality profile. Off: nothing is read and every request is byte-identical.
+    # a shot that looks across a door the solver cannot place is sent the next place's picture and words (from the plan, or
+    # from the places the person linked), and three layout checks (hinge side, landmark's side, an extra door or window) are
+    # hard: they ask for the one automatic redraw where rc3_visual_qa_redraw_kinds lists "place_plan". Two exact pictures
+    # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Only that next picture acts for a
+    # place without a plan. In no quality profile. Off: nothing is read and every request is byte-identical.
     rc3_place_plan_enabled: bool = False
 
 

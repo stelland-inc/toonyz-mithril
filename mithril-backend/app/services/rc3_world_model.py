@@ -37,9 +37,15 @@ async def record_for(runs: Any, project_id: str, asset_ids: list[Any]) -> dict[s
         if not str(asset_id).startswith("BG:"):
             continue
         record = await runs.get_world_record(project_id, str(asset_id))
-        if record:
+        if record and (_plan_on() or not wm.planned(record)):
             return record
     return None
+
+
+def _plan_on() -> bool:
+    from app.config import get_settings  # noqa: PLC0415
+
+    return get_settings().rc3_place_plan_enabled
 
 
 def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
@@ -106,6 +112,12 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         if record.get("status") != "approved":
             return {"ok": False, "trace": {"ok": False, "reason": wm.NOT_APPROVED,
                                            "record": wm._record_id(record)}}
+        if wm.planned(record):
+            from app.services import (
+                rc3_place_plan,  # noqa: PLC0415 - the people's heights as their cards say them now
+            )
+
+            record = {**record, "cast": {**(record.get("cast") or {}), **await rc3_place_plan.cast_of(project_id)}}
         aspect = _aspect(aspect_ratio)
         from app.core import (
             rc3_handoff_carry,  # noqa: PLC0415 - the stamped reads, as the handler's
@@ -121,7 +133,9 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         if not plan.get("ok"):
             return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"), "record": wm._record_id(record),
                                            **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
-        refs, inline = await _references(record, plan, references, download, aspect, guide, guide_early)
+        refs, inline = await _references(record, plan, references, download, aspect, guide, guide_early,
+                                         **({"sources": direction_doc.get("assetSources") or {}}
+                                            if wm.planned(record) else {}))
         trace = {
             "ok": True, "record": plan["record"], "camera": {k: plan["camera"][k] for k in
                                                              ("room", "x", "y", "z", "yaw", "hfov", "pitch", "distance")},
@@ -141,11 +155,12 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
 
 
 async def _references(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]], download: Any,
-                      aspect: float, guide: bool, guide_early: bool = False
-                      ) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
+                      aspect: float, guide: bool, guide_early: bool = False,
+                      sources: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], dict[str, bytes]]:
     """The environment references for the plan: the whole room picture (the pinned one, by reference), or crops cut
     from it, and the layout guide. A picture whose pinned image is not the one the record was measured on gives no
-    whole picture and no crop (``WORLD_PICTURE_STALE`` in the plan's findings)."""
+    whole picture and no crop (``WORLD_PICTURE_STALE`` in the plan's findings). ``sources`` (a planned record only; the
+    direction's ``assetSources``): the looks no picture of the record gives (``_own_looks``)."""
     from PIL import Image  # noqa: PLC0415
 
     place = str(record.get("placeKey") or "")
@@ -194,14 +209,16 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
                                        "(walls, floor, light), never the camera or the layout of this frame, nor which "
                                        "of its things show through the doorway: WORLD says that",
                         "world": "beyond"})
-    sources: dict[str, Any] = {}
+    if sources is not None:
+        out += _own_looks(record, plan, references, sources)
+    images: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:
         pic = pictures[crop["pictureId"]]
-        if crop["pictureId"] not in sources:
+        if crop["pictureId"] not in images:
             ref = pinned(pic)
-            sources[crop["pictureId"]] = Image.open(io.BytesIO(await download(ref["imageRef"]))).convert("RGB") \
+            images[crop["pictureId"]] = Image.open(io.BytesIO(await download(ref["imageRef"]))).convert("RGB") \
                 if ref else None
-        image = sources[crop["pictureId"]]
+        image = images[crop["pictureId"]]
         if image is None:
             continue
         box = _scaled_box(crop["box"], pic.get("size"), image.size)
@@ -221,6 +238,34 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         # first when the model takes no more; otherwise last, as before.
         out.insert(1, entry) if guide_early else out.append(entry)
     return out, inline
+
+
+def _own_looks(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]],
+               sources: dict[str, Any]) -> list[dict[str, Any]]:
+    """A planned place never loses its look: the camera's room with no picture taken its way is sent the nearest one it
+    has, and a room in view with none at all its own sheet picture, both for the look only (WORLD gives the layout)."""
+    chosen, cam, rooms = plan["references"], plan["camera"], wm._rooms(record)
+    out: list[dict[str, Any]] = []
+
+    def add(room: str, ref: dict[str, Any]) -> None:
+        label = rooms.get(room, {}).get("label") or room
+        out.append({**ref, "role": "background", "world": "look",
+                    "name": f"how the {label} looks: only its walls, floor, light and things, never this frame's camera "
+                            "or layout (WORLD gives those)"})
+
+    mine = [p for p in record.get("pictures") or [] if p.get("room") == cam["room"] and p.get("imageRef")]
+    if mine and not chosen["whole"] and not chosen.get("look"):
+        pic = min(mine, key=lambda p: wm._yaw_diff(p["pose"]["yaw"], cam["yaw"]))
+        add(cam["room"], {"assetId": f"{WORLD_ASSET}{record.get('placeKey')}:{pic['pictureId']}",
+                          "imageRef": pic["imageRef"]})
+    for room in list(chosen["missing"]):
+        asset_id = f"BG:{room}"
+        own = next((r for r in references if r.get("assetId") == asset_id and r.get("role") == "background"), None) \
+            or {"assetId": asset_id, "imageRef": (sources.get(asset_id) or {}).get("imageRef")}
+        if own.get("imageRef"):
+            add(room, own)
+            chosen["missing"].remove(room)
+    return out
 
 
 def _scaled_box(box: list[int], measured: Any, actual: tuple[int, int]) -> tuple[int, int, int, int]:

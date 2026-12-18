@@ -473,7 +473,8 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
                      "workers/handlers/rc3_voices.py",
                      # Owner decision 2026-12-19: the cards carried from an earlier episode and filled from the story; the
                      # routes hand both the store, and the fill's worker task makes its own.
-                     "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py"}
+                     "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py",
+                     "services/rc3_place_plan.py"}  # 2026-12-19: the place plan reads heights
     assert named.search("from app.services import rc3_step3_store") and not named.search("import rc3_step3_store_plan")
 
 
