@@ -25,6 +25,8 @@ CHARACTER_CARDS_RULES = """You are the character designer of Mithril, which turn
 # For every field in `fields`, decide the basis
 - `stated`: the story says it about THIS person at THIS life stage. Copy the exact words that say it into `quote` (one short passage from one paragraph, character for character, in the story's language) and that paragraph's id into `paragraph`. The value says only what the quote says.
 - `guess`: the story does not say it. Work out what fits this person from everything the story shows: their age, role, work, wealth, health, temperament, family, the period and the place, the season. Two people must not come out alike: give each a look a viewer tells apart at a glance. Leave `quote` and `paragraph` empty.
+- Stated only in part ("a messy dress", "long hair"): when a drawing also needs what the story leaves out (the colour, the cut, the length, the shoes), answer `guess` and write the whole look, keeping every word the story does say. The value of `stated` is drawn as it is, so it must be complete by itself.
+- For a guess, `notes` come first: what they already say about this person at this life stage (a colour, a garment) is kept, never replaced with another.
 - Never call a guess stated. Something said of another person, or of this person at another life stage, is not stated here.
 
 # The fields
@@ -52,7 +54,7 @@ def reply_schema() -> dict[str, Any]:
 
 ACTIVE_RC3_CHARACTER_CARDS_PROMPT = PromptTemplate(
     id="rc3_character_cards",
-    version="v1",
+    version="v2",
     model=NEON,
     _render=_render,
     _hash_extra=(CHARACTER_CARDS_RULES, SCHEMA_PATH.read_text(encoding="utf-8")),

@@ -1347,9 +1347,10 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           return { projectId, byRow };
         });
         // #1097 D3: a row with no current English copy gets one first; a failure draws with the description (D4). A row
-        // with an edited prompt draws that prompt, not the description, so it needs no copy.
+        // with an edited prompt draws that prompt, not the description, so it needs no copy; one drawn from its approved
+        // card uses the card's words.
         const beforeCopy = latestRow(rowAtClick);
-        if (!(beforeCopy.promptBasis && beforeCopy.prompt)) await ensureDescriptionEn(beforeCopy);
+        if (!(beforeCopy.promptBasis && beforeCopy.prompt) && !recordLookOf(beforeCopy, pageLooksRef.current)) await ensureDescriptionEn(beforeCopy);
         const row = latestRow(rowAtClick);
         const docId = row.docId ?? rowAtClick.docId;
         if (row.kind === 'character' || row.kind === 'item') {
