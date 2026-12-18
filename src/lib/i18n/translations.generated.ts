@@ -6867,6 +6867,7 @@ export const TRANSLATIONS = {
   rc3_video_chain_drifted: { ko: "앞 영상의 끝이 승인한 그림과 달라서 승인한 그림으로 시작", en: "starts on your approved picture, because the clip before ended too differently" },
   rc3_pplan_before: { ko: "이 정리 이전에 그린 그림", en: "Drawn before this list. New pictures will follow it." },
   rc3_pplan_draw_again: { ko: "그림 {count}장 다시 그리기 (약 ${cost})", en: "Draw these {count} pictures again (about ${cost})" },
+  rc3_wait_can_leave: { ko: "몇 분 걸릴 수 있습니다. 이 페이지를 떠나도 작업은 계속됩니다.", en: "This can take a few minutes. It keeps going if you leave this page." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

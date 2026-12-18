@@ -57,6 +57,7 @@ import { approvalLabels, docVersions } from "../utils/revision";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { jobFailureText, saidNotNow } from "@/lib/credits/refusal";
+import { Rc3Progress } from "./Rc3Progress";
 
 /** How many direction versions have a button of their own. */
 const SHOWN_VERSIONS = 3;
@@ -409,7 +410,11 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 ) : (
                   <div className="flex min-h-[16rem] items-center justify-center rounded-2xl border border-dashed border-line-strong bg-white/[0.015]">
                     {direction.status === "running" ? (
-                      <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong motion-reduce:animate-none" />
+                      <div role="status" className="flex flex-col items-center gap-3 text-center">
+                        <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong motion-reduce:animate-none" />
+                        <Rc3Progress progress={direction.progress} busy testId="direction-progress" />
+                        <p className="text-xs text-ink-subtle">{t("rc3_wait_can_leave")}</p>
+                      </div>
                     ) : (
                       <Clapperboard aria-hidden className="size-8 text-ink-subtle" />
                     )}
