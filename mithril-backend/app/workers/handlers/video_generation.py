@@ -367,6 +367,27 @@ async def _dispatch_intent_eval(
     logger.info(f"[{worker_id}] Job {job.id} - Dispatched WP5 intent eval {eval_job.id}")
 
 
+def _build_video_request(job: JobDocument, prompt: str) -> VideoSubmitRequest:
+    """The provider request for ``job``: sound follows the job (#1165), restyle fields on top."""
+    request = VideoSubmitRequest(
+        prompt=prompt,
+        image_url=job.image_url,
+        image_end_url=job.image_end_url,
+        reference_image_urls=job.video_reference_image_urls or [],
+        duration=job.duration,
+        aspect_ratio=job.aspect_ratio,
+        generate_audio=job.generate_audio or False,
+    )
+
+    # Attach reference fields for restyle jobs (Seedance reference-to-video)
+    if job.reference_video_url:
+        request.reference_video_url = job.reference_video_url
+        request.reference_audio_url = job.reference_audio_url
+        request.generate_audio = job.generate_audio or False
+        request.model_override = job.model_override
+    return request
+
+
 async def _stage_submit(
     job: JobDocument,
     provider,
@@ -397,22 +418,7 @@ async def _stage_submit(
     if prompt != job.prompt:
         await job_queue_service.update_job(job.id, resolved_prompt=prompt)
 
-    # Build request
-    request = VideoSubmitRequest(
-        prompt=prompt,
-        image_url=job.image_url,
-        image_end_url=job.image_end_url,
-        reference_image_urls=job.video_reference_image_urls or [],
-        duration=job.duration,
-        aspect_ratio=job.aspect_ratio,
-    )
-
-    # Attach reference fields for restyle jobs (Seedance reference-to-video)
-    if job.reference_video_url:
-        request.reference_video_url = job.reference_video_url
-        request.reference_audio_url = job.reference_audio_url
-        request.generate_audio = job.generate_audio or False
-        request.model_override = job.model_override
+    request = _build_video_request(job, prompt)
 
     # Lip-synced dialogue (#1009), gated and soft-failing: the line goes into the prompt, the
     # ElevenLabs line is the reference, and the shipped audio is decided after the render.

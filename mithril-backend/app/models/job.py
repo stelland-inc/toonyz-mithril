@@ -253,6 +253,8 @@ class JobSubmitRequest(BaseModel):
     # PD override for the eleven_v3 delivery tag, e.g. "angry" (#1009). Empty/None falls back
     # to the emotion parsed from the dialogue. Hashed into the v3 cache key.
     revoice_delivery: str | None = None
+    # Ask the provider for its own sound (#1165). Default off: every existing caller stays silent.
+    generate_audio: bool = False
 
     @field_validator("character_ref_format", mode="before")
     @classmethod
@@ -267,6 +269,25 @@ class JobSubmitRequest(BaseModel):
         if self.reference_ids and len(self.reference_ids) != len(self.reference_image_urls):
             raise ValueError("reference_ids must be empty or the same length as reference_image_urls")
         return self
+
+
+class DirectionTestSubmitRequest(BaseModel):
+    """Direction test submit (#1165). No project or provider fields: the route fixes both.
+
+    The limits repeat ``core.direction_test`` (importing it here is circular through ``app.core``);
+    a test keeps them equal.
+    """
+
+    start_image_url: str = Field(min_length=1)
+    reference_image_urls: list[str] = Field(default_factory=list, max_length=8)
+    prompt: str = Field(min_length=1, max_length=4000)
+    duration: Literal[5, 8, 10] = 5
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def _strip_prompt(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class JobSubmitResponse(BaseModel):

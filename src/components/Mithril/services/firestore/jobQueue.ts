@@ -74,6 +74,7 @@ export interface JobQueueDocument {
   submitted_at?: string;
   completed_at?: string;
   user_id: string;
+  video_reference_image_urls?: string[];  // Video: extra reference images, in order (direction test shows them)
   batch_id?: string;
   worker_id?: string;
   // Image-specific fields

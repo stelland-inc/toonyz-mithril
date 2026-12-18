@@ -103,6 +103,9 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         return get_tts_cost(chars) if chars > 0 else 0.0
     if job_type == "rc3_frame":
         return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+    # #1165: a direction test is one Seedance clip with sound, priced like a clip without dialogue.
+    if job_type == "direction_test":
+        return clip_estimate_usd(float(ctx.get("duration_sec", 0.0)))
     if job_type == "rc3_clip":
         return clip_estimate_usd(
             float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))

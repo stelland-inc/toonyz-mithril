@@ -795,6 +795,7 @@ class JobQueueService:
             revoice_voice_id=request.revoice_voice_id,
             revoice_dialogue_hash=request.revoice_dialogue_hash,
             revoice_delivery=request.revoice_delivery,
+            generate_audio=request.generate_audio,
         )
 
         # Store in Firestore

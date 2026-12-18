@@ -6386,3 +6386,26 @@ rc3_sheets_art_style,그림 스타일,,Drawing style
 rc3_sheets_art_style_hint,설정화와 콘티 그림에 함께 쓰입니다. 바꾸면 다음에 그리는 설정화와 새로 만드는 콘티부터 적용됩니다.,,"Used for both sheets and storyboard frames. A change applies to the next sheet you draw and the next new storyboard."
 rc3_sheets_art_style_apply,적용,,Apply
 rc3_sheets_art_style_failed,저장하지 못했습니다. 다시 시도해 주세요.,,Couldn't save. Please try again.
+direction_test_title,연출 테스트,,Direction test
+direction_test_intro,이미지를 올리고 프롬프트를 쓰면 영상 모델이 연출을 어떻게 읽는지 볼 수 있습니다. 시도마다 비용이 듭니다.,,Upload images and write a prompt to see how the video model reads your direction. Each try is a paid clip.
+direction_test_start_frame,시작 프레임 (Image 1),,Start frame (Image 1)
+direction_test_references,참고 이미지 (Image 2–9),,References (Image 2–9)
+direction_test_prompt_hint,"이미지는 ""Image 1"", ""Image 2""…로 부르세요. 캐릭터 대사는 프롬프트에 직접 쓰세요.",,"Refer to images as ""Image 1"", ""Image 2"" … Write any line a character speaks into the prompt."
+direction_test_duration,길이,,Length
+direction_test_aspect,화면 비율,,Aspect ratio
+direction_test_submit,클립 만들기,,Make clip
+direction_test_my_tries,내 시도,,My tries
+direction_test_all_tries,전체 시도,,All tries
+direction_test_empty,아직 시도가 없습니다.,,No tries yet.
+direction_test_need_start,시작 프레임을 먼저 올려 주세요.,,Add a start frame first.
+direction_test_need_prompt,프롬프트를 먼저 써 주세요.,,Write a prompt first.
+direction_test_prompt_label,프롬프트,,Prompt
+direction_test_add_image,이미지 추가,,Add image
+direction_test_remove,삭제,,Remove
+direction_test_move_earlier,앞으로,,Move earlier
+direction_test_move_later,뒤로,,Move later
+direction_test_seconds,{n}초,,{n} s
+direction_test_submitting,보내는 중...,,Sending...
+direction_test_error_generic,요청을 보내지 못했습니다. 다시 시도해 주세요.,,Couldn't send the request. Please try again.
+direction_test_image_read_failed,이미지를 읽지 못했습니다.,,Couldn't read that image.
+direction_test_by_user,작성자 {id},,By {id}
