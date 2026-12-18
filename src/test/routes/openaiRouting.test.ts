@@ -22,6 +22,8 @@ vi.mock('node:dns/promises', () => ({
   }),
 }));
 vi.mock('@/lib/mithrilAuth', () => ({ getCurrentSession: vi.fn(async () => ({ userId: 'user-1' })) }));
+// The place-sheet route checks the project's owner (handoff open item); here the signed-in user owns it.
+vi.mock('@/lib/projectAccess', () => ({ canWriteProject: vi.fn(async () => true) }));
 vi.mock('@/lib/ai/logger', () => ({ logAICall: vi.fn(), generateCorrelationId: () => 'cid' }));
 const glossary = vi.hoisted(() => ({ getIdConverter: vi.fn() }));
 vi.mock('@/components/Mithril/services/firestore/idConverter', () => glossary);

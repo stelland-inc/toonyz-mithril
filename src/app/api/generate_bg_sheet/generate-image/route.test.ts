@@ -13,7 +13,6 @@ vi.mock("@/lib/projectAccess", () => ({ canWriteProject: (u: unknown, p: unknown
 vi.mock("@/lib/credits/spendCheck", () => ({ checkSpend: (...a: unknown[]) => mockSpend(...a) }));
 vi.mock("@/lib/ai/imageRouter", () => ({ callImage: (...a: unknown[]) => mockCallImage(...a) }));
 vi.mock("@/lib/ai/recordCredit", () => ({ recordImageCredit: (...a: unknown[]) => mockCredit(...a) }));
-vi.mock("@/lib/observability/correlation", () => ({ correlationHeaders: () => ({}) }));
 vi.mock("@/lib/ai/routing", () => ({ resolveImageRoute: () => ({ provider: "openai", model: "gpt-image" }) }));
 
 const OWNER = { userId: "u1", email: "o@test", role: "user" };

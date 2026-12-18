@@ -1,5 +1,13 @@
 import { submitError } from "@/app/api/rc3-script/orchestrator/autoStart";
-import { correlationHeaders } from "@/lib/observability/correlation";
+
+/** The request's correlation headers, loaded when used: they read the incoming request, which only a route has. */
+async function correlation(): Promise<Record<string, string>> {
+  try {
+    return (await import("@/lib/observability/correlation")).correlationHeaders();
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Handoff open item: a paid call the app's own server makes (a place sheet), with no backend job to run the #1053
@@ -26,7 +34,7 @@ export async function checkSpend(
         "X-Internal-Secret": process.env.INTERNAL_SERVICE_SECRET || "",
         "X-User-Id": userId,
         "X-User-Email": email || "",
-        ...correlationHeaders(),
+        ...(await correlation()),
       },
       body: JSON.stringify({ job_type: "rc3_image_draw", count }),
     });
