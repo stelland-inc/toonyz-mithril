@@ -39,12 +39,12 @@ describe('Step3Guide', () => {
     const open = vi.fn();
     render(
       <LanguageProvider>
-        <Step3Guide parts={[]} missing={[{ id: 'c:A', name: '청룡', kindLabel: 'Characters', onOpen: open }]} />
+        <Step3Guide parts={[]} missing={[{ id: 'c:A', name: 'Blue Dragon', kindLabel: 'Characters', onOpen: open }]} />
       </LanguageProvider>
     );
     expect(screen.queryByTestId('step3-guide-review-list')).toBeNull();
     fireEvent.click(screen.getByTestId('step3-guide-review'));
-    fireEvent.click(screen.getByText('청룡'));
+    fireEvent.click(screen.getByText('Blue Dragon'));
     expect(open).toHaveBeenCalledOnce();
   });
 });
