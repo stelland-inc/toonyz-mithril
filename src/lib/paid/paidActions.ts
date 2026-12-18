@@ -74,6 +74,9 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 
 function shotCount(body: Body): number | null {
   if (Array.isArray(body.shotIds)) return body.shotIds.length;
+  // A clip chain makes this shot and every later one without a clip: the page sends that count; without it the
+  // dialog says the number is not known rather than "1".
+  if (typeof body.shotId === 'string' && body.chain === true) return num(body.chainCount);
   if (typeof body.shotId === 'string') return body.redrawFollowing ? null : 1;
   return num(body.count);
 }
@@ -146,6 +149,8 @@ const TARGET_FIELDS = [
   'entityId',
   'characterId',
   'backgroundId',
+  // Step 3 sheets: each card is its own item, so one sheet still starting never holds the Draw of another.
+  'propId',
   'speakerId',
   'stageKey',
   'kind',

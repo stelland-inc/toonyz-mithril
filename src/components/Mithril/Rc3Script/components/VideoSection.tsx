@@ -1144,13 +1144,28 @@ function PlanDetail({
   // Audit P0.1: when the voice provider is not ready, Generate is refused before anything is
   // paid; the PD may then choose a silent draft, which is recorded on the plan and the cut.
   const [audioBlocked, setAudioBlocked] = useState<string | null>(null);
+  // Handoff P0 (paid): what Generate's chain makes, as rc3 create_rc3_clip_job queues it: this shot, then every later
+  // shot with no clip or a failed one, skipping shots whose input changed. The paid dialog shows this number.
+  const chainShots = (from: string): number => {
+    const start = shotIds.indexOf(from);
+    if (start < 0) return 1;
+    return (
+      1 +
+      shotIds.slice(start + 1).filter((id) => {
+        const clip = clipByShot.get(id);
+        return (!clip || clip.status === "failed") && !changedShots.has(id);
+      }).length
+    );
+  };
+
   const handleGenerate = async (audioMode?: "silent_draft") => {
     if (!nextShot) return;
     setSubmitting(true);
     setClipError(null);
+    const chainCount = chainShots(nextShot);
     const response = audioMode
-      ? await submitJob(nextShot, true, undefined, { audioMode })
-      : await submitJob(nextShot, true);
+      ? await submitJob(nextShot, true, undefined, { audioMode, chainCount })
+      : await submitJob(nextShot, true, undefined, { chainCount });
     setSubmitting(false);
     setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
     onNotReady(response.notReady ?? []);

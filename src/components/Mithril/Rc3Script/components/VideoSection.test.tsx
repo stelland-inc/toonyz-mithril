@@ -526,7 +526,14 @@ describe('VideoSection', () => {
 
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
 
-    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
+  });
+
+  it('tells the paid dialog how many clips the chain makes: every shot without a clip, a failed one counted again', async () => {
+    show([plan()], []);
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', true, undefined, { chainCount: 2 }));
   });
 
   it('offers a silent draft when Generate is refused because the voice provider is not ready (audit P0.1)', async () => {
@@ -543,7 +550,7 @@ describe('VideoSection', () => {
 
     fireEvent.click(screen.getByTestId('clip-generate-silent-draft'));
     await waitFor(() =>
-      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft' })
+      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft', chainCount: 1 })
     );
     await waitFor(() => expect(screen.queryByTestId('clip-audio-blocked')).toBeNull());
   });
@@ -764,7 +771,7 @@ describe('VideoSection', () => {
       expect(redo('SH2').disabled).toBe(false);
 
       fireEvent.click(screen.getByText(t('rc3_video_generate')));
-      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
     });
 
     it('Keep prompt on the noted shot calls keep with its id', () => {
@@ -1154,7 +1161,7 @@ describe('VideoSection clip prompts (#998)', () => {
     renderSection();
 
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
-    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
   });
 
   it('shows the sent text, roster and removed tags only for a bound clip whose text differs (#1005)', () => {

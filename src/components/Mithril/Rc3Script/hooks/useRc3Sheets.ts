@@ -1122,7 +1122,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         headers: { 'Content-Type': 'application/json', [FLOW_HEADER]: TEXT_TO_VIDEO },
         // 12-17: the project rides along so the picture's cost is booked on it. A place that is part of another
         // (its home, by script ID) is drawn from the home's picture, so the two read as one home.
-        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt, projectId: pid, ...homeReference }),
+        // `backgroundId` names the sheet for the paid gate (one place drawing never holds another); the route ignores it.
+        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt, projectId: pid, backgroundId: docId, ...homeReference }),
       });
       const body = (await response.json()) as {
         error?: string;
