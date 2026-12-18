@@ -409,10 +409,15 @@ def request_for(record: dict[str, Any], entry: dict[str, Any], *, style: str, lo
     from app.core import rc3_posed_view as posed
 
     room = next(r for r in record["rooms"] if r["roomId"] == entry["room"])
-    view = posed.plan(record, entry["room"], core.poses(record, entry["room"])[entry["view"]])
+    view = posed.plan(record, entry["room"], core.poses(record, entry["room"])[entry["view"]], film_set=True)
     prompt = posed.prompt(record, view, style=style, finishes=room.get("finishes") or "",
                           description=f"Light: {room['light']}" if room.get("light") else "", look=look)
-    pose = {k: view["pose"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch", "back") if k in view["pose"]}
+    if style:
+        # The grey blocks pull the picture toward a 3D render: said once more at the end, where it weighs most.
+        prompt += (f"\nDRAWING STYLE OF THE WHOLE PICTURE: {style.strip().rstrip('.')}. The grey blocks of image 1 say where "
+                   "things are, never how they are drawn: every surface, line and shadow is drawn in this style, the same one "
+                   "the characters of this project are drawn in. Where image 2 is drawn differently, this style wins.")
+    pose = {k: view["pose"][k] for k in ("x", "y", "z", "yaw", "hfov", "pitch", "back", "filmSet") if k in view["pose"]}
     return {"prompt": prompt, "guide": posed.guide(record, view), "pose": pose, "plan": view}
 
 
@@ -450,7 +455,7 @@ async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dic
         size = opened.size
     fresh[entry["pictureId"]] = best["image"]
     return {"pictureId": entry["pictureId"], "room": entry["room"], "view": entry["view"], "imageRef": best["url"],
-            "pose": made["pose"], "size": list(size), "crops": core.crops_of(record, made["plan"], size),
+            "prompt": made["prompt"], "pose": made["pose"], "size": list(size), "crops": core.crops_of(record, made["plan"], size),
             "match": best["match"], "layoutDigest": core.layout_digest(record), "costUsd": round(cost, 4),
             # A picture that missed the camera twice still shows how the room looks, not where things are.
             **({"lookOnly": True, "missed": True, "crops": {}} if best["match"] < posed.FOLLOWS else {})}
@@ -472,10 +477,13 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
         wanted = {p["pictureId"] for p in pictures_open(group, claimed.get("only"))}
         todo = [p for p in core.picture_order(group) if p["pictureId"] in wanted][:claimed["count"]]
         backgrounds = {str(b.get("matchedLocationId")): b for b in await _runs().list_backgrounds(project_id)}
-        style, fresh = await _style(project_id), {}
+        # the style every other sheet of the project is drawn in (the page knows it), else the approved style profile
+        style, fresh = claimed.get("style") or await _style(project_id), {}
         for entry in todo:
             picture = await draw_one(project_id, uid, group, entry, style=style, backgrounds=backgrounds, fresh=fresh,
                                      api_key=api_key)
+
+            words = picture.pop("prompt")  # for the place's own picture below; the record stays small
 
             def added(now: dict[str, Any] | None, mine: dict[str, Any] = picture) -> dict[str, Any] | None:
                 if now is None:
@@ -484,6 +492,11 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
                     {"pictures": core.with_picture(now.get("pictures") or [], mine)}, now)}
 
             await _runs().change_world_records(project_id, _keys(group), added, {"id": uid, "by": "pictures"})
+            own = backgrounds.get(entry["room"])
+            if own and entry["view"] == "in":
+                # The place's main picture is this one from now on, for the card and for every later step.
+                await _runs().set_planned_picture(project_id, own["id"], picture["imageRef"], words,
+                                                  int(datetime.now(UTC).timestamp() * 1000))
             done += 1
             await note(client, project_id, PICTURES, run_id, {"done": done})
         ended = {"status": DONE, "error": None, "done": done}

@@ -51,7 +51,7 @@ import { useExpertMode } from '@/features/app/hooks';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
 import { ConnectedPlaces } from '../components/ConnectedPlaces';
-import { PlacePlanCard } from '../components/PlacePlanCard';
+import { PlacePlanCard, plannedPlace } from '../components/PlacePlanCard';
 import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
 import { personViews, textIn } from '../utils/step3Records';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
@@ -213,7 +213,15 @@ export default function Rc3SheetsStep() {
 
   // Owner decisions 2026-12-19: one card per character and version, filled in and approved before the drawing.
   const placePlanOn = config?.placePlan === true;
-  const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null);
+  const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null, sheets.styleText);
+  // The pictures just drawn are the places' own pictures too (the server saves them so): the list reads them again.
+  const drawingPlaces = placePlan.drawing;
+  const wasDrawingPlaces = useRef(false);
+  const refreshSheets = sheets.refresh;
+  useEffect(() => {
+    if (wasDrawingPlaces.current && !drawingPlaces) void refreshSheets();
+    wasDrawingPlaces.current = drawingPlaces;
+  }, [drawingPlaces, refreshSheets]);
   const flow = useCharacterFlow({
     projectId: step.projectId,
     enabled: recordsOn && step.enabled,
@@ -697,6 +705,12 @@ export default function Rc3SheetsStep() {
                           />
                     </>
                   );
+                  // One card per place: with its plan, the plan's pictures and list stand in for the sheet and its prompt.
+                  const planned = placePlanOn && row.kind === 'background' ? plannedPlace(placePlan, row.id) : null;
+                  // A place never drawn starts with its plan, so it is not drawn twice; its own drawing is back if that fails.
+                  const planFirst =
+                    placePlanOn && row.kind === 'background' && !planned && !row.imageRef && !generating &&
+                    placePlan.view?.open.includes(row.id) === true && placePlan.view.plan?.status !== 'failed';
                   return (
                     <article
                       key={key}
@@ -784,7 +798,7 @@ export default function Rc3SheetsStep() {
                               {t('rc3_sheets_draw_new')}
                             </UiButton>
                           )}
-                          <Button
+                          {!planned && !planFirst && <Button
                             className="gap-2"
                             disabled={!row.docId || generating || locked}
                             title={locked ? t('rc3_card_draw_locked') : undefined}
@@ -792,7 +806,7 @@ export default function Rc3SheetsStep() {
                           >
                             {generating && <Loader2 className="h-4 w-4 animate-spin" />}
                             {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
-                          </Button>
+                          </Button>}
                         </div>
                       </header>
                       {row.imageRef && up.direction && (() => {
@@ -806,7 +820,7 @@ export default function Rc3SheetsStep() {
                         );
                       })()}
 
-                      <div className={cn('grid gap-6 p-6', card ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]')}>
+                      {!planned && !planFirst && <div className={cn('grid gap-6 p-6', card ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]')}>
                         {/* The sheet and its earlier versions */}
                         <div className="min-w-0">
                           <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-2xl border border-line bg-black/60">
@@ -889,7 +903,7 @@ export default function Rc3SheetsStep() {
                             {promptTools}
                           </div>
                         )}
-                      </div>
+                      </div>}
                       {card && (
                         // The written prompt, earlier drawings and reference links: there for who wants them, never a second card.
                         <div className="border-t border-line px-6 py-5">
@@ -903,7 +917,13 @@ export default function Rc3SheetsStep() {
                         </div>
                       )}
 
-                      {row.kind === 'background' && sheets.rows.filter((other) => other.kind === 'background').length > 1 && (
+                      {placePlanOn && row.kind === 'background' && (
+                        // Owner, 2026-12-19: what is in this place and what its doors open onto, worked out from the script.
+                        <div className={cn('px-6 py-5 empty:hidden', !planned && !planFirst && 'border-t border-line')}>
+                          <PlacePlanCard place={row.id} plan={placePlan} before={row.imageRef} />
+                        </div>
+                      )}
+                      {row.kind === 'background' && !(planned && planned.opensOnto.length > 0) && sheets.rows.filter((other) => other.kind === 'background').length > 1 && (
                         <div className="border-t border-line px-6 py-5">
                           <ConnectedPlaces
                             row={row}
@@ -913,12 +933,6 @@ export default function Rc3SheetsStep() {
                             onChange={(ids) => sheets.saveConnections(row, ids)}
                             disabled={generating || !row.docId}
                           />
-                        </div>
-                      )}
-                      {placePlanOn && row.kind === 'background' && (
-                        // Owner, 2026-12-19: what is in this place and what its doors open onto, worked out from the script.
-                        <div className="border-t border-line px-6 py-5 empty:hidden">
-                          <PlacePlanCard place={row.id} plan={placePlan} />
                         </div>
                       )}
                       {/* Identity and place tools, full width under the sheet */}

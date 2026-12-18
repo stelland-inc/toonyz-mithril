@@ -68,6 +68,25 @@ describe('PlacePlanCard', () => {
     expect(document.body.textContent).not.toMatch(/X_HALL|L1\b|\d+(\.\d+)? ?m\b/);
   });
 
+  it('shows the picture a place had until its own are drawn, then offers to draw them again at their price', async () => {
+    fetchMock.mockResolvedValue(answer(view({ pictureUsd: 0.1 })));
+    function Before() {
+      const plan = useRc3PlacePlan('p1', true, 'r1', 'flat webtoon');
+      return <PlacePlanCard place="L1" plan={plan} before="https://old/place.png" />;
+    }
+    render(<LanguageProvider><Before /></LanguageProvider>);
+    expect(await screen.findByText(t('rc3_pplan_before'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_pplan_no_picture'))).toBeNull();
+    cleanup();
+    const drawn = (room: PlaceSummary) => ({ ...room, pictures: [picture('in', 'https://new/in.png'), picture('back', 'https://new/back.png')] });
+    fetchMock.mockResolvedValue(answer(view({ pictureUsd: 0.1, groups: [{ group: ['L1'], version: 1, places: [drawn(STUDIO), drawn(HALL)], toDraw: [] }] })));
+    render(<LanguageProvider><Before /></LanguageProvider>);
+    fireEvent.click(await screen.findByText(t('rc3_pplan_draw_again', { count: '4', cost: '0.40' })));
+    expect(screen.queryByText(t('rc3_pplan_before'))).toBeNull();
+    await waitFor(() => expect(calls('POST')).toHaveLength(1));
+    expect(bodyOf(calls('POST')[0])).toMatchObject({ place: 'L1', rooms: ['L1', 'X_HALL'], count: 4, estimateUsd: 0.4, projectStyle: 'flat webtoon' });
+  });
+
   it('asks for nothing and shows nothing while off, or for a place it does not know', async () => {
     show({ on: false });
     expect(fetchMock).not.toHaveBeenCalled();

@@ -181,6 +181,8 @@ const RULES: Rule[] = [
     path: /^\/api\/rc3-place-plan\/pictures$/,
     quantity: (b) => num(b.count),
     estimate: (b) => num(b.estimateUsd),
+    // A picture that misses its layout is drawn once more (rc3_place_plan.draw_one), so twice at most.
+    estimateMax: (b) => (num(b.estimateUsd) === null ? null : round2(2 * (num(b.estimateUsd) as number))),
   },
   { kind: 'story_guide', path: /^\/api\/series-video-guide(\/.*)?\/(generate|regenerate|submit)$/, estimate: () => PAID_ESTIMATE_USD.story_guide },
 ];

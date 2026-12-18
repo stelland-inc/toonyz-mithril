@@ -30,7 +30,13 @@ const BODIES: Record<string, (b: Body) => Body> = {
     target: b.target ?? null,
     values: b.values ?? null,
   }),
-  "POST pictures": (b) => ({ project_id: b.projectId, place: b.place, rooms: b.rooms ?? null, count: b.count }),
+  "POST pictures": (b) => ({
+    project_id: b.projectId,
+    place: b.place,
+    rooms: b.rooms ?? null,
+    count: b.count,
+    ...(typeof b.projectStyle === "string" && b.projectStyle.trim() ? { project_style: b.projectStyle.trim() } : {}),
+  }),
 };
 
 function headers(session: Session) {

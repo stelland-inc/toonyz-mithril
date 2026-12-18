@@ -217,6 +217,8 @@ class PlacePicturesRequest(BaseModel):
     rooms: list[str] | None = Field(default=None, min_length=1, max_length=40)
     # How many pictures the person said yes to: never more are drawn.
     count: int = Field(ge=1, le=40)
+    # The art style chosen for the project, its words as the page sends them for every other sheet.
+    project_style: str | None = Field(default=None, max_length=2000)
 
 
 class PlaceText(BaseModel):
@@ -353,6 +355,6 @@ async def post_place_pictures(request: PlacePicturesRequest, user: Authenticated
         raise _refused("count_changed", "There are more pictures to draw than you said yes to", status.HTTP_409_CONFLICT)
     await enforce_spend(user.uid, place_plan.PICTURE_STAGE, {"count": len(todo)})
     run = await _start(request.project_id, place_plan.PICTURES, user.uid, place=request.place, only=request.rooms,
-                       count=len(todo), places=sorted({p["room"] for p in todo}))
+                       style=(request.project_style or "").strip() or None, count=len(todo), places=sorted({p["room"] for p in todo}))
     logger.info(f"[PLACE-PLAN] {request.project_id}: {len(todo)} pictures, started by {user.uid}")
     return {"outcome": "started", "id": run["id"], "count": len(todo)}

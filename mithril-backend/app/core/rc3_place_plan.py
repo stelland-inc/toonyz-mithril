@@ -953,7 +953,8 @@ def wall_seen(record: dict[str, Any], room_id: str, opening: dict[str, Any]) -> 
 
 
 def poses(record: dict[str, Any], room_id: str) -> dict[str, dict[str, float]]:
-    """The two cameras of a room: ``in`` from its main door, ``back`` from the wall across, looking at that door."""
+    """The two cameras of a room: ``in`` from its main door's wall, ``back`` from the wall across, looking at that door;
+    each where along its wall the room is shown best (``_shows``), in front of the door when that is as good."""
     room = next(r for r in record["rooms"] if r["roomId"] == room_id)
     xs, ys = [p[0] for p in room["polygon"]], [p[1] for p in room["polygon"]]
     box = {"x": min(xs), "y": min(ys), "w": max(xs) - min(xs), "d": max(ys) - min(ys)}
@@ -963,15 +964,44 @@ def poses(record: dict[str, Any], room_id: str) -> dict[str, dict[str, float]]:
     middle = (door["span"][0][0] + door["span"][1][0]) / 2 if door and wall in ("N", "S") else \
         (door["span"][0][1] + door["span"][1][1]) / 2 if door else (low + high) / 2
     # not flat against a side wall: what hangs there would be seen edge-on
-    side = min(max(middle, low + min(0.9, (high - low) / 2)), high - min(0.9, (high - low) / 2))
+    first, last = low + min(0.9, (high - low) / 2), high - min(0.9, (high - low) / 2)
+    side = min(max(middle, first), last)
     inset, deep = 0.2, box["d"] if wall in ("N", "S") else box["w"]
+    steps = max(1, min(12, round((last - first) / 0.3)))
+    sides = [side, *sorted((first + (last - first) * i / steps for i in range(steps + 1)), key=lambda v: abs(v - side))]
 
-    def stand(off: float, yaw: float) -> dict[str, float]:
+    def stand(off: float, yaw: float, along: float) -> dict[str, float]:
         inner = 1 if wall in ("S", "W") else -1
-        x, y = (side, at + inner * off) if wall in ("N", "S") else (at + inner * off, side)
+        x, y = (along, at + inner * off) if wall in ("N", "S") else (at + inner * off, along)
         return {"x": round(x, 3), "y": round(y, 3), "z": 1.5, "yaw": yaw, "hfov": 75.0, "pitch": 0.0}
 
-    return {IN: stand(inset, YAW[OPPOSITE[wall]]), BACK: stand(deep - inset, YAW[wall])}
+    def best(off: float, yaw: float, must: str | None = None) -> dict[str, float]:
+        # the first is in front of the door; another spot only where it shows clearly more
+        tried = [stand(off, yaw, along) for along in sides]
+        scores = [_shows(record, room_id, pose, must) for pose in tried]
+        return tried[0] if max(scores) < scores[0] + 0.5 else tried[scores.index(max(scores))]
+
+    return {IN: best(inset, YAW[OPPOSITE[wall]]), BACK: best(deep - inset, YAW[wall], door and door["openingId"])}
+
+
+def _shows(record: dict[str, Any], room_id: str, pose: dict[str, float], must: str | None) -> float:
+    """How much of the room a camera shows: each thing by how much of it is inside the frame (a landmark twice), less
+    what fills the frame from close by: a wardrobe beside the camera hides the room, and is drawn as something else."""
+    from app.core import rc3_posed_view as posed
+
+    marks = {o["objectId"] for o in record.get("objects") or [] if o.get("landmark")}
+    score = 0.0
+    for it in posed.plan(record, room_id, pose, film_set=True)["view"]["items"]:
+        if it["kind"] == "object" and it.get("room") != room_id:
+            continue
+        box = it["box"]
+        wide, high = box["u1"] - box["u0"], box["v1"] - box["v0"]
+        in_wide = max(0.0, min(box["u1"], 1.0) - max(box["u0"], 0.0))
+        in_high = max(0.0, min(box["v1"], 1.0) - max(box["v0"], 0.0))
+        share = (in_wide / wide if wide > 0 else 0.0) * (in_high / high if high > 0 else 0.0)
+        score += share * (4.0 if it["id"] == must else 2.0 if it["id"] in marks or it["kind"] == "opening" else 1.0)
+        score -= 8.0 * max(0.0, in_wide * in_high - 0.25) if it["kind"] == "object" else 0.0
+    return score
 
 
 def picture_order(record: dict[str, Any], home: str | None = None) -> list[dict[str, Any]]:
@@ -1038,6 +1068,29 @@ def carry_pictures(old: dict[str, Any] | None, record: dict[str, Any]) -> list[d
 
 
 # --- for the page and for the calls --------------------------------------------------------------------------------
+
+
+def as_sheet(background: dict[str, Any], image: str, words: str, drawn_at: int) -> dict[str, Any]:
+    """What makes a planned picture the place's own main picture, so a place has one look and no second drawing: the
+    fields the page writes when it draws a place (``applyBackgroundSheetDraw`` in rc3Sheets.ts). The picture it replaces
+    goes to the history, once."""
+    def text(value: Any) -> str | None:
+        return value.strip() or None if isinstance(value, str) else None
+
+    angles = [a for a in background.get("angles") or [] if isinstance(a, dict)]
+    old = next((a for a in angles if a.get("angle") == "medium"), None)
+    before = text((old or {}).get("imageRef"))
+    history = list(background.get("sheetHistory") or [])
+    if before and before != image and not any(isinstance(h, dict) and h.get("imageRef") == before for h in history):
+        kept = background.get("sheetDraw")
+        history.append(kept if isinstance(kept, dict) and kept.get("imageRef") == before else {
+            "imageRef": before, **{k: text(old.get(k)) for k in ("prompt", "promptSourceKo", "promptBasis")},
+            "drawnAt": None, "references": [], "description": text(background.get("description"))})
+    medium = {"angle": "medium", "imageRef": image, "prompt": words, "sheetDrawnAt": drawn_at}
+    draw = {"imageRef": image, "prompt": words, "promptSourceKo": None, "promptBasis": None, "drawnAt": drawn_at,
+            "references": [], "description": text(background.get("description"))}
+    return {"angles": [medium if a is old else a for a in angles] if old else [medium, *angles],
+            "referenceImageRef": image, "sheetDraw": draw, "sheetHistory": history}
 
 
 def _where(record: dict[str, Any], room_id: str, thing: dict[str, Any]) -> str:

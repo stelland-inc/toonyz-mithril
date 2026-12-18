@@ -81,13 +81,14 @@ def checked_doors(record: dict[str, Any], doors: Any) -> dict[str, str]:
     return {**known, **asked}
 
 
-def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None) -> dict[str, Any]:
+def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None, *, film_set: bool = False) -> dict[str, Any]:
     """The empty place from one camera, in the shape ``rc3_world_guide.render`` and the WORLD words read. ``pose`` is
     the camera asked for; ``camera`` is where the picture is drawn from: the same, or straight back from it through the
-    wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show."""
+    wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show.
+    ``film_set`` (the place plan's own two pictures): what stands behind that wall, or hangs on it, goes with it."""
     at, states = checked_pose(record, room_id, pose), checked_doors(record, doors)
-    stage, camera, back = _stepped_back(record, room_id, at)
-    return {"pose": {**at, **({"back": round(back, 3)} if back else {})}, "camera": {**camera, "room": room_id},
+    stage, camera, back = _stepped_back(record, room_id, at, film_set=film_set)
+    return {"pose": {**at, **({"back": round(back, 3), **({"filmSet": True} if film_set else {})} if back else {})}, "camera": {**camera, "room": room_id},
             "doors": states, "placed": {}, "stage": stage,
             "view": wm.view(stage, camera, {}, states, ASPECT, _SMALL)}
 
@@ -108,8 +109,8 @@ def _reach(polygon: list[list[float]], at: dict[str, float], yaw: float) -> tupl
     return best
 
 
-def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], step: float | None = None
-                  ) -> tuple[dict[str, Any], dict[str, float], float]:
+def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], step: float | None = None, *,
+                  film_set: bool = False) -> tuple[dict[str, Any], dict[str, float], float]:
     """``(layout, camera, how far back)`` to draw from: unchanged (0) unless the wall ahead is nearer than ``_NEAR``.
     Then the camera goes straight back until it is ``_FULL`` away, and the wall behind it goes with it: everything the
     asked camera sees stays exactly where the approved layout has it, and the side walls show what they hold. ``step``:
@@ -117,7 +118,9 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
 
     Only where that is true: the camera looks nearly square to the wall behind it, that wall's neighbours run straight
     back, the way back is free of the room's own walls and of other rooms, and nothing that stood behind the asked camera
-    would stand in the picture. Otherwise unchanged."""
+    would stand in the picture. Otherwise unchanged. With ``film_set`` the rooms on that way back and everything behind the
+    asked camera are taken away instead, as on a film set: a narrow corridor has a room on one side and a window on the
+    other, so neither of its walls could be shown without it."""
     room = next(r for r in record["rooms"] if r["roomId"] == room_id)
     polygon = [[float(x), float(y)] for x, y in room["polygon"]]
     stay = (record, at, 0.0)
@@ -148,8 +151,8 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
     own = any(wm.point_in_polygon((ax + tx * length * (i + 0.5) / across + nx * out * (k + 0.5) / deep,
                                    ay + ty * length * (i + 0.5) / across + ny * out * (k + 0.5) / deep), polygon)
               for i in range(across) for k in range(deep))
-    if own or not wm.point_in_polygon((camera["x"], camera["y"]), moved) or any(
-            _overlap(strip, r["polygon"]) for r in record["rooms"] if r["roomId"] != room_id):
+    way = {r["roomId"] for r in record["rooms"] if r["roomId"] != room_id and _overlap(strip, r["polygon"])}
+    if own or not wm.point_in_polygon((camera["x"], camera["y"]), moved) or (way and not film_set):
         return stay
 
     def on_the_wall(span: list[Any]) -> bool:
@@ -163,10 +166,12 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
 
     gone = {o["objectId"] for o in record.get("objects") or [] if o["room"] == room_id and behind_it(o)
             and not o.get("doorOf")}
+    gone |= {o["objectId"] for o in record.get("objects") or [] if o["room"] in way}
     stage = {**record,
-             "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"]],
-             "openings": [o for o in record.get("openings") or [] if room_id not in o["rooms"] or not on_the_wall(o["span"])]}
-    if any(it["id"] in gone for it in wm.view(stage, camera, {}, {}, ASPECT)["items"]):
+             "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"] if r["roomId"] not in way],
+             "openings": [o for o in record.get("openings") or [] if not way & set(o["rooms"])
+                          and (room_id not in o["rooms"] or not on_the_wall(o["span"]))]}
+    if not film_set and any(it["id"] in gone for it in wm.view(stage, camera, {}, {}, ASPECT)["items"]):
         return stay
     return {**stage, "objects": [o for o in record.get("objects") or [] if o["objectId"] not in gone]}, camera, step
 
@@ -174,7 +179,8 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
 def drawn_from(record: dict[str, Any], room_id: str, pose: dict[str, float]) -> tuple[dict[str, Any], dict[str, float]]:
     """``(layout, camera)`` a stored picture of this layout was drawn from (``pose["back"]``, as ``posed_request`` keeps
     it); the pose itself where the layout no longer allows it."""
-    stage, camera, _ = _stepped_back(record, room_id, {k: v for k, v in pose.items() if k != "back"}, pose["back"])
+    stage, camera, _ = _stepped_back(record, room_id, {k: v for k, v in pose.items() if k not in ("back", "filmSet")},
+                                     pose["back"], film_set=bool(pose.get("filmSet")))
     return stage, camera
 
 
@@ -279,18 +285,20 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
     cam = view_plan["camera"]
     room = next(r for r in record["rooms"] if r["roomId"] == cam["room"])
     inside, outside = _things(record, view_plan)
+    open_air = room.get("kind") == "outdoor"
     lines = [f"{style.rstrip('.')}." if style.strip() else "",
              f"Finish image 1: the draft of one background picture, the empty {room['label']}.",
              "IMAGE 1 IS THE DRAFT TO FINISH: flat grey blocks, already in the right camera. Paint over it and keep its "
-             "composition: every line of image 1 (where walls meet, the edge of the ceiling, the sides of each door and "
-             "piece of furniture) stays at the same place in the frame and at the same size, cut off by the frame where "
+             "composition: every line of image 1 " + ("(the horizon and the outline of each thing)" if open_air else
+             "(where walls meet, the edge of the ceiling, the sides of each door and piece of furniture)") + " stays at the same place in the frame and at the same size, cut off by the frame where "
              "image 1 cuts it off. Replace its greys and outlines with finished surfaces.",
              _LOOKS[look],
              f"Camera: about {cam['z']:.1f} m above the floor, looking {wm._compass(cam['yaw'])}."]
     if inside:
         lines += ["In this picture, left to right: " + "; ".join(inside) + "."]
     else:
-        lines += ["In this picture there are only plain walls, the floor and the ceiling."]
+        lines += ["In this picture there is only open ground and sky." if open_air else
+                  "In this picture there are only plain walls, the floor and the ceiling."]
     lines += [f"- {w}" for w in wm.frame_lines(view_plan.get("stage") or record, view_plan, ASPECT)]
     if outside:
         lines.append(f"NOT in this picture, because the camera looks away from them: {', '.join(outside)}.")
@@ -299,7 +307,9 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
     if description.strip():
         lines.append(f"Note: {description.strip().rstrip('.')}. Where this note and image 1 differ, image 1 is right.")
     doors = sum(1 for it in view_plan["view"]["items"] if it["kind"] == "opening" and not _is_arch(record, it["id"]))
-    lines.append("Every wall that image 1 shows bare stays bare: add no door, window, archway or furniture that is not "
+    lines.append("It is outdoors: above the horizon is the sky, and the ground goes on past the frame. Add no building, wall, "
+                 "fence, door or large thing that is not named above." if open_air else
+                 "Every wall that image 1 shows bare stays bare: add no door, window, archway or furniture that is not "
                  "named above" + ("" if inside or doors else "; this picture has none") + ".")
     lines.append("Nobody is in the picture: no people, no characters, no animals, no text or lettering.")
     return "\n".join(line for line in lines if line)

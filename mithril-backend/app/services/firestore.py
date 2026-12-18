@@ -9678,6 +9678,21 @@ class Rc3RunService:
 
         return await _txn(self.db.transaction())
 
+    async def set_planned_picture(self, project_id: str, background_id: str, image: str, words: str, drawn_at: int) -> bool:
+        """The place plan: its picture becomes the place's own main picture, the one it replaces goes to the history
+        (``rc3_place_plan.as_sheet``). Returns whether it was written."""
+        ref = self._background(project_id, background_id)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return False
+            transaction.update(ref, rc3_place_plan.as_sheet(snapshot.to_dict() or {}, image, words, drawn_at))
+            return True
+
+        return await _txn(self.db.transaction())
+
     async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
         """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one
         transaction, so a view written while the PD redraws the medium angle loses neither.

@@ -329,6 +329,45 @@ def test_the_pictures_are_drawn_in_order_each_from_the_one_before(at):
     assert draw(count=2, rooms=[HOME])["count"] == 2  # asked for again by name
 
 
+def test_the_view_into_the_room_becomes_the_places_own_picture_and_keeps_the_one_before(at):
+    place = at.db.docs[f"{at.backgrounds}/b1"]
+    place.update(description="A small room", angles=[{"angle": "medium", "imageRef": "https://old.png", "prompt": "p"},
+                                                     {"angle": "wide", "imageRef": "https://wide.png"}])
+    start()
+    work(at)
+    draw()
+    work(at)
+    view = next(p for p in stored(at)["pictures"] if p["pictureId"] == f"{HOME}:in")
+    place = at.db.docs[f"{at.backgrounds}/b1"]
+    assert [(a["angle"], a["imageRef"]) for a in place["angles"]] == [("medium", view["imageRef"]), ("wide", "https://wide.png")]
+    assert place["referenceImageRef"] == place["sheetDraw"]["imageRef"] == view["imageRef"]
+    assert place["sheetDraw"]["drawnAt"] == place["angles"][0]["sheetDrawnAt"] > 0 and place["sheetDraw"]["prompt"]
+    assert [(h["imageRef"], h["prompt"], h["drawnAt"]) for h in place["sheetHistory"]] == [("https://old.png", "p", None)]
+    assert "prompt" not in view
+    draw(count=2, rooms=[HOME])
+    work(at)  # drawn again: the one before joins the history, the first stays once
+    place = at.db.docs[f"{at.backgrounds}/b1"]
+    assert [h["imageRef"] for h in place["sheetHistory"]] == ["https://old.png", view["imageRef"]]
+
+
+def test_the_pictures_are_drawn_in_the_projects_own_style(at):
+    start()
+    work(at)
+    draw(project_style=" 2D webtoon, clean line art. ")
+    work(at)
+    assert all(d.prompt.startswith("2D webtoon, clean line art.") and
+               "DRAWING STYLE OF THE WHOLE PICTURE: 2D webtoon, clean line art." in d.prompt for d in at.drawn)
+
+
+def test_a_place_with_no_picture_before_gets_this_one(at):
+    start()
+    work(at)
+    draw()
+    work(at)
+    place = at.db.docs[f"{at.backgrounds}/b1"]
+    assert [a["angle"] for a in place["angles"]] == ["medium"] and place["sheetHistory"] == []
+
+
 def test_a_changed_list_puts_the_pictures_out_of_date(at):
     start()
     work(at)

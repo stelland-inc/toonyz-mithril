@@ -404,6 +404,54 @@ def test_two_pictures_of_each_room_looking_in_and_back_at_the_door():
     assert "front" in seen[f"{HOME}:back"] and "front" in seen[f"{HALL}:back"] and "meter_box" in seen[f"{HALL}:in"]
 
 
+def test_a_narrow_corridor_is_shown_whole_the_wall_behind_taken_away_with_what_is_past_it():
+    given = reply()
+    given["rooms"][1]["size"].update(d=1.4, w=6.0)
+    record, _ = world(plan_of(given))
+    cameras = pp.poses(record, HALL)
+    for name, wanted in (("back", "front"), ("in", "meter_box")):
+        assert "back" not in posed.plan(record, HALL, cameras[name])["pose"]  # the place gate's own views stay as they were
+        view = posed.plan(record, HALL, cameras[name], film_set=True)
+        assert view["pose"]["filmSet"] is True and view["pose"]["back"] > 1.5
+        assert (HOME in [r["roomId"] for r in view["stage"]["rooms"]]) is (name == "back")  # behind the camera only for "in"
+        box = next(i["box"] for i in view["view"]["items"] if i["id"] == wanted)
+        assert 0.0 <= box["u0"] and box["u1"] <= 1.0 and box["v0"] >= 0.0  # the whole of it, not a bare surface
+        stage, camera = posed.drawn_from(record, HALL, view["pose"])  # a stored picture is read as it was drawn
+        assert camera == {k: v for k, v in view["camera"].items() if k != "room"} and stage == view["stage"]
+    assert "filmSet" not in posed.plan(record, HOME, pp.poses(record, HOME)["in"], film_set=True)["pose"]  # deep enough
+
+
+def test_the_camera_steps_aside_from_a_wardrobe_that_would_hide_the_room():
+    given = reply()
+    given["rooms"][0]["size"].update(w=4.4, d=4.4)
+    given["openings"][0]["along"] = 0.85
+    given["rooms"][0]["things"] = [thing("wardrobe", "W", 0.25, 1.2, 0.6, 2.1), thing("bed", "N", 0.8, 1.2, 2.0, 0.5),
+                                   thing("window", "E", 0.5, 1.6, 0.1, 1.2, floor=0.9, category="window")]
+    record, _ = world(plan_of(given))
+    pose = pp.poses(record, HOME)["in"]
+    assert pose["x"] > max(p[0] for p in record["openings"][0]["span"]) + 0.3
+    seen = {i["id"]: i["box"] for i in posed.plan(record, HOME, pose, film_set=True)["view"]["items"]}
+    assert "bed" in seen and "window" in seen
+
+
+def test_an_outdoor_place_is_drawn_as_open_ground_and_sky():
+    import io
+
+    from PIL import Image
+
+    given = reply()
+    given["rooms"][0].update(kind="outdoor", size={"w": 14, "d": 14, "h": 0}, label={"ko": "", "en": "field"}, things=[])
+    record, _ = world(plan_of(given))
+    record["openings"] = []
+    record["rooms"], record["objects"] = record["rooms"][:1], []
+    view = posed.plan(record, HOME, pp.poses(record, HOME)["in"], film_set=True)
+    with Image.open(io.BytesIO(posed.guide(record, view))) as image:
+        colours = {image.convert("RGB").getpixel((640, y)) for y in range(5, 715)}
+    assert len(colours) == 3  # the sky, the ground and the line between
+    words = posed.prompt(record, view)
+    assert "only open ground and sky" in words and "It is outdoors" in words and "ceiling" not in words
+
+
 def drawn(record, view="in"):
     pose = pp.poses(record, HOME)[view]
     return {"pictureId": f"{HOME}:{view}", "room": HOME, "view": view, "imageRef": "https://x/a.png", "pose": pose,

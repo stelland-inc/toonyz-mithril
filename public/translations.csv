@@ -6881,3 +6881,5 @@ rc3_pplan_fail_draw,그림을 다 그리지 못했습니다. 그려진 그림은
 rc3_video_clip_before_changed,앞 클립을 다시 만들어 이어지지 않을 수 있습니다. 이 클립도 다시 만들어 주세요,,"The clip before it was made again, so the two may no longer join. Make this one again too",,,,,,
 rc3_cut_seams_weak,이어지는 장면인데 그림이 튈 수 있습니다: {shots},,"These shots should run on as one, but the picture may jump: {shots}",,,,,,
 rc3_video_chain_drifted,앞 영상의 끝이 승인한 그림과 달라서 승인한 그림으로 시작,,"starts on your approved picture, because the clip before ended too differently",,,,,,
+rc3_pplan_before,이 정리 이전에 그린 그림,,Drawn before this list. New pictures will follow it.,,,,,,
+rc3_pplan_draw_again,그림 {count}장 다시 그리기 (약 ${cost}),,Draw these {count} pictures again (about ${cost}),,,,,,

@@ -57,7 +57,8 @@ export interface UseRc3PlacePlan {
   draw: (place: string, rooms: string[], count: number) => Promise<boolean>;
 }
 
-export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runId: string | null = null): UseRc3PlacePlan {
+/** `style`: the art style chosen for the project, in the words every other sheet is drawn with. */
+export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runId: string | null = null, style = ''): UseRc3PlacePlan {
   const [read, setRead] = useState<{ key: string; view: PlacePlanView } | null>(null);
   const [failure, setFailure] = useState<UseRc3PlacePlan['failure']>(null);
   const [sending, setSending] = useState<string | null>(null);
@@ -140,10 +141,10 @@ export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runI
   const draw = useCallback(
     (place: string, rooms: string[], count: number) =>
       act(place, async () => {
-        if (projectId) await drawPlacePictures(projectId, place, rooms, count, Math.round(count * pictureUsd * 100) / 100);
+        if (projectId) await drawPlacePictures(projectId, place, rooms, count, Math.round(count * pictureUsd * 100) / 100, style);
         return null;
       }),
-    [act, projectId, pictureUsd]
+    [act, projectId, pictureUsd, style]
   );
 
   return { view, failure, sending, working, drawing, make, change, draw };

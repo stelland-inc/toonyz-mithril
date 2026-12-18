@@ -102,8 +102,19 @@ function ThingForm({ thing, busy, onSave, onClose }: {
   );
 }
 
-function Pictures({ pictures, name }: { pictures: PlacePicture[]; name: string }) {
+function Pictures({ pictures, name, before }: { pictures: PlacePicture[]; name: string; before?: string | null }) {
   const { t } = useLanguage();
+  if (pictures.every((picture) => !picture.imageRef)) {
+    return before ? (
+      <figure className="max-w-2xl space-y-1.5">
+        <div className="aspect-video overflow-hidden rounded-xl border border-line bg-black/40">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={before} alt={name} loading="lazy" className="h-full w-full object-cover" />
+        </div>
+        <figcaption className="text-xs text-ink-muted">{t('rc3_pplan_before')}</figcaption>
+      </figure>
+    ) : null;
+  }
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {pictures.map((picture) => {
@@ -130,7 +141,7 @@ function Pictures({ pictures, name }: { pictures: PlacePicture[]; name: string }
 }
 
 /** One room: its pictures, what is in it by wall, and what it opens onto. */
-function Room({ room, plan, locked }: { room: PlaceSummary; plan: UseRc3PlacePlan; locked: boolean }) {
+function Room({ room, plan, locked, before }: { room: PlaceSummary; plan: UseRc3PlacePlan; locked: boolean; before?: string | null }) {
   const { t } = useLanguage();
   const said = useSaid();
   const [editing, setEditing] = useState<string | null>(null);
@@ -147,7 +158,7 @@ function Room({ room, plan, locked }: { room: PlaceSummary; plan: UseRc3PlacePla
 
   return (
     <div className="space-y-4" data-testid={`place-plan-room-${room.place}`}>
-      <Pictures pictures={room.pictures} name={said(room.label)} />
+      <Pictures pictures={room.pictures} name={said(room.label)} before={before} />
       <section className="space-y-2">
         <h6 className="text-small font-semibold text-ink">{t('rc3_pplan_here')}</h6>
         {walls.map((wall) => (
@@ -216,13 +227,18 @@ function Room({ room, plan, locked }: { room: PlaceSummary; plan: UseRc3PlacePla
   );
 }
 
+/** The plan's entry for one place, or null while it has none: the page then shows the place as it was before the plan. */
+export function plannedPlace(plan: UseRc3PlacePlan, place: string): PlaceSummary | null {
+  return plan.view?.groups.find((g) => g.group.includes(place))?.places.find((p) => p.place === place) ?? null;
+}
+
 /**
  * One place on its Step 3 card (owner decision 2026-12-19): two pictures of it, what is in it, and what its doors open
  * onto, worked out from the script; each line says whether the story states it. Corrections are free and at once; only
  * working it out and drawing cost money, and both ask first (`lib/paid`). A space behind its door that the script never
  * names is shown folded under the place it belongs to. `place` is the place's script ID.
  */
-export function PlacePlanCard({ place, plan }: { place: string; plan: UseRc3PlacePlan }) {
+export function PlacePlanCard({ place, plan, before }: { place: string; plan: UseRc3PlacePlan; before?: string | null }) {
   const { t } = useLanguage();
   const said = useSaid();
   const view = plan.view;
@@ -258,7 +274,7 @@ export function PlacePlanCard({ place, plan }: { place: string; plan: UseRc3Plac
           </Button>
         </div>
       )}
-      {room && <Room room={room} plan={plan} locked={plan.working || plan.drawing} />}
+      {room && <Room room={room} plan={plan} locked={plan.working || plan.drawing} before={before} />}
       {behind.map((space) => (
         <Disclosure key={space.place} variant="inline" title={interpolate(t('rc3_pplan_behind'), { name: said(space.label) })}>
           <Room room={space} plan={plan} locked={plan.working || plan.drawing} />
@@ -279,6 +295,24 @@ export function PlacePlanCard({ place, plan }: { place: string; plan: UseRc3Plac
           >
             {!drawingHere && <ImagePlus aria-hidden />}
             {interpolate(t(outOfDate ? 'rc3_pplan_redraw' : 'rc3_pplan_draw'), { count: String(todo), cost: usd(todo * view.pictureUsd) })}
+          </Button>
+        </div>
+      )}
+      {room && todo === 0 && !drawingHere && rooms.some((r) => r.pictures.some((p) => p.imageRef)) && (
+        // Nothing is out of date: the person only wants other pictures of the same list.
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={plan.sending === place}
+            disabled={plan.working || plan.drawing || plan.sending !== null}
+            onClick={() => void plan.draw(place, rooms.map((r) => r.place), rooms.reduce((n, r) => n + r.pictures.length, 0))}
+          >
+            <ImagePlus aria-hidden />
+            {interpolate(t('rc3_pplan_draw_again'), {
+              count: String(rooms.reduce((n, r) => n + r.pictures.length, 0)),
+              cost: usd(rooms.reduce((n, r) => n + r.pictures.length, 0) * view.pictureUsd),
+            })}
           </Button>
         </div>
       )}

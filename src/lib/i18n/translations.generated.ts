@@ -6865,6 +6865,8 @@ export const TRANSLATIONS = {
   rc3_video_clip_before_changed: { ko: "앞 클립을 다시 만들어 이어지지 않을 수 있습니다. 이 클립도 다시 만들어 주세요", en: "The clip before it was made again, so the two may no longer join. Make this one again too" },
   rc3_cut_seams_weak: { ko: "이어지는 장면인데 그림이 튈 수 있습니다: {shots}", en: "These shots should run on as one, but the picture may jump: {shots}" },
   rc3_video_chain_drifted: { ko: "앞 영상의 끝이 승인한 그림과 달라서 승인한 그림으로 시작", en: "starts on your approved picture, because the clip before ended too differently" },
+  rc3_pplan_before: { ko: "이 정리 이전에 그린 그림", en: "Drawn before this list. New pictures will follow it." },
+  rc3_pplan_draw_again: { ko: "그림 {count}장 다시 그리기 (약 ${cost})", en: "Draw these {count} pictures again (about ${cost})" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

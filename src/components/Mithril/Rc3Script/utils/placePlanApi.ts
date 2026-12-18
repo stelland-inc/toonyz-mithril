@@ -135,6 +135,6 @@ export function changePlace(projectId: string, change: PlaceChange): Promise<Pla
 }
 
 /** Paid: the pictures these rooms lack, never more than `count`. */
-export function drawPlacePictures(projectId: string, place: string, rooms: string[], count: number, estimateUsd: number) {
-  return call<{ outcome: string; count: number }>('/pictures', send('POST', { projectId, place, rooms, count, estimateUsd }));
+export function drawPlacePictures(projectId: string, place: string, rooms: string[], count: number, estimateUsd: number, style = '') {
+  return call<{ outcome: string; count: number }>('/pictures', send('POST', { projectId, place, rooms, count, estimateUsd, ...(style ? { projectStyle: style } : {}) }));
 }

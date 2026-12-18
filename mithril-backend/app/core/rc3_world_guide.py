@@ -51,6 +51,9 @@ def _clip(poly: list[tuple[float, float, float]]) -> list[tuple[float, float, fl
     return out
 
 
+_OPEN = 50.0  # how far the ground of an outdoor place goes on past its part that is planned, in metres
+
+
 def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tuple[float, float, float]], tuple]]:
     """Every face to draw, in world space, with its colour. Of two faces in one place the first is the one seen, so a
     wall the camera sees from behind comes after the others: where two rooms share a wall, the next room's side of it
@@ -61,6 +64,12 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
     for room in record.get("rooms") or []:
         poly = room["polygon"]
         h = float(room.get("height") or 2.4)
+        if room.get("kind") == "outdoor":
+            # open ground to the horizon: no walls and no ceiling (only a place plan's record has such a room)
+            xs, ys = [float(p[0]) for p in poly], [float(p[1]) for p in poly]
+            x0, x1, y0, y1 = min(xs) - _OPEN, max(xs) + _OPEN, min(ys) - _OPEN, max(ys) + _OPEN
+            faces.append(([(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)], FLOOR))
+            continue
         faces.append(([(p[0], p[1], 0.0) for p in poly], FLOOR))
         faces.append(([(p[0], p[1], h) for p in reversed(poly)], CEILING))
         for i in range(len(poly)):
