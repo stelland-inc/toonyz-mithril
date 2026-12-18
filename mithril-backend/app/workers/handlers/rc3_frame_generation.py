@@ -953,6 +953,11 @@ async def process_rc3_frame(job_id: str) -> dict:
             elif look:
                 staging = f"{staging}\n\n{look}"
         body = request_parts.get("sentPrompt", request_parts["prompt"])
+        # A place made from the place plan: WORLD alone says what shows through a doorway, and the camera's angle is said in
+        # degrees.
+        plan_on = bool(settings.rc3_place_plan_enabled and world and world["ok"] and world.get("planned"))
+        if plan_on and staging:
+            staging = rc3_world_model.without_through(staging)
         if consistency:
             # Who looks how and where it happens come first. The storyboard text loses its ids at the
             # provider-text boundary below, in every mode.
@@ -1022,7 +1027,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         cd109_rule = rc3_places.THRESHOLD_SET_RULE if threshold_set else outside_rule
         if world_on:
             # World model: the pictures give the look; WORLD, SCALE and the guide give place and size.
-            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.WORLD_RULE}"
+            rule = rc3_world_model.world_rule(guide_sent) if plan_on else rc3_world_model.WORLD_RULE
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rule}"
         elif cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
             # CD-109 C/D: outside the door, or at its threshold, the background picture is not the set around the camera.
             sent_prompt = f"{sent_prompt.rstrip()}\n{cd109_rule}"
@@ -1105,6 +1111,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                        else ""])
             sent_prompt = "\n\n".join([sent_prompt, *(t for t in tail if t)])
         else:
+            if plan_on:
+                cam = (world.get("plan") or {}).get("camera") or {}
+                framing = "\n".join(x for x in (framing, rc4_visual_facts.angle_line(
+                    cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))) if x) or framing
             if framing:
                 # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
                 sent_prompt = f"{framing}\n\n{sent_prompt}"
@@ -1131,7 +1141,8 @@ async def process_rc3_frame(job_id: str) -> dict:
             # C-02: the role legend for RC3 keyframes only (``RC4_RC3_REFERENCE_ROLES_ENABLED``).
             reference_roles_always=consistency or settings.rc4_rc3_reference_roles_enabled,
             # 12-17: the contract's composed labels (what a picture shows, what never to copy) are sent whole
-            reference_label_limit=MAX_COMPOSED_LABEL_CHARS if contract_on else None,
+            reference_label_limit=MAX_COMPOSED_LABEL_CHARS if contract_on or plan_on else None,
+            reference_unnumbered=plan_on,
             aspect_ratio=aspect_ratio,
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],

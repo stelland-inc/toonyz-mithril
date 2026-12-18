@@ -68,6 +68,7 @@ MIN_DISTANCE = 0.45
 WALL_MARGIN = 0.15
 STANDARD_HEIGHT = 1.7  # metres: places the camera when no height is known; never stated as a fact
 EYE_FRACTION = 0.93  # eyes at 93% of standing height
+PLANNED_UP = 22.0  # a planned place's low angle: a close-up from knee height (43 degrees) was drawn as seen from above
 ANGLE_HEIGHT = {"low": 0.75, "high": 2.15, "overhead": 2.3, "birds_eye": 2.3}
 MIN_CAMERA_Z = 0.3  # Slice 5 (S5-2): a camera lowered to keep its pitch never goes below this
 ANGLE_PITCH = {"low": 9.0, "high": -16.0, "overhead": -45.0, "birds_eye": -45.0, "eye": 0.0}
@@ -761,7 +762,8 @@ _DEPTH_RANK = {"fore": 0, "foreground": 0, "mid": 1, "middle": 1, "back": 2, "ba
 def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], camera: dict[str, Any],
                  in_frame: list[dict[str, Any]], doors: dict[str, str], aspect: float, *,
                  camera_room: str | None = None, previous: dict[str, Any] | None = None,
-                 max_down: float | None = None, looks: dict[str, tuple[float, float]] | None = None) -> dict[str, Any]:
+                 max_down: float | None = None, looks: dict[str, tuple[float, float]] | None = None,
+                 max_up: float | None = None, whole: bool = False) -> dict[str, Any]:
     """The camera pose that best keeps what staging says: the shot size at the subject (``camera.toward``), each
     person in frame on the named screen side and in the named depth order, nobody behind a wall, the camera inside a
     room (``camera_room`` when staging puts it on one side of a door), and near the previous shot's side of the action.
@@ -769,6 +771,10 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
 
     ``max_down`` (fact authority Slice 5, S5-2; None: unchanged): the camera never looks down more steeply than this
     many degrees; where it would, it is lowered (same position, size and subject) until it does not.
+
+    ``max_up`` (None: unchanged): the same for looking up; where it would be steeper, the camera is raised.
+
+    ``whole`` (False: unchanged): a camera that sees only part of someone past a wall or a door's leaf costs more.
 
     ``looks`` (``looks_at``; None or empty: unchanged): where each person looks, so the camera stands where their face
     shows, across the doorway when that is where they look."""
@@ -816,10 +822,13 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 continue
             vfov = math.degrees(2 * math.atan((visible_h / 2) / d))
             hfov = min(MAX_HFOV, max(MIN_HFOV, _hfov_for(vfov, aspect)))
-            flat = math.hypot(aim[0] - cx, aim[1] - cy) or d
+            # a planned place: tilted at the one it looks at, not at the middle between them and someone farther off
+            flat = d if whole else math.hypot(aim[0] - cx, aim[1] - cy) or d
             cz = z
             if max_down is not None and aim_z - z < -flat * math.tan(math.radians(max_down)):
                 cz = max(MIN_CAMERA_Z, aim_z + flat * math.tan(math.radians(max_down)))
+            elif max_up is not None and aim_z - z > flat * math.tan(math.radians(max_up)):
+                cz = aim_z - flat * math.tan(math.radians(max_up))
             pitch = math.degrees(math.atan2(aim_z - cz, flat))
             for turn in AIM_TURNS:  # the subject centred, or a fifth of the lens to either side (composition)
                 yaw = (_yaw_to((cx, cy), aim) + turn * hfov) % 360.0
@@ -829,6 +838,9 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 if looks:
                     turned, more = _turned_away(pose, placed, in_frame, looks)
                     score, notes = score + turned, notes + more
+                if whole:
+                    cut, more = _cut_off(record, pose, placed, in_frame, doors)
+                    score, notes = score + cut, notes + more
                 key = score + 0.05 * abs(turn) * 5 + 0.001 * step
                 if best is None or key < best[0]:
                     best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes,
@@ -946,6 +958,29 @@ def _turned_away(pose: dict[str, Any], placed: dict[str, dict[str, Any]], in_fra
     if off > TURNED_AWAY:
         return 6.0, [f"{entity}:turned_away"]
     return 0.8 * max(0.0, off - FACE_SHOWS) / (TURNED_AWAY - FACE_SHOWS), []
+
+
+SHOULDER = 0.28  # half a person's width with some air, m: a camera that sees only their middle cuts them
+
+
+def _cut_off(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[str, Any]],
+             in_frame: list[dict[str, Any]], doors: dict[str, str]) -> tuple[float, list[str]]:
+    """What a camera costs that sees someone's middle but not their sides: a wall beside a doorway, or the door's own
+    leaf, covers half of them (S04_SH02 and S05_SH01 of the 2026-12-19 paid test stood against the door frame)."""
+    cost, notes, here = 0.0, [], (pose["x"], pose["y"])
+    for f in in_frame:
+        entity = str(f.get("entity_id") or f.get("entityId"))
+        person = placed.get(entity)
+        if person is None or person.get("lying") or blocked(record, here, (person["x"], person["y"]), doors):
+            continue
+        dx, dy = person["x"] - here[0], person["y"] - here[1]
+        far = math.hypot(dx, dy) or 1.0
+        sides = [(person["x"] - dy / far * s, person["y"] + dx / far * s) for s in (SHOULDER, -SHOULDER)]
+        cut = sum(blocked(record, here, side, doors) for side in sides)
+        if cut:
+            cost += 2.0 * cut
+            notes.append(f"{entity}:cut")
+    return cost, notes
 
 
 def _side(p: tuple[float, float], a: dict[str, Any], b: dict[str, Any]) -> int:
@@ -1209,6 +1244,40 @@ def _compass(yaw: float) -> str:
         int(((yaw % 360) + 22.5) // 45) % 8]
 
 
+def across(record: dict[str, Any], plan: dict[str, Any]) -> str | None:
+    """The room beyond a doorway that a planned place's shot looks into, at the one it is about; None otherwise."""
+    if not planned(record):
+        return None
+    cam = plan["camera"]["room"]
+    return next((p["room"] for p in (plan.get("placed") or {}).values()
+                 if p["name"] == plan.get("lookingAt") and p["room"] != cam), None)
+
+
+DOORWAY_SHARE = 0.85  # this much of the frame's width is the far room: the camera is in its open doorway
+
+
+def in_doorway(record: dict[str, Any], plan: dict[str, Any]) -> str | None:
+    """The far room, when a planned place's camera looks into it from so near an open doorway that the room fills the
+    frame: of the door and the near room hardly anything shows, and naming them had them drawn (S04_SH02 of the
+    2026-12-19 paid test: door, corridor and room side by side, the room's things on the wrong side). None otherwise,
+    and at a door that is only ajar, whose leaf is what such a shot is about."""
+    far, cam = across(record, plan), plan["camera"]
+    if not far or any(state != "open" for o, state in (plan.get("doors") or {}).items()
+                      if {far, cam["room"]} <= set((_opening_for(record, o) or {}).get("rooms") or [])):
+        return None
+    here, rays, hits = (cam["x"], cam["y"]), 21, 0
+    for i in range(rays):
+        out = _forward(cam["yaw"] + (i / (rays - 1) - 0.5) * cam["hfov"])
+        for step in range(1, 120):
+            p = (here[0] + out[0] * step * 0.05, here[1] + out[1] * step * 0.05)
+            if blocked(record, here, p, plan.get("doors")):
+                break
+            if room_of(record, p) == far:
+                hits += 1
+                break
+    return far if hits / rays >= DOORWAY_SHARE else None
+
+
 def camera_words(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
     """Where a shot's camera stands, in a few words for the one who writes the frame's text: its room, whom it looks at,
     the doorway it looks through, and what it sees behind them, left to right."""
@@ -1225,6 +1294,11 @@ def camera_words(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]
         door = next((it for it in seen["items"] if it["kind"] == "opening" and toward["room"] in (it.get("rooms") or [])), None)
         out["looks_through"] = f"{_the(door['label']) if door else 'the doorway'} into {room(toward['room'])}"
     out["sees"] = [it["label"] for it in seen["items"] if it["kind"] in ("opening", "object") and not it.get("doorOf")]
+    far = in_doorway(record, plan)
+    if far:
+        out["stands_in"] = f"the open doorway of {room(far)}, looking in: that room fills the frame"
+        out.pop("looks_through", None)
+        out["sees"] = [it["label"] for it in seen["items"] if it["kind"] == "object" and it.get("room") == far]
     return out
 
 
@@ -1243,6 +1317,17 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     lines.append(f"- Camera: in {_the(room_label)}{near_part}, about {cam['z']:.1f} m above the floor, "
                  f"looking {_compass(cam['yaw'])}{toward_part}.")
     fixed = [it for it in seen["items"] if it["kind"] in ("opening", "object") and not it.get("doorOf")]
+    entered = in_doorway(record, plan)
+    if entered:  # the camera looks in from the doorway: only the far room is told, as if it stood in it
+        there = rooms.get(entered) or {}
+        name = _the(there.get("label") or entered)
+        fixed = [it for it in fixed if it["kind"] == "object" and it.get("room") == entered]
+        made = str(there.get("finishes") or "").rstrip(".")
+        lines[-1] = (f"- Camera: in the open doorway of {name}, about {cam['z']:.1f} m above the floor, looking "
+                     f"{_compass(cam['yaw'])} into it{toward_part}.")
+        lines.append(f"- {_cap(name)}{f' ({made})' if made else ''} fills the frame: its walls and floor are what is behind "
+                     "and beside everyone. Draw no open door, no door frame and nothing of "
+                     f"{_the(room_label)}: they are beside and behind the camera.")
     if fixed:
         parts = []
         for it in fixed:
@@ -1256,7 +1341,7 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
                 other = [r for r in it["rooms"] if r != seen["cameraRoom"]]
                 if state != "closed" and other:
                     words += f"; through it: {_the(rooms.get(other[0], {}).get('label') or other[0])}"
-            elif it.get("room") and it["room"] != seen["cameraRoom"]:
+            elif it.get("room") and it["room"] != seen["cameraRoom"] and not entered:
                 words += f" (in {_the(rooms.get(it['room'], {}).get('label') or it['room'])}, seen through the opening)"
             else:
                 obj = next((o for o in record.get("objects") or [] if o.get("objectId") == it["id"]), None)
@@ -1267,10 +1352,23 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
                     words += f" ({described})"
             parts.append(words)
         lines.append("- In view, left to right: " + "; ".join(parts) + ".")
+        for it in fixed if planned(record) else []:
+            o = _opening_for(record, it["id"]) if it["kind"] == "opening" else None
+            if o and o.get("kind") == "door" and o.get("look"):  # drawn in the far room's pale colours otherwise
+                lines.append(f"- The {it['label']} and its frame keep their own colour and material on both faces, whatever "
+                             f"the rooms on either side look like: {str(o['look']).rstrip('.')}.")
+    far = across(record, plan)
+    if far and not entered:  # S04_SH02: her desk and window were drawn out in the corridor, beside her door
+        own = [it["label"] for it in fixed if it.get("room") == cam["room"]]
+        there = rooms.get(far) or {}
+        made = str(there.get("finishes") or "").rstrip(".")  # never its light: that names the window and the bed
+        lines.append(f"- Everything of {_the(there.get('label') or far)}{f' ({made})' if made else ''} stays beyond the "
+                     f"doorway. On this side of it, around the door, there is only {_the(room_label)}'s own bare wall"
+                     + (f" and {', '.join(own)}" if own else "") + ": no furniture, no other door, no window.")
     if builder_record(record):
         # Story-world audit (2026-12-17): the room behind an open door is the same from every camera of the place, and
         # people who face each other across it are drawn at the distance the plan puts them.
-        lines.extend(f"- {line}" for line in beyond_lines(record, plan))
+        lines.extend(f"- {line}" for line in beyond_lines(record, plan) if not entered or line.startswith("Hidden"))
     behind = plan.get("behind") or []
     if behind:
         lines.append(f"- Behind the camera, so never in this frame: {', '.join(behind)}.")
@@ -1351,20 +1449,24 @@ def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16
     pose = pose_of(cam)
     objects = {o["objectId"]: o for o in record.get("objects") or []}
     out: list[str] = []
+    entered = in_doorway(record, plan)
     # Story-world audit: a thing seen through a doorway is placed in the doorway, not in the frame ("the bathroom door:
     # in the bottom of the frame" was drawn as a second door straight ahead).
     through = {t["id"]: (b["label"], t["where"]) for b in beyond(record, plan) for t in b["seen"]}
     for it in (plan.get("view") or {}).get("items") or []:
         box = it.get("box")
-        if it["kind"] not in ("object", "opening") or not box or it.get("doorOf"):
+        if it["kind"] not in ("object", "opening") or not box or it.get("doorOf") or (
+                entered and (it["kind"] == "opening" or it.get("room") != entered)):
             continue  # a doorway's own leaf is the doorway: named once
         vc = (max(box["v0"], 0.0) + min(box["v1"], 1.0)) / 2
-        if it["id"] in through:
+        if it["id"] in through and not entered:
             door, where = through[it["id"]]
             out.append(f"{it['label']}: inside the doorway of {_the(door)}, "
                        + ("in its middle" if where == "middle" else f"at its {where} side"))
             continue
         line = f"{it['label']}: in the {_frame_spot(box['uc'], vc)} of the frame"
+        if planned(record) and not entered and it["kind"] == "object" and it.get("room") != cam.get("room"):
+            line += ", beyond the doorway, never on this side of it"
         o = objects.get(it["id"]) if it["kind"] == "object" else None
         # Final review F1: the ends are named only for an approved facing (a placement with no rotation is described by
         # its footprint; its design's front and back words never imply one)
@@ -1570,7 +1672,8 @@ def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = 
             shown.append({"id": it["id"], "label": it["label"], "wall": side, "edgeOn": edge, "where": where,
                           **({"look": objects[it["id"]].get("look")} if planned(record) else {})})
         hidden = sorted((o for o in record.get("objects") or [] if o.get("room") == room and not o.get("doorOf")
-                         and o["objectId"] not in in_view and o.get("category") in HIDDEN_CATEGORIES
+                         and o["objectId"] not in in_view and o.get("category") in (
+                             (*HIDDEN_CATEGORIES, "window") if planned(record) else HIDDEN_CATEGORIES)
                          and _clearly_hidden(record, pose, o, doors, aspect)),
                         key=lambda o: (-_footprint(o), str(o["objectId"])))
         out.append({"openingId": op["id"], "label": op["label"], "room": room,
@@ -1667,6 +1770,14 @@ WORLD_RULE = ("The room pictures show how the place looks, never where the camer
               "big it is come from WORLD, SCALE and the layout guide.")
 
 
+def without_through(staging: str) -> str:
+    """STAGING without its lines of what shows through a doorway, for a planned place: they are told from the side of
+    whoever is in frame, and the camera may stand on the other one ("outside front door" was drawn behind someone seen
+    from outside, S04_SH02 of the 2026-12-19 paid test). WORLD says it from where the camera really stands."""
+    return "\n".join(line for line in staging.split("\n")
+                     if not line.startswith(("Through the open doorway of ", "Through the narrow gap of ")))
+
+
 def world_rule(guide_sent: bool) -> str:
     """``WORLD_RULE`` for what this request sends: without a layout guide among its pictures, the rule names none (a
     model told to follow a picture it was not given fills the gap itself)."""
@@ -1757,7 +1868,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     def solve(people: dict[str, dict[str, Any]]) -> dict[str, Any]:
         return solve_camera(record, people, staged_camera, in_frame, doors, aspect, camera_room=camera_room,
                             previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}),
-                            looks=looks_at(record, people, shot))
+                            looks=looks_at(record, people, shot), max_up=PLANNED_UP if planned(record) else None,
+                            whole=planned(record))
 
     camera = solve(placed)
 
@@ -1835,8 +1947,14 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     plan["guideColours"] = {placed[e]["name"]: GUIDE_COLOURS[i % len(GUIDE_COLOURS)]
                             for i, e in enumerate(sorted(placed)) if e in seen_people}
     plan["questions"] = qa_questions(record, plan)
-    # The layout guide only where layout fills the frame: a close-up's guide is mostly one figure and a wall.
-    plan["guide"] = str((shot.get("camera") or {}).get("size") or "MS").upper() in GUIDE_SIZES
+    if in_doorway(record, plan):  # the doorway is beside and behind the camera: not told as a size, not asked about
+        labels = [str(o.get("label") or o["openingId"]) for o in record.get("openings") or []]
+        plan["scale"] = [x for x in plan["scale"] if not any(n in x for n in labels)]
+        plan["questions"] = [q for q in plan["questions"] if not any(n in q["question"] for n in labels)]
+    # The layout guide only where layout fills the frame: a close-up's guide is mostly one figure and a wall. A planned
+    # place's close shot of someone seen through a doorway needs it too: which room is behind them is the whole point.
+    plan["guide"] = str((shot.get("camera") or {}).get("size") or "MS").upper() in GUIDE_SIZES or bool(
+        planned(record) and toward and not toward.get("opening") and toward["room"] != camera["room"])
     return plan
 
 
@@ -1919,7 +2037,10 @@ PLAN_CHECK = "place_plan"  # the one kind of layout check that may ask for the a
 def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> list[dict[str, Any]]:
     """The three mistakes that break a planned place (owner decision 2026-12-19), each hard: an open door hinged or
     opening the wrong way, a landmark missing or on the wrong side, and a door or window the place does not have."""
-    seen, cam = plan["view"], plan["camera"]
+    seen, cam, entered = plan["view"], plan["camera"], in_doorway(record, plan)
+    if entered:  # the far room fills the frame: its things are asked about, the doorway is not in view
+        seen = {**seen, "cameraRoom": entered, "items": [it for it in seen["items"] if it["kind"] != "opening"
+                                                         and it.get("room") in (None, entered)]}
     marks = {o["objectId"]: o for o in record.get("objects") or [] if o.get("landmark")}
 
     def ask(question: str, expect: str, correction: str) -> dict[str, Any]:
@@ -1941,11 +2062,20 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
         side = _screen_word(it["box"]["uc"])
         where = f"on the {side} of the frame" if side != "center" else "near the middle of the frame"
         out.append(ask(f"Is the {it['label']} visible {where}?", "yes", f"Show the {it['label']} {where}."))
-    names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening"))
+    windows = {o["objectId"] for o in record.get("objects") or [] if o.get("category") == "window"}
+    names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening" or it["id"] in windows))
+    # A door that stands open in the camera's room may show at the edge of a frame that holds no more than someone's face
+    # and shoulders, above all when they hold it: never a second door.
+    near = [o for o in record.get("openings") or [] if not entered and o.get("kind") == "door" and cam.get("room") in (o.get("rooms") or [])
+            and (plan.get("doors") or {}).get(o["openingId"], "closed") != "closed"]
+    names += [n for n in dict.fromkeys(str(o.get("label") or o["openingId"]) for o in near) if n not in names]
     out.append(ask(f"Is there any door or window in the picture other than the {', the '.join(names)}?" if names
                    else "Is there any door or window in the picture?", "no",
                    f"Draw no door or window other than the {', the '.join(names)}." if names
                    else "Draw no door and no window: none is in view here."))
+    # Numbers and labels drawn beside things, as on a diagram: the lettering question asks about captions and bubbles only.
+    out.append(ask("Is there any number, arrow or label drawn over the picture, as on a diagram?", "no",
+                   "Draw the scene only: no number, arrow or label beside anything."))
     return out
 
 

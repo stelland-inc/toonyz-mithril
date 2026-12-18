@@ -173,7 +173,8 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
             "scale": plan["scale"],
         }
         return {"ok": True, "plan": plan, "refs": refs, "bytes": inline, "text": wm.world_block(record, plan),
-                "previousLabel": wm.previous_label(plan, previous), "questions": plan["questions"], "trace": trace}
+                "previousLabel": wm.previous_label(plan, previous), "questions": plan["questions"], "trace": trace,
+                **({"planned": True} if wm.planned(record) else {})}
     except sg.StampedGraphError:
         raise  # a stamped state that cannot be read fails the frame, as every stamped read does (P4-C-2)
     except Exception as exc:  # noqa: BLE001 - fail-open: the request stays as it was
@@ -225,6 +226,13 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
             out.append({**ref, "name": f"how the {label} looks around the camera: only its walls, floor, ceiling and "
                                        "light, never its framing", "world": "look"})
     beyond = plan["references"].get("beyond")
+    across = wm.across(record, plan)
+    entered = wm.in_doorway(record, plan)
+    cuts = {pictures[c["pictureId"]].get("room") for c in plan["references"]["crops"]}
+    if not entered and across and beyond and across in cuts:
+        # A planned place: the whole room's picture put its desk and window on this side of the door (S04_SH02, drawn
+        # wrong three times of four). What shows of it goes as cuts, and WORLD says what it is made of.
+        beyond = None
     if beyond:
         pic = pictures[beyond["pictureId"]]
         ref = pinned(pic)
@@ -232,14 +240,18 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
             label = rooms.get(beyond["room"], {}).get("label") or beyond["room"]
             # Story-world audit (2026-12-17): taken from inside that room, it shows things this camera cannot see
             # (a bed copied through the front door); WORLD says what of the room shows through the doorway.
-            out.append({**ref, "name": f"the {label} beyond the open doorway, seen from this side: only how it looks "
+            out.append({**ref, "name": f"how the {label} looks: only its walls, floor, light and things, never this frame's "
+                                       "camera or layout (WORLD gives those)"} if entered else
+                       {**ref, "name": f"the {label} beyond the open doorway, seen from this side: only how it looks "
                                        "(walls, floor, light), never the camera or the layout of this frame, nor which "
                                        "of its things show through the doorway: WORLD says that",
                         "world": "beyond"})
-    if sources is not None:
+    if sources is not None and not entered:
         out += _own_looks(record, plan, references, sources)
     images: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:
+        if entered and pictures[crop["pictureId"]].get("room") != entered:
+            continue  # the doorway's near side is not in the frame
         pic = pictures[crop["pictureId"]]
         if crop["pictureId"] not in images:
             ref = pinned(pic)
@@ -263,7 +275,7 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
                  "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"}
         # The render contract (``guide_early``): after the place's own picture, before the others, which are left out
         # first when the model takes no more; otherwise last, as before.
-        out.insert(1, entry) if guide_early else out.append(entry)
+        out.insert(0 if across else 1, entry) if guide_early or across else out.append(entry)
     return out, inline
 
 
@@ -308,5 +320,16 @@ def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]]
         return items
     from app.core import rc3_visual_qa as vq  # noqa: PLC0415
 
-    base = [{k: v for k, v in it.items() if k != "id"} for it in items or []]
+    items = list(items or [])
+    if any(q.get("kind") == wm.PLAN_CHECK for q in questions):
+        # A planned place: the plan knows which doors and windows are in view; one picture of the room, taken another way,
+        # does not (it called the place's own front door a second one). And where the approved card says someone's hair,
+        # the words once read off an older sheet do not ask about it again ("long straight black hair" for dark brown).
+        asked = {str(it.get("question")).split("'s hair look like this")[0].removeprefix("Does ")
+                 for it in items if it.get("kind") == "record_hair"}
+        items = [it for it in items if not (
+            it.get("kind") == "place" and str(it.get("question")).startswith("Compare the place with the image")) and not (
+            it.get("kind") == "identity" and any(str(it.get("question")).startswith(f"Is {who}'s hair the same colour")
+                                                 for who in asked))]
+    base = [{k: v for k, v in it.items() if k != "id"} for it in items]
     return vq._numbered(base + [dict(q) for q in questions])
