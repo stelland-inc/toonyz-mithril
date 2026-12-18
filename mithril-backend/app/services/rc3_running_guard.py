@@ -49,6 +49,9 @@ T = TypeVar("T")
 CLAIMS_COLLECTION = "rc3_start_claims"
 # A claim is held for one job creation (seconds); one older than this was left by a process that stopped.
 CLAIM_STALE_AFTER = timedelta(minutes=2)
+# A claim left by a crashed request is taken over after CLAIM_STALE_AFTER; the record itself is deleted a day later
+# by the expiry sweep (app/services/expiry_sweep.py) or a Firestore TTL policy on ``expireAt``.
+CLAIM_EXPIRE_AFTER = timedelta(days=1)
 
 
 class Claims(Protocol):
@@ -76,7 +79,7 @@ class FirestoreClaims:
         ref = db.collection(CLAIMS_COLLECTION).document(key)
         now = datetime.now(UTC)
         try:
-            await ref.create({"claimedAt": now})
+            await ref.create({"claimedAt": now, "expireAt": now + CLAIM_EXPIRE_AFTER})
             return True
         except AlreadyExists:
             pass
@@ -84,7 +87,7 @@ class FirestoreClaims:
         if not snapshot.exists:
             # Dropped between the two calls: one more try, which only one of two requests can win.
             try:
-                await ref.create({"claimedAt": now})
+                await ref.create({"claimedAt": now, "expireAt": now + CLAIM_EXPIRE_AFTER})
                 return True
             except AlreadyExists:
                 return False
@@ -93,7 +96,7 @@ class FirestoreClaims:
             return False
         # Left by a process that stopped: taken over only if nobody changed it since it was read.
         try:
-            await ref.update({"claimedAt": now}, option=db.write_option(last_update_time=snapshot.update_time))
+            await ref.update({"claimedAt": now, "expireAt": now + CLAIM_EXPIRE_AFTER}, option=db.write_option(last_update_time=snapshot.update_time))
             return True
         except (FailedPrecondition, NotFound):
             return False

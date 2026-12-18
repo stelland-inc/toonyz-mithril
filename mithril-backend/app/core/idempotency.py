@@ -72,11 +72,25 @@ async def firestore_claim(doc_id: str, data: dict[str, Any]) -> bool:
 
     from app.services.firestore import get_db
 
+    ref = get_db().collection(COLLECTION).document(doc_id)
     try:
-        await get_db().collection(COLLECTION).document(doc_id).create(data)
+        await ref.create(data)
         return True
     except AlreadyExists:
+        pass
+    # Handoff open item: a claim past its expireAt (not deleted yet by the sweep or a TTL policy) is no claim.
+    from google.api_core.exceptions import FailedPrecondition, NotFound
+
+    snapshot = await ref.get()
+    expire_at = (snapshot.to_dict() or {}).get("expireAt") if snapshot.exists else None
+    now = data.get("createdAt")
+    if not (isinstance(expire_at, datetime) and isinstance(now, datetime) and expire_at <= now):
         return False
+    try:
+        await ref.update(data, option=get_db().write_option(last_update_time=snapshot.update_time))
+        return True
+    except (FailedPrecondition, NotFound):
+        return False  # another request took it over (or the sweep deleted it) at the same moment
 
 
 def duplicate_response() -> Response:
