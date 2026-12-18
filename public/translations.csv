@@ -6004,13 +6004,7 @@ rc3_s3rec_start_partial_places,"장소 {count}곳은 정해야 할 것이 있지
 rc3_s3rec_start_partial_other_kind,"이전 시트와의 연결 {count}개는 옮기지 않았습니다. 이전 대본이 그것을 다른 것으로 적고 있습니다.",,"{count} links to older sheets were not carried over: the earlier script names them as something else."
 rc3_s3rec_start_partial_unmatched,"기록 {count}개는 이전 대본으로 만들어져, 시트와 메모를 넣지 않았습니다.",,"{count} records were made from an earlier script, so their sheets and notes were not added."
 rc3_s3rec_start_again,대본으로 기록 업데이트하기,,Update the records from the script
-rc3_s3cast_title,출연진 한눈에 보기,,The whole cast side by side
-rc3_s3cast_intro,인물마다 겉모습의 핵심만 나란히 보여 줍니다. 같은 장면에 나오는 두 인물이 너무 비슷해 보이면 두 카드 모두에 알려 드립니다. 이 알림은 아무것도 저장하거나 승인하지 않습니다.,,"Each person's key look facts, next to each other. When two people who appear in the same scene look too much alike, both cards say so. These notes save and approve nothing."
 rc3_s3cast_age_group,나이대,,Age group
-rc3_s3cast_not_decided,아직 정하지 않음,,Not decided yet
-rc3_s3cast_no_marks,아직 없음,,None yet
-rc3_s3cast_versions,보고 있는 모습,,Version shown
-rc3_s3cast_alike_title,비슷해 보이는 인물,,Looks alike
 rc3_s3cast_alike,{scenes}에서 {name}와(과) 비슷해 보입니다. 같은 점: {facts}.,,Looks like {name} in {scenes}. The same: {facts}.
 rc3_s3cast_alike_outfit_same,옷차림도 같습니다.,,The outfit is the same too.
 rc3_s3cast_alike_outfit_open,둘을 구별할 옷차림이 아직 정해지지 않았습니다.,,No outfit is decided yet to tell them apart.
@@ -6020,11 +6014,6 @@ rc3_s3cast_alike_fix,"구별되도록 한 사람의 머리 색, 머리 모양, �
 rc3_s3cast_scene,{number}번 장면,,Scene {number}
 rc3_s3cast_scene_named,{number}번 장면({place}),,Scene {number} ({place})
 rc3_s3cast_more_scenes,외 {count}개 장면,,and {count} more scenes
-rc3_s3cast_checking,같은 장면에 나오는 인물을 확인하는 중…,,Checking who appears in the same scenes…
-rc3_s3cast_failed,어떤 인물이 같은 장면에 나오는지 읽지 못해 비슷해 보이는 인물을 알려 드릴 수 없습니다.,,"Which people share a scene could not be read, so look-alike notes cannot be shown."
-rc3_s3cast_no_run,대본이 있어야 어떤 인물이 같은 장면에 나오는지 알 수 있습니다.,,"Look-alike notes need a script, to know who shares a scene."
-rc3_s3cast_none_alike,지금까지 정한 겉모습으로는 비슷해 보이는 인물 알림이 없습니다.,,No look-alike notes for the looks decided so far.
-rc3_s3cast_alike_count,비슷해 보이는 인물 알림: {count}개,,Look-alike notes: {count}
 rc3_script_review_tab,대본확인 및 수정,,Review and edit,,,,,,
 rc3_script_row_label,장면 {s} · {n},,Scene {s} · {n},,,,,,
 rc3_script_story_go_review,대본확인 및 수정에서 대본을 승인하세요,,Approve the script in Review and edit,,,,,,
@@ -6702,18 +6691,8 @@ error_job_failed_generic,이 작업을 끝내지 못했습니다. 다시 시도�
 error_provider_quota,그림·영상 서비스의 사용 한도에 걸려 끝내지 못했습니다. 잠시 후 다시 시도해 주세요.,,"The drawing or video service reached its usage limit, so this was not finished. Try again later.",,,,,,
 error_provider_timeout,서비스 응답이 너무 늦어 끝내지 못했습니다. 다시 시도해 주세요.,,"The service took too long to answer, so this was not finished. Try again.",,,,,,
 paid_kind_final_export,최종 편집본 내보내기 (효과음·배경음 포함),,Export the final cut (with its sound),,,,,,
-rc3_step3_guide_title,캐릭터·배경 진행 순서,,Characters & Places in order,,,,,,
 rc3_step3_guide_art_style,그림체,,Art style,,,,,,
 rc3_step3_guide_voices_label,목소리,,Voices,,,,,,
-rc3_step3_guide_drawn,{total}개 중 {done}개 그림,,{done} of {total} drawn,,,,,,
-rc3_step3_guide_voices,{total}명 중 {done}명 목소리 있음 (선택),,{done} of {total} have a voice (optional),,,,,,
-rc3_step3_guide_set,정해짐,,Set,,,,,,
-rc3_step3_guide_not_set,아직 정하지 않음,,Not set yet,,,,,,
-rc3_step3_guide_none,해당 없음,,None in this script,,,,,,
-rc3_step3_guide_review,전체 확인,,Review all,,,,,,
-rc3_step3_guide_review_done,모든 설정화가 그려졌습니다.,,Every sheet has a picture.,,,,,,
-rc3_step3_guide_review_left,그림이 없는 항목 {n}개,,{n} still without a picture,,,,,,
-rc3_step3_guide_review_hint,누르면 해당 카드로 이동합니다. 장면에 나오지 않는 인물은 그리지 않아도 됩니다.,,Open one to go to its card. People who never appear in a scene can stay without a picture.,,,,,,
 rc3_video_planned,모든 클립을 한 번씩 만들면 약 {amount}로 예상됩니다 (최대 {cap}).,,"Making every clip once is estimated at about {amount} (limit {cap}).",,,,,,
 rc3_video_planned_over,모든 클립을 한 번씩 만들면 약 {amount}로 예상되어 최대 예산 {cap}보다 많습니다. 한도에 닿으면 클립 생성이 멈춥니다.,,"Making every clip once is estimated at about {amount}, above your {cap} limit. Clips stop when the limit is reached.",,,,,,
 style_save_failed_short,저장하지 못함,,Couldn't save,,,,,,
@@ -6778,12 +6757,6 @@ rc3_places_connected_hint,"문이나 통로로 바로 이어지는 장소입니�
 rc3_places_connected_failed,연결을 저장하지 못했습니다. 다시 시도해 주세요.,,The link could not be saved. Please try again.,,,,,,
 rc4_room_old_layout,예전에 만든 방 배치 (선택),,Room layout made earlier (optional),,,,,,
 rc4_room_old_layout_hint,이제 방 배치를 직접 그릴 필요가 없습니다. 이 방에는 이미 만든 배치가 있어 여기에 보관합니다.,,"You no longer need to draw a room layout. This room already has one, so it is kept here.",,,,,,
-rc3_step3_view_cards,인물 카드,,Character cards,,,,,,
-rc3_step3_view_drawings,그림,,Drawings,,,,,,
-rc3_step3_drawings_locked,모든 인물 카드를 채우면 그림이 열립니다.,,Drawings open once every character card is filled in.,,,,,,
-rc3_step3_open_card,{name} 카드 열기,,Open {name}'s card,,,,,,
-rc3_step3_style_first,먼저 화풍을 정하면 모든 그림이 같은 느낌으로 그려집니다.,,"Choose the art style first, and every drawing shares the same look.",,,,,,
-rc3_step3_style_first_open,화풍 정하기,,Choose the art style,,,,,,
 rc3_issue_open_shot,{shot} 열기,,Open {shot},,,,,,
 rc3_review_notes_count,참고할 점 {n}개,,"{n} to read, nothing to fix first",,,,,,
 rc3_review_clear_short,문제 없음,,Nothing to fix,,,,,,
