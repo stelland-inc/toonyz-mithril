@@ -23,7 +23,14 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
-from app.core import rc3_auto_start, rc3_semantic_review, story_entities, story_position
+from app.core import (
+    rc3_auto_start,
+    rc3_place_plan,
+    rc3_semantic_review,
+    rc3_world_model,
+    story_entities,
+    story_position,
+)
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -8363,12 +8370,46 @@ class Rc3RunService:
         """The world model prototype: the ``rc4.world.v1`` record of one place (``BG:<id>``), or None."""
         snapshot = await (self.db.collection("projects").document(project_id).collection("rc3WorldModels")
                           .document(place_key).get())
-        return snapshot.to_dict() if snapshot.exists else None
+        return rc3_place_plan.unpacked(snapshot.to_dict()) if snapshot.exists else None
 
-    async def list_world_records(self, project_id: str) -> list[dict]:
-        """Fact authority (review H5): every measured layout (``rc4.world.v1``) of the project, for a place pack import."""
+    async def list_world_records(self, project_id: str, planned: bool = False) -> list[dict]:
+        """Fact authority (review H5): every measured layout (``rc4.world.v1``) of the project, for a place pack import.
+        ``planned``: the ones worked out from the script (``rc3_place_plan``) instead, which nobody measured."""
         docs = self.db.collection("projects").document(project_id).collection("rc3WorldModels").stream()
-        return [d.to_dict() async for d in docs]
+        records = [rc3_place_plan.unpacked(d.to_dict()) async for d in docs]
+        return [r for r in records if rc3_world_model.planned(r or {}) == planned]
+
+    async def change_world_records(self, project_id: str, place_keys: list[str], change, editor: dict) -> dict | None:
+        """The place plan: one record written under each of its places' keys (``BG:<id>``) in one transaction.
+        ``change(record now, or None) -> record``, or None to leave everything as it is. The version goes up by one; a
+        record a person measured is never written over. Returns the record as written (``placeKey``: the first key)."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = self.db.collection("projects").document(project_id).collection("rc3WorldModels")
+        refs = [col.document(key) for key in place_keys]
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            now = []
+            for ref in refs:
+                snapshot = await ref.get(transaction=transaction)
+                now.append(rc3_place_plan.unpacked(snapshot.to_dict()) if snapshot.exists else None)
+            if any(r is not None and not rc3_world_model.planned(r) for r in now):
+                return None
+            made = change(next((r for r in now if r), None))
+            if made is None:
+                return None
+            version = max([int((r or {}).get("version") or 0) for r in now], default=0) + 1
+            for key, ref in zip(place_keys, refs, strict=True):
+                stored = rc3_place_plan.packed({**made, "placeKey": key, "version": version, "updatedBy": editor})
+                transaction.set(ref, {**stored, "updatedAt": SERVER_TIMESTAMP})
+            return {**made, "placeKey": place_keys[0], "version": version, "updatedBy": editor}
+
+        return await _txn(self.db.transaction())
+
+    async def set_world_record(self, project_id: str, place_key: str, record: dict, editor: dict) -> dict | None:
+        """One place's record, its version one more than the one it replaces (``change_world_records``)."""
+        return await self.change_world_records(project_id, [place_key], lambda _: record, editor)
 
     async def get_place_record(self, project_id: str, background_id: str) -> dict | None:
         """Audit P1.4: the camera-independent record of one background's place, or None."""
@@ -9619,6 +9660,23 @@ class Rc3RunService:
         """One BgSheet background with its doc ``id``, or None."""
         snapshot = await self._background(project_id, background_id).get()
         return {**(snapshot.to_dict() or {}), "id": background_id} if snapshot.exists else None
+
+    async def set_planned_links(self, project_id: str, background_id: str, links: list[str]) -> bool:
+        """The place plan (G6): the places this one opens onto, worked out from the script. Never over a person's own
+        list: ``connectedToPlan`` keeps what was written here, and a list that differs from it is theirs, also an empty
+        one. Returns whether it was written."""
+        ref = self._background(project_id, background_id)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await ref.get(transaction=transaction)
+            doc = (snapshot.to_dict() or {}) if snapshot.exists else None
+            if doc is None or not rc3_place_plan.links_are_ours(doc) or doc.get("connectedTo") == links:
+                return False
+            transaction.update(ref, {"connectedTo": links, "connectedToPlan": links})
+            return True
+
+        return await _txn(self.db.transaction())
 
     async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
         """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one

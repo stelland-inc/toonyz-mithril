@@ -67,6 +67,9 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # gives the same three storyboard 'writes' digests), and for the direction and storyboard audit (2026-12-19:
 # rc4_cast_gate_enabled, rc4_shot_intent_enabled, rc3_story_repair_enabled, off, in runConfig; re-recorded on a git archive
 # of 39ea450b4 with only this branch's app/config.py, and the branch gives the same three storyboard 'writes' digests)
+# gives the same three storyboard 'writes' digests, and for the place plan (2026-12-19: rc3_place_plan_enabled, off, in
+# runConfig; re-recorded on a git archive of 39ea450b4 with only app/config.py's new field, and the place-plan tree with
+# every change gives the same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:

@@ -30,6 +30,7 @@ from app.core import (
     rc3_handoff_carry,
     rc3_identity,
     rc3_language,
+    rc3_place_names,
     rc3_places,
     rc3_reference_budget,
     rc3_scene_graph,
@@ -77,6 +78,7 @@ from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness
+from app.services import rc3_place_plan as rc3_place_plan_service
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
@@ -554,6 +556,18 @@ async def process_rc3_frame(job_id: str) -> dict:
                 carry, aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled)
         if world is not None and world["ok"]:
             references = [r for r in references if r.get("role") != "background"] + world["refs"]
+        # The place plan's own fallback ($0): a shot that looks across a door, or stands beyond it, which the layout could
+        # not place, is sent the next place's picture and words. Off, or not known which place: nothing.
+        next_place: dict[str, Any] | None = None
+        if (settings.rc3_place_plan_enabled and carry and not fact_gate_on and not (world is not None and world["ok"])
+                # a zone view picked for this shot already shows the far side
+                and not any(trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
+                            for r in references if r.get("role") == "background")):
+            home = next((str(a)[3:] for a in frame.get("asset_ids") or [] if str(a).startswith("BG:")), None)
+            next_place = await rc3_place_plan_service.next_place(
+                project_id, home, carry, direction_doc.get("assetSources") or {}) if home else None
+            if next_place and (integrity or len(references) + (1 if style_image else 0) < _provider_max()):
+                references = rc3_place_names.with_next(references, next_place, next_place["outside"])
         world_bytes: dict[str, bytes] = dict((world or {}).get("bytes") or {})
         if contract_on:
             # Slice 4 (S4-2): each object in view sent its approved design picture as its own reference, labelled by the
@@ -1018,6 +1032,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         elif settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
             # Intent rc3-keyframe-strays-from-the-plan: the door and furniture as the background shows them.
             sent_prompt = f"{sent_prompt.rstrip()}\n{KEEP_THE_PLACE}"
+        if next_place:
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_place_names.next_words(next_place, next_place['outside'])}"
         if settings.rc3_no_lettering_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:
@@ -1262,7 +1278,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         far_side = (carry["farSide"] if carry and carry["farSide"] and not (carry["farShownOnly"] and any(
             trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
             for r in references if r.get("role") == "background")) and not (world_on and any(
-                r.get("world") == "beyond" for r in references)) else None)
+                r.get("world") == "beyond" for r in references)) and not any(
+                    r.get("world") == rc3_place_names.NEXT for r in references) else None)
         if fixes:
             # S2-A A3: each carried description read without its momentary state (a record, never an error).
             cd109_trace["transient"] = rc3_step5_request_fixes.dropped()

@@ -1164,7 +1164,8 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
                            "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py",
                            "workers/handlers/rc3_voices.py",
                            # Owner decision 2026-12-19: the carry between episodes and the fill from the story
-                           "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py"}
+                           "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py",
+                           "services/rc3_place_plan.py"}  # 2026-12-19: the place plan reads heights
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------

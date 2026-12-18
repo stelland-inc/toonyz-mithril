@@ -33,6 +33,7 @@ from app.core import (
     rc3_duration,
     rc3_env_config,
     rc3_env_trace,
+    rc3_place_names,
     rc3_scene_graph,
     rc3_scene_state,
     rc3_script,
@@ -54,6 +55,7 @@ from app.core.series_link import match_checked_series
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts import rc3_place_plan_blocks as place_plan_blocks
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_beat_plan as beat_plan_prompts
 from app.prompts import rc4_direction_facts as facts_prompts
@@ -72,6 +74,7 @@ from app.prompts.rc4_story_reasoning import reply_schema as story_review_schema
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
+from app.services import rc3_place_plan as rc3_place_plan_service
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.rc4_continuity import allocation as beat_allocation
 from app.services.rc4_continuity import continuity as story_continuity
@@ -808,6 +811,7 @@ async def _stage(
     people: dict[str, str] | None = None,
     refine: bool = False,
     watchers: "rc3_watchers.Watchers | None" = None,
+    places_planned: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Batch 3 staging pass: ``{sceneGraphs, sceneGraphDigest}`` for the direction doc.
 
@@ -878,13 +882,16 @@ async def _stage(
         # PV12-F2b: the CONDITIONS THAT CONTINUE block, schema and validator only for a payload that carries
         # inherited_conditions (v4 with refine only).
         refined = refined_schema is not None and rc3_staging.INHERITED_CONDITIONS_FIELD in payload
+        chosen = planning_prompts.staging_conditions(chosen) if refined else chosen
+        if rc3_place_names.FIELD in payload:
+            chosen = place_plan_blocks.staging(chosen)  # the place plan's block, last, only for a payload that carries it
         return await call_stage(
             shared,
             provider=get_llm_provider(provider_id),
             provider_id=provider_id,
             model=model,
             api_key=api_key,
-            template=planning_prompts.staging_conditions(chosen) if refined else chosen,
+            template=chosen,
             stage="rc3_staging",
             schema_name="staging",
             file_name=f"03s_staging_{scene_id}_a{attempt}.json",
@@ -946,6 +953,8 @@ async def _stage(
         **({"presence": True} if blocking else {}),
         # CD-104: who watches a dream, memory or vision from outside it. None or empty: no new argument at all.
         **({"watchers": watchers} if watchers else {}),
+        # The place plan: each scene at a planned place is told its spots and doors. None: no new argument at all.
+        **({"places_planned": places_planned} if places_planned else {}),
     )
     out = {"sceneGraphs": graphs, "sceneGraphDigest": rc3_direction.direction_digest(direction)}
     # RC4 SA-P4 P4-C-6 (QPC6-1 to QPC6-3): a derived field whose verified scene state cannot be read
@@ -1273,6 +1282,14 @@ async def process_rc3_direction(job_id: str) -> dict:
             await update_direction({"approvedFactsSent": {
                 "sent": approved_facts is not None,
                 "chars": len(json.dumps(approved_facts, ensure_ascii=False)) if approved_facts is not None else 0}})
+        # The place plan (rc3_place_plan_enabled): what stands in each place and what its doors open onto, so the shots are
+        # planned around what is really there; staging is told the same plan. No plan, or the switch off: no read is used,
+        # no field is sent, the request is unchanged.
+        places_planned = rc3_place_names.by_place(await rc3_place_plan_service.planned_records(project_id))
+        place_view = rc3_place_names.for_direction(places_planned, run.get("script"))
+        if place_view:
+            payload = {**payload, rc3_place_names.FIELD: place_view}
+            await update_direction({"placePlanSent": {p: r.get("version") for p, r in sorted(places_planned.items())}})
         # Stream C (2026-12-17): with rc4_beat_shot_allocation_enabled and/or rc4_continuity_checks_enabled, the run's
         # narrative plan (Stream B) shapes 03: ``beat_plan`` (seconds, shots and lengths per scene by importance, and why
         # each shot is needed) and ``story_continuity`` (knowledge, emotions, transitions, setups), each with its block
@@ -1347,6 +1364,8 @@ async def process_rc3_direction(job_id: str) -> dict:
             template = planning_prompts.direction(template)  # E-04: the step3_people block, last
         if approved_facts is not None:
             template = facts_prompts.with_facts(template)  # Slice 3 (D2): the approved-facts block, after it
+        if place_view:
+            template = place_plan_blocks.direction(template)
         template = beat_plan_prompts.extend(template, narrative_extra)  # Stream C: its blocks last; none, unchanged
         try:
             reply = await call_stage(
@@ -1540,6 +1559,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 # PV12-F2b: a sourced re-description of an inherited condition, on the v4 path only; off, or nothing
                 # sent by the planning, no new argument.
                 **({"refine": True} if v4 and step3_refine else {}),
+                **({"places_planned": places_planned} if places_planned else {}),
                 # CD-104: who watches a dream, memory or vision from outside it; none found, no new argument.
                 **seeing,
             )

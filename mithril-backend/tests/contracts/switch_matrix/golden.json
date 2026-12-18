@@ -1323,6 +1323,7 @@
     "rc3_door_hands_off_enabled": true,
     "rc3_handoff_carry_enabled": true,
     "rc3_keyframe_gate_warn_enabled": true,
+    "rc3_place_plan_enabled": true,
     "rc3_source_binding_enabled": true,
     "rc3_step3_planning_enabled": true,
     "rc3_step3_records_enabled": true,
@@ -77917,6 +77918,14 @@
    "refused": null,
    "set": {
     "rc3_performance_enabled": false
+   },
+   "with": {}
+  },
+  "rc3_place_plan_enabled": {
+   "changed": {},
+   "refused": null,
+   "set": {
+    "rc3_place_plan_enabled": true
    },
    "with": {}
   },

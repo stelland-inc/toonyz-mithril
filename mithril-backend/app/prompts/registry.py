@@ -106,6 +106,7 @@ from app.prompts.rc4_narrative_analysis import (
 from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
 from app.prompts.rc3_character_cards import ACTIVE_RC3_CHARACTER_CARDS_PROMPT
+from app.prompts.rc3_place_plan import ACTIVE_RC3_PLACE_PLAN_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
 from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
@@ -213,6 +214,7 @@ _BASE_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC4_STORY_REASONING_PROMPT,
     # Owner decision 2026-12-19: Step 3's character cards filled from the story, only after the person confirmed the cost.
     ACTIVE_RC3_CHARACTER_CARDS_PROMPT,
+    ACTIVE_RC3_PLACE_PLAN_PROMPT,
     ACTIVE_RC3_DIRECTION_PROMPT,
     ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
     ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,

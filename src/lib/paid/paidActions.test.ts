@@ -92,4 +92,14 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     const plan = matchPaidRequest('/api/rc3-video-request/orchestrator/submit', 'POST', JSON.stringify({ budgetUsd: 4 }));
     expect(plan?.capUsd).toBe(4);
   });
+
+  it('asks before working out the places and before drawing them, and never for a correction', () => {
+    const asked = (path: string, body: unknown) => matchPaidRequest(path, 'POST', JSON.stringify(body));
+    expect(asked('/api/rc3-place-plan', { projectId: 'p1' })).toMatchObject({ kind: 'place_plan', estimateUsd: 0.2, projectId: 'p1' });
+    const drawn = (place: string) => asked('/api/rc3-place-plan/pictures', { projectId: 'p1', place, count: 4, estimateUsd: 0.28 });
+    expect(drawn('L1')).toMatchObject({ kind: 'place_pictures', quantity: 4, estimateUsd: 0.28 });
+    expect(drawn('L1')?.dedupeKey).not.toBe(drawn('L2')?.dedupeKey);
+    expect(matchPaidRequest('/api/rc3-place-plan', 'PATCH', JSON.stringify({ projectId: 'p1' }))).toBeNull();
+    expect(matchPaidRequest('/api/rc3-place-plan?projectId=p1', 'GET', undefined)).toBeNull();
+  });
 });

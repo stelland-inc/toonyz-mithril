@@ -6,19 +6,26 @@ image (one cheap vision call). PUT ``/record`` stores the PD's record. POST ``/f
 with the wall it faces. POST ``/people`` checks one image for people (one cheap vision call). Every
 write needs the project's owner or an admin. GET ``/needs`` (B-3) lists the walls a direction's shots
 face and which have no plate yet, before keyframes are drawn; it reads only and calls no provider.
+
+``/plan`` (GET, POST, PATCH) and ``/plan/pictures`` (POST): the place plan, each place worked out from the script
+(``app/services/rc3_place_plan.py``), behind its own switch.
 """
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_project_decider
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
+from app.core import rc3_place_plan as core_plan
 from app.core import rc3_places, rc3_video, rc3_zone_views
+from app.services import rc3_place_plan as place_plan
 from app.services import rc3_places as places
+from app.services import rc3_step3_fill
 from app.services.firestore import get_rc3_run_service
 from app.services.rc3_identity_assets import ledger_job
 
@@ -179,3 +186,173 @@ async def post_rc3_place_people(request: Rc3PlacePeopleRequest, user: Authentica
         )
         background = {**(written or background), "id": request.background_id}
     return {**(await _view(request.project_id, background)), "check": check}
+
+
+# --- the place plan (owner decision 2026-12-19): each place worked out from the script ----------------------------------
+
+
+_PLACE_ID = r"^[A-Za-z0-9_-]{1,128}$"
+_PLAN_REFUSALS = {
+    place_plan.ALREADY_RUNNING: "This is being worked on already",
+    place_plan.NOTHING_OPEN: "Every place is worked out already",
+    place_plan.NO_STORY: "There is no story text to read yet",
+    place_plan.NO_PLACES: "The script names no place yet",
+    place_plan.NO_PLAN: "This place is not worked out yet",
+    "no_place": "There is no such place", "not_found": "It is not there any more", "no_name": "Give it a name",
+    "does_not_fit": "It does not fit in this place",
+}
+
+
+class PlacePlanRequest(BaseModel):
+    project_id: str
+    run_id: str | None = Field(default=None, pattern=_PLACE_ID)
+    # These places (and the ones joined to them) again, changed or not; none: every place that has no plan for the script
+    # as it is now.
+    places: list[str] | None = Field(default=None, min_length=1, max_length=40)
+
+
+class PlacePicturesRequest(BaseModel):
+    project_id: str
+    place: str = Field(pattern=_PLACE_ID)
+    rooms: list[str] | None = Field(default=None, min_length=1, max_length=40)
+    # How many pictures the person said yes to: never more are drawn.
+    count: int = Field(ge=1, le=40)
+
+
+class PlaceText(BaseModel):
+    ko: str = Field(default="", max_length=80)
+    en: str = Field(default="", max_length=80)
+
+
+class PlaceValues(BaseModel):
+    """What the page lets a person change. The rest (sizes, how far along) is worked out."""
+
+    label: PlaceText | None = None
+    look: str | None = Field(default=None, max_length=200)
+    where: Literal["far", "left", "right", "door", "middle"] | None = None
+    opens: Literal["in", "out"] | None = None
+    w: float | None = Field(default=None, gt=0, le=12)
+    d: float | None = Field(default=None, gt=0, le=12)
+    h: float | None = Field(default=None, gt=0, le=12)
+
+
+class PlaceChangeRequest(BaseModel):
+    project_id: str
+    place: str = Field(pattern=_PLACE_ID)
+    op: Literal["add", "edit", "remove"]
+    target: str | None = Field(default=None, max_length=80)
+    values: PlaceValues | None = None
+
+
+def _plan_enabled() -> None:
+    if not get_settings().rc3_place_plan_enabled:
+        raise _refused("place_plan_disabled", "Place plans are off for this deployment", status.HTTP_404_NOT_FOUND)
+
+
+def _plan_refused(code: str) -> HTTPException:
+    http = status.HTTP_404_NOT_FOUND if code in (place_plan.NO_PLAN, "no_place", "not_found") else status.HTTP_409_CONFLICT
+    return _refused(code, _PLAN_REFUSALS.get(code, "This cannot be done now"), http)
+
+
+async def _plan_view(project_id: str, run_id: str | None) -> dict[str, Any]:
+    from app.core import credit_limit
+    from app.services.firestore import get_db
+
+    known = await place_plan.records(project_id)
+    read = await place_plan.sources(project_id, run_id)
+    return {
+        "plan": place_plan.for_page(await place_plan.read_state(get_db(), project_id, place_plan.PLAN), place_plan.PLAN),
+        "pictures": place_plan.for_page(
+            await place_plan.read_state(get_db(), project_id, place_plan.PICTURES), place_plan.PICTURES),
+        "open": [p["id"] for p in place_plan.open_places(read, known)],
+        "groups": [{"group": core_plan.script_places(r["plan"]), "version": r.get("version"),
+                    "places": core_plan.summary(r),
+                    "toDraw": [{"room": p["room"], "view": p["view"]} for p in place_plan.pictures_open(r)]}
+                   for r in known],
+        "planUsd": credit_limit.estimate_usd(core_plan.STAGE),
+        "pictureUsd": credit_limit.estimate_usd(place_plan.PICTURE_STAGE),
+    }
+
+
+@router.get("/plan")
+async def get_place_plan(project_id: str, user: AuthenticatedUser, run_id: str | None = None) -> dict:
+    """What is worked out of every place: what is on each wall, what its doors open onto, its two pictures; and how the
+    last run stands. Free."""
+    _plan_enabled()
+    await require_project_access(project_id, user)
+    return await _plan_view(project_id, run_id)
+
+
+async def _start(project_id: str, kind: str, uid: str, **fields: Any) -> dict[str, Any]:
+    from app.services.firestore import get_db
+    from app.workers.tasks import process_rc3_place_plan
+
+    try:
+        run = await place_plan.begin(get_db(), project_id, kind, uid, **fields)
+    except place_plan.PlanRefused as err:
+        raise _plan_refused(err.code) from err
+    try:
+        await process_rc3_place_plan.kiq(project_id, kind, run["id"], uid)
+    except Exception as err:
+        await place_plan.finish(get_db(), project_id, kind, run["id"],
+                                {"status": place_plan.FAILED, "error": "queue_failed"})
+        raise _refused("busy", "The work could not be started; try again", status.HTTP_503_SERVICE_UNAVAILABLE) from err
+    return run
+
+
+@router.post("/plan")
+async def post_place_plan(request: PlacePlanRequest, user: AuthenticatedUser) -> dict:
+    """Work out the places from the script. Paid (one text call, at most one repair): the page asked for a yes to the cost
+    before it sent this, and what is refused here is refused before anything is paid."""
+    _plan_enabled()
+    await require_project_decider(request.project_id, user)
+    read = await place_plan.sources(request.project_id, request.run_id)
+    if not read["places"]:
+        raise _plan_refused(place_plan.NO_PLACES)
+    places = place_plan.open_places(read, await place_plan.records(request.project_id), request.places)
+    if not places:
+        raise _plan_refused(place_plan.NOTHING_OPEN)
+    if not await rc3_step3_fill.story_paragraphs(request.project_id, read["run"]):
+        raise _plan_refused(place_plan.NO_STORY)
+    await enforce_spend(user.uid, core_plan.STAGE)
+    run = await _start(request.project_id, place_plan.PLAN, user.uid, runId=request.run_id, only=request.places,
+                       count=len(places), places=[p["id"] for p in places])
+    logger.info(f"[PLACE-PLAN] {request.project_id}: {len(places)} places, started by {user.uid}")
+    return {"outcome": "started", "id": run["id"], "places": [p["id"] for p in places]}
+
+
+@router.patch("/plan")
+async def patch_place_plan(request: PlaceChangeRequest, user: AuthenticatedUser) -> dict:
+    """Add, change or remove one thing (or one doorway) of a place. Free."""
+    _plan_enabled()
+    await require_project_decider(request.project_id, user)
+    values = request.values.model_dump(exclude_none=True) if request.values else {}
+    try:
+        stored = await place_plan.change(request.project_id, user.uid, request.place, request.op, request.target, values)
+    except (place_plan.PlanRefused, core_plan.ChangeRefused) as err:
+        raise _plan_refused(err.code) from err
+    return {"group": core_plan.script_places(stored["plan"]), "version": stored["version"],
+            "places": core_plan.summary(stored),
+            "toDraw": [{"room": p["room"], "view": p["view"]} for p in place_plan.pictures_open(stored)]}
+
+
+@router.post("/plan/pictures")
+async def post_place_pictures(request: PlacePicturesRequest, user: AuthenticatedUser) -> dict:
+    """Draw the two pictures of each room of a place's group that it lacks, or whose list changed since. Paid: only after
+    the person said yes to how many and what they cost; a list that grew meanwhile is asked about again."""
+    _plan_enabled()
+    await require_project_decider(request.project_id, user)
+    group = next((r for r in await place_plan.records(request.project_id)
+                  if core_plan.room_by(r["plan"], request.place)), None)
+    if group is None:
+        raise _plan_refused(place_plan.NO_PLAN)
+    todo = place_plan.pictures_open(group, request.rooms)
+    if not todo:
+        raise _plan_refused(place_plan.NOTHING_OPEN)
+    if len(todo) > request.count:
+        raise _refused("count_changed", "There are more pictures to draw than you said yes to", status.HTTP_409_CONFLICT)
+    await enforce_spend(user.uid, place_plan.PICTURE_STAGE, {"count": len(todo)})
+    run = await _start(request.project_id, place_plan.PICTURES, user.uid, place=request.place, only=request.rooms,
+                       count=len(todo), places=sorted({p["room"] for p in todo}))
+    logger.info(f"[PLACE-PLAN] {request.project_id}: {len(todo)} pictures, started by {user.uid}")
+    return {"outcome": "started", "id": run["id"], "count": len(todo)}

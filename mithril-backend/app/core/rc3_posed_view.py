@@ -26,6 +26,8 @@ HFOV_RANGE, PITCH_RANGE, HEIGHT_RANGE = (30.0, 100.0), (-30.0, 30.0), (0.3, 2.2)
 STATES = ("closed", "ajar", "open")
 GUIDE_LABEL = "the draft to finish: flat blocks, already in the right camera"
 LOOK_LABEL = "the place's look, seen from a different camera"
+SAME, NEXT, NONE = "same", "next", "none"  # what image 2 shows: this place, the place next to it, or there is none
+NEXT_LABEL = "the place on the other side of the door: only for the style and the door itself"
 _PROPOSED = "posed_view"
 _INSET, _STEP, _TURN = 0.15, 0.25, 15  # candidate cameras: this far from a wall, this far apart (m), this turn (degrees)
 _SIDE = 0.9
@@ -216,6 +218,17 @@ def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str
     return inside, outside
 
 
+_LOOKS = {
+    SAME: "IMAGE 2 IS THE LOOK ONLY: the same place from a DIFFERENT camera. Take from it the materials, the colours, "
+          "the light and the drawing style, and how the things named below are made. Do not take its camera, its "
+          "composition, or anything it shows that is not named below.",
+    NEXT: "IMAGE 2 IS THE PLACE ON THE OTHER SIDE OF THE DOOR. Take from it only the drawing style and how the door "
+          "between the two places is made (its colour, its handle). Never its walls, its light, its furniture or its "
+          "camera: this is another place.",
+    NONE: "",
+}
+
+
 def _is_arch(record: dict[str, Any], opening_id: str) -> bool:
     return any(o["openingId"] == opening_id and o.get("kind") != "door" for o in record.get("openings") or [])
 
@@ -260,7 +273,7 @@ def follows(guide_png: bytes, picture: bytes) -> float:
 
 
 def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = "", finishes: str = "",
-           description: str = "") -> str:
+           description: str = "", look: str = SAME) -> str:
     """The words sent with image 1 (the layout) and image 2 (the look). Every statement about the place is read from
     the approved record; ``description`` is the person's own note and never overrules the layout."""
     cam = view_plan["camera"]
@@ -272,9 +285,7 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
              "composition: every line of image 1 (where walls meet, the edge of the ceiling, the sides of each door and "
              "piece of furniture) stays at the same place in the frame and at the same size, cut off by the frame where "
              "image 1 cuts it off. Replace its greys and outlines with finished surfaces.",
-             "IMAGE 2 IS THE LOOK ONLY: the same place from a DIFFERENT camera. Take from it the materials, the colours, "
-             "the light and the drawing style, and how the things named below are made. Do not take its camera, its "
-             "composition, or anything it shows that is not named below.",
+             _LOOKS[look],
              f"Camera: about {cam['z']:.1f} m above the floor, looking {wm._compass(cam['yaw'])}."]
     if inside:
         lines += ["In this picture, left to right: " + "; ".join(inside) + "."]

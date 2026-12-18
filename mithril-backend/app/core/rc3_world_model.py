@@ -40,6 +40,7 @@ import re
 from typing import Any
 
 SCHEMA = "rc4.world.v1"
+PLANNED = "place_plan"  # ``madeBy`` of a record worked out from the script
 
 # Codes recorded on a plan or a storyboard report (never an error that blocks a draw: the switch fails open).
 NO_RECORD = "WORLD_NO_RECORD"
@@ -1167,7 +1168,7 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     near_part = f", {near}" if near else ""
     looking_at = plan.get("lookingAt")
     toward_part = f" toward {looking_at}" if looking_at else ""
-    lines.append(f"- Camera: in the {room_label}{near_part}, about {cam['z']:.1f} m above the floor, "
+    lines.append(f"- Camera: in {_the(room_label)}{near_part}, about {cam['z']:.1f} m above the floor, "
                  f"looking {_compass(cam['yaw'])}{toward_part}.")
     fixed = [it for it in seen["items"] if it["kind"] in ("opening", "object") and not it.get("doorOf")]
     if fixed:
@@ -1179,15 +1180,17 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
                 state = it["state"]
                 door = door_words(record, o, pose_of(cam), seen["cameraRoom"]) if o.get("sized") else ""
                 words += f" ({state}" + (f", {o['hingeWords']}" if o.get("hingeWords") else "") + \
-                    (f"; {door}" if door else "") + ")"
+                    (f"; {door}" if door else "") + (f"; {o['look']}" if planned(record) and o.get("look") else "") + ")"
                 other = [r for r in it["rooms"] if r != seen["cameraRoom"]]
                 if state != "closed" and other:
-                    words += f"; through it: the {rooms.get(other[0], {}).get('label') or other[0]}"
+                    words += f"; through it: {_the(rooms.get(other[0], {}).get('label') or other[0])}"
             elif it.get("room") and it["room"] != seen["cameraRoom"]:
-                words += f" (in the {rooms.get(it['room'], {}).get('label') or it['room']}, seen through the opening)"
+                words += f" (in {_the(rooms.get(it['room'], {}).get('label') or it['room'])}, seen through the opening)"
             else:
                 obj = next((o for o in record.get("objects") or [] if o.get("objectId") == it["id"]), None)
                 described = object_words(record, obj) if obj and obj.get("size") else ""
+                if obj and planned(record) and obj.get("look"):
+                    described = f"{obj['look']}; {described}"
                 if described:
                     words += f" ({described})"
             parts.append(words)
@@ -1201,8 +1204,11 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
         lines.append(f"- Behind the camera, so never in this frame: {', '.join(behind)}.")
     for room_id in plan["references"]["missing"]:
         label = rooms.get(room_id, {}).get("label") or room_id
-        lines.append(f"- The {label} has no approved picture: keep it plain (walls, floor, ceiling); add no door, "
-                     "window, sign or furniture this block does not name.")
+        room = rooms.get(room_id) or {}
+        made = "; ".join(x.rstrip(".") for x in (room.get("finishes"), room.get("light")) if x)  # a place plan's own
+        bare = "ground and sky" if room.get("kind") == "outdoor" else "walls, floor, ceiling"
+        lines.append(f"- {_cap(_the(label))} has no approved picture{f' ({made})' if made else ''}: keep it plain "
+                     f"({bare}); add no door, window, sign or furniture this block does not name.")
     # Fact authority (re-review R-5): a door to a place with no approved record that this camera sees is kept closed
     # (an open one holds the shot before it gets here); nothing beyond it is drawn.
     for label in closed_beyond(record, plan):
@@ -1213,7 +1219,9 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
         lines.extend(f"- {w}" for w in where)
         # Paid validation finding (2026-12-11): a door, a window or tiles were invented on walls this block left unnamed
         # Final review F2: what an approved reference picture shows (a fixture the plan does not model) is kept
-        lines.append("- Every wall, the floor and the ceiling not named above and not shown in the reference pictures "
+        lines.append("- Nothing else stands there: add no building, door, sign or object that is not named above or shown in "
+                     "the reference pictures." if (rooms.get(cam["room"]) or {}).get("kind") == "outdoor" else
+                     "- Every wall, the floor and the ceiling not named above and not shown in the reference pictures "
                      "are plain, in the room's own finishes: add no door, window, archway, tiles or furniture of your "
                      "own.")
     scale = plan.get("scale") or []
@@ -1235,6 +1243,12 @@ def _frame_spot(u: float, v: float) -> str:
     return words + (" (out of frame there)" if (u, v) != (cu, cv) else "")
 
 
+def planned(record: dict[str, Any]) -> bool:
+    """A record made from a place plan (``rc3_place_plan``): its words also say how each thing looks, since no approved
+    design picture goes with it."""
+    return record.get("madeBy") == PLANNED
+
+
 def builder_record(record: dict[str, Any]) -> bool:
     """A record made from Step 3 place packs (the world builder): its objects carry turned corners or its doorways
     their approved sizes. A prototype record (``rc3WorldModels``) has neither, and its words stay as they were."""
@@ -1246,6 +1260,10 @@ def builder_record(record: dict[str, Any]) -> bool:
 def _the(label: str) -> str:
     """'the <label>', or the label alone where it names its owner ("Mina's front door") or a proper name."""
     return label if "'s " in label or label[:1].isupper() else f"the {label}"
+
+
+def _cap(words: str) -> str:
+    return words[:1].upper() + words[1:]
 
 
 def frame_lines(record: dict[str, Any], plan: dict[str, Any], aspect: float = 16 / 9) -> list[str]:
@@ -1475,7 +1493,8 @@ def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = 
             if it["kind"] != "object" or it.get("room") != room or it.get("doorOf") or it["id"] not in objects:
                 continue
             side, edge = wall_side(record, objects[it["id"]], pose)
-            shown.append({"id": it["id"], "label": it["label"], "wall": side, "edgeOn": edge, "where": where})
+            shown.append({"id": it["id"], "label": it["label"], "wall": side, "edgeOn": edge, "where": where,
+                          **({"look": objects[it["id"]].get("look")} if planned(record) else {})})
         hidden = sorted((o for o in record.get("objects") or [] if o.get("room") == room and not o.get("doorOf")
                          and o["objectId"] not in in_view and o.get("category") in HIDDEN_CATEGORIES
                          and _clearly_hidden(record, pose, o, doors, aspect)),
@@ -1487,7 +1506,7 @@ def beyond(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = 
 
 
 def _seen_words(thing: dict[str, Any]) -> str:
-    words = f"the {thing['label']}"
+    words = f"the {thing['label']}" + (f" ({thing['look']})" if thing.get("look") else "")
     if thing.get("wall"):
         words += f" {WALL_WORDS[thing['wall']]}"
         if thing.get("edgeOn"):
@@ -1501,14 +1520,14 @@ def beyond_lines(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     out = []
     for b in beyond(record, plan):
         if b["seen"]:
-            out.append(f"Through the {b['label']} only part of the {b['roomLabel']} shows: "
+            out.append(f"Through the {b['label']} only part of {_the(b['roomLabel'])} shows: "
                        + "; ".join(_seen_words(t) for t in b["seen"]) + "; the rest is that room's bare walls and "
                        "floor.")
         else:
-            out.append(f"Through the {b['label']} only bare walls and floor of the {b['roomLabel']} show.")
+            out.append(f"Through the {b['label']} only bare walls and floor of {_the(b['roomLabel'])} show.")
         if b["hidden"]:
             out.append(f"Hidden from this camera by the walls beside the {b['label']}, so in no part of this frame, "
-                       f"whatever a picture of the {b['roomLabel']} shows: " + ", ".join(f"the {h}" for h in b["hidden"])
+                       f"whatever a picture of {_the(b['roomLabel'])} shows: " + ", ".join(f"the {h}" for h in b["hidden"])
                        + ".")
     return out
 
@@ -1796,6 +1815,8 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                                     f"{p['distance']:.1f} m apart{where}), near enough to talk face to face?",
                         "expect": "yes", "correction": f"Draw {p['aName']} and {p['bName']} about {p['distance']:.1f} m "
                                                        f"apart{where}, neither deep inside a room."})
+    if planned(record):
+        out += plan_checks(record, plan)
     people = [p for p in plan["placed"].values() if not p["lying"]]
     shown = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     people = sorted((p for p in people if p["entityId"] in shown), key=lambda p: -p["height"])
@@ -1814,6 +1835,42 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                                 "question": f"Is the {it['label']} taller than {tallest['name']}?", "expect": "yes",
                                 "correction": f"The {it['label']} is about {h:.2f} m tall; {tallest['name']} about "
                                               f"{tallest['height']:.2f} m."})
+    return out
+
+
+PLAN_CHECK = "place_plan"  # the one kind of layout check that may ask for the automatic redraw (``rc3_visual_qa_redraw_kinds``)
+
+
+def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> list[dict[str, Any]]:
+    """The three mistakes that break a planned place (owner decision 2026-12-19), each hard: an open door hinged or
+    opening the wrong way, a landmark missing or on the wrong side, and a door or window the place does not have."""
+    seen, cam = plan["view"], plan["camera"]
+    marks = {o["objectId"]: o for o in record.get("objects") or [] if o.get("landmark")}
+
+    def ask(question: str, expect: str, correction: str) -> dict[str, Any]:
+        return {"kind": PLAN_CHECK, "severity": "hard", "question": question, "expect": expect, "correction": correction}
+
+    out: list[dict[str, Any]] = []
+    for it in seen["items"]:
+        o = _opening_for(record, it["id"]) if it["kind"] == "opening" and it["state"] != "closed" else None
+        if o and o.get("kind") == "door" and o.get("hinge") and it["box"]["area"] >= 0.02:
+            words = door_words(record, o, cam, seen["cameraRoom"])
+            edge = next((e for e in ("left", "right") if f"{HINGED} {e} edge" in words), None)
+            if edge:
+                way = "toward the camera" if words.endswith("toward the camera") else "away from the camera"
+                out.append(ask(f"Is the {it['label']} hinged on its {edge} edge as seen here and opening {way}?", "yes",
+                               f"Hinge the {it['label']} on its {edge} edge as seen here, opening {way}."))
+    big = sorted((it for it in seen["items"] if it["kind"] == "object" and it["id"] in marks
+                  and it["room"] == seen["cameraRoom"] and it["box"]["area"] >= 0.02), key=lambda it: -it["box"]["area"])
+    for it in big[:most]:
+        side = _screen_word(it["box"]["uc"])
+        where = f"on the {side} of the frame" if side != "center" else "near the middle of the frame"
+        out.append(ask(f"Is the {it['label']} visible {where}?", "yes", f"Show the {it['label']} {where}."))
+    names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening"))
+    out.append(ask(f"Is there any door or window in the picture other than the {', the '.join(names)}?" if names
+                   else "Is there any door or window in the picture?", "no",
+                   f"Draw no door or window other than the {', the '.join(names)}." if names
+                   else "Draw no door and no window: none is in view here."))
     return out
 
 

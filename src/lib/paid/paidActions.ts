@@ -29,6 +29,8 @@ export type PaidKind =
   | 'image_draw'
   | 'picture_check'
   | 'picture_crop'
+  | 'place_plan'
+  | 'place_pictures'
   | 'story_guide'
   | 'final_export';
 
@@ -48,6 +50,8 @@ export const PAID_ESTIMATE_USD = {
   /** One picture of a sheet: OpenAI's price (OPENAI_IMAGE_FLAT_USD), and Gemini's with its thinking (measured 12-19). */
   sheet: 0.08,
   sheet_max: 0.2,
+  /** One reading of the script for what is in its places (rc3_place_plan). */
+  place_plan: 0.2,
   /** One keyframe (FRAME_USD). */
   frame: 0.17,
 } as const;
@@ -169,6 +173,15 @@ const RULES: Rule[] = [
     estimate: () => PAID_ESTIMATE_USD.picture_crop,
   },
   { kind: 'picture_check', path: /^\/api\/rc3-places\/(read|people)$/ },
+  // Step 3 places: working them out is one text call; a correction (PATCH) is free. The pictures' price is the server's
+  // own rate times how many, sent by the page for this dialog only.
+  { kind: 'place_plan', path: /^\/api\/rc3-place-plan$/, estimate: (b) => num(b.estimateUsd) ?? PAID_ESTIMATE_USD.place_plan },
+  {
+    kind: 'place_pictures',
+    path: /^\/api\/rc3-place-plan\/pictures$/,
+    quantity: (b) => num(b.count),
+    estimate: (b) => num(b.estimateUsd),
+  },
   { kind: 'story_guide', path: /^\/api\/series-video-guide(\/.*)?\/(generate|regenerate|submit)$/, estimate: () => PAID_ESTIMATE_USD.story_guide },
 ];
 
@@ -193,6 +206,7 @@ const TARGET_FIELDS = [
   'stageKey',
   'kind',
   'trackId',
+  'place',
 ] as const;
 
 function round2(n: number): number {

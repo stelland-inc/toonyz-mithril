@@ -369,6 +369,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                               "(engine, via rc3_state_review) and W1 "
                                                                               "skip, read before 03; an unreadable "
                                                                               "stamp fails the job (P4-C-7c-4)"),
+    C + "rc3_place_names.py::_slots": (ORCHESTRATION, None, "the place plan: where a reply holds a zone or opening ID, "
+                                                            "read before the engine judges it (2026-12-19)"),
+    C + "rc3_place_names.py::adopt": (ORCHESTRATION, None, "the place plan: a repair's names put into the first reply, "
+                                                           "which the engine then evaluates (2026-12-19)"),
     C + "rc3_derived.py::staged_fields": (ORCHESTRATION, None, "derived fields, moved from _stage (P4-D-4a); a stamped "
                                                                "failure leaves the field out (P4-C-6)"),
     C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),
