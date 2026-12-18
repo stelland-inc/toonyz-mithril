@@ -6715,6 +6715,8 @@ export const TRANSLATIONS = {
   rc3_sheet_err_save_sheet: { ko: "그린 시트를 저장하지 못했습니다. 다시 그려 주세요.", en: "The finished sheet could not be saved. Draw it again." },
   rc3_sheet_err_draw: { ko: "시트를 그리지 못했습니다. 다시 시도해 주세요.", en: "The sheet could not be drawn. Try again." },
   rc3_sheet_err_no_image: { ko: "그림이 만들어지지 않았습니다. 다시 그려 주세요.", en: "No picture came back. Draw it again." },
+  story_setup_split_save_failed: { ko: "설정을 저장하지 못해서 에피소드를 나누지 않았습니다. 에피소드 만들기를 다시 눌러 주세요.", en: "The settings could not be saved, so the story was not split. Press Create episodes again." },
+  error_action_failed_generic: { ko: "요청이 처리되지 않았습니다. 다시 시도해 주세요.", en: "That did not go through. Try again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -6731,3 +6731,5 @@ rc3_sheet_err_reference_limit,시트 하나에는 참고 이미지를 최대 {ma
 rc3_sheet_err_save_sheet,그린 시트를 저장하지 못했습니다. 다시 그려 주세요.,,The finished sheet could not be saved. Draw it again.,,,,,,
 rc3_sheet_err_draw,시트를 그리지 못했습니다. 다시 시도해 주세요.,,The sheet could not be drawn. Try again.,,,,,,
 rc3_sheet_err_no_image,그림이 만들어지지 않았습니다. 다시 그려 주세요.,,No picture came back. Draw it again.,,,,,,
+story_setup_split_save_failed,설정을 저장하지 못해서 에피소드를 나누지 않았습니다. 에피소드 만들기를 다시 눌러 주세요.,,"The settings could not be saved, so the story was not split. Press Create episodes again.",,,,,,
+error_action_failed_generic,요청이 처리되지 않았습니다. 다시 시도해 주세요.,,That did not go through. Try again.,,,,,,

@@ -94,7 +94,7 @@ import { FramesNeedLook } from "./FramesNeedLook";
 import { VisualQaLine } from "./VisualQaLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { IssueList } from "./DirectionReviewRail";
-import { jobFailureText } from "@/lib/credits/refusal";
+import { actionFailureText, jobFailureText } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
   running: "rc3_video_status_running",
@@ -1154,7 +1154,7 @@ function PlanDetail({
     setSubmitting(false);
     setAudioBlocked(!response.success && response.code === "AUDIO_PROVIDER_UNAVAILABLE" ? response.error ?? "" : null);
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(response.error ?? "");
+    if (!response.success && !response.notReady?.length) setClipError(actionFailureText(response.error));
   };
 
   // Stop: cancel the clip job(s) in flight. The chain ends with the cancelled job, and the
@@ -1167,7 +1167,7 @@ function PlanDetail({
     const results = await Promise.all(inFlight.map((clip) => cancelJob(clip.jobId as string)));
     const failed = results.find((result) => !result.success);
     if (failed) {
-      setClipError(`${t("rc3_video_stop_failed")}: ${failed.error ?? ""}`);
+      setClipError(`${t("rc3_video_stop_failed")}: ${actionFailureText(failed.error)}`);
       setStopping(false);
     }
   };
@@ -1183,7 +1183,7 @@ function PlanDetail({
     setClipError(null);
     const response = await submitJob(shotId, false);
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${response.error ?? ""}`);
+    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${actionFailureText(response.error)}`);
   };
 
   // CC-13 (owner 2026-12-16): the owner listened to a clip that keeps the voice made with the video; the server checks
@@ -1194,7 +1194,8 @@ function PlanDetail({
     try {
       await markRc3ClipVoiceChecked(projectId, run.id, direction.id, storyboard.id, plan.id, shotId, videoKey, approver);
     } catch (error) {
-      setClipError(`${shotId}: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn("[rc3 video] the voice check could not be saved", error);
+      setClipError(`${shotLabel(t, shotId)}: ${actionFailureText(error)}`);
     }
   };
 
@@ -1203,7 +1204,7 @@ function PlanDetail({
     setClipError(null);
     const response = await submitJob(shotId, false, { reason: "re-voiced by the PD" });
     onNotReady(response.notReady ?? []);
-    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${response.error ?? ""}`);
+    if (!response.success && !response.notReady?.length) setClipError(`${shotLabel(t, shotId)}: ${actionFailureText(response.error)}`);
   };
 
   // Play-in-order: the current clips of the plan, in direction order, in one player (R8).
@@ -1875,7 +1876,7 @@ export function VideoSection({
     if (!response.success) {
       // #1120: a refusal that lists its shots is shown shot by shot, in sentences.
       if (response.notReady?.length) setNotReady(response.notReady);
-      else setSubmitError(response.error ?? "");
+      else setSubmitError(actionFailureText(response.error));
       return;
     }
     if (response.jobId) {

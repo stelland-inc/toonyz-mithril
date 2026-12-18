@@ -43,34 +43,46 @@ export default function StyleProfilePanel({
     setStyleRules(profile?.styleRules ?? "");
   }, [profile]);
 
+  // Saves can overlap (a typed rule and an image upload): only the newest one decides what the panel says and what
+  // Try again writes, so an older save that fails late never brings back values the person already changed.
+  const saveSeqRef = useRef(0);
   const save = useCallback(
     async (nextAnchors: string[], nextRules: string) => {
+      const seq = ++saveSeqRef.current;
       pendingRef.current = null;
       setIsSaving(true);
       setSaveState("saving");
       setError(null);
       try {
         await onSave(nextAnchors, nextRules);
+        if (seq !== saveSeqRef.current) return;
         failedRef.current = null;
         setSaveState("saved");
-      } catch {
+      } catch (err) {
+        console.warn("[style profile] save failed", err);
+        if (seq !== saveSeqRef.current) return;
         // A plain sentence; the field keeps what was typed, and Try again writes it.
         failedRef.current = { anchors: nextAnchors, rules: nextRules };
         setSaveState("error");
       } finally {
-        setIsSaving(false);
+        if (seq === saveSeqRef.current) setIsSaving(false);
       }
     },
     [onSave]
   );
 
-  const saveRef = useRef(save);
-  saveRef.current = save;
+  // Leaving the step writes what is not saved yet: an edit still waiting, or one whose save failed (one more try).
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
   useEffect(
     () => () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      const pending = pendingRef.current;
-      if (pending) void saveRef.current(pending.anchors, pending.rules);
+      const unsaved = pendingRef.current ?? failedRef.current;
+      if (unsaved) {
+        void onSaveRef.current(unsaved.anchors, unsaved.rules).catch((err) =>
+          console.warn("[style profile] the edit left on the page could not be saved", err)
+        );
+      }
     },
     []
   );
@@ -119,7 +131,9 @@ export default function StyleProfilePanel({
       setAnchors(nextAnchors);
       await save(nextAnchors, styleRules);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("propdesigner_upload_failed"));
+      // The server's or the browser's own words stay in the console; the panel says what failed in the page language.
+      console.warn("[style profile] upload failed", e);
+      setError(e instanceof Error && /failed to fetch|network/i.test(e.message) ? t("error_network") : t("propdesigner_upload_failed"));
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";

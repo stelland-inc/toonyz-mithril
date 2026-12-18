@@ -104,7 +104,8 @@ export const FRIENDLY_CODE_KEYS: Record<string, TranslationKey> = {
 /** A developer's line (fallbacks such as "Failed to submit RC3 frame job", HTTP codes, stack traces). */
 export function looksTechnical(text: string): boolean {
   return (
-    /^Failed to (submit|start|fetch)\b/i.test(text) ||
+    /^Failed to \w+/i.test(text) ||
+    /^Unknown error\b/i.test(text) ||
     /\b(RC3|HTTP|status code|Traceback|Exception|TypeError|undefined|null)\b/.test(text) ||
     /\b[A-Z][A-Za-z]*Error\b/.test(text) ||
     /^[a-z]+(_[a-z]+)+$/.test(text.trim())
@@ -121,4 +122,18 @@ export function jobFailureText(error: unknown, language: Language = readStoredLa
   if (/quota|rate.?limit|\b429\b|too many requests|resource.?exhausted/i.test(text)) return translate('error_provider_quota', language);
   if (/timed? ?out|timeout|deadline exceeded/i.test(text)) return translate('error_provider_timeout', language);
   return looksTechnical(text) ? translate('error_job_failed_generic', language) : text;
+}
+
+/** A browser's own words for a request that never reached the server. */
+const NETWORK_FAILURE = /failed to fetch|networkerror|network request failed|load failed|err_internet_disconnected/i;
+
+/**
+ * An action the person pressed that did not go through (stop, redraw, make again), in a plain sentence (handoff §4.3):
+ * a dropped connection says so, a developer's line becomes the generic sentence, a sentence written for people is kept.
+ */
+export function actionFailureText(error: unknown, language: Language = readStoredLanguage()): string {
+  const text = typeof error === 'string' ? error.trim() : error instanceof Error ? error.message.trim() : '';
+  if (text && NETWORK_FAILURE.test(text)) return translate('error_network', language);
+  if (!text || looksTechnical(text)) return translate('error_action_failed_generic', language);
+  return text;
 }

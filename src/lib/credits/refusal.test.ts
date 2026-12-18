@@ -94,3 +94,15 @@ describe('already_running', () => {
     );
   });
 });
+
+describe('actionFailureText (handoff §4.3)', () => {
+  it('a dropped connection, a developer line and a sentence for people', async () => {
+    const { actionFailureText } = await import('./refusal');
+    expect(actionFailureText('Failed to fetch', 'en')).toBe(translate('error_network', 'en'));
+    expect(actionFailureText(new TypeError('NetworkError when attempting to fetch resource.'), 'ko')).toBe(translate('error_network', 'ko'));
+    expect(actionFailureText('Failed to cancel job', 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
+    expect(actionFailureText('Unknown error', 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
+    expect(actionFailureText(undefined, 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
+    expect(actionFailureText('This clip is already being made.', 'ko')).toBe('This clip is already being made.');
+  });
+});

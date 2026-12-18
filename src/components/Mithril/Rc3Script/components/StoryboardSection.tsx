@@ -84,7 +84,7 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
-import { jobFailureText } from "@/lib/credits/refusal";
+import { actionFailureText, jobFailureText } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -767,7 +767,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     setFrameError(null);
     const response = following ? await submitJob(shotId, { redrawFollowing: true }) : await submitJob(shotId);
     setSubmittingShot(null);
-    if (!response.success) setFrameError(`${shotLabel(t, shotId)}: ${response.error ?? ""}`);
+    if (!response.success) setFrameError(`${shotLabel(t, shotId)}: ${actionFailureText(response.error)}`);
   };
 
   // #1120: what keeps each frame from the video plan, read from the server.

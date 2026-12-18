@@ -58,7 +58,7 @@ export function WhatsLeft({
           <span className="whitespace-nowrap">{label}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 rounded-2xl border-line-strong bg-surface-overlay/95 p-0 font-ui text-ink backdrop-blur-md">
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1.5rem)] rounded-2xl border-line-strong bg-surface-overlay/95 p-0 font-ui text-ink backdrop-blur-md">
         <div className="border-b border-white/[0.06] px-4 py-3">
           <p className="text-sm font-semibold">{t("whats_left_title")}</p>
           <p className="mt-0.5 text-xs text-ink-subtle">{t("whats_left_hint")}</p>

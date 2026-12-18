@@ -55,3 +55,51 @@ describe('StyleProfilePanel save (handoff P1-7)', () => {
     expect(onSave).toHaveBeenCalledWith([], 'ink');
   });
 });
+
+describe('StyleProfilePanel save order and leaving', () => {
+  it('an older save failing after a newer one landed does not bring its values back', async () => {
+    vi.useFakeTimers();
+    let failFirst!: (e: Error) => void;
+    const onSave = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => (failFirst = reject)))
+      .mockResolvedValue(undefined);
+    render(
+      <LanguageProvider>
+        <StyleProfilePanel projectId="p" profile={null} onSave={onSave} />
+      </LanguageProvider>
+    );
+    open();
+    const box = screen.getByPlaceholderText(t('propdesigner_style_rules_placeholder'));
+    fireEvent.change(box, { target: { value: 'first' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    fireEvent.change(box, { target: { value: 'second' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    await act(async () => failFirst(new Error('late')));
+    expect(screen.getByTestId('style-saved')).toBeTruthy();
+    expect(screen.queryByTestId('style-save-retry')).toBeNull();
+  });
+
+  it('leaving after a failed save tries the kept text once more', async () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    const { unmount } = render(
+      <LanguageProvider>
+        <StyleProfilePanel projectId="p" profile={null} onSave={onSave} />
+      </LanguageProvider>
+    );
+    open();
+    fireEvent.change(screen.getByPlaceholderText(t('propdesigner_style_rules_placeholder')), { target: { value: 'kept' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(screen.getByTestId('style-save-retry')).toBeTruthy();
+    unmount();
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave).toHaveBeenLastCalledWith([], 'kept');
+  });
+});

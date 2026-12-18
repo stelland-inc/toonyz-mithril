@@ -15,6 +15,7 @@
  * every confirmed request is recorded in `window.__MITHRIL_PAID_LOG__`.
  */
 
+import { submitFailureText } from '@/lib/credits/refusal';
 import { matchPaidRequest, type PaidActionInfo } from './paidActions';
 
 export type PaidConfirmer = (info: PaidActionInfo) => Promise<boolean>;
@@ -187,7 +188,8 @@ async function readOutcome(response: Response, entry: number): Promise<void> {
     if (response.ok) {
       update(entry, { state: 'started', jobId: typeof data.jobId === 'string' ? data.jobId : undefined });
     } else {
-      const message = typeof data.error === 'string' ? data.error : undefined;
+      // The refusal in plain words (a spend refusal, already running, ...); a developer's line is left out (handoff §4.3).
+      const message = submitFailureText(data as Parameters<typeof submitFailureText>[0], '') || undefined;
       update(entry, { state: response.status >= 500 ? 'unknown' : 'refused', message });
     }
   } catch {

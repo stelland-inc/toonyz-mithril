@@ -275,6 +275,8 @@ function IdConverterStage() {
   // gate keeps Next disabled meanwhile, and while a change is waiting to be saved. The old workflow keeps its
   // "Couldn't save, Try again" status with the typed value on screen.
   const [failedSettings, setFailedSettings] = useState<PipelineSettings | null>(null);
+  // The split waited for its settings and they could not be saved: said next to Create episodes (pressing it again retries).
+  const [splitSaveFailed, setSplitSaveFailed] = useState(false);
   const pipelineSettingsRef = useRef(pipelineSettings);
   pipelineSettingsRef.current = pipelineSettings;
   const showSettings = useCallback((settings: PipelineSettings, { clearMissing }: { clearMissing: boolean }) => {
@@ -385,6 +387,7 @@ function IdConverterStage() {
     // Audit N5 (RC3): the split is cut with the genre and episode count on screen, so it waits for them to be saved.
     // A failed save is undone on screen (audit F8) and nothing is split: the episodes never disagree with the saved
     // settings the later steps read. The old workflow keeps its typed values and splits with them, as before.
+    setSplitSaveFailed(!saved);
     if (isRc3Ref.current && !saved) return;
 
     // The panel's 장르 is not StorySplitter's genre picker; map it, never index
@@ -2392,6 +2395,11 @@ function IdConverterStage() {
               <div className="space-y-3 border-t border-line pt-5">
                 {storySplitter.error && (
                   <p role="alert" className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-small text-status-failed">{storySplitter.error}</p>
+                )}
+                {splitSaveFailed && isRc3 && (
+                  <p role="alert" className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-small text-status-failed" data-testid="split-save-failed">
+                    {t("story_setup_split_save_failed")}
+                  </p>
                 )}
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-small text-ink-subtle">

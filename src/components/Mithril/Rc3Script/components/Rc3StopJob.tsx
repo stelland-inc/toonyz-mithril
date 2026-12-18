@@ -6,6 +6,7 @@ import { Loader2, Square } from 'lucide-react';
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
+import { actionFailureText } from '@/lib/credits/refusal';
 
 const IN_FLIGHT = new Set(['pending', 'running']);
 
@@ -26,7 +27,7 @@ interface Rc3StopJobProps {
  * reason when the request is refused (the button comes back).
  */
 export function Rc3StopJob({ jobId, status, label, onStop, testId }: Rc3StopJobProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [asked, setAsked] = useState<{ jobId: string; phase: 'sending' | 'accepted' | 'failed'; error?: string } | null>(
     null
   );
@@ -64,7 +65,7 @@ export function Rc3StopJob({ jobId, status, label, onStop, testId }: Rc3StopJobP
         {label}
       </Button>
       {mine?.phase === 'failed' && (
-        <span className="text-xs text-status-failed">{interpolate(t('rc3_job_stop_failed'), { error: mine.error ?? '' })}</span>
+        <span className="text-xs text-status-failed">{interpolate(t('rc3_job_stop_failed'), { error: actionFailureText(mine.error, language) })}</span>
       )}
     </span>
   );
