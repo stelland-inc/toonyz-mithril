@@ -24,6 +24,7 @@ from typing import Any, Protocol, TypeVar
 
 from fastapi import HTTPException, status
 
+from app.core.firestore_contention import settle
 from app.services.rc3_inflight import STUCK_AFTER, UNFINISHED, _started
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,9 @@ class FirestoreClaims:
     """Claims as documents of ``rc3_start_claims``, written by the backend only (the admin client)."""
 
     async def claim(self, key: str) -> bool:
+        return await settle(lambda: self._claim_once(key))
+
+    async def _claim_once(self, key: str) -> bool:
         from google.api_core.exceptions import AlreadyExists, FailedPrecondition, NotFound
 
         from app.services.firestore import get_db
@@ -104,7 +108,14 @@ class FirestoreClaims:
     async def release(self, key: str) -> None:
         from app.services.firestore import get_db
 
-        await get_db().collection(CLAIMS_COLLECTION).document(key).delete()
+        async def drop() -> bool:
+            await get_db().collection(CLAIMS_COLLECTION).document(key).delete()
+            return True
+
+        # A start refused at this very moment can hold the document's lock: a claim left behind would refuse the next
+        # start until it is stale, so the delete is tried again too.
+        if not await settle(drop):
+            logger.warning(f"[RC3-RUNNING] claim {key} still contended; it lapses after {CLAIM_STALE_AFTER}")
 
 
 _claims: Claims = FirestoreClaims()

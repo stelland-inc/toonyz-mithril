@@ -26,6 +26,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from app.core.firestore_contention import settle
+
 logger = logging.getLogger(__name__)
 
 IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -68,6 +70,10 @@ Claimer = Callable[[str, dict[str, Any]], Awaitable[bool]]
 
 async def firestore_claim(doc_id: str, data: dict[str, Any]) -> bool:
     """Create the claim doc. ``False`` when it already exists (``create()`` is atomic)."""
+    return await settle(lambda: _claim_once(doc_id, data))
+
+
+async def _claim_once(doc_id: str, data: dict[str, Any]) -> bool:
     from google.api_core.exceptions import AlreadyExists
 
     from app.services.firestore import get_db
