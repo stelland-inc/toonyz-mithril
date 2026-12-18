@@ -42,13 +42,13 @@ describe('Rc3MusicPanel (#1044 D8)', () => {
   });
 
   it('off with no finished track: the switch cannot turn on; an explicit button asks for the first track', () => {
-    const h = panel({ enabled: false });
+    const h = panel({ enabled: false, timelineSec: 40 });
     const sw = screen.getByRole('switch') as HTMLButtonElement;
     expect(sw.disabled).toBe(true);
     fireEvent.click(sw);
     expect(h.onToggle).not.toHaveBeenCalled();
     expect(h.onNewTrack).not.toHaveBeenCalled();
-    expect(screen.getByText(t('rc3_music_needs_track'))).toBeTruthy();
+    expect(screen.getByText(interpolate(t('rc3_music_needs_track'), { usd: '0.10' }))).toBeTruthy();
     fireEvent.click(screen.getByTestId('music-make-track'));
     expect(h.onNewTrack).toHaveBeenCalledTimes(1);
     expect(h.onToggle).not.toHaveBeenCalled();

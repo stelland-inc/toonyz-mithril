@@ -171,3 +171,60 @@ async def test_a_dialogue_clip_that_fits_the_money_left_is_made(monkeypatch):
         clip["costUsd"] = None
     result = await clip_handler.process_rc3_clip("clip-SH1")
     assert result["status"] == "completed"
+
+
+# --- gap 1: a continued shot stays on its approved picture when the clip before ended elsewhere ------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize(("ssim", "image", "mode", "reason"), [
+    ("0.91", "https://cdn/sh1.last.jpg", "chain", None),
+    ("0.50", "https://cdn/sh1.last.jpg", "chain", None),
+    ("0.31", "https://cdn/SH2.png", "first_frame", "chain_drifted"),
+    (None, "https://cdn/SH2.png", "first_frame", "chain_drifted"),  # it could not be compared
+])
+async def test_a_continued_shot_opens_on_the_last_picture_only_while_it_matches(monkeypatch, ssim, image, mode, reason):
+    state = _chain_env(monkeypatch)
+    monkeypatch.setattr(clip_handler.settings, "rc4_chain_match_enabled", True)
+    asked = []
+
+    async def similarity(last, keyframe):
+        asked.append((last, keyframe))
+        return None if ssim is None else float(ssim)
+
+    monkeypatch.setattr(clip_handler, "_chain_similarity", similarity)
+    state.runs.clips["SH2"] = {**(state.runs.clips.get("SH2") or {}), "chainedFromFrameKey": "k/earlier.jpg"}
+    await clip_handler.process_rc3_clip("clip-SH2")
+    assert asked == [("https://cdn/sh1.last.jpg", "https://cdn/SH2.png")]
+    request, _ = clip_tests.FakeSeedance.instances[-1].submits[0]
+    clip = state.runs.clips["SH2"]
+    assert request.bind_frames is True and request.image_url == image
+    assert (clip["frameMode"], clip["frameModeReason"]) == (mode, reason)
+    assert clip["chainSimilarity"] == (None if ssim is None else float(ssim))
+    assert clip["chainedFromFrameKey"] is None
+
+
+@pytest.mark.asyncio
+async def test_two_pictures_that_cannot_be_read_are_not_a_match(monkeypatch):
+    async def broken(args):
+        raise RuntimeError("no ffmpeg")
+
+    class Client:
+        def __init__(self, **kwargs): ...
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args): ...
+        async def get(self, url):
+            return SimpleNamespace(content=b"x", raise_for_status=lambda: None)
+
+    monkeypatch.setattr(clip_handler.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(clip_handler, "_ffmpeg_log", broken)
+    assert await clip_handler._chain_similarity("https://cdn/a.jpg", "https://cdn/b.png") is None
+
+    async def log(args):
+        assert args[3].endswith("0.img") and args[5].endswith("1.img")
+        return "SSIM Y:0.4 All:0.62 (4.2)"
+
+    monkeypatch.setattr(clip_handler, "_ffmpeg_log", log)
+    assert await clip_handler._chain_similarity("https://cdn/a.jpg", "https://cdn/b.png") == 0.62

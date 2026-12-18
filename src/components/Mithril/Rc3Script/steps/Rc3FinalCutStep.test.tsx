@@ -702,10 +702,21 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     expect(state.submitMusic).not.toHaveBeenCalled();
   });
 
-  it('a track this tab asked for is picked when it lands', async () => {
-    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+  it('the first track of a film is switched on when it lands (audit gap 10)', async () => {
+    withMusic();
     wrap();
     fireEvent.click(screen.getByTestId('music-make-track'));
+    await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
+    await act(async () => {});
+    act(() => state.onTrackUpdate?.(track('mj1')));
+    expect(state.setPlanMusic.mock.calls[0][5]).toEqual({ trackId: 'mj1', enabled: true });
+  });
+
+  it('a track this tab asked for is picked when it lands', async () => {
+    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+    state.musicTracks = [track('t0')];
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_music_new_track')));
     await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
     state.setPlanMusic.mockClear();
     act(() => state.onTrackUpdate?.(track('mj1')));

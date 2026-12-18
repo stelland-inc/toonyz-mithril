@@ -95,7 +95,7 @@ describe('rc3TimelineClips (#1017)', () => {
     const answers = [{ id: 'q1', answer: 'yes', seconds: 3.1 }, { id: 'q2', answer: 'no', seconds: 4.5 }];
     expect(ends([clip('SH2', { visualQa: { media: 'clip', model: 'm', level: 'ok', answers } })])).toEqual([3.6]);
     expect(ends([clip('SH2', { spokenLine: 'C_A\thi' })])).toEqual([5]);
-    expect(ends([clip('SH2'), clip('SH4', { chainedFrom: 'SH2' })])).toEqual([5, 2]); // SH4 goes on from its last picture
+    expect(ends([clip('SH2'), clip('SH4', { frameMode: 'chain', chainedFrom: 'SH2' })])).toEqual([5, 2]); // SH4 goes on from its last picture
     const history = [{ videoKey: 'k/old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: null, drawnAt: null }];
     expect(ends([clip('SH2', { chosenVideoKey: 'k/old.mp4', history })])).toEqual([5]); // nobody timed the older draw
     expect(build([clip('SH2')]).timelineClips[0].trimOut).toBe(5); // a plan without the times

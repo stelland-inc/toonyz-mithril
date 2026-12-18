@@ -5220,7 +5220,7 @@ export const TRANSLATIONS = {
   rc3_cut_timeline_reset: { ko: "{shots} 클립이 새로 만들어져서, 이 클립에 한 편집(자르기, 순서, 볼륨 등)은 처음 상태로 돌아갔습니다.", en: "{shots} was made again, so your edits on it (trim, order, volume and the rest) went back to the start." },
   rc3_cut_cancel: { ko: "내보내기 취소", en: "Cancel export" },
   rc3_music_make_track: { ko: "배경음악 만들기", en: "Make a music track" },
-  rc3_music_needs_track: { ko: "배경음악을 켜려면 먼저 곡을 만드세요.", en: "Make a music track first to turn music on." },
+  rc3_music_needs_track: { ko: "음악을 한 곡 만들면 영상 전체가 하나로 이어집니다. 이 길이는 약 ${usd}이고, 다 만들어지면 자동으로 켜집니다.", en: "One piece of music ties the whole film together. For this length it costs about ${usd}, and it is switched on when it is ready." },
   rc3_music_cancel: { ko: "곡 만들기 취소", en: "Cancel track" },
   rc3_job_stopping: { ko: "멈추는 중…", en: "Stopping…" },
   rc3_job_stopped: { ko: "멈췄습니다", en: "Stopped" },
@@ -6777,6 +6777,7 @@ export const TRANSLATIONS = {
   rc3_video_check_errors_plain: { ko: "영상 계획 자동 검사 중 {n}개를 통과하지 못했습니다. 영상 계획을 다시 만들어 주세요. 기술 정보에 실패한 항목이 있습니다.", en: "{n} of the video plan's automatic checks did not pass. Plan the video again; the technical details list what failed." },
   rc3_video_clip_before_changed: { ko: "앞 클립을 다시 만들어 이어지지 않을 수 있습니다. 이 클립도 다시 만들어 주세요", en: "The clip before it was made again, so the two may no longer join. Make this one again too" },
   rc3_cut_seams_weak: { ko: "이어지는 장면인데 그림이 튈 수 있습니다: {shots}", en: "These shots should run on as one, but the picture may jump: {shots}" },
+  rc3_video_chain_drifted: { ko: "앞 영상의 끝이 승인한 그림과 달라서 승인한 그림으로 시작", en: "starts on your approved picture, because the clip before ended too differently" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

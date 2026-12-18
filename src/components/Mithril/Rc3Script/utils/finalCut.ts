@@ -115,7 +115,7 @@ function glanceEnd(
   const planned = plan.duration?.shots.find((s) => s.shotId === shotId);
   if (!planned || !(planned.onScreenSec > 0) || planned.onScreenSec >= planned.renderSec) return duration;
   if (!isCurrent || planned.kind !== 'action' || clip.spokenLine || clip.dialogueTiming?.length) return duration;
-  if (clips.some((c) => c.chainedFrom === shotId)) return duration;
+  if (clips.some((c) => c.frameMode === 'chain' && c.chainedFrom === shotId)) return duration;
   const last = (clip.visualQa?.answers ?? []).reduce(
     (max, a) => (a.answer === 'yes' && typeof a.seconds === 'number' ? Math.max(max, a.seconds) : max),
     0
@@ -228,6 +228,11 @@ export const RC3_MUSIC_MAX_SEC = 180;
 export function rc3MusicLengthSec(timelineSec: number): number {
   const rounded = Math.round(timelineSec * 10) / 10;
   return Math.min(RC3_MUSIC_MAX_SEC, Math.max(0.1, Number.isFinite(rounded) ? rounded : 0.1));
+}
+
+/** About what one track for this timeline costs (elevenlabs_music_cost_per_min in mithril-backend/app/config.py). */
+export function rc3MusicPriceUsd(timelineSec: number): number {
+  return Math.max(0.01, (rc3MusicLengthSec(timelineSec) / 60) * 0.15);
 }
 
 /** Shot ids of the clips with the bed muted. A split or copy (`SH1#a`) counts as its shot. */

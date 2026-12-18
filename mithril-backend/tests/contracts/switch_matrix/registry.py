@@ -487,6 +487,15 @@ SWITCHES: tuple[S, ...] = (
       interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
                  "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
                  "rc4_shot_contract_enabled", "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_chain_match_enabled", "C", "Steps 6-7 audit: a continued shot opens on the last picture of the clip before "
+      "only while it still looks like the shot's approved picture",
+      needs=("rc3_first_frame_mode_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"),
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
 )
 
 

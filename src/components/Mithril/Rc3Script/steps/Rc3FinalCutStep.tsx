@@ -541,6 +541,9 @@ function FinalCut({
   // Tracks this tab asked for: when one lands it is picked (D8). A track that lands for an
   // enabled plan with nothing picked is picked too, so a reload mid-job still ends picked.
   const pickWhenDone = useRef<Set<string>>(new Set());
+  // The first track of a film: making it is asking for music, so it is switched on as it lands (audit gap 10). Later
+  // ones only replace it, since the switch may have been turned off meanwhile.
+  const firstTrack = useRef<string | null>(null);
   const planMusic = useCallback(
     (fields: Parameters<typeof setRc3PlanMusic>[5]) =>
       setRc3PlanMusic(projectId, run.id, direction.id, storyboard.id, plan.id, fields),
@@ -552,7 +555,8 @@ function FinalCut({
       if (track.status === 'completed') {
         const current = planRef.current.music;
         if (pickWhenDone.current.delete(track.id) || (current?.enabled && !current.trackId)) {
-          void planMusic({ trackId: track.id });
+          const first = firstTrack.current === track.id;
+          void planMusic(first ? { trackId: track.id, enabled: true } : { trackId: track.id });
         }
       } else if (track.status === 'failed') {
         pickWhenDone.current.delete(track.id);
@@ -713,6 +717,7 @@ function FinalCut({
     const response = await submitMusicJob({ lengthSec: rc3MusicLengthSec(timelineSec) });
     if (response.success && response.jobId) {
       pickWhenDone.current.add(response.jobId);
+      if (!musicTracks.some((track) => track.status === 'completed')) firstTrack.current = response.jobId;
     } else if (!saidNotNow(response.error)) {
       toast({ variant: 'destructive', title: t('rc3_music_submit_failed'), description: actionFailureText(response.error) });
     }

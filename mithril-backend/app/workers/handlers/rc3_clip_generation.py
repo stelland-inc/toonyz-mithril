@@ -158,6 +158,7 @@ VISUAL_QA_STOPPED = "VISUAL_QA_STOPPED"
 BALANCE_TOO_LOW = "BALANCE_TOO_LOW"  # #1053 S9: the account cannot cover this render
 STORYBOARD_CHANGED = "STORYBOARD_CHANGED"
 COST_UNKNOWN = "COST_UNKNOWN"
+CHAIN_DRIFTED = "chain_drifted"  # frameModeReason: the clip before ended too far from this shot's approved picture
 CANCELLED = "CANCELLED"
 # Audit P0.1: the voice provider refused the account; nothing more is rendered.
 VOICE_UNAVAILABLE = "VOICE_UNAVAILABLE"
@@ -583,6 +584,27 @@ async def _clip_checks(
     except Exception:
         logger.warning("[RC3-CLIP] clip checks failed; the clip ships unchecked", exc_info=True)
         return None
+
+
+async def _chain_similarity(last_frame_url: str, keyframe_url: str) -> float | None:
+    """Gap 1 (``rc4_chain_match_enabled``): how alike the previous clip's last picture and this shot's approved one are,
+    or None when they could not be compared. ffmpeg on two pictures, no model call."""
+    tmpdir = tempfile.mkdtemp(prefix="rc3chain_")
+    try:
+        paths = []
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            for i, url in enumerate((last_frame_url, keyframe_url)):
+                response = await client.get(url)
+                response.raise_for_status()
+                paths.append(os.path.join(tmpdir, f"{i}.img"))
+                with open(paths[-1], "wb") as f:
+                    f.write(response.content)
+        return clip_checks.parse_similarity(await _ffmpeg_log(clip_checks.similarity_args(*paths)))
+    except Exception:
+        logger.warning("[RC3-CLIP] the last frame could not be compared with the approved picture", exc_info=True)
+        return None
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 async def _keep_last_frame(url: str, key: str) -> dict[str, Any]:
@@ -1340,10 +1362,23 @@ async def _generate_in(
                     "that clip did not pass the fact check, or its facts changed since")])
                 before = None
             if before and before.get("status") == "done" and before.get("lastFrameUrl"):
-                start_url = before["lastFrameUrl"]
-                mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"],
-                               # Which last frame it opened on: another one later says the clip before was redone.
-                               "chainedFromFrameKey": before.get("lastFrameKey")}
+                similarity, drifted = None, False
+                if settings.rc4_chain_match_enabled:
+                    # Steps 6-7 audit, gap 1: the clip before may end far from the picture approved for this shot. Then
+                    # the approved picture opens the clip, as it does when the two cannot be compared.
+                    similarity = await _chain_similarity(before["lastFrameUrl"], start_url)
+                    drifted = similarity is None or similarity < clip_checks.OPENING_MIN_SIMILARITY
+                if drifted:
+                    mode_fields = {**mode_fields, "frameModeReason": CHAIN_DRIFTED}
+                else:
+                    start_url = before["lastFrameUrl"]
+                    mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"],
+                                   # Which last frame it opened on: another one later says the clip before was redone.
+                                   "chainedFromFrameKey": before.get("lastFrameKey")}
+                if settings.rc4_chain_match_enabled:
+                    mode_fields["chainSimilarity"] = similarity
+    if previous.get("chainSimilarity") is not None and "chainSimilarity" not in mode_fields:
+        mode_fields = {**mode_fields, "chainSimilarity": None}
     if previous.get("chainedFromFrameKey") and "chainedFromFrameKey" not in mode_fields:
         mode_fields = {**mode_fields, "chainedFromFrameKey": None}  # this draw continues from no clip
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards

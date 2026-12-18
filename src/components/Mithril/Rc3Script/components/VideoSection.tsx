@@ -824,7 +824,7 @@ function ShotRow({
                   </span>
                 ) : clip?.frameMode === "first_frame" ? (
                   <span className="ml-1 font-normal normal-case tracking-normal" data-testid={`frame-mode-${shotId}`}>
-                    ({t("rc3_video_first_frame_bound")})
+                    ({t(clip.frameModeReason === "chain_drifted" ? "rc3_video_chain_drifted" : "rc3_video_first_frame_bound")})
                   </span>
                 ) : clip?.frameMode === "omni_reference" ? (
                   <span className="ml-1 font-normal normal-case tracking-normal" data-testid={`frame-mode-${shotId}`}>

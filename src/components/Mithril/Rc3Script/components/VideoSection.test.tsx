@@ -658,6 +658,12 @@ describe('VideoSection', () => {
     );
   });
 
+  it('says when a continued shot went back to its approved picture (Steps 6-7 audit, gap 1)', () => {
+    show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'first_frame', frameModeReason: 'chain_drifted' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(`(${t('rc3_video_chain_drifted')})`);
+  });
+
   it('says which clip a chained clip continues from (batch 5)', () => {
     show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'chain', frameModeReason: null, chainedFrom: 'SH1' })]);
     renderSection();

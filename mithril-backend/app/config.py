@@ -1763,6 +1763,10 @@ class Settings(BaseSettings):
     # still rendered at 4 s, the shortest there is, and the Final cut opens with it cut shorter. The planner counts the
     # seconds on screen. Acts with rc3_duration_planner_enabled and the scene graph's transitions. $0.
     rc4_on_screen_length_enabled: bool = False
+    # A shot that goes straight on from the one before opens on that clip's last picture only while it still looks like
+    # the picture approved for this shot (the same limit as the opening check, 0.5); else on the approved picture. Changes
+    # the owner's decision of 2026-12-15 (CC-13 Q3), so it needs the owner's yes. ffmpeg only, $0.
+    rc4_chain_match_enabled: bool = False
 
 
 @lru_cache
