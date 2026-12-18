@@ -73,6 +73,7 @@ from app.services import rc4_age_variants as rc4_age_variants_service
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_record_names as rc4_record_names_service
+from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness
@@ -215,6 +216,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         fact_gate_rooms: dict[str, dict[str, Any]] = {}
         world_early: dict[str, Any] | None = None
         world_record: dict[str, Any] | None = None
+        if rc4_cast_gate_service.enabled():
+            # G1a: with the whole gate off, the people of the shot must still be approved and drawn as approved.
+            people = (await rc4_cast_gate_service.shots(runs, project_id, run_id, direction_doc, sources,
+                                                        {shot_id: frame}, [shot_id]))[shot_id]
+            held = people["status"] == rc4_fact_gate.HELD
+            await write_frame({"factGate": people if held else None})
+            if held:
+                return await fail("invalid_request", rc4_fact_gate.hold_message(people))
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places

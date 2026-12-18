@@ -31,6 +31,7 @@ from app.core import (
     rc3_step5_request_fixes,
     rc3_step45_consistency,
     rc3_storyboard,
+    rc4_cast_gate,
     rc4_fact_gate,
     rc4_place_names,
 )
@@ -43,6 +44,7 @@ from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
 from app.services import rc4_cast_context as rc4_cast_context_service
+from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_identity_records, rc4_render_pins, rc4_step3_staleness
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
@@ -199,6 +201,14 @@ async def process_rc3_storyboard(job_id: str) -> dict:
         await update_storyboard({"status": "failed", "error": {"stage": None, "message": message}, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
+
+    async def stop_held(fact_gate: dict[str, Any]) -> dict:
+        """Facts not approved: the storyboard is left in review with the tasks, and 05 is not called."""
+        codes = rc4_fact_gate.error_codes(fact_gate)
+        await update_storyboard({"status": "review", "issues": [], "checkErrors": codes, "factGate": fact_gate})
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        return {"job_id": job_id, "status": "completed", "storyboard_status": "review", "check_errors": codes,
+                "frames_queued": [], "frames_carried": [], "frames_not_queued": []}
 
     # Any exception the steps below do not handle themselves must still end the job and its
     # doc as failed. The task wrapper only logs, so without this a crash left the job
@@ -368,22 +378,16 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 # only Step 4 can decide (the camera side), with the choice; choosing makes it need approval again.
                 await store_step4_holds(runs, project_id, run_id, direction_id, direction_doc, fact_gate)
             if fact_gate["status"] == rc4_fact_gate.HELD and not go_on:
-                await update_storyboard({
-                    "status": "review",
-                    "issues": [],
-                    "checkErrors": rc4_fact_gate.error_codes(fact_gate),
-                    "factGate": fact_gate,
-                })
-                await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-                return {
-                    "job_id": job_id,
-                    "status": "completed",
-                    "storyboard_status": "review",
-                    "check_errors": rc4_fact_gate.error_codes(fact_gate),
-                    "frames_queued": [],
-                    "frames_carried": [],
-                    "frames_not_queued": [],
-                }
+                return await stop_held(fact_gate)
+        # G1a (rc4_cast_gate_enabled, with the whole gate off): the same for the people alone, before 05 is paid for.
+        shot_ids = [s["shot_id"] for s in direction_doc["direction"].get("shots") or [] if s.get("shot_id")]
+        if rc4_cast_gate_service.enabled():
+            fact_gate_sources = await live_asset_sources(runs, project_id, direction_doc)
+            people = rc4_cast_gate.episode(await rc4_cast_gate_service.shots(
+                runs, project_id, run_id, direction_doc, fact_gate_sources, None, shot_ids))
+            go_on = bool(storyboard_doc.get("continueWithHeld")) and not rc4_fact_gate.all_held(people)
+            if people["status"] == rc4_fact_gate.HELD and not go_on:
+                return await stop_held(people)
         try:
             reply = await call_stage(
                 recorder,
@@ -455,6 +459,10 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             if rc4_fact_gate.all_held(fact_gate_after):
                 check_errors = [*check_errors, *(c for c in rc4_fact_gate.error_codes(fact_gate_after)
                                                  if c not in check_errors)]
+        if rc4_cast_gate_service.enabled():
+            frames_now = {f.get("shot_id"): f for f in storyboard.get("frames") or [] if isinstance(f, dict)}
+            fact_gate_after = rc4_cast_gate.episode(await rc4_cast_gate_service.shots(
+                runs, project_id, run_id, direction_doc, fact_gate_sources or {}, frames_now, shot_ids))
         await update_storyboard(
             {
                 "status": reply["status"],

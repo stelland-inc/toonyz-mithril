@@ -456,6 +456,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_qa_story_severity_enabled", "C", "Production overhaul: the keyframe and clip checks grade each finding by how "
       "much it breaks the story (critical/major/minor), apart from picture notes; no automatic redraw when the cause is "
       "upstream"),
+    S("rc4_cast_gate_enabled", "C", "Audit G1a: with the fact gate off, a shot whose person is not approved, or whose "
+      "sheet shows another version of them, is held before 05 and before its keyframe is paid for"),
 )
 
 
@@ -621,4 +623,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
     # (off: no new field and the redraw choice unchanged).
     "rc4_qa_story_severity_enabled",
+    # Direction and storyboard audit G1a (2026-12-19): the people-only check acts where the Step 3 records can be read and
+    # the whole fact gate is off, which no driven request has. Off and on: tests/test_rc4_cast_gate.py.
+    "rc4_cast_gate_enabled",
 })

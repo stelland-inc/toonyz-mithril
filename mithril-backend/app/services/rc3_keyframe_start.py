@@ -30,6 +30,7 @@ from app.core import rc3_shot_spec, rc3_storyboard, rc3_world_model
 from app.core import rc4_fact_gate as gate
 from app.core.credit_limit import FRAME_USD
 from app.models.job import Rc3FrameJobSubmitRequest
+from app.services import rc4_cast_gate as cast_gate_service
 from app.services import rc4_fact_gate as gate_service
 from app.services.firestore import (
     JobQueueService,
@@ -68,6 +69,14 @@ async def fact_shots(runs: Any, project_id: str, run_id: str, direction: dict[st
     settings = get_settings()
     frames = [f for f in (storyboard.get("storyboard") or {}).get("frames") or [] if isinstance(f, dict)]
     ids = [f["shot_id"] for f in frames if f.get("shot_id")]
+    if cast_gate_service.enabled():  # G1a: only the people
+        try:
+            sources = await live_asset_sources(runs, project_id, direction)
+        except Exception:  # noqa: BLE001 - fail closed, as below
+            logger.warning(f"[RC3-KEYFRAMES] the sheets of run {run_id} could not be read", exc_info=True)
+            return {shot_id: _unchecked(shot_id) for shot_id in ids}
+        return await cast_gate_service.shots(runs, project_id, run_id, direction, sources,
+                                             {f["shot_id"]: f for f in frames if f.get("shot_id")}, ids)
     try:
         built, refused = await gate_service.package(runs, project_id, run_id)
         sources = await live_asset_sources(runs, project_id, direction)
@@ -128,7 +137,7 @@ async def refuse_held(runs: Any, project_id: str, run_id: str, direction_id: str
     """A storyboard can be ready while the fact gate holds some of its shots. Such a shot is never queued, whoever asks
     (a person's draw, a chain): it is checked again against the facts as they are now, and ``Rc3StoryboardRefused``
     (``shot_held``) while it still holds. A shot the storyboard did not hold is left to the worker's own gate."""
-    if not get_settings().rc4_fact_gate_enabled:
+    if not (get_settings().rc4_fact_gate_enabled or cast_gate_service.enabled()):
         return
     storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id) or {}
     stored = ((storyboard.get("factGate") or {}).get("shots") or {}).get(shot_id) or {}
@@ -300,7 +309,7 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
     busy, reached = await _busy(queue, direction.get("direction"), shot_ids, frames)
     open_ids = {s for s in shot_ids if s not in busy and not (frames.get(s) or {}).get("imageKey")}
     facts = (await fact_shots(runs, project_id, run_id, direction, storyboard, open_ids)
-             if get_settings().rc4_fact_gate_enabled and open_ids else {})
+             if open_ids and (get_settings().rc4_fact_gate_enabled or cast_gate_service.enabled()) else {})
     shots = []
     for shot_id in shot_ids:
         reasons: list[dict[str, Any]] = []

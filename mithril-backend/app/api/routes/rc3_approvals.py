@@ -648,9 +648,11 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                             and settings.rc4_sheet_from_record_enabled),
         # CC-1: the owner's picture pins on the character page, only with the records switch, the foundation switch and
-        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so).
+        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so) or
+        # the people-only check (G1a), which holds a shot drawn from another picture than the pinned one.
         **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
-                                     and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
+                                     and settings.rc4_picture_pins_enabled
+                                     and (settings.rc4_fact_gate_enabled or settings.rc4_cast_gate_enabled))
            else {}),
         # CC-2: the owner's crops of a pinned picture, only where the pins show and the identity crops are used.
         **({"approvedCrops": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled

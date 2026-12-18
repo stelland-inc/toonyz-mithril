@@ -123,6 +123,8 @@ OUTFIT_LATER = "FACT_OUTFIT_LATER"
 REFERENCE_NOT_APPROVED = "FACT_REFERENCE_NOT_APPROVED"
 REFERENCE_UNTRACED = "FACT_REFERENCE_UNTRACED"
 SHEET_NOT_STEP3_CARD = "FACT_SHEET_NOT_STEP3_CARD"
+# G2 (``rc4_sheet_version``): the sheet picture shows another version of the person than this episode uses.
+SHEET_OTHER_VERSION = "FACT_SHEET_OTHER_VERSION"
 KEYFRAME_UNCHECKED = "FACT_KEYFRAME_UNCHECKED"
 KEYFRAME_STALE = "FACT_KEYFRAME_STALE"
 WORLD_UNPLACED = "FACT_WORLD_UNPLACED"
@@ -161,6 +163,7 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          "RC_NO_STORY": NOTE,
          # Slice 5 (``rc4_visual_facts``): a clip whose keyframe did not pass its hard fact checks
          "VF_KEYFRAME_FAILED": HOLD, "VF_KEYFRAME_UNCHECKED": HOLD,
+         SHEET_OTHER_VERSION: HOLD,
          # Shot contract (``rc4_shot_contract``, 2026-12-18, with ``rc4_shot_contract_enabled``): two instructions of one
          # shot that cannot both be drawn, a start already out of date, a door swung against the approved place, a
          # person in frame sent no picture (holds); wording whose moment, side or object is unclear (notes).

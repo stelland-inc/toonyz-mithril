@@ -153,6 +153,19 @@ def test_a_project_not_opted_in_and_one_you_may_not_use_get_the_same_answer(monk
     assert "p3" not in looked_up and "p2" in looked_up
 
 
+def test_a_list_open_to_every_project_still_refuses_the_frozen_one_and_a_bad_id(monkeypatch):
+    """G1b (2026-12-19): ``*`` as for the Step 3 cards, read the same way by the page's routes and the draw."""
+    from app.services import rc3_approved_rooms
+
+    frozen = next(iter(store_module.FROZEN))
+    api = Api(monkeypatch, projects=" * ")
+    monkeypatch.setattr(rc3_approved_rooms, "get_settings", lambda: api.settings)
+    for opted_in in (route.opted_in, rc3_approved_rooms.opted_in):
+        assert [opted_in(p) for p in ("any_project", P, frozen, "p1/x", "*", "", None)] == [True, True] + [False] * 5
+    assert route.opted_in_projects("any_project") == {"any_project"} and route.opted_in_projects(frozen) == frozenset()
+    assert route.opted_in_projects() == frozenset()
+
+
 def test_only_an_access_refusal_becomes_the_one_forbidden_answer(monkeypatch):
     """Review B-2: a 403 from the access check becomes ``forbidden``; any other error of that check (a failing project
     lookup) is passed on as it is, never disguised as a refusal, and the store is not called."""
