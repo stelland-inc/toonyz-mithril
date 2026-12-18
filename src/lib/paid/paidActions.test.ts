@@ -46,6 +46,11 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     expect(post(path, body as Record<string, unknown>)).toBeNull();
   });
 
+  it('never gates saving the Step 7 timeline (nothing is made)', () => {
+    expect(matchPaidRequest('/api/rc3-cut/orchestrator/timeline', 'PUT', JSON.stringify({ timelineEdit: {} }))).toBeNull();
+    expect(post('/api/rc3-cut/orchestrator/timeline', {})).toBeNull();
+  });
+
   it('never gates a read', () => {
     expect(matchPaidRequest('/api/rc3-script/orchestrator/submit', 'GET', undefined)).toBeNull();
   });

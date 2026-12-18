@@ -1105,11 +1105,19 @@ export async function saveRc3TimelineEdit(
   planId: string,
   edit: Rc3TimelineEdit
 ): Promise<void> {
-  await setDoc(
-    doc(getVideoPlansCollection(projectId, runId, directionId, storyboardId), planId),
-    { timelineEdit: edit },
-    { mergeFields: ['timelineEdit'] }
-  );
+  // Handoff P1 (persistence): the backend writes it. The Firestore rules let a page change only a few named fields of a
+  // video plan, and `timelineEdit` is not one of them, so a page write was refused and the edit was lost on reload.
+  const response = await fetch('/api/rc3-cut/orchestrator/timeline', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, timelineEdit: edit }),
+    // A save started as the page closes still reaches the server.
+    keepalive: true,
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The timeline could not be saved.');
+  }
 }
 
 /**

@@ -2348,6 +2348,56 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     audio_mode: Literal["voiced", "silent_draft"] | None = None
 
 
+class Rc3TimelineEditEntry(BaseModel):
+    """One entry of the PD's Step 7 timeline, as the page stores it (camelCase, as on the plan doc)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    shotId: str = Field(min_length=1, max_length=200)  # noqa: N815 (the plan doc's own field names)
+    videoKey: str = Field(min_length=1, max_length=1000)  # noqa: N815
+    trimIn: float = Field(ge=0, le=3600)  # noqa: N815
+    trimOut: float = Field(ge=0, le=3600)  # noqa: N815
+    playbackRate: float | None = Field(default=None, gt=0, le=8)  # noqa: N815
+    volume: float | None = Field(default=None, ge=0, le=4)
+    fadeIn: float | None = Field(default=None, ge=0, le=60)  # noqa: N815
+    fadeOut: float | None = Field(default=None, ge=0, le=60)  # noqa: N815
+    musicMuted: bool | None = None  # noqa: N815
+
+    @model_validator(mode="after")
+    def _trim_order(self) -> "Rc3TimelineEditEntry":
+        if self.trimOut < self.trimIn:
+            raise ValueError("trimOut is before trimIn")
+        return self
+
+
+class Rc3TimelineEditShot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shotId: str = Field(min_length=1, max_length=200)  # noqa: N815
+    videoKey: str = Field(min_length=1, max_length=1000)  # noqa: N815
+
+
+class Rc3TimelineEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1]
+    entries: list[Rc3TimelineEditEntry] = Field(max_length=240)  # 60 clips (RC3_CUT_MAX_CLIPS), each split or copied
+    shots: list[Rc3TimelineEditShot] = Field(max_length=240)  # 60 clips (RC3_CUT_MAX_CLIPS), each split or copied
+
+
+class Rc3TimelineSaveRequest(BaseModel):
+    """Handoff P1 (persistence): the PD's Step 7 timeline, saved by the backend. The page cannot write it itself: the
+    Firestore rules let a page change only a few named fields of a video plan, and ``timelineEdit`` is not one."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    timeline_edit: Rc3TimelineEdit
+
+
 class Rc3CutAcceptRequest(BaseModel):
     """Audit P0.4: the PD accepts a cut the export check blocked, as the project's final video."""
 
