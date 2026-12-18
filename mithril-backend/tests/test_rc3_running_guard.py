@@ -172,6 +172,16 @@ async def test_a_second_drawing_of_a_sheet_being_drawn_is_refused(monkeypatch):
             return SimpleNamespace(id="new", status="pending", created_at=datetime.now(UTC))
 
     monkeypatch.setattr(prop_design_jobs, "get_job_queue_service", lambda: Queue())
+    spent = []
+
+    async def allowed(*args, **kwargs):
+        return None
+
+    async def enforce_spend(*args, **kwargs):
+        spent.append(args)
+
+    monkeypatch.setattr(prop_design_jobs, "require_project_access", allowed)
+    monkeypatch.setattr(prop_design_jobs, "enforce_spend", enforce_spend)
     monkeypatch.setattr(guard, "_unfinished_jobs", running(prop_id="hero"))
     request = PropDesignSheetJobSubmitRequest(
         project_id="proj", prop_id="hero", prop_name="Hero", category="character", prompt="a hero"
@@ -184,7 +194,7 @@ async def test_a_second_drawing_of_a_sheet_being_drawn_is_refused(monkeypatch):
         "message": "This is already running. The result will show here when it finishes.",
         "jobId": "first",
     }
-    assert created == []
+    assert created == [] and spent == []  # refused before the balance is read
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
+from app.api.rc3_access import require_project_access
+from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     JobDocument,
     JobError,
@@ -19,7 +21,7 @@ from app.models.job import (
     PropDesignSheetJobSubmitRequest,
 )
 from app.services.firestore import get_job_queue_service
-from app.services.rc3_running_guard import create_once
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_prop_design_sheet_job
 
 logger = logging.getLogger(__name__)
@@ -38,7 +40,7 @@ async def submit_prop_design_sheet_job(
     The job will be queued for processing by background workers.
     Use the returned job_id to check status.
     """
-    logger.info(f"[PROP-API] ========== Received prop design sheet job submission ==========")
+    logger.info("[PROP-API] ========== Received prop design sheet job submission ==========")
     logger.info(f"[PROP-API] User: {user.uid}, Project: {request.project_id}")
     logger.info(f"[PROP-API] Prop: {request.prop_id}, Name: {request.prop_name}")
     logger.info(f"[PROP-API] Category: {request.category}")
@@ -47,10 +49,17 @@ async def submit_prop_design_sheet_job(
     logger.info(f"[PROP-API] Aspect ratio: {request.aspect_ratio}")
     logger.info(f"[PROP-API] Has custom API key: {bool(request.api_key)}")
 
+    # Handoff open item: only the project's owner (or an admin) may draw its sheets, and a sheet drawn on the app's key
+    # is checked against the balance first (#1053 gate), as every RC3 draw is. Own key: nothing is billed to the app.
+    await require_project_access(request.project_id, user)
+    # A sheet still being drawn is refused before the balance is read, as on the RC3 routes.
+    await refuse_if_running(request.project_id, "prop_design_sheet", {"prop_id": request.prop_id})
+    if not request.api_key:
+        await enforce_spend(user.uid, "rc3_image_draw", {"count": 1})
     job_queue_service = get_job_queue_service()
 
     # Create job in Firestore
-    logger.debug(f"[PROP-API] Creating job in Firestore...")
+    logger.debug("[PROP-API] Creating job in Firestore...")
     # Handoff P0-2: a second drawing of a sheet still being drawn is refused (409 already_running), not charged twice.
     job = await create_once(
         request.project_id,
@@ -83,6 +92,11 @@ async def submit_prop_design_sheet_batch(
     All jobs in the batch share a batch_id for tracking.
     Jobs are processed in parallel by available workers.
     """
+    # Handoff open item: the same project and balance checks as one sheet, for the whole batch before any is made.
+    await require_project_access(request.project_id, user)
+    billed = sum(1 for job_request in request.jobs if not (job_request.api_key or request.api_key))
+    if billed:
+        await enforce_spend(user.uid, "rc3_image_draw", {"count": billed})
     job_queue_service = get_job_queue_service()
 
     batch_id = str(uuid.uuid4())

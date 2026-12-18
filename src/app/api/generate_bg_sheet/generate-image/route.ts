@@ -7,6 +7,9 @@ import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { callImage } from "@/lib/ai/imageRouter";
 import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
 import { resolveImageRoute } from "@/lib/ai/routing";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
+import { checkSpend } from "@/lib/credits/spendCheck";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -126,6 +129,20 @@ export async function POST(request: NextRequest) {
         { error: "Prompt is required and must be a string" },
         { status: 400 }
       );
+    }
+
+    // Handoff open item: this route draws on the app's own keys, so it needs a signed-in user; a sheet for a project
+    // needs the project's owner (or an admin), as every file route does; and the balance is checked first (#1053).
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+    if (projectId !== undefined && !(await canWriteProject(session, projectId))) {
+      return NextResponse.json({ error: "You cannot draw for this project.", code: "forbidden" }, { status: 403 });
+    }
+    const spend = await checkSpend(session.userId, session.email);
+    if (!spend.allowed) {
+      return NextResponse.json(spend.body, { status: 402 });
     }
 
     // Person-exclusion guard (PD): positive prompt must not evoke a person.
