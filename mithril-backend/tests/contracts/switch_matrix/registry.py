@@ -496,6 +496,7 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
                  "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
                  "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_music_scene_times_enabled", "C", "Steps 6-7 audit: the music track's brief is told when each scene plays"),
 )
 
 
@@ -665,4 +666,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # not drive. Off and on: tests/test_rc4_cut_joins.py (off: the same ffmpeg arguments and cut doc).
     "rc4_cut_audio_joins_enabled",
     "rc4_scene_joins_enabled",
+    # The same audit: read only by the music track's job, which the matrix does not drive. Off and on:
+    # tests/test_rc3_music_handler.py and tests/test_rc3_music_prompt.py.
+    "rc4_music_scene_times_enabled",
 })

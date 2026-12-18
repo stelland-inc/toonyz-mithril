@@ -1767,6 +1767,9 @@ class Settings(BaseSettings):
     # the picture approved for this shot (the same limit as the opening check, 0.5); else on the approved picture. Changes
     # the owner's decision of 2026-12-15 (CC-13 Q3), so it needs the owner's yes. ffmpeg only, $0.
     rc4_chain_match_enabled: bool = False
+    # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
+    # theme. The same two calls as before, made only when the user asks for a track.
+    rc4_music_scene_times_enabled: bool = False
 
 
 @lru_cache
