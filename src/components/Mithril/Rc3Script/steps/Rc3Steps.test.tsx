@@ -963,11 +963,12 @@ describe('voices on the character cards (VC P-1..P-3)', () => {
     expect(screen.queryByTestId('character-voice-shared-C_MIN')).toBeNull();
   });
 
-  it('the series section sits above the list and shows only the voices no card shows (P-3)', () => {
+  it('the series section is folded under the cards (owner, 2026-12-19) and shows only the voices no card shows (P-3)', () => {
     wrap(<Rc3SheetsStep />);
     const section = screen.getByTestId('rc3-voice-settings');
     const firstCard = screen.getByTestId('character-voice-C_NARIN_CHILD_DREAM');
-    expect(section.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstCard.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('rc3_card_more_voices') }).getAttribute('aria-expanded')).toBe('false');
     const inSection = within(section);
     expect(inSection.getByTestId('voice-bible-seed')).toBeTruthy();
     expect(inSection.getByTestId('voice-bible-on-cards').textContent).toBe(t('rc3_voice_cards_note'));

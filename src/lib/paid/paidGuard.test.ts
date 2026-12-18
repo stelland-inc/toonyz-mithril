@@ -6,6 +6,7 @@ import {
   PAID_NO_CONFIRMER_CODE,
   __resetPaidGuardForTests,
   askPaidAhead,
+  askPaidTogether,
   createGuardedFetch,
   setPaidConfirmer,
 } from './paidGuard';
@@ -202,4 +203,37 @@ describe('asking before AI work that leads up to a paid request', () => {
     setPaidConfirmer(async () => false);
     expect(await askPaidAhead(url, item)).toBeNull();
   });
+});
+
+describe('askPaidTogether (every character drawn after the last card is approved)', () => {
+  const submit = '/api/prop-design/orchestrator/submit';
+  const asks = ['a', 'b', 'c'].map((propId) => ({ url: submit, body: { projectId: 'p', propId } }));
+
+  it('asks once, with the number and the total; each request then goes without asking again, once', async () => {
+    vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
+    const confirmer = vi.fn(async () => true);
+    setPaidConfirmer(confirmer);
+    expect(await askPaidTogether(asks)).toBe(true);
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    expect(confirmer.mock.calls[0]).toMatchObject([{ kind: 'sheet_draw', quantity: 3, estimateUsd: 0.3 }]);
+    for (const { url, body } of asks) (await askPaidAhead(url, body))?.();
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    await askPaidAhead(submit, { projectId: 'p', propId: 'a' }); // its yes is used up
+    expect(confirmer).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('a no lets nothing through', async () => {
+    vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
+    setPaidConfirmer(async () => false);
+    expect(await askPaidTogether(asks)).toBe(false);
+    expect(await askPaidAhead(submit, asks[0].body)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
+
+it('filling the character cards from the story is a paid action; taking kept guesses is not', () => {
+  expect(matchPaidRequest('/api/rc3-step3-records/fill', 'POST', JSON.stringify({ projectId: 'p' }))).toMatchObject({ kind: 'character_cards', estimateUsd: 0.15 });
+  expect(matchPaidRequest('/api/rc3-step3-records/guesses', 'POST', '{}')).toBeNull();
+  expect(matchPaidRequest('/api/rc3-step3-records/approve', 'POST', '{}')).toBeNull();
 });

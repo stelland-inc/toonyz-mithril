@@ -26,6 +26,7 @@ export const PAID_KIND_KEYS: Record<PaidKind, TranslationKey> = {
   voice_design: "paid_kind_voice_design",
   voice_sample: "paid_kind_voice_sample",
   sheet_draw: "paid_kind_sheet_draw",
+  character_cards: "paid_kind_character_cards",
   image_draw: "paid_kind_image_draw",
   picture_check: "paid_kind_picture_check",
   picture_crop: "paid_kind_picture_crop",
