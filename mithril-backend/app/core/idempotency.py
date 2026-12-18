@@ -19,7 +19,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -43,6 +43,11 @@ PAID_PATHS = re.compile(
     r"|rc3-voice-bible/(design|reference)"
     r"|rc3-world/(state-sheets|abilities|background-views)"
     r"|rc3-bible/views/draw"
+    r"|rc3-cut-jobs/submit"  # the export lays paid sound when it is on (rc3_sound.lay_sound)
+    r"|prop-design-jobs/submit(-batch)?"
+    r"|rc4-picture-pins/crops"  # a cut is a paid vision read; deciding is /crops/decision
+    r"|audio-tts/preview"
+    r"|series-video-guide/regenerate"
     r")$"
 )
 
@@ -94,7 +99,7 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if not key or len(key) > MAX_KEY_LENGTH or not is_paid_path(request.method, path):
             return await call_next(request)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         try:
             claimed = await self._claim(
                 claim_id(path, key),

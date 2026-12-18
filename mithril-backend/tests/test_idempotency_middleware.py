@@ -73,6 +73,17 @@ def test_paid_path_list():
     assert is_paid_path("POST", "/api/v1/rc3-music-jobs/submit")
     assert is_paid_path("POST", "/api/v1/rc3-world/background-views")
     assert not is_paid_path("GET", "/api/v1/rc3-script-jobs/submit")
-    assert not is_paid_path("POST", "/api/v1/rc3-cut-jobs/submit")
+    for path in (
+        "rc3-cut-jobs/submit",
+        "prop-design-jobs/submit",
+        "prop-design-jobs/submit-batch",
+        "rc4-picture-pins/crops",
+        "audio-tts/preview",
+        "series-video-guide/regenerate",
+    ):
+        assert is_paid_path("POST", f"/api/v1/{path}"), path
+    assert not is_paid_path("POST", "/api/v1/rc3-cut-jobs/abc/accept")
+    assert not is_paid_path("POST", "/api/v1/rc4-picture-pins/crops/decision")
+    assert not is_paid_path("PUT", "/api/v1/rc3-cut-jobs/timeline")
     assert not is_paid_path("POST", "/api/v1/rc3-frame-jobs/readiness")
     assert claim_id("/a", "k") != claim_id("/b", "k")

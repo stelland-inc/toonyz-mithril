@@ -208,3 +208,33 @@ async def test_music_for_a_plan_already_making_music_is_refused_before_the_spend
         await rc3_music_jobs.submit_rc3_music_job(request, SimpleNamespace(uid="u1"))
     assert caught.value.detail["code"] == guard.ALREADY_RUNNING
     assert spent == []
+
+
+# --- what no longer holds a step (review finding: a dead or stopped job blocked it for 2 hours) ----------------------
+
+
+def test_a_job_someone_asked_to_stop_no_longer_holds_the_step():
+    jobs = [job(rc3_run_id="R", cancellation_requested=True)]
+    assert guard.running_match(jobs, "rc3_direction", {"rc3_run_id": "R"}, NOW) is None
+
+
+def test_age_counts_from_the_last_change_not_the_creation():
+    old_but_moving = job(
+        rc3_run_id="R",
+        created_at=(NOW - timedelta(hours=3)).isoformat(),
+        updated_at=(NOW - timedelta(minutes=2)).isoformat(),
+    )
+    assert guard.running_match([old_but_moving], "rc3_direction", {"rc3_run_id": "R"}, NOW) is not None
+    silent = job(
+        rc3_run_id="R",
+        created_at=(NOW - timedelta(hours=3)).isoformat(),
+        updated_at=(NOW - timedelta(hours=2, minutes=1)).isoformat(),
+    )
+    assert guard.running_match([silent], "rc3_direction", {"rc3_run_id": "R"}, NOW) is None
+
+
+def test_a_job_never_picked_up_stops_holding_after_half_an_hour():
+    waiting = job(rc3_run_id="R", status="pending", created_at=(NOW - timedelta(minutes=10)).isoformat())
+    assert guard.running_match([waiting], "rc3_direction", {"rc3_run_id": "R"}, NOW) is not None
+    lost = job(rc3_run_id="R", status="pending", created_at=(NOW - timedelta(minutes=31)).isoformat())
+    assert guard.running_match([lost], "rc3_direction", {"rc3_run_id": "R"}, NOW) is None

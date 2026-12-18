@@ -132,17 +132,36 @@ async def _unfinished_jobs(project_id: str, job_type: str) -> list[dict[str, Any
     return [{**(doc.to_dict() or {}), "id": doc.id} async for doc in query.stream()]
 
 
+# A job still ``pending`` this long after it was queued was never picked up (its worker message was lost): it no longer
+# holds the step. A worker picks a job up in seconds; a backlog this long would be visible everywhere.
+LOST_PENDING_AFTER = timedelta(minutes=30)
+
+
+def _last_moved(job: dict[str, Any]) -> datetime | None:
+    """When the job last changed (``updated_at``, else ``created_at``), as an aware datetime."""
+    moved = _started({"created_at": job.get("updated_at")}) or _started(job)
+    return moved
+
+
 def running_match(
     jobs: list[dict[str, Any]], job_type: str, target: dict[str, Any], now: datetime | None = None
 ) -> dict[str, Any] | None:
-    """The first unfinished, not stuck job among ``jobs`` that works on ``target``, or None."""
+    """The first job among ``jobs`` that still holds ``target``, or None.
+
+    A job holds it while it is unfinished, nobody asked to stop it (Stop sets ``cancellation_requested``; the worker
+    may take a while to see it), it moved within ``STUCK_AFTER`` (a crashed worker never marks its job failed) and,
+    while still ``pending``, it was queued within ``LOST_PENDING_AFTER``.
+    """
     fields = TARGET_FIELDS[job_type]
     moment = now or datetime.now(UTC)
     for job in jobs:
-        if job.get("status") not in UNFINISHED:
+        if job.get("status") not in UNFINISHED or job.get("cancellation_requested"):
             continue
-        started = _started(job)
-        if started is not None and moment - started > STUCK_AFTER:
+        moved = _last_moved(job)
+        if moved is not None and moment - moved > STUCK_AFTER:
+            continue
+        queued = _started(job)
+        if job.get("status") == "pending" and queued is not None and moment - queued > LOST_PENDING_AFTER:
             continue
         if all(job.get(field) == target.get(field) for field in fields):
             return job
