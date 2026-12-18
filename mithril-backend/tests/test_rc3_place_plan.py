@@ -452,6 +452,15 @@ def test_an_outdoor_place_is_drawn_as_open_ground_and_sky():
     assert "only open ground and sky" in words and "It is outdoors" in words and "ceiling" not in words
 
 
+def test_both_sides_of_a_door_are_told_how_it_looks():
+    given = reply()
+    given["openings"][0]["look"] = "dark grey steel, a keypad"
+    record, _ = world(plan_of(given))
+    for key in (HOME, HALL):
+        view = posed.plan(record, key, pp.poses(record, key)["back"], film_set=True)
+        assert "(a door, closed; dark grey steel, a keypad)" in posed.prompt(record, view)
+
+
 def drawn(record, view="in"):
     pose = pp.poses(record, HOME)[view]
     return {"pictureId": f"{HOME}:{view}", "room": HOME, "view": view, "imageRef": "https://x/a.png", "pose": pose,

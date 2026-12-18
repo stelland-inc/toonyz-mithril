@@ -208,8 +208,11 @@ def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str
     for it in view_plan["view"]["items"]:
         if it["kind"] == "opening":
             state = it["state"]
-            inside.append(f"{it['label']} (a doorway, {state})" if _is_arch(record, it["id"]) else
-                          f"{it['label']} (a door, {state})")
+            # how a planned door looks (``look``, only in a place plan's record), so both its sides are drawn the same
+            look = next((str(o.get("look") or "") for o in record.get("openings") or [] if o["openingId"] == it["id"]), "")
+            made = f"; {look}" if look else ""
+            inside.append(f"{it['label']} (a doorway, {state}{made})" if _is_arch(record, it["id"]) else
+                          f"{it['label']} (a door, {state}{made})")
         elif not it.get("doorOf"):
             obj = next(o for o in record["objects"] if o["objectId"] == it["id"])
             words = [wm.object_words(record, obj) if obj.get("size") else "", str(obj.get("look") or "")]

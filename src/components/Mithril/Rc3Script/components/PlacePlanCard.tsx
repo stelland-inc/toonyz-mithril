@@ -256,6 +256,8 @@ export function PlacePlanCard({ place, plan, before }: { place: string; plan: Us
   const todo = group?.toDraw.filter((p) => rooms.some((r) => r.place === p.room)).length ?? 0;
   const outOfDate = rooms.some((r) => r.pictures.some((p) => p.outOfDate));
   const drawingHere = plan.drawing && rooms.some((r) => view.pictures?.places?.includes(r.place));
+  // While they are drawn again nothing is left to draw: the button keeps saying how many were asked for.
+  const asked = drawingHere ? (view.pictures?.count ?? todo) : todo;
   const failure = plan.failure && (plan.failure.place === '' || rooms.some((r) => r.place === plan.failure?.place)) ? plan.failure : null;
   const failed = !plan.working && view.plan?.status === 'failed' && open;
   const drawFailed = !plan.drawing && view.pictures?.status === 'failed' && rooms.some((r) => view.pictures?.places?.includes(r.place));
@@ -294,7 +296,7 @@ export function PlacePlanCard({ place, plan, before }: { place: string; plan: Us
             onClick={() => void plan.draw(place, rooms.map((r) => r.place), todo)}
           >
             {!drawingHere && <ImagePlus aria-hidden />}
-            {interpolate(t(outOfDate ? 'rc3_pplan_redraw' : 'rc3_pplan_draw'), { count: String(todo), cost: usd(todo * view.pictureUsd) })}
+            {interpolate(t(outOfDate ? 'rc3_pplan_redraw' : 'rc3_pplan_draw'), { count: String(asked), cost: usd(asked * view.pictureUsd) })}
           </Button>
         </div>
       )}

@@ -6713,7 +6713,7 @@ export const TRANSLATIONS = {
   rc3_video_limit_save: { ko: "저장", en: "Save" },
   rc3_video_limit_cancel: { ko: "취소", en: "Cancel" },
   rc3_video_limit_note: { ko: "한도를 저장해도 비용은 들지 않습니다. 클립을 만들기 전에는 항상 먼저 확인합니다.", en: "Saving the limit costs nothing. You are always asked before a clip is made." },
-  paid_estimate_most: { ko: "대사를 여러 번 다시 만들면 최대 {amount}까지 들 수 있습니다.", en: "Up to {amount} if a spoken line needs more tries." },
+  paid_estimate_most: { ko: "다시 만들어야 하는 것이 있으면 최대 {amount}까지 들 수 있습니다.", en: "Up to {amount} if something has to be made again." },
   error_video_service_unavailable: { ko: "지금은 영상 서비스를 쓸 수 없습니다. 만들어진 것도, 청구된 것도 없습니다. 관리자에게 영상 서비스 설정을 확인해 달라고 하세요.", en: "The video service cannot be used right now. Nothing was made or charged. Ask an admin to check the video service settings." },
   rc3_cut_taken_out: { ko: "타임라인에서 뺀 클립:", en: "Clips you took out:" },
   rc3_cut_put_back: { ko: "{shot} 되돌리기", en: "Put back {shot}" },
