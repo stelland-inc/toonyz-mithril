@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Lock } from "lucide-react";
+import { ArrowRight, Check, Lock } from "lucide-react";
 import type { Rc3StepState } from "./storySetup/stepStatus";
 
 /**
@@ -28,6 +28,8 @@ export interface StageRailStatus {
   label: string;
   /** The short reason, e.g. "3 of 12 frames approved". */
   reason: string;
+  /** Takes the producer to where this is dealt with. */
+  onFix?: () => void;
 }
 
 /** States that ask the producer to look at the step again. */
@@ -42,8 +44,24 @@ const STATE_TONE: Record<Rc3StepState, string> = {
   not_started: "border-line bg-white/[0.03] text-ink-muted",
 };
 
+/** A reason that opens the place where it is dealt with. */
+export function FixLink({ onClick, text, className = "" }: { onClick: () => void; text: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={text}
+      data-testid="fix-link"
+      className={`group inline-flex min-w-0 items-center gap-1 rounded text-left underline decoration-current/30 underline-offset-4 outline-none transition-colors hover:decoration-current focus-visible:ring-2 focus-visible:ring-brand-strong/70 ${className}`}
+    >
+      <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate">{text}</span>
+      <ArrowRight aria-hidden className="size-3 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
+    </button>
+  );
+}
+
 /** The state of the step on screen, beside its title: a pill with the state and the reason after it. */
-export function StageStatusLine({ status, note }: { status?: StageRailStatus; note?: string }) {
+export function StageStatusLine({ status, note, onNoteFix }: { status?: StageRailStatus; note?: string; onNoteFix?: () => void }) {
   if (!status && !note) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-ui text-small" data-testid="stage-status">
@@ -55,7 +73,9 @@ export function StageStatusLine({ status, note }: { status?: StageRailStatus; no
           >
             {status.label}
           </span>
-          {status.reason && (
+          {status.reason && status.onFix ? (
+            <FixLink onClick={status.onFix} text={status.reason} className="text-ink-muted hover:text-ink" />
+          ) : status.reason && (
             // Handoff P2 (phone): a phone cannot hover a title, so the reason wraps there and stays one line from sm up.
             <span className="min-w-0 text-ink-muted [overflow-wrap:anywhere] sm:truncate" title={status.reason}>
               {status.reason}
@@ -66,9 +86,13 @@ export function StageStatusLine({ status, note }: { status?: StageRailStatus; no
       {note && (
         <span className="flex min-w-0 basis-full items-start gap-1.5 text-status-draft sm:items-center" data-testid="stage-preview-note">
           <Lock size={12} strokeWidth={2.5} aria-hidden className="mt-[0.3em] shrink-0 sm:mt-0" />
-          <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate" title={note}>
-            {note}
-          </span>
+          {onNoteFix ? (
+            <FixLink onClick={onNoteFix} text={note} className="text-status-draft hover:brightness-125" />
+          ) : (
+            <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate" title={note}>
+              {note}
+            </span>
+          )}
         </span>
       )}
     </div>
@@ -102,6 +126,8 @@ interface StageRailProps {
   currentStatus?: StageRailStatus;
   /** Shown under the title when the step on screen is a preview (its prerequisite is missing). */
   previewNote?: string;
+  /** Opens the place where that earlier step is finished. */
+  onPreviewFix?: () => void;
   /** Heading for the stage currently on screen. */
   title: string;
   /** One-line description of the stage. Hidden when empty. */
@@ -112,6 +138,15 @@ interface StageRailProps {
   trailing?: React.ReactNode;
   /** Compact mode: single row, horizontally scrollable, no left/right zones. */
   compact?: boolean;
+  /**
+   * The step's title row as the top of a page that scrolls with the window: no card, one line for the title and its
+   * state. It scrolls away; the header keeps the rail and takes over Previous / Next (`headerNav`).
+   */
+  page?: boolean;
+  /** The smaller Previous / Next for the app header, shown once the title row is out of view. Page mode only. */
+  headerNav?: React.ReactNode;
+  /** Why Next is held, on its own line under the title row. Page mode only. */
+  nextNote?: React.ReactNode;
 }
 
 /**
@@ -165,6 +200,59 @@ const FILLED = "bg-[linear-gradient(90deg,rgb(var(--m-brand-strong)),rgb(var(--m
 
 /** Id of the slot MithrilHeader renders in its centre; StageRail portals the small rail into it. */
 export const HEADER_STAGE_RAIL_SLOT_ID = "mithril-header-stage-rail";
+/** Id of the slot for Previous / Next in the same header. */
+export const HEADER_STAGE_NAV_SLOT_ID = "mithril-header-stage-nav";
+
+/** Height of the fixed app header (h-16). */
+const HEADER_PX = 64;
+
+/**
+ * Whether the title row has scrolled behind the app header. The row keeps its place in the page, so nothing below it
+ * moves when this changes. Told to the header through `html[data-studio-stuck]`.
+ */
+function useScrolledAway(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setAway(!entry.isIntersecting && entry.boundingClientRect.top < HEADER_PX),
+      { rootMargin: `-${HEADER_PX}px 0px 0px 0px` }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [enabled]);
+  useEffect(() => {
+    if (!away) return;
+    document.documentElement.dataset.studioStuck = "";
+    return () => {
+      delete document.documentElement.dataset.studioStuck;
+    };
+  }, [away]);
+  return { ref, away };
+}
+
+/** Previous / Next sliding into the app header. Kept mounted after its first use, so it can slide out again. */
+function HeaderNav({ shown, children }: { shown: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    // One frame closed first, so the first appearance slides too.
+    const frame = requestAnimationFrame(() => setOpen(shown));
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
+  return (
+    <div
+      data-testid="header-stage-nav"
+      aria-hidden={!open}
+      className={`grid transition-[grid-template-columns,opacity,visibility,transform] duration-300 ease-out-expo motion-reduce:transition-none ${
+        open ? "grid-cols-[1fr] opacity-100" : "invisible translate-y-1 grid-cols-[0fr] opacity-0"
+      }`}
+    >
+      <div className="-my-3 min-w-0 overflow-hidden py-3">{children}</div>
+    </div>
+  );
+}
 
 /**
  * Smaller stepper shown in the centre of the (always dark) app header on wide screens. Same
@@ -300,24 +388,37 @@ export default function StageRail({
   stageStatus,
   currentStatus,
   previewNote,
+  onPreviewFix,
   title,
   description,
   nav,
   trailing,
   compact = false,
+  page = false,
+  headerNav,
+  nextNote,
 }: StageRailProps) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
   const railProps = { isStageSkipped, skippedHint, isStageLocked, lockedHint, isStageComplete, stagePrerequisiteHint, stageStatus };
 
   // Wide screens show a smaller copy of the rail in the app header's centre slot.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
+  const { ref: titleRow, away } = useScrolledAway(page && !compact);
+  const [wasAway, setWasAway] = useState(false);
+  useEffect(() => {
+    if (away) setWasAway(true);
+  }, [away]);
   useEffect(() => {
     if (compact) return;
     let frame = 0;
     let tries = 0;
     const find = () => {
       const el = document.getElementById(HEADER_STAGE_RAIL_SLOT_ID);
-      if (el) setHeaderSlot(el);
+      if (el) {
+        setHeaderSlot(el);
+        setNavSlot(document.getElementById(HEADER_STAGE_NAV_SLOT_ID));
+      }
       else if (tries++ < 20) frame = requestAnimationFrame(find);
     };
     find();
@@ -486,7 +587,7 @@ export default function StageRail({
             )}
             {(currentStatus || previewNote) && (
               <div className="mt-1.5">
-                <StageStatusLine status={currentStatus} note={previewNote} />
+                <StageStatusLine status={currentStatus} note={previewNote} onNoteFix={onPreviewFix} />
               </div>
             )}
           </div>
@@ -503,6 +604,41 @@ export default function StageRail({
     );
   }
 
+  const headerRail =
+    headerSlot &&
+    createPortal(
+      <div className="hidden xl:block">
+        <HeaderRail steps={steps} currentStage={currentStage} onSelect={onSelect} title={title} {...railProps} />
+      </div>,
+      headerSlot
+    );
+
+  if (page) {
+    return (
+      <div className="relative font-ui" data-testid="stage-title-row">
+        {headerRail}
+        {navSlot && wasAway && headerNav && createPortal(<HeaderNav shown={away}>{headerNav}</HeaderNav>, navSlot)}
+        <div className={`pb-1 pt-4 ${headerSlot ? "xl:hidden" : ""}`}>{rail}</div>
+        <div ref={titleRow} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pb-4 pt-5">
+          <div className="min-w-0 max-w-full flex-1 basis-[24rem]">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+              <h1 className="shrink-0 font-display text-[1.75rem] font-medium leading-none tracking-[-0.01em] text-ink">{title}</h1>
+              <StageStatusLine status={currentStatus} note={previewNote} onNoteFix={onPreviewFix} />
+            </div>
+            {description && <p className="mt-2 text-small text-ink-subtle">{description}</p>}
+          </div>
+          {(trailing || nav) && (
+            <div className="flex max-w-full flex-wrap items-center justify-end gap-x-4 gap-y-2">
+              {trailing}
+              {nav}
+              {nextNote && <div className="flex basis-full justify-end">{nextNote}</div>}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     // Step rail on its own row up top, title/description + prev-next below it.
     <div
@@ -512,25 +648,7 @@ export default function StageRail({
     >
       {/* Soft violet light from the top-left, behind the title */}
       <span aria-hidden className="pointer-events-none absolute -left-24 -top-24 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(var(--m-brand)/0.16),transparent)]" />
-      {headerSlot &&
-        createPortal(
-          <div className="hidden xl:block">
-            <HeaderRail
-              steps={steps}
-              currentStage={currentStage}
-              onSelect={onSelect}
-              isStageSkipped={isStageSkipped}
-              skippedHint={skippedHint}
-              isStageLocked={isStageLocked}
-              lockedHint={lockedHint}
-              isStageComplete={isStageComplete}
-              stagePrerequisiteHint={stagePrerequisiteHint}
-              stageStatus={stageStatus}
-              title={title}
-            />
-          </div>,
-          headerSlot
-        )}
+      {headerRail}
 
       <div className={`relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 ${headerSlot ? "xl:hidden" : ""}`}>
         {rail}
@@ -547,7 +665,7 @@ export default function StageRail({
           )}
           {(currentStatus || previewNote) && (
             <div className="mt-1.5">
-              <StageStatusLine status={currentStatus} note={previewNote} />
+              <StageStatusLine status={currentStatus} note={previewNote} onNoteFix={onPreviewFix} />
             </div>
           )}
         </div>

@@ -790,6 +790,8 @@ function PersonCard({
     <article
       aria-labelledby={titleId}
       data-testid="step3-person"
+      data-fix-id={`person:${record.recordKey}`}
+      tabIndex={-1}
       className="min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">

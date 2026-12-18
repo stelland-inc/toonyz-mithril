@@ -1173,7 +1173,7 @@ describe('DirectionSection, Step 4 direction reading', () => {
     });
   });
 
-  it('holds the sticky shot list in a grid of its own, so it cannot slide over the review column', () => {
+  it('holds the following shot list in a grid of its own, so it cannot slide over the review column', () => {
     // A sticky grid item is bounded by its grid container, not its row. When the review column wrapped below the shots
     // in the same grid (1024-1279 px), the list covered the review results and the approval button while scrolling.
     showDirections([marked()]);
@@ -1181,8 +1181,10 @@ describe('DirectionSection, Step 4 direction reading', () => {
     const area = screen.getByTestId('direction-shots-area');
     const list = screen.getByRole('navigation', { name: t('rc3_direction_shots') });
     const approve = screen.getByText(t('rc3_direction_approve'));
-    expect(list.parentElement).toBe(area);
-    expect(list.className).toContain('lg:sticky');
+    // The list follows the page as a column (FollowColumn) and has no scroll of its own.
+    expect(list.parentElement?.parentElement).toBe(area);
+    expect(list.parentElement?.className).toContain('lg:sticky');
+    expect(list.className).not.toMatch(/overflow-y|max-h/);
     expect(area.contains(approve)).toBe(false);
     expect(area.className).not.toContain('19rem');
   });

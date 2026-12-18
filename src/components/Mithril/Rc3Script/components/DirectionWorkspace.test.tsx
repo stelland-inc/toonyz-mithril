@@ -103,7 +103,7 @@ describe('the Direction workspace', () => {
     show(direction());
     const review = tab('rc3_view_review');
     expect(review.className).toContain('xl:hidden');
-    const column = screen.getByTestId('direction-readiness').closest('aside') as HTMLElement;
+    const column = screen.getByTestId('direction-readiness').closest('[role="complementary"]') as HTMLElement;
     expect(column.className).toContain('hidden');
     expect(column.className).toContain('xl:block');
     fireEvent.click(review);
@@ -112,13 +112,22 @@ describe('the Direction workspace', () => {
 
   it('groups the shots by scene and walks through them', () => {
     show(direction());
-    expect(screen.getByTestId('nav-scene-S01_DOOR').querySelectorAll('button')).toHaveLength(2);
-    expect(screen.getByTestId('nav-scene-S02_HALL').querySelectorAll('button')).toHaveLength(1);
+    const shotButtons = (scene: string) => screen.getByTestId(`nav-scene-${scene}`).querySelectorAll('ul button');
+    expect(shotButtons('S01_DOOR')).toHaveLength(2);
+    expect(shotButtons('S02_HALL')).toHaveLength(1);
+    // One scene open at a time: the open shot's, until another is looked into.
+    const scene = (id: string) => screen.getByTestId(`nav-scene-${id}`).querySelector('h3 button') as HTMLButtonElement;
+    const openScenes = () => ['S01_DOOR', 'S02_HALL'].filter((id) => scene(id).getAttribute('aria-expanded') === 'true');
+    expect(openScenes()).toEqual(['S01_DOOR']);
+    fireEvent.click(scene('S02_HALL'));
+    expect(openScenes()).toEqual(['S02_HALL']);
+    fireEvent.click(scene('S01_DOOR'));
     const card = () => within(screen.getAllByTestId(/^shot-S0\d_SH\d\d$/).find((li) => !li.className.includes('hidden'))!);
     expect((card().getByRole('button', { name: t('rc3_stage_previous') }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(card().getByRole('button', { name: t('rc3_stage_next') }));
     fireEvent.click(card().getByRole('button', { name: t('rc3_stage_next') }));
     expect(screen.getByTestId('shot-S02_SH01').className).not.toContain('hidden');
+    expect(openScenes()).toEqual(['S02_HALL']);
     expect((card().getByRole('button', { name: t('rc3_stage_next') }) as HTMLButtonElement).disabled).toBe(true);
     const list = screen.getByRole('navigation', { name: t('rc3_direction_shots') });
     expect(within(list).getByRole('button', { name: shotLabel(t, 'S02_SH01') }).getAttribute('aria-pressed')).toBe('true');

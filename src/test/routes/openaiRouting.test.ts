@@ -236,6 +236,33 @@ describe('picture routes on OpenAI', () => {
     expect(bookings()).toEqual([expect.objectContaining({ job_type: 'background', provider_id: 'openai', project_id: 'p1' })]);
   });
 
+  it('generate_bg_sheet/generate-image: a place is told what it opens onto; a person in a name is left out', async () => {
+    await post(
+      bgImage,
+      { prompt: 'An invented hallway', connectedPlaces: ['Kitchen', '', 7, 'Stairwell'] },
+      { 'X-Mithril-Flow': 'text_to_video' }
+    );
+    const draw = calls.find((c) => c.url === 'https://api.openai.com/v1/images/generations');
+    expect(String((draw?.body as { prompt: string }).prompt)).toContain('opens directly onto: Kitchen; Stairwell.');
+  });
+
+  it('generate_bg_sheet/generate-image: the picture of a connected place is matched where they meet, not copied as a home', async () => {
+    const NEXT = 'https://invented-cdn.cloudfront.net/mithril/p1/backgrounds/kitchen/medium.webp';
+    const realFetch = globalThis.fetch as unknown as ReturnType<typeof vi.fn<(input: string | URL, init?: RequestInit) => Promise<Response>>>;
+    const inner = realFetch.getMockImplementation()!;
+    realFetch.mockImplementation(async (input: string | URL, init?: RequestInit) =>
+      String(input) === NEXT ? new Response(Buffer.from(PNG_B64, 'base64'), { status: 200, headers: { 'content-type': 'image/png' } }) : inner(input, init)
+    );
+    await post(
+      bgImage,
+      { prompt: 'An invented hallway', projectId: 'p1', homeReferenceUrl: NEXT, homeName: 'the invented kitchen', homeRelation: 'connected' },
+      { 'X-Mithril-Flow': 'text_to_video' }
+    );
+    const prompt = String((calls.find((c) => c.url === 'https://api.openai.com/v1/images/edits')!.body as FormData).get('prompt'));
+    expect(prompt).toContain('the invented kitchen, a different place');
+    expect(prompt).not.toContain('part of that same home');
+  });
+
   it('generate_bg_sheet/generate-image: a home picture from a host off the list is not fetched; the place is drawn without it', async () => {
     const out = await post(
       bgImage,

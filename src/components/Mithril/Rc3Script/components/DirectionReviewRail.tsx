@@ -31,7 +31,7 @@ import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReadin
 import { STORY_REASONING_CODE_WORDS, STORY_REASONING_STAGE_WORDS, readStoryReasoning } from "../utils/storyReasoning";
 import { SHOT_BUDGET } from "../utils/directionReading";
 import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
-import { sceneLabel, shotLabel } from "../utils/shotLabels";
+import { sceneLabel, shotIdIn, shotLabel, withoutIds } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
 import { DurationAdviceNote } from "./DurationAdviceNote";
 
@@ -46,19 +46,27 @@ export function TechnicalDetails({ label, children }: { label: string; children:
 }
 
 /** Review notes: the sentence first, the codes and paths folded under "details" (handoff: no raw codes up front). */
-export function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
+export function IssueList({ title, issues, onOpenShot }: { title: string; issues: Rc3Issue[]; /** Takes the producer to the shot a note is about. */ onOpenShot?: (shotId: string) => void }) {
   const { t } = useLanguage();
   if (issues.length === 0) return null;
   return (
     <section className="space-y-2">
       <h5 className="text-sm font-semibold text-status-draft">{title}</h5>
       <ul className="space-y-2 text-sm">
-        {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3.5 py-2.5">
-            <p className="leading-relaxed text-ink">{issue.message}</p>
-            <TechnicalDetails label={t("rc3_state_review_details")}>{[issue.code, issue.path, issue.repair_owner].filter(Boolean).join(" · ")}</TechnicalDetails>
-          </li>
-        ))}
+        {issues.map((issue, index) => {
+          const shotId = shotIdIn(`${issue.message} ${issue.path ?? ""}`);
+          return (
+            <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3.5 py-2.5">
+              <p className="leading-relaxed text-ink">{withoutIds(t, issue.message)}</p>
+              {onOpenShot && shotId && (
+                <Button size="sm" variant="outline" className="mt-2" onClick={() => onOpenShot(shotId)}>
+                  {interpolate(t("rc3_issue_open_shot"), { shot: shotLabel(t, shotId) })}
+                </Button>
+              )}
+              <TechnicalDetails label={t("rc3_state_review_details")}>{[issue.code, issue.path, issue.repair_owner].filter(Boolean).join(" · ")}</TechnicalDetails>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

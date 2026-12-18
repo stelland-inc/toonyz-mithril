@@ -132,6 +132,13 @@ export interface Rc3SavedBrief {
   allowVoiceover: boolean;
 }
 
+/** One earlier version of those settings, with when it was saved and by whom ('' when nobody chose it). */
+export interface Rc3BriefLogEntry {
+  brief: Rc3SavedBrief;
+  at: string;
+  by: string;
+}
+
 export interface PipelineSettings {
   targetDuration?: string;
   genreHint?: string;
@@ -155,6 +162,8 @@ export interface PipelineSettings {
    * Booleans and strings only (never `undefined`): the merge-write has no ignoreUndefinedProperties.
    */
   rc3Brief?: Rc3SavedBrief;
+  /** Every version of `rc3Brief`, oldest first (Rc3Script/utils/briefHistory.ts). Shown, never sent to the writer. */
+  rc3BriefLog?: Rc3BriefLogEntry[];
 
   /**
    * #861 — per-project LLM provider override for the Story Adaptation and
@@ -1285,6 +1294,8 @@ export interface BackgroundReferenceAnalysis {
 }
 
 export interface BackgroundDocument {
+  /** The script IDs of the places this one opens onto (see `UpdateBackgroundInput.connectedTo`). */
+  connectedTo?: string[];
   id: string;
   name: string;
   /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
@@ -2179,6 +2190,8 @@ export interface SaveBackgroundInput {
 
 export interface UpdateBackgroundInput {
   name?: string;
+  /** The script IDs of the places this one opens onto, as the producer left them (absent: read from the script IDs). */
+  connectedTo?: string[];
   description?: string;
   /** #1097: see `UpdatePropInput.descriptionEn`. */
   descriptionEn?: string;

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
-import { PencilLine, Star, TriangleAlert, Wand2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronRight, PencilLine, Star, TriangleAlert, Wand2 } from "lucide-react";
 import { NativeSelect, cn } from "@/ui";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
@@ -26,36 +26,6 @@ export function shotGroups(shots: Rc3Shot[]): ShotGroup[] {
   return groups;
 }
 
-/**
- * The height left for a sticky list below the pinned toolbar, so its last row is never cut off by the edge of the panel
- * it scrolls in. Measured from the nearest scrolling ancestor; the whole window when there is none.
- */
-export function useStickyRoom<E extends HTMLElement>() {
-  const ref = useRef<E>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    let scroller: HTMLElement | null = el.parentElement;
-    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    const height = () => {
-      if (!scroller || scroller === document.body) return window.innerHeight;
-      // A sticky element stays inside the scroller's padding, so the padding is not room.
-      const style = getComputedStyle(scroller);
-      return scroller.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
-    };
-    const publish = () => el.style.setProperty("--sticky-room", `${height()}px`);
-    publish();
-    const observer = new ResizeObserver(publish);
-    observer.observe(scroller ?? document.documentElement);
-    window.addEventListener("resize", publish);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", publish);
-    };
-  }, []);
-  return ref;
-}
-
 interface ShotNavigatorProps {
   direction: Rc3Direction;
   activeShotId: string | null;
@@ -72,29 +42,22 @@ interface ShotNavigatorProps {
  */
 export function ShotNavigator({ direction, activeShotId, onOpen, alerts, touched }: ShotNavigatorProps) {
   const { t } = useLanguage();
-  const ref = useStickyRoom<HTMLElement>();
   const shots = direction.direction?.shots ?? [];
   const groups = shotGroups(shots);
   const keyBeats = new Set((direction.reading?.must_land ?? []).map((m) => m.beat_id));
   const tension = new Map((direction.reading?.scenes ?? []).map((s) => [s.scene_id, s.tension]));
 
-  // Keep the open shot's row in view inside the list, without moving the page.
-  useEffect(() => {
-    const list = ref.current;
-    const row = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!list || !row || list.scrollHeight <= list.clientHeight) return;
-    const top = row.offsetTop - list.offsetTop;
-    if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTop = Math.max(0, top - list.clientHeight / 3);
-    }
-  }, [activeShotId, ref]);
+  // One scene open at a time, the open shot's own unless the producer looks into another; the rest are one line each, so
+  // the list is short enough to need no scroll of its own.
+  const activeGroup = groups.findIndex((g) => g.shots.some((shot) => shot.shot_id === activeShotId));
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => setPicked(null), [activeGroup]);
+  const openGroup = picked ?? Math.max(0, activeGroup);
 
   return (
     <nav
-      ref={ref}
       aria-label={t("rc3_direction_shots")}
-      style={{ "--sticky-room": "100vh" } as CSSProperties}
-      className="m-scroll min-w-0 lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(var(--sticky-room)-var(--ws-sticky-top,0px)-0.25rem)] lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-line lg:bg-surface-raised/30 lg:p-2"
+      className="min-w-0 lg:rounded-2xl lg:border lg:border-line lg:bg-surface-raised/30 lg:p-2"
     >
       <div className="grid grid-cols-2 gap-2 lg:hidden">
         <NativeSelect
@@ -121,22 +84,33 @@ export function ShotNavigator({ direction, activeShotId, onOpen, alerts, touched
         </NativeSelect>
       </div>
 
-      <ol className="hidden space-y-3 lg:block">
+      <ol className="hidden space-y-1 lg:block">
         {groups.map((group, i) => {
           const value = tension.get(group.sceneId);
+          const open = i === openGroup;
+          const toLook = group.shots.filter((shot) => alerts(shot.shot_id) > 0).length;
           return (
             <li key={`${group.sceneId}-${i}`} data-testid={`nav-scene-${group.sceneId}`}>
-              <div className="flex items-center gap-2 px-2.5 pb-1.5 pt-1">
-                <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink" title={group.sceneId}>
-                  {sceneLabel(t, group.sceneId)}
-                </h3>
-                {value != null && (
-                  <span className="h-1 w-9 shrink-0 overflow-hidden rounded-full bg-white/[0.1]" title={interpolate(t("rc3_reading_tension_one"), { value: String(value) })}>
-                    <span className="block h-full rounded-full bg-brand-strong" style={{ width: `${tensionPercent(value)}%` }} />
-                  </span>
-                )}
-              </div>
-              <ul className="space-y-0.5">
+              <h3 className="min-w-0">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  title={group.sceneId}
+                  onClick={() => setPicked(open ? -1 : i)}
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left outline-none transition-colors hover:bg-white/[0.05] focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+                >
+                  <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-ink-subtle transition-transform duration-200", open && "rotate-90")} />
+                  <span className={cn("min-w-0 flex-1 truncate text-[13px] font-semibold", i === activeGroup ? "text-ink" : "text-ink-muted")}>{sceneLabel(t, group.sceneId)}</span>
+                  {toLook > 0 && !open && <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-status-draft" />}
+                  {value != null && open && (
+                    <span className="h-1 w-9 shrink-0 overflow-hidden rounded-full bg-white/[0.1]" title={interpolate(t("rc3_reading_tension_one"), { value: String(value) })}>
+                      <span className="block h-full rounded-full bg-brand-strong" style={{ width: `${tensionPercent(value)}%` }} />
+                    </span>
+                  )}
+                  <span aria-hidden data-text={String(group.shots.length)} className="shrink-0 text-[11px] tabular-nums text-ink-subtle before:content-[attr(data-text)]" />
+                </button>
+              </h3>
+              <ul className={cn("space-y-0.5 pb-2", !open && "hidden")}>
                 {group.shots.map((shot) => {
                   const active = shot.shot_id === activeShotId;
                   const count = alerts(shot.shot_id);

@@ -67,7 +67,7 @@ import {
   rc3RecordSheetPrompt,
   type Rc3LookSuggestion,
 } from '../utils/sheetPrompt';
-import { buildRc3SheetRows, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
+import { buildRc3SheetRows, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
@@ -219,6 +219,8 @@ export interface UseRc3Sheets {
   recordLook?: (row: Rc3SheetRow) => Rc3SheetLook | null;
   /** Save the description verbatim (D2: no translation; direction reads it as is). */
   saveDescription: (row: Rc3SheetRow, text: string) => Promise<void>;
+  /** Which places this one opens onto; kept the same on both sides. Rejects when it could not be saved. */
+  saveConnections: (row: Rc3SheetRow, ids: string[]) => Promise<void>;
   /**
    * S3-004b fix pass (B1): the PD left the description box holding exactly the saved description, so nothing typed is
    * unsaved any more (a failed edit undone by hand). Optional: page mocks may leave it out.
@@ -677,6 +679,29 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   }, [projectKey]);
   // The PD's own description edit (the box, on blur). B1: a failed one marks the row unsaved (their text is then only in
   // the box), and a saved one clears the mark.
+  const saveConnections = useCallback(
+    async (row: Rc3SheetRow, ids: string[]) => {
+      if (!projectId) return;
+      const places = rowsRef.current.filter((r) => r.kind === 'background');
+      const before = new Map(places.map((r) => [r.id, r.connectedTo]));
+      const next = new Map<string, string[]>([[row.id, ids]]);
+      for (const other of places) {
+        if (other.id === row.id) continue;
+        const now = connectedPlacesOf(other, places).map((r) => r.id);
+        if (now.includes(row.id) === ids.includes(other.id)) continue;
+        next.set(other.id, ids.includes(other.id) ? [...now, row.id] : now.filter((id) => id !== row.id));
+      }
+      const changed = places.filter((r) => next.has(r.id));
+      for (const r of changed) patchRow(r, { connectedTo: next.get(r.id) });
+      try {
+        await Promise.all(changed.filter((r) => r.docId).map((r) => updateBackground(projectId, r.docId as string, { connectedTo: next.get(r.id) })));
+      } catch (err) {
+        for (const r of changed) patchRow(r, { connectedTo: before.get(r.id) });
+        throw err;
+      }
+    },
+    [projectId, patchRow]
+  );
   const saveDescription = useCallback(
     (row: Rc3SheetRow, value: string) => track(saveDescriptionImpl(row, value).then((saved) => markUnsaved(row, !saved))),
     [track, saveDescriptionImpl, markUnsaved]
@@ -1114,8 +1139,21 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   const drawBackground = async (pid: string, row: Rc3SheetRow, docId: string) => {
     const negativePrompt = buildBgNegativePrompt(currentProject?.guidedSettings?.styleId) || undefined;
-    const home = homePlaceOf(row, rowsRef.current);
-    const homeReference = home?.imageRef ? { homeReferenceUrl: home.imageRef, homeName: home.label } : {};
+    const connected = connectedPlacesOf(rowsRef.current.find((r) => r.kind === row.kind && r.id === row.id) ?? row, rowsRef.current);
+    // What the picture is drawn with is what Direction reads later, so links read from the script IDs are kept too.
+    if (connected.length > 0 && !rowsRef.current.some((r) => r.kind === row.kind && r.id === row.id && r.connectedTo)) {
+      void updateBackground(pid, docId, { connectedTo: connected.map((r) => r.id) }).catch((err) =>
+        console.warn('[rc3-sheets] could not keep the connected places', err)
+      );
+    }
+    const home = homePlaceOf(row, connected);
+    // The home's picture; with none, the first connected place that is drawn, said as connected and not as the same room.
+    const near = home?.imageRef ? home : connected.find((r) => r.imageRef);
+    const homeReference = {
+      ...(near?.imageRef && { homeReferenceUrl: near.imageRef, homeName: near.label }),
+      ...(near?.imageRef && near !== home && { homeRelation: 'connected' as const }),
+      ...(connected.length > 0 && { connectedPlaces: connected.map((r) => r.label) }),
+    };
     const request = async (prompt: string) => {
       const response = await fetch('/api/generate_bg_sheet/generate-image', {
         method: 'POST',
@@ -1483,7 +1521,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
 
   return {
     rows, loading, creating, error, states, styleText: stylePrompt(), backgroundSetText: Boolean(configRef.current?.backgroundSetText), outputLanguage: projectOutputLanguage(currentProject), refresh, createEntries, draw, defaultPrompt,
-    nextDrawing, saveDescription, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
+    nextDrawing, saveDescription, saveConnections, descriptionUnchanged, savePrompt, rebuildPrompt, unsavedPrompt, addReferences, removeReference, removeAndDraw, restore, restoring,
     restoreError, linkOrphan, cardPicture, ...(step3 ? { sameEntity } : {}),
     // C-12 (review C12-R-M3): only with sheets from records on, so the step's API is as before with it off.
     ...(sheetFromRecord ? { recordLook: (row: Rc3SheetRow) => recordLookOf(row, pageLooksRef.current) } : {}),

@@ -150,6 +150,17 @@ def _is_item_sheet(prop: dict[str, Any], wanted: set[str] | frozenset[str]) -> b
     )
 
 
+def _place_text(background: dict[str, Any]) -> str:
+    """A place's description, with the places it opens onto when the page keeps them (``connectedTo``, script IDs): how
+    the model knows that a door here leads there. Without any, the description alone, as before."""
+    description = _text(background.get("description"))
+    linked = background.get("connectedTo")
+    names = [v.strip() for v in linked if isinstance(v, str) and v.strip()] if isinstance(linked, list) else []
+    if not names:
+        return description
+    return f"{description} Opens directly onto: {', '.join(names)}.".strip()
+
+
 def _background_places(background: dict[str, Any]) -> list[str]:
     """The places a background's sheet counts for: its ``matchedLocationId`` and the earlier IDs it was linked to,
     only when some angle has an image. Empty when it has no image or no link (never guessed from ``name``)."""
@@ -263,7 +274,7 @@ def build_assets(
         )
         chosen = ranked[0]
         asset_id = BACKGROUND_PREFIX + place
-        assets.append(_asset(asset_id, place, "background", _text(chosen.get("description"))))
+        assets.append(_asset(asset_id, place, "background", _place_text(chosen)))
         sources[asset_id] = {
             "sheetType": "background",
             "docId": str(chosen.get("id") or ""),

@@ -265,7 +265,7 @@ describe("Story setup: replacing the story", () => {
   it("applies the first story of a fresh project directly", async () => {
     svc.getIdConverter.mockResolvedValue(null);
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
 
     await chooseFile(container, textFile("ep1.txt", "first story"));
 
@@ -335,19 +335,20 @@ describe("Story setup: video length (Stream B)", () => {
 });
 
 describe("Story setup: continue and reset", () => {
-  it("Continue follows the shared gate", async () => {
-    const view = renderStage();
-    const blocked = await screen.findByRole("button", { name: new RegExp(t("story_setup_continue")) });
-    expect((blocked as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(t("story_setup_block_settings_missing"))).toBeTruthy();
-    view.unmount();
-
+  it("has no second way forward: Next in the step header is the only one", async () => {
     mithril.state = freshMithril({ storySetupBlock: null });
     renderStage();
-    const ready = await screen.findByRole("button", { name: new RegExp(t("story_setup_continue")) });
-    expect((ready as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(ready);
-    expect(mithril.state.goToNextStage).toHaveBeenCalledTimes(1);
+    await screen.findByText(t("story_setup_change_story"));
+    expect(screen.queryByRole("button", { name: new RegExp(t("story_setup_continue")) })).toBeNull();
+  });
+
+  it("without a story there is one column: no preview and no Analysis tab that leads nowhere", async () => {
+    svc.getIdConverter.mockResolvedValue(null);
+    renderStage();
+    await screen.findByText(t("story_setup_start_hint"));
+    expect(screen.getByTestId("story-setup-layout").dataset.preview).toBe("false");
+    expect(screen.queryByText(t("story_reader_title"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("story_reader_view_analysis") })).toBeNull();
   });
 
   it("Start over clears Story setup but keeps the settings and every later output", async () => {
@@ -770,7 +771,7 @@ describe("Story setup: loading a project file resets the split (audit F10b)", ()
     svc.saveChapter.mockResolvedValue(undefined);
     svc.saveStorySplits.mockResolvedValue(undefined);
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
 
     await chooseFile(container, projectFile);
 
@@ -785,7 +786,7 @@ describe("Story setup: loading a project file resets the split (audit F10b)", ()
     project.type = OLD_WORKFLOW;
     svc.getIdConverter.mockResolvedValue(null);
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
 
     await chooseFile(container, projectFile);
 
@@ -827,7 +828,7 @@ describe("Story setup: a loaded project file keeps its prepared text (audit N6)"
     svc.saveChapter.mockResolvedValue(undefined);
     mithril.state = freshMithril({ uploadType: "novel", storySetupBlock: null });
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
     await chooseFile(container, file);
   };
 

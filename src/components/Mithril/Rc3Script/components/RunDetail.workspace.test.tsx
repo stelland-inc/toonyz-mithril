@@ -69,15 +69,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("RunDetail workspace layout", () => {
-  it("renders the document and the checks as the grid's centre and right cells, each with its own scroll", () => {
+  it("renders the document and the checks as the grid's centre and right cells, with no scroll of their own", () => {
     renderWorkspace(readyRun(), { banner: <p>BANNER</p> });
     const editor = screen.getByTestId("script-editor");
     const review = screen.getByTestId("script-review-column");
     expect(editor.className).toContain("[grid-area:center]");
     expect(review.className).toContain("[grid-area:right]");
-    expect(review.className).toContain("xl:overflow-y-auto");
-    expect(screen.getByTestId("script-editor-scroll").className).toContain("overflow-y-auto");
-    // The page's banner sits in the document cell; the document has no scroll of its own inside the editor's.
+    // Owner, 18 Dec 2026: only the window scrolls.
+    for (const el of [editor, review, screen.getByTestId("script-editor-scroll"), ...review.querySelectorAll("*")]) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(/overflow-(y-)?(auto|scroll)/);
+    }
     expect(within(editor).getByText("BANNER")).toBeTruthy();
     expect(screen.getByText("SYNOPSIS TEXT").className).toContain("max-h-none");
   });
@@ -197,7 +198,7 @@ describe("RunDetail workspace layout", () => {
   });
 
   it("the summary has no approve button, only the way to the rows", () => {
-    renderWorkspace(readyRun(), { onNext: vi.fn() });
+    renderWorkspace(readyRun());
     expect(screen.queryByText(t("rc3_script_approve"))).toBeNull();
     expect(screen.queryByText(t("mithril_next"))).toBeNull();
     expect(within(footer()).getByText(t("rc3_script_story_go_review"))).toBeTruthy();
@@ -215,18 +216,11 @@ describe("RunDetail workspace layout", () => {
     expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_script_approve"))).toBeNull();
   });
 
-  it("Next under the rows is off with its reason, and on without one", () => {
-    const onNext = vi.fn();
-    renderWorkspace(readyRun(), { onNext, nextBlockedReason: "NOT YET" });
+  it("the decision stays in reach and has no second Next: the step header holds the only one", () => {
+    renderWorkspace(readyRun());
     openReview();
-    const next = () => within(footer()).getByRole("button", { name: t("mithril_next") }) as HTMLButtonElement;
-    expect(next().disabled).toBe(true);
-    expect(within(footer()).getByText("NOT YET")).toBeTruthy();
-    cleanup();
-    renderWorkspace(readyRun(), { onNext });
-    openReview();
-    fireEvent.click(next());
-    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(footer().className).toContain("sticky");
+    expect(within(footer()).queryByRole("button", { name: t("mithril_next") })).toBeNull();
   });
 
   it("a line asked for by the video step opens the rows with it (#1030 R8)", () => {

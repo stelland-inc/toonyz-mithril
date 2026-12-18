@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
+import { buildRc3SheetRows, connectedPlacesOf, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
 
 const script = {
   scenes: [
@@ -804,5 +804,21 @@ describe('homePlaceOf', () => {
     expect(homePlaceOf(bg('L_HOMEWARD'), rows)).toBeNull(); // a longer word is not a part
     expect(homePlaceOf(bg('L_PARK'), rows)).toBeNull();
     expect(homePlaceOf({ kind: 'character', id: 'L_HOME_X' }, rows)).toBeNull();
+  });
+});
+
+describe('connectedPlacesOf: the places one opens onto (owner, 18 Dec 2026)', () => {
+  const place = (id: string, connectedTo?: string[]) => ({ kind: 'background', id, label: id, connectedTo }) as unknown as Rc3SheetRow;
+  const ids = (row: Rc3SheetRow, rows: Rc3SheetRow[]) => connectedPlacesOf(row, rows).map((r) => r.id);
+
+  it('what the producer chose counts, and an id that is not a place here is left out', () => {
+    const rows = [place('L_HALL', ['L_KITCHEN', 'L_GONE', 'L_HALL']), place('L_KITCHEN'), place('L_ROOF')];
+    expect(ids(rows[0], rows)).toEqual(['L_KITCHEN']);
+  });
+
+  it('an emptied list stays empty, and a person is never connected', () => {
+    const rows = [place('L_HALL', []), place('L_HALL_ENTRY')];
+    expect(ids(rows[0], rows)).toEqual([]);
+    expect(ids({ ...rows[0], kind: 'character' } as Rc3SheetRow, rows)).toEqual([]);
   });
 });

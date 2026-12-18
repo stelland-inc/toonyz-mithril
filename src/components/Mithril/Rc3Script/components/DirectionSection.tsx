@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BookOpenText, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, Map as MapIcon, PencilLine, Play, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import { NativeSelect, cn } from "@/ui";
-import { Disclosure, StatusDot } from "@/features/studio/Workspace";
+import { Disclosure, FollowColumn, StatusDot } from "@/features/studio/Workspace";
 import { entityLabels, spellId, storyLabels } from "../utils/entityLabels";
 import { sceneLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
@@ -45,6 +45,7 @@ import { ShotView, shotBeats } from "./ShotView";
 import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
 import { requestFix } from "@/lib/nav/fixTarget";
+import { useFixReveal } from "@/lib/nav/useFixReveal";
 import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { STEP3_NOT_READY, parseStep3Gate, step3OverrideIds, step3RefusalText, type Rc3Step3Gate } from "../utils/step3Gate";
@@ -100,7 +101,7 @@ interface ViewTab {
 }
 
 /** The workspace's views, as tabs: arrow keys move between them, and the tab row scrolls sideways on a narrow screen. */
-function ViewTabs({ tabs, value, onChange, children }: { tabs: ViewTab[]; value: View; onChange: (view: View) => void; children?: ReactNode }) {
+function ViewTabs({ tabs, value, onChange, children, className }: { className?: string; tabs: ViewTab[]; value: View; onChange: (view: View) => void; children?: ReactNode }) {
   const { t } = useLanguage();
   const row = useRef<HTMLDivElement>(null);
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -114,7 +115,7 @@ function ViewTabs({ tabs, value, onChange, children }: { tabs: ViewTab[]; value:
     next.click();
   };
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
+    <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line", className)}>
       <div ref={row} role="tablist" aria-label={t("rc3_views")} onKeyDown={move} className="-mb-px flex min-w-0 gap-1 overflow-x-auto">
         {tabs.map((tab) => {
           const active = tab.id === value;
@@ -314,6 +315,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     ...(hasStory ? [{ id: "story" as const, label: t("rc3_view_story"), icon: BookOpenText }] : []),
     { id: "review", label: t("rc3_view_review"), icon: ShieldCheck, count: counts.blocker + counts.override + counts.warning, narrowOnly: true },
   ];
+  useFixReveal((id) => {
+    // Beside the shots from 1280 px; a view of its own on smaller screens.
+    if (id === "direction-approve") setView((now) => (window.innerWidth >= 1280 ? now : "review"));
+  });
   const shown: View = tabs.some((tab) => tab.id === view) ? view : "shots";
   // The review has its own column from 1280 px; below that it is a view, and the shots give way to it.
   const panel = (id: View, className?: string) => ({
@@ -330,7 +335,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
       {/* E-04c (E04B-D3): started past the character approval check; only while its switch is on. */}
       <Step3DirectionMark step3Gate={direction.step3Gate} nameOf={nameOf} />
       {direction.direction && (
-        <ViewTabs tabs={tabs} value={shown} onChange={setView}>
+        // One view is no choice: the row then shows only where the review is the second one.
+        <ViewTabs className={tabs.length <= 2 ? "xl:hidden" : undefined} tabs={tabs} value={shown} onChange={setView}>
           <p className="hidden pb-1 text-sm text-ink-muted sm:block xl:hidden" data-testid="direction-readiness-line">
             {t(readinessTitle(state))}
           </p>
@@ -359,8 +365,13 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               the list slid down over the review results and the approval button.
             */}
             <div className={cn("grid min-w-0 items-start gap-5", direction.direction && "lg:grid-cols-[16rem_minmax(0,1fr)]")} data-testid="direction-shots-area">
-              {direction.direction && <ShotNavigator direction={direction} activeShotId={activeShotId} onOpen={setOpenShotId} alerts={alerts} touched={touched} />}
-              <div className="min-w-0 space-y-4">
+              {direction.direction && (
+                <FollowColumn>
+                  <ShotNavigator direction={direction} activeShotId={activeShotId} onOpen={setOpenShotId} alerts={alerts} touched={touched} />
+                </FollowColumn>
+              )}
+              {/* Whichever column is shorter follows the reading, so no side of the page goes empty. */}
+              <FollowColumn className="space-y-4">
                 {direction.direction ? (
                   <>
                     <NavigatorLegend direction={direction} touched={touched} hasAlerts={hasAlerts} />
@@ -404,7 +415,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                     )}
                   </div>
                 )}
-              </div>
+              </FollowColumn>
             </div>
           </div>
 
@@ -433,7 +444,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         </div>
 
         {/* Approval first, then what to look at, then the record. */}
-        <aside className={cn("min-w-0 space-y-5", direction.direction && shown !== "review" && "hidden xl:block")} aria-label={t("rc3_ws_checks")}>
+        <FollowColumn from="xl" data-fix-id="direction-approve" role="complementary" className={cn("space-y-5", direction.direction && shown !== "review" && "hidden xl:block")} aria-label={t("rc3_ws_checks")}>
           {direction.direction && (
             <ReadinessCard state={state} counts={counts}>
               {versionLabels.current !== null && (
@@ -588,7 +599,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               </ul>
             </Disclosure>
           )}
-        </aside>
+        </FollowColumn>
       </div>
 
       {nested && approved && current && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
@@ -791,7 +802,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           {t("rc3_direction_cancel")}
         </Button>
       )}
-      <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" onClick={() => handleRun()} disabled={!canRun}>
+      <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" data-fix-id="direction-run" onClick={() => handleRun()} disabled={!canRun}>
         {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
         {submitting ? t("rc3_direction_running") : t("rc3_direction_run")}
       </Button>

@@ -61,7 +61,7 @@ export function PlanCostLimit({ budgetUsd, spentUsd, remaining, onSave }: PlanCo
         </p>
       )}
       {draft === null ? (
-        <Button variant="outline" className={cn("h-8 px-3 text-xs", short && "border-status-draft/40 text-status-draft")} onClick={open}>
+        <Button variant="outline" className={cn("h-8 px-3 text-xs", short && "border-status-draft/40 text-status-draft")} data-fix-id="plan-cost-limit" onClick={open}>
           {short ? interpolate(t("rc3_video_limit_raise"), { amount: formatUsd(suggestedLimit(needed)) }) : t("rc3_video_limit_change")}
         </Button>
       ) : (

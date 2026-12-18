@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, expect, it } from "vitest";
 import {
   toRc3Clip,
@@ -15,6 +17,7 @@ import {
   rc3ScriptFacts,
   rc3SheetsFacts,
   rc3StepKeyOf,
+  rc3FixFor,
   rc3WhatsLeft,
   rc3StepOverview,
   rc3StoryboardFacts,
@@ -496,5 +499,34 @@ describe("rc3WhatsLeft", () => {
     const items = rc3WhatsLeft(rc3StepOverview(allDone({ direction: null })), "direction");
     expect(items.find((i) => i.step === "sheets")).toMatchObject({ done: true, state: "ready" });
     expect(items.some((i) => i.step === "direction")).toBe(false);
+  });
+});
+
+describe("rc3FixFor: a reason opens the place where it is dealt with", () => {
+  it("a failed picture opens the failed frame; a step held back opens what the earlier step needs", () => {
+    const overview = rc3StepOverview(allDone({ storyboard: storyboard({ approvedCurrent: false, framesFailed: 2 }) }));
+    expect(rc3FixFor("rc3_status_storyboard_frames_failed", overview)).toEqual({ stage: 43, id: "frame:failed" });
+    expect(rc3FixFor("rc3_prereq_storyboard", overview)).toEqual({ stage: 43, id: "frame:failed" });
+    expect(rc3WhatsLeft(overview, "video").find((i) => i.step === "video")?.fix).toEqual({ stage: 43, id: "frame:failed" });
+  });
+
+  it("missing sheets open Characters & Places, also from Direction", () => {
+    expect(rc3FixFor("rc3_status_direction_sheets_first", null)).toEqual({ stage: 41, id: "sheets-missing" });
+  });
+
+  it("while a job runs there is nothing to do, so nothing to click; an unknown earlier step opens as a whole", () => {
+    expect(rc3FixFor("rc3_status_video_plan_running", null)).toBeNull();
+    expect(rc3FixFor("rc3_status_script_complete", null)).toBeNull();
+    expect(rc3FixFor("rc3_prereq_direction", null)).toEqual({ stage: 42 });
+  });
+
+  it("every place it names is marked on a page", () => {
+    const own = fs.readFileSync(path.join(process.cwd(), "src/components/Mithril/storySetup/stepStatus.ts"), "utf8");
+    const ids = new Set([...own.matchAll(/ id: "([a-z]+[-:][a-z]+)"/g)].map((m) => m[1]));
+    const marked = ["IdConverter.tsx", ...["index.tsx", "components/RunDetail.tsx", "components/DirectionSection.tsx", "components/StoryboardSection.tsx", "components/VideoSection.tsx", "steps/Rc3SheetsStep.tsx", "steps/Rc3FinalCutStep.tsx"].map((f) => `Rc3Script/${f}`)]
+      .map((f) => fs.readFileSync(path.join(process.cwd(), "src/components/Mithril", f), "utf8"))
+      .flatMap((text) => [...text.matchAll(/data-fix-(?:id|also)="([^"]+)"/g)].flatMap((m) => m[1].split(" ")));
+    expect(ids.size).toBeGreaterThan(12);
+    expect([...ids].filter((id) => !marked.includes(id))).toEqual([]);
   });
 });

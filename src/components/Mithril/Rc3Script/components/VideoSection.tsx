@@ -11,7 +11,9 @@ import { DurationPlanPanel } from "./DurationPlanPanel";
 import { VoiceGatePanel } from "./VoiceGatePanel";
 import { AlertCircle, CheckCircle, Clock, Cpu, ExternalLink, Film, ImageIcon, Loader2, PencilLine, Play, RefreshCw, ShieldCheck, Square, X, XCircle } from "lucide-react";
 import { Input, cn } from "@/ui";
-import { Disclosure, Panel, StatusDot, StatusPill, type StatusTone } from "@/features/studio/Workspace";
+import { Disclosure, FollowColumn, Panel, ReviewPanel, StatusDot, StatusPill, ToolbarRow, type StatusTone } from "@/features/studio/Workspace";
+import { requestFix } from "@/lib/nav/fixTarget";
+import { showBelow, useFixReveal } from "@/lib/nav/useFixReveal";
 import { shotLabel, shotShortLabel } from "../utils/shotLabels";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -95,7 +97,7 @@ import { ReviewContinue } from "./ReviewContinue";
 import { FramesNeedLook } from "./FramesNeedLook";
 import { VisualQaLine } from "./VisualQaLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
-import { IssueList } from "./DirectionReviewRail";
+import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3VideoPlanStatus, TranslationKey> = {
@@ -637,7 +639,14 @@ function ShotRow({
               {tryAgain ? (
                 <ClipTryAgainNotice clip={clip} testId={`clip-try-again-${shotId}`} t={t} />
               ) : status === "failed" && error ? (
-                <span className="text-status-failed">{error}</span>
+                <span className="flex flex-col items-center gap-3">
+                  <span className="text-status-failed">{error}</span>
+                  {typeof clip?.error === "object" && clip.error?.code === "BUDGET_REACHED" && (
+                    <Button variant="outline" size="sm" onClick={() => requestFix({ stage: 44, id: "plan-cost-limit" })}>
+                      {t("rc3_video_limit_change")}
+                    </Button>
+                  )}
+                </span>
               ) : (
                 t(CLIP_STATUS_KEYS[status])
               )}
@@ -1335,6 +1344,16 @@ function PlanDetail({
     waiting: { icon: Clock, className: "bg-surface-overlay text-ink-muted", tone: "neutral", key: "rc3_video_state_waiting" },
   };
   const progress = overallClipProgress(counts, jobs.length);
+  // "2 clips could not be made", clicked anywhere in the studio, opens the first such clip here.
+  useFixReveal((id) => {
+    const at = (state: ClipState) => shotIds.find((shotId) => clipState(shotId) === state);
+    if (!id.startsWith("clip:")) return;
+    const shotId = id === "clip:failed" ? at("failed") : id === "clip:changed" ? at("review") : firstOpen;
+    if (!shotId) return false;
+    setOpenShotId(shotId);
+  });
+  // Nothing here asks for an action: the results fold to one line and the clips come first.
+  const reviewIsQuiet = !plan.error && plan.planChecks.length === 0 && plan.status !== "review" && (plan.planWarnings?.length ?? 0) === 0;
   const metaLabel = "text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle";
 
   return (
@@ -1438,8 +1457,8 @@ function PlanDetail({
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-x-10 gap-y-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <div className={metaLabel}>{t("rc3_video_cost")}</div>
             <div className="text-sm text-ink-muted">
               {t("rc3_video_cap")}: <span className="font-mono text-xs text-ink">${plan.budgetUsd.toFixed(2)}</span>{" "}
@@ -1466,7 +1485,7 @@ function PlanDetail({
               />
             )}
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <div className={metaLabel}>{t("rc3_video_length")}</div>
             {total != null ? (
               <div className="text-sm text-ink-muted">
@@ -1482,7 +1501,7 @@ function PlanDetail({
               <div className="text-sm text-ink-subtle">—</div>
             )}
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <div className={metaLabel}>{t("rc3_video_aspect")}</div>
             <div className="text-sm text-ink-muted">
               <span className="font-mono text-xs text-ink">{plan.aspectRatio}</span>
@@ -1551,7 +1570,23 @@ function PlanDetail({
       />
 
       {/* Review: problems, warnings, waivers and the way past a review */}
-      <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
+      <ReviewPanel
+        title={t("rc3_ws_checks")}
+        icon={ShieldCheck}
+        quiet={reviewIsQuiet}
+        aside={
+          !reviewIsQuiet ? undefined : plan.issues.length > 0 ? (
+            <span className="text-[12px] font-medium text-status-draft">{interpolate(t("rc3_review_notes_count"), { n: plan.issues.length })}</span>
+          ) : (
+            plan.plan && (
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-status-completed">
+                <CheckCircle className="size-3.5" aria-hidden />
+                {t("rc3_review_clear_short")}
+              </span>
+            )
+          )
+        }
+      >
         <div className="space-y-4">
           {plan.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
@@ -1564,13 +1599,10 @@ function PlanDetail({
             (plan.planChecks.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_video_checks")}</h5>
-                <ul className="flex flex-wrap gap-1.5">
-                  {plan.planChecks.map((code) => (
-                    <li key={code} className="rounded-lg border border-status-failed/25 bg-status-failed/10 px-2 py-1 font-mono text-xs text-status-failed">
-                      {code}
-                    </li>
-                  ))}
-                </ul>
+                <div className="rounded-xl border border-status-failed/25 bg-status-failed/10 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+                  <p>{interpolate(t("rc3_video_check_errors_plain"), { n: plan.planChecks.length })}</p>
+                  <TechnicalDetails label={t("rc3_state_review_details")}>{plan.planChecks.join(" · ")}</TechnicalDetails>
+                </div>
               </section>
             ) : (
               <p className="flex items-center gap-2 text-sm font-medium text-status-completed">
@@ -1594,7 +1626,7 @@ function PlanDetail({
               {interpolate(t("rc3_video_over_target"), { total: total ?? 0, target: target ?? 0 })}
             </p>
           )}
-          <IssueList title={t("rc3_video_issues")} issues={plan.issues} />
+          <IssueList title={t("rc3_video_issues")} issues={plan.issues} onOpenShot={setOpenShotId} />
           <ReviewContinue
             kind="video"
             status={plan.status}
@@ -1609,10 +1641,10 @@ function PlanDetail({
             testId="plan-review"
           />
         </div>
-      </Panel>
+      </ReviewPanel>
 
       {/* Timing, voices and lines */}
-      <div className="space-y-4 text-sm text-ink-muted">
+      <div className="space-y-4 text-sm text-ink-muted empty:hidden">
         <DurationPlanPanel duration={plan.duration} />
         <VoiceGatePanel projectId={projectId} runId={run.id} gate={plan.voiceGate} />
         {/* Audit P2.2 (UX-13): names, never raw ids; a child and an adult stay apart. */}
@@ -1661,7 +1693,10 @@ function PlanDetail({
                         aria-pressed={active}
                         aria-label={`${shotLabel(t, shotId)}, ${t(badge.key)}`}
                         title={shotId}
-                        onClick={() => setOpenShotId(shotId)}
+                        onClick={() => {
+                          setOpenShotId(shotId);
+                          showBelow("clip:open");
+                        }}
                         className={cn(
                           "group relative block aspect-video w-full overflow-hidden rounded-2xl border bg-black/50 outline-none transition-[border-color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/60",
                           active ? "border-brand-strong shadow-[0_0_0_2px_rgb(var(--m-brand-strong)/0.45)]" : "border-line hover:border-white/25"
@@ -1697,7 +1732,8 @@ function PlanDetail({
             </nav>
 
             {/* The open clip. Every clip stays mounted (as before); only the open one is shown. */}
-            <ul className="min-w-0 xl:sticky xl:top-[var(--ws-sticky-top,0px)] xl:max-h-[calc(100vh-16rem)] xl:overflow-y-auto xl:overscroll-contain xl:rounded-3xl [scrollbar-color:rgb(255_255_255/0.15)_transparent] [scrollbar-width:thin]">
+            <FollowColumn from="xl" data-fix-also="clip:open clip:changed clip:failed">
+              <ul className="min-w-0">
               {jobs.map((job) => {
                 const shotId = job.shot_ids[0];
                 return (
@@ -1735,6 +1771,7 @@ function PlanDetail({
                 );
               })}
             </ul>
+            </FollowColumn>
           </div>
 
           {((editable && plan.edited) || (plan.edits?.length ?? 0) > 0) && (
@@ -1942,9 +1979,9 @@ export function VideoSection({
 
   return (
     <section className="space-y-5" data-testid="video-section">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-surface-raised/30 px-5 py-3.5 shadow-card">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h4 className="text-small font-semibold text-ink">{t("rc3_video_title")}</h4>
+      <ToolbarRow>
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h4 className="text-small font-medium text-ink-muted">{t("rc3_video_title")}</h4>
           {plans.length > 0 && (
             <div role="group" aria-label={t("rc3_video_list")} className="flex flex-wrap gap-1.5">
               {plans.map((plan, index) => {
@@ -1977,7 +2014,8 @@ export function VideoSection({
             <span
               id="video-cap-reason"
               role="status"
-              className={cn("text-sm", plans.length === 0 ? "text-status-draft" : "text-ink-subtle")}
+              // With a plan already there it is only a hint: said to the field itself, not a line of the toolbar.
+              className={cn("text-sm", plans.length === 0 ? "text-status-draft" : "sr-only")}
               data-testid="video-cap-reason"
             >
               {/* With a plan already there, a second one is optional: a hint, not a warning. */}
@@ -2016,7 +2054,7 @@ export function VideoSection({
             {submitting ? t("rc3_video_building") : t("rc3_video_build")}
           </Button>
         </div>
-      </div>
+      </ToolbarRow>
 
       {notReady.length > 0 && (
         <FramesNeedLook

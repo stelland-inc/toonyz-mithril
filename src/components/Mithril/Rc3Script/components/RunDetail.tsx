@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BadgeCheck, BookOpen, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
-import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
+import { Disclosure, DocumentView, FollowColumn, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -44,7 +44,6 @@ import { DirectionSection } from "./DirectionSection";
 import { DurationAdviceNote } from "./DurationAdviceNote";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
-import { NextBlockedNote } from "../../StudioChrome";
 import { scenesOf } from "../utils/screenplay";
 import { IssueList } from "./DirectionReviewRail";
 
@@ -88,9 +87,8 @@ interface RunDetailProps {
   /** #1030 R8: open the beat editor on this beat ("Shorten the line" from the video step). */
   focusBeatId?: string | null;
   onFocusDone?: () => void;
-  /** #1070, workspace only: the Next button under the approval, and why it is off. */
-  onNext?: () => void;
-  nextBlockedReason?: string | null;
+  /** The part's drafts, beside the document (workspace layout). */
+  drafts?: ReactNode;
   /**
    * #1091: the toolbar's "Write script" action, offered on checks only a new script clears (workspace), and #1093 on a
    * blocked run's panel (both layouts).
@@ -114,8 +112,7 @@ export function RunDetail({
   banner,
   focusBeatId = null,
   onFocusDone,
-  onNext,
-  nextBlockedReason = null,
+  drafts,
   onRunAgain,
   runAgainDisabled = false,
 }: RunDetailProps) {
@@ -373,15 +370,15 @@ export function RunDetail({
       )}
     </>
   );
-  const callsDisclosure = (className?: string, listClassName?: string) =>
+  const callsDisclosure = () =>
     run.calls.length > 0 || run.model ? (
-      <Disclosure title={t("rc3_script_calls")} icon={Cpu} className={className}>
+      <Disclosure title={t("rc3_script_calls")} icon={Cpu}>
         {run.model && (
           <p className="border-b border-line px-5 py-3 text-xs text-ink-subtle">
             {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
           </p>
         )}
-        <ul className={cn("divide-y divide-line text-sm text-ink-muted", listClassName)}>
+        <ul className={"divide-y divide-line text-sm text-ink-muted"}>
           {run.calls.map((call) => {
             const url = rc3CallUrl(call.s3Key);
             return (
@@ -455,9 +452,9 @@ export function RunDetail({
 
     return (
       <>
-        {/* The document: header and tabs stay, the text or the lines scroll. */}
+        {/* The document, as long as it is: the page scrolls, never the card. */}
         <section
-          className="flex min-w-0 flex-col rounded-3xl border border-line bg-surface-raised/40 shadow-card [grid-area:center] xl:min-h-0 xl:overflow-hidden"
+          className="flex min-w-0 flex-col rounded-3xl border border-line bg-surface-raised/40 shadow-card [grid-area:center]"
           data-testid="script-editor"
         >
           <div className="shrink-0 space-y-4 border-b border-line px-5 py-4">
@@ -487,16 +484,14 @@ export function RunDetail({
           </div>
           {(blockedPanel || failedPanel) && (
             // #1093, #1100: the "no script" body, for a blocked run's panel and a failed or stopped run's.
-            <div className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none" data-testid="script-blocked-scroll">
+            <div className="flex-1 space-y-4 px-5 py-5" data-testid="script-blocked-scroll">
               {blockedPanel}
               {failedPanel}
             </div>
           )}
           {run.views && (
             <div
-              // One scroll for the document at every width: bounded by the screen below xl too, so a long script never
-              // makes the page itself long; from xl the column's height bounds it.
-              className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none"
+              className="flex-1 space-y-4 px-5 py-5"
               data-testid="script-editor-scroll"
             >
               {config?.fidelityContract && projectId && (
@@ -529,11 +524,12 @@ export function RunDetail({
               )}
             </div>
           )}
-          {/* #1070: the decision stays under the document, outside its scroll. */}
+          {/* #1070: the decision belongs to the document and stays in reach while any of it is on screen. */}
           {run.views && (
             <div
-              className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t border-line px-5 py-4"
+              className="sticky bottom-[var(--studio-bottom-inset,0px)] z-20 shrink-0 space-y-3 rounded-b-3xl border-t border-line px-5 py-4 [background:rgb(var(--m-surface)/0.94)] backdrop-blur-xl"
               data-testid="script-approval-footer"
+              data-fix-id="script-approve"
             >
               {workspaceView === "review" ? (
                 <>
@@ -576,15 +572,6 @@ export function RunDetail({
                     </div>
                   )}
                   {approvalBody}
-                  {onNext && (
-                    <div className="flex flex-wrap items-center justify-end gap-3">
-                      <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
-                      <Button className="h-10 gap-1" variant="secondary" onClick={onNext} disabled={Boolean(nextBlockedReason)}>
-                        {t("mithril_next")}
-                        <ChevronRight className="h-4 w-4" aria-hidden />
-                      </Button>
-                    </div>
-                  )}
                 </>
               ) : (
                 (approvedLine ?? (
@@ -601,18 +588,18 @@ export function RunDetail({
           )}
         </section>
 
-        {/* Review and what the model did: one scroll for the column. */}
-        <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
+        {/* Review, drafts and what the model did: they follow the reading without a scroll of their own. */}
+        <FollowColumn className="flex flex-col gap-4 [grid-area:right]" role="complementary" data-testid="script-review-column">
           {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
           {durationNote}
           {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
           {showsStoryPlanPanel(run.narrativePlan) && (
-            <Panel title={t("rc3_story_plan_title")} icon={BookOpen} className="xl:shrink-0">
+            <Panel title={t("rc3_story_plan_title")} icon={BookOpen}>
               <StoryPlanSummary plan={run.narrativePlan} check={run.narrativeCheck} scriptDigest={run.views?.scriptDigest} />
             </Panel>
           )}
           {hasChecks && (
-            <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
+            <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} bodyClassName="space-y-4">
               <ReviewSummary counts={counts} noScript={Boolean(blocked)} />
               <ReviewList items={reviewItems} onGoToBeat={goToBeat} actions={checkCardsActions} />
               {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
@@ -629,8 +616,9 @@ export function RunDetail({
             </Panel>
           )}
 
-          {callsDisclosure("xl:shrink-0", "max-h-72 overflow-y-auto")}
-        </aside>
+          {drafts}
+          {callsDisclosure()}
+        </FollowColumn>
       </>
     );
   }

@@ -2,7 +2,7 @@
 
 import { singleClipVoice } from '../../services/firestore/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle, Clapperboard, Download, Film, History, Loader2, Scissors } from 'lucide-react';
+import { ArrowRight, CheckCircle, Clapperboard, Download, Film, History, Loader2, Scissors } from 'lucide-react';
 import { Input, cn } from '@/ui';
 import { Panel, WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Workspace';
 
@@ -426,6 +426,8 @@ interface FinalCutProps {
   legacyVideoUrl?: string | null;
   /** Show the chain an approval was made from (sets the step's picks). */
   onOpenChain?: (ids: { runId: string; directionId: string; storyboardId: string; planId: string }) => void;
+  /** To the Video step, where a left-out shot gets its clip. */
+  onGoVideo?: () => void;
 }
 
 /** The cut of one plan: warnings, the timeline, export, and the cuts made so far. */
@@ -445,6 +447,7 @@ function FinalCut({
   directionSeq = {},
   legacyVideoUrl = null,
   onOpenChain,
+  onGoVideo,
 }: FinalCutProps) {
   // Audit P1.5 (DUR-05): with the duration planner, the plan fits the target; speed stays 1x.
   const speedLocked = Boolean(useRc3Config()?.durationPlanner);
@@ -805,32 +808,37 @@ function FinalCut({
         }
       : null;
 
+  const approvalPanel = (
+    <Rc3FinalApprovalPanel
+      approval={finalApproval}
+      changes={finalOfPart.changes}
+      madeFrom={madeFrom}
+      shotNumberOf={(id) => shotNumber(chain?.storyboard ?? storyboard, id)}
+      parts={partChips}
+      legacy={legacy}
+      onOpenChain={
+        finalApproval && onOpenChain
+          ? () =>
+              onOpenChain({
+                runId: finalApproval.cut.runId,
+                directionId: finalApproval.cut.directionId,
+                storyboardId: finalApproval.cut.storyboardId,
+                planId: finalApproval.cut.planId,
+              })
+          : undefined
+      }
+      onWithdraw={async () => {
+        const result = await withdrawFinalApproval({ projectId, partIndex });
+        if (result.success) setClearedVideoUrl(legacyVideoUrl);
+        return result;
+      }}
+    />
+  );
+
   return (
     <div className="space-y-5">
-      <Rc3FinalApprovalPanel
-        approval={finalApproval}
-        changes={finalOfPart.changes}
-        madeFrom={madeFrom}
-        shotNumberOf={(id) => shotNumber(chain?.storyboard ?? storyboard, id)}
-        parts={partChips}
-        legacy={legacy}
-        onOpenChain={
-          finalApproval && onOpenChain
-            ? () =>
-                onOpenChain({
-                  runId: finalApproval.cut.runId,
-                  directionId: finalApproval.cut.directionId,
-                  storyboardId: finalApproval.cut.storyboardId,
-                  planId: finalApproval.cut.planId,
-                })
-            : undefined
-        }
-        onWithdraw={async () => {
-          const result = await withdrawFinalApproval({ projectId, partIndex });
-          if (result.success) setClearedVideoUrl(legacyVideoUrl);
-          return result;
-        }}
-      />
+      {/* An approved video comes first; with none yet, the work does, and the approval waits below the exports. */}
+      {(finalApproval || legacy) && approvalPanel}
 
       {/* The episode at a glance, and the export */}
       <section className="flex flex-wrap items-center gap-3 rounded-3xl border border-line bg-surface-raised/30 px-5 py-4 shadow-card">
@@ -863,6 +871,35 @@ function FinalCut({
             </span>
           )
         )}
+        {cut.timelineClips.length > 0 && (
+          <div className="flex items-center gap-2 text-xs" data-testid="timeline-save-state" data-state={saveState}>
+            {saveState === 'saving' && (
+              <span className="inline-flex items-center gap-1.5 text-ink-subtle">
+                <Loader2 size={12} className="animate-spin" aria-hidden />
+                {t('rc3_cut_timeline_saving')}
+              </span>
+            )}
+            {saveState === 'saved' && (
+              <span className="inline-flex items-center gap-1.5 text-ink-subtle">
+                <CheckCircle size={12} aria-hidden />
+                {t('rc3_cut_timeline_saved')}
+              </span>
+            )}
+            {saveState === 'error' && (
+              <span className="inline-flex items-center gap-1.5 text-status-failed">
+                {t('rc3_cut_timeline_save_failed')} ·
+                <button
+                  type="button"
+                  className="underline underline-offset-2 hover:text-ink"
+                  onClick={() => latestEditRef.current && void saveTimeline(latestEditRef.current)}
+                  data-testid="timeline-save-retry"
+                >
+                  {t('rc3_cut_timeline_save_retry')}
+                </button>
+              </span>
+            )}
+          </div>
+        )}
         {clipsCount > 0 && (
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <span data-testid="cut-captions" className="inline-flex items-center gap-2">
@@ -876,7 +913,7 @@ function FinalCut({
               onStop={cancelJob}
               testId="cut-stop"
             />
-            <Button onClick={() => setDialogOpen(true)} disabled={!canExport} className="h-10 gap-2 px-5">
+            <Button data-fix-id="final-export" onClick={() => setDialogOpen(true)} disabled={!canExport} className="h-10 gap-2 px-5">
               {running ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               {runningCut
                 ? interpolate(t('rc3_cut_exporting'), { percent: Math.round(runningCut.progress * 100) })
@@ -892,11 +929,30 @@ function FinalCut({
           data-testid="cut-notes"
         >
           {cut.leftOut.length > 0 && (
-            <p>{interpolate(t('rc3_cut_left_out'), { shots: cut.leftOut.map((l) => `#${l.number}`).join(', ') })}</p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="min-w-0 flex-1">{interpolate(t('rc3_cut_left_out'), { shots: cut.leftOut.map((l) => `#${l.number}`).join(', ') })}</p>
+              {onGoVideo && (
+                <Button size="sm" variant="outline" onClick={onGoVideo}>
+                  {t('rc3_step_make_video_go')}
+                  <ArrowRight aria-hidden className="size-3.5" />
+                </Button>
+              )}
+            </div>
           )}
-          {noteLines.map((line) => (
-            <p key={line.key}>{line.text}</p>
-          ))}
+          {noteLines.length > 2 ? (
+            <details>
+              <summary className="cursor-pointer select-none rounded outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60">
+                {interpolate(t('rc3_cut_notes_count'), { n: noteLines.length })}
+              </summary>
+              <ul className="grid gap-x-6 gap-y-1 pt-2 text-ink-muted lg:grid-cols-2">
+                {noteLines.map((line) => (
+                  <li key={line.key}>{line.text}</li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            noteLines.map((line) => <p key={line.key}>{line.text}</p>)
+          )}
         </div>
       )}
 
@@ -909,17 +965,6 @@ function FinalCut({
         </div>
       ) : (
         <>
-          <Rc3MusicPanel
-            enabled={musicEnabled}
-            tracks={musicTracks}
-            pickedTrackId={music?.trackId ?? null}
-            running={musicJobRunning}
-            timelineSec={timelineSec}
-            onToggle={handleMusicToggle}
-            onNewTrack={() => void startTrack()}
-            onUse={(trackId) => void planMusic({ trackId })}
-            onCancel={cancelMusicJob}
-          />
           <ExportDialog
             open={dialogOpen}
             isExporting={submitting}
@@ -952,33 +997,6 @@ function FinalCut({
               {interpolate(t('rc3_cut_timeline_reset'), { shots: resetLabels.join(', ') })}
             </p>
           )}
-          <div className="flex min-h-5 items-center justify-end gap-2 text-xs" data-testid="timeline-save-state" data-state={saveState}>
-            {saveState === 'saving' && (
-              <span className="inline-flex items-center gap-1.5 text-ink-subtle">
-                <Loader2 size={12} className="animate-spin" aria-hidden />
-                {t('rc3_cut_timeline_saving')}
-              </span>
-            )}
-            {saveState === 'saved' && (
-              <span className="inline-flex items-center gap-1.5 text-ink-subtle">
-                <CheckCircle size={12} aria-hidden />
-                {t('rc3_cut_timeline_saved')}
-              </span>
-            )}
-            {saveState === 'error' && (
-              <span className="inline-flex items-center gap-1.5 text-status-failed">
-                {t('rc3_cut_timeline_save_failed')} ·
-                <button
-                  type="button"
-                  className="underline underline-offset-2 hover:text-ink"
-                  onClick={() => latestEditRef.current && void saveTimeline(latestEditRef.current)}
-                  data-testid="timeline-save-retry"
-                >
-                  {t('rc3_cut_timeline_save_retry')}
-                </button>
-              </span>
-            )}
-          </div>
           <section className="overflow-hidden rounded-3xl border border-line bg-black/50 p-4 shadow-card [&_.aspect-video]:mx-auto [&_.aspect-video]:max-w-[min(100%,calc((100vh_-_22rem)*16/9))]">
             <VideoTimelineEditor
               key={`${seedKey}:${putBacks}`}
@@ -989,11 +1007,22 @@ function FinalCut({
               musicUrl={musicEnabled && pickedTrack?.status === 'completed' ? pickedTrack.audioUrl : null}
             />
           </section>
+          <Rc3MusicPanel
+            enabled={musicEnabled}
+            tracks={musicTracks}
+            pickedTrackId={music?.trackId ?? null}
+            running={musicJobRunning}
+            timelineSec={timelineSec}
+            onToggle={handleMusicToggle}
+            onNewTrack={() => void startTrack()}
+            onUse={(trackId) => void planMusic({ trackId })}
+            onCancel={cancelMusicJob}
+          />
         </>
       )}
 
       {(latest || earlier.length > 0) && (
-        <Panel title={t('rc3_cut_exports_title')} icon={History}>
+        <Panel data-fix-id="final-exports" title={t('rc3_cut_exports_title')} icon={History}>
           <div className="space-y-3">
             {latest && (
               <div className="space-y-2">
@@ -1016,6 +1045,8 @@ function FinalCut({
           </div>
         </Panel>
       )}
+
+      {!finalApproval && !legacy && approvalPanel}
     </div>
   );
 }
@@ -1117,6 +1148,10 @@ export default function Rc3FinalCutStep() {
           directionSeq={up.directionSeq}
           legacyVideoUrl={step.finalVideoUrl ?? null}
           onOpenChain={(ids) => step.setRc3Selection(ids)}
+          onGoVideo={() => {
+            const videoStage = step.stageIdOf('rc3-video');
+            if (videoStage !== undefined) step.goToStage(videoStage);
+          }}
         />
       )}
       {step.projectId && (

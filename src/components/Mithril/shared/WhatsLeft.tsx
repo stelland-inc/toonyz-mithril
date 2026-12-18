@@ -63,7 +63,7 @@ export function WhatsLeft({
           <p className="text-sm font-semibold">{t("whats_left_title")}</p>
           <p className="mt-0.5 text-xs text-ink-subtle">{t("whats_left_hint")}</p>
         </div>
-        <ol className="m-scroll max-h-[22rem] overflow-y-auto p-2" data-testid="whats-left-list">
+        <ol className="p-2" data-testid="whats-left-list">
           {items.map((item) => {
             const reason = item.params ? interpolate(t(item.reason), item.params) : t(item.reason);
             return (
@@ -86,7 +86,7 @@ export function WhatsLeft({
                   </span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-ink-subtle">{reason}</span>
                 </span>
-                {item.current ? (
+                {item.current && (item.done || !item.fix) ? (
                   <span className="shrink-0 self-center text-[11px] font-medium text-brand-strong">{t("whats_left_here")}</span>
                 ) : (
                   !item.done && (
@@ -94,11 +94,11 @@ export function WhatsLeft({
                       type="button"
                       onClick={() => {
                         setOpen(false);
-                        requestFix({ stage: item.stage });
+                        requestFix(item.fix ?? { stage: item.stage });
                       }}
                       className="flex shrink-0 items-center gap-1 self-center rounded-lg border border-line px-2 py-1 text-[11px] font-medium text-ink-muted outline-none transition-colors hover:border-brand/50 hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-strong/70"
                     >
-                      {t("whats_left_open")}
+                      {t(item.current ? "whats_left_show" : "whats_left_open")}
                       <ArrowRight className="size-3" aria-hidden />
                     </button>
                   )

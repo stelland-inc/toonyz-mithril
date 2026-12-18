@@ -26,7 +26,7 @@ export default function Rc3VideoStep() {
   }
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
-      <WorkspaceToolbar>
+      <WorkspaceToolbar slot>
       <WorkspaceTitle icon={Film} title={t('rc3_video_step_title')} />
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"

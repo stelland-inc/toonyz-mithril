@@ -39,6 +39,12 @@ describe('fix targets (handoff 4.4)', () => {
     expect(revealNow('sheet:C', document, shown)).toBe(false);
   });
 
+  it('finds a place that answers to several ids', () => {
+    document.body.innerHTML = '<div data-fix-also="frame:open frame:failed" tabindex="-1"></div>';
+    expect(revealNow('frame:failed', document, shown)).toBe(true);
+    expect(revealNow('frame', document, shown)).toBe(false);
+  });
+
   it('waits for a target that renders later, asking the step to open its tab meanwhile', async () => {
     const asked: string[] = [];
     const off = onFixReveal((id) => {

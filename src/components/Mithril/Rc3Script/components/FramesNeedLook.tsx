@@ -99,8 +99,7 @@ export function FramesNeedLook({
         <AlertTriangle className="size-4 shrink-0" aria-hidden />
         {interpolate(t("rc3_video_frames_need_look"), { n: String(notReady.length) })}
       </p>
-      {/* A whole storyboard can be listed here: it scrolls, so the button under it stays in view. */}
-      <ul className="max-h-56 space-y-1.5 overflow-y-auto overscroll-contain" tabIndex={notReady.length > 8 ? 0 : undefined}>
+      <ul className="grid gap-x-6 gap-y-1.5 lg:grid-cols-2">
         {notReady.map((shot) => (
           <li key={shot.shotId} className="flex flex-wrap gap-x-2 text-ink">
             <span className="font-medium">{shotLabel(t, shot.shotId)}</span>
