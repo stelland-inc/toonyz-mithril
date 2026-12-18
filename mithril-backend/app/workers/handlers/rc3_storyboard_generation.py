@@ -41,12 +41,14 @@ from app.core import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts import rc3_place_plan_blocks as place_plan_blocks
 from app.prompts import rc3_shot_facts as facts_prompts
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_shot_intent
 from app.prompts.rc3_templates import storyboard_template
 from app.providers.llm import get_llm_provider
 from app.services import rc3_places as rc3_places_service
+from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
@@ -369,6 +371,14 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             template = facts_prompts.door_block(template)
             if rc3_door_hands_off.in_facts(payload.get("shot_facts")):
                 template = facts_prompts.hands_off(template)  # hands off the door: what blocked_with means
+        # The place plan: each shot's facts say where its camera stands and what it sees, so the text and the drawing agree.
+        if settings.rc3_place_plan_enabled and settings.rc3_world_model_enabled and payload.get("shot_facts"):
+            placed = await rc3_world_model_service.camera_facts(
+                runs, project_id, direction_doc, run.get("script"), payload["shot_facts"],
+                (storyboard_doc.get("imageSettings") or {}).get("aspectRatio") or rc3_storyboard.DEFAULT_ASPECT)
+            if any("camera_place" in entry for entry in placed):
+                payload = {**payload, "shot_facts": placed}
+                template = place_plan_blocks.storyboard(template)
         # G5 (rc4_shot_intent_enabled): the moments Direction says must land, shot by shot, with their block, last. No
         # reading on the direction: nothing is sent.
         if settings.rc4_shot_intent_enabled and (intent := rc3_key_shots.shot_intent(direction_doc)):

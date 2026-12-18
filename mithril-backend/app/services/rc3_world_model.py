@@ -96,6 +96,33 @@ def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any
         return {"ok": False, "trace": {"ok": False, "reason": "WORLD_ERROR", "error": f"{type(exc).__name__}: {exc}"}}
 
 
+async def camera_facts(runs: Any, project_id: str, direction_doc: dict[str, Any], script: dict[str, Any] | None,
+                       facts: list[dict[str, Any]], aspect_ratio: Any) -> list[dict[str, Any]]:
+    """The shots' facts with ``camera_place`` (``rc3_world_model.camera_words``) at each planned place, so the frame's
+    text and its drawing speak of one camera: 05 wrote "inside the front door" for a frame whose plan looked in from the
+    corridor, and the picture followed the words (paid test 2026-12-19, S04_SH02). A shot without a plan is as given."""
+    scenes = {s.get("scene_id"): s.get("location_ref") for s in (script or {}).get("scenes") or [] if isinstance(s, dict)}
+    places = {s.get("shot_id"): scenes.get(s.get("scene_id"))
+              for s in (direction_doc.get("direction") or {}).get("shots") or [] if isinstance(s, dict)}
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    records: dict[Any, dict[str, Any] | None] = {}
+    out = []
+    for entry in facts:
+        shot_id = entry.get("shot_id")
+        place = places.get(shot_id)
+        if place and place not in records:
+            records[place] = await record_for(runs, project_id, [f"BG:{place}"])
+        record = records.get(place)
+        if record and wm.planned(record):
+            made = plan_only(direction_doc, shot_id, record,
+                             rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=True), aspect_ratio)
+            if made["ok"]:
+                entry = {**entry, "camera_place": wm.camera_words(record, made["plan"])}
+        out.append(entry)
+    return out
+
+
 async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], shot_id: str,
                   asset_ids: list[Any], references: list[dict[str, Any]], handoff: dict[str, Any] | None,
                   aspect_ratio: Any, download: Any, *, guide: bool,

@@ -1209,6 +1209,25 @@ def _compass(yaw: float) -> str:
         int(((yaw % 360) + 22.5) // 45) % 8]
 
 
+def camera_words(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+    """Where a shot's camera stands, in a few words for the one who writes the frame's text: its room, whom it looks at,
+    the doorway it looks through, and what it sees behind them, left to right."""
+    rooms, cam, seen = _rooms(record), plan["camera"], plan["view"]
+
+    def room(key: Any) -> str:
+        return _the(str((rooms.get(str(key)) or {}).get("label") or key))
+
+    toward = plan["placed"].get(next((e for e, p in plan["placed"].items() if p["name"] == plan.get("lookingAt")), ""))
+    out: dict[str, Any] = {"stands_in": room(cam["room"])}
+    if plan.get("lookingAt"):
+        out["looks_at"] = plan["lookingAt"]
+    if toward and toward["room"] != cam["room"]:
+        door = next((it for it in seen["items"] if it["kind"] == "opening" and toward["room"] in (it.get("rooms") or [])), None)
+        out["looks_through"] = f"{_the(door['label']) if door else 'the doorway'} into {room(toward['room'])}"
+    out["sees"] = [it["label"] for it in seen["items"] if it["kind"] in ("opening", "object") and not it.get("doorOf")]
+    return out
+
+
 def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     """The WORLD and SCALE blocks for the request (in place of SET): where the camera stands and looks, what is in
     view left to right (and through which opening), what is behind it, rooms with no picture, and the sizes."""

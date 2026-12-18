@@ -76,3 +76,38 @@ def test_a_door_nobody_stands_at_says_nothing():
                                                         {"door": "gate", "blocked_by": "Eunho"}], "camera": None}}]
     assert rc3_handoff_carry.without_nobody(facts) == [{"shot_id": "S", "start_frame": {
         "doors": [{"door": "front door"}, {"door": "gate", "blocked_by": "Eunho"}], "camera": None}}]
+
+
+# --- the frame's writer is told the same camera --------------------------------------------------------------------------
+
+
+def test_the_writer_is_told_where_the_camera_stands_and_what_it_sees():
+    rec, given = shot(gaze="CE")
+    words = wm.camera_words(rec, wm.shot_plan(rec, given))
+    rooms = {r["roomId"]: wm._the(r["label"]) for r in rec["rooms"]}
+    assert words["stands_in"] == rooms["X_CORRIDOR"] and words["looks_at"] == "Narin"
+    assert words["looks_through"].endswith(f"into {rooms[HOME]}")
+    inside = wm.camera_words(rec, wm.shot_plan(rec, shot(door="closed")[1]))
+    assert inside["stands_in"] == rooms[HOME] and "looks_through" not in inside
+
+
+@pytest.mark.asyncio
+async def test_only_shots_at_a_planned_place_get_it(monkeypatch):
+    from app.services import rc3_world_model as service
+
+    rec, given = shot(gaze="CE")
+    records = {f"BG:{HOME}": rec, "BG:L_OTHER": {**rec, "madeBy": "someone"}}
+
+    async def record_for(runs, project_id, asset_ids):
+        return records.get(asset_ids[0])
+
+    monkeypatch.setattr(service, "record_for", record_for)
+    monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", lambda *a, **k: None)
+    monkeypatch.setattr(service, "plan_only", lambda doc, shot_id, record, facts, aspect: (
+        {"ok": True, "plan": wm.shot_plan(record, given)} if shot_id != "S3" else {"ok": False, "trace": {}}))
+    script = {"scenes": [{"scene_id": "A", "location_ref": HOME}, {"scene_id": "B", "location_ref": "L_OTHER"}]}
+    doc = {"direction": {"shots": [{"shot_id": s, "scene_id": c} for s, c in (("S1", "A"), ("S2", "B"), ("S3", "A"))]}}
+    facts = [{"shot_id": s, "start_frame": {}} for s in ("S1", "S2", "S3")]
+    told = await service.camera_facts(None, "p", doc, script, facts, "16:9")
+    assert ["camera_place" in t for t in told] == [True, False, False]
+    assert told[1:] == facts[1:] and "camera_place" not in facts[0]
