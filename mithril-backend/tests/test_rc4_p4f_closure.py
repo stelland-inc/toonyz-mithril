@@ -175,6 +175,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
     W + "rc3_cut_generation.py::_seams": (STRUCTURAL, None, "transitions"),
     C + "rc4_cut_joins.py::scene_dips": (STRUCTURAL, None, "transitions, a scene's place and time of day"),
+    C + "rc3_duration.py::glances": (STRUCTURAL, None, "transitions"),
     C + "rc4_cut_joins.py::seams": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
     W + "rc3_direction_generation.py::_find_watchers": (STRUCTURAL, None, "W1 timelines: the dream watchers (CD-104)"),

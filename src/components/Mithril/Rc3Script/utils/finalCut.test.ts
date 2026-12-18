@@ -84,6 +84,23 @@ describe('rc3TimelineClips (#1017)', () => {
     expect(cut.videoKeyByShot).toEqual({ SH1: 'k/SH1.mp4', SH2: 'k/SH2.mp4' });
   });
 
+  it('opens a glance at its planned time on screen, never before its last moment (Steps 6-7 audit, gap 6)', () => {
+    const shots = (['SH1', 'SH2', 'SH4'] as const).map((shotId) => ({
+      shotId, kind: shotId === 'SH1' ? 'dialogue' : 'action', renderSec: 4, onScreenSec: 2,
+    }));
+    const planned = { ...plan, duration: { shots } } as unknown as typeof plan;
+    const ends = (clips: Rc3Clip[]) =>
+      rc3TimelineClips({ plan: planned, clips, frames, storyboard, direction, script: run.script }).timelineClips.map((c) => c.trimOut);
+    expect(ends([clip('SH1'), clip('SH2'), clip('SH4')])).toEqual([5, 2, 2]); // SH1 speaks
+    const answers = [{ id: 'q1', answer: 'yes', seconds: 3.1 }, { id: 'q2', answer: 'no', seconds: 4.5 }];
+    expect(ends([clip('SH2', { visualQa: { media: 'clip', model: 'm', level: 'ok', answers } })])).toEqual([3.6]);
+    expect(ends([clip('SH2', { spokenLine: 'C_A\thi' })])).toEqual([5]);
+    expect(ends([clip('SH2'), clip('SH4', { chainedFrom: 'SH2' })])).toEqual([5, 2]); // SH4 goes on from its last picture
+    const history = [{ videoKey: 'k/old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: null, drawnAt: null }];
+    expect(ends([clip('SH2', { chosenVideoKey: 'k/old.mp4', history })])).toEqual([5]); // nobody timed the older draw
+    expect(build([clip('SH2')]).timelineClips[0].trimOut).toBe(5); // a plan without the times
+  });
+
   it('uses the chosen older draw, with that draw’s own url and key', () => {
     const history = [{ videoKey: 'k/old.mp4', videoUrl: 'https://cdn/old.mp4', taskId: null, costUsd: null, drawnAt: null }];
     const cut = build([clip('SH1', { chosenVideoKey: 'k/old.mp4', history })]);

@@ -96,6 +96,33 @@ function jobDialogueBeats(
   return out;
 }
 
+/** After the last thing that happens in a glance, before it is cut away from. */
+const GLANCE_TAIL_SEC = 0.5;
+
+/**
+ * Steps 6-7 audit, gap 6: where a glance is cut. The plan's time on screen, when that is shorter than the clip; later
+ * when something the check timed happens later. A clip that speaks, one the next clip goes on from and an older draw
+ * (nobody timed it) play whole.
+ */
+function glanceEnd(
+  shotId: string,
+  clip: Rc3Clip,
+  isCurrent: boolean,
+  plan: Rc3VideoPlan,
+  clips: Rc3Clip[],
+  duration: number
+): number {
+  const planned = plan.duration?.shots.find((s) => s.shotId === shotId);
+  if (!planned || !(planned.onScreenSec > 0) || planned.onScreenSec >= planned.renderSec) return duration;
+  if (!isCurrent || planned.kind !== 'action' || clip.spokenLine || clip.dialogueTiming?.length) return duration;
+  if (clips.some((c) => c.chainedFrom === shotId)) return duration;
+  const last = (clip.visualQa?.answers ?? []).reduce(
+    (max, a) => (a.answer === 'yes' && typeof a.seconds === 'number' ? Math.max(max, a.seconds) : max),
+    0
+  );
+  return Math.min(duration, Math.max(planned.onScreenSec, last > 0 ? last + GLANCE_TAIL_SEC : 0));
+}
+
 /**
  * Build the timeline of one video plan (#1017 D7-D11). The one place that decides which draw a
  * clip uses and what its captions say; the browser sends the result with the export.
@@ -173,7 +200,7 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
       accentColor: ACCENT_COLORS[index % ACCENT_COLORS.length],
       sourceDuration: duration,
       trimIn: 0,
-      trimOut: duration,
+      trimOut: beats.length > 0 ? duration : glanceEnd(shotId, clip, draw.isCurrent, plan, clips, duration),
     };
     if (muted.has(shotId)) timelineClip.musicMuted = true;
     if (cues.length > 0) timelineClip.captionCues = cues;

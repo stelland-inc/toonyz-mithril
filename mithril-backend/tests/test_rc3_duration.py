@@ -153,3 +153,51 @@ async def test_the_plan_stage_records_the_solve_and_allows_fifteen_seconds(env, 
     assert doc["duration"]["solver"] == "dp-v1" and doc["duration"]["verdict"] in ("fits", "over_infeasible", "under")
     assert doc["plan"]["jobs"][0]["request_duration_sec"] == doc["duration"]["shots"][0]["renderSec"]
     assert doc["lengthsFilled"] == {}
+
+
+# --- Steps 6-7 audit, gap 6: a glance is on screen about 2.5 s (rc4_on_screen_length_enabled) -------------------------
+
+
+def _glance_doc(**kinds):
+    shots = [shot("SH1", beats=["B1"]), shot("SH2"), shot("SH3"), shot("SH4", beats=["B2"])]
+    direction = {"shots": shots}
+    graph = {"scene": {"scene_id": "S1", "shots": [
+        {"shot_id": s["shot_id"], "transition_in": {"kind": kinds.get(s["shot_id"], "cut_out"), "reason": "t"}} for s in shots]}}
+    return {"direction": direction, "sceneGraphs": {"S1": {"graph": graph, "error": None}},
+            "directionDigest": "d1", "sceneGraphDigest": "d1"}
+
+
+def test_only_a_silent_detail_look_or_step_closer_is_a_glance():
+    lines = script([say("B1", 10), say("B2", 10)])
+    assert rc3_duration.glances(_glance_doc(SH2="insert", SH3="reaction", SH4="cut_in"), lines) == {"SH2", "SH3"}
+    assert rc3_duration.glances(_glance_doc(SH2="insert", SH3="continuous"), lines) == set()  # SH3 goes on from SH2
+    assert rc3_duration.glances({"direction": _glance_doc()["direction"]}, lines) == set()    # nothing staged
+
+
+def test_the_planner_counts_a_glance_for_its_time_on_screen():
+    doc = _glance_doc(SH2="insert", SH3="reaction")
+    lines, shares = script([say("B1", 20), say("B2", 20)]), {s: 5.0 for s in ("SH1", "SH2", "SH3", "SH4")}
+    plain = rc3_duration.solve(rc3_duration.needs(doc["direction"], lines, None, shares), 20)
+    assert [s["onScreenSec"] for s in plain["shots"]] == [5, 5, 5, 5]
+    glance = rc3_duration.glances(doc, lines)
+    plan = rc3_duration.solve(rc3_duration.needs(doc["direction"], lines, None, shares, glance=glance), 20)
+    on_screen = {s["shotId"]: s["onScreenSec"] for s in plan["shots"]}
+    assert on_screen["SH2"] in (2, 3) and on_screen["SH3"] in (2, 3)
+    assert on_screen["SH1"] >= 7 and on_screen["SH4"] >= 7                  # the time goes to the ones who speak
+    assert plan["plannedTotalSec"] == sum(on_screen.values()) == 20
+    assert rc3_duration.lengths(plan) == {**on_screen, "SH2": 4, "SH3": 4}  # rendered at the shortest clip there is
+    # A short target the 4 s clips alone could not meet.
+    needs = rc3_duration.needs(doc["direction"], lines, None, shares, glance=glance)
+    assert rc3_duration.solve(needs, 11)["verdict"] == "fits"
+    assert rc3_duration.solve([{**n, "glance": False, "needSec": max(4, n["needSec"])} for n in needs], 11)["verdict"] != "fits"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [False, True])
+async def test_the_plan_stage_marks_glances_only_with_the_switch(env, monkeypatch, on):  # noqa: F811
+    seen = []
+    monkeypatch.setattr(handler.settings, "rc3_duration_planner_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_on_screen_length_enabled", on)
+    monkeypatch.setattr(handler.rc3_duration, "glances", lambda doc, text: seen.append(doc) or frozenset())
+    await _process(env, [generation_reply()])
+    assert len(seen) == int(on)

@@ -1759,6 +1759,10 @@ class Settings(BaseSettings):
     # place or time a 0.3 s dip through black, into or out of a dream 0.6 s; and one scene's background sound crosses over
     # into the next (0.5 s either side). Acts with rc3_transitions_enabled and rc3_scene_graph_enabled. $0.
     rc4_scene_joins_enabled: bool = False
+    # A glance (a detail, a look, a step closer, with nobody speaking) is planned at about 2.5 s on screen: the clip is
+    # still rendered at 4 s, the shortest there is, and the Final cut opens with it cut shorter. The planner counts the
+    # seconds on screen. Acts with rc3_duration_planner_enabled and the scene graph's transitions. $0.
+    rc4_on_screen_length_enabled: bool = False
 
 
 @lru_cache

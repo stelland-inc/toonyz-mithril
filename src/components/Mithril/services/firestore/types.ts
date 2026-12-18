@@ -3541,6 +3541,8 @@ export interface Rc3VisualQa extends Rc3StoryVerdict {
   model: string;
   level: 'ok' | 'soft' | 'hard' | null;
   findings?: Rc3VisualQaFinding[];
+  /** Every answer of the check; `seconds` on the ones that say when something happens. */
+  answers?: { id: string; answer: string; seconds?: number | null }[];
   asked?: number;
   passed?: number;
   unsure?: number;

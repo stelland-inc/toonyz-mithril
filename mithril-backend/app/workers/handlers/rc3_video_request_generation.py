@@ -438,7 +438,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
             # E2E 2026-11-18 (L-1): a voiced plan sizes each dialogue shot so its clip can lip-sync the line.
             lipsync_stretch = settings.lipsync_stretch_max if not silent else None
-            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch)
+            # Steps 6-7 audit, gap 6: a glance counts for its time on screen, not for the shortest clip there is.
+            glance = rc3_duration.glances(direction_doc, script) if settings.rc4_on_screen_length_enabled else frozenset()
+            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch, glance=glance)
             if beat_roles is not None:
                 shot_needs = beat_step6.weigh_needs(shot_needs, beat_roles)  # Stream C: minor first, climax kept
             duration = rc3_duration.solve(shot_needs, brief.get("target_duration_sec"))

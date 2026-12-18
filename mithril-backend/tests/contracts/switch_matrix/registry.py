@@ -481,6 +481,12 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_scene_joins_enabled", "C", "Steps 6-7 audit: two scenes meet by where and when they play (plain cut, 0.3 s dip, "
       "0.6 s for a dream) and one background sound crosses over into the next",
       needs=("rc3_transitions_enabled", "rc3_scene_graph_enabled")),
+    S("rc4_on_screen_length_enabled", "C", "Steps 6-7 audit: a glance nobody speaks in is planned at about 2.5 s on "
+      "screen while its clip is rendered at 4 s; the planner counts the seconds on screen",
+      needs=("rc3_duration_planner_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_shot_contract_enabled", "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
 )
 
 
