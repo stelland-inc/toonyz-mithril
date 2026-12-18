@@ -1325,7 +1325,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         const place = rowAtClick.kind === 'background';
         release = await askPaidAhead(
           place ? '/api/generate_bg_sheet/generate-image' : '/api/prop-design/orchestrator/submit',
-          { projectId, ...(place ? { backgroundId: rowAtClick.docId } : { propId: rowAtClick.docId }) }
+          { projectId, ...(place ? { backgroundId: rowAtClick.docId } : { propId: rowAtClick.docId, category: rowAtClick.kind === 'item' ? 'object' : 'character' }) }
         );
         if (!release) {
           setState(key, { status: 'idle' });

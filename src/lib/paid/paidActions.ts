@@ -45,8 +45,9 @@ export const PAID_ESTIMATE_USD = {
   picture_crop: 0.01,
   /** The character cards filled from the story, the whole cast in one call (rc3_character_cards). */
   character_cards: 0.15,
-  /** One sheet: OpenAI's picture price (OPENAI_IMAGE_FLAT_USD), rounded up. */
-  sheet: 0.1,
+  /** One picture of a sheet: OpenAI's price (OPENAI_IMAGE_FLAT_USD), and Gemini's with its thinking (measured 12-19). */
+  sheet: 0.08,
+  sheet_max: 0.2,
   /** One keyframe (FRAME_USD). */
   frame: 0.17,
 } as const;
@@ -77,6 +78,8 @@ interface Rule {
   /** Extra body test, for routers that put the action in the body. */
   when?: (body: Body) => boolean;
   estimate?: (body: Body) => number | null;
+  /** The most it may cost, when the body does not say. */
+  estimateMax?: (body: Body) => number | null;
   quantity?: (body: Body) => number | null;
 }
 
@@ -90,6 +93,9 @@ function shotCount(body: Body): number | null {
   if (typeof body.shotId === 'string') return body.redrawFollowing ? null : 1;
   return num(body.count);
 }
+
+/** A character's sheet is two pictures: the sheet, and the one with its head cut for the frames (`prop_head_crop`). */
+const sheetPictures = (body: Body) => (body.category === 'character' ? 2 : 1);
 
 const RULES: Rule[] = [
   { kind: 'story_prepare', path: /^\/api\/id-converter\/orchestrator\/submit$/ },
@@ -130,9 +136,19 @@ const RULES: Rule[] = [
     path: /^\/api\/rc3-step3-records\/fill$/,
     estimate: () => PAID_ESTIMATE_USD.character_cards,
   },
-  { kind: 'sheet_draw', path: /^\/api\/prop-design\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.sheet },
+  {
+    kind: 'sheet_draw',
+    path: /^\/api\/prop-design\/orchestrator\/submit$/,
+    estimate: (b) => round2(sheetPictures(b) * PAID_ESTIMATE_USD.sheet),
+    estimateMax: (b) => round2(sheetPictures(b) * PAID_ESTIMATE_USD.sheet_max),
+  },
   { kind: 'sheet_draw', path: /^\/api\/prop-design\/orchestrator\/batch$/ },
-  { kind: 'sheet_draw', path: /^\/api\/generate_bg_sheet\/generate-image$/ },
+  {
+    kind: 'sheet_draw',
+    path: /^\/api\/generate_bg_sheet\/generate-image$/,
+    estimate: () => PAID_ESTIMATE_USD.sheet,
+    estimateMax: () => PAID_ESTIMATE_USD.sheet_max,
+  },
   { kind: 'sheet_draw', path: /^\/api\/bg\/orchestrator\/submit$/ },
   {
     kind: 'image_draw',
@@ -220,7 +236,7 @@ export function matchPaidRequest(url: string, method: string | undefined, rawBod
   const rule = RULES.find((r) => r.path.test(endpoint) && (!r.when || r.when(body)));
   if (!rule) return null;
   const estimateUsd = rule.estimate ? rule.estimate(body) : null;
-  const most = num(body.estimateMaxUsd);
+  const most = num(body.estimateMaxUsd) ?? rule.estimateMax?.(body) ?? null;
   return {
     kind: rule.kind,
     endpoint,
@@ -236,9 +252,11 @@ export function matchPaidRequest(url: string, method: string | undefined, rawBod
 /** Several requests of one kind asked about together: one dialog with their number and their total. */
 export function totalOf(infos: PaidActionInfo[]): PaidActionInfo {
   const known = infos.every((info) => info.estimateUsd !== null);
+  const most = round2(infos.reduce((sum, info) => sum + (info.estimateMaxUsd ?? info.estimateUsd ?? 0), 0));
   return {
     ...infos[0],
     estimateUsd: known ? round2(infos.reduce((sum, info) => sum + (info.estimateUsd ?? 0), 0)) : null,
+    ...(known && infos.some((info) => info.estimateMaxUsd !== undefined) ? { estimateMaxUsd: most } : {}),
     quantity: infos.length,
     dedupeKey: infos.map((info) => info.dedupeKey).join('&'),
   };

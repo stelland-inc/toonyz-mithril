@@ -138,7 +138,7 @@ export function useCharacterFlow({
         taken.current = wish;
         const ready = undrawn.filter((row) => row.docId);
         const yes = await askPaidTogether(
-          ready.map((row) => ({ url: '/api/prop-design/orchestrator/submit', body: { projectId, propId: row.docId } }))
+          ready.map((row) => ({ url: '/api/prop-design/orchestrator/submit', body: { projectId, propId: row.docId, category: 'character' } }))
         );
         if (!yes) return;
         started.current.clear();

@@ -207,7 +207,7 @@ describe('asking before AI work that leads up to a paid request', () => {
 
 describe('askPaidTogether (every character drawn after the last card is approved)', () => {
   const submit = '/api/prop-design/orchestrator/submit';
-  const asks = ['a', 'b', 'c'].map((propId) => ({ url: submit, body: { projectId: 'p', propId } }));
+  const asks = ['a', 'b', 'c'].map((propId) => ({ url: submit, body: { projectId: 'p', propId, category: 'character' } }));
 
   it('asks once, with the number and the total; each request then goes without asking again, once', async () => {
     vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
@@ -215,7 +215,7 @@ describe('askPaidTogether (every character drawn after the last card is approved
     setPaidConfirmer(confirmer);
     expect(await askPaidTogether(asks)).toBe(true);
     expect(confirmer).toHaveBeenCalledTimes(1);
-    expect(confirmer.mock.calls[0]).toMatchObject([{ kind: 'sheet_draw', quantity: 3, estimateUsd: 0.3 }]);
+    expect(confirmer.mock.calls[0]).toMatchObject([{ kind: 'sheet_draw', quantity: 3, estimateUsd: 0.48, estimateMaxUsd: 1.2 }]);
     for (const { url, body } of asks) (await askPaidAhead(url, body))?.();
     expect(confirmer).toHaveBeenCalledTimes(1);
     await askPaidAhead(submit, { projectId: 'p', propId: 'a' }); // its yes is used up
