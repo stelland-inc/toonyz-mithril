@@ -46,6 +46,10 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # the story and the people. Provisional, not measured: about $0.10 for a 10,000-word chapter with six people; the top
     # of the range, so a refusal is never wrong on the low side. Re-tune from the ledger's ``rc3_character_cards`` rows.
     "rc3_character_cards": 0.15,
+    # Owner decision 2026-12-19: the place plan, one Gemini 4 Neon call over the places, their scenes and the story (and at
+    # most one repair). Provisional, not measured: about $0.06-0.12 for a 10,000-word chapter; the top of the range with
+    # room for the repair. Re-tune from the ledger's ``rc3_place_plan`` rows.
+    "rc3_place_plan": 0.20,
 }
 
 # 12-17 (Stream B): with ``rc4_narrative_plan_enabled`` Step 2 makes one more call, the narrative analysis of the

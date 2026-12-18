@@ -451,6 +451,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
       "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
       "and the script is checked against it, warn-only"),
+    S("rc3_place_plan_enabled", "C", "Place plan: the script's places worked out as world records; directing, staging, "
+      "keyframes and their checks read them"),  # NOT_REACHED: acts only for a place with a stored plan (the episode has none)
     S("rc3_story_reasoning_enabled", "C", "Production overhaul: after Direction, one Gemini 4 Neon review of the whole "
       "plan lists material story problems with the stage that caused them; stored on the direction, warn-only"),
     S("rc4_qa_story_severity_enabled", "C", "Production overhaul: the keyframe and clip checks grade each finding by how "
@@ -617,6 +619,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Gemini 4 Neon), which the matrix does not drive. Off and on: tests/test_rc4_story_reasoning_review.py (off: no
     # read, no call, no field).
     "rc3_story_reasoning_enabled",
+    "rc3_place_plan_enabled",  # tests/test_rc3_place_plan_requests.py
     # Production overhaul (2026-12-18): read only by the visual checks of a drawn keyframe or clip (rc3_visual_qa_check,
     # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
     # (off: no new field and the redraw choice unchanged).

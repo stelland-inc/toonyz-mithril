@@ -1738,6 +1738,19 @@ class Settings(BaseSettings):
     # Off: no read, no call, no field.
     rc3_story_reasoning_enabled: bool = False
 
+    # --- The place plan (owner decision 2026-12-19). Append-only; off by default, for every project (no list). ----------
+    # With it on, Step 3 can work out each place from the script in one text call the person says yes to
+    # (POST /rc3-places/plan, stage rc3_place_plan): what stands on each wall, the doors, and the spaces behind them, each
+    # value stated (with a checked quote) or worked out. Code turns it into the place's ``rc4.world.v1`` record, the one
+    # rc3_world_model_enabled reads, so with that switch every shot of the place and of the place beyond its door is
+    # planned from it. Directing and staging are sent the plan's fixed names of spots and doors (staging is checked against
+    # them, one repair inside its own), keyframes keep the place's own picture as the look where the plan has none yet,
+    # a shot that looks across a door the solver cannot place is sent the next place's picture and words, and three layout
+    # checks (hinge side, landmark's side, an extra door or window) may ask for the one automatic redraw. Two exact pictures
+    # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Nothing acts for a place without a
+    # plan. In no quality profile. Off: nothing is read and every request is byte-identical.
+    rc3_place_plan_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:

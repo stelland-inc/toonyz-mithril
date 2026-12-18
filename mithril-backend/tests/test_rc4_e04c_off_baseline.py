@@ -64,7 +64,9 @@ BASE = "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9"  # re-recorde
 # and without it equal b3e78ce49's digests; docs/audit/sandbox-sync-2026-12-16/fixture_proof/), and for the production
 # overhaul (2026-12-18: rc4_qa_story_severity_enabled, rc4_shot_contract_enabled, rc3_story_reasoning_enabled, off, in
 # runConfig; re-recorded on a git archive of 2b6443b9d with only app/config.py's three new fields, and the merged tree
-# gives the same three storyboard 'writes' digests)
+# gives the same three storyboard 'writes' digests, and for the place plan (2026-12-19: rc3_place_plan_enabled, off, in
+# runConfig; re-recorded on a git archive of 39ea450b4 with only app/config.py's new field, and the place-plan tree with
+# every change gives the same three storyboard 'writes' digests)
 
 
 def _sha(value: Any) -> str:
