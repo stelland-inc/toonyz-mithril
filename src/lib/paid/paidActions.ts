@@ -38,6 +38,8 @@ export type PaidKind =
 export const PAID_ESTIMATE_USD = {
   script: 0.17,
   direction: 0.55,
+  /** With the editor, the story review and each scene staged on its place plan ($1.5 for 6 scenes, measured 12-19). */
+  direction_max: 2,
   storyboard: 0.09,
   video_plan: 0.13,
   music: 0.1,
@@ -110,7 +112,7 @@ const RULES: Rule[] = [
     path: /^\/api\/rc3-semantic-review\/orchestrator\/submit$/,
     estimate: () => PAID_ESTIMATE_USD.meaning_review,
   },
-  { kind: 'direction', path: /^\/api\/rc3-direction\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.direction },
+  { kind: 'direction', path: /^\/api\/rc3-direction\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.direction, estimateMax: () => PAID_ESTIMATE_USD.direction_max },
   { kind: 'storyboard', path: /^\/api\/rc3-storyboard\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.storyboard },
   {
     kind: 'keyframes',
