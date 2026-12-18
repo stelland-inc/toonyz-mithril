@@ -1592,6 +1592,16 @@ export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boole
 }
 
 /**
+ * False when the clip opened on the last frame of the clip before it and that clip was made again since, so the two no
+ * longer meet. Nothing recorded, or that clip is gone: nothing to compare. Mirrors the backend's `chain_current`.
+ */
+export function isRc3ChainCurrent(clip: Rc3Clip, clips: Rc3Clip[]): boolean {
+  if (clip.frameMode !== 'chain' || !clip.chainedFromFrameKey) return true;
+  const now = clips.find((c) => c.shotId === clip.chainedFrom)?.lastFrameKey;
+  return !now || now === clip.chainedFromFrameKey;
+}
+
+/**
  * A clip counts only while its pinned frame image and prompt are still the current ones
  * (D9, #998 D3, #1026 S6): a redraw or a prompt edit makes it stale. With `live` (#1027 S12) the
  * sheets it rendered with and, when the clip recorded `spokenLine`, the line it said must also
@@ -1616,6 +1626,7 @@ export function isRc3ClipCurrent(
     return false;
   }
   if (!live) return true;
+  if (live.clips && !isRc3ChainCurrent(clip, live.clips)) return false;
   // #1037 D9: the text the clip rendered with must equal its shot's text now.
   if (live.sceneTexts && !rc3SceneTextCurrent(clip.sceneText, live.sceneTexts[clip.shotId])) return false;
   const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === clip.shotId);
@@ -1853,6 +1864,8 @@ export interface Rc3ClipLiveInputs {
   picks?: Record<string, string> | null;
   /** #1037 D9: each shot's on-screen texts now (`rc3SceneTextsForRun`); omitted = not compared. */
   sceneTexts?: Record<string, Rc3SceneTexts>;
+  /** The plan's clips now, for a clip that continues the one before it (`isRc3ChainCurrent`); omitted = not compared. */
+  clips?: Rc3Clip[];
 }
 
 const UNKNOWN_SPEAKER = '?';

@@ -667,6 +667,18 @@ describe('VideoSection', () => {
     expect(screen.getByTestId('sheets-not-sent-SH2')).toBeTruthy();
   });
 
+  it('says when the clip it continues from was made again', () => {
+    const chained = { frameMode: 'chain' as const, chainedFrom: 'SH1', chainedFromFrameKey: 'sh1-a.last' };
+    show([plan()], [clip('SH1', { lastFrameKey: 'sh1-a.last' }), clip('SH2', chained)]);
+    const { unmount } = renderSection();
+    expect(screen.queryByTestId('clip-before-changed-SH2')).toBeNull();
+    unmount();
+    show([plan()], [clip('SH1', { lastFrameKey: 'sh1-b.last' }), clip('SH2', chained)]);
+    renderSection();
+    expect(screen.getByTestId('clip-before-changed-SH2').textContent).toBe(t('rc3_video_clip_before_changed'));
+    expect(screen.queryByTestId('clip-before-changed-SH1')).toBeNull();
+  });
+
   it('lists what the clip checks found, or says they passed (batch 2)', () => {
     show(
       [plan()],

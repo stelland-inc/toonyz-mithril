@@ -33,6 +33,7 @@ from app.core import (
     rc3_export_check,
     rc3_jl_cuts,
     rc3_ledger,
+    rc3_native_audio,
     rc3_scene_graph,
     rc3_sound_plan,
     rc3_visual_qa,
@@ -456,6 +457,7 @@ async def process_rc3_cut(job_id: str) -> dict:
                 bed=bed_on,
                 vocal=vocal_on,
                 music_bed=music is not None,
+                clips_by_shot=clips_by_shot,
             )
             state_unavailable = mixed.pop(_STATE_UNAVAILABLE_MARK, None)
             if vocal_on:
@@ -912,12 +914,17 @@ async def _lay_sound(
     bed: bool = True,
     vocal: bool = False,
     music_bed: bool = False,
+    clips_by_shot: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Batch 7: mix the sound plan (and batch 18's overlaps) under the rendered cut, in place.
     Never raises: on any failure the cut ships unmixed and the report says why.
 
     ``music_bed``: the #1044 bed follows (owner decision 2026-11-24, #1057), so no music cue is made or laid and
     this mix leaves the loudness to the bed's pass."""
+    # A clip the video model gave its own sound already has its door and its footsteps, and the breaths of whoever
+    # speaks in it: nothing is laid over them a second time.
+    native = {s: c for s, c in (clips_by_shot or {}).items() if c.get("audioSource") == rc3_native_audio.SOURCE_NATIVE}
+    spoken = frozenset(s for s, c in native.items() if c.get("spokenLine") or c.get("lipsyncStatus"))
     try:
         layers: list[video_cut.SoundLayer] = []
         report: dict[str, Any] = {}
@@ -933,6 +940,7 @@ async def _lay_sound(
                 event_times=event_times,
                 trims_in=[c.trim_in or 0.0 for c in cut_clips],
                 rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
+                own_voices=spoken,
             )
             layers.extend(vocal_layers)
             report["vocal"] = vocal_report
@@ -951,6 +959,7 @@ async def _lay_sound(
                     trims_in=[c.trim_in or 0.0 for c in cut_clips],
                     rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
                     music=not music_bed,
+                    own_effects=frozenset(native),
                 )
                 layers.extend(bed_layers)
                 report.update(bed_report)
@@ -982,22 +991,32 @@ async def _with_space(
     clips_by_shot: dict[str, dict[str, Any]],
     cut_clips: list[video_cut.CutClip],
 ) -> list[video_cut.CutClip]:
-    """Audio V7: each clip with its speaker's room and screen side; unchanged on any error."""
-    import dataclasses
-
+    """Audio V7: each clip with its speaker's room and screen side; a clip that cannot be placed keeps its sound, and the
+    others are placed all the same. A clip several people speak in has no one side, so it gets the room only."""
     from app.core import rc3_vocal_plan
 
     try:
         direction_doc = await runs.get_direction(*ids[:3])
-        out = []
-        for item, clip in zip(requested, cut_clips, strict=True):
-            speaker = ((clips_by_shot.get(item["shot_id"]) or {}).get("lipsyncVoice") or {}).get("speaker")
-            room = rc3_vocal_plan.space(direction_doc, item["shot_id"], speaker)
-            out.append(dataclasses.replace(clip, reverb=room["reverb"], pan=room["pan"]))
-        return out
     except Exception:
         logger.warning("[RC3-CUT] could not place the dialogue in its room", exc_info=True)
         return cut_clips
+    out = []
+    for item, clip in zip(requested, cut_clips, strict=True):
+        try:
+            room = rc3_vocal_plan.space(direction_doc, item["shot_id"], _speaker_of(clips_by_shot.get(item["shot_id"])))
+            out.append(dataclasses.replace(clip, reverb=room["reverb"], pan=room["pan"]))
+        except Exception:
+            logger.warning(f"[RC3-CUT] could not place the dialogue of {item['shot_id']} in its room", exc_info=True)
+            out.append(clip)
+    return out
+
+
+def _speaker_of(clip: dict[str, Any] | None) -> str | None:
+    """The clip's one speaker; None for none or several (``lipsyncVoice`` is a list for a clip with voice samples)."""
+    voice = (clip or {}).get("lipsyncVoice") or {}
+    speakers = {v.get("speaker") for v in (voice if isinstance(voice, list) else [voice])} - {None}
+    speakers |= {p.get("speaker") for p in ((clip or {}).get("dialogueLayers") or {}).get("placed") or []} - {None}
+    return next(iter(speakers)) if len(speakers) == 1 else None
 
 
 async def _fail(service: Any, update_cut: Any, job_id: str, code: str, message: str) -> dict:

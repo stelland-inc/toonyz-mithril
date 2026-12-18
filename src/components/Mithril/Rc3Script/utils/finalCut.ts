@@ -140,6 +140,7 @@ export function rc3TimelineClips(input: Rc3FinalCutInput): Rc3FinalCut {
         voices,
         picks,
         sceneTexts,
+        clips,
       })
     ) {
       notes.push('stale');

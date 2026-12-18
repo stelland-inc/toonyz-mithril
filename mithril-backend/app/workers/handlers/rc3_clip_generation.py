@@ -983,11 +983,12 @@ async def _generate_in(
     throughput = settings.rc3_throughput_enabled
     if _lanes() > 1 or throughput:
         # Batch 9: clips in other lanes have not recorded their cost yet; reserve it. Audit P2.1
-        # (PERF-09): with throughput on, this clip and its possible lip-sync renders count too.
+        # (PERF-09): with throughput on, this clip counts too, and the second render of a clip with voice samples.
         reserved = rc3_video.reserved_usd(
             plan_doc["plan"], clips, shot_id, settings.rc3_clip_reserve_usd_per_sec,
             renders=(
-                rc3_video.lipsync_renders(plan_doc, settings.lipsync_max_regenerations + 1)
+                rc3_video.native_renders(plan_doc, frames, references=bool(settings.elevenlabs_api_key),
+                                         voice_after=rc4_first_frame_voice.enabled(settings))
                 if throughput else None
             ),
             include_own=throughput,
@@ -1340,7 +1341,11 @@ async def _generate_in(
                 before = None
             if before and before.get("status") == "done" and before.get("lastFrameUrl"):
                 start_url = before["lastFrameUrl"]
-                mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"]}
+                mode_fields = {"frameMode": "chain", "frameModeReason": None, "chainedFrom": into["previous"],
+                               # Which last frame it opened on: another one later says the clip before was redone.
+                               "chainedFromFrameKey": before.get("lastFrameKey")}
+    if previous.get("chainedFromFrameKey") and "chainedFromFrameKey" not in mode_fields:
+        mode_fields = {**mode_fields, "chainedFromFrameKey": None}  # this draw continues from no clip
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
     # by a re-voice. Planned now, from reads only, before anything is paid; a voice the Voice Bible refuses stops it here.
     voice_after: dict[str, Any] | None = None

@@ -24,6 +24,7 @@ import { DialogueRecordPanel } from "./DialogueRecordPanel";
 import { STEP3_CHANGED } from "@/lib/credits/refusal";
 import type { TranslationKey } from "@/lib/i18n";
 import {
+  isRc3ChainCurrent,
   isRc3ClipCurrent,
   isRc3ClipPromptCurrent,
   isRc3FrameApproved,
@@ -296,6 +297,8 @@ interface ShotRowProps {
   lengthSec: number;
   referenceIds: string[];
   clip: Rc3Clip | undefined;
+  /** The clip opened on the last frame of the clip before it, which was made again since. */
+  beforeChanged?: boolean;
   frame: Rc3Frame | undefined;
   storyboard: Rc3Storyboard;
   direction: Rc3Direction;
@@ -441,6 +444,7 @@ function ShotRow({
   reading,
   showOriginal,
   hidden = false,
+  beforeChanged = false,
   nameOf,
   inputCauses,
   assetSources,
@@ -540,6 +544,11 @@ function ShotRow({
         {stale && (
           <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-stale-${shotId}`}>
             {t("rc3_video_clip_stale")}
+          </span>
+        )}
+        {beforeChanged && (
+          <span className="rounded-full px-2 py-0.5 text-xs font-semibold bg-status-draft/15 text-status-draft" data-testid={`clip-before-changed-${shotId}`}>
+            {t("rc3_video_clip_before_changed")}
           </span>
         )}
         {voiceChanged && (
@@ -1145,6 +1154,7 @@ function PlanDetail({
       voices: speakerVoices?.voices,
       picks: speakerVoices?.picks,
       sceneTexts,
+      clips,
     });
   // #1027 S16: a done clip that is still current and has no note is kept; the rest are rendered.
   const keptCount = shotIds.filter((id) => {
@@ -1325,7 +1335,7 @@ function PlanDetail({
         !(isRc3FrameApproved(frame, storyboard, assetSources, sceneTexts) && clip.frameImageKey === frame.imageKey)
     );
     const olderPrompt = Boolean(clip.videoUrl && !isRc3ClipPromptCurrent(clip, plan));
-    return stale || olderPrompt ? "review" : "done";
+    return stale || olderPrompt || !isRc3ChainCurrent(clip, clips) ? "review" : "done";
   };
   const counts = shotIds.reduce(
     (acc, id) => {
@@ -1747,6 +1757,7 @@ function PlanDetail({
                     lengthSec={job.request_duration_sec}
                     referenceIds={job.reference_ids}
                     clip={clipByShot.get(shotId)}
+                    beforeChanged={Boolean(clipByShot.get(shotId)?.videoUrl) && !isRc3ChainCurrent(clipByShot.get(shotId) as Rc3Clip, clips)}
                     frame={frames.find((f) => f.shotId === shotId)}
                     storyboard={storyboard}
                     direction={direction}

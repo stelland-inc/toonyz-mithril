@@ -175,6 +175,8 @@ def segments(
     event_times: dict[str, float] | None = None,
     trims_in: list[float] | None = None,
     rates: list[float] | None = None,
+    own_effects: frozenset[str] = frozenset(),
+    own_voices: frozenset[str] = frozenset(),
 ) -> dict[str, list[dict[str, Any]]]:
     """Lay the plan on a cut: ``{beds, music, foley, vocal}`` in seconds.
 
@@ -182,6 +184,9 @@ def segments(
     bed (or the same scene's cue) form one segment; a clip outside the plan breaks both.
     Batch 17: a Foley cue whose event the clip check timed (``event_times``, seconds in the clip
     as rendered) is laid at that moment, after the clip's trim and speed; others are left out.
+
+    ``own_effects``: shots whose clip was made with its own effects, so no Foley cue is laid over them (it would play
+    twice). ``own_voices``: those of them where someone speaks, so no gasp or breath is laid either.
     """
     scene_of = {}
     for scene in (plan or {}).get("scenes") or []:
@@ -199,7 +204,7 @@ def segments(
         rate = (rates or [])[index] if index < len(rates or []) else 1.0
         for cue in (scene or {}).get("foley") or []:
             at = (event_times or {}).get(cue.get("event"))
-            if cue.get("shot_id") != shot_id or at is None:
+            if cue.get("shot_id") != shot_id or at is None or shot_id in own_effects:
                 continue
             offset = (at - (trim or 0.0)) / (rate or 1.0)
             if 0 <= offset < length:
@@ -210,7 +215,7 @@ def segments(
         for cue in (scene or {}).get("vocal") or []:
             # Audio V7: at the timed event (a reaction just after it), or early in the shot for a
             # breath; an untimed event's cue is left out, as Foley is.
-            if cue.get("shot_id") != shot_id or (continues and not cue.get("event")):
+            if cue.get("shot_id") != shot_id or (continues and not cue.get("event")) or shot_id in own_voices:
                 continue
             at = (event_times or {}).get(cue["event"]) if cue.get("event") else (trim or 0.0)
             if at is None:

@@ -112,6 +112,7 @@ async def lay_sound(
     trims_in: list[float] | None = None,
     rates: list[float] | None = None,
     music: bool = True,
+    own_effects: frozenset[str] = frozenset(),
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
 
@@ -124,7 +125,8 @@ async def lay_sound(
 
     settings = get_settings()
     api_key = settings.elevenlabs_api_key or ""
-    laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates)
+    laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates,
+                                    own_effects=own_effects)
     skipped_music = 0
     if not music:
         skipped_music = len(laid["music"])
@@ -206,6 +208,7 @@ async def lay_vocals(
     event_times: dict[str, float] | None = None,
     trims_in: list[float] | None = None,
     rates: list[float] | None = None,
+    own_voices: frozenset[str] = frozenset(),
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Audio V7: each vocal cue the plan lays on this cut, voiced in its character's voice.
 
@@ -215,7 +218,8 @@ async def lay_vocals(
     from app.core.dialogue_mux import record_tts_credit
     from app.workers.handlers import rc3_lipsync
 
-    laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates)["vocal"]
+    laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates,
+                                    own_voices=own_voices)["vocal"]
     total = sum(durations)
 
     async def book(characters: int) -> None:

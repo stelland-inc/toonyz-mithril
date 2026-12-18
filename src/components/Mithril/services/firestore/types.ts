@@ -4562,6 +4562,8 @@ export interface Rc3Clip {
   frameMode?: 'first_frame' | 'omni_reference' | 'chain';
   /** Batch 5: the shot whose last frame this clip started from (frameMode `chain`). */
   chainedFrom?: string;
+  /** Which last frame of that clip it opened on; another one there now means that clip was made again. */
+  chainedFromFrameKey?: string | null;
   /** Batch 13: the earlier clip with the same inputs this one reused at no cost. */
   reusedFrom?: { runId: string; planId: string; shotId: string; jobId: string } | null;
   /** Why a clip fell back to the reference mode: no_frame, reference_audio, character_not_in_frame. */
