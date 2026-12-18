@@ -460,6 +460,8 @@ SWITCHES: tuple[S, ...] = (
       "sheet shows another version of them, is held before 05 and before its keyframe is paid for"),
     S("rc4_shot_intent_enabled", "C", "Audit G5: 05 is sent shot_intent (the moments that must land, their effect, the "
       "scene's tension, what not to show yet) from the reading Direction already wrote"),
+    S("rc3_story_repair_enabled", "C", "Audit G6: with the story review and the editor pass on, the review runs before "
+      "staging and what Direction itself got wrong goes to the editor once more"),
 )
 
 
@@ -630,4 +632,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_cast_gate_enabled",
     # G5: acts where the direction has a reading, which no driven request has. Off and on: tests/test_rc3_key_shots.py.
     "rc4_shot_intent_enabled",
+    # G6: acts on the review's reply, after the Direction call a driven request ends at. Off and on:
+    # tests/test_rc4_story_repair.py.
+    "rc3_story_repair_enabled",
 })

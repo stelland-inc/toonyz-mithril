@@ -522,6 +522,7 @@ async def _editor_pass(
     approved_facts: dict[str, Any] | None = None,
     narrative: dict[str, Any] | None = None,
     story_facts: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None,
+    found: list[dict[str, Any]] | None = None,
 ) -> "tuple[dict[str, Any], rc3_direction_reading.SplitReply | None, dict[str, Any]]":
     """Step 4 editor pass (STEP4_FINAL_QUALITY_REPORT.md): ``(reply, split, fields)`` after a second call over the draft.
 
@@ -531,6 +532,8 @@ async def _editor_pass(
     the facts are exactly as before. ``narrative`` (Stream C): the ``beat_plan`` / ``story_continuity`` fields 03 was
     sent, sent to the editor too with their blocks; None or empty: the editor's request is exactly as before.
     ``story_facts`` (G6): what the continuity check finds in a direction, measured on the draft and the edit alike.
+    ``found`` (G6's repair round): what the story review found in this direction, told to the editor with the measured
+    facts but never counted (code cannot measure it again).
     """
     seeing = {"watchers": watchers} if watchers else {}
     script, brief = run["script"], run.get("brief")
@@ -565,13 +568,13 @@ async def _editor_pass(
                     narrative or {}),
                 stage="rc3_direction_editor",
                 schema_name="direction",
-                file_name="03_direction_editor.json",
+                file_name="03_direction_editor.json" if found is None else "03_direction_repair.json",
                 payload=rc3_direction_editor.editor_payload(
                     # Slice 3 (D2): the editor reads the same approved facts as 03; none sent, as before.
                     {**({**rc3_direction.direction_payload(run), facts_prompts.FIELD: approved_facts}
                         if approved_facts is not None else rc3_direction.direction_payload(run)),
                      **(narrative or {})},
-                    reply["payload"], facts, reading
+                    reply["payload"], [*facts, *(found or [])], reading
                 ),
                 schema=extend_editor_schema(add_takes(package_schema) if split is not None else package_schema),
                 validator=rc3_direction_editor.package_schema_errors,
@@ -1020,6 +1023,7 @@ async def _story_reasoning_review(
     narrative_plan: Any,
     narrative_read: bool,
     update: Callable[[dict[str, Any]], Awaitable[None]],
+    written: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Production overhaul (2026-12-18): the Story Reasoning review (``rc4_story_reasoning_review``) of the Direction just
     written, stored as ``storyReasoning``. One call, stage ``rc3_story_reasoning``, task ``story_reasoning`` (always
@@ -1028,7 +1032,8 @@ async def _story_reasoning_review(
     Reviews only: nothing of the Direction, the script or the approved facts is changed. Never raises and never changes
     the job's outcome: a call that fails, times out or answers nothing usable is recorded (``status`` failed) and the
     Direction stays as written. ``approved_facts`` / ``narrative_plan`` are what the job already read (``facts_read`` /
-    ``narrative_read`` say whether it read them); what it did not read is read here, fail-open. Returns the record."""
+    ``narrative_read`` say whether it read them); what it did not read is read here, fail-open. ``written``: the fields of
+    the direction not stored yet, when it is reviewed before that (G6's repair round). Returns the record."""
     from app.services.rc4_continuity import source as narrative_source
 
     now = datetime.now(UTC).isoformat()
@@ -1039,7 +1044,7 @@ async def _story_reasoning_review(
     digest = rc3_direction.direction_digest(direction)
     entry: dict[str, Any] = {}
     try:
-        doc = await runs.get_direction(project_id, run_id, job_id) or {}
+        doc = {**(await runs.get_direction(project_id, run_id, job_id) or {}), **(written or {})}
         if not facts_read:
             approved_facts = await _approved_facts(runs, project_id, run_id)
         if not narrative_read:
@@ -1426,6 +1431,31 @@ async def process_rc3_direction(job_id: str) -> dict:
             )
             issues = reply["issues"]
         direction, acting_repairs, check_errors = checked(reply["payload"])
+        # G6 (rc3_story_repair_enabled): the story review reads the shots now, before they are staged, and what Direction
+        # itself got wrong (critical or major) goes to the editor once. The edit is kept by the editor's own rule; the
+        # review stored is the one of the shots it read, and ``storyRepair`` says what came of it.
+        reviewed = False
+        if (settings.rc3_story_repair_enabled and settings.rc3_story_reasoning_enabled
+                and rc3_direction_editor.is_marked(direction_doc)):
+            reviewed = True
+            review = await _story_reasoning_review(
+                recorder, job_id=job_id, runs=runs, project_id=project_id, run_id=run_id, run=run,
+                direction=direction, provider_id=provider_id, model=model, approved_facts=approved_facts,
+                facts_read=settings.rc4_fact_gate_enabled, narrative_plan=narrative_plan,
+                narrative_read=narrative_read, update=update_direction,
+                written={"issues": issues, "checkErrors": check_errors,
+                         "shotBudget": _shot_budget(direction, run, allocation_record)})
+            if found := story_review.repairable(review, direction):
+                reply, split, repaired = await _editor_pass(
+                    recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
+                    provider_id=provider_id, model=model, api_key=api_key, **seeing, found=found,
+                    **({"approved_facts": approved_facts} if approved_facts is not None else {}),
+                    **({"narrative": narrative_extra} if narrative_extra else {}),
+                    **({"story_facts": story_facts} if continuity_reader is not None else {}),
+                )
+                editor_fields["storyRepair"] = {**repaired["editorPass"], "found": found}
+                issues = reply["issues"]
+                direction, acting_repairs, check_errors = checked(reply["payload"])
         # Stream C: the continuity warnings, the script's and the direction's own acting notes (warnings only).
         continuity_fields: dict[str, Any] = {}
         if continuity_reader is not None:
@@ -1611,7 +1641,7 @@ async def process_rc3_direction(job_id: str) -> dict:
             # contradiction it wrote, or a camera side it needs and nobody chose, joins checkErrors (``FACT:…``); a
             # fact missing at Step 3 is a task there. The approval runs the check again, fresh.
             check_errors = await direction_fact_check(runs, project_id, run_id, job_id, check_errors, update_direction)
-        if settings.rc3_story_reasoning_enabled:
+        if settings.rc3_story_reasoning_enabled and not reviewed:
             # Production overhaul (2026-12-18): one Neon review of the whole plan, after 03, its editor and staging have
             # succeeded and the Direction is written. Advice only (critical issues show as review warnings); fail-open.
             await progress.mark(job, "checking", update_direction)

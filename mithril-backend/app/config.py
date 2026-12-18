@@ -1752,6 +1752,12 @@ class Settings(BaseSettings):
     # Off: no read, no call, no field.
     rc3_story_reasoning_enabled: bool = False
 
+    # Direction and storyboard audit G6 (2026-12-19), with rc3_story_reasoning_enabled and the editor pass: the review runs
+    # before staging instead of at the end, and its critical or major issues that Direction itself caused go to the
+    # editor once more (stage rc3_direction_editor, recorded as ``storyRepair``); issues from the script stay notes. At
+    # most one extra paid call. Off: the review runs at the end and changes nothing (tests/test_rc4_story_repair.py).
+    rc3_story_repair_enabled: bool = False
+
 
 @lru_cache
 def get_settings() -> Settings:
