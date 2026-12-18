@@ -71,8 +71,8 @@ must-have point. These are not part of the trial: they were not blind, and Claud
 
 - In run 3 the model itself wrote the line as `spoken`; the voice-over repair did not change it. The request had the rule and
   `allow_voiceover: true`.
-- `made_up_lines` (D13), run on the saved scripts, lists that line and no other. Whether the page shows the warning for run 3
-  has not been checked.
+- `made_up_lines` (D13), run on the saved scripts, lists that line and no other. The page shows the warning for run 3
+  (checked by rafiisakh-io, 2026-12-18).
 - With voice-over allowed and a point given, that is 1 of 5 on sandbox and 0 of 15 in the trial (W1, W3, S1): 1 of 20 together.
 - **Decided (rafiisakh-io, 2026-12-18):** a rare made-up line is accepted with voice-over allowed too, because the page warns the
   PD, who can run the script again (spec question 6). The rule's text was not changed.
