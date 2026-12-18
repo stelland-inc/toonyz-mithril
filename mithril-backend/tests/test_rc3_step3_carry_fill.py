@@ -462,3 +462,25 @@ def test_the_cost_of_a_fill_is_known_to_the_credit_check_and_the_writer_is_the_c
     assert JOB_ESTIMATE_USD[fill_core.STAGE] == 0.15 and RC3_STAGE_TASKS[fill_core.STAGE] == fill_core.TASK
     assert fill.writer() == f"model:{fixed_route(fill_core.TASK).model}"
     assert versions.facts.writer_kind(fill.writer()) == "model" and resolver.CHARACTER and records.AGE == "age"
+
+
+def test_the_worker_task_itself_fills_the_cards_and_refuses_someone_elses_project(story, monkeypatch):
+    """The task's own body (its imports and its access check), which the service's tests do not run."""
+    from app.api import video_key_access
+    from app.services import firestore
+    from app.workers import tasks
+
+    allowed = {"yes": True}
+
+    async def access_of(project_id, user):
+        return allowed["yes"] and user.uid == OWNER_USER.uid
+
+    monkeypatch.setattr(video_key_access, "has_project_access", access_of)
+    monkeypatch.setattr(firestore, "get_db", lambda: story.client)
+    monkeypatch.setattr(S, "Rc3Step3Store", lambda db: story.store)
+    fill_cards()
+    assert run(tasks.process_rc3_character_cards(*story.queued[0]))["status"] == "done" and len(story.calls) == 1
+    allowed["yes"] = False
+    fill_cards()
+    assert run(tasks.process_rc3_character_cards(*story.queued[1])) == {"status": "failed", "error": "forbidden"}
+    assert listed(ONE)["fill"]["error"] == "forbidden" and len(story.calls) == 1

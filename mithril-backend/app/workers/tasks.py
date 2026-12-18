@@ -1779,7 +1779,7 @@ async def process_rc3_character_cards(project_id: str, fill_id: str, uid: str) -
     """Step 3 task (owner decision 2026-12-19): fill the character cards from the story. Its document, not a job, says how
     it stands (``projects/{id}/rc3Step3/fill``); a task delivered twice pays once (``rc3_step3_fill.run_fill``)."""
     from app.api.deps import CurrentUser
-    from app.api.rc3_access import has_project_access
+    from app.api.video_key_access import has_project_access
     from app.services import rc3_step3_fill
     from app.services.firestore import get_db
     from app.services.rc3_step3_store import Rc3Step3Store
