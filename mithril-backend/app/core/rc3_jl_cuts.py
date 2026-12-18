@@ -69,7 +69,8 @@ def plan_overlaps(
     out: list[dict[str, Any]] = []
     for i in range(len(clips) - 1):
         a, b = clips[i], clips[i + 1]
-        if not (_plain(a) and _plain(b)):
+        if not (_plain(a) and _plain(b)) or shot_ids[i] == shot_ids[i + 1]:
+            # Two entries of one shot (a split clip, a copy) are not a dialogue boundary.
             continue
         kind = kinds.get(shot_ids[i + 1])
         sec = 0.0
@@ -122,15 +123,33 @@ def _carried(
     return out
 
 
+def overlap_positions(shot_ids: list[str], overlaps: list[dict[str, Any]]) -> list[int]:
+    """The boundary each overlap is at: the index of its ``after`` clip.
+
+    ``plan_overlaps`` lists the overlaps in timeline order, so each is found at the first boundary
+    from ``after`` to ``before`` past the previous one. A shot can be in the cut more than once (a
+    split clip, a copy), so a shot id alone does not say where a boundary is.
+    """
+    positions: list[int] = []
+    start = 0
+    for o in overlaps:
+        i = next(
+            j for j in range(start, len(shot_ids) - 1)
+            if shot_ids[j] == o["after"] and shot_ids[j + 1] == o["before"]
+        )
+        positions.append(i)
+        start = i + 1
+    return positions
+
+
 def apply_overlaps(
     clips: list[video_cut.CutClip], shot_ids: list[str], overlaps: list[dict[str, Any]]
 ) -> tuple[list[video_cut.CutClip], list[video_cut.SoundLayer]]:
     """The clips with the picture trims and carried captions, and the audio layers that carry
     the line across. Each overlap gets ``captionCarried`` (a cue was carried with it)."""
     clips = list(clips)
-    index = {shot_id: i for i, shot_id in enumerate(shot_ids)}
-    for o in overlaps:
-        i = index[o["after"]]
+    positions = overlap_positions(shot_ids, overlaps)
+    for o, i in zip(overlaps, positions, strict=True):
         a, b = clips[i], clips[i + 1]
         if o["kind"] == "L":
             cut_at = o.get("cutAt", a.source_duration - o["sec"])
@@ -154,8 +173,7 @@ def apply_overlaps(
         starts.append(t)
         t += video_cut.effective_duration(clip)
     layers = []
-    for o in overlaps:
-        i = index[o["after"]]
+    for o, i in zip(overlaps, positions, strict=True):
         if o["kind"] == "L":
             a = clips[i]
             layers.append(

@@ -145,7 +145,7 @@ describe("RunDetail workspace layout", () => {
     );
     openReview();
     expect(screen.queryByTestId("approval-attention")).toBeNull();
-    fireEvent.click(within(footer()).getByText(t("rc3_approve_and_start_direction")));
+    fireEvent.click(within(footer()).getByText(t("rc3_script_approve")));
     expect(onApprove).toHaveBeenCalledTimes(1);
   });
 
@@ -159,7 +159,7 @@ describe("RunDetail workspace layout", () => {
     // #1091: SCHEMA has no line to open; the button is VOICEOVER_DISABLED's line.
     fireEvent.click(within(attention).getByRole("button", { name: t("rc3_source_checks_line").replace("{scene}", "1").replace("{line}", "2") }));
     expect(screen.getByTestId("beat-editor").dataset.focus).toBe("S01_B02");
-    expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
+    expect(within(footer()).getByText(t("rc3_script_approve"))).toBeTruthy();
   });
 
   it("check errors without the workflow contract are worth a look, not blocking", () => {
@@ -175,7 +175,7 @@ describe("RunDetail workspace layout", () => {
     expect(screen.getByTestId("rc3-review-outdated").dataset.severity).toBe("blocking");
     openReview();
     expect(within(footer()).getByTestId("script-outdated-no-approve")).toBeTruthy();
-    expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    expect(screen.queryByText(t("rc3_script_approve"))).toBeNull();
   });
 
   it("has two tabs, the summary and the rows; the fidelity form opens as a modal", () => {
@@ -198,12 +198,12 @@ describe("RunDetail workspace layout", () => {
 
   it("the summary has no approve button, only the way to the rows", () => {
     renderWorkspace(readyRun(), { onNext: vi.fn() });
-    expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    expect(screen.queryByText(t("rc3_script_approve"))).toBeNull();
     expect(screen.queryByText(t("mithril_next"))).toBeNull();
     expect(within(footer()).getByText(t("rc3_script_story_go_review"))).toBeTruthy();
     fireEvent.click(within(footer()).getByRole("button", { name: t("rc3_script_review_tab") }));
     expect(screen.getByTestId("beat-editor")).toBeTruthy();
-    expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
+    expect(within(footer()).getByText(t("rc3_script_approve"))).toBeTruthy();
   });
 
   it("the decision sits under the document, and the right column has no Approval panel", () => {
@@ -212,7 +212,7 @@ describe("RunDetail workspace layout", () => {
     expect(screen.getByTestId("script-editor").contains(footer())).toBe(true);
     expect(screen.getByTestId("script-editor-scroll").contains(footer())).toBe(false);
     expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_ws_approval"))).toBeNull();
-    expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_script_approve"))).toBeNull();
   });
 
   it("Next under the rows is off with its reason, and on without one", () => {

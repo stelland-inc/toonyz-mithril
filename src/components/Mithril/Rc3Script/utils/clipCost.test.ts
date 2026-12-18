@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatUsd, makeAgainEstimate, revoiceEstimate } from './clipCost';
+import { formatUsd, makeAgainEstimate, planClipsEstimate, revoiceEstimate, suggestedLimit, sumEstimates } from './clipCost';
 
 const rates = { usdPerSec: 0.1, dialogueRenders: 3, ttsUsdPerChar: 0.001, sttUsdPerHour: 0.36 };
 
@@ -31,5 +31,31 @@ describe('clip cost estimates (owner decision R3)', () => {
   it('formats dollars, with anything under a cent shown as such', () => {
     expect(formatUsd(1.5)).toBe('$1.50');
     expect(formatUsd(0.004)).toBe('<$0.01');
+  });
+});
+
+describe('planClipsEstimate', () => {
+  const rates = { usdPerSec: 0.12, dialogueRenders: 3, ttsUsdPerChar: 0.0003, sttUsdPerHour: 0.4 };
+  it("adds each plan job's length at the server's rate", () => {
+    expect(planClipsEstimate(rates, [{ request_duration_sec: 5 }, { request_duration_sec: 10 }])).toBeCloseTo(1.8);
+  });
+  it('says nothing without a rate, without jobs, or with no length', () => {
+    expect(planClipsEstimate(undefined, [{ request_duration_sec: 5 }])).toBeNull();
+    expect(planClipsEstimate(rates, [])).toBeNull();
+    expect(planClipsEstimate(rates, [{ request_duration_sec: 0 }])).toBeNull();
+  });
+});
+
+describe('sumEstimates and suggestedLimit', () => {
+  it('adds the estimates, and says nothing when one is unknown', () => {
+    const a = { low: 1, high: 1, renders: 1 };
+    expect(sumEstimates([a, { low: 0.5, high: 1.5, renders: 3 }])).toEqual({ low: 1.5, high: 2.5, renders: 4 });
+    expect(sumEstimates([a, null])).toBeNull();
+    expect(sumEstimates([])).toBeNull();
+  });
+  it('offers a limit above the need, in half dollars', () => {
+    expect(suggestedLimit(18.89)).toBe(19);
+    expect(suggestedLimit(1.4)).toBe(1.5);
+    expect(suggestedLimit(2)).toBe(2.5); // clips stop when the limit is reached, so never the need itself
   });
 });

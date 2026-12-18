@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Lock } from "lucide-react";
+import type { Rc3StepState } from "./storySetup/stepStatus";
 
 /**
  * StageRail — the horizontal pipeline stepper that sits directly under MithrilHeader.
@@ -18,6 +19,60 @@ export interface StageRailStep {
   id: number;
   stepNumber: number;
   label: string;
+}
+
+/** A step's real state, already in words (storySetup/stepStatus.ts). */
+export interface StageRailStatus {
+  state: Rc3StepState;
+  /** The state's name, e.g. "In progress". */
+  label: string;
+  /** The short reason, e.g. "3 of 12 frames approved". */
+  reason: string;
+}
+
+/** States that ask the producer to look at the step again. */
+const ATTENTION_STATES: readonly Rc3StepState[] = ["needs_attention", "out_of_date"];
+
+const STATE_TONE: Record<Rc3StepState, string> = {
+  complete: "border-status-completed/30 bg-status-completed/10 text-status-completed",
+  ready: "border-status-completed/25 bg-status-completed/[0.06] text-status-completed",
+  in_progress: "border-brand-strong/30 bg-brand/[0.12] text-brand-strong",
+  needs_attention: "border-status-draft/35 bg-status-draft/10 text-status-draft",
+  out_of_date: "border-status-draft/35 bg-status-draft/10 text-status-draft",
+  not_started: "border-line bg-white/[0.03] text-ink-muted",
+};
+
+/** The state of the step on screen, beside its title: a pill with the state and the reason after it. */
+export function StageStatusLine({ status, note }: { status?: StageRailStatus; note?: string }) {
+  if (!status && !note) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-ui text-small" data-testid="stage-status">
+      {status && (
+        <>
+          <span
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${STATE_TONE[status.state]}`}
+            data-state={status.state}
+          >
+            {status.label}
+          </span>
+          {status.reason && (
+            // Handoff P2 (phone): a phone cannot hover a title, so the reason wraps there and stays one line from sm up.
+            <span className="min-w-0 text-ink-muted [overflow-wrap:anywhere] sm:truncate" title={status.reason}>
+              {status.reason}
+            </span>
+          )}
+        </>
+      )}
+      {note && (
+        <span className="flex min-w-0 basis-full items-start gap-1.5 text-status-draft sm:items-center" data-testid="stage-preview-note">
+          <Lock size={12} strokeWidth={2.5} aria-hidden className="mt-[0.3em] shrink-0 sm:mt-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere] sm:truncate" title={note}>
+            {note}
+          </span>
+        </span>
+      )}
+    </div>
+  );
 }
 
 interface StageRailProps {
@@ -36,6 +91,17 @@ interface StageRailProps {
    * (every step before the current one). Omitted, every step uses the position rule, as before.
    */
   isStageComplete?: (stageId: number) => boolean | undefined;
+  /**
+   * Why a step cannot be used yet (its prerequisite is missing), or undefined when it can. The step still opens, as a
+   * preview, but shows a lock with this reason.
+   */
+  stagePrerequisiteHint?: (stageId: number) => string | undefined;
+  /** A step's real state, for its tooltip and a mark on the step when it needs another look. */
+  stageStatus?: (stageId: number) => StageRailStatus | undefined;
+  /** The state of the step on screen, shown beside its title. */
+  currentStatus?: StageRailStatus;
+  /** Shown under the title when the step on screen is a preview (its prerequisite is missing). */
+  previewNote?: string;
   /** Heading for the stage currently on screen. */
   title: string;
   /** One-line description of the stage. Hidden when empty. */
@@ -49,12 +115,49 @@ interface StageRailProps {
 }
 
 /**
- * Whether a step shows as done. A step's own rule wins (never on the step on screen); without one, every step
- * before the current one is done (the position rule).
+ * Whether a step shows as done. A step's own rule wins, on the step on screen too; without one, every step before the
+ * current one is done (the position rule, kept for the old workflow).
  */
 function stepDone(rule: boolean | undefined, isActive: boolean, currentIndex: number, index: number): boolean {
-  if (rule !== undefined) return rule && !isActive;
-  return currentIndex >= 0 && index < currentIndex;
+  if (rule !== undefined) return rule;
+  return !isActive && currentIndex >= 0 && index < currentIndex;
+}
+
+type RailProps = Pick<
+  StageRailProps,
+  "isStageSkipped" | "skippedHint" | "isStageLocked" | "lockedHint" | "isStageComplete" | "stagePrerequisiteHint" | "stageStatus"
+>;
+
+/** Everything a step's button shows, the same for the full rail and the header rail. */
+function stepView(props: RailProps, step: StageRailStep, isActive: boolean, currentIndex: number, index: number) {
+  const skipped = props.isStageSkipped(step.id);
+  const locked = !skipped && !isActive && !!props.isStageLocked?.(step.id);
+  const isCompleted = !skipped && !locked && stepDone(props.isStageComplete?.(step.id), isActive, currentIndex, index);
+  // A missing prerequisite: the step opens as a preview, with a lock and the reason.
+  const waitsFor = skipped || locked || isCompleted ? undefined : props.stagePrerequisiteHint?.(step.id);
+  const status = skipped ? undefined : props.stageStatus?.(step.id);
+  const attention = !locked && !waitsFor && !!status && ATTENTION_STATES.includes(status.state);
+  const title = skipped
+    ? props.skippedHint
+    : locked
+      ? props.lockedHint ?? step.label
+      : waitsFor
+        ? `${step.label}: ${waitsFor}`
+        : status
+          ? `${step.label} · ${status.label}: ${status.reason}`
+          : step.label;
+  return { skipped, locked, isCompleted, waitsFor, status, attention, title, showLock: locked || !!waitsFor };
+}
+
+/** A small amber mark on a step that needs another look (needs attention, out of date). */
+function AttentionDot() {
+  return (
+    <span
+      aria-hidden
+      className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-surface bg-status-draft"
+      data-testid="stage-attention"
+    />
+  );
 }
 
 /** Filled connector / passed state: the brand gradient (see src/ui/styles/tokens.css). */
@@ -78,15 +181,35 @@ function HeaderRail({
   isStageLocked,
   lockedHint,
   isStageComplete,
-}: Pick<StageRailProps, "steps" | "currentStage" | "onSelect" | "isStageSkipped" | "skippedHint" | "title" | "isStageLocked" | "lockedHint" | "isStageComplete">) {
+  stagePrerequisiteHint,
+  stageStatus,
+}: Pick<
+  StageRailProps,
+  | "steps"
+  | "currentStage"
+  | "onSelect"
+  | "isStageSkipped"
+  | "skippedHint"
+  | "title"
+  | "isStageLocked"
+  | "lockedHint"
+  | "isStageComplete"
+  | "stagePrerequisiteHint"
+  | "stageStatus"
+>) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
+  const railProps = { isStageSkipped, skippedHint, isStageLocked, lockedHint, isStageComplete, stagePrerequisiteHint, stageStatus };
   return (
     <ol className="flex items-center gap-1 pointer-events-auto" aria-label={title}>
       {steps.flatMap((step, index) => {
-        const skipped = isStageSkipped(step.id);
         const isActive = step.id === currentStage;
-        const locked = !skipped && !isActive && !!isStageLocked?.(step.id);
-        const isCompleted = !locked && stepDone(isStageComplete?.(step.id), isActive, currentIndex, index);
+        const { skipped, locked, isCompleted, waitsFor, status, attention, title: hint, showLock } = stepView(
+          railProps,
+          step,
+          isActive,
+          currentIndex,
+          index
+        );
         const elements: JSX.Element[] = [];
         if (index > 0) {
           // A short bar between chips: solid accent once passed, dashed across a skipped stage.
@@ -113,10 +236,10 @@ function HeaderRail({
               type="button"
               onClick={() => !skipped && !locked && onSelect(step.id)}
               disabled={skipped || locked}
-              title={skipped ? skippedHint : locked ? lockedHint ?? step.label : step.label}
+              title={hint}
               aria-current={isActive ? "step" : undefined}
               aria-disabled={locked || undefined}
-              className={`group flex items-center gap-2 h-9 pl-1.5 rounded-full border font-ui transition-all duration-200 motion-reduce:transition-none
+              className={`group relative flex items-center gap-2 h-9 pl-1.5 rounded-full border font-ui transition-all duration-200 motion-reduce:transition-none
                           ${isActive ? "pr-3" : "pr-1.5 min-[1700px]:pr-3"}
                           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/70
                           ${
@@ -126,11 +249,13 @@ function HeaderRail({
                               ? "cursor-not-allowed border-transparent text-ink-subtle/60"
                               : isActive
                               ? "border-brand-strong/40 bg-brand/[0.16] text-ink shadow-[0_0_24px_-8px_rgb(var(--m-brand))]"
+                              : waitsFor
+                              ? "cursor-pointer border-transparent text-ink-subtle/70 hover:bg-white/[0.04] hover:text-ink-muted"
                               : "cursor-pointer border-transparent text-ink-muted hover:bg-white/[0.06] hover:text-ink"
                           }`}
             >
               <span
-                className={`w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-semibold tabular-nums shrink-0 transition-colors duration-200 ${
+                className={`relative w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-semibold tabular-nums shrink-0 transition-colors duration-200 ${
                   skipped
                     ? "border border-dashed border-white/20"
                     : isActive
@@ -140,7 +265,8 @@ function HeaderRail({
                     : "bg-white/[0.07] text-ink-subtle group-hover:bg-white/[0.12]"
                 }`}
               >
-                {locked ? <Lock size={11} strokeWidth={2.5} aria-hidden /> : !skipped && isCompleted ? <Check size={13} strokeWidth={3} aria-hidden /> : step.stepNumber}
+                {showLock ? <Lock size={11} strokeWidth={2.5} aria-hidden /> : isCompleted ? <Check size={13} strokeWidth={3} aria-hidden /> : step.stepNumber}
+                {attention && <AttentionDot />}
               </span>
               {/* Below 1700px only the current step shows its name (the others keep it for
                   screen readers and in the tooltip), so the rail fits beside the project name. */}
@@ -151,6 +277,7 @@ function HeaderRail({
               >
                 {step.label}
               </span>
+              {(waitsFor || status) && <span className="sr-only">{waitsFor ?? `${status!.label}: ${status!.reason}`}</span>}
             </button>
           </li>
         );
@@ -169,6 +296,10 @@ export default function StageRail({
   isStageLocked,
   lockedHint,
   isStageComplete,
+  stagePrerequisiteHint,
+  stageStatus,
+  currentStatus,
+  previewNote,
   title,
   description,
   nav,
@@ -176,6 +307,7 @@ export default function StageRail({
   compact = false,
 }: StageRailProps) {
   const currentIndex = steps.findIndex((step) => step.id === currentStage);
+  const railProps = { isStageSkipped, skippedHint, isStageLocked, lockedHint, isStageComplete, stagePrerequisiteHint, stageStatus };
 
   // Wide screens show a smaller copy of the rail in the app header's centre slot.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -195,14 +327,21 @@ export default function StageRail({
   const rail = (
     <ol
       className={`flex items-start ${compact ? "w-full" : "flex-1 min-w-0 max-w-[960px]"}`}
+      // The full rail never shrinks below its steps (80px each, 12px between them); when the step buttons do not fit
+      // beside it, they wrap onto the next row instead of drawing over the rail (seen at 1024px on Final cut).
+      style={compact ? undefined : { minWidth: `${steps.length * 80 + Math.max(steps.length - 1, 0) * 12}px` }}
       aria-label={title}
     >
       {steps.flatMap((step, index) => {
-        const skipped = isStageSkipped(step.id);
         const isActive = step.id === currentStage;
-        const locked = !skipped && !isActive && !!isStageLocked?.(step.id);
         // currentIndex is -1 while a tool-only stage is on screen; nothing reads as passed.
-        const isCompleted = !locked && stepDone(isStageComplete?.(step.id), isActive, currentIndex, index);
+        const { skipped, locked, isCompleted, waitsFor, status, attention, title: hint, showLock } = stepView(
+          railProps,
+          step,
+          isActive,
+          currentIndex,
+          index
+        );
         const prevSkipped = index > 0 && isStageSkipped(steps[index - 1].id);
         const connectorDashed = skipped || prevSkipped;
         const connectorFilled = currentIndex >= 0 && index <= currentIndex;
@@ -216,7 +355,7 @@ export default function StageRail({
             type="button"
             onClick={() => !skipped && !locked && onSelect(step.id)}
             disabled={skipped || locked}
-            title={skipped ? skippedHint : locked ? lockedHint ?? step.label : step.label}
+            title={hint}
             aria-current={isActive ? "step" : undefined}
             aria-disabled={locked || undefined}
             className={`relative z-10 flex flex-col gap-1.5 w-full max-w-full rounded-lg font-ui
@@ -226,7 +365,7 @@ export default function StageRail({
                         ${skipped || locked ? "cursor-not-allowed" : "cursor-pointer group"}`}
           >
             <span
-              className={`w-7 h-7 rounded-full flex items-center justify-center
+              className={`relative w-7 h-7 rounded-full flex items-center justify-center
                           text-[11px] font-semibold tabular-nums shrink-0
                           transition-all duration-200 motion-reduce:transition-none
                           ${
@@ -236,12 +375,15 @@ export default function StageRail({
                               ? "bg-white/[0.02] border border-line text-ink-subtle/60"
                               : isActive
                               ? "bg-brand-gradient text-white scale-110 shadow-[0_0_0_4px_rgb(var(--m-brand)/0.2),0_6px_16px_-4px_rgb(var(--m-brand)/0.75)]"
+                              : waitsFor
+                              ? "bg-white/[0.02] border border-dashed border-line-strong text-ink-subtle/70 group-hover:text-ink-muted"
                               : isCompleted
                               ? "border border-brand-strong/40 bg-brand/[0.14] text-brand-strong group-hover:bg-brand/25"
                               : "bg-white/[0.04] border border-line-strong text-ink-subtle group-hover:border-white/30 group-hover:text-ink-muted"
                           }`}
             >
-              {locked ? <Lock size={12} strokeWidth={2.5} aria-hidden /> : !skipped && isCompleted ? <Check size={14} strokeWidth={3} aria-hidden /> : step.stepNumber}
+              {showLock ? <Lock size={12} strokeWidth={2.5} aria-hidden /> : isCompleted ? <Check size={14} strokeWidth={3} aria-hidden /> : step.stepNumber}
+              {attention && <AttentionDot />}
             </span>
             <span
               // Bound by the step, never by a fixed max — a label wider than its own
@@ -253,7 +395,7 @@ export default function StageRail({
                           ${
                             skipped
                               ? "text-ink-subtle/70 line-through"
-                              : locked
+                              : locked || waitsFor
                               ? "text-ink-subtle/60"
                               : isActive
                               ? "font-semibold text-ink"
@@ -264,6 +406,7 @@ export default function StageRail({
             >
               {step.label}
             </span>
+            {(waitsFor || status) && <span className="sr-only">{waitsFor ?? `${status!.label}: ${status!.reason}`}</span>}
           </button>
         );
 
@@ -306,7 +449,7 @@ export default function StageRail({
         const elements: JSX.Element[] = [];
         if (index > 0) {
           elements.push(
-            <li key={`connector-${step.id}`} aria-hidden className="w-10 shrink-0 flex items-start pt-[13px]">
+            <li key={`connector-${step.id}`} aria-hidden className="flex min-w-3 max-w-10 flex-1 items-start pt-[13px]">
               {connectorDashed ? (
                 <span className="w-full border-t-2 border-dashed border-white/15" />
               ) : (
@@ -341,14 +484,20 @@ export default function StageRail({
             {description && (
               <p className="mt-0.5 text-xs text-ink-muted truncate">{description}</p>
             )}
+            {(currentStatus || previewNote) && (
+              <div className="mt-1.5">
+                <StageStatusLine status={currentStatus} note={previewNote} />
+              </div>
+            )}
           </div>
           {currentIndex >= 0 && (
             <span aria-hidden className="mt-0.5 shrink-0 rounded-full border border-line bg-white/[0.04] px-2 py-0.5 font-label text-[11px] tabular-nums text-ink-muted">
               {currentIndex + 1} / {steps.length}
             </span>
           )}
-          {trailing && <div className="shrink-0">{trailing}</div>}
         </div>
+        {/* Its own row on a phone: beside the title it squeezed the title, state and preview note to nothing. */}
+        {trailing && <div className="m-scroll flex justify-end overflow-x-auto px-4 pt-2.5">{trailing}</div>}
         <div className="px-3 pb-3 pt-3.5">{rail}</div>
       </div>
     );
@@ -375,15 +524,17 @@ export default function StageRail({
               isStageLocked={isStageLocked}
               lockedHint={lockedHint}
               isStageComplete={isStageComplete}
+              stagePrerequisiteHint={stagePrerequisiteHint}
+              stageStatus={stageStatus}
               title={title}
             />
           </div>,
           headerSlot
         )}
 
-      <div className={`relative flex items-center justify-between gap-4 ${headerSlot ? "xl:hidden" : ""}`}>
+      <div className={`relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 ${headerSlot ? "xl:hidden" : ""}`}>
         {rail}
-        {nav && <div className="shrink-0 flex justify-end">{nav}</div>}
+        {nav && <div className="ml-auto flex min-w-0 max-w-full shrink-0 justify-end">{nav}</div>}
       </div>
 
       <div className="relative flex items-center gap-6">
@@ -393,6 +544,11 @@ export default function StageRail({
           </h1>
           {description && (
             <p className="text-small text-ink-muted truncate mt-0.5">{description}</p>
+          )}
+          {(currentStatus || previewNote) && (
+            <div className="mt-1.5">
+              <StageStatusLine status={currentStatus} note={previewNote} />
+            </div>
           )}
         </div>
         {trailing && <div className="shrink-0">{trailing}</div>}

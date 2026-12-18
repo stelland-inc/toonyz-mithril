@@ -85,6 +85,7 @@ from app.workers.handlers.character_canon import select_canon_for_text
 from app.core.place_continuity import build_place_context, classify_place
 from app.workers.handlers.original_dialogue import load_id_converter_doc, load_original_dialogue_lines
 from app.providers.llm import get_llm_provider
+from app.services import cost_ledger
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.datasets.direction_type import resolve_scene_direction_type
 from app.services.examples import query_examples
@@ -136,17 +137,20 @@ def _thinking_budget_for(model: str) -> int | None:
     return None if "pro" in model.lower() else 0
 
 
-async def _book_text_credit(job: JobDocument, job_id: str, provider_id: str, model: str, usage) -> None:
+async def _book_text_credit(job: JobDocument, job_id: str, provider_id: str, model: str, usage,
+                            task: str = "story_adaptation") -> None:
     """Book one paid text call on the credits ledger. Never raises (CD-101).
 
     Called inside the main call's retry loop: a ledger error must never make that loop run the paid call again (or
-    fail the job it is measuring), the rule every other handler already follows.
+    fail the job it is measuring), the rule every other handler already follows. 12-17: the cost-ledger record
+    carries the routed provider and model, the call's tokens and its price (``task``: the stage that called).
     """
     try:
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id=f"{provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, usage),
+            ledger=cost_ledger.job_text_record(job, provider=provider_id, model=model, usage=usage, task=task),
         )
     except Exception:
         logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -186,7 +190,7 @@ async def _guarded_structured(
                 f"[STORY-ADAPTATION] Job {job_id} {stage} attempt {attempt}/{attempts} has runaway "
                 f"output, regenerating: {summary}"
             )
-            await _book_text_credit(job, job_id, provider_id, model, usage)
+            await _book_text_credit(job, job_id, provider_id, model, usage, task=stage)
             continue
         cleaned, findings = sanitize(raw_data)
         logger.warning(
@@ -234,6 +238,8 @@ async def _generate_scene_reasoning(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=model, usage=_u,
+                                               task="story_adaptation_reasoning"),
         )
         try:
             await record_prompt_call(
@@ -281,6 +287,8 @@ async def _generate_clip_emotion_progression(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=model, usage=_u,
+                                               task="story_adaptation_emotion_progression"),
         )
         try:
             await record_prompt_call(
@@ -333,6 +341,8 @@ async def _generate_action_script(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=model, usage=_u,
+                                               task="story_adaptation_action_script"),
         )
         try:
             await record_prompt_call(
@@ -401,6 +411,8 @@ async def _generate_direction(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=model, usage=_u,
+                                               task="story_adaptation_direction"),
         )
         try:
             await record_prompt_call(
@@ -483,6 +495,8 @@ async def _generate_global_context(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id=f"{resolved_provider_id}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=model, usage=_u,
+                                               task="story_adaptation_global_context"),
         )
         try:
             await record_prompt_call(

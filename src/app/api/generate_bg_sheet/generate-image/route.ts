@@ -3,9 +3,13 @@ import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
+import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { callImage } from "@/lib/ai/imageRouter";
 import { FLOW_HEADER, TEXT_TO_VIDEO } from "@/lib/ai/openaiImage";
 import { resolveImageRoute } from "@/lib/ai/routing";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
+import { checkSpend } from "@/lib/credits/spendCheck";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -24,6 +28,22 @@ interface GenerateImageRequest {
   customApiKey?: string;
   /** Extra negatives prepended to the base set (e.g. style-aware anti-photoreal terms). */
   negativePrompt?: string;
+  /** 12-17: the project the place sheet is for, so its cost is booked on the project (else "unknown"). */
+  projectId?: string;
+  /** 12-17: the picture of the place this one is part of (its home), so the two read as one home (OpenAI only). */
+  homeReferenceUrl?: string;
+  /** 12-17: the home's name, for the line that asks to keep it. */
+  homeName?: string;
+}
+
+/** 12-17: the line that asks for a part of a home drawn from the home's picture. */
+function homeLine(homeName: string): string {
+  return (
+    `The attached picture is ${homeName}. The place to draw is part of that same home: keep exactly the same ` +
+    "wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, " +
+    "as if the camera turned to look at this part of that home. Do not copy the attached picture's framing or what " +
+    "it shows; show the place described above."
+  );
 }
 
 const BASE_NEGATIVE_PROMPT = bgGenerateImageNegativeV1.render();
@@ -102,12 +122,27 @@ export async function POST(request: NextRequest) {
     }
 
     const { prompt, aspectRatio = "16:9", negativePrompt } = body;
+    const projectId = typeof body.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : undefined;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
         { error: "Prompt is required and must be a string" },
         { status: 400 }
       );
+    }
+
+    // Handoff open item: this route draws on the app's own keys, so it needs a signed-in user; a sheet for a project
+    // needs the project's owner (or an admin), as every file route does; and the balance is checked first (#1053).
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+    if (projectId !== undefined && !(await canWriteProject(session, projectId))) {
+      return NextResponse.json({ error: "You cannot draw for this project.", code: "forbidden" }, { status: 403 });
+    }
+    const spend = await checkSpend(session.userId, session.email);
+    if (!spend.allowed) {
+      return NextResponse.json(spend.body, { status: 402 });
     }
 
     // Person-exclusion guard (PD): positive prompt must not evoke a person.
@@ -129,19 +164,33 @@ export async function POST(request: NextRequest) {
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
     if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider === "openai") {
+      const text = `${prompt}\n\nDo not include any of these: ${negatives}`;
+      let home: { base64: string; mimeType: string } | null = null;
+      const homeName = typeof body.homeName === "string" && body.homeName.trim() ? body.homeName.trim() : "the home";
+      if (typeof body.homeReferenceUrl === "string" && body.homeReferenceUrl) {
+        try {
+          home = await fetchImageAsBase64(body.homeReferenceUrl);
+        } catch (err) {
+          // Drawn without it, as before; the log says so.
+          console.warn("[bg generate-image] home picture not used:", err);
+        }
+      }
       const { response, route, usage, attempts } = await callImage(FLOW_TASK, {
         params: {
           model: MODEL_ID,
-          contents: `${prompt}\n\nDo not include any of these: ${negatives}`,
+          contents: home
+            ? { parts: [{ text: `${text}\n\n${homeLine(homeName)}` }, { inlineData: { data: home.base64, mimeType: home.mimeType } }] }
+            : text,
           config: { imageConfig: { aspectRatio } },
         },
         meta: { stage: "bg-generate-image", routeKind: "direct", promptVersion: bgGenerateImageNegativeV1.version },
       });
       const imageBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!imageBase64) throw new Error(`No image returned from ${route.model}`);
-      await recordImageCredit({ jobType: "background", providerId: route.provider, usage, attempts });
+      await recordImageCredit({ jobType: "background", providerId: route.provider, usage, attempts, projectId });
       return NextResponse.json({
         imageBase64,
+        ...(body.homeReferenceUrl ? { homeReference: home ? "used" : "not_used" } : {}),
         promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, route.model, 'bg-generate-image'),
       });
     }
@@ -202,7 +251,7 @@ export async function POST(request: NextRequest) {
     }
 
     const imageBase64 = await downloadAsBase64(imageUrl);
-    await recordImageCredit({ jobType: "background", providerId: "z_image_turbo" });
+    await recordImageCredit({ jobType: "background", providerId: "z_image_turbo", projectId });
     return NextResponse.json({
       imageBase64,
       // Not a Gemini wrapper call, so there is no `meta` to carry a version --

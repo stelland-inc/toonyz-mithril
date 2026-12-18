@@ -157,7 +157,9 @@ export function useRc3ClipOrchestrator({
       shotId: string,
       chain = false,
       revoice?: { reason?: string },
-      options?: { audioMode?: 'voiced' | 'silent_draft' }
+      // chainCount and estimate: how many clips the chain makes and what they may cost, for the paid dialog only (the
+      // proxy does not forward them).
+      options?: { audioMode?: 'voiced' | 'silent_draft'; chainCount?: number; estimate?: { low: number; high: number } }
     ): Promise<SubmitJobResponse> => {
       try {
         const response = await fetch('/api/rc3-clip/orchestrator/submit', {
@@ -173,6 +175,8 @@ export function useRc3ClipOrchestrator({
             chain,
             ...(revoice ? { revoice: true, revoiceReason: revoice.reason } : {}),
             ...(options?.audioMode ? { audioMode: options.audioMode } : {}),
+            ...(chain && typeof options?.chainCount === 'number' ? { chainCount: options.chainCount } : {}),
+            ...(options?.estimate ? { estimateUsd: options.estimate.low, estimateMaxUsd: options.estimate.high } : {}),
           }),
         });
 

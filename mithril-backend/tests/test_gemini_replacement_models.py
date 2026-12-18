@@ -112,7 +112,8 @@ def test_the_hard_coded_judges_and_detectors_use_the_approved_models():
 # --- D-5 thinking -----------------------------------------------------------------------------
 
 def test_the_thinking_table_lists_exactly_the_approved_models():
-    assert LEAST_THINKING_LEVEL == {PRO_CLASS: "MEDIUM", FLASH_CLASS: "MINIMAL"}  # 3.8: medium (owner, 2026-11-18)
+    assert LEAST_THINKING_LEVEL == {  # 3.8: medium (owner, 2026-11-18); Gemini 4 at the same level (12-18 trial)
+        PRO_CLASS: "MEDIUM", FLASH_CLASS: "MINIMAL", "gemini-4-hydrogen": "MEDIUM", "gemini-4-neon": "MEDIUM"}
 
 
 def test_the_table_levels_are_real_sdk_levels():
@@ -260,3 +261,26 @@ def test_no_gemini_2_5_text_model_literal_is_left_in_backend_code():
             if hit not in _ALLOWED:
                 left.add(hit)
     assert left == set()
+
+
+@pytest.mark.parametrize("model,price", [("gemini-4-hydrogen", (1.50, 7.50)), ("gemini-4-neon", (3.00, 15.00))])
+def test_the_gemini_4_trial_models_think_at_medium_and_have_prices(model, price):
+    """12-18: a Direction call on Gemini 4 asks for the same thinking as 3.8 Flash and is booked at its real rate."""
+    from app.services.credits import TOKEN_PRICING
+    from app.workers.handlers.rc3_calls import _thinking_budget_for
+
+    assert _thinking_budget_for(model) == 0
+    assert thinking_config(model, 0).thinking_level.name == "MEDIUM"
+    assert TOKEN_PRICING[model] == price
+
+
+def test_neon_thinks_at_medium_even_when_the_caller_sends_no_budget():
+    """12-18: Direction, Story Reasoning and Critical QA run on Neon at the M-7 trial's level (MEDIUM), also from call
+    sites that send no thinking budget (the legacy Direction handler, the visual checks)."""
+    from app.providers.llm import gemini
+
+    assert gemini.effective_thinking_budget("gemini-4-neon", None) == 0
+    assert gemini.thinking_config("gemini-4-neon", 0).thinking_level.name == "MEDIUM"
+    assert gemini.effective_thinking_budget("gemini-4-neon", 2048) == 2048  # an explicit budget is sent as given
+    assert gemini.effective_thinking_budget("gemini-3.8-flash", None) is None  # other models unchanged
+    assert gemini.effective_thinking_budget("gemini-4-hydrogen", None) is None

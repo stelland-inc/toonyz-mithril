@@ -7,6 +7,7 @@ import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import type { ReviewCounts, ReviewItem, ReviewLocation, ReviewSeverity } from "../utils/reviewItems";
 import { checkActions } from "../utils/scriptRepairs";
+import { TechnicalDetails } from "./DirectionReviewRail";
 
 /** Most locations a card lists before "+N more". */
 const MAX_LOCATIONS = 6;
@@ -129,12 +130,12 @@ function Locations({ locations, unplaced = [], onGoToBeat }: { locations: Review
             className="rounded-full border border-line bg-white/[0.04] px-2 py-0.5 font-medium text-ink outline-none transition-colors hover:border-brand-strong/50 hover:text-brand-strong focus-visible:ring-2 focus-visible:ring-brand-strong/60"
             data-testid="rc3-review-location"
           >
-            {label(where)} <span className="font-mono text-[10px] text-ink-subtle">{where.beatId}</span>
+            {label(where)}
           </button>
         ) : (
           // #1091: not a link, so plain text, not a chip that looks pressable.
-          <span key={`${where.beatId}-${where.line}`} className="text-ink" data-testid="rc3-review-location">
-            {label(where)} <span className="font-mono text-[10px] text-ink-subtle">{where.beatId}</span>
+          <span key={`${where.beatId}-${where.line}`} title={where.beatId} className="text-ink" data-testid="rc3-review-location">
+            {label(where)}
             {i < shown.length - 1 && <span className="text-ink-subtle">,</span>}
           </span>
         )
@@ -308,7 +309,7 @@ export function ReviewList({
                 )}
                 <Locations locations={item.locations} unplaced={item.unplaced} onGoToBeat={goTo} />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-ink-subtle">{interpolate(t("rc3_review_check_code"), { code: item.code })}</span>
+                  <TechnicalDetails label={t("rc3_state_review_details")}>{interpolate(t("rc3_review_check_code"), { code: item.code })}</TechnicalDetails>
                   <span className="flex flex-wrap items-center gap-1.5">
                     <GoToLine where={item.locations[0]} onGoToBeat={goTo} />
                     <CheckActionButtons approveWithReason={decided.approveWithReason} runAgain={decided.runAgain} actions={actions} />
@@ -339,8 +340,7 @@ export function ReviewList({
                   {item.names.map(({ gap, locations, context }) => (
                     <li key={`${gap.kind}:${gap.id}`} className="space-y-1 border-t border-line/60 pt-2" data-testid={`rc3-review-name-${gap.id}`}>
                       <p className="flex min-w-0 items-baseline gap-2 text-sm">
-                        <span className="font-semibold text-ink">{gap.name}</span>
-                        <span className="truncate font-mono text-[10px] text-ink-subtle">{gap.id}</span>
+                        <span className="font-semibold text-ink" title={gap.id}>{gap.name}</span>
                       </p>
                       {context && <p className="line-clamp-2 text-xs italic leading-relaxed text-ink-muted">“{context}”</p>}
                       {locations.length > 0 ? (
@@ -368,10 +368,9 @@ export function ReviewList({
                 </h4>
                 <p className="text-sm leading-relaxed text-ink">{item.issue.message}</p>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-ink-subtle">
-                    {item.issue.code}
-                    {item.issue.path ? ` · ${item.issue.path}` : ""}
-                  </span>
+                  <TechnicalDetails label={t("rc3_state_review_details")}>
+                    {[item.issue.code, item.issue.path].filter(Boolean).join(" · ")}
+                  </TechnicalDetails>
                   <GoToLine where={item.location ?? undefined} onGoToBeat={onGoToBeat} />
                 </div>
               </Card>

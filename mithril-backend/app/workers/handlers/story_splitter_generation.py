@@ -242,13 +242,17 @@ async def process_story_splitter(
         validate_story_splitter_output(parts)
 
         try:
+            from app.services import cost_ledger
             from app.services.credits import get_credits_service, get_text_cost_from_usage
+            _route = _routed()
             for _usage_entry in usages:
-                _cost = get_text_cost_from_usage(_routed().model, _usage_entry)
+                _cost = get_text_cost_from_usage(_route.model, _usage_entry)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{_route.provider}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=_route.provider, model=_route.model,
+                                                       usage=_usage_entry, task="story_splitting"),
                 )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

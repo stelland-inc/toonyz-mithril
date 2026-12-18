@@ -2273,6 +2273,21 @@ class Rc3VideoRequestJobSubmitRequest(BaseModel):
     auto: Rc3AutoStart | None = None
 
 
+class Rc3PlanBudgetRequest(BaseModel):
+    """Change the cost limit of a video plan that exists (step 6 check, 2026-12-18).
+
+    A clip stopped at the limit could only go on in a new plan. This changes the number alone: nothing is made, and
+    every clip still asks first.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    budget_usd: float = Field(gt=0, le=10_000, allow_inf_nan=False)
+
+
 class Rc3PromptEditRequest(BaseModel):
     """Edit one shot's video prompt, or reset to the model's (#998 D2).
 
@@ -2348,6 +2363,64 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     audio_mode: Literal["voiced", "silent_draft"] | None = None
 
 
+class Rc3TimelineEditEntry(BaseModel):
+    """One entry of the PD's Step 7 timeline, as the page stores it (camelCase, as on the plan doc)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    shotId: str = Field(min_length=1, max_length=200)  # noqa: N815 (the plan doc's own field names)
+    videoKey: str = Field(min_length=1, max_length=1000)  # noqa: N815
+    trimIn: float = Field(ge=0, le=3600)  # noqa: N815
+    trimOut: float = Field(ge=0, le=3600)  # noqa: N815
+    playbackRate: float | None = Field(default=None, gt=0, le=8)  # noqa: N815
+    volume: float | None = Field(default=None, ge=0, le=4)
+    fadeIn: float | None = Field(default=None, ge=0, le=60)  # noqa: N815
+    fadeOut: float | None = Field(default=None, ge=0, le=60)  # noqa: N815
+    musicMuted: bool | None = None  # noqa: N815
+
+    @model_validator(mode="after")
+    def _trim_order(self) -> "Rc3TimelineEditEntry":
+        if self.trimOut < self.trimIn:
+            raise ValueError("trimOut is before trimIn")
+        return self
+
+
+class Rc3TimelineEditShot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shotId: str = Field(min_length=1, max_length=200)  # noqa: N815
+    videoKey: str = Field(min_length=1, max_length=1000)  # noqa: N815
+
+
+class Rc3TimelineEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1]
+    entries: list[Rc3TimelineEditEntry] = Field(max_length=240)  # 60 clips (RC3_CUT_MAX_CLIPS), each split or copied
+    shots: list[Rc3TimelineEditShot] = Field(max_length=240)  # 60 clips (RC3_CUT_MAX_CLIPS), each split or copied
+
+
+class Rc3TimelineSaveRequest(BaseModel):
+    """Handoff P1 (persistence): the PD's Step 7 timeline, saved by the backend. The page cannot write it itself: the
+    Firestore rules let a page change only a few named fields of a video plan, and ``timelineEdit`` is not one."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    timeline_edit: Rc3TimelineEdit | None = None
+    # Handoff open item: the PD's choice to burn captions into the export (on unless turned off), kept on the plan.
+    captions_enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def _something_to_save(self) -> "Rc3TimelineSaveRequest":
+        if self.timeline_edit is None and self.captions_enabled is None:
+            raise ValueError("Give timeline_edit, captions_enabled or both")
+        return self
+
+
 class Rc3CutAcceptRequest(BaseModel):
     """Audit P0.4: the PD accepts a cut the export check blocked, as the project's final video."""
 
@@ -2391,7 +2464,11 @@ class Rc3CutCue(BaseModel):
 
 
 class Rc3CutClip(BaseModel):
-    """One clip of the cut, in timeline order. ``video_key`` is checked against the clip doc."""
+    """One entry of the cut, in timeline order. ``video_key`` is checked against the clip doc.
+
+    A shot may have several entries (a split clip's halves, a copy), each with its own trim; all of
+    them name the same draw (``rc3_cut_clips_refusal``).
+    """
 
     shot_id: str
     video_key: str

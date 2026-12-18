@@ -1,11 +1,11 @@
 {
-  "_comment": "E-03 off: SHA-256 of the direction-doc writes of each 03 job (runConfig named, not compared), written on the base commit 2bb20bd6 before E-03 existed, by tests/test_rc3_direction_step3_package.py --write; never edit by hand.",
+  "_comment": "E-03 off: SHA-256 of the direction-doc writes of each 03 job (runConfig named, not compared), written on the base commit 2bb20bd6 before E-03 existed, by tests/test_rc3_direction_step3_package.py --write; never edit by hand. Re-recorded 2026-12-18 by the same writer after the doc's model became the one the calls ran on (Gemini 4 Neon, fixed route), the only change in the writes.",
   "writes": {
-    "package.oneFraming+budget": "1532c547a4ef017c7bdb41955858889dcf783d9565663d7c04c68b2cc9819e75",
-    "package.reading": "e8b7ac30add394ddb7dd9d7efe518ba1e84f0f4c248d7aa684de65535ec84420",
-    "qa_s1.oneFraming+budget": "ac6a552f972cf3959da38b2d05c78d826867b53b8185251bc5684f6a74e07363",
-    "qa_s1.reading": "3d77538707161e9e96c325dcea2bec0ce772993c23b57ac10309a59b02da10f4",
-    "qa_s1_long.oneFraming+budget": "ac6a552f972cf3959da38b2d05c78d826867b53b8185251bc5684f6a74e07363",
-    "qa_s1_long.reading": "3d77538707161e9e96c325dcea2bec0ce772993c23b57ac10309a59b02da10f4"
+    "package.oneFraming+budget": "87ccf70a6b9fae992d04c80e34315a91c486704d115a7537ec7f98f79a45b74b",
+    "package.reading": "b62051f0eea5bea669ce61f0e1e8f85af31b55673f1683a301ea98fd182bfe6a",
+    "qa_s1.oneFraming+budget": "87ccf70a6b9fae992d04c80e34315a91c486704d115a7537ec7f98f79a45b74b",
+    "qa_s1.reading": "b62051f0eea5bea669ce61f0e1e8f85af31b55673f1683a301ea98fd182bfe6a",
+    "qa_s1_long.oneFraming+budget": "87ccf70a6b9fae992d04c80e34315a91c486704d115a7537ec7f98f79a45b74b",
+    "qa_s1_long.reading": "b62051f0eea5bea669ce61f0e1e8f85af31b55673f1683a301ea98fd182bfe6a"
   }
 }

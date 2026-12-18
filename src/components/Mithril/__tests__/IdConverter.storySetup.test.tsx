@@ -675,6 +675,43 @@ describe("Story setup: Create episodes waits for the settings to be saved (audit
     expect(split().mock.calls[0][2]).toBe(9);
   });
 
+  it("RC3: the episode count shown (8) counts as chosen: Create episodes works untouched and saves it first", async () => {
+    const setPipelineSettings = vi.fn().mockResolvedValue(undefined);
+    novelReady(setPipelineSettings);
+    // Length and genre were saved; the episode count never was.
+    mithril.state = { ...mithril.state, pipelineSettings: { targetDuration: "90s", genreHint: "romance_fantasy" } };
+    renderStage();
+    const create = await createButton();
+    expect(screen.queryAllByText(t("id_converter_video_config_required"))).toHaveLength(0);
+
+    await act(async () => {
+      fireEvent.click(create);
+    });
+
+    await waitFor(() => expect(split()).toHaveBeenCalledTimes(1));
+    expect(split().mock.calls[0][2]).toBe(8);
+    expect(setPipelineSettings).toHaveBeenCalledWith({ episodeCount: 8 });
+    const saveOrder = setPipelineSettings.mock.invocationCallOrder[setPipelineSettings.mock.calls.findIndex((c) => c[0]?.episodeCount === 8)];
+    expect(saveOrder).toBeLessThan(split().mock.invocationCallOrder[0]);
+  });
+
+  it("RC3: an untouched episode count whose save fails is not split", async () => {
+    const setPipelineSettings = vi.fn().mockRejectedValue(new Error("unavailable"));
+    novelReady(setPipelineSettings);
+    mithril.state = { ...mithril.state, pipelineSettings: { targetDuration: "90s", genreHint: "romance_fantasy" } };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    renderStage();
+    const create = await createButton();
+
+    await act(async () => {
+      fireEvent.click(create);
+    });
+
+    await waitFor(() => expect(setPipelineSettings).toHaveBeenCalledWith({ episodeCount: 8 }));
+    expect(split()).not.toHaveBeenCalled();
+  });
+
   it("the old workflow splits with the typed values even when their save fails, as before", async () => {
     project.type = OLD_WORKFLOW;
     const setPipelineSettings = vi.fn().mockRejectedValue(new Error("offline"));
@@ -1282,5 +1319,30 @@ describe("Story setup: asking the content language of an English story (#1122 R1
 
     expect(await screen.findByText("save refused")).toBeTruthy();
     nothingStarted();
+  });
+});
+
+describe("Story setup: the stored story cannot be read", () => {
+  it("says so instead of 'No story yet', saves no project file without it, and opens it on a second try", async () => {
+    const served = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      broken && String(url).startsWith("/api/mithril/s3/proxy") ? new Response("{}", { status: 502 }) : served(url, init)
+    );
+    (loadConvertedText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("502")).mockRejectedValueOnce(new Error("502"));
+    const createObjectURL = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL }));
+    renderStage();
+
+    await screen.findByText(t("story_reader_unread_title"));
+    expect(screen.queryByText(t("story_reader_empty_title"))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("id_converter_save_project") }));
+    expect(await screen.findByText(t("story_reader_unread_no_file"))).toBeTruthy();
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: t("error_try_again") }));
+    await waitFor(() => expect(screen.queryByText(t("story_reader_unread_title"))).toBeNull());
+    expect(screen.queryByText(t("story_reader_unread_no_file"))).toBeNull();
   });
 });

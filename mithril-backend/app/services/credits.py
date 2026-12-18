@@ -93,11 +93,16 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
     "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
+    # 12-18: Gemini 4, paid Standard rates from ai.google.dev/gemini-api/docs/pricing (flat over the 1M context;
+    # thinking billed as output). Read for the owner's Direction trial.
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-4-neon": (3.00, 15.00),
     # Per-job llm_provider override presets (app/core/llm_stage_selection.py, #859)
     "gpt-4.1": (2.00, 8.00),  # verified against OpenAI pricing
     "gpt-4.1-mini": (0.40, 1.60),  # verified against OpenAI pricing
     "gpt-5.6-terra": (2.00, 12.00),  # verified against OpenAI pricing
     "gpt-5.6-luna": (0.20, 1.20),  # verified against OpenAI pricing
+    "claude-opus-5-5": (4.00, 20.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     # Tiered: $0.50 / $2.50 beyond 100K-token prompts; this flat table holds the base tier.
     "claude-haiku-5-5": (0.10, 0.50),
@@ -117,6 +122,7 @@ CACHED_INPUT_PRICING: dict[str, float] = {
     "gpt-6.2-sol": 0.10,
     "gpt-6.3-astra": 0.40,
     "gpt-6.1-terra": 0.05,
+    "claude-opus-5-5": 0.20,
 }
 
 # 12-17: the long-context tier, applied to the whole request when its input passes the threshold:

@@ -28,6 +28,7 @@ import { approvalLabels, docVersions } from "../utils/revision";
 import { glossaryGaps } from "../utils/sheets";
 import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
@@ -40,33 +41,18 @@ import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewIt
 import { blockedReason } from "../utils/blockedRun";
 import { runDisplay, runErrorStage, runErrorText } from "../utils/runDisplay";
 import { DirectionSection } from "./DirectionSection";
+import { DurationAdviceNote } from "./DurationAdviceNote";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 import { NextBlockedNote } from "../../StudioChrome";
 import { scenesOf } from "../utils/screenplay";
+import { IssueList } from "./DirectionReviewRail";
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
   rc3_story_understanding: "rc3_script_call_story",
   rc3_adaptation_script: "rc3_script_call_script",
 };
 
-function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
-  if (issues.length === 0) return null;
-  return (
-    <section className="space-y-2">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-draft">{title}</h4>
-      <ul className="space-y-2 text-sm text-ink-muted">
-        {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5">
-            <span className="font-mono text-xs font-semibold text-status-draft">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>
-            <div className="mt-1 leading-relaxed text-ink">{issue.message}</div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function approvedAtLabel(run: Rc3Run): string {
   const at = run.approval?.approvedAt;
@@ -155,7 +141,7 @@ export function RunDetail({
   const [focus, setFocus] = useState<{ beatId: string; nonce: number } | null>(null);
   const locationLabel = useLocationLabel();
 
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   const sheetDocs = useRc3SheetDocs(projectId);
   // #1027 S17: a direction that still fits the script covers a re-approval, so the label is plain.
@@ -177,6 +163,11 @@ export function RunDetail({
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
   const activeView = view === "review" || (view === "edit" && !canEdit) ? "story" : view;
+  // Production overhaul 12-18: an optional length suggestion; read again after an edit (the script's digest).
+  const durationNote =
+    projectId && run.status === "ready" && run.script ? (
+      <DurationAdviceNote projectId={projectId} runId={run.id} refreshKey={run.views?.scriptDigest ?? null} testId="script-duration-advice" />
+    ) : null;
   const outdated = sourceMatch === "outdated";
   const canApprove = run.status === "ready" && run.views !== null && !approved && !outdated;
   const gaps = useMemo(
@@ -204,13 +195,10 @@ export function RunDetail({
       if (reason) await onApprove(run, reason);
       else await onApprove(run);
       setNeedsReason(false);
-      // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
-      if (projectId) {
-        const result = await startAuto("direction", { runId: run.id });
-        if (result.started === false && result.reason === "waiting") {
-          setWaitingCount(result.missing.characters.length + result.missing.locations.length);
-        }
-      }
+      // Handoff §4.9: approving only saves the decision. Direction is started from its own step,
+      // with its own cost confirmation; nothing paid starts here.
+      // The next step still needs these sheets: say so now, so the way forward is clear.
+      if (typeof missingCount === "number" && missingCount > 0) setWaitingCount(missingCount);
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
       if (error instanceof Rc3ApprovalError) {
@@ -367,6 +355,15 @@ export function RunDetail({
           {waitingCount > 0
             ? interpolate(t("rc3_direction_waits_for_sheets"), { count: waitingCount })
             : t("rc3_auto_start_waits_for_sheets")}
+          {/* Handoff §4.4: the way forward, one click away. */}
+          <button
+            type="button"
+            onClick={() => requestFix({ stage: 41, id: "sheets-library" })}
+            className="ml-2 font-medium text-brand-strong underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+            data-testid="direction-waits-open-sheets"
+          >
+            {t("fix_open_characters_places")}
+          </button>
         </span>
       )}
       {autoError && (
@@ -606,6 +603,8 @@ export function RunDetail({
 
         {/* Review and what the model did: one scroll for the column. */}
         <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
+          {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
+          {durationNote}
           {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
           {showsStoryPlanPanel(run.narrativePlan) && (
             <Panel title={t("rc3_story_plan_title")} icon={BookOpen} className="xl:shrink-0">
@@ -680,6 +679,7 @@ export function RunDetail({
 
         {/* Checks, the decision, and what the model did */}
         <aside className="min-w-0 space-y-4">
+          {durationNote}
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
               <div className="space-y-4">

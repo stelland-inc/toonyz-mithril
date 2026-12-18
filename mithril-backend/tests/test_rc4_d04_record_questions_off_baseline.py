@@ -54,6 +54,9 @@ from tests.test_rc4_render_off_baseline import FIXTURE_PNG, _norm
 GOLDEN = Path(__file__).parent / "fixtures" / "rc4_d04_record_questions_off_baseline.json"
 WRITE = os.environ.get("RC4_D04_BASELINE_WRITE")
 BASE = "6222fadb8"
+# 12-18 (Gemini 4 Neon, 2b6443b9d): re-recorded on 2b6443b9d, where the critical visual check is fixed
+# on gemini-4-neon whatever the run's model; only the model of those requests moved (and the hashes holding it).
+BASE = f"{BASE}+neon-2b6443b9d"
 SWITCH = "rc4_record_check_questions_enabled"
 FRAMES = list(itertools.product([False, True], repeat=6))
 CLIPS = list(itertools.product([False, True], repeat=4))

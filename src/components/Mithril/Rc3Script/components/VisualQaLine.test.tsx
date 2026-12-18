@@ -55,7 +55,7 @@ describe('VisualQaLine (batch 6)', () => {
 
   it('says the check could not run, and renders nothing without a check', () => {
     show({ ...base, level: null, error: 'quota' });
-    expect(screen.getByTestId('qa').textContent).toBe(interpolate(t('rc3_visual_qa_not_run'), { error: 'quota' }));
+    expect(screen.getByTestId('qa').textContent).toBe(interpolate(t('rc3_visual_qa_not_run'), { error: t('error_provider_quota') }));
     cleanup();
     const { container } = show(null);
     expect(container.textContent).toBe('');

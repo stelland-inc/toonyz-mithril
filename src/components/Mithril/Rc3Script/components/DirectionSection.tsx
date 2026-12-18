@@ -44,6 +44,7 @@ import { ShotTimePanel, StoryFlowPanel } from "./StoryFlowPanel";
 import { ShotView, shotBeats } from "./ShotView";
 import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { STEP3_NOT_READY, parseStep3Gate, step3OverrideIds, step3RefusalText, type Rc3Step3Gate } from "../utils/step3Gate";
@@ -54,6 +55,7 @@ import { StoryboardSection } from "./StoryboardSection";
 import { approvalLabels, docVersions } from "../utils/revision";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
 /** How many direction versions have a button of their own. */
 const SHOWN_VERSIONS = 3;
@@ -174,7 +176,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const [openShotId, setOpenShotId] = useState<string | null>(null);
   const [view, setView] = useState<View>("shots");
   const top = useRef<HTMLDivElement>(null);
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setStoryboards([]);
@@ -224,10 +226,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     setApproveErrorCodes([]);
     clearAutoError();
     try {
-      const saved = reason ? await onApprove(direction, reason) : await onApprove(direction);
+      if (reason) await onApprove(direction, reason);
+      else await onApprove(direction);
       setNeedsReason(false);
-      // The approval is saved; starting the storyboard is best effort and never undoes it (#1023 R2, R7).
-      if (saved !== false) await startAuto("storyboard", { runId: run.id, directionId: direction.id });
+      // Handoff §4.9: approving only saves the decision; the storyboard starts from its own step.
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
       if (error instanceof Rc3ApprovalError) {
@@ -638,7 +640,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
 
   const handleJobUpdate = useCallback((update: Rc3DirectionJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setJobError(update.error ?? update.status);
+      setJobError(jobFailureText(update.error ?? update.status));
     }
   }, []);
 
@@ -694,7 +696,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
       }
       // A start with a reason that was refused keeps the list on screen, with the reason why.
       if (!(reason && stopped)) setStep3Stop(null);
-      setSubmitError(step3RefusalText(response.code, t) ?? response.error ?? "");
+      setSubmitError(saidNotNow(response.error) ? null : step3RefusalText(response.code, t) ?? response.error ?? "");
       return;
     }
     setStep3Stop(null);
@@ -818,6 +820,22 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           <IdList title={t("rc3_direction_missing_characters")} ids={sheetsNeeded.characters} nameOf={storyName} />
           <IdList title={t("rc3_direction_missing_locations")} ids={sheetsNeeded.locations} nameOf={storyName} />
           <IdList title={t("rc3_direction_link_backgrounds")} ids={sheetsNeeded.unlinked} />
+          {/* Handoff §4.4: each missing sheet opens its own card in Characters & Places. */}
+          {[...sheetsNeeded.characters, ...sheetsNeeded.locations].length > 0 && (
+            <ul className="flex flex-wrap gap-2" data-testid="direction-sheets-fix">
+              {[...sheetsNeeded.characters, ...sheetsNeeded.locations].map((id) => (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() => requestFix({ stage: 41, id: `sheet:${id}` })}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-status-draft/40 bg-status-draft/10 px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-status-draft hover:bg-status-draft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+                  >
+                    {interpolate(t("fix_open_named"), { name: storyName(id) })}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {onGoToSheets && (
             <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={onGoToSheets}>
               {t("rc3_direction_go_to_sheets")}

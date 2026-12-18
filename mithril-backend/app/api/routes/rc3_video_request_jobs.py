@@ -5,17 +5,23 @@ Additive test lane: nothing here touches A's video job. The result is the plan d
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
     JobError,
     JobSubmitResponse,
     JobType,
+    Rc3PlanBudgetRequest,
     Rc3PromptEditRequest,
     Rc3PromptEditResponse,
     Rc3VideoRequestJobStatusResponse,
@@ -23,13 +29,14 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
-    changed_sheets,
     Rc3PromptEditRefused,
     Rc3StoryboardRefused,
+    changed_sheets,
     get_job_queue_service,
     get_rc3_run_service,
     sheets_changed_message,
 )
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_video_request_job
 
 logger = logging.getLogger(__name__)
@@ -73,10 +80,19 @@ async def submit_rc3_video_request_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    # An auto-start keeps its own refusals (already_started / already_exists, #1023).
+    if getattr(request, "auto", None) is None:
+        await refuse_if_running(request.project_id, "rc3_video_request", {"rc3_storyboard_id": request.storyboard_id})
     await enforce_spend(user.uid, "rc3_video_request")
 
     try:
-        job = await get_job_queue_service().create_rc3_video_request_job(request, user.uid)
+        create = lambda: get_job_queue_service().create_rc3_video_request_job(request, user.uid)  # noqa: E731
+        job = await (
+            create_once(request.project_id, "rc3_video_request", {"rc3_storyboard_id": request.storyboard_id}, create)
+            if getattr(request, "auto", None) is None
+            else create()
+        )
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT
@@ -129,6 +145,31 @@ def _edit_error(code: str, message: str = "", errors: list[str] | None = None) -
         status_code=_EDIT_STATUS.get(code, 422),
         detail={"code": code, "message": message or code, "errors": errors or []},
     )
+
+
+@router.put("/budget")
+async def save_rc3_plan_budget(request: Rc3PlanBudgetRequest, user: AuthenticatedUser) -> dict:
+    """Change a plan's cost limit (free: nothing is made). The change is recorded on the plan with who made it."""
+    await require_project_access(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)
+    runs = get_rc3_run_service()
+    ids = (request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id)
+    plan = await runs.get_video_plan(*ids)
+    if plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "plan_not_found", "message": "This video plan no longer exists. Reload the page."},
+        )
+    await runs.update_video_plan(*ids, {
+        "budgetUsd": request.budget_usd,
+        "budgetChange": {
+            "from": plan.get("budgetUsd"),
+            "to": request.budget_usd,
+            "by": user.uid,
+            "at": datetime.now(UTC).isoformat(),
+        },
+    })
+    return {"saved": True, "budget_usd": request.budget_usd}
 
 
 @router.post("/edit", response_model=Rc3PromptEditResponse)

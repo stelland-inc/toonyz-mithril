@@ -1566,6 +1566,15 @@ class Settings(BaseSettings):
     # rc4_render_contract_enabled. Off: byte-identical (tests/test_rc4_slice5_visual_facts_off_baseline.py).
     rc4_visual_facts_enabled: bool = False
     rc4_visual_facts_max_redraws: int = 2
+    # Production overhaul (2026-12-18): story severity, apart from how good the picture looks. Each finding of the
+    # keyframe/clip plan check (visualQa) and of the fact check (visualFacts) gets an ``impact`` (critical / major /
+    # minor / acceptable) and a ``dimension`` (story or picture); the frame records ``storySeverity``, ``storyReview``,
+    # ``storyUnverified`` and ``pictureNotes``. A critical story finding is shown hard, stands unless the escalation
+    # answers that question as planned, and sends the frame to the owner (or to a redraw the calibrated kinds already
+    # allow); a critical question answered unsure is unverified, never a pass. A critical or major finding gets a
+    # ``likelySource`` (direction / storyboard / reference_delivery / prompt / image), and no automatic redraw is made
+    # when it is upstream (the same instructions would fail again). Off: byte-identical (no new field, no new read).
+    rc4_qa_story_severity_enabled: bool = False
 
     # Fact authority Slice 6 (2026-12-15, owner decision packet item 8): fact synchronisation. When an approved fact
     # changes (a character, gender, voice, outfit, object, place, facing or scale), every storyboard frame, keyframe,
@@ -1705,6 +1714,27 @@ class Settings(BaseSettings):
     # price doubles above it) and far under its 922K-token input limit. A longer source is not cut (a cut story would
     # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.
     narrative_analysis_max_source_chars: int = 200_000
+
+    # Shot contract (production overhaul, 2026-12-18; app/core/rc4_shot_contract.py): with the fact gate on, each shot's
+    # instructions are checked against each other before any paid keyframe draw, as part of the gate (storyboard gate,
+    # start route, keyframe worker): two moments for one person (asleep and looking), a door that must stay closed or
+    # unmoved while the shot embraces through it or moves it, a start already out of date (against the walked start or
+    # the Direction's own start), a door swung against the approved place record (KO and EN), and, on the exact request
+    # text, a person in frame sent no picture. Contradictions hold (SC_* codes, each naming the two instructions and the
+    # stage that wrote each); unclear wording is a note. Acts only with rc4_fact_gate_enabled. Off: nothing is read and
+    # the gate's records are as before. In no quality profile.
+    rc4_shot_contract_enabled: bool = False
+
+    # --- Production overhaul · Story Reasoning review (2026-12-18). Append-only; off by default. -----------------------
+    # With it on, the RC3 Direction job ends with one review call (stage rc3_story_reasoning, task story_reasoning, always
+    # Gemini 4 Neon through FIXED_ROUTES, booked on the cost ledger like every RC3 call) after 03, its editor and staging
+    # have succeeded: it reads the approved script, the StoryPack, the narrative plan when one exists, the approved facts,
+    # the target length and the Direction's shots, and lists material story problems with the stage that caused them
+    # (app/core/rc4_story_reasoning_review.py, prompt rc4_story_reasoning). Stored on the direction doc as
+    # ``storyReasoning``; critical issues show as review warnings, never as blocking errors. It reviews only: no fact,
+    # script line or shot is changed. Fail-open: a failed or timed-out review is recorded and never fails the Direction.
+    # Off: no read, no call, no field.
+    rc3_story_reasoning_enabled: bool = False
 
 
 @lru_cache

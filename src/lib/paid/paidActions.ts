@@ -1,0 +1,228 @@
+/**
+ * Every browser request that can make a provider bill us (handoff §4.1, P0-1).
+ *
+ * The list is matched by path and method, so a new button that calls one of these endpoints is
+ * covered without any change at the call site. Free actions on the same routers (cancel, edit,
+ * status, accept, restore, readiness, ...) are deliberately absent.
+ *
+ * Estimates mirror the backend's p90 table (`mithril-backend/app/core/credit_limit.py`
+ * `JOB_ESTIMATE_USD`, `FRAME_USD`). When the backend has no fixed estimate (clips, sheets, voice,
+ * story preparation) the estimate is `null`: the dialog then says the price is not known
+ * up front and never shows $0.
+ */
+
+export type PaidKind =
+  | 'story_prepare'
+  | 'story_split'
+  | 'script'
+  | 'meaning_review'
+  | 'direction'
+  | 'storyboard'
+  | 'keyframes'
+  | 'video_plan'
+  | 'clips'
+  | 'music'
+  | 'voice_design'
+  | 'voice_sample'
+  | 'sheet_draw'
+  | 'image_draw'
+  | 'picture_check'
+  | 'picture_crop'
+  | 'story_guide'
+  | 'final_export';
+
+/** Backend p90 estimates in USD (credit_limit.py). Keep in step with that file. */
+export const PAID_ESTIMATE_USD = {
+  script: 0.17,
+  direction: 0.55,
+  storyboard: 0.09,
+  video_plan: 0.13,
+  music: 0.1,
+  meaning_review: 0.1,
+  story_guide: 0.1,
+  /** One cut of the face and detail pictures (rc4_picture_crops). */
+  picture_crop: 0.01,
+  /** One keyframe (FRAME_USD). */
+  frame: 0.17,
+} as const;
+
+export interface PaidActionInfo {
+  kind: PaidKind;
+  /** Request path, e.g. `/api/rc3-script/orchestrator/submit`. */
+  endpoint: string;
+  /** Total estimate for this request, or null when no reliable estimate exists. */
+  estimateUsd: number | null;
+  /** The most it may cost, when that is more than `estimateUsd` (a spoken line can need several tries). */
+  estimateMaxUsd?: number;
+  /** How many items the request makes (frames, clips, ...), when the body says so. */
+  quantity: number | null;
+  /** A cost limit carried by the request itself (video plan budget), when present. */
+  capUsd: number | null;
+  /** The project the request is for, when the body names it. */
+  projectId: string | null;
+  /** Same endpoint + same targets = the same work; used to refuse a second identical request in flight. */
+  dedupeKey: string;
+}
+
+type Body = Record<string, unknown>;
+
+interface Rule {
+  kind: PaidKind;
+  path: RegExp;
+  /** Extra body test, for routers that put the action in the body. */
+  when?: (body: Body) => boolean;
+  estimate?: (body: Body) => number | null;
+  quantity?: (body: Body) => number | null;
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+function shotCount(body: Body): number | null {
+  if (Array.isArray(body.shotIds)) return body.shotIds.length;
+  // A clip chain makes this shot and every later one without a clip: the page sends that count; without it the
+  // dialog says the number is not known rather than "1".
+  if (typeof body.shotId === 'string' && body.chain === true) return num(body.chainCount);
+  if (typeof body.shotId === 'string') return body.redrawFollowing ? null : 1;
+  return num(body.count);
+}
+
+const RULES: Rule[] = [
+  { kind: 'story_prepare', path: /^\/api\/id-converter\/orchestrator\/submit$/ },
+  { kind: 'story_split', path: /^\/api\/story-splitter\/orchestrator\/submit$/ },
+  { kind: 'script', path: /^\/api\/rc3-script\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.script },
+  {
+    kind: 'meaning_review',
+    path: /^\/api\/rc3-semantic-review\/orchestrator\/submit$/,
+    estimate: () => PAID_ESTIMATE_USD.meaning_review,
+  },
+  { kind: 'direction', path: /^\/api\/rc3-direction\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.direction },
+  { kind: 'storyboard', path: /^\/api\/rc3-storyboard\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.storyboard },
+  {
+    kind: 'keyframes',
+    path: /^\/api\/rc3-frame\/orchestrator\/(submit|start)$/,
+    quantity: shotCount,
+    estimate: (b) => {
+      const n = shotCount(b);
+      return n === null ? null : round2(n * PAID_ESTIMATE_USD.frame);
+    },
+  },
+  {
+    kind: 'video_plan',
+    path: /^\/api\/rc3-video-request\/orchestrator\/submit$/,
+    estimate: () => PAID_ESTIMATE_USD.video_plan,
+  },
+  // The page works the clips out from the server's own rate and sends the sum, for this dialog only.
+  { kind: 'clips', path: /^\/api\/rc3-clip\/orchestrator\/submit$/, quantity: shotCount, estimate: (b) => num(b.estimateUsd) },
+  { kind: 'music', path: /^\/api\/rc3-music\/orchestrator\/submit$/, estimate: () => PAID_ESTIMATE_USD.music },
+  // The export lays the sound bed, Foley and voices when those are on (rc3_sound.lay_sound books the ElevenLabs
+  // cost); sounds made before are reused. The cost is not known before it runs.
+  { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
+  { kind: 'voice_design', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'design' },
+  { kind: 'voice_sample', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'reference' },
+  { kind: 'voice_sample', path: /^\/api\/audio\/tts\/synthesize$/ },
+  { kind: 'sheet_draw', path: /^\/api\/prop-design\/orchestrator\/(submit|batch)$/ },
+  { kind: 'sheet_draw', path: /^\/api\/generate_bg_sheet\/generate-image$/ },
+  { kind: 'sheet_draw', path: /^\/api\/bg\/orchestrator\/submit$/ },
+  {
+    kind: 'image_draw',
+    path: /^\/api\/rc3-world\/orchestrator$/,
+    // The router's sub-action travels as `decision`; "draw" and the ability's "draw_effect" make a picture
+    // (rc3_world.py: both pass enforce_spend before a paid image call). Any later draw_* counts too.
+    when: (b) =>
+      ['stateSheets', 'abilities', 'backgroundViews'].includes(String(b.action)) && /^draw(_|$)/.test(String(b.decision)),
+  },
+  { kind: 'image_draw', path: /^\/api\/rc3-bible\/views\/draw$/ },
+  { kind: 'picture_crop', path: /^\/api\/rc3-identity\/crops$/, estimate: () => PAID_ESTIMATE_USD.picture_crop },
+  // Step 3 approved crops: cutting reads the pinned picture with a paid vision call (rc4_picture_pins.cut_crops);
+  // deciding on a cut and sending the whole picture are free.
+  {
+    kind: 'picture_crop',
+    path: /^\/api\/rc4-picture-pins\/crops$/,
+    when: (b) => b.action === 'cut',
+    estimate: () => PAID_ESTIMATE_USD.picture_crop,
+  },
+  { kind: 'picture_check', path: /^\/api\/rc3-places\/(read|people)$/ },
+  { kind: 'story_guide', path: /^\/api\/series-video-guide(\/.*)?\/(generate|regenerate|submit)$/, estimate: () => PAID_ESTIMATE_USD.story_guide },
+];
+
+/** Body fields that say which item a request works on (never free text). */
+const TARGET_FIELDS = [
+  'action',
+  'decision',
+  'projectId',
+  'runId',
+  'partIndex',
+  'directionId',
+  'storyboardId',
+  'planId',
+  'shotId',
+  'shotIds',
+  'entityId',
+  'characterId',
+  'backgroundId',
+  // Step 3 sheets: each card is its own item, so one sheet still starting never holds the Draw of another.
+  'propId',
+  'speakerId',
+  'stageKey',
+  'kind',
+  'trackId',
+] as const;
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url, 'http://local').pathname;
+  } catch {
+    return url.split('?')[0];
+  }
+}
+
+export function parseBody(body: unknown): Body {
+  if (typeof body !== 'string' || !body) return {};
+  try {
+    const parsed = JSON.parse(body);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Body) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function dedupeKeyFor(endpoint: string, body: Body): string {
+  const parts: string[] = [endpoint];
+  for (const field of TARGET_FIELDS) {
+    if (body[field] === undefined || body[field] === null) continue;
+    const value = Array.isArray(body[field]) ? [...(body[field] as unknown[])].map(String).sort().join('+') : String(body[field]);
+    parts.push(`${field}=${value}`);
+  }
+  return parts.join('|');
+}
+
+/** The paid action a request would start, or null for a free request. Only POST and PUT are paid. */
+export function matchPaidRequest(url: string, method: string | undefined, rawBody: unknown): PaidActionInfo | null {
+  const verb = (method ?? 'GET').toUpperCase();
+  if (verb !== 'POST' && verb !== 'PUT') return null;
+  const endpoint = pathOf(url);
+  const body = parseBody(rawBody);
+  const rule = RULES.find((r) => r.path.test(endpoint) && (!r.when || r.when(body)));
+  if (!rule) return null;
+  const estimateUsd = rule.estimate ? rule.estimate(body) : null;
+  const most = num(body.estimateMaxUsd);
+  return {
+    kind: rule.kind,
+    endpoint,
+    estimateUsd,
+    ...(estimateUsd !== null && most !== null && most > estimateUsd ? { estimateMaxUsd: most } : {}),
+    quantity: rule.quantity ? rule.quantity(body) : null,
+    capUsd: num(body.budgetUsd) ?? num(body.capUsd),
+    projectId: typeof body.projectId === 'string' ? body.projectId : null,
+    dedupeKey: dedupeKeyFor(endpoint, body),
+  };
+}
+
+/** Exposed for tests and for the coverage list in the report. */
+export function paidEndpointPatterns(): { kind: PaidKind; pattern: string }[] {
+  return RULES.map((r) => ({ kind: r.kind, pattern: r.path.source }));
+}

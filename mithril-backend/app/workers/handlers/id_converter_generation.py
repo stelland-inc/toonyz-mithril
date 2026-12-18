@@ -400,12 +400,16 @@ async def process_glossary_analysis(
                 )
 
         try:
+            from app.services import cost_ledger
             from app.services.credits import get_credits_service, get_text_cost_from_usage
-            _cost = get_text_cost_from_usage(_routed().model, _usage)
+            _route = _routed()
+            _cost = get_text_cost_from_usage(_route.model, _usage)
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
-                provider_id="gemini_text", cost_usd=_cost,
+                provider_id=f"{_route.provider}_text", cost_usd=_cost,
+                ledger=cost_ledger.job_text_record(job, provider=_route.provider, model=_route.model, usage=_usage,
+                                                   task="id_converter_glossary"),
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1223,12 +1227,16 @@ async def process_batch_conversion(
             index: int, usage, chunks_snapshot: list | None, tagged_text: str = ""
         ) -> None:
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(_routed().model, usage)
+                _route = _routed()
+                _cost = get_text_cost_from_usage(_route.model, usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{_route.provider}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=_route.provider, model=_route.model, usage=usage,
+                                                       task="id_converter_chunk"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

@@ -9,6 +9,7 @@ import { step3CardNames, step3IdNames, step3SpelledName, step3VersionWord } from
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { jobFailureText } from '@/lib/credits/refusal';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -30,6 +31,7 @@ import { RoomRecordPage } from '../components/roomRecords/RoomRecordPage';
 import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
 import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
+import { onFixReveal, revealWhenReady } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -43,6 +45,7 @@ import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
 import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
+import { Step3Guide } from '../components/Step3Guide';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -66,7 +69,7 @@ const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_character
 
 /** RC3 stepper step: character and background sheets for one approved script (#991 D7). */
 export default function Rc3SheetsStep() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const step = useRc3Step();
   // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
@@ -193,6 +196,20 @@ export default function Rc3SheetsStep() {
     // Rows that have not arrived yet: keep the focus until they do. An unknown ID is dropped.
     if (node || sheets.rows.length > 0) setSelection({ focusVoice: null });
   }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
+
+  // "Fix this" (handoff §4.4): a blocker on another step names a sheet; open its tab and card.
+  const sheetRows = sheets.rows;
+  useEffect(
+    () =>
+      onFixReveal((id) => {
+        if (!id.startsWith('sheet:')) return;
+        const row = sheetRows.find((r) => r.id === id.slice('sheet:'.length));
+        if (!row) return;
+        setKindTab(row.kind);
+        setSelectedByKind((prev) => (prev[row.kind] === rowKey(row) ? prev : { ...prev, [row.kind]: rowKey(row) }));
+      }),
+    [sheetRows]
+  );
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -348,7 +365,7 @@ export default function Rc3SheetsStep() {
                 />
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
-              {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
+              {sheets.error && <span className="text-sm text-status-failed">{jobFailureText(sheets.error, language)}</span>}
               {/* Only offered while some entries still need a sheet slot; otherwise there is nothing to prepare. */}
               {(missingEntries || sheets.creating) && (
                 <UiButton
@@ -382,16 +399,66 @@ export default function Rc3SheetsStep() {
       {up.run && (
         <>
           <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
-          {step.projectId && (
-            <StyleProfilePanel
-              projectId={step.projectId}
-              profile={style.profile}
-              onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
+          {sheets.rows.length > 0 && (
+            <Step3Guide
+              parts={[
+                {
+                  id: 'art-style',
+                  label: t('rc3_step3_guide_art_style'),
+                  done: hasStyleImages ? 1 : 0,
+                  total: 1,
+                  yesNo: true,
+                  onOpen: () => void revealWhenReady('art-style'),
+                },
+                ...(voiceBibleOn
+                  ? [
+                      {
+                        id: 'voices',
+                        label: t('rc3_step3_guide_voices_label'),
+                        done: characters.filter((row) => voiceOf(row)).length,
+                        total: characters.length,
+                        optional: true,
+                        onOpen: () => void revealWhenReady('voices'),
+                      },
+                    ]
+                  : []),
+                ...GROUPS.map(({ kind, titleKey }) => {
+                  const rows = sheets.rows.filter((row) => row.kind === kind);
+                  return {
+                    id: kind,
+                    label: t(titleKey),
+                    done: rows.filter((row) => row.imageRef).length,
+                    total: rows.length,
+                    onOpen: () => {
+                      setKindTab(kind);
+                      void revealWhenReady('sheets-library');
+                    },
+                  };
+                }),
+              ]}
+              missing={ordered
+                .filter((row) => !row.imageRef)
+                .map((row) => ({
+                  id: rowKey(row),
+                  name: nameOf(row),
+                  kindLabel: t(GROUPS.find((g) => g.kind === row.kind)?.titleKey ?? 'rc3_sheets_characters'),
+                  onOpen: () => void revealWhenReady(`sheet:${row.id}`),
+                }))}
             />
+          )}
+          {step.projectId && (
+            <div data-fix-id="art-style" tabIndex={-1} className="rounded-3xl outline-none">
+              <StyleProfilePanel
+                projectId={step.projectId}
+                profile={style.profile}
+                onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
+              />
+            </div>
           )}
           <SeriesJoinLine series={series} />
           {step.projectId && (
             // VC P-3: what belongs to the whole series, above the character list.
+            <div data-fix-id="voices" tabIndex={-1} className="rounded-3xl outline-none">
             <VoiceSettings
               projectId={step.projectId}
               seriesId={step.seriesId ?? null}
@@ -400,6 +467,7 @@ export default function Rc3SheetsStep() {
               hidden={onCards}
               runId={up.run?.id ?? null}
             />
+            </div>
           )}
 
           {sheets.rows.length === 0 && !sheets.loading && (
@@ -442,7 +510,7 @@ export default function Rc3SheetsStep() {
               )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
-              <nav
+              <nav data-fix-id="sheets-library"
                 aria-label={t('rc3_sheets_title')}
                 className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
               >
@@ -483,6 +551,7 @@ export default function Rc3SheetsStep() {
                   return (
                     <article
                       key={key}
+                      data-fix-id={`sheet:${row.id}`}
                       className={cn(
                         'min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card',
                         key !== activeKey && 'hidden'
@@ -659,7 +728,7 @@ export default function Rc3SheetsStep() {
                           {state?.status === 'failed' && (
                             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
                               {t('rc3_sheets_failed')}:{' '}
-                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : state.error}
+                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : jobFailureText(state.error, language)}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (

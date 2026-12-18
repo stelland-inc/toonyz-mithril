@@ -228,7 +228,9 @@ def test_the_tagged_schema_adds_one_optional_field_and_leaves_the_package_schema
     from app.services.rc4_narrative import scene_tags
 
     before = (json.dumps(rc3_script.full_schema("adaptation")), json.dumps(rc3_script.gemini_schema("adaptation")))
-    for provider_id, base in (("gemini", rc3_script.gemini_schema), ("openai", rc3_script.full_schema)):
+    # 12-17: OpenAI refuses a root ``allOf`` like Gemini, so both get the schema without the root conditions.
+    for provider_id, base in (("gemini", rc3_script.gemini_schema), ("openai", rc3_script.gemini_schema),
+                              ("anthropic", rc3_script.full_schema)):
         tagged = scene_tags.tagged_schema(provider_id)
         items = tagged["$defs"]["payload"]["properties"]["scenes"]["items"]
         assert items["properties"].pop("narrative_beat_ids")["type"] == "array"

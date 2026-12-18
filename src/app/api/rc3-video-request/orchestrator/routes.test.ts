@@ -14,6 +14,7 @@ import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
 import { POST as edit } from "./edit/route";
+import { PUT as saveBudget } from "./budget/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -276,5 +277,43 @@ describe("RC3 video request submit proxy: auto-start (#1023)", () => {
     backendReturns({ detail: "Not approved" }, false, 409);
     const response = await send({ trigger: "storyboard_approval" });
     expect(await response.json()).toEqual({ error: "Not approved" });
+  });
+});
+
+describe("RC3 video request proxies: the plan's cost limit (step 6 check)", () => {
+  const LIMIT = { projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", planId: "plan1", budgetUsd: 19 };
+  const put = (body: unknown) =>
+    saveBudget(new NextRequest("http://localhost/b", { method: "PUT", body: JSON.stringify(body) }));
+
+  it("needs a session", async () => {
+    mockGetCurrentSession.mockResolvedValue(null);
+    expect((await put(LIMIT)).status).toBe(401);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("forwards the limit to the backend and answers saved", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    backendReturns({ saved: true, budget_usd: 19 });
+    expect(await (await put(LIMIT)).json()).toEqual({ saved: true });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-video-request-jobs/budget");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({
+      project_id: "p1", run_id: "run1", direction_id: "dir1", storyboard_id: "sb1", plan_id: "plan1", budget_usd: 19,
+    });
+  });
+
+  it.each([0, -1, "19", null])("refuses %s as a limit before the backend", async (budgetUsd) => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    expect((await put({ ...LIMIT, budgetUsd })).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("passes the backend's own sentence on when the plan is gone", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    backendReturns({ detail: { code: "plan_not_found", message: "This video plan no longer exists. Reload the page." } }, false, 404);
+    const response = await put(LIMIT);
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toBe("This video plan no longer exists. Reload the page.");
   });
 });

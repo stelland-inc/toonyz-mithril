@@ -521,20 +521,134 @@ def unconfirmed(unverified: list[dict[str, Any]] | None) -> list[dict[str, Any]]
     return [u for u in unverified or [] if u.get("kind") in MUST_VERIFY and not u.get("overruledBy")]
 
 
+# --- 12-18: story severity (``rc4_qa_story_severity_enabled``) -------------------------------------------------------
+
+# Fact kinds → (dimension, impact); ``impact_of`` refines the opening count by what was invented.
+KIND_IMPACT: dict[str, tuple[str, str]] = {
+    DOOR_SWING: (vq.STORY, vq.CRITICAL),  # an approved architectural fact: the leaf swings the other way
+    DOOR_HINGE: (vq.STORY, vq.CRITICAL),  # an approved architectural fact: hinged on the other edge
+    HAIR_COLOUR: (vq.STORY, vq.CRITICAL),  # who the person is
+    HAIR_LENGTH: (vq.STORY, vq.CRITICAL),
+    OPENINGS: (vq.STORY, vq.CRITICAL),  # an invented door: the wrong place (a window or archway alone: major)
+    LEAF: (vq.STORY, vq.MAJOR),  # an archway drawn as a door
+    DOOR_AHEAD: (vq.STORY, vq.MAJOR),  # a door drawn straight ahead through the doorway ("a door inside the door")
+    FINISH: (vq.STORY, vq.MINOR),  # the walls' finish: background
+    BEYOND_HIDDEN: (vq.STORY, vq.MINOR),  # a far-room thing seen through the doorway: non-essential placement
+    ANGLE: (vq.PICTURE, vq.MAJOR),  # the camera's vertical angle: composition, not the story
+}
+
+
+def impact_of(finding: dict[str, Any]) -> tuple[str, str]:
+    """``(dimension, impact)`` of a fact finding: ``KIND_IMPACT``, with the opening count critical only when a door was
+    invented (``over`` names doors), else major."""
+    kind = str(finding.get("kind") or "")
+    if kind == OPENINGS and finding.get("over") and "doors" not in finding["over"]:
+        return vq.STORY, vq.MAJOR
+    return KIND_IMPACT.get(kind, vq.UNKNOWN_IMPACT)
+
+
+_SWING_WORDS = {"toward_camera": ("toward the camera", "towards the camera", "near side"),
+                "away_from_camera": ("away from the camera", "far side")}
+
+
+_HAIR_OF = re.compile(r"\b(?:is|colour is) (?P<who>.+?)'s hair\b")
+
+
+def _who(item: dict[str, Any]) -> str:
+    """The person a hair question is about, from its own words ("What colour is Mira's hair …")."""
+    m = _HAIR_OF.search(str(item.get("question") or ""))
+    return m.group("who").strip() if m else ""
+
+
+def _contradicts(item: dict[str, Any], text: str | None) -> bool:
+    """The instruction already says the opposite of the planned answer, sentence by sentence: a door leaf said to open
+    the other way or hinged on the other edge, or another hair colour or length for the person."""
+    if not text:
+        return False
+    sentences = vq._sentences(text)
+    expect = list(item.get("expect") or [])
+    kind = item.get("kind")
+    if kind == DOOR_SWING and len(expect) == 1:
+        wrong = _SWING_WORDS["away_from_camera" if expect[0] == "toward_camera" else "toward_camera"]
+        right = _SWING_WORDS[expect[0]]
+        return any(vq._has(s, ("door", "leaf")) and vq._has(s, wrong) and not vq._has(s, right) for s in sentences)
+    if kind == DOOR_HINGE and len(expect) == 1:
+        other = "right" if expect[0] == "left" else "left"
+        return any(vq._has(s, ("hinge", "hinged")) and vq._has(s, (other,)) and not vq._has(s, (expect[0],))
+                   for s in sentences)
+    if kind in (HAIR_COLOUR, HAIR_LENGTH):
+        who = _who(item)
+        table = vq._HAIR_COLOURS if kind == HAIR_COLOUR else _LENGTHS
+        for s in sentences:
+            if who and who.lower() in s.lower() and "hair" in s.lower():
+                got = _marks(s, table)
+                if got and not got & set(expect):
+                    return True
+    return False
+
+
+def grade(items: list[dict[str, Any]], verdict: dict[str, Any], *, texts: dict[str, str | None] | None = None,
+          references: list[str] | None = None) -> dict[str, Any]:
+    """12-18: each finding gets ``impact`` and ``dimension`` and, when critical or major, ``likelySource`` (the same
+    rules as ``rc3_visual_qa.likely_source``: a hair question about a person no reference picture was sent for is
+    ``reference_delivery``; the staging, the storyboard prompt or the sent prompt already saying the opposite is
+    ``direction``, ``storyboard`` or ``prompt``; else ``image``). A critical question left unverified is marked
+    ``unverified``. Changes ``verdict`` in place and returns it."""
+    texts = texts or {}
+    by_id = {it["id"]: it for it in items}
+    for f in verdict["findings"]:
+        item = by_id.get(f["id"]) or {}
+        f["dimension"], f["impact"] = impact_of(f)
+        if f["impact"] not in (vq.CRITICAL, vq.MAJOR):
+            continue
+        source = vq.SOURCE_IMAGE
+        who = _who(item)
+        if references is not None and f.get("kind") in (HAIR_COLOUR, HAIR_LENGTH) and who and not any(
+                str(label).lower().startswith(who.lower()) for label in references):
+            source = vq.SOURCE_REFERENCE
+        else:
+            for name in (vq.SOURCE_DIRECTION, vq.SOURCE_STORYBOARD, vq.SOURCE_PROMPT):
+                if _contradicts(item, texts.get(name)):
+                    source = name
+                    break
+        f["likelySource"] = source
+    for u in verdict["unverified"]:
+        dimension, impact = impact_of(u)
+        u["dimension"], u["impact"] = dimension, impact
+        if dimension == vq.STORY and impact == vq.CRITICAL and not u.get("overruledBy"):
+            u["unverified"] = True
+    return verdict
+
+
+def story_summary(verdict: dict[str, Any]) -> dict[str, Any]:
+    """The frame's story verdict apart from the picture (``rc3_visual_qa.story_summary``), over the findings and the
+    critical questions left unverified."""
+    return vq.story_summary([*verdict["findings"], *(
+        {**u, "unsure": True} for u in verdict["unverified"] if u.get("unverified"))])
+
+
 def decide(findings: list[dict[str, Any]], *, error: str | None, acting: set[str], attempt: int,
-           max_redraws: int, answered: int | None = None, unverified: list[dict[str, Any]] | None = None) -> str:
+           max_redraws: int, answered: int | None = None, unverified: list[dict[str, Any]] | None = None,
+           story: bool = False) -> str:
     """S5-5: the frame's status. An error, or a reply that verified no question at all (``answered`` 0: every answer
     unsure, missing or off the options), is ``unchecked``: never a pass. A hard finding redraws when one of the failed
     kinds is calibrated to act (``acting``) and fewer than ``max_redraws`` automatic redraws were drawn (``attempt``:
     this draw's number among them, 0 for a draw the owner asked for); otherwise the owner decides. With no hard
     finding, a ``MUST_VERIFY`` question left unverified also waits for the owner (review 2: never a silent pass; no
-    redraw, nothing failed); other unverified questions stay listed."""
+    redraw, nothing failed); other unverified questions stay listed.
+
+    ``story`` (12-18, ``grade`` run first): a critical question left unverified (``unverified``) waits for the owner
+    too, and only a finding whose ``likelySource`` is the picture may redraw: when the instruction itself already says
+    the wrong thing, the same draw would fail again, so the owner decides."""
     if error or answered == 0:
         return UNCHECKED
     hard = [f for f in findings if f.get("severity") == vq.HARD]
     if not hard:
-        return OWNER_REVIEW if unconfirmed(unverified) else PASSED
-    if attempt < max(0, int(max_redraws)) and any(f.get("kind") in acting for f in hard):
+        open_ = unconfirmed(unverified) or (story and any(u.get("unverified") for u in unverified or []))
+        return OWNER_REVIEW if open_ else PASSED
+    redrawable = [f for f in hard if f.get("kind") in acting
+                  and not (story and f.get("likelySource") in vq.UPSTREAM_SOURCES)]
+    if attempt < max(0, int(max_redraws)) and redrawable:
         return REDRAW
     return OWNER_REVIEW
 
@@ -562,9 +676,12 @@ def attempt_of(before: dict[str, Any] | None, automatic: bool) -> int:
 def record(*, contract: dict[str, Any] | None, image_key: str, job_id: str, attempt: int, items: list[dict[str, Any]],
            answers: list[dict[str, Any]] | None, verdict: dict[str, Any] | None, status: str, error: str | None,
            acting: set[str], max_redraws: int, stamp: dict[str, Any], calls: dict[str, Any] | None = None,
-           escalation: dict[str, Any] | None = None, redraw_job: str | None = None) -> dict[str, Any]:
-    """The frame's ``visualFacts``: every key written (a merge never keeps another draw's)."""
+           escalation: dict[str, Any] | None = None, redraw_job: str | None = None,
+           story: bool = False) -> dict[str, Any]:
+    """The frame's ``visualFacts``: every key written (a merge never keeps another draw's). ``story`` (12-18): also
+    ``storySeverity``, ``storyReview``, ``storyUnverified`` and ``pictureNotes`` (``story_summary``)."""
     verdict = verdict or {"findings": [], "unverified": [], "asked": len(items), "passed": 0}
+    summary = ({} if not story else vq.not_checked_summary() if status == UNCHECKED else story_summary(verdict))
     return {
         "schema": SCHEMA, "imageKey": image_key, "jobId": job_id, "attempt": attempt,
         "contractId": (contract or {}).get("contractId"), "factsDigest": (contract or {}).get("factsDigest"),
@@ -573,7 +690,7 @@ def record(*, contract: dict[str, Any] | None, image_key: str, job_id: str, atte
         "passed": verdict["passed"], "acting": sorted(acting), "maxRedraws": max_redraws,
         "corrections": corrections(verdict["findings"]), "redrawJob": redraw_job, "escalation": escalation,
         "ownerAccepted": None, **{k: stamp.get(k) for k in ("model", "promptId", "promptVersion", "checkedAt")},
-        **(calls or {"callKey": None, "costUsd": None}),
+        **(calls or {"callKey": None, "costUsd": None}), **summary,
     }
 
 

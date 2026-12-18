@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isPaidGuardRefusal } from '@/lib/paid/paidGuard';
 import {
   cutPinCrops,
   decidePinCrops,
@@ -59,7 +60,9 @@ export function usePicturePins(projectId: string | null, enabled: boolean, crops
         await reload();
         return true;
       } catch (error) {
-        setFailure({ target, code: error instanceof PicturePinError ? error.code ?? 'failed' : 'failed' });
+        const code = error instanceof PicturePinError ? error.code ?? 'failed' : 'failed';
+        // "Not now" in the paid dialog, or the same cut already sent: nothing failed (the Activity panel says which).
+        if (!isPaidGuardRefusal(code)) setFailure({ target, code });
         return false;
       } finally {
         setBusy(null);

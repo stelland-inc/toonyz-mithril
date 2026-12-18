@@ -3473,8 +3473,43 @@ export interface Rc3ShotBudget {
   under: boolean;
 }
 
+/**
+ * 12-18 (story severity, `RC4_QA_STORY_SEVERITY_ENABLED`): how much a finding breaks the story (`dimension` "story")
+ * or the picture itself (`dimension` "picture"), and where it most likely comes from. A frame's `storySeverity` is its
+ * worst story finding; `unverified` when only a critical question could not be confirmed.
+ */
+export type Rc3Impact = 'critical' | 'major' | 'minor' | 'acceptable';
+/** `unchecked`: the check could not run; never shown as OK. */
+export type Rc3StorySeverity = Rc3Impact | 'unverified' | 'unchecked';
+export type Rc3LikelySource = 'direction' | 'storyboard' | 'reference_delivery' | 'prompt' | 'image';
+
+export interface Rc3StoryGrade {
+  impact?: Rc3Impact;
+  dimension?: 'story' | 'picture';
+  likelySource?: Rc3LikelySource;
+  /** A critical question answered unsure or not at all: never a pass. */
+  unverified?: boolean;
+}
+
+export interface Rc3PictureNote {
+  id: string;
+  kind: string;
+  impact?: Rc3Impact;
+  seen?: string;
+  correction?: string;
+  likelySource?: Rc3LikelySource;
+}
+
+export interface Rc3StoryVerdict {
+  storySeverity?: Rc3StorySeverity;
+  /** The owner must look: a critical story finding, or a critical question that could not be confirmed. */
+  storyReview?: boolean;
+  storyUnverified?: string[];
+  pictureNotes?: Rc3PictureNote[];
+}
+
 /** Batch 6: one mismatch between the plan and what the vision model saw. */
-export interface Rc3VisualQaFinding {
+export interface Rc3VisualQaFinding extends Rc3StoryGrade {
   id: string;
   kind: string;
   severity: 'hard' | 'soft';
@@ -3488,7 +3523,7 @@ export interface Rc3VisualQaFinding {
  * Batch 6 (warn-only): a keyframe or clip checked against the plan by a vision model.
  * `level` is null when the check could not run (`error`).
  */
-export interface Rc3VisualQa {
+export interface Rc3VisualQa extends Rc3StoryVerdict {
   media: 'keyframe' | 'clip';
   model: string;
   level: 'ok' | 'soft' | 'hard' | null;
@@ -3503,7 +3538,7 @@ export interface Rc3VisualQa {
 }
 
 /** Fact authority, Slice 5: one approved fact the keyframe was found to contradict (door swing, hinge, hair, ...). */
-export interface Rc3VisualFactsFinding {
+export interface Rc3VisualFactsFinding extends Rc3StoryGrade {
   id: string;
   kind: string;
   severity?: 'hard' | 'soft';
@@ -3518,7 +3553,7 @@ export interface Rc3VisualFactsFinding {
  * Fact authority, Slice 5: the keyframe checked against the approved facts. `owner_review` and `unchecked` hold the
  * video until the picture is drawn again or the owner accepts it as it is (`ownerAccepted`, tied to that picture).
  */
-export interface Rc3VisualFacts {
+export interface Rc3VisualFacts extends Rc3StoryVerdict {
   status: 'passed' | 'redraw' | 'owner_review' | 'unchecked';
   findings?: Rc3VisualFactsFinding[];
   error?: string | null;
@@ -3726,6 +3761,8 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
+  /** Production overhaul (12-18): the Story Reasoning review of the whole plan (advice only; read through `readStoryReasoning`). */
+  storyReasoning?: unknown;
   /** Stream C: story flow notes from the story plan (advice only; read through `readStoryFlow`). */
   continuity?: Rc3StoryFlow | null;
   /** Stream C: time per shot from the story plan (read through `readBeatAllocation`). */
@@ -4315,6 +4352,13 @@ export interface Rc3VideoPlan {
    * a plan made before #1044 loads and exports as before.
    */
   music?: Rc3PlanMusic;
+  /**
+   * The PD's Step 7 timeline (order, trims, fades, volume, speed, splits, copies, deletions). The page writes it
+   * (whole field, no job); missing = the plan's own order with every ready clip whole, as before.
+   */
+  timelineEdit?: Rc3TimelineEdit;
+  /** Handoff open item: false = the export burns no captions; absent = on (as before). Saved by the backend. */
+  captionsEnabled?: boolean;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
@@ -4325,6 +4369,34 @@ export interface Rc3VideoPlan {
   /** Set only when the page auto-started this doc right after an approval (#1023). */
   autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
+}
+
+/** One entry of the saved Step 7 timeline, in timeline order. */
+export interface Rc3TimelineEditEntry {
+  /** The entry's id on the timeline: the shot id, or with `#a`/`#b` (a split half) or `#copy…` (a copy). */
+  id: string;
+  shotId: string;
+  /** The draw the entry was edited on (its S3 key). When the shot's clip now uses another draw, the entry is dropped. */
+  videoKey: string;
+  /** Source seconds. */
+  trimIn: number;
+  trimOut: number;
+  playbackRate?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  musicMuted?: boolean;
+}
+
+/**
+ * The PD's Step 7 timeline on the video plan doc. `shots` is every ready clip of the timeline the edit was made on,
+ * with its draw: a shot listed there and missing from `entries` was deleted by the PD; a shot not listed there is new
+ * (it became ready after the edit) and is added in plan order.
+ */
+export interface Rc3TimelineEdit {
+  version: 1;
+  entries: Rc3TimelineEditEntry[];
+  shots: { shotId: string; videoKey: string }[];
 }
 
 /** The music settings on a video plan doc (#1044 D7). */

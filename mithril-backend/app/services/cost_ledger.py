@@ -933,6 +933,23 @@ def job_record(job: Any, *, provider: str, model: str | None, task: str, cost_us
         return None
 
 
+def job_text_record(job: Any, *, provider: str | None, model: str | None, usage: Any, task: str,
+                    call_key: str | None = None) -> CostRecord | None:
+    """A text call of ``job`` that returned ``usage``, for a booking's ``ledger=``: the provider and model that
+    answered (the routed ones, never the old fixed ``gemini_text``), its tokens and its price. Without ``call_key``
+    the call gets a fresh one (each such call was really paid). None when it cannot be built (the booking then writes
+    its plain record)."""
+    try:
+        import uuid
+
+        ctx = CostContext.from_job(job, task=task)
+        return text_record(ctx, provider=(provider or "gemini").lower(), model=model, usage=usage, task=task,
+                           call_key=call_key or uuid.uuid4().hex, source="text_call")
+    except Exception:
+        logger.warning(f"[COST-LEDGER] could not build the record of {task}", exc_info=True)
+        return None
+
+
 async def record_tool_image(*, user_id: str | None, job_type: str, task: str, provider: str = "gemini",
                             caller_key: bool = False, flat_usd: float | None = None) -> str:
     """12-17: a synchronous image tool that charges no credits today (the anime-background and 3D-render routes,

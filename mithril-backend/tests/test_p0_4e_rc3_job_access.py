@@ -101,6 +101,12 @@ ROUTES = [
      {**_SB, "plan_id": "pl", "length_sec": 10.0}),
     ("semantic-review-submit", rc3_semantic_review_jobs, "submit_rc3_semantic_review_job",
      models.Rc3SemanticReviewJobSubmitRequest, {**_RUN, "script_digest": "g"}),
+    # Handoff P1: the Step 7 timeline save writes the plan, so it checks the project and its series like a submit.
+    ("timeline-save", rc3_cut_jobs, "save_rc3_timeline", models.Rc3TimelineSaveRequest,
+     {**_SB, "plan_id": "pl", "timeline_edit": {"version": 1, "entries": [], "shots": []}}),
+    # Step 6 check: the plan's cost limit is a write on the plan as well.
+    ("plan-budget-save", rc3_video_request_jobs, "save_rc3_plan_budget", models.Rc3PlanBudgetRequest,
+     {**_SB, "plan_id": "pl", "budget_usd": 20.0}),
 ]
 # Routes of these modules that need no project check: they read no project (the script model list). The status and
 # cancel routes act on the caller's own job (``job.user_id == user.uid``). Cut accept writes the project's final video,
@@ -196,7 +202,7 @@ async def test_owner_or_admin_goes_on(world, route, project_id, user):
     # Phase 0 P0C-SW-2: a job submit then checks the project's series too (one more read of the project; no series
     # here, so no series check), tested in ``test_p0c_sw2_job_series.py``.
     assert world.project_reads == [project_id] * (
-        2 if route[0].endswith(("-submit", "-start", "-readiness")) else 1)
+        2 if route[0].endswith(("-submit", "-start", "-readiness", "-save")) else 1)
     assert len(world.proceeded) == 1
 
 

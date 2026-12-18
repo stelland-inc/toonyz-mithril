@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import AdminUser, AuthenticatedUser
 from app.api.video_key_access import has_project_access
@@ -49,6 +49,7 @@ DIRECT_CREDIT_LABELS: MappingProxyType[str, frozenset[str]] = MappingProxyType({
         "prop_design_sheet",
         "prop_detect",
         "prop_generate_name",
+        "rc3_background_set",  # 12-18: the place-set text of Step 3 (b96107a98)
     }),
     "provider_id": frozenset({"gemini", "z_image_turbo", "openai"}),  # openai: 12-17, image_draw_provider
 })
@@ -583,3 +584,23 @@ def _closed_label(field: str, label: str) -> str:
         return label
     logger.warning(f"[CREDITS] direct record: {field} {label!r} is not in the closed set; booked as {OTHER_LABEL!r}")
     return OTHER_LABEL
+
+
+class SpendCheckRequest(BaseModel):
+    """Handoff open item: a paid call the app's own server makes (no backend job) asks the #1053 gate first."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Only the draws the page's server makes itself; every backend job route runs the gate on its own.
+    job_type: Literal["rc3_image_draw"]
+    count: int = Field(default=1, ge=1, le=20)
+
+
+@router.post("/spend-check")
+async def check_spend(body: SpendCheckRequest, user: AuthenticatedUser) -> dict:
+    """Allowed: ``{"allowed": true}``. Refused: the same 402 a job submit gives (``no_credits`` /
+    ``balance_too_low`` with a sentence), so the page shows one refusal for both."""
+    from app.api.rc3_spend import enforce_spend
+
+    await enforce_spend(user.uid, body.job_type, {"count": body.count})
+    return {"allowed": True}

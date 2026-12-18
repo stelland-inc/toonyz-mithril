@@ -38,6 +38,14 @@ interface Rc3UpstreamPickerProps {
   notice?: Rc3PickerNotice;
 }
 
+/** The button that sends the PD to an earlier step says which step and what to do there. */
+const GO_APPROVE_KEYS: Record<number, TranslationKey> = {
+  40: 'rc3_go_approve_script',
+  42: 'rc3_go_approve_direction',
+  43: 'rc3_go_approve_storyboard',
+  44: 'rc3_go_approve_video',
+};
+
 const NOTICE_CLASS =
   'flex flex-wrap items-center gap-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-2.5 text-small text-status-draft';
 
@@ -57,6 +65,9 @@ export function Rc3UpstreamPicker({
 }: Rc3UpstreamPickerProps) {
   const { t } = useLanguage();
 
+  // Handoff §6: name the step and the verb ("Review the script in Script"), never "Go approve it".
+  const specificGoKey: TranslationKey =
+    approveStageId !== undefined && GO_APPROVE_KEYS[approveStageId] ? GO_APPROVE_KEYS[approveStageId] : 'rc3_step_go_approve';
   const goButton = (labelKeyOfButton: TranslationKey) =>
     approveStageId !== undefined && (
       <Button variant="secondary" size="sm" onClick={() => onGoApprove(approveStageId)}>
@@ -71,7 +82,7 @@ export function Rc3UpstreamPicker({
           <p key={i}>{line}</p>
         ))}
       </div>
-      {goButton(box.actionKey ?? 'rc3_step_go_approve')}
+      {goButton(box.actionKey ?? specificGoKey)}
     </div>
   );
 
@@ -80,7 +91,7 @@ export function Rc3UpstreamPicker({
     return (
       <div className={NOTICE_CLASS}>
         <span>{t(missingKey)}</span>
-        {goButton('rc3_step_go_approve')}
+        {goButton(specificGoKey)}
       </div>
     );
   }

@@ -3,6 +3,7 @@ import { isRc3ClipCurrent, rc3ChosenDraw } from '../../services/firestore/rc3Run
 import type {
   Rc3AssetSource,
   Rc3Clip,
+  Rc3Cut,
   Rc3Direction,
   Rc3Frame,
   Rc3MusicTrack,
@@ -14,6 +15,23 @@ import type { CaptionCue, TimelineClip } from '../../VideoTimeline/mockClips';
 import { beatTextById, dialogueBeatIds } from './direction';
 import { rc3VoiceChange, type Rc3VoiceChange } from './voiceVersion';
 import type { Rc3VoiceProfile } from '../../services/firestore/rc3VoiceBible';
+
+/** The runtime's code for a verified scene state that could not be read (backend `app.runtime.errors`). */
+export const STATE_UNAVAILABLE = 'state_unavailable';
+
+/** RC4 SA-P4 P4-C-4: a cut finished without the export contract whose verified scene state could not be read. The cut
+ * doc's own error says so; the cut is kept, never the final video. With the contract, the manifest alone decides. */
+export function isStateUnavailableCut(cut: Rc3Cut): boolean {
+  return !cut.manifest && cut.error?.code === STATE_UNAVAILABLE;
+}
+
+/** Audit P0.4: a cut is final when it passed the export check, or the PD accepted it. */
+export function isRc3CutDeliverable(cut: Rc3Cut): boolean {
+  const m = cut.manifest;
+  // No export contract: every finished cut is final, as before, unless its scene state could not be read (P4-C-4).
+  if (!m) return !isStateUnavailableCut(cut);
+  return m.verdict === 'pass' || (m.verdict === 'blocked' && Boolean(m.override?.reason));
+}
 
 const ACCENT_COLORS = ['#f97316', '#38bdf8', '#a78bfa', '#4ade80', '#f472b6', '#facc15'];
 

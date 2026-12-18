@@ -37,6 +37,11 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # slice per episode. Provisional, not measured: about $0.03 on the default Flash-Lite for a 60-episode series, about
     # $0.12 on 3.8 Flash; re-tune from the ledger's ``series_video_guide`` rows.
     "series_video_guide": 0.10,
+    # Handoff P0: one cut of a pinned picture's crops is one vision read of the picture. Measured 2026-12-18 with
+    # scripts/audit_rc3_job_cost.py on sandbox: rc3_identity_crop, 11 cuts, median = p90 = max $0.0007 (Gemini).
+    # Since 12-17 the read may route to OpenAI (visual_qa_character), so the estimate keeps a wide margin; a refusal
+    # is never wrong on the low side. Re-tune from the same audit once OpenAI cuts are on the ledger.
+    "rc4_picture_crops": 0.01,
 }
 
 # 12-17 (Stream B): with ``rc4_narrative_plan_enabled`` Step 2 makes one more call, the narrative analysis of the

@@ -431,7 +431,9 @@ describe('StoryboardSection', () => {
     renderSection();
 
     expect(screen.getByText('ISSUE MSG')).toBeTruthy();
-    expect(screen.getByText('owner-x')).toBeTruthy();
+    // The sentence leads; codes, paths and owners are folded under "Technical details".
+    expect(screen.getByText(/ISSUE_CODE · frames\[0\] · owner-x/)).toBeTruthy();
+    expect(document.body.textContent).toContain(t('rc3_storyboard_check_errors_plain').replace('{n}', '1'));
     expect(screen.getByText('FRAME_COVERAGE_OR_ORDER')).toBeTruthy();
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
   });
@@ -767,61 +769,23 @@ describe('StoryboardSection', () => {
         </LanguageProvider>
       );
     const approved = (shotId: string) => frame(shotId, shotId === 'SH1' ? 0 : 1, { approval: approvalFor(`key-${shotId}`) });
-    const completingLabel = interpolate(t('rc3_approve_and_build_plan'), { cap: '7.5' });
 
-    it('the completing frame says it builds the plan with the cap, approves, then starts the plan', async () => {
+    it('the completing frame keeps the plain label, approves, and sends no plan request (handoff 4.9)', async () => {
       show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
       renderWithCap(7.5);
 
-      fireEvent.click(screen.getByText(completingLabel));
+      expect(screen.queryByText(interpolate(t('rc3_approve_and_build_plan'), { cap: '7.5' }))).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-video-request/orchestrator/submit');
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-        projectId: 'p1',
-        runId: 'run-1',
-        directionId: 'dir-1',
-        storyboardId: 'sb-12345678',
-        budgetUsd: 7.5,
-        auto: { trigger: 'storyboard_approval' },
-      });
+      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mockSubmitFrame).not.toHaveBeenCalled();
     });
 
-    it('a frame that does not complete the storyboard keeps the plain label and starts nothing', async () => {
+    it('a frame that does not complete the storyboard starts nothing either', async () => {
       show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
       renderWithCap(7.5);
-
-      expect(screen.queryByText(completingLabel)).toBeNull();
       fireEvent.click(screen.getAllByText(t('rc3_storyboard_frame_approve'))[0]);
-
-      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('a current plan already on the storyboard keeps the plain label and starts nothing (#1026 S10)', async () => {
-      mockSubscribePlans.mockImplementation(
-        (_p: string, _r: string, _d: string, _s: string, cb: (plans: unknown[]) => void) => {
-          cb([{ id: 'plan', status: 'ready', storyboardDigest: 'older', framePrompts: { SH1: 'x', SH2: 'x' } }]);
-          return () => {};
-        }
-      );
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-
-      expect(screen.queryByText(completingLabel)).toBeNull();
-      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
-
-      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('a run without a cap keeps the plain label and starts nothing', async () => {
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(null);
-
-      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
-
       await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -831,38 +795,9 @@ describe('StoryboardSection', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
       renderWithCap(7.5);
-
-      fireEvent.click(screen.getByText(completingLabel));
-
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
       await screen.findByText(t('rc3_storyboard_approve_failed'));
       expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('shows the failure line on a refusal and none for already_started; approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'Every frame must be approved', code: 'storyboard_not_approved' }) });
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-      fireEvent.click(screen.getByText(completingLabel));
-      const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('Every frame must be approved');
-      expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
-      cleanup();
-
-      fetchMock.mockReset().mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-      fireEvent.click(screen.getByText(completingLabel));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
-
-    it('never submits a frame or a clip', async () => {
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-      fireEvent.click(screen.getByText(completingLabel));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(mockSubmitFrame).not.toHaveBeenCalled();
-      expect(fetchMock.mock.calls.every(([url]) => String(url).includes('rc3-video-request'))).toBe(true);
     });
 
     it('says who approved the direction when the storyboard was auto-started', () => {

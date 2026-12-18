@@ -24,6 +24,7 @@ import type {
   Rc3Cut,
   Rc3MusicTrack,
   Rc3PlanMusic,
+  Rc3TimelineEdit,
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3FinalApprovalHead,
@@ -1089,6 +1090,74 @@ export async function setRc3PlanMusic(
     { music },
     { merge: true }
   );
+}
+
+/**
+ * Save the PD's Step 7 timeline on a plan. Only the `timelineEdit` field is written, and it is replaced whole
+ * (`mergeFields`), so a dropped entry never lingers; the rest of the plan is never rewritten. Free: no job, and it never
+ * makes a clip stale.
+ */
+export async function saveRc3TimelineEdit(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  edit: Rc3TimelineEdit
+): Promise<void> {
+  // Handoff P1 (persistence): the backend writes it. The Firestore rules let a page change only a few named fields of a
+  // video plan, and `timelineEdit` is not one of them, so a page write was refused and the edit was lost on reload.
+  const response = await fetch('/api/rc3-cut/orchestrator/timeline', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, timelineEdit: edit }),
+    // A save started as the page closes still reaches the server.
+    keepalive: true,
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The timeline could not be saved.');
+  }
+}
+
+/** Step 6: the cost limit of a plan that exists (saved by the backend, as above). Free: nothing is made. */
+export async function saveRc3PlanBudget(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  budgetUsd: number
+): Promise<void> {
+  const response = await fetch('/api/rc3-video-request/orchestrator/budget', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, budgetUsd }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The cost limit could not be saved.');
+  }
+}
+
+/** Handoff open item: whether the export burns captions in, kept on the video plan (saved by the backend, as above). */
+export async function saveRc3Captions(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  captionsEnabled: boolean
+): Promise<void> {
+  const response = await fetch('/api/rc3-cut/orchestrator/timeline', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, captionsEnabled }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The caption choice could not be saved.');
+  }
 }
 
 /**

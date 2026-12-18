@@ -4,6 +4,7 @@ import pytest
 
 from app.core import rc3_profiles
 from app.core import rc3_visual_qa as qa
+from app.core.model_routing import NEON
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
 from app.providers.llm.base import Usage
 from app.workers.handlers import rc3_visual_qa_check as check
@@ -178,6 +179,7 @@ def _job():
 async def _run(items, vision, monkeypatch):
     monkeypatch.setattr(check, "get_llm_provider", lambda provider_id: vision)
     monkeypatch.setattr(check.settings, "rc3_qa_calibration_enabled", True)
+    # the switch; 12-18: the escalation itself always runs on Gemini 4 Neon (``visual_qa_critical``)
     monkeypatch.setattr(check.settings, "rc3_visual_qa_escalation_model", "gemini-3.8-flash")
     return await check.run_check(
         job=_job(), media="keyframe", items=items, target=(b"\x89PNG\r\n\x1a\nframe", "image/png"),
@@ -191,15 +193,15 @@ async def test_a_hard_finding_the_escalation_model_does_not_see_becomes_soft(cal
     vision = Vision({
         "gemini-3.5-flash-lite": [{"id": "q1", "answer": "yes", "seen": "", "count": 2},
                              {"id": "q2", "answer": "no", "seen": "short brown hair"}],
-        "gemini-3.8-flash": [{"id": "q1", "answer": "yes", "seen": "", "count": 1},
+        NEON: [{"id": "q1", "answer": "yes", "seen": "", "count": 1},
                            {"id": "q2", "answer": "no", "seen": "short brown hair"}],
     })
     result = await _run(items, vision, monkeypatch)
-    assert [c[0] for c in vision.calls] == ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    assert [c[0] for c in vision.calls] == ["gemini-3.5-flash-lite", NEON]
     assert vision.calls[0][2]["system_instruction"] == ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT.render()
     assert result["promptId"] == "rc3_visual_qa_structured"
     by_id = {f["id"]: f for f in result["findings"]}
-    assert (by_id["q1"]["severity"], by_id["q1"]["overruledBy"]) == (qa.SOFT, "gemini-3.8-flash")
+    assert (by_id["q1"]["severity"], by_id["q1"]["overruledBy"]) == (qa.SOFT, NEON)
     assert by_id["q2"]["severity"] == qa.HARD and "overruledBy" not in by_id["q2"]
     assert result["level"] == "hard"
     escalation = result["escalation"]
@@ -212,7 +214,7 @@ async def test_a_hard_finding_the_escalation_model_does_not_see_becomes_soft(cal
 async def test_a_failed_escalation_keeps_the_findings_and_a_clean_check_is_not_escalated(calls, monkeypatch):  # noqa: F811
     items = [crowd(count=1, names=("Mira",))]
     vision = Vision({"gemini-3.5-flash-lite": [{"id": "q1", "answer": "yes", "seen": "", "count": 2}],
-                     "gemini-3.8-flash": RuntimeError("quota")})
+                     NEON: RuntimeError("quota")})
     result = await _run(items, vision, monkeypatch)
     assert result["level"] == "hard" and result["escalation"]["confirmed"] is None
     assert "quota" in result["escalation"]["error"]

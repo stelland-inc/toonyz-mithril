@@ -431,12 +431,17 @@ async def _process_panel_splitter_impl(
 
         try:
             from app.providers.llm.base import Usage
+            from app.services import cost_ledger
             from app.services.credits import get_credits_service, get_text_cost_from_usage
-            _cost = get_text_cost_from_usage(MODEL_NAME, Usage.from_gemini(_usage))
+            _detect_usage = Usage.from_gemini(_usage)
+            _cost = get_text_cost_from_usage(MODEL_NAME, _detect_usage)
+            # 12-17: the detection goes to the Gemini SDK directly (not routed), so "gemini" is what answered.
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
                 provider_id="gemini_text", cost_usd=_cost,
+                ledger=cost_ledger.job_text_record(job, provider="gemini", model=MODEL_NAME, usage=_detect_usage,
+                                                   task="panel_splitter_detect"),
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

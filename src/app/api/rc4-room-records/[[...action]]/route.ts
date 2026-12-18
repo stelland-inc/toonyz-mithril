@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../rc3-script/orchestrator/rc3Session";
 import { sessionHeader } from "@/lib/rc3/sessionReferenceHeader";
@@ -77,7 +78,7 @@ async function relay(response: Response) {
     data = JSON.parse(text);
   } catch (error) {
     Sentry.captureException(error);
-    return NextResponse.json({ error: `Backend returned invalid JSON: ${text.substring(0, 200)}` }, { status: 502 });
+    return NextResponse.json(unreadableBackend(text), { status: 502 });
   }
   if (!response.ok) {
     const detail = data?.detail;

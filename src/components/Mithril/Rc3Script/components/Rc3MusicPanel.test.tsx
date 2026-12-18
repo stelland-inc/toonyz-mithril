@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import { toRc3MusicTrack } from '../../services/firestore/rc3Runs';
@@ -32,11 +32,33 @@ function panel(props: Partial<React.ComponentProps<typeof Rc3MusicPanel>> = {}) 
 afterEach(cleanup);
 
 describe('Rc3MusicPanel (#1044 D8)', () => {
-  it('off: only the switch, and turning it on reports true', () => {
-    const h = panel({ enabled: false });
+  it('off with a finished track: the switch turns it on and nothing is made', () => {
+    const h = panel({ enabled: false, tracks: [done('t1')] });
     expect(screen.queryByText(t('rc3_music_new_track'))).toBeNull();
+    expect(screen.queryByTestId('music-make-track')).toBeNull();
     fireEvent.click(screen.getByRole('switch'));
     expect(h.onToggle).toHaveBeenCalledWith(true);
+    expect(h.onNewTrack).not.toHaveBeenCalled();
+  });
+
+  it('off with no finished track: the switch cannot turn on; an explicit button asks for the first track', () => {
+    const h = panel({ enabled: false });
+    const sw = screen.getByRole('switch') as HTMLButtonElement;
+    expect(sw.disabled).toBe(true);
+    fireEvent.click(sw);
+    expect(h.onToggle).not.toHaveBeenCalled();
+    expect(h.onNewTrack).not.toHaveBeenCalled();
+    expect(screen.getByText(t('rc3_music_needs_track'))).toBeTruthy();
+    fireEvent.click(screen.getByTestId('music-make-track'));
+    expect(h.onNewTrack).toHaveBeenCalledTimes(1);
+    expect(h.onToggle).not.toHaveBeenCalled();
+  });
+
+  it('on with no finished track (an older plan): the switch can still turn it off', () => {
+    const h = panel({ enabled: true });
+    fireEvent.click(screen.getByRole('switch'));
+    expect(h.onToggle).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId('music-make-track')).toBeTruthy();
   });
 
   it('lists tracks newest first, numbered from the oldest, with length', () => {
@@ -55,14 +77,65 @@ describe('Rc3MusicPanel (#1044 D8)', () => {
   });
 
   it('New track asks for one; while one is made it waits and says export waits', () => {
-    const h = panel();
+    const h = panel({ tracks: [done('t1')] });
     fireEvent.click(screen.getByText(t('rc3_music_new_track')));
     expect(h.onNewTrack).toHaveBeenCalledTimes(1);
     cleanup();
-    panel({ running: true, tracks: [toRc3MusicTrack('t3', { status: 'running' })] });
+    panel({ running: true, tracks: [toRc3MusicTrack('t3', { status: 'running' }), done('t1')] });
     expect((screen.getByText(t('rc3_music_new_track')).closest('button') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(t('rc3_music_export_waits'))).toBeTruthy();
     expect(screen.getByText(t('rc3_music_making'))).toBeTruthy();
+    cleanup();
+    // The first track being made, music off: the try is listed and the button waits.
+    panel({ enabled: false, running: true, tracks: [toRc3MusicTrack('t3', { status: 'running' })] });
+    expect((screen.getByTestId('music-make-track') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(t('rc3_music_making'))).toBeTruthy();
+  });
+
+  it('stops a running track: "Stopping" until the server answers and the track stops, then "Stopped"', async () => {
+    let answer: (r: { success: boolean; error?: string }) => void = () => {};
+    const onCancel = vi.fn(() => new Promise<{ success: boolean; error?: string }>((resolve) => (answer = resolve)));
+    const running = toRc3MusicTrack('t3', { status: 'running' });
+    const props = { enabled: false, running: true, tracks: [running], onCancel };
+    const view = render(
+      <LanguageProvider>
+        <Rc3MusicPanel pickedTrackId={null} timelineSec={34} onToggle={vi.fn()} onNewTrack={vi.fn()} onUse={vi.fn()} {...props} />
+      </LanguageProvider>
+    );
+    fireEvent.click(screen.getByText(t('rc3_music_cancel')));
+    expect(onCancel).toHaveBeenCalledWith('t3');
+    expect(screen.getByTestId('music-stop').getAttribute('data-state')).toBe('stopping');
+    await act(async () => answer({ success: true }));
+    // The server took the request; the track doc still reads running: not "Stopped" yet.
+    expect(screen.getByTestId('music-stop').getAttribute('data-state')).toBe('stopping');
+    view.rerender(
+      <LanguageProvider>
+        <Rc3MusicPanel
+          pickedTrackId={null}
+          timelineSec={34}
+          onToggle={vi.fn()}
+          onNewTrack={vi.fn()}
+          onUse={vi.fn()}
+          {...props}
+          running={false}
+          tracks={[{ ...running, status: 'cancelled' }]}
+        />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('music-stop').getAttribute('data-state')).toBe('stopped'));
+    expect(screen.getByTestId('music-stop').textContent).toBe(t('rc3_job_stopped'));
+  });
+
+  it('says why a stop was refused and offers it again', async () => {
+    const onCancel = vi.fn(async () => ({ success: false, error: 'Job cannot be cancelled' }));
+    panel({ running: true, tracks: [toRc3MusicTrack('t3', { status: 'running' })], onCancel });
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_music_cancel')));
+    });
+    expect(screen.getByTestId('music-stop').textContent).toContain(
+      interpolate(t('rc3_job_stop_failed'), { error: 'Job cannot be cancelled' })
+    );
+    expect(screen.getByText(t('rc3_music_cancel'))).toBeTruthy();
   });
 
   it('shows a failed try with its message and no Use button', () => {

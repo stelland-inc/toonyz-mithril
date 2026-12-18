@@ -26,8 +26,8 @@ def _scene_items(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def tagged_schema(provider_id: str) -> dict[str, Any]:
-    """The 02 schema for ``provider_id`` (the Gemini form for Gemini) with the optional scene tag field."""
-    base = rc3_script.gemini_schema(SCRIPT_SCHEMA) if provider_id == "gemini" else rc3_script.full_schema(SCRIPT_SCHEMA)
+    """The 02 schema for ``provider_id`` (``rc3_script.request_schema``) with the optional scene tag field."""
+    base = rc3_script.request_schema(SCRIPT_SCHEMA, provider_id)
     schema = copy.deepcopy(base)
     _scene_items(schema)["properties"][TAG_FIELD] = {
         "type": "array",

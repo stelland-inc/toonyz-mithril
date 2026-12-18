@@ -204,10 +204,13 @@ def segments(
             offset = (at - (trim or 0.0)) / (rate or 1.0)
             if 0 <= offset < length:
                 foley.append({"event": cue["event"], "prompt": cue["prompt"], "start": round(t + offset, 3)})
+        # A shot can be in the cut more than once (a split clip, a copy): an entry that goes on
+        # from the one before it of the same shot is not the start of the shot.
+        continues = index > 0 and shot_ids[index - 1] == shot_id
         for cue in (scene or {}).get("vocal") or []:
             # Audio V7: at the timed event (a reaction just after it), or early in the shot for a
             # breath; an untimed event's cue is left out, as Foley is.
-            if cue.get("shot_id") != shot_id:
+            if cue.get("shot_id") != shot_id or (continues and not cue.get("event")):
                 continue
             at = (event_times or {}).get(cue["event"]) if cue.get("event") else (trim or 0.0)
             if at is None:

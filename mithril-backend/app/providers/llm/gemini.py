@@ -30,7 +30,24 @@ MODEL_NAME = "gemini-3.8-flash"
 LEAST_THINKING_LEVEL: dict[str, str] = {
     "gemini-3.8-flash": "MEDIUM",
     "gemini-3.5-flash-lite": "MINIMAL",
+    # 12-18 (owner's Direction trial run card): the Gemini 4 text models think at the level 3.8 Flash uses, so the
+    # comparison asks each model for the same depth.
+    "gemini-4-hydrogen": "MEDIUM",
+    "gemini-4-neon": "MEDIUM",
 }
+
+
+# 12-18 (owner: one reasoning model, Gemini 4 Neon, for Direction, Story Reasoning and Critical Visual QA): these
+# models always think at their listed level, even when the caller sends no budget (the M-7 trial ran Neon at
+# MEDIUM on every Direction call). A caller's explicit budget other than 0 is still sent as given.
+ALWAYS_THINKING_LEVEL = frozenset({"gemini-4-neon"})
+
+
+def effective_thinking_budget(model: str, thinking_budget: int | None) -> int | None:
+    """``thinking_budget``, or 0 (= the model's listed level) for a model in ``ALWAYS_THINKING_LEVEL`` sent none."""
+    if thinking_budget is None and model in ALWAYS_THINKING_LEVEL:
+        return 0
+    return thinking_budget
 
 
 def thinking_config(model: str, thinking_budget: int | None) -> Any | None:
@@ -254,6 +271,7 @@ async def generate_structured_with_client(
 
     stage = (meta or {}).get("stage", "unknown")
     prompt_version = (meta or {}).get("prompt_version", "unknown")
+    thinking_budget = effective_thinking_budget(model, thinking_budget)
 
     delay_ms = initial_delay_ms
     response = None
@@ -449,6 +467,7 @@ async def generate_text_with_client(
 
     stage = (meta or {}).get("stage", "unknown")
     prompt_version = (meta or {}).get("prompt_version", "unknown")
+    thinking_budget = effective_thinking_budget(model, thinking_budget)
 
     config = None
     if (

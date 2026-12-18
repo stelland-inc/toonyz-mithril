@@ -2,9 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { LanguageProvider } from "@/contexts/LanguageContext";
+import { translate } from "@/lib/i18n";
 import type { TimelineClip } from "./mockClips";
 import { PREVIEW_BED_VOLUME, previewBedVolume } from "./musicBed";
 import VideoTimelineEditor from "./VideoTimelineEditor";
+
+const t = (key: Parameters<typeof translate>[0]) => translate(key, "ko");
 
 const clip = (id: string, extra: Partial<TimelineClip> = {}): TimelineClip => ({
   id,
@@ -43,13 +46,13 @@ afterEach(() => {
 describe("per-clip music switch (#1044 D9)", () => {
   it("is hidden while music is off (R1)", () => {
     renderEditor();
-    expect(screen.queryAllByLabelText("Music on this clip")).toHaveLength(0);
+    expect(screen.queryAllByLabelText(t("video_timeline_music_clip"))).toHaveLength(0);
     expect(document.querySelector("audio")).toBeNull();
   });
 
   it("shows one switch per clip while music is on, pressed unless the clip is muted", () => {
     renderEditor({ musicEnabled: true });
-    const switches = screen.getAllByLabelText("Music on this clip");
+    const switches = screen.getAllByLabelText(t("video_timeline_music_clip"));
     expect(switches).toHaveLength(2);
     expect(switches[0].getAttribute("aria-pressed")).toBe("true");
     expect(switches[1].getAttribute("aria-pressed")).toBe("false");
@@ -58,7 +61,7 @@ describe("per-clip music switch (#1044 D9)", () => {
   it("toggling commits musicMuted on that clip only, and a copy keeps it", () => {
     const { onClipsChange } = renderEditor({ musicEnabled: true });
 
-    fireEvent.click(screen.getAllByLabelText("Music on this clip")[0]);
+    fireEvent.click(screen.getAllByLabelText(t("video_timeline_music_clip"))[0]);
 
     const last = onClipsChange.mock.calls.at(-1)![0] as TimelineClip[];
     expect(last.map((c) => [c.id, !!c.musicMuted])).toEqual([
@@ -66,7 +69,7 @@ describe("per-clip music switch (#1044 D9)", () => {
       ["SH2", true],
     ]);
 
-    fireEvent.click(screen.getAllByLabelText("Duplicate clip")[0]);
+    fireEvent.click(screen.getAllByLabelText(t("video_timeline_duplicate"))[0]);
     const copied = onClipsChange.mock.calls.at(-1)![0] as TimelineClip[];
     expect(copied).toHaveLength(3);
     expect(copied[1].musicMuted).toBe(true);
@@ -86,7 +89,7 @@ describe("preview bed (#1044 D8)", () => {
     const play = window.HTMLMediaElement.prototype.play as ReturnType<typeof vi.fn>;
     play.mockClear();
     act(() => {
-      fireEvent.click(screen.getByLabelText("Play"));
+      fireEvent.click(screen.getByLabelText(t("video_timeline_play")));
     });
     // video + bed
     expect(play.mock.instances.some((el) => (el as HTMLElement).tagName === "AUDIO")).toBe(true);

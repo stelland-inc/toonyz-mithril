@@ -2034,6 +2034,10 @@ async def cleanup_stale_jobs() -> dict:
 
     logger.info("Running stale job cleanup")
     from app.config import get_settings
+    from app.services import expiry_sweep
+
+    # Handoff open item: replay keys and start claims past their expireAt are deleted on every run.
+    await expiry_sweep.sweep()
 
     if get_settings().rc3_durable_runtime_enabled:
         # Audit P0.2: the RC3 reaper (app/runtime/reaper.py). Other job types: not yet.

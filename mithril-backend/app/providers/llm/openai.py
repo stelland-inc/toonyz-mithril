@@ -186,6 +186,21 @@ def strict_schema(schema: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
         return None, wrapped
 
 
+# The API refuses these at a schema's root, strict or not (400 "schema must have type 'object' and not have
+# 'oneOf'/'anyOf'/'allOf'/'enum'/'const'/'not' at the top level"; seen live 12-17 on the RC3 package schemas).
+_ROOT_REFUSED = ("allOf", "anyOf", "oneOf", "enum", "const", "not", "if", "then", "else")
+
+
+def sendable_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """``schema`` (an object root, from ``_rooted``) as the API takes it: without the root keywords it refuses. Only
+    what is sent loses them; the reply is still checked against ``schema`` itself."""
+    dropped = [key for key in _ROOT_REFUSED if key in schema]
+    if not dropped:
+        return schema
+    logger.info(f"[openai] root {dropped} left out of the sent schema; the reply is still checked against them")
+    return {k: v for k, v in schema.items() if k not in _ROOT_REFUSED}
+
+
 def _rooted(schema: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     normalized = _normalize_schema(schema)
     if normalized.get("type") == "object" or ("properties" in normalized and "type" not in normalized):
@@ -538,7 +553,7 @@ class OpenAILLMProvider(LLMProvider):
         name = re.sub(r"[^a-zA-Z0-9_-]", "_", str((meta or {}).get("stage") or "response"))[:64] or "response"
         response_format = {
             "type": "json_schema",
-            "json_schema": {"name": name, "schema": strict if strict is not None else original,
+            "json_schema": {"name": name, "schema": strict if strict is not None else sendable_schema(original),
                             "strict": strict is not None},
         }
         text, usage, attempts = await self._chat(

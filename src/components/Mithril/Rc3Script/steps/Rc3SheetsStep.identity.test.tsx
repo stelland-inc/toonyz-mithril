@@ -915,7 +915,7 @@ describe('Step 3 page wiring: the real sheets step, identity hook and identity p
       upstream.value = NO_RUN;
       await loadPage(IDENTITY_ON);
       expect(screen.getByText(t('rc3_step_approve_script_first'))).toBeTruthy();
-      fireEvent.click(screen.getByText(t('rc3_step_go_approve')).closest('button') as HTMLButtonElement);
+      fireEvent.click(screen.getByText(t('rc3_go_approve_script')).closest('button') as HTMLButtonElement);
       expect(app.setCurrentStage).toHaveBeenCalledWith(40);
       await answer(await nextRead(), 200, listOf(V3));
       expect(panelsShown()).toEqual([]);

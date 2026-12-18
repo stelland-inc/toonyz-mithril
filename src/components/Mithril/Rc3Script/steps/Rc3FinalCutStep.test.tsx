@@ -35,7 +35,14 @@ const state = vi.hoisted(() => ({
   mutedByEditor: [] as string[],
   editedFor: null as unknown,
   edited: [] as unknown[],
+  // What the editor reports instead of its seed (a split, a copy, a trim): same reference per test.
+  emitClips: null as unknown[] | null,
+  saveTimeline: vi.fn(async (..._args: unknown[]) => {}),
+  saveCaptions: vi.fn(async (..._args: unknown[]) => {}),
+  cancelCut: vi.fn(async (_jobId: string) => ({ success: true }) as { success: boolean; error?: string }),
+  cancelMusic: vi.fn(async (_jobId: string) => ({ success: true }) as { success: boolean; error?: string }),
   toast: vi.fn(),
+  finalVideoUrl: null as string | null,
   // The page's completion handler, as the orchestrator receives it (P4-C-4 drives it directly).
   onCutUpdate: null as ((cut: Rc3Cut) => void) | null,
   // Owner decision R3: the Voice Bible as it is now.
@@ -58,6 +65,7 @@ vi.mock('./useRc3Step', () => ({
     projectId: 'proj1',
     enabled: true,
     approver: null,
+    finalVideoUrl: state.finalVideoUrl,
     stageIdOf: () => 44,
     goToStage: vi.fn(),
     rc3Selection: state.selection,
@@ -92,6 +100,8 @@ vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
     return () => {};
   },
   setRc3PlanMusic: (...args: unknown[]) => state.setPlanMusic(...args),
+  saveRc3TimelineEdit: (...args: unknown[]) => state.saveTimeline(...args),
+  saveRc3Captions: (...args: unknown[]) => state.saveCaptions(...args),
   subscribeToRc3Clips: (_p: string, _r: string, _d: string, _s: string, planId: string, cb: (x: unknown[]) => void) => {
     state.clipsSubscribedWith(planId);
     cb(state.clips);
@@ -106,7 +116,7 @@ vi.mock('../hooks/useRc3CutOrchestrator', () => ({
       running: state.running,
       submitJob: state.submitJob,
       acceptCut: state.acceptCut,
-      cancelJob: vi.fn(),
+      cancelJob: state.cancelCut,
       pendingCompletedUpdates: [],
       clearPendingUpdates: vi.fn(),
     };
@@ -120,7 +130,7 @@ vi.mock('../hooks/useRc3MusicOrchestrator', () => ({
       tracks: state.musicTracks,
       running: state.musicRunning,
       submitJob: state.submitMusic,
-      cancelJob: vi.fn(),
+      cancelJob: state.cancelMusic,
       pendingCompletedUpdates: [],
       clearPendingUpdates: vi.fn(),
     };
@@ -129,6 +139,10 @@ vi.mock('../hooks/useRc3MusicOrchestrator', () => ({
 vi.mock('../../VideoTimeline/VideoTimelineEditor', () => ({
   default: (p: { initialClips: { id: string; musicMuted?: boolean }[]; onClipsChange?: (c: unknown[]) => void }) => {
     state.editorProps = p as unknown as Record<string, unknown>;
+    if (state.emitClips) {
+      p.onClipsChange?.(state.emitClips);
+      return <div data-testid="editor">{p.initialClips.map((c) => c.id).join(',')}</div>;
+    }
     // Same array reference per seed, like the real editor's committed state (a new one per render loops).
     if (state.mutedByEditor.length === 0) p.onClipsChange?.(p.initialClips);
     else if (state.editedFor !== p.initialClips) {
@@ -194,9 +208,15 @@ beforeEach(() => {
   state.clips = [clip('SH1'), clip('SH2')];
   state.cuts = [];
   state.running = false;
+  state.finalVideoUrl = null;
   state.musicTracks = [];
   state.musicRunning = false;
   state.mutedByEditor = [];
+  state.emitClips = null;
+  state.saveTimeline.mockReset();
+  state.saveTimeline.mockImplementation(async () => {});
+  state.cancelCut.mockClear();
+  state.cancelMusic.mockClear();
   state.editedFor = null;
   state.editorProps = {};
   state.setPlanMusic.mockClear();
@@ -277,6 +297,44 @@ describe('Rc3FinalCutStep (#1017)', () => {
       ['SH2', 'k/SH2.mp4'],
     ]);
     expect(JSON.stringify(input)).not.toContain('https://');
+  });
+
+  it('captions are on by default and the export says so', async () => {
+    wrap();
+    expect(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { captionsEnabled: boolean }).captionsEnabled).toBe(true);
+  });
+
+  it('turning captions off saves the choice on the plan and exports without them', async () => {
+    state.saveCaptions.mockClear();
+    wrap();
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }));
+    expect(state.saveCaptions).toHaveBeenCalledWith('proj1', expect.any(String), expect.any(String), expect.any(String), 'newest', false);
+    expect(screen.getByText(t('rc3_cut_captions_off_note'))).toBeTruthy();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { captionsEnabled: boolean }).captionsEnabled).toBe(false);
+  });
+
+  it('a plan saved with captions off opens with them off', () => {
+    state.plans = [{ ...plan('newest'), captionsEnabled: false } as never, plan('older')];
+    wrap();
+    expect(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('a caption choice that was not saved goes back and says so', async () => {
+    state.saveCaptions.mockRejectedValueOnce(new Error('offline'));
+    state.toast.mockClear();
+    wrap();
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }).getAttribute('aria-checked')).toBe('true')
+    );
+    expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ title: t('rc3_cut_captions_save_failed') }));
   });
 
   it('shows the export verdict and lets the PD accept a blocked cut with a reason (audit P0.4)', async () => {
@@ -596,27 +654,47 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     state.plans = [{ ...plan('newest'), music }];
   };
 
-  it('switching on with no finished track saves enabled and starts one track for the timeline length (R2)', async () => {
+  it('the switch never starts a paid job: with no finished track it cannot turn on (final-cut fix 2026-12-18)', () => {
     withMusic();
     wrap();
-    fireEvent.click(screen.getByRole('switch'));
-    expect(state.setPlanMusic).toHaveBeenCalledWith('proj1', 'run00001', 'dir00001', 'sb000001', 'newest', { enabled: true });
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_music_switch') }));
+    expect(state.setPlanMusic).not.toHaveBeenCalled();
+    expect(state.submitMusic).not.toHaveBeenCalled();
+  });
+
+  it('"Make a music track" asks for one track for the timeline length, and leaves the switch alone', async () => {
+    withMusic();
+    wrap();
+    fireEvent.click(screen.getByTestId('music-make-track'));
     await waitFor(() => expect(state.submitMusic).toHaveBeenCalledTimes(1));
     expect(state.submitMusic).toHaveBeenCalledWith({ lengthSec: 10 });
+    expect(state.setPlanMusic).not.toHaveBeenCalled();
+  });
+
+  it('a running track can be stopped with the music job\'s own cancel', async () => {
+    withMusic();
+    state.musicRunning = true;
+    state.musicTracks = [{ ...track('t3'), status: 'running', audioKey: null }];
+    wrap();
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_music_cancel')));
+    });
+    expect(state.cancelMusic).toHaveBeenCalledWith('t3');
+    expect(screen.getByTestId('music-stop').getAttribute('data-state')).toBe('stopping');
   });
 
   it('switching on with a finished track starts none', () => {
     withMusic();
     state.musicTracks = [track('t1')];
     wrap();
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_music_switch') }));
     expect(state.submitMusic).not.toHaveBeenCalled();
   });
 
   it('a track this tab asked for is picked when it lands', async () => {
     withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
     wrap();
-    fireEvent.click(screen.getByText(t('rc3_music_new_track')));
+    fireEvent.click(screen.getByTestId('music-make-track'));
     await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
     state.setPlanMusic.mockClear();
     act(() => state.onTrackUpdate?.(track('mj1')));
@@ -804,6 +882,40 @@ describe('Rc3FinalCutStep final approval (#1105 R11)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('the video set before final approval is approved with the same form: its reason, and the refusal in words', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, json: async () => ({ error: 'Job 0f0f0f0f-1111 not found', code: 'not_found' }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    state.finalVideoUrl = 'https://cdn/c1.mp4';
+    state.cuts = [cutDoc('c1', { videoUrl: 'https://cdn/c1.mp4', leftOut: [{ number: 2 }] as unknown as Rc3Cut['leftOut'] })];
+    wrap();
+    fireEvent.click(screen.getByTestId('legacy-approve-c1'));
+    expect(fetchMock).not.toHaveBeenCalled(); // it used to post with no reason, be refused, and say nothing
+    fireEvent.change(screen.getByTestId('legacy-approve-reason-c1'), { target: { value: 'the missing shot is cut on purpose' } });
+    fireEvent.click(screen.getByTestId('legacy-approve-confirm-button-c1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('legacy-approve-confirm-c1').textContent).toContain(t('error_action_failed_generic'))
+    );
+    expect(screen.getByTestId('legacy-approve-confirm-c1').textContent).not.toContain('0f0f0f0f');
+    vi.unstubAllGlobals();
+  });
+
+  it('after a withdrawal the cleared project video is not offered as an earlier one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
+    vi.stubGlobal('confirm', () => true);
+    state.finalVideoUrl = 'https://cdn/c1.mp4';
+    state.cuts = [cutDoc('c1', { videoUrl: 'https://cdn/c1.mp4' })];
+    state.heads = [head('c1')];
+    const view = wrap();
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_final_withdraw')));
+    });
+    state.heads = [{ ...(head('c1') as object), current: null }];
+    view.rerender(<LanguageProvider><Rc3FinalCutStep /></LanguageProvider>);
+    expect(screen.getByTestId('final-approval-none')).toBeTruthy();
+    expect(screen.queryByTestId('final-approval-legacy')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it('shows the server refusal in the confirm', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ error: 'Source changed', code: 'inputs_changed' }) })));
     state.cuts = [cutDoc('c1')];
@@ -815,5 +927,218 @@ describe('Rc3FinalCutStep final approval (#1105 R11)', () => {
     fireEvent.click(screen.getByTestId('cut-approve-confirm-button-c1'));
     await waitFor(() => expect(screen.getByTestId('cut-approve-confirm-c1').textContent).toContain('Source changed'));
     vi.unstubAllGlobals();
+  });
+});
+
+describe('Rc3FinalCutStep: the timeline is kept and exported as shown (final-cut fix 2026-12-18)', () => {
+  const tc = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    s3ClipUrl: `https://cdn/${id.split('#')[0]}.mp4`,
+    label: `#${id.slice(2, 3)}`,
+    accentColor: '#fff',
+    sourceDuration: 5,
+    trimIn: 0,
+    trimOut: 5,
+    ...extra,
+  });
+  // SH1 split at 2 s, SH2 copied (the copy faded), SH2 at half volume.
+  const SPLIT = [
+    tc('SH1#a', { trimOut: 2, caption: 'Hello' }),
+    tc('SH1#b', { trimIn: 2, caption: 'Hello' }),
+    tc('SH2', { volume: 0.5 }),
+    tc('SH2#copy1', { fadeIn: 0.5, fadeOut: 0.5 }),
+  ];
+  const savedEdit = {
+    version: 1,
+    entries: [
+      { id: 'SH2', shotId: 'SH2', videoKey: 'k/SH2.mp4', trimIn: 1, trimOut: 4, volume: 0.5 },
+      { id: 'SH1#a', shotId: 'SH1', videoKey: 'k/SH1.mp4', trimIn: 0, trimOut: 2 },
+      { id: 'SH1#b', shotId: 'SH1', videoKey: 'k/SH1.mp4', trimIn: 2, trimOut: 5 },
+    ],
+    shots: [
+      { shotId: 'SH1', videoKey: 'k/SH1.mp4' },
+      { shotId: 'SH2', videoKey: 'k/SH2.mp4' },
+    ],
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it('exports split halves and copies, each with its own trim and its shot\'s draw', async () => {
+    state.emitClips = SPLIT;
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    const sent = (state.submitJob.mock.calls[0][0] as { clips: Record<string, unknown>[] }).clips;
+    expect(sent.map((c) => [c.shotId, c.videoKey, c.trimIn, c.trimOut, c.volume, c.fadeIn])).toEqual([
+      ['SH1', 'k/SH1.mp4', 0, 2, undefined, undefined],
+      ['SH1', 'k/SH1.mp4', 2, 5, undefined, undefined],
+      ['SH2', 'k/SH2.mp4', 0, 5, 0.5, undefined],
+      ['SH2', 'k/SH2.mp4', 0, 5, undefined, 0.5],
+    ]);
+    // The summary counts the timeline as edited.
+    expect(screen.getByText(interpolate(t('rc3_cut_count_clips'), { n: '4' }))).toBeTruthy();
+  });
+
+  it('saves the timeline on the plan a moment after an edit and says so', async () => {
+    vi.useFakeTimers();
+    state.emitClips = SPLIT;
+    wrap();
+    expect(screen.getByTestId('timeline-save-state').getAttribute('data-state')).toBe('saving');
+    expect(screen.getByText(t('rc3_cut_timeline_saving'))).toBeTruthy();
+    expect(state.saveTimeline).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    expect(state.saveTimeline).toHaveBeenCalledTimes(1);
+    const [projectId, runId, directionId, storyboardId, planId, edit] = state.saveTimeline.mock.calls[0] as [
+      string, string, string, string, string, { entries: { id: string; shotId: string; videoKey: string }[] },
+    ];
+    expect([projectId, runId, directionId, storyboardId, planId]).toEqual(['proj1', 'run00001', 'dir00001', 'sb000001', 'newest']);
+    expect(edit.entries.map((e) => [e.id, e.shotId, e.videoKey])).toEqual([
+      ['SH1#a', 'SH1', 'k/SH1.mp4'],
+      ['SH1#b', 'SH1', 'k/SH1.mp4'],
+      ['SH2', 'SH2', 'k/SH2.mp4'],
+      ['SH2#copy1', 'SH2', 'k/SH2.mp4'],
+    ]);
+    expect(screen.getByTestId('timeline-save-state').getAttribute('data-state')).toBe('saved');
+    expect(screen.getByText(t('rc3_cut_timeline_saved'))).toBeTruthy();
+  });
+
+  it('says when the timeline could not be saved, and Try again saves it', async () => {
+    vi.useFakeTimers();
+    state.saveTimeline.mockRejectedValueOnce(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.emitClips = SPLIT;
+    wrap();
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    expect(screen.getByTestId('timeline-save-state').getAttribute('data-state')).toBe('error');
+    expect(screen.getByText(new RegExp(t('rc3_cut_timeline_save_failed')))).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('timeline-save-retry'));
+    });
+    expect(state.saveTimeline).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('timeline-save-state').getAttribute('data-state')).toBe('saved');
+  });
+
+  it('writes nothing when the page is only opened', async () => {
+    vi.useFakeTimers();
+    wrap();
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(state.saveTimeline).not.toHaveBeenCalled();
+    expect(screen.getByTestId('timeline-save-state').getAttribute('data-state')).toBe('idle');
+  });
+
+  it('restores the saved timeline on load, and writes nothing when it is unchanged', async () => {
+    vi.useFakeTimers();
+    state.plans = [{ ...plan('newest'), timelineEdit: savedEdit }];
+    wrap();
+    const seeded = state.editorProps.initialClips as { id: string; trimIn: number; trimOut: number; volume?: number }[];
+    expect(seeded.map((c) => [c.id, c.trimIn, c.trimOut, c.volume])).toEqual([
+      ['SH2', 1, 4, 0.5],
+      ['SH1#a', 0, 2, undefined],
+      ['SH1#b', 2, 5, undefined],
+    ]);
+    expect(screen.queryByTestId('timeline-reset-note')).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(state.saveTimeline).not.toHaveBeenCalled();
+  });
+
+  it('a clip taken out can be put back after a reload, whole and in its place, and that is saved', async () => {
+    vi.useFakeTimers();
+    const [sh2] = savedEdit.entries;
+    state.plans = [{ ...plan('newest'), timelineEdit: { ...savedEdit, entries: [sh2] } }];
+    wrap();
+    expect(screen.getByTestId('editor').textContent).toBe('SH2');
+    expect(screen.getByTestId('timeline-taken-out').textContent).toContain(t('rc3_cut_taken_out'));
+    await act(async () => {
+      fireEvent.click(screen.getByText(interpolate(t('rc3_cut_put_back'), { shot: '#1' })));
+    });
+    const seeded = state.editorProps.initialClips as { id: string; trimIn: number; trimOut: number }[];
+    // SH2 keeps its trim.
+    expect(seeded.map((c) => [c.id, c.trimIn, c.trimOut])).toEqual([['SH1', 0, 5], ['SH2', 1, 4]]);
+    expect(screen.queryByTestId('timeline-taken-out')).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    const edit = state.saveTimeline.mock.calls[0][5] as { entries: { id: string }[]; shots: { shotId: string }[] };
+    expect(edit.entries.map((e) => e.id)).toEqual(['SH1', 'SH2']);
+    expect(edit.shots.map((s) => s.shotId)).toEqual(['SH1', 'SH2']);
+  });
+
+  it('"Not now" to the export or the music is no failure', async () => {
+    const no = { success: false, error: t('paid_cancelled_notice') };
+    state.submitJob.mockResolvedValueOnce(no as never);
+    state.submitMusic.mockResolvedValueOnce(no as never);
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    await act(async () => {
+      fireEvent.click(screen.getByText('confirm-export'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_music_make_track')));
+    });
+    expect(state.submitJob).toHaveBeenCalledTimes(1);
+    expect(state.submitMusic).toHaveBeenCalledTimes(1);
+    expect(state.toast).not.toHaveBeenCalled();
+  });
+
+  it('keeps the edits of unchanged clips, drops and names those of a redrawn clip, and saves the result', async () => {
+    vi.useFakeTimers();
+    state.plans = [{ ...plan('newest'), timelineEdit: savedEdit }];
+    state.clips = [clip('SH1', { videoKey: 'k/SH1-v2.mp4' }), clip('SH2')];
+    wrap();
+    const seeded = state.editorProps.initialClips as { id: string; trimIn: number; trimOut: number }[];
+    expect(seeded.map((c) => [c.id, c.trimIn, c.trimOut])).toEqual([
+      ['SH2', 1, 4],
+      ['SH1', 0, 5],
+    ]);
+    expect(screen.getByTestId('timeline-reset-note').textContent).toBe(
+      interpolate(t('rc3_cut_timeline_reset'), { shots: '#1' })
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    const edit = state.saveTimeline.mock.calls[0][5] as { entries: { id: string; videoKey: string }[] };
+    expect(edit.entries.map((e) => [e.id, e.videoKey])).toEqual([
+      ['SH2', 'k/SH2.mp4'],
+      ['SH1', 'k/SH1-v2.mp4'],
+    ]);
+  });
+
+  it('a running export can be cancelled; "Stopped" shows only once the cut reads cancelled', async () => {
+    state.running = true;
+    state.cuts = [cutDoc('c1', { status: 'running', progress: 0.4, videoKey: null } as Partial<Rc3Cut>)];
+    const view = wrap();
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_cut_cancel')));
+    });
+    expect(state.cancelCut).toHaveBeenCalledWith('c1');
+    expect(screen.getByTestId('cut-stop').getAttribute('data-state')).toBe('stopping');
+    state.running = false;
+    state.cuts = [cutDoc('c1', { status: 'cancelled', videoKey: null } as Partial<Rc3Cut>)];
+    view.rerender(<LanguageProvider><Rc3FinalCutStep /></LanguageProvider>);
+    expect(screen.getByTestId('cut-stop').getAttribute('data-state')).toBe('stopped');
+    expect(screen.getByTestId('cut-stop').textContent).toBe(t('rc3_job_stopped'));
+  });
+
+  it('a refused cancel says why and offers it again', async () => {
+    state.cancelCut.mockResolvedValueOnce({ success: false, error: 'already finished' });
+    state.running = true;
+    state.cuts = [cutDoc('c1', { status: 'running', progress: 0.4, videoKey: null } as Partial<Rc3Cut>)];
+    wrap();
+    await act(async () => {
+      fireEvent.click(screen.getByText(t('rc3_cut_cancel')));
+    });
+    expect(screen.getByTestId('cut-stop').textContent).toContain(
+      interpolate(t('rc3_job_stop_failed'), { error: 'already finished' })
+    );
+    expect(screen.getByText(t('rc3_cut_cancel'))).toBeTruthy();
   });
 });

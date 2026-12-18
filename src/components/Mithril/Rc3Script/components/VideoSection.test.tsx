@@ -14,6 +14,7 @@ const mockSubscribeClips = vi.fn();
 const mockSubmitPlan = vi.fn();
 const mockCancelPlan = vi.fn();
 const mockSubmitClip = vi.fn();
+const mockSaveBudget = vi.fn();
 const mockCancelClip = vi.fn();
 const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
@@ -75,6 +76,7 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     subscribeToRc3Clips: (...args: unknown[]) => mockSubscribeClips(...args),
     saveRc3DialogueDelivery: (...args: unknown[]) => mockSaveDelivery(...args),
     markRc3ClipDraw: (...args: unknown[]) => mockMarkDraw(...args),
+    saveRc3PlanBudget: (...args: unknown[]) => mockSaveBudget(...args),
     markRc3ClipVoiceChecked: (...args: unknown[]) => mockVoiceChecked(...args),
   };
 });
@@ -235,6 +237,7 @@ beforeEach(() => {
   mockSubscribeClips.mockReset();
   mockSubmitPlan.mockReset().mockResolvedValue({ success: true, jobId: 'new-plan' });
   mockCancelPlan.mockReset();
+  mockSaveBudget.mockReset().mockResolvedValue(undefined);
   mockSubmitClip.mockReset().mockResolvedValue({ success: true, jobId: 'cj' });
   mockCancelClip.mockReset().mockResolvedValue({ success: true });
   mockPromptEdit.mockReset().mockResolvedValue({ success: true, promptRevision: 1 });
@@ -322,7 +325,7 @@ describe('VideoSection', () => {
     expect(detail.textContent).toContain('16:9');
     expect(detail.textContent).toContain('13s');
     expect(detail.textContent).toContain(`${t('rc3_video_target')} 60s`);
-    expect(within(detail).getByText('AUDIO_MEASUREMENT_MISSING')).toBeTruthy();
+    expect(detail.textContent).not.toContain('AUDIO_MEASUREMENT_MISSING'); // the sentence, never the code
     expect(within(detail).getByText(t('rc3_video_waived_note'))).toBeTruthy();
     expect(within(detail).getByText(t('rc3_video_checks_clean'))).toBeTruthy();
   });
@@ -353,7 +356,7 @@ describe('VideoSection', () => {
     ]);
     renderSection();
 
-    expect(screen.getByText('NEEDS_LOOK')).toBeTruthy();
+    expect(screen.getByText(/NEEDS_LOOK/)).toBeTruthy();
     expect(screen.queryByText(t('rc3_video_generate'))).toBeNull();
   });
 
@@ -526,7 +529,14 @@ describe('VideoSection', () => {
 
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
 
-    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
+  });
+
+  it('tells the paid dialog how many clips the chain makes: every shot without a clip, a failed one counted again', async () => {
+    show([plan()], []);
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', true, undefined, { chainCount: 2 }));
   });
 
   it('offers a silent draft when Generate is refused because the voice provider is not ready (audit P0.1)', async () => {
@@ -543,7 +553,7 @@ describe('VideoSection', () => {
 
     fireEvent.click(screen.getByTestId('clip-generate-silent-draft'));
     await waitFor(() =>
-      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft' })
+      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft', chainCount: 1 })
     );
     await waitFor(() => expect(screen.queryByTestId('clip-audio-blocked')).toBeNull());
   });
@@ -764,7 +774,7 @@ describe('VideoSection', () => {
       expect(redo('SH2').disabled).toBe(false);
 
       fireEvent.click(screen.getByText(t('rc3_video_generate')));
-      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
     });
 
     it('Keep prompt on the noted shot calls keep with its id', () => {
@@ -1154,7 +1164,7 @@ describe('VideoSection clip prompts (#998)', () => {
     renderSection();
 
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
-    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
   });
 
   it('shows the sent text, roster and removed tags only for a bound clip whose text differs (#1005)', () => {
@@ -1554,6 +1564,113 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     expect(voiceBible.calls).toEqual([]); // no clip carries a record: the Voice Bible is not read
   });
 
+  it('says what making every clip once is estimated at, and warns when that is above the limit (handoff P1-6)', () => {
+    mockConfig.value = { clipCost: rates };
+    show([plan()], []);
+    renderSection();
+    // 8 s + 5 s at the server's rate.
+    expect(screen.getByTestId('video-planned-cost').textContent).toBe(
+      interpolate(t('rc3_video_planned'), { amount: '$1.30', cap: '$20.00' })
+    );
+    cleanup();
+
+    show([plan({ budgetUsd: 1 })], []);
+    renderSection();
+    expect(screen.getByTestId('video-planned-cost').textContent).toBe(
+      interpolate(t('rc3_video_planned_over'), { amount: '$1.30', cap: '$1.00' })
+    );
+    cleanup();
+
+    mockConfig.value = {};
+    show([plan()], []);
+    renderSection();
+    expect(screen.queryByTestId('video-planned-cost')).toBeNull(); // no rate from the server: nothing guessed
+  });
+
+  it('a plan that cannot finish under its limit says so and raises it in place (step 6 check)', async () => {
+    mockConfig.value = { clipCost: rates };
+    // SH1 cost $0.90 of $1.00; SH2 (5 s, $0.50) stopped at the limit.
+    show([plan({ budgetUsd: 1 })], [
+      clip('SH1', { costUsd: 0.9 }),
+      clip('SH2', { status: 'failed', videoUrl: null, videoKey: null, costUsd: 0, error: { code: 'BUDGET_REACHED', message: 'Recorded cost $1.00 reached the $1.00 cap' } as never }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-SH2').textContent).toContain(t('rc3_video_error_budget_reached'));
+    expect(screen.getByTestId('clip-SH2').textContent).not.toContain('Recorded cost');
+    expect(screen.getByTestId('plan-limit-short').textContent).toBe(
+      interpolate(t('rc3_video_limit_short'), { count: 1, need: '$0.50', left: '$0.10' })
+    );
+
+    fireEvent.click(screen.getByText(interpolate(t('rc3_video_limit_raise'), { amount: '$1.50' })));
+    const input = screen.getByLabelText(t('rc3_video_limit_new')) as HTMLInputElement;
+    expect(input.value).toBe('1.5');
+    fireEvent.change(input, { target: { value: '0' } });
+    expect((screen.getByText(t('rc3_video_limit_save')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.click(screen.getByText(t('rc3_video_limit_save')));
+    await waitFor(() => expect(mockSaveBudget).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 3));
+    await waitFor(() => expect(screen.queryByLabelText(t('rc3_video_limit_new'))).toBeNull());
+    expect(mockSubmitClip).not.toHaveBeenCalled(); // raising the limit makes nothing
+  });
+
+  it('says why the limit could not be saved, and keeps what was typed', async () => {
+    mockSaveBudget.mockRejectedValueOnce(new Error('This video plan no longer exists. Reload the page.'));
+    show([plan()], [clip('SH1'), clip('SH2')]);
+    renderSection();
+    expect(screen.queryByTestId('plan-limit-short')).toBeNull(); // nothing left to make
+    fireEvent.click(screen.getByText(t('rc3_video_limit_change')));
+    fireEvent.change(screen.getByLabelText(t('rc3_video_limit_new')), { target: { value: '30' } });
+    fireEvent.click(screen.getByText(t('rc3_video_limit_save')));
+    expect((await screen.findByRole('alert')).textContent).toBe('This video plan no longer exists. Reload the page.');
+    expect((screen.getByLabelText(t('rc3_video_limit_new')) as HTMLInputElement).value).toBe('30');
+  });
+
+  it('sends what the clips may cost with the request, for the confirmation', async () => {
+    mockConfig.value = { clipCost: rates };
+    show([plan()], []);
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    // SH1 8 s once ($0.80); SH2 5 s, a spoken line: $0.50, or three tries.
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledTimes(1));
+    const sent = mockSubmitClip.mock.calls[0][3] as { chainCount: number; estimate: { low: number; high: number } };
+    expect(sent.chainCount).toBe(2);
+    expect(sent.estimate.low).toBeCloseTo(1.3);
+    expect(sent.estimate.high).toBeCloseTo(2.3);
+  });
+
+  it('a clip started and waiting for its turn cannot be started again, and can be stopped', async () => {
+    const waiting = { status: 'queued', videoUrl: null, videoKey: null } as const;
+    show([plan()], [clip('SH1'), clip('SH2', { ...waiting, jobId: 'cj' })]);
+    renderSection();
+    expect((screen.getByTestId('clip-redo-SH2') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText(t('rc3_video_stop')));
+    await waitFor(() => expect(mockCancelClip).toHaveBeenCalledWith('cj'));
+    cleanup();
+
+    // Queued with no job of its own (a chain that ended): it can be made.
+    show([plan()], [clip('SH1'), clip('SH2', { ...waiting, jobId: null })]);
+    renderSection();
+    expect((screen.getByTestId('clip-redo-SH2') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(t('rc3_video_stop'))).toBeNull();
+  });
+
+  it('"Not now" is no error: nothing is said in red', async () => {
+    mockSubmitClip.mockResolvedValue({ success: false, error: t('paid_cancelled_notice') });
+    show([plan()], [clip('SH1')]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('clip-redo-SH1'));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByText(new RegExp(t('paid_cancelled_notice')))).toBeNull();
+  });
+
+  it('with a plan already there, an empty limit is a hint and not an error', () => {
+    show([plan()], []);
+    renderSection();
+    expect(screen.getByTestId('video-cap-reason').textContent).toBe(t('rc3_video_cap_required_again'));
+    expect(screen.getByTestId('video-cap-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('puts the cost on Make again: one render, or every render a spoken line may take', () => {
     mockConfig.value = { clipCost: rates };
     show([plan()], [clip('SH1'), clip('SH2')]);
@@ -1829,7 +1946,7 @@ describe('overall progress (#1069)', () => {
     renderSection();
 
     const cost = screen.getByText(t('rc3_video_cost')).parentElement as HTMLElement;
-    expect(cost.children).toHaveLength(2);
+    expect(cost.querySelector('[role="progressbar"]')).toBeNull();
     expect(cost.querySelector('[style]')).toBeNull();
   });
 });

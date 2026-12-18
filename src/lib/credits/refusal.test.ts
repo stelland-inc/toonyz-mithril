@@ -32,6 +32,17 @@ describe('submitFailureText', () => {
     expect(submitFailureText({ error: 'raw' }, 'fb')).toBe('raw');
     expect(submitFailureText({}, 'fb')).toBe('fb');
   });
+
+  it('says known codes in plain words and never shows a developer line (handoff 4.3)', () => {
+    expect(submitFailureText({ code: 'duplicate_request', error: 'x' }, 'fb', 'en')).toBe(
+      'This is already starting. Wait for it to finish.'
+    );
+    expect(submitFailureText({}, 'Failed to submit RC3 frame job', 'en')).not.toContain('RC3');
+    expect(submitFailureText({ error: 'script_not_approved' }, '', 'en')).not.toBe('script_not_approved');
+    expect(submitFailureText({ error: 'The story changed. Reload the page.' }, 'fb', 'en')).toBe(
+      'The story changed. Reload the page.'
+    );
+  });
 });
 
 describe('rc3AutoStartErrorText', () => {
@@ -57,5 +68,41 @@ describe('CC-3 (Phase A review M-3): a job refused because Step 3 changed', () =
   it('leaves every other refusal as it was', () => {
     expect(submitFailureText({ code: 'sheets_changed', error: 'server words' }, 'fallback', 'ko')).toBe('server words');
     expect(submitFailureText({ error: '' }, 'fallback', 'ko')).toBe('fallback');
+  });
+});
+
+describe('jobFailureText', () => {
+  it('says a provider limit and a time-out in plain words, and hides developer lines', async () => {
+    const { jobFailureText } = await import('./refusal');
+    expect(jobFailureText('RuntimeError: Quota exceeded. Please check your API usage.', 'en')).toBe(
+      'The drawing or video service reached its usage limit, so this was not finished. Try again later.'
+    );
+    expect(jobFailureText('deadline exceeded after 600s', 'en')).toMatch(/took too long/);
+    expect(jobFailureText('KeyError: shot_facts', 'en')).toBe('This could not be finished. Try again.');
+    expect(jobFailureText('failed', 'en')).toBe('This could not be finished. Try again.');
+    expect(jobFailureText('The door is shut in this shot but open in the last one.', 'en')).toBe(
+      'The door is shut in this shot but open in the last one.'
+    );
+  });
+});
+
+describe('already_running', () => {
+  it('is said as the plain "already running" sentence', async () => {
+    const { submitFailureText } = await import('./refusal');
+    expect(submitFailureText({ code: 'already_running', error: 'This is already running.' }, 'fallback', 'en')).toBe(
+      "This is already running. The result will show here when it's done."
+    );
+  });
+});
+
+describe('actionFailureText (handoff §4.3)', () => {
+  it('a dropped connection, a developer line and a sentence for people', async () => {
+    const { actionFailureText } = await import('./refusal');
+    expect(actionFailureText('Failed to fetch', 'en')).toBe(translate('error_network', 'en'));
+    expect(actionFailureText(new TypeError('NetworkError when attempting to fetch resource.'), 'ko')).toBe(translate('error_network', 'ko'));
+    expect(actionFailureText('Failed to cancel job', 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
+    expect(actionFailureText('Unknown error', 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
+    expect(actionFailureText(undefined, 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
+    expect(actionFailureText('This clip is already being made.', 'ko')).toBe('This clip is already being made.');
   });
 });

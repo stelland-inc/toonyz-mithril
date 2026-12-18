@@ -540,6 +540,39 @@ describe('Rc3Script page', () => {
     expect(mockSubmitJob.mock.calls[0][0].brief.target_duration_sec).toBe(45);
   });
 
+  it('a cleared Length never becomes 1 second: it says a length is needed and Write script waits', async () => {
+    mithrilState.pipelineSettingsLoaded = true;
+    mithrilState.pipelineSettings = { targetDuration: '60s' };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+    renderPage();
+    await waitFor(() => expect(screen.getByDisplayValue('60')).toBeTruthy());
+    const length = screen.getByTestId('rc3-script-length') as HTMLInputElement;
+    fireEvent.change(length, { target: { value: '' } });
+    expect(length.value).toBe('');
+    expect(screen.getByText(t('rc3_script_length_required'))).toBeTruthy();
+    const run = screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+    fireEvent.click(run);
+    expect(mockSubmitJob).not.toHaveBeenCalled();
+
+    fireEvent.change(length, { target: { value: '40' } });
+    expect(screen.queryByText(t('rc3_script_length_required'))).toBeNull();
+    expect(run.disabled).toBe(false);
+    fireEvent.click(run);
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.target_duration_sec).toBe(40);
+  });
+
+  it('a Length cleared and left empty keeps the earlier length for the brief, not 1 second', async () => {
+    mithrilState.pipelineSettingsLoaded = true;
+    mithrilState.pipelineSettings = { targetDuration: '60s' };
+    renderPage();
+    await waitFor(() => expect(screen.getByDisplayValue('60')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('rc3-script-length'), { target: { value: '' } });
+    // Nothing was written to the brief: no Apply button appears for a change that never happened.
+    expect(screen.queryByTestId('rc3-brief-apply')).toBeNull();
+  });
+
   it("starts from the style of the part's last run (audit RC3-29)", async () => {
     mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
       callback([

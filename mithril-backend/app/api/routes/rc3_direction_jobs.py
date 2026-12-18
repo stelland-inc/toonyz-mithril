@@ -14,7 +14,11 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import (
@@ -45,6 +49,7 @@ from app.services.firestore import (
     get_rc3_run_service,
     sheets_changed_message,
 )
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_direction_job
 
 logger = logging.getLogger(__name__)
@@ -268,10 +273,19 @@ async def submit_rc3_direction_job(
     # no write, and the answer is today's.
     step3 = await _step3_gate(request, user) if get_settings().rc3_step3_planning_enabled else None
 
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    # An auto-start keeps its own refusals (already_started / already_exists, #1023).
+    if getattr(request, "auto", None) is None:
+        await refuse_if_running(request.project_id, "rc3_direction", {"rc3_run_id": request.run_id})
     await enforce_spend(user.uid, "rc3_direction")
 
     try:
-        job = await get_job_queue_service().create_rc3_direction_job(request, user.uid)
+        create = lambda: get_job_queue_service().create_rc3_direction_job(request, user.uid)  # noqa: E731
+        job = await (
+            create_once(request.project_id, "rc3_direction", {"rc3_run_id": request.run_id}, create)
+            if getattr(request, "auto", None) is None
+            else create()
+        )
     except Rc3DirectionRefused as refused:
         raise _refused_http(refused) from refused
 

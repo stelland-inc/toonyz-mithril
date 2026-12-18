@@ -192,6 +192,25 @@ def test_cost_is_booked_from_the_provider_usage(monkeypatch):
     assert call["costUsd"] == pytest.approx((9000 * 8 + 2000 * 30) / 1e6)
 
 
+@pytest.mark.asyncio
+async def test_a_drawn_call_can_be_stored_in_firestore(openai_on):
+    """12-18 (M-6): the keyframe writes ``image_call()`` to its frame doc; a ``Usage`` object in an attempt failed the
+    whole job after the picture was paid for ("Cannot convert to a Firestore Value")."""
+    from google.cloud.firestore_v1 import _helpers
+
+    from app.services import cost_ledger
+    from app.workers.handlers.rc3_calls import image_call
+
+    await openai_mod.openai_image_provider.generate_image(_request(), api_key="")
+    call = image_call()
+    attempt = call["attempts"][0]
+    assert isinstance(attempt["usage"], dict) and attempt["usage"]["input_tokens"] == 9000
+    _helpers.encode_dict(call)  # raises on a value Firestore cannot store
+    # The ledger reads the dict as it read the object.
+    assert cost_ledger.attempt_status(attempt) == cost_ledger.COMPLETED
+    assert cost_ledger.token_usage(attempt["usage"]).input_tokens == 9000
+
+
 def test_flat_price_for_openai():
     from app.services.credits import OPENAI_IMAGE_FLAT_USD, get_credit_cost
 

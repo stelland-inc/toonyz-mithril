@@ -146,6 +146,7 @@ module.exports = {
           completed: 'rgb(var(--m-status-completed) / <alpha-value>)',
           failed: 'rgb(var(--m-status-failed) / <alpha-value>)',
           info: 'rgb(var(--m-status-info) / <alpha-value>)',
+          pending: 'rgb(var(--m-status-pending) / <alpha-value>)',
         },
         sidebar: {
           DEFAULT: 'hsl(var(--sidebar-background))',

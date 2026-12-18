@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3FinalApproval } from '../../services/firestore/types';
-import { Rc3FinalApprovalPanel, type Rc3FinalApprovalPanelProps } from './Rc3FinalApprovalPanel';
+import { finalDownloadFileName, Rc3FinalApprovalPanel, type Rc3FinalApprovalPanelProps } from './Rc3FinalApprovalPanel';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
@@ -57,6 +57,17 @@ afterEach(() => {
 });
 
 describe('Rc3FinalApprovalPanel (#1105 R10, R12)', () => {
+  it('downloads the approved video with the extension of the file the export made', () => {
+    expect(finalDownloadFileName('projects/p/rc3/r/cuts/c1.mov')).toBe('rc3-final.mov');
+    expect(finalDownloadFileName('projects/p/rc3/r/cuts/c1.MOV')).toBe('rc3-final.mov');
+    expect(finalDownloadFileName('projects/p/rc3/r/cuts/c1.mp4')).toBe('rc3-final.mp4');
+    expect(finalDownloadFileName('projects/p/rc3/r/cuts/c1')).toBe('rc3-final.mp4');
+    panel({ approval: { ...approval, cut: { ...approval.cut, videoKey: 'k/c1.mov' } } as Rc3FinalApproval });
+    const link = screen.getByText(t('rc3_cut_download')).closest('a');
+    expect(link?.getAttribute('download')).toBe('rc3-final.mov');
+    expect(link?.getAttribute('href')).toContain('downloadFileName=rc3-final.mov');
+  });
+
   it('approved: badge, who and when, length, player', () => {
     panel();
     expect(screen.getByTestId('final-approval-state').getAttribute('data-state')).toBe('approved');
@@ -104,11 +115,9 @@ describe('Rc3FinalApprovalPanel (#1105 R10, R12)', () => {
   });
 
   it('legacy: line with the old video, shown only without an approval', () => {
-    const onApprove = vi.fn();
-    panel({ approval: null, legacy: { videoUrl: 'https://cdn/old.mp4', onApprove } });
+    panel({ approval: null, legacy: { videoUrl: 'https://cdn/old.mp4', approve: <button>approve form</button> } });
     expect(screen.getByTestId('final-approval-legacy').textContent).toContain(t('rc3_final_legacy'));
-    fireEvent.click(screen.getByText(t('rc3_final_approve')));
-    expect(onApprove).toHaveBeenCalled();
+    expect(screen.getByTestId('final-approval-legacy').textContent).toContain('approve form');
     cleanup();
     panel({ legacy: { videoUrl: 'https://cdn/old.mp4' } });
     expect(screen.queryByTestId('final-approval-legacy')).toBeNull();

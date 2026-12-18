@@ -997,3 +997,33 @@ async def test_phase_review_m2_the_whole_picture_route_refuses(world, case, code
 
 def test_phase_review_m3_a_stale_pin_says_to_make_a_new_direction_too():
     assert "make a new direction" in P.message(P.PIN_STALE, "CHAR:C_NARIN", "SH01")
+
+
+@pytest.mark.asyncio
+async def test_a_paid_cut_checks_the_balance_first_and_reading_the_existing_cut_does_not(world, monkeypatch):
+    """Handoff P0 (paid actions): the cut is a paid vision read, so the #1053 spend gate runs before it."""
+    from app.api import rc3_spend
+
+    route, state = world
+    checked = []
+
+    async def enforce_spend(uid, job_type, ctx=None):
+        checked.append(job_type)
+
+    monkeypatch.setattr(rc3_spend, "enforce_spend", enforce_spend)
+    await route.cut_crops(cut_body(route), USER, SESSION)
+    assert checked == ["rc4_picture_crops"] and len(state.cut_calls) == 1
+    state.pin = state.written[-1][1]  # the pin with its cut, as written
+    await route.cut_crops(cut_body(route), USER, SESSION)  # the cut is there: nothing paid, nothing checked
+    assert checked == ["rc4_picture_crops"]
+
+    async def refused(uid, job_type, ctx=None):
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=402, detail={"code": "balance_too_low", "message": "low"})
+
+    monkeypatch.setattr(rc3_spend, "enforce_spend", refused)
+    calls = len(state.cut_calls)
+    with pytest.raises(Exception) as err:
+        await route.cut_crops(cut_body(route, force=True), USER, SESSION)
+    assert getattr(err.value, "status_code", None) == 402 and len(state.cut_calls) == calls
