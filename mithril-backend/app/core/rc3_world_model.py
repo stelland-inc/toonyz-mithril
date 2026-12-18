@@ -761,14 +761,17 @@ _DEPTH_RANK = {"fore": 0, "foreground": 0, "mid": 1, "middle": 1, "back": 2, "ba
 def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], camera: dict[str, Any],
                  in_frame: list[dict[str, Any]], doors: dict[str, str], aspect: float, *,
                  camera_room: str | None = None, previous: dict[str, Any] | None = None,
-                 max_down: float | None = None) -> dict[str, Any]:
+                 max_down: float | None = None, looks: dict[str, tuple[float, float]] | None = None) -> dict[str, Any]:
     """The camera pose that best keeps what staging says: the shot size at the subject (``camera.toward``), each
     person in frame on the named screen side and in the named depth order, nobody behind a wall, the camera inside a
     room (``camera_room`` when staging puts it on one side of a door), and near the previous shot's side of the action.
     Tries 72 directions and, where the room is too small, shorter distances with a wider lens. Deterministic.
 
     ``max_down`` (fact authority Slice 5, S5-2; None: unchanged): the camera never looks down more steeply than this
-    many degrees; where it would, it is lowered (same position, size and subject) until it does not."""
+    many degrees; where it would, it is lowered (same position, size and subject) until it does not.
+
+    ``looks`` (``looks_at``; None or empty: unchanged): where each person looks, so the camera stands where their face
+    shows, across the doorway when that is where they look."""
     size = str(camera.get("size") or "MS").upper()
     angle = str(camera.get("angle") or "eye").lower()
     visible_h = SHOT_HEIGHT.get(size, SHOT_HEIGHT["MS"])
@@ -823,6 +826,9 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 pose = {"x": cx, "y": cy, "z": cz, "yaw": yaw, "hfov": hfov, "pitch": pitch}
                 score, notes = _score(record, pose, placed, in_frame, doors, aspect, target, camera_room, room,
                                       previous, d, d0)
+                if looks:
+                    turned, more = _turned_away(pose, placed, in_frame, looks)
+                    score, notes = score + turned, notes + more
                 key = score + 0.05 * abs(turn) * 5 + 0.001 * step
                 if best is None or key < best[0]:
                     best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes,
@@ -893,6 +899,53 @@ def _score(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[
                 score += 1.0
                 notes.append("axis")
     return score, notes
+
+
+def looks_at(record: dict[str, Any], placed: dict[str, dict[str, Any]], shot: dict[str, Any]) -> dict[str, tuple[float, float]]:
+    """Where each person of a planned place looks: the person they look at, else the person or doorway they face.
+
+    Staging knew that Narin, inside, faces the open door and speaks to Eunho in the corridor, yet the camera was put
+    behind her, in the room, and her angry face was drawn looking away from him (paid test 2026-12-19, S04_SH02 and
+    S04_SH04). Empty for a shot Direction wants from behind, and for who lies down or looks at nothing placed."""
+    if shot.get("fromBehind") or not planned(record):
+        return {}
+    by_zones = doors_by_zones(record, shot)
+    out: dict[str, tuple[float, float]] = {}
+    for person in shot.get("people") or []:
+        entity = str(person.get("entityId"))
+        me = placed.get(entity)
+        if me is None or me["lying"]:
+            continue
+        for at in (person.get("gaze"), person.get("facing")):
+            at = str(at or "")
+            there = (placed.get(at) or _opening_subject(record, at) or _opening_subject(record, by_zones.get(at, ""))
+                     if at and at != entity else None)
+            if there is not None and math.hypot(there["x"] - me["x"], there["y"] - me["y"]) > 0.05:
+                out[entity] = (there["x"], there["y"])
+                break
+    return out
+
+
+FACE_SHOWS = 45.0  # within this many degrees of where someone looks, the camera sees both their eyes
+TURNED_AWAY = 100.0  # past this many degrees from where someone looks, the camera sees the back of their head
+
+
+def _turned_away(pose: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
+                 looks: dict[str, tuple[float, float]]) -> tuple[float, list[str]]:
+    """What a camera behind someone costs. Only for someone alone in the frame, who is there for their face: two people
+    facing each other are seen as their screen sides put them, and one in the foreground may have their back to it."""
+    shown = [f for f in in_frame if str(f.get("depth") or "") not in ("fore", "foreground")]
+    if len(shown) != 1:
+        return 0.0, []
+    entity = str(shown[0].get("entity_id") or shown[0].get("entityId"))
+    person, at = placed.get(entity), looks.get(entity)
+    if person is None or at is None:
+        return 0.0, []
+    here = (person["x"], person["y"])
+    off = _yaw_diff(_yaw_to(here, at), _yaw_to(here, (pose["x"], pose["y"])))
+    if off > TURNED_AWAY:
+        return 6.0, [f"{entity}:turned_away"]
+    return 0.8 * max(0.0, off - FACE_SHOWS) / (TURNED_AWAY - FACE_SHOWS), []
 
 
 def _side(p: tuple[float, float], a: dict[str, Any], b: dict[str, Any]) -> int:
@@ -1224,6 +1277,8 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
                      "- Every wall, the floor and the ceiling not named above and not shown in the reference pictures "
                      "are plain, in the room's own finishes: add no door, window, archway, tiles or furniture of your "
                      "own.")
+        if planned(record):  # S04_SH04 of the 2026-12-19 paid test came back with circled 1 to 4 at the things listed
+            lines.append("- These lists are for you, not for the picture: draw no number, dot, arrow or label from them.")
     scale = plan.get("scale") or []
     if scale:
         lines.append("SCALE (keep these proportions in this frame):")
@@ -1682,7 +1737,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
     def solve(people: dict[str, dict[str, Any]]) -> dict[str, Any]:
         return solve_camera(record, people, staged_camera, in_frame, doors, aspect, camera_room=camera_room,
-                            previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}))
+                            previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}),
+                            looks=looks_at(record, people, shot))
 
     camera = solve(placed)
 
@@ -1974,6 +2030,16 @@ def _only_window(description: str) -> bool:
     return bool(_WINDOW_KO.search(head) or (_SAYS_WINDOW.search(head) and not _SAYS_DOOR.search(head)))
 
 
+_FROM_BEHIND = re.compile(r"뒷모습|뒤통수|등\s*뒤에서|등을\s*보[이인]|from behind|back (?:of (?:the|his|her) head|to (?:the )?camera)", re.I)
+
+
+def _wants_the_back(direction_doc: dict[str, Any] | None, shot_id: str) -> bool:
+    """Whether Direction's own words for the shot's frame ask for someone's back."""
+    shots = ((direction_doc or {}).get("direction") or {}).get("shots") or []
+    shot = next((s for s in shots if isinstance(s, dict) and s.get("shot_id") == shot_id), {})
+    return any(_FROM_BEHIND.search(str(shot.get(k) or "")) for k in ("composition", "entry_state"))
+
+
 def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
                 handoff: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The ``shot`` argument of ``shot_plan`` from the shot's stamped graph: its camera and in-frame list (staging),
@@ -1994,12 +2060,14 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
     state = states[index]
     shot = shots[index]
     labels = {zid: (z or {}).get("description") or (z or {}).get("label") for zid, z in sg._zones(scene).items()}
+    gazes = {p.get("entity_id"): p.get("gaze") for p in shot.get("performances") or [] if isinstance(p, dict)}
     people = []
     for entity_id, c in (state.get("characters") or {}).items():
         if not c.get("present", True) or not c.get("zone"):
             continue
         people.append({"entityId": entity_id, "name": c.get("name"), "zone": c["zone"],
-                       "zoneLabel": labels.get(c["zone"]), "posture": c.get("posture")})
+                       "zoneLabel": labels.get(c["zone"]), "posture": c.get("posture"), "facing": c.get("facing"),
+                       "gaze": gazes.get(entity_id)})
     doors = {oid: (o or {}).get("position") for oid, o in (state.get("openingsV2") or {}).items()}
     if not doors:
         doors = dict(state.get("openings") or {})
@@ -2020,5 +2088,5 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
         camera["toward"] = unseen[camera["toward"]]
     return {"shotId": shot_id, "sceneId": scene.get("scene_id"), "camera": camera,
             "inFrame": [dict(f) for f in shot.get("in_frame") or [] if f.get("entity_id") not in unseen], "people": people, "doors": doors,
-            "doorZones": door_zones,
+            "doorZones": door_zones, "fromBehind": _wants_the_back(direction_doc, shot_id),
             "cameraZone": camera_zone, "cameraZoneLabel": labels.get(camera_zone), "props": props}

@@ -3503,6 +3503,7 @@
   "doors": {
    "door_front": "closed"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3513,6 +3514,8 @@
   "people": [
    {
     "entityId": "C_MINA",
+    "facing": "ceiling",
+    "gaze": "prop_phone",
     "name": "Mina",
     "posture": "lying",
     "zone": "zone_bed",
@@ -3547,6 +3550,7 @@
   "doors": {
    "door_front": "closed"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3557,6 +3561,8 @@
   "people": [
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "door_front",
     "name": "Mina",
     "posture": "sitting",
     "zone": "zone_entry",
@@ -3593,6 +3599,7 @@
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3608,6 +3615,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3615,6 +3624,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3651,6 +3662,7 @@
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3666,6 +3678,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3673,6 +3687,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3709,6 +3725,7 @@
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3724,6 +3741,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3731,6 +3750,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3767,6 +3788,7 @@
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3782,6 +3804,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3789,6 +3813,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3825,6 +3851,7 @@
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3840,6 +3867,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3847,6 +3876,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3883,6 +3914,7 @@
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3898,6 +3930,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3905,6 +3939,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3941,6 +3977,7 @@
   "doors": {
    "door_front": "ajar"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3951,6 +3988,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3958,6 +3997,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": null,
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3994,6 +4035,7 @@
   "doors": {
    "door_front": "closed"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -4004,6 +4046,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": null,
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -4011,6 +4055,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "prop_phone",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",

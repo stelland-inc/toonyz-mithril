@@ -216,6 +216,29 @@ def _staged_shot(shot: dict[str, Any], faces: dict[str, list[str]] | None, cast:
     return out
 
 
+def speaking_two_shots(reply: Any) -> Any:
+    """The staging reply with each ``CU`` in which two or more people speak, side by side at one depth, as an ``MCU``.
+
+    A close-up's keyframe shows only the person it faces (``rc3_scene_graph.first_frame_cast``), so Direction's "close-up
+    two-shot" of the proposal and her bewildered answer was drawn without her, and her line had no face (paid test
+    2026-12-19). ``MCU`` is the size that keeps both. Every other shot, and anything unreadable, is as given; the reply
+    is never changed in place."""
+    scene = reply.get("scene") if isinstance(reply, dict) else None
+    if not isinstance(scene, dict) or not isinstance(scene.get("shots"), list):
+        return reply
+
+    def both_speak(shot: Any) -> bool:
+        if not isinstance(shot, dict) or (shot.get("camera") or {}).get("size") != "CU":
+            return False
+        said = {p.get("entity_id") for p in shot.get("performances") or [] if isinstance(p, dict) and p.get("line")}
+        people = [i for i in shot.get("in_frame") or [] if isinstance(i, dict) and i.get("entity_id") in said]
+        return (len({i["entity_id"] for i in people}) > 1 and len({i.get("depth") for i in people}) == 1
+                and len({i.get("screen") for i in people}) > 1)
+
+    return {**reply, "scene": {**scene, "shots": [
+        {**shot, "camera": {**shot["camera"], "size": "MCU"}} if both_speak(shot) else shot for shot in scene["shots"]]}}
+
+
 def staging_payload(
     scene: dict[str, Any],
     shots: list[dict[str, Any]],

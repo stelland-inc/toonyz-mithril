@@ -885,7 +885,7 @@ async def _stage(
         chosen = planning_prompts.staging_conditions(chosen) if refined else chosen
         if rc3_place_names.FIELD in payload:
             chosen = place_plan_blocks.staging(chosen)  # the place plan's block, last, only for a payload that carries it
-        return await call_stage(
+        reply = await call_stage(
             shared,
             provider=get_llm_provider(provider_id),
             provider_id=provider_id,
@@ -899,6 +899,7 @@ async def _stage(
             schema=refined_schema if refined else schema,
             validator=refined_validator if refined else validator,
         )
+        return rc3_staging.speaking_two_shots(reply) if settings.rc3_step45_consistency_enabled else reply
 
     graphs = await rc3_staging.stage_scenes(
         script=run["script"],

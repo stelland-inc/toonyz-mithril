@@ -198,6 +198,14 @@ def relevant_openings(zones: dict[str, Any], openings: dict[str, Any]) -> list[t
     return out
 
 
+def without_nobody(facts: Any) -> Any:
+    """The shots' facts without "nobody blocks it" said as a null at every door: a frame's text called a door that
+    nobody stood at "currently blocked by null" (paid test 2026-12-19). Every other fact is as given."""
+    if isinstance(facts, dict):
+        return {k: without_nobody(v) for k, v in facts.items() if not (k in ("blocked_by", "held_by") and v is None)}
+    return [without_nobody(v) for v in facts] if isinstance(facts, list) else facts
+
+
 def other_side(a: str, b: str, zone: Any) -> str:
     """The side of the opening ``(a, b)`` that ``zone`` is not on."""
     return b if zone == a else a

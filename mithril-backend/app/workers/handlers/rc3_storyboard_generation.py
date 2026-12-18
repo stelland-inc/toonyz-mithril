@@ -322,6 +322,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             await update_storyboard({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
                                                    **({"transient": rc3_step5_request_fixes.dropped(fixes)}
                                                       if fixes is not None else {})}})
+            if settings.rc3_place_plan_enabled:
+                facts = rc3_handoff_carry.without_nobody(facts)
             if facts:
                 payload = {**payload, "shot_facts": facts}
                 template = facts_prompts.storyboard(template)
