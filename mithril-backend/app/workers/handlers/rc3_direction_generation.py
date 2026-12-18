@@ -70,7 +70,7 @@ from app.prompts.rc3_shot_rules import multi_framing_shots
 from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
-from app.prompts.rc4_story_reasoning import reply_schema as story_review_schema
+from app.prompts.rc4_story_reasoning import request_schema as story_review_schema
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
