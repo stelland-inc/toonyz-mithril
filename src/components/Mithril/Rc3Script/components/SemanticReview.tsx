@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { jobFailureText } from "@/lib/credits/refusal";
 import { interpolate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Rc3ReviewRepairStage, Rc3ReviewSeverity, Rc3Run, Rc3SemanticFinding } from "../../services/firestore/types";
@@ -89,7 +90,7 @@ export function SemanticReviewSection({
   onStart: () => void;
   onGoToBeat?: (beatId: string) => void;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { kind, review, outdated } = view;
   const groups = useMemo(() => groupFindings(review?.findings ?? []), [review]);
 
@@ -115,7 +116,7 @@ export function SemanticReviewSection({
         return t("rc3_semantic_review_never");
       case "failed":
         return review?.error?.message
-          ? interpolate(t("rc3_semantic_review_failed_why"), { reason: review.error.message })
+          ? interpolate(t("rc3_semantic_review_failed_why"), { reason: jobFailureText(review.error.message, language) })
           : t("rc3_semantic_review_failed");
       case "lost":
         return t("rc3_semantic_review_lost");
