@@ -152,7 +152,7 @@ async def cancel_rc3_cut_job(
 
 @router.put("/timeline")
 async def save_rc3_timeline(request: Rc3TimelineSaveRequest, user: AuthenticatedUser) -> dict:
-    """Save the PD's Step 7 timeline on its video plan (free: nothing is drawn, rendered or spoken).
+    """Save the PD's Step 7 timeline and/or caption choice on its video plan (free: nothing is drawn, rendered or spoken).
 
     The export reads the clips the page sends, so this only keeps the edit across a reload. It replaces the whole
     ``timelineEdit`` field and nothing else on the plan.
@@ -166,7 +166,12 @@ async def save_rc3_timeline(request: Rc3TimelineSaveRequest, user: Authenticated
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "plan_not_found", "message": "This video plan no longer exists. Reload the page."},
         )
-    await runs.update_video_plan(*ids, {"timelineEdit": request.timeline_edit.model_dump(mode="json", exclude_none=True)})
+    fields: dict = {}
+    if request.timeline_edit is not None:
+        fields["timelineEdit"] = request.timeline_edit.model_dump(mode="json", exclude_none=True)
+    if request.captions_enabled is not None:
+        fields["captionsEnabled"] = request.captions_enabled
+    await runs.update_video_plan(*ids, fields)
     return {"saved": True}
 
 

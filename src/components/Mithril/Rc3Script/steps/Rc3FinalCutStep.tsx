@@ -13,7 +13,9 @@ import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
 import { rc3SceneTextsForRun } from '@/lib/rc3/sceneText';
+import { ExpertSwitch } from '@/features/app/ExpertSwitch';
 import {
+  saveRc3Captions,
   saveRc3TimelineEdit,
   setRc3PlanMusic,
   subscribeToRc3Clips,
@@ -442,6 +444,8 @@ function FinalCut({
   const speedLocked = Boolean(useRc3Config()?.durationPlanner);
   const { t } = useLanguage();
   const { toast } = useToast();
+  // Handoff open item: captions are on unless the PD turns them off; the choice is kept on the plan (free to save).
+  const [captionsChoice, setCaptionsChoice] = useState<boolean | null>(null);
   const [clips, setClips] = useState<Rc3Clip[] | null>(null);
   // Owner decision R3: the Voice Bible as it is now, read only when a draw carries a Voice Bible record.
   const voiceProfiles = useRc3VoiceProfiles(
@@ -696,12 +700,22 @@ function FinalCut({
     void planMusic({ enabled: on });
   };
 
+  const captionsOn = captionsChoice ?? plan.captionsEnabled !== false;
+  const handleCaptionsToggle = (on: boolean) => {
+    setCaptionsChoice(on);
+    saveRc3Captions(projectId, run.id, direction.id, storyboard.id, plan.id, on).catch((err) => {
+      console.warn('[final cut] caption choice not saved', err);
+      setCaptionsChoice(null);
+      toast({ title: t('rc3_cut_captions_save_failed'), variant: 'destructive' });
+    });
+  };
+
   const handleExport = async (options: ExportOptions) => {
     setSubmitting(true);
     const response = await submitJob({
       // Every entry the timeline shows: split halves and copies too, each with its own trim (one shot may repeat).
       clips: rc3CutSubmitClips(timelineClips, cut.videoKeyByShot, { speedLocked }),
-      captionsEnabled: true,
+      captionsEnabled: captionsOn,
       exportOptions: options,
       music: rc3CutMusic({
         enabled: musicEnabled,
@@ -825,7 +839,10 @@ function FinalCut({
         )}
         {clipsCount > 0 && (
           <div className="ml-auto flex flex-wrap items-center gap-3">
-            <span className="text-xs text-ink-subtle">{t('rc3_cut_captions_note')}</span>
+            <span data-testid="cut-captions" className="inline-flex items-center gap-2">
+              <ExpertSwitch className="inline-flex" checked={captionsOn} onChange={handleCaptionsToggle} label={t('rc3_cut_captions_switch')} />
+              <span className="text-xs text-ink-subtle">{t(captionsOn ? 'rc3_cut_captions_note' : 'rc3_cut_captions_off_note')}</span>
+            </span>
             <Rc3StopJob
               jobId={(runningCut ?? latest)?.id ?? null}
               status={(runningCut ?? latest)?.status ?? null}

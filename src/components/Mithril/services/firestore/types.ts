@@ -4357,6 +4357,8 @@ export interface Rc3VideoPlan {
    * (whole field, no job); missing = the plan's own order with every ready clip whole, as before.
    */
   timelineEdit?: Rc3TimelineEdit;
+  /** Handoff open item: false = the export burns no captions; absent = on (as before). Saved by the backend. */
+  captionsEnabled?: boolean;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;

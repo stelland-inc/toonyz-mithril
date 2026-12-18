@@ -3254,6 +3254,9 @@ rc3_cut_left_out,컷에서 빠진 샷: {shots},,Shots left out of the cut: {shot
 rc3_cut_note_stale,샷 {n}: 장면이나 지시문이 클립보다 새롭습니다.,,Shot {n}: the frame or instructions are newer than the clip.,,,,,,
 rc3_cut_note_older_draw,샷 {n}: 이전 버전 클립을 씁니다.,,Shot {n}: using an earlier version.,,,,,,
 rc3_cut_captions_note,자막에는 대사만 들어갑니다.,,Captions show dialogue only.,,,,,,
+rc3_cut_captions_switch,자막,,Captions,,,,,,
+rc3_cut_captions_off_note,내보내는 영상에 자막이 들어가지 않습니다.,,The exported video will have no captions.,,,,,,
+rc3_cut_captions_save_failed,자막 설정이 저장되지 않았습니다. 다시 시도해 주세요.,,The caption setting was not saved. Try again.,,,,,,
 rc3_cut_export,완성본 내보내기,,Export the episode,,,,,,
 rc3_cut_exporting,내보내는 중… {percent}%,,Exporting… {percent}%
 rc3_cut_latest,최신 내보내기,,Latest export,,,,,,

@@ -2395,7 +2395,15 @@ class Rc3TimelineSaveRequest(BaseModel):
     direction_id: str
     storyboard_id: str
     plan_id: str
-    timeline_edit: Rc3TimelineEdit
+    timeline_edit: Rc3TimelineEdit | None = None
+    # Handoff open item: the PD's choice to burn captions into the export (on unless turned off), kept on the plan.
+    captions_enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def _something_to_save(self) -> "Rc3TimelineSaveRequest":
+        if self.timeline_edit is None and self.captions_enabled is None:
+            raise ValueError("Give timeline_edit, captions_enabled or both")
+        return self
 
 
 class Rc3CutAcceptRequest(BaseModel):

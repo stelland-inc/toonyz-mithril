@@ -241,6 +241,7 @@ describe("RC3 cut proxies: admin forwards", () => {
 
 describe("RC3 Step 7 timeline save (handoff P1: the backend writes it, the rules refuse a page write)", () => {
   const EDIT = { version: 1, entries: [], shots: [{ shotId: "SH1", videoKey: "k/SH1.mp4" }] };
+  const IDS = { projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", planId: "plan1" };
   const put = (body: unknown) =>
     new NextRequest("http://localhost/t", { method: "PUT", body: JSON.stringify(body) });
 
@@ -256,7 +257,7 @@ describe("RC3 Step 7 timeline save (handoff P1: the backend writes it, the rules
     expect(mockFetch).not.toHaveBeenCalled();
 
     backendReturns({ saved: true });
-    const response = await saveTimeline(put({ ...BODY, timelineEdit: EDIT }));
+    const response = await saveTimeline(put({ ...IDS, timelineEdit: EDIT }));
     expect(await response.json()).toEqual({ saved: true });
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toContain("/api/v1/rc3-cut-jobs/timeline");
@@ -277,6 +278,25 @@ describe("RC3 Step 7 timeline save (handoff P1: the backend writes it, the rules
     expect(await refused.json()).toEqual({
       error: "This video plan no longer exists. Reload the page.",
       code: "plan_not_found",
+    });
+  });
+
+  it("forwards the caption choice alone, and refuses a body with nothing to save", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    expect((await saveTimeline(put({ ...IDS }))).status).toBe(400);
+    expect((await saveTimeline(put({ ...IDS, captionsEnabled: "no" }))).status).toBe(400);
+    expect((await saveTimeline(put({ ...IDS, timelineEdit: "x", captionsEnabled: false }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    backendReturns({ saved: true });
+    expect((await saveTimeline(put({ ...IDS, captionsEnabled: false }))).status).toBe(200);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
+      project_id: "p1",
+      run_id: "run1",
+      direction_id: "dir1",
+      storyboard_id: "sb1",
+      plan_id: "plan1",
+      captions_enabled: false,
     });
   });
 });

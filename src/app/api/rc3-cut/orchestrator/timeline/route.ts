@@ -16,7 +16,9 @@ interface SaveTimelineRequest {
   directionId: string;
   storyboardId: string;
   planId: string;
-  timelineEdit: unknown;
+  timelineEdit?: unknown;
+  /** Handoff open item: burn captions into the export (kept on the plan). */
+  captionsEnabled?: unknown;
 }
 
 /**
@@ -32,8 +34,13 @@ export async function PUT(request: NextRequest) {
 
     const body: SaveTimelineRequest = await request.json();
     const ids = [body.projectId, body.runId, body.directionId, body.storyboardId, body.planId];
-    if (ids.some((id) => typeof id !== "string" || !id) || !body.timelineEdit || typeof body.timelineEdit !== "object") {
-      return NextResponse.json({ error: "projectId, runId, directionId, storyboardId, planId and timelineEdit are required" }, { status: 400 });
+    const hasEdit = Boolean(body.timelineEdit) && typeof body.timelineEdit === "object";
+    const hasCaptions = typeof body.captionsEnabled === "boolean";
+    if (ids.some((id) => typeof id !== "string" || !id) || (!hasEdit && !hasCaptions) || (body.timelineEdit !== undefined && !hasEdit)) {
+      return NextResponse.json(
+        { error: "projectId, runId, directionId, storyboardId, planId and timelineEdit or captionsEnabled are required" },
+        { status: 400 }
+      );
     }
 
     const response = await fetch(buildInternalServiceUrl(ORCHESTRATOR_URL, "/api/v1/rc3-cut-jobs/timeline"), {
@@ -52,7 +59,8 @@ export async function PUT(request: NextRequest) {
         direction_id: body.directionId,
         storyboard_id: body.storyboardId,
         plan_id: body.planId,
-        timeline_edit: body.timelineEdit,
+        ...(hasEdit ? { timeline_edit: body.timelineEdit } : {}),
+        ...(hasCaptions ? { captions_enabled: body.captionsEnabled } : {}),
       }),
     });
 

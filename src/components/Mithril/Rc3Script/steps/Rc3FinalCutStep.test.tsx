@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   // What the editor reports instead of its seed (a split, a copy, a trim): same reference per test.
   emitClips: null as unknown[] | null,
   saveTimeline: vi.fn(async (..._args: unknown[]) => {}),
+  saveCaptions: vi.fn(async (..._args: unknown[]) => {}),
   cancelCut: vi.fn(async (_jobId: string) => ({ success: true }) as { success: boolean; error?: string }),
   cancelMusic: vi.fn(async (_jobId: string) => ({ success: true }) as { success: boolean; error?: string }),
   toast: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   },
   setRc3PlanMusic: (...args: unknown[]) => state.setPlanMusic(...args),
   saveRc3TimelineEdit: (...args: unknown[]) => state.saveTimeline(...args),
+  saveRc3Captions: (...args: unknown[]) => state.saveCaptions(...args),
   subscribeToRc3Clips: (_p: string, _r: string, _d: string, _s: string, planId: string, cb: (x: unknown[]) => void) => {
     state.clipsSubscribedWith(planId);
     cb(state.clips);
@@ -292,6 +294,44 @@ describe('Rc3FinalCutStep (#1017)', () => {
       ['SH2', 'k/SH2.mp4'],
     ]);
     expect(JSON.stringify(input)).not.toContain('https://');
+  });
+
+  it('captions are on by default and the export says so', async () => {
+    wrap();
+    expect(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { captionsEnabled: boolean }).captionsEnabled).toBe(true);
+  });
+
+  it('turning captions off saves the choice on the plan and exports without them', async () => {
+    state.saveCaptions.mockClear();
+    wrap();
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }));
+    expect(state.saveCaptions).toHaveBeenCalledWith('proj1', expect.any(String), expect.any(String), expect.any(String), 'newest', false);
+    expect(screen.getByText(t('rc3_cut_captions_off_note'))).toBeTruthy();
+    fireEvent.click(screen.getByText(t('rc3_cut_export')));
+    fireEvent.click(screen.getByText('confirm-export'));
+    await waitFor(() => expect(state.submitJob).toHaveBeenCalledTimes(1));
+    expect((state.submitJob.mock.calls[0][0] as { captionsEnabled: boolean }).captionsEnabled).toBe(false);
+  });
+
+  it('a plan saved with captions off opens with them off', () => {
+    state.plans = [{ ...plan('newest'), captionsEnabled: false } as never, plan('older')];
+    wrap();
+    expect(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('a caption choice that was not saved goes back and says so', async () => {
+    state.saveCaptions.mockRejectedValueOnce(new Error('offline'));
+    state.toast.mockClear();
+    wrap();
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: t('rc3_cut_captions_switch') }).getAttribute('aria-checked')).toBe('true')
+    );
+    expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ title: t('rc3_cut_captions_save_failed') }));
   });
 
   it('shows the export verdict and lets the PD accept a blocked cut with a reason (audit P0.4)', async () => {
@@ -614,7 +654,7 @@ describe('Rc3FinalCutStep music (#1044)', () => {
   it('the switch never starts a paid job: with no finished track it cannot turn on (final-cut fix 2026-12-18)', () => {
     withMusic();
     wrap();
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_music_switch') }));
     expect(state.setPlanMusic).not.toHaveBeenCalled();
     expect(state.submitMusic).not.toHaveBeenCalled();
   });
@@ -644,7 +684,7 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     withMusic();
     state.musicTracks = [track('t1')];
     wrap();
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('switch', { name: t('rc3_music_switch') }));
     expect(state.submitMusic).not.toHaveBeenCalled();
   });
 

@@ -72,3 +72,26 @@ async def test_a_plan_that_is_gone_is_404_and_nothing_is_written(monkeypatch, al
 def test_only_a_timeline_of_the_right_shape_is_accepted(bad):
     with pytest.raises(ValidationError):
         Rc3TimelineSaveRequest(**body(timeline_edit=bad))
+
+
+# --- the caption choice (handoff open item) --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_caption_choice_is_written_alone_or_with_the_timeline(monkeypatch, allowed):
+    runs = Runs({"status": "ready"})
+    monkeypatch.setattr(rc3_cut_jobs, "get_rc3_run_service", lambda: runs)
+    user = SimpleNamespace(uid="u")
+    await rc3_cut_jobs.save_rc3_timeline(Rc3TimelineSaveRequest(**body(captions_enabled=False)), user)
+    await rc3_cut_jobs.save_rc3_timeline(Rc3TimelineSaveRequest(**body(timeline_edit=EDIT, captions_enabled=True)), user)
+    assert runs.writes == [
+        ("p", "r", "d", "s", "plan", {"captionsEnabled": False}),
+        ("p", "r", "d", "s", "plan", {"timelineEdit": EDIT, "captionsEnabled": True}),
+    ]
+
+
+def test_a_save_with_nothing_to_save_is_refused():
+    with pytest.raises(ValidationError):
+        Rc3TimelineSaveRequest(**body())
+    with pytest.raises(ValidationError):
+        Rc3TimelineSaveRequest(**body(captions_enabled="maybe"))

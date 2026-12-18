@@ -1120,6 +1120,26 @@ export async function saveRc3TimelineEdit(
   }
 }
 
+/** Handoff open item: whether the export burns captions in, kept on the video plan (saved by the backend, as above). */
+export async function saveRc3Captions(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  captionsEnabled: boolean
+): Promise<void> {
+  const response = await fetch('/api/rc3-cut/orchestrator/timeline', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, captionsEnabled }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The caption choice could not be saved.');
+  }
+}
+
 /**
  * Save the PD's on-screen text list for a run (#1037 D4). `merge: true` and the one `sceneText`
  * key: it never rewrites the script or the approval, and the direction is not made stale by it.
