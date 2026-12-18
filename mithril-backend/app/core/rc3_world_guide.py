@@ -86,6 +86,7 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
             (hx, hy), (fx, fy) = leaf
             h = float(o.get("height") or 2.0)
             faces.append(([(hx, hy, 0.0), (fx, fy, 0.0), (fx, fy, h), (hx, hy, h)], DOOR))
+    open_air = {r["roomId"] for r in record.get("rooms") or [] if r.get("kind") == "outdoor"}
     for obj in record.get("objects") or []:
         if obj.get("doorOf"):
             continue  # the doorway's own leaf, drawn above in the state it is in
@@ -94,10 +95,12 @@ def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tupl
         # a turned thing at its turned footprint (``corners``), not at the box it would fill unturned
         corners = [(float(c[0]), float(c[1])) for c in obj.get("corners") or []] or \
             [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        for i in range(4):
+        # a patch of the ground outdoors (grass, mud) has no sides: a block there is painted as a slab
+        flat = z0 == 0 and z1 <= 0.2 and obj.get("room") in open_air
+        for i in range(0 if flat else 4):
             a, b = corners[i], corners[(i + 1) % 4]
             faces.append(([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], OBJECT))
-        faces.append(([(x, y, z1) for x, y in corners], OBJECT_TOP))
+        faces.append(([(x, y, 0.02 if flat else z1) for x, y in corners], OBJECT_TOP))
     return faces
 
 
