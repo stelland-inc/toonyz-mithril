@@ -188,6 +188,15 @@ def _same_inputs(stored: dict[str, Any], run: dict[str, Any], direction_doc: Any
             and inputs.get("paragraphSplit") == rc3_script.paragraph_split_mode(run))
 
 
+def _same_sheet(built: dict[str, Any], direction_doc: Any, key: str) -> bool:
+    """The approved record's sheet is the one the direction was made with (one with no sheet has nothing to differ in)."""
+    card = (built["entries"][key].get("sheet") or {}).get("cardId")
+    sources = (direction_doc or {}).get("assetSources") or {}
+    ids = [i for i, v in built["lookup"].items() if v["recordKey"] == key]
+    used = {s.get("docId") for a, s in sources.items() if isinstance(s, dict) and str(a).split(":", 1)[-1] in ids}
+    return card is None or used <= {card}
+
+
 def compare_direction_package(stored: Any, built: dict[str, Any], run: dict[str, Any],
                               direction_doc: Any, *, any_stored: bool = False) -> dict[str, Any]:
     """The storyboard's ``directionPackage`` for the document its direction stored (``stored``, None when there is none)
@@ -220,7 +229,8 @@ def compare_direction_package(stored: Any, built: dict[str, Any], run: dict[str,
             if not isinstance(earlier, dict) or earlier.get("digest") != stored["digest"] or (
                     package_module.digest(earlier) != stored["digest"]):
                 return _direction_record(UNKNOWN, reason=UNREADABLE)
-            changed = package_module.changed_records(earlier, built)
+            changed = [key for key in package_module.changed_records(earlier, built)
+                       if not (package_module.only_approved(earlier, built, key) and _same_sheet(built, direction_doc, key))]
             if not changed:
                 return _direction_record(CURRENT)
             return _direction_record(CHANGED, changed=changed, ids=_ids_of([built, earlier], changed))
