@@ -6901,6 +6901,7 @@ export const TRANSLATIONS = {
   rc3_direction_loading: { ko: "이미 만든 연출이 있는지 확인하는 중입니다…", en: "Checking for directions you already made…" },
   rc3_storyboard_loading: { ko: "이미 만든 스토리보드가 있는지 확인하는 중입니다…", en: "Checking for storyboards you already made…" },
   rc3_video_loading: { ko: "이미 만든 영상 계획이 있는지 확인하는 중입니다…", en: "Checking for video plans you already made…" },
+  rc3_script_loading: { ko: "이미 쓴 대본이 있는지 확인하는 중입니다…", en: "Checking for scripts you already wrote…" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

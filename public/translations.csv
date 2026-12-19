@@ -6917,3 +6917,4 @@ rc3_read_failed,내용을 불러오지 못했습니다. 인터넷 연결을 확�
 rc3_direction_loading,이미 만든 연출이 있는지 확인하는 중입니다…,,Checking for directions you already made…,,,,,,
 rc3_storyboard_loading,이미 만든 스토리보드가 있는지 확인하는 중입니다…,,Checking for storyboards you already made…,,,,,,
 rc3_video_loading,이미 만든 영상 계획이 있는지 확인하는 중입니다…,,Checking for video plans you already made…,,,,,,
+rc3_script_loading,이미 쓴 대본이 있는지 확인하는 중입니다…,,Checking for scripts you already wrote…,,,,,,
