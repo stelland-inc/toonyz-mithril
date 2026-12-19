@@ -979,3 +979,49 @@ describe('Rc3Script page', () => {
     });
   });
 });
+
+describe('what is asked before a script is paid for (19 Dec 2026)', () => {
+  const parts = mithrilState.storySplitter.result;
+  const THOUGHTS = '“Are you coming?”\n‘He has no idea what he asks of me.’\n‘If I say yes there is no way back.’\n‘So this is how it ends for us.’';
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_RC3_VOICEOVER_ENABLED', 'true');
+    mithrilState.storySplitter.result = { parts: [{ text: THOUGHTS }, { text: 'SECOND PART TEXT' }] };
+    mockSubmitJob.mockResolvedValue({ success: true, jobId: 'j1' });
+  });
+  afterEach(() => {
+    mithrilState.storySplitter.result = parts;
+    vi.unstubAllEnvs();
+  });
+  const write = () => fireEvent.click(screen.getByRole('button', { name: t('rc3_script_run') }));
+
+  it('does not write while the question is open; the answer is saved, and then it writes with narration', async () => {
+    renderPage();
+    await screen.findByTestId('story-question-narration');
+    write();
+    expect(mockSubmitJob).not.toHaveBeenCalled();
+    expect(screen.getByTestId('story-questions-waiting')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('story-question-narration-yes'));
+    expect(mockSubmitJob).not.toHaveBeenCalled(); // an answer alone costs nothing
+    expect(mockSetPipelineSettings).toHaveBeenCalledWith({
+      rc3Brief: expect.objectContaining({ allowVoiceover: true, storyAnswers: [expect.stringMatching(/^narration:/)] }),
+    });
+    expect(screen.queryByTestId('story-questions')).toBeNull();
+    write();
+    await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+    expect(mockSubmitJob.mock.calls[0][0].brief.allow_voiceover).toBe(true);
+    expect('storyAnswers' in mockSubmitJob.mock.calls[0][0].brief).toBe(false);
+  });
+
+  it('a script already written: asked only when another one is asked for', async () => {
+    mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+      callback([{ id: 'r1', status: 'failed', source: { partIndex: 0 }, storyIssues: [], scriptIssues: [], checkErrors: [], calls: [], views: null, script: null, approval: null, edits: [] }]);
+      return () => {};
+    });
+    renderPage();
+    await waitFor(() => expect((screen.getAllByRole('button', { name: t('rc3_script_run') })[0] as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByTestId('story-questions')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: t('rc3_script_run') })[0]);
+    expect(await screen.findByTestId('story-question-narration')).toBeTruthy();
+    expect(mockSubmitJob).not.toHaveBeenCalled();
+  });
+});

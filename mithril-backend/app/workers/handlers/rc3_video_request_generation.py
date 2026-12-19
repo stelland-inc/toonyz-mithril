@@ -45,6 +45,7 @@ from app.core import (
     rc4_fact_gate,
     rc4_place_names,
     rc4_record_voice,
+    rc4_shot_agreement,
     rc4_video_plan_look,
 )
 from app.core import rc3_request_record as rc3_request_record_core
@@ -247,6 +248,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
             return await fail("invalid_request", "RC3 run, direction, storyboard or plan document not found")
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to film")
+        if rc4_shot_agreement.enabled(settings):
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc,
+                                                      rc3_script.entity_names(run.get("storyPack") or {}))
         if settings.rc3_place_plan_enabled:
             direction_doc = rc3_camera_side.with_stands(direction_doc)  # as the keyframes were drawn
 

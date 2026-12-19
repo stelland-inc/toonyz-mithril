@@ -2,6 +2,8 @@
 every keyframe and clip request is byte-identical to the base f49de0e45 (Slice 3 merged). Golden:
 ``tests/fixtures/rc4_render_contract_off_baseline.json``, written by running this file on the base with
 ``RC4_CONTRACT_GOLDEN_WRITE=<path>`` (the switch does not exist there; setting it is a no-op).
+One deliberate change since (demo 2026-12-19, shot 2-1): a thing partly outside the frame is placed by what the frame shows
+of it (``rc3_world_model.screen_box``), so S02_SH01's bed is "in the bottom left", not "in the bottom"; nothing else.
 
 Invented data only (P6): the neutral scene's flat with a 05 text that the contract would screen.
 """

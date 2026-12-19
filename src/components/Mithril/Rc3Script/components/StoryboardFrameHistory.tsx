@@ -8,6 +8,7 @@ import type { TranslationKey } from "@/lib/i18n";
 import { isRc3FrameEntryRestorable, rc3FrameDraws } from "../../services/firestore/rc3Runs";
 import type { Rc3Frame, Rc3Storyboard } from "../../services/firestore/types";
 import { drawOfKey, frameImages } from "../utils/revision";
+import { pageDateTime } from "../utils/pageDate";
 import type { useRc3FrameRestore } from "../hooks/useRc3FrameRestore";
 
 export type Rc3FrameRestoreApi = ReturnType<typeof useRc3FrameRestore>;
@@ -31,7 +32,7 @@ const RESTORE_ERROR_KEYS: Record<string, TranslationKey> = {
 function formatDrawnAt(value: string | null): string {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : pageDateTime(date);
 }
 
 interface StoryboardFrameHistoryProps {

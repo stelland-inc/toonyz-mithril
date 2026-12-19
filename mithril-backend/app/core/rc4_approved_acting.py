@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core import rc3_frame_prompt, rc3_step4_words, rc4_clip_story
+from app.core import rc3_frame_prompt, rc3_step4_words, rc4_clip_story, rc4_start_state
 from app.core import rc3_scene_graph as sg
 
 HEAD = "PERFORMANCE"
@@ -29,8 +29,9 @@ _MORE_THAN_A_FACE = re.compile(
     r"leaning|bending|edging|shrinking|flinch|freez\w*|frozen|shak\w+|nods?|gasp\w*|breath\w*|exhale|sob\w*|laughter|half-laugh|wiping|\w*blink\w*|"
     r"looking|gaze|glances?|stare|stillness|following|watching|fidgeting|unable)\b", re.I)
 _A_FACE = re.compile(r"미간|눈썹|눈|입술|입을|입가|표정|얼굴|미소|웃|울|시선|목소리|말투|기세|볼|턱|"
-                     r"\b(?:brows?|eyes?|eyebrows?|mouth|lips?|face|expression|smil\w*|frown\w*|scowl\w*|glar\w*|grin\w*|laugh\w*|cr(?:y|ies|ying)|"
-                     r"tears?|gaze|voice|tone|jaw|cheeks?)\b", re.I)
+                     r"\b(?:brows?|eyes?|eyebrows?|mouth|lips?|face|expression|smil\w*|frown\w*|scowl\w*|glar\w*|grin\w*|laugh\w*|cr(?:y|ies|ying|ied)|"
+                     r"tears?|gaz\w+|voice|tone|jaw|cheeks?|eyelids?|eyelashes|chin|star(?:es?|ed|ing)|glanc\w+|smirk\w*|sneer\w*|"
+                     r"giggl\w*|chuckl\w*|sob(?:s|bed|bing)?|weep(?:s|ing)?|wept|tearful\w*|pout\w*|grimac\w*|\w+-eyed|\w+-faced)\b", re.I)
 _ASKED = re.compile(r"(?P<head>(?:.*\b)?does (?P<who>.+?) show )(?P<cues>.+)\?", re.I)
 
 
@@ -108,10 +109,12 @@ def opening_words(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[st
     return {who: said for who, said in out.items() if said}
 
 
-def questions(items: list[dict[str, Any]] | None, direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+def questions(items: list[dict[str, Any]] | None, direction_doc: dict[str, Any] | None, shot_id: str,
+              first: bool = False) -> list[dict[str, Any]]:
     """The check's questions as the picture was asked for: a face is held against the approved acting (the first words of it
     for a picture, the last for how a clip ends), so one that goes beyond it is found too; and hair once, as the approved
-    record has it (words read off an older sheet made the check order the other colour)."""
+    record has it (words read off an older sheet made the check order the other colour). ``first``: for the picture the
+    shot opens on, where somebody who wakes in the shot still has their eyes closed."""
     names = _names(direction_doc, shot_id)
     record = [str(it.get("question")) for it in items or [] if it.get("kind") == "record_hair"]
     who_is = {str(n): e for e, n in sg.names_for_shot(direction_doc, shot_id).items()} if names else {}
@@ -126,7 +129,10 @@ def questions(items: list[dict[str, Any]] | None, direction_doc: dict[str, Any] 
                 q.startswith(f"Does {hair.group(1)}'s hair look like this") for q in record):
             continue
         m = _ASKED.fullmatch(asked) if it.get("kind") == "expression" else None
-        if m and m["who"] in names:
+        if m and m["who"] in names and first and rc4_start_state.starts_asleep(rc3_step4_words.shot_of(direction_doc, shot_id)):
+            # the first picture is before they wake: the acting's first words open the eyes
+            it = {**it, "question": f"Are {m['who']}'s eyes closed?", "correction": f"Draw {m['who']} with both eyes closed."}
+        elif m and m["who"] in names:
             it = _asked(it, m, who_is, words)
         out.append(it)
     return out

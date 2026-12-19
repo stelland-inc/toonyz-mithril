@@ -178,8 +178,8 @@ def test_an_open_door_beside_the_frame_is_not_a_second_door_and_keeps_its_colour
                                else o for o in rec["openings"]]}
     plan = wm.shot_plan(rec, given)
     assert "on both faces" in wm.world_block(rec, plan) and "Dark grey steel." in wm.world_block(rec, plan)
-    last = wm.plan_checks(rec, {**plan, "view": {**plan["view"], "items": []}})[-2]
-    assert "other than the" in last["question"]
+    asked = wm.plan_checks(rec, {**plan, "view": {**plan["view"], "items": []}})
+    assert any("door or window in the picture other than the" in q["question"] for q in asked)
 
 
 def test_the_pictures_of_a_planned_place_are_introduced_without_numbers():

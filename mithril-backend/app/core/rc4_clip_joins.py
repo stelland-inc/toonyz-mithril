@@ -26,8 +26,12 @@ VERSION = "rc4.joins.v1"
 _TIME_PASSED = re.compile(
     r"다음\s*(?:날|해|주|달)|이튿날|며칠|몇\s*(?:시간|일|주|달|년|개월)|(?:\d+|한|두|세|네|다섯|여섯|사흘|나흘|이틀|하루|열흘|보름|일주일|반나절|한참)\s*"
     r"(?:시간|일|주|달|년|개월|날|밤|계절)?\s*(?:뒤|후|지나|전)|(?:뒤|후|훗날|나중)(?![가-힣])|"
-    r"\b(?:later|next|after|earlier|previous|before|following)\b", re.I)
-_AT_ONCE = re.compile(r"(?:직|잠시|조금|바로)\s*(?:뒤|후)|\b(?:(?:a )?(?:moments?|seconds?)|(?:a )?minute|right|immediately|just) (?:later|after)\b", re.I)
+    r"\b(?:later|next|after|earlier|previous|before|following|pass(?:es|ed)?)\b", re.I)
+_AT_ONCE = re.compile(
+    r"(?:직|잠시|조금|바로)\s*(?:뒤|후)|\b(?:(?:a )?(?:moments?|seconds?)|(?:a )?minute|right|immediately|just|directly|straight|shortly|soon|"
+    r"a (?:little|short|brief) (?:while|time|bit)|a (?:little|bit)) (?:later|after)\b|"
+    r"\b(?:following|follows|continu\w+)(?: (?:directly|straight|immediately|right))?(?: (?:on|from|after))* (?:the )?(?=(?:previous|preceding|last) )|"
+    r"\b(?:the )?(?:previous|preceding|last|next) (?:scene|shot|moment|second|instant|beat)\b", re.I)
 
 
 def _shot_ids(direction_doc: dict[str, Any] | None) -> list[str]:

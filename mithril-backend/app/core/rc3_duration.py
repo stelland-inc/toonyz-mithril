@@ -50,7 +50,7 @@ LINE_TOO_LONG = "LINE_LONGER_THAN_CLIP"
 SPEECH_LOAD_HIGH = "SPEECH_LOAD_HIGH"
 
 _HANGUL = re.compile(r"[가-힣]")
-_LATIN_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+_LATIN_WORD = re.compile(r"[A-Za-zÀ-ɏ]+(?:['’][A-Za-z]+)?")  # "don’t" is one word, with either apostrophe
 
 
 def tolerance(target: float) -> float:

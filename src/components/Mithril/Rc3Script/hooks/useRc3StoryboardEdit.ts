@@ -31,6 +31,8 @@ interface UseRc3StoryboardEditOptions {
   storyboardId: string | null;
   /** `storyboard.storyboardDigest` the PD is looking at: the optimistic lock. */
   baseDigest: string | null;
+  /** The frames carry the Direction's own words: an edit is sent as it was typed, in the language it was typed in. */
+  asTyped?: boolean;
 }
 
 const NETWORK_ERROR = 'network_error';
@@ -42,6 +44,7 @@ export function useRc3StoryboardEdit({
   directionId,
   storyboardId,
   baseDigest,
+  asTyped = false,
 }: UseRc3StoryboardEditOptions) {
   const [pending, setPending] = useState(false);
   const [errorCodes, setErrorCodes] = useState<string[]>([]);
@@ -106,7 +109,7 @@ export function useRc3StoryboardEdit({
       const out: Rc3StoryboardEditFields = {};
       const sourceKo: Record<string, string> = {};
       for (const [name, value] of Object.entries(fields) as [Rc3FrameTextField, string][]) {
-        const result = projectId ? await translateOnSave(value, 'image', projectId) : null;
+        const result = projectId && !asTyped ? await translateOnSave(value, 'image', projectId) : null;
         out[name] = result ? result.finalValue : value;
         if (result?.sourceKo) sourceKo[name] = result.sourceKo;
       }
@@ -116,7 +119,7 @@ export function useRc3StoryboardEdit({
         reason,
       });
     },
-    [send, translateOnSave, projectId]
+    [send, translateOnSave, projectId, asTyped]
   );
 
   /** Reset one frame to the model storyboard, or the whole storyboard when `shotId` is omitted. */

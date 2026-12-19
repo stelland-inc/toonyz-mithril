@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core import english_text as en
 from app.core import rc3_step45_consistency as framing_words
 
 KEY_WEAK = "KEY_WEAK"
@@ -40,6 +41,12 @@ _FACE = re.compile(r"얼굴|표정|눈물|눈빛|눈동자|눈시울|입술|미�
 _WIDEST_FOR_FACE = framing_words.STAGING_SIZE_CLASS["MS"]
 
 
+# English ways the shared readers miss: whose eye level it is, and how many people a size shows ("medium close-up two shot").
+_EN_EYE_LEVEL = re.compile(r"\b(?:at|from)\s+(?:the\s+|an?\s+|her\s+|his\s+|their\s+)?(?:[\w'’-]+\s+){0,2}?eye[- ](?:level|height)\b", re.I)
+_EN_HOW_MANY = re.compile(r"\b(?:two|three|group)[- ]shot\b", re.I)
+_EN_WAIST = re.compile(r"\bwaist(?:[- ]up)?(?:[- ]shot)?\b(?=\s*(?:shot|framing|view|[.,;]|$))", re.I)
+
+
 def _read(pattern: re.Pattern[str], table: tuple[tuple[str, int], ...], text: str) -> set[int]:
     return {table[int(m.lastgroup[1:])][1] for m in pattern.finditer(text)
             if m.lastgroup and not _KO_NOT_AFTER.match(text[m.end():m.end() + 10])}
@@ -49,6 +56,11 @@ def framing(shot: dict[str, Any]) -> tuple[int | None, int | None]:
     """``(size, angle)`` of a Direction shot from its composition, on the scales of ``rc3_step45_consistency``. None: not
     said, or said in two ways, so never compared."""
     text = shot.get("composition") if isinstance(shot.get("composition"), str) else ""
+    if en.is_english(text):
+        text = _EN_WAIST.sub("medium shot", _EN_HOW_MANY.sub("shot", text))
+        sizes = {size for size, _ in framing_words._sizes(text)}
+        angles = {angle for angle, _ in framing_words._angles(text)[0]} | ({0} if _EN_EYE_LEVEL.search(text) else set())
+        return (next(iter(sizes)) if len(sizes) == 1 else None), (next(iter(angles)) if len(angles) == 1 else None)
     sizes = {size for size, _ in framing_words._sizes(text)} | _read(_KO_SIZE, _KO_SIZES, text)
     angles = {angle for angle, _ in framing_words._angles(text)[0]} | _read(_KO_ANGLE, _KO_ANGLES, text)
     return (next(iter(sizes)) if len(sizes) == 1 else None), (next(iter(angles)) if len(angles) == 1 else None)
@@ -63,7 +75,7 @@ def _must_land(reading: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def weak(direction: dict[str, Any], reading: dict[str, Any] | None) -> list[dict[str, Any]]:
+def weak(direction: dict[str, Any], reading: dict[str, Any] | None, english: bool = False) -> list[dict[str, Any]]:
     """A beat that must land in a shot framed exactly like the one before it in its scene, or too wide for the face it
     is about. One fact per shot; a framing the text does not say is never a finding."""
     key = _must_land(reading)
@@ -79,12 +91,15 @@ def weak(direction: dict[str, Any], reading: dict[str, Any] | None) -> list[dict
             continue
         why = []
         if previous is not None and previous.get("scene_id") == shot.get("scene_id") and framing(previous) == (size, angle):
-            why.append("바로 앞 샷과 크기와 각도가 같아 강조되지 않는다. 앞 샷과 다른 크기나 각도를 쓴다.")
+            why.append("It has the same size and angle as the shot right before it, so it is not stressed. Use another size or angle." if english else
+                       "바로 앞 샷과 크기와 각도가 같아 강조되지 않는다. 앞 샷과 다른 크기나 각도를 쓴다.")
         if size > _WIDEST_FOR_FACE and any(_FACE.search(f"{key[b].get('effect')} {key[b].get('one_take')}") for b in beats):
-            why.append("얼굴이 전해야 하는 순간인데 얼굴을 읽기에는 화면이 너무 넓다. 미디엄 샷이나 더 가까운 크기를 쓴다.")
+            why.append("A face has to tell this moment, and the picture is too wide to read a face. Use a medium shot or closer." if english else
+                       "얼굴이 전해야 하는 순간인데 얼굴을 읽기에는 화면이 너무 넓다. 미디엄 샷이나 더 가까운 크기를 쓴다.")
         if why:
             facts.append({"shot_id": shot["shot_id"], "code": KEY_WEAK,
-                          "detail": f"반드시 꽂혀야 하는 {', '.join(beats)}의 샷이 약하다. " + " ".join(why)})
+                          "detail": (f"The shot of {', '.join(beats)}, which must land, is weak. " if english else
+                                     f"반드시 꽂혀야 하는 {', '.join(beats)}의 샷이 약하다. ") + " ".join(why)})
     return facts
 
 

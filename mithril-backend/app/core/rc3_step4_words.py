@@ -16,25 +16,41 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core import english_text as en
+
 FIRST = ("entry_state", "composition")  # the fields that say what the picture shows
 ITEM = "ITEM:"
+_JOINED = re.compile(r"(?<=[가-힣]{2})(?:와|과)\s+|\s+(?:및|그리고|and|with)\s+|\s*[,&/+]\s*", re.I)  # one card for two things
 _OTHER_NAMES = {"번호판": ("호수판",), "그루터기": ("나무 밑동",)}  # one thing, two everyday words
-_TOUCH = re.compile(r"끌어안|껴안|안고 있|안겨|안긴|품에|업고|업혀|\b(?:hug(?:s|ging|ged)?|embrac\w+|in (?:his|her|their) arms)\b", re.I)
-_EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\s+(?:are\s+)?(?:closed|shut)\b|\bclosed eyes\b", re.I)
-_HAND = re.compile(r"손|\b(?:hands?|fingers?|fists?)\b", re.I)
+_OTHER_NAMES_EN = {frozenset(words): words for words in (
+    ("kitchenette", "kitchen"), ("wardrobe", "closet"), ("refrigerator", "fridge"), ("couch", "sofa"),
+    ("nightstand", "bedside table"), ("television", "tv"), ("shoe rack", "shoe cabinet", "shoe shelf"),
+    ("trash can", "bin", "wastebasket"), ("stove", "cooktop"), ("rug", "carpet"), ("curtain", "drapes"),
+    ("bookshelf", "bookcase"), ("lamp", "light stand"), ("stump", "tree stump"), ("nameplate", "number plate"),
+)}
+_TOUCH = re.compile(r"끌어안|껴안|안고 있|안겨|안긴|품에|업고|업혀|"
+                    r"\b(?:hug(?:s|ging|ged)?|embrac\w+|cuddl\w+|cradl\w+|cling(?:s|ing)? to|piggyback|in (?:[\w'’-]+\s+){1,3}arms|arms? (?:[\w-]+\s+)?around)\b", re.I)
+_EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\b(?:\s+(?:are|is|still|both|tightly|gently|squeezed|lightly))*\s+(?:closed|shut)\b|"
+                        r"(?<!open )(?<!opens )(?<!opening )(?<!her )(?<!his )(?<!their )\bclosed eyes\b|\b(?:with|behind) (?:his |her |their )?closed eyes\b|"
+                        r"잠든|잠들어\s*있|자고\s*있|\b(?<!not )(?<!half )(?<!half-)asleep\b|\b(?:is|are|lies|lie|lying|still|soundly) sleeping\b|\bsleeps\b", re.I)
+_HAND = re.compile(r"손|\b(?:hands?|fingers?|fists?|palms?|knuckles|thumbs?|fingertips?)\b", re.I)
 _OPENS = re.compile(r"문(?:을|짝을|이|짝이)?\s*(?:[가-힣]+\s+){0,3}?(?:밀어|당겨|벌컥|활짝|살짝)?\s*열(?:며|고|면서|어|린|려|리[는며고])|열린\s*(?:현관)?문|"
-                    r"\b(?:open(?:s|ing)|pushes|pulls)\b[^.]{0,30}\bdoor\b|\bdoor\b[^.]{0,20}\b(?:is |stands |swings )?open\b", re.I)
+                    r"(?<!not )(?<!n't )(?<!never )(?<!without )(?<!to )\b(?:half-)?open(?:s|ing|ed)?\s+(?:(?!(?:at|by|in|near|on|to|and|behind|through|with|beside)\b)[\w'’-]+\s+){0,4}?door\b|"
+                    r"\bdoor\b(?:(?!\b(?:not|never|eyes?|mouth)\b|n't)[^.,;]){0,30}?\b(?:open(?:s|ed)?|ajar)\b", re.I)
 _DOORWAY = re.compile(r"문턱(?:에|에서)\s*(?:[가-힣]+\s+){0,2}?(?:서\s*있|서\s*서|선\s|멈춰)|(?:문턱|현관문)[^.。]{0,60}?발(?:자국|걸음|짝)?을?\s*(?:내딛|내디디)|"
                       r"\b(?:stand(?:s|ing)?|stop(?:s|ped)?) (?:\w+ )?(?:on|at|in) the (?:threshold|doorway)\b|"
-                      r"\bstep(?:s|ping)? (?:out )?(?:over|across|through|onto) the (?:threshold|doorway)\b", re.I)
+                      r"\b(?:step|hurr|walk|com|rush)(?:s|ies|es|ping|ying|ing)? (?:out )?(?:over|across|through|onto) the (?:threshold|doorway)\b|\bcross(?:es|ing)? the threshold\b", re.I)
 _FLOOR = re.compile(r"(?:바닥|지면)\s*(?:높이|레벨|시점)|\b(?:floor|ground)[- ](?:level|height)\b|\bat the height of the floor\b", re.I)
 _LEAF_FROM = re.compile(r"(?:화면\s*)?(왼쪽|오른쪽)(?:에서)\s*(?:서서히\s*|빠르게\s*)?(?:닫혀|열려)\s*(?:오는|드는|들어오는)\s*(?:현관\s*)?문|"
-                        r"\bdoor\b[^.]{0,40}\b(?:clos|swing)ing (?:in )?from the (left|right)\b", re.I)
+                        r"\bdoor\b[^.]{0,40}\b(?:clos|swing)(?:ing|es|s) (?:[\w-]+ )?(?:in )?from the (left|right)\b", re.I)
 _LIT = re.compile(r"^(?:으로|에서|로)?\s*(?:들어온|들어오는|비쳐|비치는|쏟아지는|스며드는)")  # "the light coming from the window": not the window
-_WALL = re.compile(r"(왼쪽|오른쪽)\s*벽(?:의|에|면의|면에)")
+# The same in English, where the light comes first: "sunlight coming in through the window".
+_LIT_EN = re.compile(r"\b(?:light|\w*light|sun|glow|glare|rays?|beams?)\b[^.,;]{0,40}?\b(?:from|through|of)\s+(?:the\s+)?(?:[\w-]+\s+){0,2}$", re.I)
+_WALL = re.compile(r"(왼쪽|오른쪽)\s*벽(?:의|에|면의|면에)|\b(?:on|against|along|at) the (left|right)(?:-hand)? wall\b", re.I)
 _BOTH_FACES = re.compile(r"두\s*사람의\s*(?:[^.。]{0,20}?)?(?:얼굴|표정)[^.。]{0,40}?(?:보이|담|잡|선명|초점)|"
-                         r"\bboth (?:of their )?(?:faces|expressions)\b[^.]{0,40}\b(?:visible|clear|sharp|seen|focus)", re.I)
-_SHUT = re.compile(r"닫(?:힌|혀\s*있)|\b(?:closed|shut)\b", re.I)
+                         r"\b(?:both (?:of their )?|the (?:two )?|their )(?:faces|expressions)(?: of both)?\b[^.]{0,40}\b(?:visible|clear|sharp|seen|focus)", re.I)
+# In English of a door, not of eyes or a mouth.
+_SHUT = re.compile(r"닫(?:힌|혀\s*있)|\bdoor\b(?:(?!\b(?:not|eyes?|mouth|lips)\b)[^.,;]){0,30}?\b(?:closed|shut)\b|\b(?:closed|shut)\s+(?:[\w-]+\s+){0,3}?door\b", re.I)
 
 
 def shot_of(direction_doc: dict[str, Any] | None, shot_id: Any) -> dict[str, Any]:
@@ -78,14 +94,28 @@ def _names(record: dict[str, Any]) -> list[tuple[str, str]]:
             if not key or not name:
                 continue
             whole.append((name, str(key)))
-            tail = name.split()[-1]
-            for word in (tail, *_OTHER_NAMES.get(tail, ())):
-                last.setdefault(word.lower(), set()).add(str(key))
-    short = [(w, next(iter(ids))) for w, ids in last.items() if len(ids) == 1 and len(w) > 1]
+            parts = [x.strip() for x in _JOINED.split(name) if len(x.strip()) > 1]  # "책상과 의자": either word names it
+            if en.is_english(name):
+                low = name.lower()
+                for same in _OTHER_NAMES_EN:
+                    if any(re.search(rf"(?:^|\s){w}$", low) for w in same):
+                        for word in same:
+                            last.setdefault(word, set()).add(str(key))
+            for tail in dict.fromkeys([name.split()[-1], *(w for x in parts for w in (x, x.split()[-1]) if x != name)]):
+                for word in (tail, *_OTHER_NAMES.get(tail, ())):
+                    last.setdefault(word.lower(), set()).add(str(key))
+    # "the window" in English is the one the plan calls just that ("창문" beside "복도 창문"), as it is in Korean
+    plain = {str(key) for key, thing in things if len(str(thing.get("labelKo") or "").split()) == 1}
+    short = [(w, next(iter(ids))) for w, every in last.items() if len(w) > 1
+             and len(ids := every if len(every) == 1 or re.search(r"[가-힣]", w) else every & plain) == 1]
     return [(_pattern(n), key) for n, key in sorted([*whole, *short], key=lambda x: -len(x[0]))]
 
 
 _SCREEN = re.compile(r"(?:화면|프레임)(?:의)?\s*(왼쪽|오른쪽)|\b(?:on|at) the (left|right)(?: side)? of the (?:frame|screen|picture)\b", re.I)
+
+
+def _wall_side(m: re.Match[str]) -> str:
+    return {"왼쪽": "left", "오른쪽": "right"}.get(m.group(1) or "", (m.group(2) or "").lower())
 
 
 def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -96,7 +126,9 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
     parts = [(p, field == "entry_state") for field in FIRST
              for p in re.split(r"(?<=[.!?。,;])\s+|\n+", str((shot or {}).get(field) or ""))]
     # "the mirror on the right wall ... the wardrobe on the left wall": both said, so it is the picture that is described
-    walls = len({w.group(1) for w in _WALL.finditer(str((shot or {}).get("entry_state") or ""))}) == 2
+    walls = len({_wall_side(w) for w in _WALL.finditer(str((shot or {}).get("entry_state") or ""))}) == 2
+    if en.is_english(_text(shot or {})):
+        return _named_english(shot or {}, names, walls)
     for part, first in parts:
         rest = part
         for pattern, key in names:
@@ -104,16 +136,46 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
             if not m:
                 continue
             rest = rest[:m.start()] + " " * (m.end() - m.start()) + rest[m.end():]
-            sides = [x for x in _SCREEN.finditer(part) if x.start() < m.start()] or (
-                list(_SCREEN.finditer(part)) if not re.search(r"[가-힣]", part) else [])
+            sides = [x for x in _SCREEN.finditer(part) if x.start() < m.start()]
             side = None
             if sides and not re.match(r"[^\s]*\s*(?:틈\s*)?너머", part[m.end():]):  # "beyond the door": not where the door is
                 word = (sides[-1].group(1) or sides[-1].group(2) or "").lower()
                 side = {"왼쪽": "left", "오른쪽": "right"}.get(word, word)
             if not side and walls and (wall := list(_WALL.finditer(part[:m.start()]))):
-                side = {"왼쪽": "left", "오른쪽": "right"}[wall[-1].group(1)]
+                side = _wall_side(wall[-1])
             known = out.setdefault(key, {"side": None, "first": first and not _LIT.match(part[m.end():])})
             known["side"] = known["side"] or side
+    return out
+
+
+def _named_english(shot: dict[str, Any], names: list[tuple[str, str]], walls: bool) -> dict[str, dict[str, Any]]:
+    """``named`` from English words, read a sentence at a time: "The front door and the shoe cabinet are on the left"."""
+    out: dict[str, dict[str, Any]] = {}
+    for field in FIRST:
+        for part in re.split(r"(?<=[.!?;])\s+|\n+", str(shot.get(field) or "")):
+            found: list[tuple[int, int, str]] = []
+            rest = part
+            for pattern, key in names:
+                m = re.search(pattern, rest, re.I)
+                if m:
+                    rest = rest[:m.start()] + " " * (m.end() - m.start()) + rest[m.end():]
+                    found.append((m.start(), m.end(), key))
+            found.sort()
+            placed: dict[str, str] = {}
+            for key, side, _depth in en.on_a_side(part, found, things=True):
+                placed.setdefault(key, side)
+                i = next(i for i, x in enumerate(found) if x[2] == key)
+                for (_, e, a), (s, _, b) in zip(found, found[1:]):  # "the door and the shoe cabinet are on the left"
+                    if (b == key or a == key) and re.fullmatch(r"\s*(?:,|,?\s*and)\s+(?:the\s+)?(?:[\w-]+\s+)?", part[e:s]) and (
+                            (b == key) == (i > 0 and found[i - 1][2] == a)):
+                        placed.setdefault(a if b == key else b, side)
+            for s, _e, key in found:
+                side = placed.get(key)
+                if not side and walls and (wall := [w for w in _WALL.finditer(part)]):
+                    side = _wall_side(min(wall, key=lambda w: abs(w.start() - s)))
+                first = field == "entry_state" and not _LIT_EN.search(part[:s])
+                known = out.setdefault(key, {"side": None, "first": first})
+                known["side"] = known["side"] or (side if side in ("left", "right") else None)
     return out
 
 
@@ -154,6 +216,8 @@ def touching(shot: dict[str, Any] | None) -> bool:
 
 
 def eyes_shut(shot: dict[str, Any] | None) -> bool:
+    if re.search(r"\bopen(?:s|ed|ing)?\b[^.]{0,14}\beyes\b", str((shot or {}).get("entry_state") or ""), re.I):
+        return False  # "opens her closed eyes"
     return bool(_EYES_SHUT.search(str((shot or {}).get("entry_state") or "")))
 
 

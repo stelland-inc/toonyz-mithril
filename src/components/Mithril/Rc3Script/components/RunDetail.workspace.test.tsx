@@ -552,3 +552,51 @@ describe("#1100: a run that did not finish, in the workspace", () => {
     expect(screen.queryByTestId("rc3-failed-panel")).toBeNull();
   });
 });
+
+describe("what the video leaves out (19 Dec 2026)", () => {
+  const story = "Long ago there was a vow.\nShe opened the gate.\nThe winter ended.";
+  const beats = (...refs: string[]) => refs.map((ref, i) => ({ beat_id: `S01_B0${i + 1}`, text: "x", actor_refs: [], source_refs: [ref] }));
+  const source = { partIndex: 0, textDigest: "t", paragraphCount: 3, paragraphSplit: "line" as const };
+  const written = (refs: string[], extra: Partial<Rc3Run> = {}) =>
+    readyRun({ source, script: { scenes: [{ scene_id: "S01", location_ref: "L1", beats: beats(...refs) }] }, ...extra } as Partial<Rc3Run>);
+  const approve = () => within(footer()).getByRole("button", { name: t("rc3_script_approve") }) as HTMLButtonElement;
+
+  it("a lost opening stands above the script, and approving waits for the person's yes", () => {
+    const onApprove = renderWorkspace(written(["P0002", "P0003"]), { sourceText: story });
+    const panel = within(screen.getByTestId("script-editor-scroll")).getByTestId("left-out");
+    expect(panel.parentElement?.firstElementChild).toBe(panel);
+    expect(panel.closest("details")).toBeNull();
+    expect(panel.textContent).toContain(t("rc3_left_out_opening"));
+    expect(panel.textContent).toContain("Long ago there was a vow.");
+    openReview();
+    expect(approve().disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("left-out-consent"));
+    expect(approve().disabled).toBe(false);
+    fireEvent.click(approve());
+    expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lost part in the middle is shown and asks for nothing", () => {
+    renderWorkspace(written(["P0001", "P0003"]), { sourceText: story });
+    expect(screen.getByTestId("left-out").textContent).toContain("She opened the gate.");
+    openReview();
+    expect(screen.queryByTestId("left-out-consent")).toBeNull();
+    expect(approve().disabled).toBe(false);
+  });
+
+  it("the reason box is no way around the yes", async () => {
+    const run = written(["P0002"], { checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S01"] } });
+    const onApprove = renderWorkspace(run, { sourceText: story });
+    fireEvent.click(within(screen.getByTestId("rc3-review-check-UNKNOWN_LOCATION")).getByTestId("rc3-review-approve-with-reason"));
+    fireEvent.change(screen.getByTestId("script-approve-anyway-reason"), { target: { value: "The place is set later" } });
+    fireEvent.click(screen.getByTestId("script-approve-anyway-button"));
+    expect(await screen.findByText(t("rc3_left_out_consent_needed"))).toBeTruthy();
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it("an approved script shows none of it", () => {
+    const approval = { scriptDigest: "d1", approvedBy: { id: "u1", name: "PD" }, approvedAt: { toDate: () => new Date(0) } as never };
+    renderWorkspace(written(["P0002"], { approval }), { sourceText: story });
+    expect(screen.queryByTestId("left-out")).toBeNull();
+  });
+});

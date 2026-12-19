@@ -82,6 +82,9 @@ REPAIRS: dict[str, tuple[str, ...]] = {
     # R0.2 (owner decision D1, ``rc3_staging_status``): the direction was edited after it was staged, so frames and clips would go without
     # STAGING. Re-planning the shots clears it; approving anyway needs a reason.
     "STAGING_STALE": (OVERRIDE, RERUN),
+    # One truth per shot (``rc4_shot_agreement``): the words and the staged scene still differ, or a thing carried through the
+    # shots, or clothes, has no Step 3 card. Cleared by planning the shots again or at Step 3, or by a written reason.
+    "AGREE": (OVERRIDE, RERUN),
     # R0.3: a PD edit that drops a shot's own background or puts another place's in its stead is refused (it adds
     # these codes); a direction that has them can only be edited back.
     "SHOT_BACKGROUND_MISSING": (EDIT,),

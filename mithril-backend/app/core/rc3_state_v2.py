@@ -1238,14 +1238,26 @@ def _cut(state: dict[str, Any], shot: dict[str, Any], shot_index: int, ctx: _Ctx
 
 
 def _cut_time_head(events: list[dict[str, Any]], kind: str | None) -> int:
-    """How many leading events belong to the cut (D8 R1, R8): reblocks, and a change_outfit opening a skip shot."""
+    """How many leading events belong to the cut (D8 R1, R8): reblocks, a change_outfit opening a skip shot, and a door
+    the approved words already have open in the first picture (``rc4_shot_agreement.AT_CUT``, never stored)."""
     n = 0
     for e in events:
-        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS):
+        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS) or e.get("at_cut") is True:
             n += 1
         else:
             break
     return n
+
+
+def _door_seen_at_start(state: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    """The shot's start with a door the approved words have part open in the first picture, which the shot then opens
+    (``rc4_shot_agreement.DOOR_AT_START``, never stored). The walk itself goes on from ``state``, so only the first picture
+    differs."""
+    seen = shot.get("door_at_start")
+    if not isinstance(seen, dict) or not seen:
+        return state
+    doors = {k: {**v, "position": seen[k]} if k in seen else v for k, v in (state.get("openings") or {}).items()}
+    return {**state, "openings": doors}
 
 
 def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -1265,7 +1277,7 @@ def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple
                 state = _apply_reblock(state, e, shot, j, ctx, i, previous_camera)
             else:
                 state = _apply_event(state, e, shot.get("shot_id"), j, ctx, kind)
-        states.append(state)
+        states.append(_door_seen_at_start(state, shot))
         for j in range(head, len(events)):
             state = _apply_event(state, events[j], shot.get("shot_id"), j, ctx, kind)
         previous_camera = shot.get("camera")
@@ -2939,7 +2951,7 @@ _LEADING_ARTICLES = re.compile(r"^(?:(?:the|a|an)\s+|\S+'s\s+)+")
 def _plain(text: Any) -> str:
     """A description for comparing with another: lower case, punctuation and leading articles or possessives dropped
     ("The host's shoulder bag." → "shoulder bag"). Text only: it decides what is printed, never what is true."""
-    words = re.sub(r"[^\w\s']", " ", str(text or "").lower()).strip()
+    words = re.sub(r"[^\w\s']", " ", str(text or "").lower().replace("’", "'")).strip()
     return re.sub(r"\s+", " ", _LEADING_ARTICLES.sub("", words)).strip()
 
 
@@ -2972,7 +2984,7 @@ def _the(text: str) -> str:
     head, _, rest = text.partition(" ")
     if head in ("The", "A", "An") and rest:
         return f"{head.lower()} {rest}"
-    if head.lower() in ("the", "a", "an") or head.endswith("'s"):
+    if head.lower() in ("the", "a", "an") or head.endswith(("'s", "’s")):
         return text
     return f"the {text}"
 
@@ -3326,7 +3338,7 @@ def _carry_the(text: str) -> str:
     head, _, rest = mid.partition(" ")
     if head.lower() in _SIDE_WORDS:
         return f"{head.lower()} {rest}".strip()
-    return mid if head.endswith("'s") else f"the {mid}"
+    return mid if head.endswith(("'s", "’s")) else f"the {mid}"
 
 
 def _carry_at(text: str) -> str:
@@ -3460,7 +3472,7 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
                 looking = far
             else:
                 bare = _carry_mid(door)
-                looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith("'s") else f"the closed {bare}"
+                looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith(("'s", "’s")) else f"the closed {bare}"
             line = f"Camera: {_carry_at(_carry.described(zones, zone))}, {where}, looking toward {looking}."
             return {"zone": zone, "opening": opening_id, "line": line,
                     **({"declared": declared} if declared is not None else {})}
@@ -4086,7 +4098,7 @@ def _carry_threshold(state: dict[str, Any], zones: dict[str, Any], openings: dic
     ordered = sorted(groups, key=lambda z: _SCREEN_ORDER[placed[z]]) if known else list(groups)
     short = _carry.short_door({opening_id: door}).get(opening_id)
     bare = short.removeprefix("the ") if short else _carry_mid(door)
-    possessive = bare.split(" ", 1)[0].endswith("'s")
+    possessive = bare.split(" ", 1)[0].endswith(("'s", "’s"))
     if position == "open":
         words = f"{bare} (open)" if possessive else f"the open {bare}"
     else:
@@ -5244,7 +5256,8 @@ def _paragraphs_naming(entity: Any, paragraphs: list[dict[str, Any]] | None,
     only where a reference was verified), one of its glossary names at the start of a word."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(str(entity))}(?![A-Za-z0-9_])")
     forms = [str(f) for f in (names or {}).get(str(entity)) or () if f]
-    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) for f in forms) + ")") if forms else None
+    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) + ("(?![A-Za-z])" if f[-1].isascii() and f[-1].isalpha() else "") for f in forms)
+                         + ")") if forms else None  # "Ann" is not named by "Annette"; a Korean name takes particles
 
     def names_it(text: str) -> bool:
         return bool(pattern.search(text)) or (by_name is not None and bool(by_name.search(text)))

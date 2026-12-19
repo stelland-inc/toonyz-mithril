@@ -38,6 +38,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core import english_text as en
 from app.core import tag_fidelity as tf
 
 KINDS = ("name", "alias", "title", "pronoun")
@@ -118,14 +119,33 @@ def render_lines(lines: list[Line]) -> str:
     return "\n".join(f"{line.number}| {line.text.rstrip()}" for line in lines)
 
 
+_DOUBLE = set("“”\"＂「」『』")
+
+
+def _is_letter_of_a_word(text: str, i: int, opened_by: str | None) -> bool:
+    """A single mark that opens or closes nothing: the apostrophe of an English word ("didn't", "Elena’s", "the boys'
+    room"), or English words quoted inside a line of speech ("He said 'go' to me")."""
+    if text[i] not in "'’‘":
+        return False
+    before = "a" <= text[i - 1:i].lower() <= "z" if i else False
+    after = "a" <= text[i + 1:i + 2].lower() <= "z"
+    if opened_by in _DOUBLE:
+        return before or after
+    return text[i] != "‘" and before and (after or (opened_by is None and text[i + 1:i + 2] in ("", *" ,.;:!?")))
+
+
 def _quoted_ranges(text: str) -> list[tuple[int, int]]:
     # A line that opens with a dash is speech too (phone calls, messages: "-이수아, 넌 …").
     if text.lstrip(" \t\u3000" + _INVISIBLE)[:1] in ("-", "―", "—", "–"):
         return [(0, len(text))]
     ranges: list[tuple[int, int]] = []
     start: int | None = None
+    # A straight single quote is speech only in an English line, and only when it closes ("'I can't,' he thought.").
+    single = "'" if "'" in text and en.is_english(text) else ""
     for i, ch in enumerate(text):
-        if ch in _QUOTES:
+        if ch == "'" and (not single or (start is None and not re.search(r"'(?![A-Za-z])", text[i + 1:]))):
+            continue
+        if (ch in _QUOTES or ch == single) and not _is_letter_of_a_word(text, i, None if start is None else text[start]):
             if start is None:
                 start = i
             else:
@@ -171,9 +191,16 @@ def named_entities(text: str, glossary: Any) -> list[str]:
     for entity in glossary or []:
         if isinstance(entity, dict) and entity.get("type") in ("CHARACTER", "character"):
             forms = tf._entity_forms("CHARACTER", str(entity.get("name") or ""))
-            if any(name and name in text for name in forms.names) and entity.get("name") not in seen:
+            if any(_named_in(name, text) for name in forms.names) and entity.get("name") not in seen:
                 seen.append(str(entity.get("name")))
     return seen
+
+
+def _named_in(name: str, text: str) -> bool:
+    if not name or name not in text:
+        return False
+    # An English name is a word of its own: "Ann" is not named by "Anna".
+    return not name.isascii() or re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", text) is not None
 
 
 def variants_in_use(tagged: str, glossary: Any) -> dict[str, str]:

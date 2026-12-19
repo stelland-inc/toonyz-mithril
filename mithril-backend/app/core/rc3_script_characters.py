@@ -27,7 +27,7 @@ from typing import Any
 from app.core.rc3_dialogue import _beat_speaker
 from app.core.rc3_direction import is_item_ref
 from app.core.rc3_script import UNKNOWN_SPEAKER
-from app.core.rc3_voices import description_gender
+from app.core.rc3_voices import english_sides, korean_sides
 
 CHARACTER = "CHARACTER"
 PLACE_PREFIX = "L_"
@@ -46,16 +46,49 @@ _TENS = "|".join(sorted(_NATIVE_TENS, key=len, reverse=True))
 _NOT_AN_AGE = r"(?!\s?(?:많|적|어리|어린|위|아래|차이|연상|연하))"
 _NATIVE_YEARS = re.compile(rf"(?<![가-힣])(?:({_TENS})\s?)?({_UNITS})?\s?살(?![았었]){_NOT_AN_AGE}")
 _DIGIT_YEARS = re.compile(rf"(?<!\d)(\d{{1,3}})\s?(?:살(?![았었])|세(?![기대]))(?![\d]){_NOT_AN_AGE}")
-_ENGLISH_YEARS = re.compile(r"(?<!\d)(\d{1,3})[- ]?(?:years?|yrs?)[- ]?old\b|\baged?\s(\d{1,3})\b", re.IGNORECASE)
+# 40대, 사십대: somebody in those years ("버스 20대" counts buses; 이십대 is no 십대).
+_DECADE = {"이십": 20, "삼십": 30, "사십": 40, "오십": 50, "육십": 60, "칠십": 70, "팔십": 80, "구십": 90}
+_KOREAN_DECADE = re.compile(
+    rf"(?<![가-힣])({'|'.join(_DECADE)})대(?!로변)|(?<!\d)(?<!차 )(?<!버스 )(?<!트럭 )([1-9]0)대(?=$|[\s,.·)]|의\s|초|중|후|남|여|로\s?보)")
+# English ages, in digits or in words: "a twenty-year-old woman", "aged forty", "a boy of ten", "8 years of age".
+_EN_UNITS = {w: n for n, w in enumerate("one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+                                        "fifteen sixteen seventeen eighteen nineteen".split(), start=1)}
+_EN_TENS = {w: n * 10 for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)}
+_EN_TEN = "|".join(_EN_TENS)
+_EN_UNIT = "|".join(sorted(_EN_UNITS, key=len, reverse=True))
+_EN_NUMBER = rf"(?:(?<!\d)\d{{1,3}}|\b(?:{_EN_TEN})(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|\b(?:{_EN_UNIT}))"
+_ENGLISH_YEARS = re.compile(
+    # not the age of a thing: "a ten-year-old scar"
+    rf"({_EN_NUMBER})[- ]?(?:(?:years?|yrs?)[- ]?old\b(?![- ](?:scars?|wounds?|houses?|homes?|buildings?|cars?|trees?|"
+    r"coats?|clothes|letters?|photos?|photographs?|memor(?:y|ies)|cases?|wine|whisk(?:e)?y|secrets?|grudge)\b)"
+    rf"|years?\sof\sage\b)|\b(?:aged?|age\sof)\s(?:about\s|around\s)?({_EN_NUMBER})\b(?!['\u2019]?s\b)"
+    rf"|\b(?:boy|girl|child|kid|man|woman|lady|youth)\sof\s(?:about\s|around\s|only\s|just\s)?({_EN_NUMBER})\b"
+    r"(?!\s(?:words?|faces?|minds?|hearts?|names?|years\sin)\b)", re.IGNORECASE)
+# "in his forties", "mid-30s", "a woman in her early twenties", "40-something"; never an era ("in the 80s", "the 1990s").
+_ENGLISH_DECADE = re.compile(
+    r"(?P<era>\bthe\s+)?(?P<whose>\b(?:his|her|their|my)\s+)?(?P<part>\b(?:early|mid|middle|late)[- ]?(?:to[- ]late[- ])?)?"
+    rf"(?:(?<!\d)(?P<digits>[2-9]0)['\u2019]?s\b|\b(?P<word>{'|'.join(w[:-1] + 'ie' for w in _EN_TENS)})s\b)"
+    rf"|(?:(?<!\d)(?P<some>[2-9]0)|\b(?P<somes>{_EN_TEN}))[- ]?something\b", re.IGNORECASE)
 # Words of a life stage, when no age is given in years.
-_INFANT = re.compile(r"아기|갓난|영아|유아|\b(?:baby|infant|toddler)\b", re.IGNORECASE)
+_INFANT = re.compile(r"아기|갓난|영아|유아")
 # A child word names the person it is said of, not a child someone holds ("아이를 업은": the object particle).
 _CHILD = re.compile(r"(?<![가-힣])(?:남자|여자|어린)?\s?아이(?![가-힣])|(?<![가-힣])(?:남자|여자|어린)?\s?아이(?=[가는의도와랑에]|들)"
-                    r"|어린이|꼬마|초등학생|\b(?:child|kid|boy|girl)\b", re.IGNORECASE)
-# English gender words (fix pass, CD103R-Low-3); the Korean cues are ``rc3_voices.description_gender``'s.
-_EN_MALE = re.compile(r"\b(?:boy|man|male|son|brother|father|king|prince|gentleman)\b", re.IGNORECASE)
-_EN_FEMALE = re.compile(r"\b(?:girl|woman|female|daughter|sister|mother|queen|princess|lady)\b", re.IGNORECASE)
-_TEEN = re.compile(r"십대|청소년|중학생|고등학생|\bteen(?:age|ager)?\b", re.IGNORECASE)
+                    r"|어린이|꼬마|초등학생")
+_TEEN = re.compile(r"(?<![가-힣])십대|청소년|중학생|고등학생")
+# The same stages in English. The teenager comes before the child: a "teenage girl" and a "high school boy" are teenagers.
+_PUPIL = r"(?:er|[- ](?:student|pupil|boy|girl|kid|senior|junior|freshman|sophomore))s?"
+_EN_STAGES = (
+    ("teenager", re.compile(rf"\b(?:teen(?:s|age[dr]?|agers)?|adolescents?|(?:high|middle|secondary|junior\shigh)[- ]school{_PUPIL})\b", re.I)),
+    ("pre_teen", re.compile(rf"\b(?:(?:elementary|primary|grade)[- ]school{_PUPIL}|schoolchild(?:ren)?|pre-?teens?|child(?:ren)?|kids?|boys?|girls?)\b", re.I)),
+    ("young_child", re.compile(r"\b(?:baby|infant|toddler|newborn)\b(?![- ]?(?:face|faced|blue|pink|fat|steps?|shower)\b)", re.I)),
+)
+# Somebody else's, or long ago: "with a child", "carrying a baby", "mother of two boys", "has a teenage daughter", "as a child".
+_NOT_THEM = re.compile(
+    r"\b(?:with|without|of|for|to|as|like|by|from|carrying|carries|holding|holds|raising|raises|hugging|has|have|had|lost|"
+    r"protects?|protecting|saved|saves|her|his|their|when\s(?:he|she|they)\s(?:was|were))\s"
+    r"(?:(?:a|an|the|his|her|their|two|three|four|five|several|many|some|only|both)\s)*(?:(?:small|little|young|lost|sick|own|"
+    r"dead|crying|sleeping|newborn)\s)*$", re.I)
+_OWNS = re.compile(r"['\u2019]s?\b|[- ](?:daughter|son|sister|brother)s?\b", re.I)
 
 
 def _text(value: Any) -> str:
@@ -144,9 +177,8 @@ def _stage(years: int) -> str:
 def gender_hint(text: Any) -> str | None:
     """``female`` / ``male`` when one side's words (Korean cues or English words) and not the other's are in the text."""
     body = _text(text)
-    korean = description_gender(body)
-    female = korean == "female" or bool(_EN_FEMALE.search(body))
-    male = korean == "male" or bool(_EN_MALE.search(body))
+    sides = korean_sides(body), english_sides(body)
+    female, male = any(s[0] for s in sides), any(s[1] for s in sides)
     if female == male:
         return None
     return "female" if female else "male"
@@ -158,10 +190,35 @@ def _years(text: str) -> int | None:
         tens, units = match.group(1), match.group(2)
         if tens or units:
             return _NATIVE_TENS.get(tens or "", 0) + _NATIVE_UNITS.get(units or "", 0)
-    for pattern in (_DIGIT_YEARS, _ENGLISH_YEARS):
-        match = pattern.search(text)
-        if match:
-            return int(next(g for g in match.groups() if g))
+    match = _DIGIT_YEARS.search(text)
+    if match:
+        return int(match.group(1))
+    for match in _ENGLISH_YEARS.finditer(text):
+        years = _number(next(g for g in match.groups() if g))
+        if match.group(3) is None or years > 2:  # "a man of two minds"
+            return years
+    return None
+
+
+def _number(said: str) -> int:
+    """An English number below a hundred, or digits."""
+    if said.isdigit():
+        return int(said)
+    return sum(_EN_TENS.get(w, 0) + _EN_UNITS.get(w, 0) for w in re.split(r"[- ]", said.lower()))
+
+
+def _decade(text: str) -> int | None:
+    """The middle of the ten years a text puts somebody in ("40대", "사십대", "in his forties": 45), or None."""
+    match = _KOREAN_DECADE.search(text)
+    if match:
+        return (_DECADE.get(match.group(1) or "") or int(match.group(2))) + 5
+    for match in _ENGLISH_DECADE.finditer(text):
+        said = match.groupdict()
+        if said["some"] or said["somes"]:
+            return _number(said["some"] or said["somes"]) + 5
+        start = match.start() == 0 or text[:match.start()].rstrip()[-1:] in ("", ",", ";", "(", ":")
+        if not said["era"] and (said["whose"] or said["part"] or start):
+            return (int(said["digits"]) if said["digits"] else _EN_TENS[said["word"].lower()[:-2] + "y"]) + 5
     return None
 
 
@@ -170,14 +227,19 @@ def _words(text: str) -> str | None:
     for pattern, stage in ((_INFANT, "young_child"), (_CHILD, "pre_teen"), (_TEEN, "teenager")):
         if pattern.search(text):
             return stage
+    for stage, pattern in _EN_STAGES:
+        if any(not _NOT_THEM.search(text[max(0, m.start() - 80):m.start()]) and not _OWNS.match(text, m.end()) for m in pattern.finditer(text)):
+            return stage
     return None
 
 
 def age_hint(text: Any) -> str | None:
-    """The life stage (the glossary's ``ageCategory``) a text states: an age in years first, then a word of a stage
+    """The life stage (the glossary's ``ageCategory``) a text states: an age in years or in tens first, then a word of a stage
     (an infant, a child, a teenager). None when it says neither. A hint only."""
     body = _text(text)
     years = _years(body)
+    if years is None:
+        years = _decade(body)
     return _stage(years) if years is not None else _words(body)
 
 

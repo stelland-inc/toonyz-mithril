@@ -273,10 +273,11 @@ def test_the_three_checks_a_planned_place_may_ask_a_redraw_for():
     hard = [q for q in wm.qa_questions(rec, plan) if q["severity"] == "hard"]
     assert {q["kind"] for q in hard} == {wm.PLAN_CHECK}
     said = " | ".join(q["question"] for q in hard)
-    assert "Is the front door hinged on its left edge as seen here and opening away from the camera?" in said
+    assert ("Does the open leaf of the front door hang from the left side of its doorway and stretch to the right from there, with the "
+            "handle at its right, free end?") in said
     assert "Is there any door or window in the picture other than the front door?" in said
-    from_him = wm.qa_questions(rec, door_shot(rec, "CN", "s2", "corridor outside"))
-    assert "hinged on its right edge as seen here and opening toward the camera" in " ".join(q["question"] for q in from_him)
+    from_him = wm.qa_questions(rec, door_shot(rec, "CN", "s2", "corridor outside"))  # the leaf hangs out of this picture
+    assert not any("leaf" in q["question"] or "hinged" in q["question"] for q in from_him)
     measured = {k: v for k, v in rec.items() if k != "madeBy"}
     assert all(q["severity"] == "soft" for q in wm.qa_questions(measured, plan))  # every other record as before
 

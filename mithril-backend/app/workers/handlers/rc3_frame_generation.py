@@ -53,11 +53,14 @@ from app.core import (
     rc4_clip_story,
     rc4_close_look,
     rc4_fact_gate,
+    rc4_frame_words,
     rc4_place_names,
     rc4_identity_drift,
     rc4_object_look,
     rc4_render_contract,
+    rc4_shot_agreement,
     rc4_shot_contract,
+    rc4_unseen_face,
     rc4_visual_facts,
     story_abilities,
 )
@@ -188,6 +191,13 @@ async def process_rc3_frame(job_id: str) -> dict:
         )
         if frame is None:
             return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
+        unseen_faces: dict[str, dict[str, str]] = {}
+        if rc4_shot_agreement.enabled(settings):
+            # One truth per shot: the words on the storyboard page, and staging where it differs from them. The run is read
+            # without a fallback, as below: without its names nothing could be followed, and a wrong picture is paid for.
+            shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
+            unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names)
         if settings.rc3_place_plan_enabled:
             # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
             direction_doc = rc3_camera_side.with_stands(direction_doc)
@@ -405,6 +415,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc4_hidden_face_rules_enabled:
             no_expression = face_hidden if identity_on else rc3_identity.face_hidden_ids(
                 await _identity_records(runs, project_id))
+        # The approved words hide a face in this picture: as a face the source never shows, for this shot.
+        face_hidden, no_expression = face_hidden | set(unseen_faces), no_expression | set(unseen_faces)
         # CD-105: who is on which side of a door, where the camera stands, what lies beyond the door (with the switch
         # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
         # stamped readers off, as STAGING does.
@@ -543,7 +555,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # with; a later reuse of it compares them with the pins as they are then.
                 fact_gate = {**fact_gate, "versions": rc4_fact_gate.with_crops(
                     fact_gate["versions"], rc3_identity_assets.pinned_drawn(identity_refs))}
-            hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
+            hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden - set(unseen_faces)]
             if cd109:
                 # CD-109 A: an edge partner's hidden face stays a source constraint. A hidden face with no neck-down
                 # crop is sent no image (``choose``; review B2): its hair and outfit reach the prompt as the LOOK line.
@@ -1116,6 +1128,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
         constraints = rc3_identity.constraint_block(hidden_names)
+        if unseen_faces:
+            in_picture = {c.get("entityId") for c in (shot_spec or {}).get("visibleCast") or []}
+            constraints = "\n".join(x for x in (constraints, rc4_unseen_face.block(
+                {k: f for k, f in unseen_faces.items() if k in in_picture})) if x) or None
         if constraints:
             # Audit P1.3 (VIS-14): what the source forbids leads, ahead of every look line.
             head = "\n\n".join(x for x in (constraints, head) if x)
@@ -1230,7 +1246,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 written = (request_parts.get("sentPrompt") or "")[len(request_parts["prompt"]):].strip()
                 compiled = rc3_frame_prompt.compile_frame(
                     spec=shot_spec, record=world["planRecord"], plan=world["plan"],
-                    prose=request_parts["prompt"], own=rc3_frame_prompt.own_words(storyboard_doc, frame),
+                    prose=request_parts["prompt"],
+                    # with the approved words on the page, an edit of them is in ``words`` already
+                    own=[] if rc4_frame_words.shown(storyboard_doc) and rc4_shot_agreement.enabled(settings)
+                    else rc3_frame_prompt.own_words(storyboard_doc, frame),
                     look=look_text, staging=staging_core,
                     performance=performance_text, angle=angle, looks_at=world.get("looksAt") or {},
                     feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
@@ -1541,7 +1560,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
                 handoff_facts=carry, **({"close": close} if close is not None else {}),
-                **({"world_questions": [*world["questions"], *background]} if world and world["ok"] else {}),
+                **({"world_questions": asked} if (asked := [*(
+                    [*world["questions"], *background] if world and world["ok"] else []), *rc4_unseen_face.questions(
+                        unseen_faces, {c.get("entityId") for c in (shot_spec or {}).get("visibleCast") or []})])
+                   or (world and world["ok"]) else {}),
                 **({"earlier_view": earlier_view[1]} if earlier_view and any(
                     rc4_background.EARLIER in q["question"] for q in background) else {}),
                 **({"unseen": [*rc3_world_model.out_of_frame(world["planRecord"], world["plan"]), *not_held],
@@ -1589,6 +1611,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         elif outcome.get("step3_refused"):
             # M-4 review M-a: every later frame of the chain would be refused too; they are failed with the same words.
             await _stop_chain(job, runs, job_queue_service, result["error"], rc4_step3_staleness.STEP3_CHANGED)
+        elif rc4_shot_agreement.enabled(settings) and (broken := rc3_visual_qa.story_broken(
+                await _stored_check(runs, ids))):
+            # The next shots follow this picture: drawn after one that tells another story, they repeat what is wrong.
+            await _stop_chain(job, runs, job_queue_service, CHAIN_STOPPED.format(shot=shot_id, why=broken), CHAIN_STOPPED_CODE)
         else:
             await _start_next_frame(job, runs, job_queue_service)
     return result
@@ -1818,7 +1844,7 @@ async def _check_frame(
         if world_questions or unseen:
             items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
         if items and settings.rc4_story_in_clips_enabled:
-            items = rc4_approved_acting.questions(items, direction_doc, shot_id)
+            items = rc4_approved_acting.questions(items, direction_doc, shot_id, first=True)
         if detail:  # last: what a frame with no face cannot answer is asked by nothing above either
             items = rc3_visual_qa.for_a_detail(items)
         if not items:
@@ -2024,6 +2050,20 @@ async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None
                 return
     except Exception:
         logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
+
+
+CHAIN_STOPPED_CODE = "previous_shot_wrong"
+CHAIN_STOPPED = ("Not drawn and not charged: the picture of {shot} before it still fails its check ({why}). Redraw or correct "
+                 "that picture, or keep it as it is, and then start the pictures that are left.")
+
+
+async def _stored_check(runs: Any, ids: tuple) -> dict[str, Any] | None:
+    """The check of the picture just drawn, as stored; None when it cannot be read (the chain then goes on)."""
+    try:
+        return (await runs.get_frame(*ids) or {}).get("visualQa")
+    except Exception:  # noqa: BLE001 - as the chain itself: it never fails a drawn picture
+        logger.warning("[RC3-FRAME] the stored check of %s could not be read", ids[-1], exc_info=True)
+        return None
 
 
 async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str, error_code: str | None = None) -> None:

@@ -40,6 +40,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
+from app.core import english_text as en
+
 PRONOUNS = ("그녀", "그분", "그자", "그놈", "그애", "자신", "자기", "그", "제", "저")
 # Possessive pronouns that may stand before a place's or an item's head word ("그녀의 자취방" for "나린의 자취방").
 POSSESSIVE_PRONOUNS = ("그녀의", "그분의", "자신의", "자기의", "그의", "제")
@@ -109,19 +111,34 @@ def _given_name(name: str) -> str | None:
     return None
 
 
+def _lower_case(words: list[str]) -> set[str]:
+    """An English place or thing as a story writes it: "Red Umbrella" is "the red umbrella", then "the umbrella"."""
+    kept = [w for w in words if w.lower() not in en.ARTICLES]
+    joined = next((i for i, w in enumerate(kept) if i and w.lower() in en.FUNCTION_WORDS), len(kept))
+    head = kept[joined - 1] if kept else ""
+    owner = next((i + 1 for i, w in enumerate(kept[:-1]) if w.endswith(("'s", "s'"))), 0)
+    forms = {" ".join(kept), " ".join([*kept[:owner], *(w.lower() for w in kept[owner:])]),
+             " ".join(w.lower() for w in kept[owner:]), head.lower()}
+    return {f for f in forms if len(f) >= 3}
+
+
 def _entity_forms(entity_type: str, name: str) -> _Entity:
     name = normalize(name)
     names: set[str] = {name} if name else set()
     words = name.split()
     if len(words) > 1:
         # A word of the name may stand alone ("블레미르", "후작"), except an owner ("나린의") or a single syllable.
-        names.update(w for w in words if len(w) >= 2 and not w.endswith("의"))
+        # In English also never an article, a joining word or a title ("The House of Glass", "Mrs. Cross").
+        names.update(w for w in words if len(w) >= 2 and not w.endswith(("의", "'s", "s'"))
+                     and w.lower().strip(".") not in en.FUNCTION_WORDS | en.HONORIFICS)
     given = _given_name(name)
     if given:
         names.add(given)
     if entity_type == "CHARACTER" and len(name) == 2 and _HANGUL.match(name):
         # A given name in the glossary may appear with its surname in the text ("이수완" for "수완").
         names.update(f"{surname}{name}" for surname in _SURNAMES_1)
+    if entity_type != "CHARACTER" and name and name.isascii():
+        names.update(_lower_case(words))
     forms = set(names)
     pronouns: set[str] = set()
     if entity_type == "CHARACTER":

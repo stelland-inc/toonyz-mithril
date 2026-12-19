@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from app.core import english_generic_names as english
 from app.core.character_registry import (
     is_generic_place_name,
     is_generic_role_name,
@@ -36,6 +37,13 @@ def key_of(letter: str, name: str) -> str:
     return place_key(name) if letter == "L" else name_key(name)
 
 
+def is_generic(letter: str, name: str) -> bool:
+    """A name that only says what somebody (``C``) or some place (``L``) is, in Korean or in English."""
+    if letter == "L":
+        return is_generic_place_name(name) or english.is_place(name)
+    return is_generic_role_name(name) or english.is_role(name)
+
+
 def _ids(entity: dict[str, Any]) -> list[str]:
     return [v["id"] for v in entity.get("variants") or [] if isinstance(v, dict) and v.get("id")]
 
@@ -52,9 +60,7 @@ def _decide(
     key = key_of(letter, name)
     if not key:
         return None
-    if letter == "C" and is_generic_role_name(name):
-        return key, "generic"
-    if letter == "L" and is_generic_place_name(name):
+    if letter in ("C", "L") and is_generic(letter, name):
         return key, "generic"
     if key in _splits(registry, project_id):
         return key, "split"
@@ -75,7 +81,7 @@ def _named_characters(glossaries: dict[str, list[dict[str, Any]]], registry: dic
     for project_id, glossary in glossaries.items():
         for entity in glossary or []:
             name = entity.get("name") or ""
-            if entity.get("type") != "CHARACTER" or entity.get("role") == "extra" or is_generic_role_name(name):
+            if entity.get("type") != "CHARACTER" or entity.get("role") == "extra" or is_generic("C", name):
                 continue
             key = name_key(name)
             if key and key not in _splits(registry, project_id):

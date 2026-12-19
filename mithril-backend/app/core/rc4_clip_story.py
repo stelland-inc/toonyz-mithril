@@ -31,10 +31,14 @@ DRAWN_WITHOUT = "notYetInPicture"  # on a frame: who and what its picture was as
 # appears on his face", "he pushes the key into the lock" and "she takes a letter out of the bag" bring nobody in and leave
 # the bag where it is. A form they do not know is simply not found.
 _PLACE_KO = r"(?:방|안|안쪽|실내|집|문|문틈|문간|문가|문턱|현관|현관문|화면|프레임|골목|복도|교실|가게|건물|입구|마당)"
-_PLACE_EN = (r"(?:(?:the|a|an|her|his|their) )?(?:[\w'’-]+ )?(?:room|frame|shot|hall|hallway|corridor|apartment|house|home|office|kitchen|"
-             r"bedroom|bathroom|classroom|shop|store|alley|yard|garden|building|door|doorway|gate|entrance)\b(?! of\b)")
+# An English word that may stand before a noun: never one that starts another place ("into her slippers by the door").
+_ADJ_EN = r"(?:(?!(?:by|at|near|of|to|from|on|in|into|with|behind|beside|through|and|or|the|a|an|as|while|for|onto|off|under|over)\b)[\w'’-]+ )"
+_PLACE_EN = (r"(?:(?:the|a|an|her|his|their) )?" + _ADJ_EN + r"{0,3}?(?:room|frame|shot|picture|view|hall|hallway|corridor|apartment|house|home|"
+             r"office|kitchen|studio|bedroom|bathroom|classroom|shop|store|alley|yard|garden|building|door|doorway|gate|entrance)\b(?! of\b)")
 _BODY_KO = r"(?<![가-힣])(?:발|발끝|한쪽 발|오른발|왼발|구두|신발|손|손끝|오른손|왼손|팔|몸|몸통|어깨|다리|무릎|머리)(?:을|를|로)?\s"
 _BODY_EN = r"\b(?:foot|shoe|boot|toe|hand|fingers|arm|elbow|shoulder|body|leg|knee|himself|herself|themselves)\b"
+_INTO_GAP = r",? (?:firmly |hard |quickly |fast |deep |right |straight )?(?:into|in|between|through|inside) (?:the |a |its |his |her |their |that )?" + _ADJ_EN + (
+    r"{0,3}?(?:gap|door|doorway|door frame|crack|opening)\b(?! (?:lock|handle|knob))")
 _COMES_IN = re.compile(
     # a part of them goes into the gap of a door
     _BODY_KO + r"(?:[^.。]{0,24}\s)?(?:문틈|틈|문|문짝|문틀)[^.。]{0,24}?(?:(?:밀어|끼워|디밀어|집어|들이)\s*[넣밀민]|끼[운웠우])|"
@@ -43,23 +47,33 @@ _COMES_IN = re.compile(
     r"(?<![가-힣])" + _PLACE_KO + r"(?:\s*안)?(?:으로|로|에|을|를)\s+(?:[^.。,\s]+\s+){0,2}?(?:들어[서선설섰오온와왔]|뛰어\s*[드든들듭])|"
     r"(?<![가-힣])(?:문가|문간|문틈|모퉁이|화면|입구|복도|계단|어둠|골목)\S*\s+(?:[^.。,\s]+\s+){0,2}?나타[난나났]|"
     r"(?<![가-힣])모습을\s*드러[내낸낼냅냈]|"
-    + _BODY_EN + r"[^.]{0,30}\b(?:into|in|between|through)\b[^.]{0,20}\b(?:gap|door|doorway|door frame|crack)\b|"
+    r"\b(?:thrusts?|push(?:es)?|shoves?|wedges?|jams?|sticks?|slides?|slips?|puts?|pokes?|forces?|plants?|squeezes?|inserts?|reach(?:es)?|"
+    r"extends?|shoots?|drives?|kicks?|jerks?|thrusting|pushing|shoving|wedging|jamming|sticking|sliding|forcing|squeezing|reaching) [^.,;]{0,30}?"
+    + _BODY_EN + _INTO_GAP + r"|" + _BODY_EN + r" (?:(?!of\b|is\b|are\b)[\w'’-]+ ){0,3}?(?:wedg|push|slid|slip|reach|jam|shoot|com|shov|thrust|pok|squeez)\w*(?: in)?"
+    + _INTO_GAP + r"|"
     r"\benters? " + _PLACE_EN + r"|"
-    r"\b(?:comes?|steps?|walks?|runs?|rush(?:es)?|bursts?|slips?) (?:in|into|in through|through) " + _PLACE_EN + r"|"
-    r"\bappears? (?:in|at|from|from behind) " + _PLACE_EN, re.I)
+    r"(?<!voice )(?<!sound )(?<!light )(?<!wind )(?<!air )(?<!smoke )\b(?:comes?|steps?|walks?|runs?|rush(?:es)?|bursts?|slips?|strides?|hurr(?:y|ies)|darts?|storms?|barges?|sneaks?|squeezes?|ducks?|stumbles?|"
+    r"staggers?|dash(?:es)?|leaps?) (?:back )?(?:in|into|in through|through|in from) " + _PLACE_EN + r"|"
+    r"\b(?:appears?|emerges?) (?:in|at|from|from behind) (?:" + _PLACE_EN + r"|(?:the |a )?(?:corner|stairs|staircase|stairwell|dark|darkness|shadows|gap)\b)|"
+    r"\b(?:comes?|appears?) (?:from )?around the corner\b|\b(?:shows|reveals) (?:himself|herself|themselves)\b", re.I)
 # Somebody is in the opening picture though no name says so: then nobody is called late.
 _SOMEBODY = re.compile(
     r"(?<![가-힣])(?:사람|남자|여자|남성|여성|사내|청년|소년|소녀|아이|노인|인물|주인공|일행|부부|연인|커플|모두|누군가|누구|엄마|아빠|어머니|아버지|"
     r"형사|경찰|학생|선생|군인|그[가는의를도]|그녀|둘[이은의]|(?:두|세|네|몇)\s*(?:명|사람)|실루엣|형체|그림자|뒷모습|옆모습|"
     r"얼굴|눈동자|눈[가빛썹매]|두 눈|입술|입가|뺨|볼|이마|턱|목덜미|어깨|가슴|손(?!잡이)|손가락|손등|주먹|발(?!코니|매트|판)|구두|맨발)|"
-    r"\b(?:he|she|they|his|her|their|someone|somebody|man|men|woman|women|boy|girl|child|children|people|person|couple|soldier|officer|"
-    r"student|mother|father|stranger|crowd|figure|silhouette|shadow|face|eyes?|lips?|mouth|cheeks?|hands?|fingers?|fist|foot|feet|shoes?|"
-    r"shoulders?|back of)\b", re.I)
+    r"\b(?:he|she|they|his|her|their|someone|somebody|everyone|everybody|man|men|woman|women|boys?|girls?|child|children|people|person|couple|"
+    r"soldiers?|officers?|detectives?|police(?:man|woman)?|teacher|students?|mother|father|mom|mum|dad|brother|sister|lady|stranger|protagonist|"
+    r"crowd|figure|silhouette|(?<!in )(?<!in the )shadow|face(?! of (?:the|a) (?:clock|building|cliff))|eyes?(?![- ](?:level|height|line)\b)|lips?|"
+    r"mouth(?! of (?:the|a|an) (?:alley|tunnel|cave|street|river|corridor))|cheeks?|forehead|chin|nape|"
+    r"(?<!left-)(?<!right-)(?<!second )hands?(?![- ](?:rail|made|written|held)\b)(?! side\b)(?! of (?:the|a) clock)|fingers?|fists?|"
+    r"foot(?! of (?:the|a|his|her) (?:bed|stairs|door|wall|hill))|feet|shoes?(?![- ](?:cabinet|rack|closet|shelf|shop|store|box)\b)|"
+    r"shoulders?|the two of|both of|back of (?:(?:his|her|their|the|a|[\w'’]+['’]s) )?(?:\w+ )?(?:head|neck|hand))\b", re.I)
 _KO_WORD = r"[^.。,\s]*[^.。,\s을를고며]"  # a word between an object and its verb that starts no other object or action
 _TAKEN_KO = (r"(?:을|를)\s+(?:" + _KO_WORD + r"\s+){0,4}?(?:꺼[내낸낼냅냈]|뽑[아는은을았]|빼\s*[드든들듭내낸낼냅냈]|집어\s*[드든들듭올]|주워)")
 _OUT_OF = (r"(?:out\b|from (?:(?:her|his|their|the|a|an) )?(?:[\w'’-]+ ){0,2}(?:pocket|bag|coat|jacket|drawer|purse|backpack|box|case|"
-           r"desk|table|shelf|floor|ground|holster|sleeve)\b)")
-_TAKE = r"\b(?:takes?|pulls?|draws?|whips?|digs?|fish(?:es)?|slides?|snatch(?:es)?|grabs?) "
+           r"desk|table|shelf|floor|ground|holster|sleeve|pouch|wallet|basket|cupboard|cabinet|closet|wardrobe|fridge|refrigerator|sheath|"
+           r"scabbard|belt|nightstand|counter|rack|wall|hook|bed|chair|sofa|drawers)\b)")
+_TAKE = r"\b(?:takes?|pulls?|draws?|whips?|digs?|fish(?:es)?|slides?|snatch(?:es)?|grabs?|gets?|brings?|fumbles?) "
 _DOOR = (r"(?<![가-힣])(?:문짝|(?:현관|대|방|철|뒷|앞|옆|쪽|유리|교실|나무|철제|자동|회전|미닫이|여닫이|화장실|욕실|침실|엘리베이터\s?)?문)")
 _STEP = r"(?:[^.。,\s]*[^.。,\s이가]\s+){0,4}?"  # up to four words, none of them another subject
 _SHUTTING = re.compile(
@@ -68,13 +82,18 @@ _SHUTTING = re.compile(
     r"(?:닫혀\s*오는|닫히는)\s+(?:[^.。,\s]+\s+){0,1}?" + _DOOR
     + r"|\bdoor (?:(?:is|was|slowly|quickly|already|still|heavily) ){0,3}(?:closing|(?:swinging|sliding|slamming|falling) (?:shut|closed))\b"
     r"(?! (?:her|his|the|a|an) )|\bdoor (?:(?:slowly|quickly|heavily) )?(?:swings|slides|slams|falls|closes)(?: (?:slowly|quickly|heavily))?(?: shut| closed)\b|"
-    r"\bclosing (?:[\w-]+ )?door\b", re.I)
+    r"\bclosing (?:[\w-]+ )?door\b|"
+    r"\bdoor(?:, [^.,;]{0,60},|(?: (?!and\b|but\b|as\b|while\b|when\b|until\b)[\w'’-]+){0,4}?) (?:(?:begins|starts) (?:to (?:close|shut|swing|slide|fall)\b|"
+    r"(?:closing|swinging|sliding)\b)|is (?:about|beginning|starting) to (?:close|shut|swing shut)\b)(?! (?:her|his|the|a|an) )|"
+    r"\bdoor (?:is )?(?:(?:quickly|slowly|being|already|still) ){0,2}(?:shutting|pushed (?:shut|closed))\b", re.I)
 _DOOR_LINE = re.compile(r"^(?P<door>.+?) is (?P<value>open|closed|ajar)\b.*? at the start.*$")
 NEVER_SHUT = "it is never fully shut in this clip"
 SOLID = ("Solid things only touch, they never pass into each other: each keeps its whole outline to its last corner, and where one is in "
          "front of another it covers it along one clean edge. (Only what the approved words put into something, through an opening "
          "or by force, goes into it.)")
 ONE_WAY = "moves once and one way only"
+# "pushes the door hard to close it" opens nothing.
+_PUSHED_SHUT = re.compile(r"\b(?:pushes|pulls|pushing|pulling)\b(?=(?:(?!\bopen)[^.]){0,40}?\bdoor\b(?:(?!\bopen|\bthen\b|\band\b)[^.]){0,30}\b(?:clos|shut))", re.I)
 _SHUTS = re.compile(r"닫(?:는|아|고|으|힌|혀|히)|\b(?:clos(?:e|es|ing)|shuts?|shutting)\b", re.I)
 _HOW_OPEN = {"closed": 0, "ajar": 1, "open": 2}
 MOMENTS_LABEL = "moments of the checked clip itself, in order, left to right and top to bottom"
@@ -100,10 +119,14 @@ def _says(text: str, names: list[str]) -> bool:
     return False
 
 
+_NO_NAME = frozenset("the of in a an and at on from with to by for mr mrs ms miss dr sir lady lord young old".split())
+
+
 def _named(text: str, names: list[str]) -> bool:
     """Whether ``text`` names a person by any part of a name: "Elizabeth" of "Elizabeth Bennet", "태오" of "강태오"."""
     for name in names:
-        for word in re.split(r"[\s·]+", name):
+        words = re.split(r"[\s·]+", name)
+        for word in [w for w in words if w.lower().strip(".") not in _NO_NAME] or words:
             parts = [word, word[1:]] if re.fullmatch(r"[가-힣]{3}", word) else [word]
             if any(len(w) > 1 and re.search(re.escape(w) if re.search(r"[가-힣]", w) else rf"(?<![A-Za-z]){re.escape(w)}(?![A-Za-z])",
                                             text, re.I) for w in parts):
@@ -376,7 +399,7 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
         rc3_step4_words.shot_of(direction_doc, after).get("entry_state") or ""))
     described = {str(o.get("opening_id")): o for o in (scene.get("geography") or {}).get("openings") or []}
     acting = "\n".join(str(a.get("instruction") or "") for a in words.get("acting") or [] if isinstance(a, dict))
-    both_ways = bool(rc3_step4_words._OPENS.search(acting) and _SHUTS.search(acting)) or _passes(states[index], states[index + 1])
+    both_ways = bool(rc3_step4_words._OPENS.search(_PUSHED_SHUT.sub(" ", acting)) and _SHUTS.search(acting)) or _passes(states[index], states[index + 1])
     out = []
     for key, was in start.items():
         now = end.get(key, was)

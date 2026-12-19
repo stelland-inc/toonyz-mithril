@@ -29,21 +29,13 @@ _CACHE: dict[str, PromptTemplate] = {}
 
 
 def video_request(base: PromptTemplate) -> PromptTemplate:
-    """The 06 template with the story block, last; its English sibling is registered with it."""
+    """The 06 template with the story block, last (an English project is sent its sibling: ``rc3_calls.stage_template``)."""
 
     def render() -> str:
         return base.render() + "\n\n" + RC4_CLIP_STORY_RULES
 
     if base.id not in _CACHE:
-        from app.prompts.rc3_english import english, stage_of_block  # noqa: PLC0415
-        from app.prompts.registry import (
-            ENGLISH_TEMPLATES,  # noqa: PLC0415 - the registry reads every template module
-        )
-
-        made = PromptTemplate(
+        _CACHE[base.id] = PromptTemplate(
             id=f"{base.id}_story", version=f"{base.version}.{STORY_VERSION}", model=base.model, _render=render,
             _hash_extra=(base.content_hash, RC4_CLIP_STORY_RULES))
-        if stage_of_block(made.render()) is not None:
-            ENGLISH_TEMPLATES.setdefault(made.id, english(made))
-        _CACHE[base.id] = made
     return _CACHE[base.id]

@@ -83,7 +83,6 @@ import { askPaidAhead } from '@/lib/paid/paidGuard';
 
 const BG_ANGLE = 'medium';
 /** S3-005 review R-2: why a prompt of a row with no sheet entry cannot be stored (as a Draw of it says). */
-const NO_ENTRY = 'Create entries first.';
 /** S3-005 review R-2: one prompt write of a row: whether it is still the newest, and what the document holds once stored. */
 interface Rc3PromptWrite {
   newest: () => boolean;
@@ -614,7 +613,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const rebuildPromptImpl = useCallback(
     // S3-005 review R-2: null once the rebuilt prompt is stored (or a newer one took its place), else why it was not.
     async (row: Rc3SheetRow, write: Rc3PromptWrite): Promise<string | null> => {
-      if (!projectId || !row.docId) return NO_ENTRY;
+      if (!projectId || !row.docId) return message(null, 'rc3_sheet_err_create_first');
       try {
         if (row.kind === 'background') {
           const done = await writePlacePrompt(row, write.newest, {
@@ -641,7 +640,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     // A Korean edit's translation takes seconds, an English one none: what is no longer the newest is not written. The
     // prompt, its Korean and its basis are one write, so a document never holds one edit's words with another's marks.
     async (row: Rc3SheetRow, value: string, write: Rc3PromptWrite): Promise<string | null> => {
-      if (!projectId || !row.docId) return NO_ENTRY;
+      if (!projectId || !row.docId) return message(null, 'rc3_sheet_err_create_first');
       if (value.trim() === '') return rebuildPromptImpl(row, write);
       try {
         const { finalValue, sourceKo } = await translateOnSave(value.trim(), 'image', projectId);
@@ -970,7 +969,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         let copy = source;
         if (containsHangul(source)) {
           const result = await translateOnSave(source, 'image', projectId);
-          if (!result.translated) return 'The description could not be translated.';
+          if (!result.translated) return message(null, 'rc3_sheet_err_save_english');
           copy = result.finalValue;
         }
         // A background copy is marked when it replaces a set copy (D13) or is a fallback (D6); every other copy has no mode.

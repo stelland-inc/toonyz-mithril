@@ -2572,15 +2572,6 @@
    "reason": "English 'nose' needs a listed word before it; 'crooked' is not listed"
   },
   {
-   "text": "a beauty mark",
-   "expected": true,
-   "classifierGave": {
-    "stated": false,
-    "categories": []
-   },
-   "reason": "'beauty mark' is not listed"
-  },
-  {
    "text": "코가 납작해진",
    "expected": false,
    "classifierGave": {
@@ -3459,6 +3450,22 @@
    "classifierGivesNow": {
     "stated": false,
     "categories": []
+   }
+  },
+  {
+   "text": "a beauty mark",
+   "expected": true,
+   "classifierGave": {
+    "stated": false,
+    "categories": []
+   },
+   "reason": "'beauty mark' is not listed",
+   "resolvedBy": "English parity pass (2026-12-19)",
+   "classifierGivesNow": {
+    "stated": true,
+    "categories": [
+     "identity"
+    ]
    }
   }
  ],

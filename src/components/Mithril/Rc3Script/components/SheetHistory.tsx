@@ -9,6 +9,7 @@ import type { TranslationKey } from '@/lib/i18n';
 import type { Rc3SheetDraw } from '../../services/firestore/types';
 import type { Rc3SheetRestoreErrorCode } from '../hooks/useRc3Sheets';
 import type { Rc3SheetRow } from '../utils/sheets';
+import { pageDateTime } from '../utils/pageDate';
 
 /** One message per code a restore can fail with (#1020 S7); anything else is generic. */
 const RESTORE_ERROR_KEYS: Record<string, TranslationKey> = {
@@ -41,7 +42,7 @@ export function drawnFromRecordVersion(draw: Pick<Rc3SheetDraw, 'fromRecord'> | 
 
 function formatDrawnAt(value: number): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '' : pageDateTime(date);
 }
 
 interface SheetHistoryProps {

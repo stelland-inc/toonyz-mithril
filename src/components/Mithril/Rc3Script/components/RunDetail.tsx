@@ -46,6 +46,9 @@ import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
 import { scenesOf } from "../utils/screenplay";
 import { IssueList } from "./DirectionReviewRail";
+import { LeftOutConsent, LeftOutPanel } from "./LeftOutPanel";
+import { leftOut } from "../utils/leftOut";
+import { pageDateTime } from "../utils/pageDate";
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
   rc3_story_understanding: "rc3_script_call_story",
@@ -55,7 +58,7 @@ const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
 
 function approvedAtLabel(run: Rc3Run): string {
   const at = run.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 interface RunDetailProps {
@@ -74,6 +77,8 @@ interface RunDetailProps {
   /** Audit RC3-03: whether the run was written from the applied story. An outdated run cannot be approved, so no
    *  paid Direction starts from it; the backend refuses it too. */
   sourceMatch?: SourceMatch;
+  /** The part's text, when the run was written from it: what the script left out is then quoted from the story. */
+  sourceText?: string | null;
   /** UX follow-up (21 Nov): why the run is outdated, so a glossary-only change is named as such. */
   outdatedReason?: OutdatedReason;
   /**
@@ -107,6 +112,7 @@ export function RunDetail({
   nested = true,
   glossary = null,
   sourceMatch,
+  sourceText = null,
   outdatedReason,
   layout = "stacked",
   banner,
@@ -175,6 +181,12 @@ export function RunDetail({
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
   );
 
+  // What the script leaves out of the story, said before it is approved; a yes counts for this version of the script only.
+  const missing = useMemo(() => (canApprove ? leftOut(run, sourceText) : null), [canApprove, run, sourceText]);
+  const leftOutPanel = missing && <LeftOutPanel found={missing} />;
+  const [agreedDigest, setAgreedDigest] = useState<string | null>(null);
+  const agreed = !missing?.important || agreedDigest === run.views?.scriptDigest;
+
   const sceneTextChoices = useMemo(
     () => sceneTextOptions({ script: run.script, sourceItemRefs: run.sourceItemRefs, sceneText: run.sceneText }),
     [run.script, run.sourceItemRefs, run.sceneText]
@@ -184,6 +196,10 @@ export function RunDetail({
   const approveLabel = approveSpec.params ? interpolate(t(approveSpec.key), approveSpec.params) : t(approveSpec.key);
 
   const handleApprove = async (reason?: string) => {
+    if (!agreed) {
+      setApproveError(t("rc3_left_out_consent_needed"));
+      return;
+    }
     setApproving(true);
     setApproveError(null);
     clearAutoError();
@@ -304,10 +320,21 @@ export function RunDetail({
         </p>
       ) : (
         canApprove && (
-          <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving}>
-            {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-            {projectId ? approveLabel : t("rc3_script_approve")}
-          </Button>
+          <>
+            {missing?.important && (
+              <LeftOutConsent
+                checked={agreed}
+                onChange={(yes) => {
+                  setApproveError(null);
+                  setAgreedDigest(yes ? run.views?.scriptDigest ?? null : null);
+                }}
+              />
+            )}
+            <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving || !agreed}>
+              {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+              {projectId ? approveLabel : t("rc3_script_approve")}
+            </Button>
+          </>
         )
       )}
       {approvedEarlier && approvedKnown && run.approval && (
@@ -494,6 +521,7 @@ export function RunDetail({
               className="flex-1 space-y-4 px-5 py-5"
               data-testid="script-editor-scroll"
             >
+              {leftOutPanel}
               {config?.fidelityContract && projectId && (
                 <FidelityContractPanel
                   projectId={projectId}
@@ -646,6 +674,7 @@ export function RunDetail({
 
           {run.views && (
             <div className="space-y-4">
+              {leftOutPanel}
               <SegmentTabs items={views.map((tab) => ({ id: tab, label: viewLabel(tab) }))} value={activeView} onChange={setView} />
               {config?.fidelityContract && projectId && (
                 <FidelityContractPanel

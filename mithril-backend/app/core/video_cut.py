@@ -15,6 +15,7 @@ PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, replace
 
 # --- Limits -------------------------------------------------------------------------------
@@ -189,6 +190,15 @@ def wrap_caption_text(text: str, max_chars: int = 28) -> str:
     if current:
         lines.append(current)
     return "\n".join(lines)
+
+
+_WIDE = re.compile(r"[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7a3\uff00-\uffef]")
+
+
+def _line_chars(text: str, max_chars: int) -> int:
+    """How many characters of this caption go on one line: a Latin letter is about half as wide as a Hangul one, so a wide
+    picture takes the usual 42 of them. A square or tall picture has no room to spare for either."""
+    return max_chars if _WIDE.search(text) or max_chars < 28 else 42
 
 
 def _max_chars_per_line(aspect: str) -> int:
@@ -574,13 +584,14 @@ def build_cut_plan(
                 cues = sanitize_cues(clip.cues)
                 for j, window in enumerate(map_cue_windows(cues, trim_in, trim_in + trimmed, rate)):
                     path = f"{work_dir}/{caption_prefix}_{i}_{j}.txt"
-                    text_files[path] = wrap_caption_text(window.text, max_chars)
+                    text_files[path] = wrap_caption_text(window.text, _line_chars(window.text, max_chars))
                     caption_filters += _drawtext(
                         font_path, path, height, (window.start_sec, window.end_sec)
                     )
             elif clip.caption and clip.caption.strip():
                 path = f"{work_dir}/{caption_prefix}_{i}.txt"
-                text_files[path] = wrap_caption_text(clip.caption.strip()[:MAX_CUE_CHARS], max_chars)
+                text = clip.caption.strip()[:MAX_CUE_CHARS]
+                text_files[path] = wrap_caption_text(text, _line_chars(text, max_chars))
                 caption_filters += _drawtext(font_path, path, height, None)
 
         if not measure_only:

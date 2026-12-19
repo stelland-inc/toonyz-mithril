@@ -83,12 +83,23 @@ import {
 } from "../hooks/useRc3StoryboardOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from "../utils/direction";
+import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { PromptSources, type Rc3PromptSource } from "./PromptSources";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
+
+/** The frame's `errorCode` when the picture before it failed its check and the shots after it were not drawn. */
+const PREVIOUS_SHOT_WRONG = "previous_shot_wrong";
+/** CD-109's stopping findings in plain words, by code. */
+const HELD_REASONS: Record<string, TranslationKey> = {
+  STEP45_DIRECTION_DOOR_STATE: "rc3_storyboard_held_direction_door",
+  STEP45_STORYBOARD_DOOR_STATE: "rc3_storyboard_held_frame_door",
+  STEP45_STORYBOARD_SHOT_SIZE: "rc3_storyboard_held_shot_size",
+  STEP45_STORYBOARD_CAMERA_ANGLE: "rc3_storyboard_held_camera_angle",
+};
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -131,7 +142,7 @@ const REASON_WARNINGS = ["STAGING_NOT_SENT", "BACKGROUND_PEOPLE_CHECK_FAILED", "
 
 function approvedAtLabel(frame: Rc3Frame): string {
   const at = frame.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 interface FrameCardProps {
@@ -244,6 +255,7 @@ function FrameCard({
   const [reasonsChanged, setReasonsChanged] = useState(false);
 
   const shotId = storyboardFrame.shot_id;
+  const asSent = storyboard.frameWords === "direction"; // the approved words themselves: nothing to translate, nothing else is sent
   const shot = direction.direction?.shots.find((s) => s.shot_id === shotId);
   const status: Rc3FrameStatus = frame?.status ?? "queued";
   const busy = isFrameBusy(frame, lostJobId);
@@ -353,7 +365,8 @@ function FrameCard({
                 <span className="text-status-failed">
                   {frame.factGate?.status === "hold"
                     ? t("rc3_fact_frame_held")
-                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : jobFailureText(frame.error, language)}
+                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed")
+                    : frame.errorCode === PREVIOUS_SHOT_WRONG ? t("rc4_frame_previous_wrong") : jobFailureText(frame.error, language)}
                 </span>
               ) : (
                 statusText
@@ -577,6 +590,7 @@ function FrameCard({
           />
         ) : (
           <dl className="grid gap-3">
+            {asSent && <p className="text-[12px] leading-relaxed text-ink-muted">{t("rc4_frame_words_sent")}</p>}
             <div className="rounded-2xl border border-line bg-white/[0.02] px-4 py-3">
               <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t("rc3_storyboard_frame_start_state")}</dt>
               <dd className="mt-1">
@@ -585,8 +599,8 @@ function FrameCard({
                   sourceKo={storyboard.textSourceKo?.[shotId]?.start_state}
                   kind="image"
                   reading={reading}
-                  showOriginal={showOriginal}
-                  className="text-sm leading-relaxed text-ink"
+                  showOriginal={showOriginal || asSent}
+                  className="whitespace-pre-line text-sm leading-relaxed text-ink"
                   testId={`start-state-${shotId}`}
                 />
               </dd>
@@ -599,8 +613,8 @@ function FrameCard({
                   sourceKo={storyboard.textSourceKo?.[shotId]?.visual_instruction}
                   kind="image"
                   reading={reading}
-                  showOriginal={showOriginal}
-                  className="text-sm leading-relaxed text-ink"
+                  showOriginal={showOriginal || asSent}
+                  className="whitespace-pre-line text-sm leading-relaxed text-ink"
                   testId={`visual-instruction-${shotId}`}
                 />
               </dd>
@@ -723,6 +737,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
     directionId: direction.id,
     storyboardId: storyboard.id,
     baseDigest: storyboard.storyboardDigest,
+    asTyped: storyboard.frameWords === "direction",
   });
   // R0.3: shots whose frame does not use its scene's background, each with its explicit repair.
   const bindingApi = useRc3StoryboardBinding({
@@ -984,6 +999,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const acceptedErrors = new Set(direction.approval?.override?.codes ?? []);
   const step4First = (direction.checkErrors ?? []).some((code) => code.startsWith("FACT:") && !acceptedErrors.has(code));
   const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
+  // CD-109: which shots stop it and why; warnings never do.
+  const heldFindings = [...(storyboard.consistency?.before ?? []), ...(storyboard.consistency?.after ?? [])].filter(
+    (finding) => finding.level === "error"
+  );
   // Notes alone never stop the work: they fold to one line, so the frames are what the page opens on.
   const reviewIsQuiet =
     !autoError && factTasks.length === 0 && !storyboard.error && shownCheckErrors.length === 0 && storyboard.status !== "review" && !stale && !frameError;
@@ -1106,12 +1125,28 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               </Button>
             </div>
           )}
-          {storyboard.storyboard &&
+          {(storyboard.storyboard || shownCheckErrors.length > 0) &&
             (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
                 <div className="rounded-xl border border-status-failed/25 bg-status-failed/10 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
-                  <p>{interpolate(t("rc3_storyboard_check_errors_plain"), { n: shownCheckErrors.length })}</p>
+                  {heldFindings.length > 0 && (
+                    <ul className="mb-2 space-y-1.5" data-testid="storyboard-held-findings">
+                      {heldFindings.map((finding) => (
+                        <li key={`${finding.shot_id}:${finding.code}`}>
+                          <span className="font-semibold">{shotLabel(t, finding.shot_id)}</span>
+                          {": "}
+                          {t(HELD_REASONS[finding.code] ?? "rc3_storyboard_held_other")}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {/* Stopped before its text was written: what differs is in Direction, so making it again changes nothing. */}
+                  <p>
+                    {storyboard.storyboard || heldFindings.length === 0
+                      ? interpolate(t("rc3_storyboard_check_errors_plain"), { n: shownCheckErrors.length })
+                      : t("rc3_storyboard_held_before_text")}
+                  </p>
                   <TechnicalDetails label={t("rc3_state_review_details")}>{shownCheckErrors.join(" · ")}</TechnicalDetails>
                 </div>
               </section>

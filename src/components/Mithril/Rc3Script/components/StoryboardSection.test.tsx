@@ -495,6 +495,28 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
   });
 
+  it('says which shot stopped a storyboard before its text was written, and why (demo 2026-12-19)', () => {
+    const finding = (shot_id: string, code: string, level: 'error' | 'warning') => ({ shot_id, code, level });
+    show([
+      storyboard({
+        status: 'review',
+        storyboard: null,
+        checkErrors: ['STEP45_DIRECTION_DOOR_STATE'],
+        consistency: {
+          before: [finding('S01_SH03', 'STEP45_DIRECTION_EMBRACE_APART', 'warning'), finding('S03_SH01', 'STEP45_DIRECTION_DOOR_STATE', 'error')],
+          after: [],
+        },
+      }),
+    ]);
+    renderSection();
+    const list = screen.getByTestId('storyboard-held-findings');
+    expect(list.querySelectorAll('li')).toHaveLength(1);
+    expect(list.textContent).toContain(t('rc3_storyboard_held_direction_door'));
+    expect(list.textContent).toContain(t('rc3_shot_label').replace('{scene}', '3').replace('{shot}', '1'));
+    expect(document.body.textContent).toContain(t('rc3_storyboard_held_before_text'));
+    expect(document.body.textContent).not.toContain(t('rc3_storyboard_check_errors_plain').replace('{n}', '1'));
+  });
+
   it('a ready storyboard with check errors draws no grid even though it has frames', () => {
     show([storyboard({ checkErrors: ['REFERENCE_LIMIT'] })]);
     renderSection();
@@ -564,6 +586,24 @@ describe('StoryboardSection', () => {
     expect(screen.getByTestId('frame-SH1').textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
     expect(screen.getByTestId('frame-SH1').textContent).not.toContain('raw english refusal');
     expect(screen.getByTestId('frame-SH2').textContent).toContain('IMAGE FAILED');
+  });
+
+  it('says a frame was not drawn because the picture before it tells another story', () => {
+    show([storyboard()], [frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'raw english stop',
+                                            errorCode: 'previous_shot_wrong' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-SH2').textContent).toContain(t('rc4_frame_previous_wrong'));
+    expect(screen.getByTestId('frame-SH2').textContent).not.toContain('raw english stop');
+  });
+
+  it('says the words shown are the words sent, only where they are the approved ones', () => {
+    show([storyboard({ frameWords: 'direction' })]);
+    const { unmount } = renderSection();
+    expect(screen.getByTestId('frame-SH1').textContent).toContain(t('rc4_frame_words_sent'));
+    unmount();
+    show([storyboard()]);
+    renderSection();
+    expect(document.body.textContent).not.toContain(t('rc4_frame_words_sent'));
   });
 
   it('a failed storyboard shows its error and no grid', () => {

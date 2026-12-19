@@ -346,7 +346,7 @@
    "items": [
     {
      "box": {
-      "area": 0.1135,
+      "area": 0.1068,
       "depth": 1.939,
       "u0": -0.2203,
       "u1": 0.2098,
@@ -391,11 +391,11 @@
     },
     {
      "box": {
-      "area": 0.0986,
+      "area": 0.0844,
       "depth": 0.567,
       "u0": 0.4622,
       "u1": 0.5769,
-      "uc": 0.5195,
+      "uc": 0.5183,
       "v0": -0.284,
       "v1": 0.859
      },
@@ -583,11 +583,11 @@
     },
     {
      "box": {
-      "area": 1.0,
+      "area": 0.8159,
       "depth": 0.264,
       "u0": -0.6953,
       "u1": 1.1203,
-      "uc": 0.5,
+      "uc": 0.5921,
       "v0": -11.2183,
       "v1": 1.3353
      },
@@ -735,7 +735,7 @@
     },
     {
      "box": {
-      "area": 0.8233,
+      "area": 0.7441,
       "depth": 1.537,
       "u0": 0.0884,
       "u1": 0.9116,
@@ -1667,11 +1667,11 @@
    "items": [
     {
      "box": {
-      "area": 0.0624,
+      "area": 0.0194,
       "depth": 0.157,
       "u0": -0.0326,
       "u1": 3.5542,
-      "uc": 0.5,
+      "uc": 0.475,
       "v0": 0.9376,
       "v1": 13.2628
      },
@@ -2257,7 +2257,7 @@
    "C_MINA"
   ],
   "behind": [],
-  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: single bed (in the one-room flat, seen through the opening); front door (open, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: front door (open, hinged on its north edge); through it: the one-room flat; single bed (in the one-room flat, seen through the opening).\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
   "camera": {
    "distance": 1.296,
    "hfov": 50.0,
@@ -2441,21 +2441,6 @@
     },
     {
      "box": {
-      "area": 0.0439,
-      "depth": 3.607,
-      "u0": -0.0099,
-      "u1": 0.5221,
-      "uc": 0.261,
-      "v0": 0.916,
-      "v1": 1.4338
-     },
-     "id": "bed",
-     "kind": "object",
-     "label": "single bed",
-     "room": "flat"
-    },
-    {
-     "box": {
       "area": 0.3658,
       "depth": 1.564,
       "u0": 0.0639,
@@ -2472,6 +2457,21 @@
       "hall"
      ],
      "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.0324,
+      "depth": 3.607,
+      "u0": -0.0099,
+      "u1": 0.5221,
+      "uc": 0.3293,
+      "v0": 0.916,
+      "v1": 1.4338
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
     },
     {
      "box": {
@@ -3088,11 +3088,11 @@
     },
     {
      "box": {
-      "area": 0.4059,
+      "area": 0.3887,
       "depth": 1.574,
       "u0": 0.2217,
       "u1": 0.6276,
-      "uc": 0.4247,
+      "uc": 0.4294,
       "v0": -0.5684,
       "v1": 1.6909
      },
@@ -3272,7 +3272,7 @@
    "items": [
     {
      "box": {
-      "area": 0.1992,
+      "area": 0.1808,
       "depth": 1.357,
       "u0": -0.2935,
       "u1": 0.2219,

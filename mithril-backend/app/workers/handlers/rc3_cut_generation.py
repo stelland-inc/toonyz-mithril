@@ -1038,6 +1038,7 @@ async def _lay_sound(
         direction_doc = await runs.get_direction(*ids[:3]) if (bed or vocal) else None
         plan = rc3_sound_plan.sound_plan(direction_doc) if (bed or vocal) else None
         told: dict[str, Any] = {}
+        run_doc: dict[str, Any] = {}
         if story_music:
             # Step 6 story audit, part 3: the music and its silences from the approved Direction.
             run_doc = await _run_doc(runs, ids)
@@ -1045,6 +1046,9 @@ async def _lay_sound(
                 direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
                 [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips])}
         if vocal and plan:
+            from app.core import rc3_vocal_plan
+
+            english = rc3_vocal_plan.spoken_in_english((run_doc or await _run_doc(runs, ids)).get("script"))
             vocal_layers, vocal_report = await rc3_sound.lay_vocals(
                 job=job,
                 project_id=job.project_id,
@@ -1056,6 +1060,7 @@ async def _lay_sound(
                 trims_in=[c.trim_in or 0.0 for c in cut_clips],
                 rates=[video_cut.clamp_rate(c.playback_rate) for c in cut_clips],
                 own_voices=spoken,
+                **({"english": english} if english else {}),
             )
             layers.extend(vocal_layers)
             report["vocal"] = vocal_report

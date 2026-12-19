@@ -57,6 +57,7 @@ import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { approvalLabels, docVersions } from "../utils/revision";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
+import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 import { Rc3Progress } from "./Rc3Progress";
@@ -66,7 +67,7 @@ const SHOWN_VERSIONS = 3;
 
 function approvedAtLabel(direction: Rc3Direction): string {
   const at = direction.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 /** #1104: the approved and current version numbers of a direction; each null when the log can't back it. */

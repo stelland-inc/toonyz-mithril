@@ -185,3 +185,19 @@ describe('going on past a review (12-17)', () => {
     expect(screen.getByTestId('direction-review-unavailable').textContent).toContain('1');
   });
 });
+
+describe('one truth per shot', () => {
+  it('names the person and the thing, and how many pictures it is in', () => {
+    show(direction({
+      checkErrors: ['AGREE:ITEM_NO_CARD:S03_SH02', 'AGREE:DOOR_STATE:S03_SH07'],
+      factCheck: null,
+      shotAgreement: { open: [
+        { code: 'ITEM_NO_CARD', shotId: 'S03_SH02', who: 'Mina', what: 'brown satchel', shots: ['S03_SH02', 'S03_SH07'] },
+        { code: 'DOOR_STATE', shotId: 'S03_SH07', what: 'open -> closed' },
+      ] },
+    } as Partial<Rc3Direction>));
+    expect(document.body.textContent).toContain('Mina: brown satchel');
+    expect(document.body.textContent).toContain(translate('rc4_agree_in_shots', 'ko').replace('{n}', '2'));
+    expect(document.body.textContent).toContain(translate('rc4_agree_door_title', 'ko'));
+  });
+});

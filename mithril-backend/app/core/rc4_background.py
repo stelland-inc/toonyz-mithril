@@ -142,8 +142,25 @@ def gaps(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = No
         out.append({"openingId": o["openingId"], "label": str(o.get("label") or o["openingId"]), "state": state, "room": far,
                     "roomLabel": str((rooms.get(far) or {}).get("label") or far), "inView": o["openingId"] in items,
                     "leaf": wm.leaf_span(record, o, pose, state, aspect) if o.get("kind") == "door" else None,
-                    "people": people, "things": sorted(things, key=lambda t: t["u0"])})
+                    "people": people, "wide": hi - lo, "things": sorted(things, key=lambda t: t["u0"])})
     return out
+
+
+def far_room(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The question whether the room that shows through a doorway is the approved one: its walls and its floor, where enough of
+    it shows to tell. A thing in it is asked about by name (``questions``); a bare stretch of it was asked about by nobody,
+    and two pictures of one open door had two different rooms behind it (demo of 2026-12-19)."""
+    rooms, out = wm._rooms(record), []
+    for gap in plan.get("gaps") or []:
+        made = str((rooms.get(gap["room"]) or {}).get("finishes") or "").strip().rstrip(".")
+        if not made or not gap["inView"] or gap.get("wide", 0.0) < ASKED or gap["people"]:
+            continue
+        there = wm._the(gap["roomLabel"])
+        out.append({"kind": wm.PLAN_CHECK, "severity": "hard", "expect": "yes",
+                    "question": f"Look only at what shows through the {gap['label']}. Could it be {there}, as approved ({made})? (Answer "
+                                "yes when too little of it shows to tell.)",
+                    "correction": f"Through the {gap['label']} show {there}: {made}."})
+    return out[:1]
 
 
 def told(gap: dict[str, Any], named: set[str] | None = None) -> list[dict[str, Any]]:
@@ -234,4 +251,4 @@ def questions(record: dict[str, Any], plan: dict[str, Any], earlier: dict[str, A
         label = beyond[t["id"]]["label"]
         out.append(ask(f"Does the {t['label']} show, whole or in part, through the {label}?",
                        f"Show the {t['label']} through the {label}.", True))
-    return out
+    return out + far_room(record, plan)

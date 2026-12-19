@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from app.core import english_generic_names
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_link_plan as linkplan
 from app.core import rc3_step3_records as records
@@ -44,10 +45,13 @@ def content_of(history: Any) -> dict[str, Any] | None:
 
 
 def same_person(record: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The one person of ``others`` with this person's name, or None (no one, or more than one)."""
+    """The one person of ``others`` with this person's name, or None (no one, or more than one). "Mother" or "The
+    Doctor" is nobody's name: two episodes' doctors are not one person."""
     if record["kind"] not in records.WITH_STATES:
         return None
-    named = [other for other in others if other["kind"] in records.WITH_STATES and names_of(other) & names_of(record)]
+    names = names_of(record) - {resolver.name_key(text) for text in record["names"]["display"].values()
+                                if english_generic_names.is_role(text)}
+    named = [other for other in others if other["kind"] in records.WITH_STATES and names_of(other) & names]
     return named[0] if len(named) == 1 else None
 
 

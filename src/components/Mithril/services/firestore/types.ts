@@ -130,6 +130,8 @@ export interface Rc3SavedBrief {
   style: string;
   productionConditions: string;
   allowVoiceover: boolean;
+  /** The questions about narration and length already answered, per story (Rc3Script/utils/storyQuestions.ts). */
+  storyAnswers?: string[];
 }
 
 /** One earlier version of those settings, with when it was saved and by whom ('' when nobody chose it). */
@@ -3785,6 +3787,8 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
+  /** One truth per shot (backend `rc4_shot_agreement`): what is still open, as its `AGREE:` check errors say. */
+  shotAgreement?: { open?: Array<{ code: string; shotId: string; who?: string; what?: string; shots?: string[] }> } | null;
   /** Production overhaul (12-18): the Story Reasoning review of the whole plan (advice only; read through `readStoryReasoning`). */
   storyReasoning?: unknown;
   /** Stream C: story flow notes from the story plan (advice only; read through `readStoryFlow`). */
@@ -3975,6 +3979,15 @@ export interface Rc3FactGate {
   tasks?: Rc3FactGateTask[];
 }
 
+/** One CD-109 finding (`rc3_step45_consistency`): the shot and the words that differ from the staged start. */
+export interface Rc3ConsistencyFinding {
+  code: string;
+  level: 'error' | 'warning';
+  shot_id: string;
+  explanation?: string;
+  fields?: { source: string; path: string; value: string }[];
+}
+
 export interface Rc3Storyboard {
   id: string;
   /** Fact authority: what must be fixed, at which step, before its shots can be drawn. */
@@ -4003,6 +4016,8 @@ export interface Rc3Storyboard {
   storyboard: { frames: Rc3StoryboardFrame[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** CD-109: where Direction's or the storyboard's words differ from the staged start; `level` "error" stops the work. */
+  consistency?: { before?: Rc3ConsistencyFinding[]; after?: Rc3ConsistencyFinding[] } | null;
   /** R0.3: per shot, a frame whose background is not its scene's own (always recorded; an error with the check on). */
   checkDetails?: Rc3BindingDetail[];
   /** R0.3 (D4): shots the PD marked as having no background, with the reason. */
@@ -4017,6 +4032,8 @@ export interface Rc3Storyboard {
    * `{[shotId]: {start_state?, visual_instruction?}}`. Outside the digested `storyboard`, so it
    * never marks a shot stale. Missing on old docs and on frames the PD never edited in Korean.
    */
+  /** `direction`: the frames carry the approved Direction's own words, which are what the pictures are asked for. */
+  frameWords?: 'direction' | null;
   textSourceKo?: Record<string, { start_state?: string; visual_instruction?: string }>;
   calls: Rc3StoryboardCall[];
   error: { stage: string | null; message: string } | null;

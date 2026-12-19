@@ -77,6 +77,7 @@ _HANGUL_VERB_FORMS = frozenset("""
 됩니다 되면 되지 아니다 아니야 아니에요 그렇다 그래 그래요 그랬다
 """.split())
 _PREDICATE_ENDINGS = ("다", "요", "죠", "까", "네", "어", "아", "지", "고", "서", "면")
+_CONTRACTED = ("n't", "'re", "'ve", "'ll", "'d", "'m")
 # Endings stripped from a Hangul word before comparing (longest first).
 _PARTICLES = tuple(sorted("""
 에게서 으로써 으로서 이라고 라고 에서는 에게는 이었다 였다 했다 한다 하는 이다 에서 에게 한테 께서 부터 까지 으로 로서 처럼 보다
@@ -108,7 +109,9 @@ def _hangul_stop(word: str, stem: str) -> bool:
 def weighted_keywords(text: str) -> dict[str, bool]:
     """Each word that can carry a fact, and whether it is *strong* (see the module doc)."""
     out: dict[str, bool] = {}
-    for w in _LATIN.findall(text or ""):
+    for w in _LATIN.findall((text or "").replace("’", "'")):
+        if w.lower().endswith(_CONTRACTED):
+            continue  # "doesn't", "they're": no fact in them
         if len(w) >= 4 and w.lower() not in _STOP:
             stem = _stem_latin(w)
             out[stem] = out.get(stem, False) or len(w) >= 5

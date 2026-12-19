@@ -44,6 +44,7 @@ from app.core import (
     rc3_step3_people,
     rc3_step3_planning,
     rc3_watchers,
+    rc4_shot_agreement,
     story_abilities,
     story_entities,
     story_identity,
@@ -59,6 +60,7 @@ from app.prompts import rc3_place_plan_blocks as place_plan_blocks
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_beat_plan as beat_plan_prompts
 from app.prompts import rc4_direction_facts as facts_prompts
+from app.prompts import rc4_start_state as start_prompts
 from app.prompts.rc3_direction_editor import extend_editor_schema
 from app.prompts.rc3_direction_reading import (
     add_takes,
@@ -75,6 +77,7 @@ from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
 from app.services import rc3_place_plan as rc3_place_plan_service
+from app.services import rc4_shot_agreement as rc4_shot_agreement_service
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.rc4_continuity import allocation as beat_allocation
 from app.services.rc4_continuity import continuity as story_continuity
@@ -510,6 +513,14 @@ async def _staging_enforcement(job_id: str, runs: Any) -> tuple[dict[str, Any], 
     return snapshot, stages
 
 
+async def _writes_english(recorder: CallRecorder) -> bool:
+    """Whether the project writes in English; not readable: False (the call itself then says so)."""
+    try:
+        return await output_language(recorder) == "en"
+    except Exception:  # noqa: BLE001 - only how a note is worded
+        return False
+
+
 async def _editor_pass(
     recorder: CallRecorder,
     *,
@@ -539,14 +550,19 @@ async def _editor_pass(
     facts but never counted (code cannot measure it again).
     """
     seeing = {"watchers": watchers} if watchers else {}
+    if await _writes_english(recorder):  # the facts are told in the language of the rest of the request
+        seeing["english"] = True
     script, brief = run["script"], run.get("brief")
+    # One truth per shot: how each shot starts is measured and told too; off, the facts and the request are as before.
+    one_truth = rc4_shot_agreement.enabled(settings)
+    names = rc3_script.entity_names(run.get("storyPack") or {}) if one_truth else None
     reading = split.reading if split is not None and not reading_schema_errors(split.reading) else None
     record: dict[str, Any] = {"version": rc3_direction_editor.EDITOR_VERSION, "outcome": rc3_direction_editor.FAILED,
                               "reason": None, "review": [], "facts": [], "factsAfter": []}
     try:
         draft_direction, _, draft_errors = checked(reply["payload"])
         facts = rc3_direction_editor.code_facts(
-            draft_direction, script, brief, reading, split.notes if split is not None else [], **seeing
+            draft_direction, script, brief, reading, split.notes if split is not None else [], names=names, **seeing
         ) + (story_facts(draft_direction) if story_facts is not None else [])
         record.update({"facts": facts, "factsAfter": facts})
 
@@ -556,6 +572,10 @@ async def _editor_pass(
             if kept:
                 await recorder.update(kept)
 
+        editor_template = beat_plan_prompts.extend(
+            (facts_prompts.with_facts(direction_editor_template(split is not None))
+             if approved_facts is not None else direction_editor_template(split is not None)),
+            narrative or {})
         editor_recorder = CallRecorder(recorder.s3_prefix, keep_status, job=recorder.job)
         editor_recorder.calls = recorder.calls  # one list: the direction's calls, in order
         edited_reply = await asyncio.wait_for(
@@ -565,10 +585,7 @@ async def _editor_pass(
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=beat_plan_prompts.extend(
-                    (facts_prompts.with_facts(direction_editor_template(split is not None))
-                     if approved_facts is not None else direction_editor_template(split is not None)),
-                    narrative or {}),
+                template=start_prompts.with_start(editor_template) if one_truth else editor_template,
                 stage="rc3_direction_editor",
                 schema_name="direction",
                 file_name="03_direction_editor.json" if found is None else "03_direction_repair.json",
@@ -593,7 +610,7 @@ async def _editor_pass(
         if payload is not None:
             edited_direction, _, edited_errors = checked(payload)
             edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes,
-                                                           **seeing) + (
+                                                           names=names, **seeing) + (
                 story_facts(edited_direction) if story_facts is not None else [])
         outcome, reason = rc3_direction_editor.choose(
             edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
@@ -1368,6 +1385,8 @@ async def process_rc3_direction(job_id: str) -> dict:
         if place_view:
             template = place_plan_blocks.direction(template)
         template = beat_plan_prompts.extend(template, narrative_extra)  # Stream C: its blocks last; none, unchanged
+        if rc4_shot_agreement.enabled(settings):
+            template = start_prompts.with_start(template)
         try:
             reply = await call_stage(
                 recorder,
@@ -1430,10 +1449,12 @@ async def process_rc3_direction(job_id: str) -> dict:
             )
             return linked, repairs, errors
 
+        english = await _writes_english(recorder)
+
         def story_facts(drafted: dict[str, Any]) -> list[dict[str, Any]]:
             """G6: the continuity findings of a direction, so the editor can fix them (advice: an error finds none)."""
             try:
-                return rc3_direction_editor.knowledge_facts(continuity_reader.check_direction(drafted))
+                return rc3_direction_editor.knowledge_facts(continuity_reader.check_direction(drafted), english)
             except Exception:  # noqa: BLE001 - advice only; never costs the paid direction
                 logger.warning(f"[RC3-DIRECTION] {job_id}: continuity not checked before the edit", exc_info=True)
                 return []
@@ -1465,7 +1486,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 narrative_read=narrative_read, update=update_direction,
                 written={"issues": issues, "checkErrors": check_errors,
                          "shotBudget": _shot_budget(direction, run, allocation_record)})
-            if found := story_review.repairable(review, direction):
+            if found := story_review.repairable(review, direction, english):
                 reply, split, repaired = await _editor_pass(
                     recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
                     provider_id=provider_id, model=model, api_key=api_key, **seeing, found=found,
@@ -1662,6 +1683,8 @@ async def process_rc3_direction(job_id: str) -> dict:
             # contradiction it wrote, or a camera side it needs and nobody chose, joins checkErrors (``FACT:…``); a
             # fact missing at Step 3 is a task there. The approval runs the check again, fresh.
             check_errors = await direction_fact_check(runs, project_id, run_id, job_id, check_errors, update_direction)
+        check_errors = await rc4_shot_agreement_service.after_direction(
+            runs, project_id, run_id, job_id, check_errors, update_direction)
         if settings.rc3_story_reasoning_enabled and not reviewed:
             # Production overhaul (2026-12-18): one Neon review of the whole plan, after 03, its editor and staging have
             # succeeded and the Direction is written. Advice only (critical issues show as review warnings); fail-open.

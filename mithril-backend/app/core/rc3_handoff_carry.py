@@ -79,7 +79,7 @@ _DOOR_WORD = re.compile(r"\bdoors?\b|문(?![가-힣])|현관", re.IGNORECASE)
 # tied to a door ("only"), "창밖" / "창문 밖" (outside the window). Removed before the rule reads.
 _NOT_A_PLACE = re.compile(
     r"\b(?:not|never|no longer)\s+(?:\w+\s+)?(?:outside|exterior|beyond)\b"
-    r"|\b(?:outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|its\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
+    r"|\b(?:outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|its\s+|her\s+|his\s+|their\s+|[\w-]+['’]s\s+)?"
     r"(?:[\w-]+\s+){0,2}?(?:windows?|walls?|view|glass|curtains?)\b"
     r"|\b(?:outside|exterior)\s+(?:walls?|world|light|noise|air|view|windows?)\b"
     r"|\b(?:facing|overlook(?:s|ing)?|look(?:s|ing)?\s+(?:out\s+)?(?:on|onto|over|at|toward|towards)|(?:with\s+)?(?:an?\s+)?"
@@ -90,9 +90,9 @@ _NOT_A_PLACE = re.compile(
 # the building, complex or block the place is in ("inside the apartment building", "inside the house's shared
 # building": T-2).
 _INSIDE = re.compile(
-    r"\binside\s+(?:of\s+)?(?:(?:the\s+)?[\w-]+'s\s+|the\s+|a\s+|an\s+|her\s+|his\s+|their\s+)?(?:[\w-]+\s+){0,1}?"
+    r"\binside\s+(?:of\s+)?(?:(?:the\s+)?[\w-]+['’]s\s+|the\s+|a\s+|an\s+|her\s+|his\s+|their\s+)?(?:[\w-]+\s+){0,1}?"
     r"(?:flat|apartment|house|home|unit|studio|dwelling|room|suite)\b"
-    r"(?!(?:'s)?\s+(?:[\w-]+\s+)?(?:building|complex|block|tower|estate)\b)|집\s*안|실내|방\s*안",
+    r"(?!(?:['’]s)?\s+(?:[\w-]+\s+)?(?:building|complex|block|tower|estate)\b)|집\s*안|실내|방\s*안",
     re.IGNORECASE)
 # A space outside the place's own door, the dwelling or the building.
 _DWELLING = (r"(?:front\s+door|main\s+door|entrance(?:\s+door)?|entry\s+door|apartment(?:\s+door)?|flat(?:\s+door)?"
@@ -103,11 +103,11 @@ _INNER_ROOM = frozenset({"bathroom", "bedroom", "kitchen", "closet", "toilet", "
 # Groups: the preposition, the words before the door or dwelling, the door or dwelling (T-1: a bare "beyond the door"
 # is only a hint).
 _ANCHORED = re.compile(
-    r"\b(outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?"
+    r"\b(outside|beyond)\s+(?:of\s+)?(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+['’]s\s+)?"
     rf"((?:[\w-]+\s+){{0,2}}?)({_DWELLING})\b",
     re.IGNORECASE)
 # T-1: "… of the study", "… of the guest bedroom" after the door: an inner room's door.
-_OF_ROOM = re.compile(r"\s+of\s+(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+'s\s+)?((?:[\w-]+\s+)?[\w-]+)")
+_OF_ROOM = re.compile(r"\s+of\s+(?:the\s+|a\s+|an\s+|her\s+|his\s+|their\s+|[\w-]+['’]s\s+)?((?:[\w-]+\s+)?[\w-]+)")
 # "현관 밖", "문 바깥", "집 밖에": outside that door or the dwelling (never 창문 밖, never an inner room's 방문 밖).
 _KO_OUTSIDE = re.compile(r"(?:현관문?|대문|(?<![창방])문|집|아파트)\s*(?:밖|바깥)")
 # The zone's own head noun (the last word of its first phrase) when it is a space outside the dwelling: a street, an

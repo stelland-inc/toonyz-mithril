@@ -636,7 +636,7 @@ def test_from_across_the_bench_the_foot_end_is_nearer():
 
 def test_an_end_behind_the_camera_names_neither_end():
     record = _l_builder()
-    lines = _frame(record, {"x": 3.2, "y": 0.3, "z": 1.6, "yaw": 85.0, "hfov": 90.0})
+    lines = _frame(record, {"x": 3.2, "y": 0.3, "z": 1.3, "yaw": 85.0, "hfov": 90.0})
     assert "long bench: in the bottom left of the frame" in lines
 
 

@@ -162,8 +162,11 @@ def _figure(person: dict[str, Any], pose: dict[str, Any],
     x, y = person["x"], person["y"]
     if person["lying"]:
         zone = next((z for z in record.get("zones") or [] if z.get("zoneId") == person.get("zoneId")), {})
-        ax, ay = zone.get("lyingAxis") or (0.0, 1.0)
+        how = wm.lies(record, person) if wm.planned(record) else None
+        ax, ay = how["way"] if how else zone.get("lyingAxis") or (0.0, 1.0)
         length, half_w = person["height"], 0.2
+        if how:  # the person is placed where the face and chest are; the sketch shows the whole of them
+            x, y = (how["head"][0] - ax * (length / 2 + 0.1), how["head"][1] - ay * (length / 2 + 0.1))
         nx, ny = -ay, ax
         z0, z1 = h - 0.25, h
         ends = [(x - ax * length / 2, y - ay * length / 2), (x + ax * length / 2, y + ay * length / 2)]

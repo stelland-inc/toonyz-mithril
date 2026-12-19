@@ -224,6 +224,11 @@ _DIRECTION = "_direction"  # the active record's key for the primed direction (`
 # states; what a screen shows; the parts of a thing that can be in a state.
 STATE_WORDS = frozenset({"ringing", "vibrating", "buzzing", "beeping", "chiming", "blaring", "flashing", "blinking",
                          "flickering"})
+# The same states as a sentence says them ("a phone that rings", "The phone screen flashes as the alarm rings"), as Korean
+# "울리고" and "번쩍이며" are read: only right after the thing, a part of it or "that"/"which" ("two gold rings" is none).
+FINITE_STATES = frozenset({"rings", "vibrates", "buzzes", "beeps", "chimes", "blares", "flashes", "blinks", "flickers"})
+SOUNDERS = frozenset({"phone", "smartphone", "cellphone", "telephone", "tablet", "pager", "intercom", "clock", "doorbell", "bell",
+                      "lamp", "it"})
 PART_STATE_WORDS = frozenset({"lit", "glowing", "sounding"})
 STATE_PAIRS = frozenset({("going", "off"), ("lit", "up"), ("lighting", "up"), ("lights", "up")})
 SHOW_WORDS = frozenset({"displaying", "showing"})
@@ -277,7 +282,7 @@ _TOKEN = re.compile(r"[A-Za-z][A-Za-z'’-]*|[,;()\[\]]|[^\sA-Za-z]")
 _SEPARATORS = ",;()[]"
 _CLOSING = {"(": ")", "[": "]"}
 _HANGUL = re.compile(r"[가-힣]")
-_KO_QUOTE = re.compile(r"'(?=[가-힣])|(?<=[가-힣])'")
+_KO_QUOTE = re.compile(r"'(?=[가-힣])|(?<=[가-힣])'(?!s\b)")  # "나린's phone": an English possessive
 # Fix pass 2 (N-1, both languages): the last word of a clause the cut changed must not be a modifier, a possessive, a
 # locative or a link ("그녀의", "낡은", "Mina's", "a phone on"); otherwise the item's head noun went and the text is kept.
 _KO_LOOSE = re.compile(r"(?:의|에서|에|와|과|을|를|은|는|던|이|가|중|있다|있는)$")
@@ -334,6 +339,11 @@ def _state_at(toks: list[tuple[str, int, int]], i: int) -> int | None:
         return i + 1
     if w in STATE_WORDS:
         return i
+    if w in FINITE_STATES:
+        j = i - 1
+        while j >= 0 and (_word(toks[j]) in _AUX or _word(toks[j]).endswith("ly")):
+            j -= 1
+        return i if j >= 0 and _word(toks[j]) in PARTS | SOUNDERS | {"that", "which"} else None
     if w in PART_STATE_WORDS:
         j = i - 1
         while j >= 0 and _word(toks[j]) in ("is", "are"):
@@ -485,6 +495,12 @@ def _settle_en(text: str) -> tuple[str, str | None, str | None]:
             head = head[:article.start()] + (article.group(0) if an is None else article.group(1) + ("n" if an else ""))
         out = f"{head} {tail}".strip()
         return out, phrase, None
+    if _word(toks[i]) in FINITE_STATES:
+        told = i - 1
+        while told > lo and (_word(toks[told]) in _AUX or _word(toks[told]).endswith("ly")):
+            told -= 1
+        if _word(toks[told]) not in ("that", "which"):  # a sentence of its own ("her phone rings"): cut, it would be broken
+            return text, None, text[toks[told][1]:toks[i][2]]
     last = _end_of_state(toks, i, end, hi)
     if last is None:
         return text, None, text[toks[i][1]:toks[min(end + 1, hi - 1)][2]]

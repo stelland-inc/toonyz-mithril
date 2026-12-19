@@ -707,9 +707,11 @@ def reply_errors(reply: Any, structured: bool = False) -> list[str]:
 
 # Audit P2.3 (VIS-19): garment families the card and the model's three garments are compared on.
 _GARMENTS = {
-    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "셔츠", "블라우스", "티셔츠",
+    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "sweatshirt", "tshirt", "pullover",
+            "shirts", "셔츠", "블라우스", "티셔츠",
             "니트", "스웨터", "후드"),
-    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "재킷", "자켓", "코트", "점퍼",
+    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "overcoat", "raincoat", "trenchcoat",
+              "재킷", "자켓", "코트", "점퍼",
               "가디건", "카디건"),
     "dress": ("dress", "gown", "원피스", "드레스"),
     "skirt": ("skirt", "치마", "스커트"),
@@ -997,6 +999,17 @@ def blocking_findings(
         return []
     return [f for f in check.get("findings") or [] if f.get("severity") == HARD and f.get("kind") in kinds
             and not (guard and f.get("likelySource") in UPSTREAM_SOURCES)]
+
+
+def story_broken(check: dict[str, Any] | None) -> str | None:
+    """The question a kept picture fails so plainly that the shots after it would go on from a wrong one: hard, answered
+    (never "unsure"), and critical to the story or one of the planned place's (a door, a landmark, a face kept hidden).
+    None when there is none."""
+    for f in (check or {}).get("findings") or []:
+        if f.get("severity") == HARD and not f.get("unsure") and (
+                f.get("kind") == "place_plan" or impact_of(f) == (STORY, CRITICAL)):
+            return str(f.get("question") or f.get("kind"))
+    return None
 
 
 def correction_block(corrections: list[str]) -> str:
