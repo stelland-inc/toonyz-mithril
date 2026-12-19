@@ -48,8 +48,10 @@ _GROWN_BEFORE = re.compile(r"(?:현재(?:의)?|지금(?:의)?|어른(?:이\s*된
 # it; somebody looked at, talked to or held is not.
 _SUBJECT = re.compile(r"^\s?(?:님|씨)?(?:이|가|은|는|도|만)(?![가-힣])")
 _FIGURE = re.compile(r"^(?:의|'s)\s+(?:[^\s.。,]+\s+){0,4}?(?:얼굴|옆얼굴|앞모습|옆모습|뒷모습|모습|전신|상반신|하반신|상체|어깨|뒤통수|등|가슴|가슴팍|머리|실루엣|"
-                     r"표정|입술|눈|눈동자|몸|face|profile|figure|silhouette|shoulders?|back|head|body|eyes|upper body|expression)(?![가-힣A-Za-z]{3})", re.I)
+                     r"표정|입술|눈|눈동자|몸|이목구비|측면|측후면|프로필|체구|체형|뒷머리|뒤태|머리칼|옆머리|윤곽|바스트|눈가|눈매|face|profile|figure|silhouette|shoulders?|back|head|body|eyes|upper body|expression)(?![가-힣A-Za-z]{3})", re.I)
 _PLACED = re.compile(r"^(?:을|를)\s*(?:,|(?:[^\s.。,]+\s+){0,3}?(?:배치|두고|두어|둔|둬|놓|담|세우|세워|앉히|앉혀|잡|포착|보여|채우|채워))")
+# "... Mina on the left, and at the right Jun ...": the name closes its own half of the sentence
+_THEN_A_SIDE = re.compile(r"^\s*(?:와|과|,)\s*(?:화면(?:의)?\s*)?(?:왼쪽|왼편|좌측|오른쪽|오른편|우측|중앙|가운데|상단|하단)")
 _ENDS = re.compile(r"^\s*(?:[.。,;)]|$)")
 _WITH = re.compile(r"^\s*(?:와|과|랑|하고|,|and|&)\s*")
 _EN_OBJECT = re.compile(r"\b(?:at|to|toward|towards|for|past|from|behind|beside|over|of|facing|watch(?:es|ing)?|see(?:s|ing)?|hug(?:s|ging)?|"
@@ -176,7 +178,8 @@ def placed(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str,
                 continue
             names = [(s, e, k) for s, e, k in mentions(clause, people)]
             groups = [(m.start(), m.end()) for m in _GROUP.finditer(clause)]
-            sides = [m for m in _SIDE.finditer(clause) if not _THING_SIDE.match(clause[m.end():]) and _of_the_picture(clause, m)]
+            sides = [m for m in _SIDE.finditer(clause) if not _THING_SIDE.match(clause[m.end():]) and (
+                _of_the_picture(clause, m) or any(re.fullmatch(r"(?:와|과)\s", clause[e:m.start()]) for _s, e, _k in names if e < m.start()))]
             placed_here = [(s, e, k) for s, e, k in names if _is_placed(clause, s, e, names)]
             for i, m in enumerate(sides):
                 until = sides[i + 1].start() if i + 1 < len(sides) else len(clause)
@@ -214,7 +217,7 @@ def _is_placed(clause: str, start: int, end: int, names: list[tuple[int, int, st
         if _EN_OBJECT.search(clause[:start]):
             return False
         return True
-    if _SUBJECT.match(rest) or _FIGURE.match(rest) or _PLACED.match(rest) or _ENDS.match(rest):
+    if _SUBJECT.match(rest) or _FIGURE.match(rest) or _PLACED.match(rest) or _ENDS.match(rest) or _THEN_A_SIDE.match(rest):
         return True
     joined = _WITH.match(rest)
     if joined:

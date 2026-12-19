@@ -75,6 +75,8 @@ BOTH = [{"entity_id": MINA, "screen": "left", "depth": "mid"}, {"entity_id": JUN
     ("미나는 화면 오른쪽, 준호는 화면 왼쪽.", {MINA: "right", JUN: "left"}),
     ("Mina stands on the right, and Jun stands on the left.", {MINA: "right", JUN: "left"}),
     ("화면 왼쪽에 미나가 서고, 오른쪽에 준호가 선다.", {MINA: "left", JUN: "right"}),
+    ("오른쪽 전경에 미나의 굳은 머리 윤곽이 걸치고, 왼쪽 중경에 준호의 또렷한 이목구비가 채워지는 구도.", {MINA: "right", JUN: "left"}),
+    ("우측에 멍하니 굳은 미나와 좌측에 문간을 꽉 채우고 선 준호의 단단한 체구가 대비된다.", {MINA: "right", JUN: "left"}),
     # a side of a thing, a direction of a look, somebody's hand: not where anybody is
     ("미나의 오른쪽 어깨 너머로 준호가 보인다.", {MINA: "left", JUN: "right"}),
     ("미나가 오른쪽으로 고개를 돌리고 준호가 듣는다.", {MINA: "left", JUN: "right"}),
