@@ -41,6 +41,7 @@ import type {
   Rc3VideoPlanJob,
 } from './types';
 import { singleClipVoice } from './types';
+import { listenToList, type ListCallback } from './liveList';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -88,15 +89,21 @@ export function sortRc3Runs(runs: Rc3Run[]): Rc3Run[] {
 
 export function subscribeToRc3Runs(
   projectId: string,
-  callback: (runs: Rc3Run[]) => void
+  callback: ListCallback<Rc3Run>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getRunsCollection(projectId), (snapshot) => {
-    callback(
-      sortRc3Runs(
-        snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
-      )
-    );
-  });
+  return listenToList(
+    getRunsCollection(projectId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Runs(
+          snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -268,17 +275,23 @@ export function sortRc3Directions(directions: Rc3Direction[]): Rc3Direction[] {
 export function subscribeToRc3Directions(
   projectId: string,
   runId: string,
-  callback: (directions: Rc3Direction[]) => void
+  callback: ListCallback<Rc3Direction>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getDirectionsCollection(projectId, runId), (snapshot) => {
-    callback(
-      sortRc3Directions(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
-        )
-      )
-    );
-  });
+  return listenToList(
+    getDirectionsCollection(projectId, runId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Directions(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
+          )
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -771,17 +784,23 @@ export function subscribeToRc3Storyboards(
   projectId: string,
   runId: string,
   directionId: string,
-  callback: (storyboards: Rc3Storyboard[]) => void
+  callback: ListCallback<Rc3Storyboard>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getStoryboardsCollection(projectId, runId, directionId), (snapshot) => {
-    callback(
-      sortRc3Storyboards(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
-        )
-      )
-    );
-  });
+  return listenToList(
+    getStoryboardsCollection(projectId, runId, directionId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Storyboards(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
+          )
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /** Frames of one storyboard in shot order (the doc field `order`). */
@@ -790,17 +809,20 @@ export function subscribeToRc3Frames(
   runId: string,
   directionId: string,
   storyboardId: string,
-  callback: (frames: Rc3Frame[]) => void
+  callback: ListCallback<Rc3Frame>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order')),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
         snapshot.docs.map((docSnapshot) =>
           toRc3Frame(docSnapshot.id, docSnapshot.data() as Partial<Rc3Frame>)
-        )
+        ),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1370,11 +1392,12 @@ export function subscribeToRc3VideoPlans(
   runId: string,
   directionId: string,
   storyboardId: string,
-  callback: (plans: Rc3VideoPlan[]) => void
+  callback: ListCallback<Rc3VideoPlan>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     getVideoPlansCollection(projectId, runId, directionId, storyboardId),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
         sortRc3VideoPlans(
           snapshot.docs.map((docSnapshot) =>
@@ -1386,9 +1409,11 @@ export function subscribeToRc3VideoPlans(
               docSnapshot.data() as Partial<Rc3VideoPlan>
             )
           )
-        )
+        ),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1399,17 +1424,18 @@ export function subscribeToRc3Clips(
   directionId: string,
   storyboardId: string,
   planId: string,
-  callback: (clips: Rc3Clip[]) => void
+  callback: ListCallback<Rc3Clip>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order')),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
-        )
+        snapshot.docs.map((docSnapshot) => toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1592,6 +1618,16 @@ export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boole
 }
 
 /**
+ * False when the clip opened on the last frame of the clip before it and that clip was made again since, so the two no
+ * longer meet. Nothing recorded, or that clip is gone: nothing to compare. Mirrors the backend's `chain_current`.
+ */
+export function isRc3ChainCurrent(clip: Rc3Clip, clips: Rc3Clip[]): boolean {
+  if (clip.frameMode !== 'chain' || !clip.chainedFromFrameKey) return true;
+  const now = clips.find((c) => c.shotId === clip.chainedFrom)?.lastFrameKey;
+  return !now || now === clip.chainedFromFrameKey;
+}
+
+/**
  * A clip counts only while its pinned frame image and prompt are still the current ones
  * (D9, #998 D3, #1026 S6): a redraw or a prompt edit makes it stale. With `live` (#1027 S12) the
  * sheets it rendered with and, when the clip recorded `spokenLine`, the line it said must also
@@ -1616,6 +1652,7 @@ export function isRc3ClipCurrent(
     return false;
   }
   if (!live) return true;
+  if (live.clips && !isRc3ChainCurrent(clip, live.clips)) return false;
   // #1037 D9: the text the clip rendered with must equal its shot's text now.
   if (live.sceneTexts && !rc3SceneTextCurrent(clip.sceneText, live.sceneTexts[clip.shotId])) return false;
   const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === clip.shotId);
@@ -1853,6 +1890,8 @@ export interface Rc3ClipLiveInputs {
   picks?: Record<string, string> | null;
   /** #1037 D9: each shot's on-screen texts now (`rc3SceneTextsForRun`); omitted = not compared. */
   sceneTexts?: Record<string, Rc3SceneTexts>;
+  /** The plan's clips now, for a clip that continues the one before it (`isRc3ChainCurrent`); omitted = not compared. */
+  clips?: Rc3Clip[];
 }
 
 const UNKNOWN_SPEAKER = '?';

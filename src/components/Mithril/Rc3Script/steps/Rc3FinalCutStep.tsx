@@ -9,6 +9,7 @@ import { Panel, WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Works
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { AudioQaLine } from '../components/AudioQaLine';
+import { ReadStateBox } from '../components/ReadStateBox';
 import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
 import type { ExportOptions } from '@/utils/video/exportSpec';
@@ -33,6 +34,7 @@ import type {
   Rc3TimelineEdit,
   Rc3VideoPlan,
 } from '../../services/firestore/types';
+import type { ReadState } from '../../services/firestore/liveList';
 import ExportDialog from '../../VideoTimeline/ExportDialog';
 import type { TimelineClip } from '../../VideoTimeline/mockClips';
 import VideoTimelineEditor from '../../VideoTimeline/VideoTimelineEditor';
@@ -285,6 +287,7 @@ function CutRow({
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
   const deliverable = cut.status === 'completed' && isRc3CutDeliverable(cut);
   const fact = 'rounded-full border border-line bg-white/[0.03] px-2.5 py-1';
+  const weakSeams = (cut.seams ?? []).filter((s) => s.weak);
   return (
     <div
       className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-line bg-surface-raised/40 px-4 py-3.5 text-sm"
@@ -332,7 +335,7 @@ function CutRow({
         <ApproveAsFinal cut={cut} foreseen={foreseen} onApprove={onApprove} />
       )}
       {/* What the export found in the sound */}
-      {cut.status === 'completed' && (cut.soundBed || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
+      {cut.status === 'completed' && (cut.soundBed || weakSeams.length > 0 || cut.jlCuts || cut.vocalLayer || cut.dialogueCheck || cut.loudness || cut.audioQa) && (
         <div className="flex basis-full flex-wrap items-center gap-1.5 text-xs">
           {cut.soundBed && (
             <span className={cn(fact, cut.soundBed.mixed ? 'text-ink-muted' : 'text-status-draft')} data-testid={`cut-sound-${cut.id}`}>
@@ -359,6 +362,11 @@ function CutRow({
                     l: cut.jlCuts.overlaps.filter((o) => o.kind === 'L').length,
                   })
                 : interpolate(t('rc3_cut_jl_unmixed'), { error: cut.jlCuts.error ?? '' })}
+            </span>
+          )}
+          {weakSeams.length > 0 && (
+            <span className={cn(fact, 'text-status-draft')} data-testid={`cut-seams-${cut.id}`}>
+              {interpolate(t('rc3_cut_seams_weak'), { shots: weakSeams.map((s) => `${s.after} → ${s.before}`).join(', ') })}
             </span>
           )}
           <AudioQaLine qa={cut.audioQa} testId={`cut-audio-qa-${cut.id}`} />
@@ -456,6 +464,7 @@ function FinalCut({
   // Handoff open item: captions are on unless the PD turns them off; the choice is kept on the plan (free to save).
   const [captionsChoice, setCaptionsChoice] = useState<boolean | null>(null);
   const [clips, setClips] = useState<Rc3Clip[] | null>(null);
+  const [clipsFailed, setClipsFailed] = useState(false);
   // Owner decision R3: the Voice Bible as it is now, read only when a draw carries a Voice Bible record.
   const voiceProfiles = useRc3VoiceProfiles(
     projectId,
@@ -469,7 +478,19 @@ function FinalCut({
 
   useEffect(() => {
     setClips(null);
-    return subscribeToRc3Clips(projectId, run.id, direction.id, storyboard.id, plan.id, setClips);
+    setClipsFailed(false);
+    return subscribeToRc3Clips(
+      projectId,
+      run.id,
+      direction.id,
+      storyboard.id,
+      plan.id,
+      // Before the answer the cut stays unread: an empty one would say no shot has a clip.
+      (read, answered) => {
+        if (answered !== false) setClips(read);
+      },
+      () => setClipsFailed(true)
+    );
   }, [projectId, run.id, direction.id, storyboard.id, plan.id]);
 
   // A cut finishing while this page is open is announced, never downloaded: since #1105 an export is a candidate until
@@ -535,6 +556,9 @@ function FinalCut({
   // Tracks this tab asked for: when one lands it is picked (D8). A track that lands for an
   // enabled plan with nothing picked is picked too, so a reload mid-job still ends picked.
   const pickWhenDone = useRef<Set<string>>(new Set());
+  // The first track of a film: making it is asking for music, so it is switched on as it lands (audit gap 10). Later
+  // ones only replace it, since the switch may have been turned off meanwhile.
+  const firstTrack = useRef<string | null>(null);
   const planMusic = useCallback(
     (fields: Parameters<typeof setRc3PlanMusic>[5]) =>
       setRc3PlanMusic(projectId, run.id, direction.id, storyboard.id, plan.id, fields),
@@ -546,7 +570,8 @@ function FinalCut({
       if (track.status === 'completed') {
         const current = planRef.current.music;
         if (pickWhenDone.current.delete(track.id) || (current?.enabled && !current.trackId)) {
-          void planMusic({ trackId: track.id });
+          const first = firstTrack.current === track.id;
+          void planMusic(first ? { trackId: track.id, enabled: true } : { trackId: track.id });
         }
       } else if (track.status === 'failed') {
         pickWhenDone.current.delete(track.id);
@@ -696,7 +721,7 @@ function FinalCut({
   );
 
   if (cut === null || visibleClips === null) {
-    return <div className="text-sm text-ink-subtle">…</div>;
+    return <ReadStateBox state={clipsFailed ? 'error' : 'loading'} loadingKey="rc3_read_loading" />;
   }
 
   const timelineClips = visibleClips;
@@ -707,6 +732,7 @@ function FinalCut({
     const response = await submitMusicJob({ lengthSec: rc3MusicLengthSec(timelineSec) });
     if (response.success && response.jobId) {
       pickWhenDone.current.add(response.jobId);
+      if (!musicTracks.some((track) => track.status === 'completed')) firstTrack.current = response.jobId;
     } else if (!saidNotNow(response.error)) {
       toast({ variant: 'destructive', title: t('rc3_music_submit_failed'), description: actionFailureText(response.error) });
     }
@@ -1061,6 +1087,7 @@ export default function Rc3FinalCutStep() {
   // the notice and the picker never give one number to two directions.
   const directionOptions = up.directions.map((d, i) => ({ id: d.id, label: `#${up.directionSeq?.[d.id] ?? i + 1}` }));
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
+  const [plansState, setPlansState] = useState<ReadState>('loading');
   const speakerVoices = useRc3SpeakerVoices(step.enabled ? step.projectId : null, up.run);
 
   const runId = up.run?.id ?? null;
@@ -1068,8 +1095,19 @@ export default function Rc3FinalCutStep() {
   const storyboardId = up.storyboard?.id ?? null;
   useEffect(() => {
     setPlans([]);
+    setPlansState('loading');
     if (!step.enabled || !step.projectId || !runId || !directionId || !storyboardId) return;
-    return subscribeToRc3VideoPlans(step.projectId, runId, directionId, storyboardId, setPlans);
+    return subscribeToRc3VideoPlans(
+      step.projectId,
+      runId,
+      directionId,
+      storyboardId,
+      (read, answered) => {
+        setPlans(read);
+        if (answered !== false) setPlansState('ready');
+      },
+      () => setPlansState('error')
+    );
   }, [step.enabled, step.projectId, runId, directionId, storyboardId]);
 
   if (!step.enabled) {
@@ -1090,6 +1128,7 @@ export default function Rc3FinalCutStep() {
           id: r.id,
           label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
         }))}
+        state={up.runsState}
         selectedId={up.run?.id ?? null}
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}
@@ -1101,6 +1140,7 @@ export default function Rc3FinalCutStep() {
           missingKey="rc3_step_approve_direction_first"
           options={directionOptions}
           notice={directionUnavailableNotice(up, directionOptions, t)}
+          state={up.directionsState}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}
@@ -1112,6 +1152,7 @@ export default function Rc3FinalCutStep() {
           labelKey="rc3_step_pick_storyboard"
           missingKey="rc3_step_approve_storyboard_first"
           options={up.storyboards.map((s, i) => ({ id: s.id, label: `#${i + 1}` }))}
+          state={up.storyboardsState}
           selectedId={up.storyboard?.id ?? null}
           onChange={(id) => step.setRc3Selection({ storyboardId: id })}
           approveStageId={step.stageIdOf('rc3-storyboard')}
@@ -1123,6 +1164,7 @@ export default function Rc3FinalCutStep() {
           labelKey="rc3_step_pick_video_plan"
           missingKey="rc3_step_make_video_first"
           options={plans.map((p, i) => ({ id: p.id, label: `#${i + 1}` }))}
+          state={plansState}
           selectedId={plan?.id ?? null}
           onChange={(id) => step.setRc3Selection({ planId: id })}
           approveStageId={step.stageIdOf('rc3-video')}

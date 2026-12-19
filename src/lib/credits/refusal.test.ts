@@ -79,6 +79,9 @@ describe('jobFailureText', () => {
     );
     expect(jobFailureText('deadline exceeded after 600s', 'en')).toMatch(/took too long/);
     expect(jobFailureText('KeyError: shot_facts', 'en')).toBe('This could not be finished. Try again.');
+    expect(jobFailureText('InvalidArgument: 400 Property step3Planning contains an invalid nested entity.', 'en')).toBe(
+      'This could not be finished. Try again.'
+    );
     expect(jobFailureText('failed', 'en')).toBe('This could not be finished. Try again.');
     expect(jobFailureText('The door is shut in this shot but open in the last one.', 'en')).toBe(
       'The door is shut in this shot but open in the last one.'
@@ -104,5 +107,17 @@ describe('actionFailureText (handoff §4.3)', () => {
     expect(actionFailureText('Unknown error', 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
     expect(actionFailureText(undefined, 'ko')).toBe(translate('error_action_failed_generic', 'ko'));
     expect(actionFailureText('This clip is already being made.', 'ko')).toBe('This clip is already being made.');
+  });
+});
+
+describe('heldFrameText', () => {
+  it('says in the page\'s words why a keyframe was held before it was paid for, and nothing for any other failure', async () => {
+    const { heldFrameText, jobFailureText } = await import('./refusal');
+    const held = 'FRAME_HELD_BEHIND_DOOR: Narin is behind the closed Studio Front Door in this shot.';
+    expect(heldFrameText(held, 'en')).toMatch(/door is closed in this shot/);
+    expect(heldFrameText(held, 'ko')).toMatch(/비용도 들지 않았어요/);
+    expect(jobFailureText('FRAME_HELD_DOOR_PICTURE: x', 'en')).toMatch(/opens on one side/);
+    expect(heldFrameText('RuntimeError: x', 'en')).toBeNull();
+    expect(heldFrameText(null, 'en')).toBeNull();
   });
 });

@@ -76,6 +76,19 @@ def reply_schema() -> dict[str, Any]:
     return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
+def request_schema() -> dict[str, Any]:
+    """The schema the model is sent: the reply's without its length bounds. With ``maxItems`` 20 on the issues Gemini
+    refused every review as "too many states for serving" (paid test 2026-12-19); the prompt still says at most 20, and
+    the reply is checked against ``reply_schema``."""
+
+    def loose(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {k: loose(v) for k, v in node.items() if k not in ("$schema", "maxItems", "minItems", "minLength")}
+        return [loose(v) for v in node] if isinstance(node, list) else node
+
+    return loose(reply_schema())
+
+
 ACTIVE_RC4_STORY_REASONING_PROMPT = PromptTemplate(
     id="rc4_story_reasoning",
     version="v1",

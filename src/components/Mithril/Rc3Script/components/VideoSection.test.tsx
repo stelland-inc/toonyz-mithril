@@ -306,6 +306,56 @@ describe('VideoSection', () => {
     await waitFor(() => expect(mockSubmitPlan).toHaveBeenCalledWith(12.5));
   });
 
+  it('keeps Build plan off until the plans are answered, and says when they cannot be read', () => {
+    let read: (p: Rc3VideoPlan[], answered?: boolean) => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    mockSubscribePlans.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, cb: typeof read, onError: typeof fail) => {
+        read = cb;
+        fail = onError;
+        return () => {};
+      }
+    );
+    renderSection();
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    const build = screen.getByText(t('rc3_video_build')).closest('button') as HTMLButtonElement;
+    for (const unanswered of [false, true]) {
+      if (unanswered) act(() => read([], false));
+      expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_video_loading'));
+      expect(screen.queryByText(t('rc3_video_none'))).toBeNull();
+      expect(build.disabled).toBe(true);
+    }
+    act(() => read([], true));
+    expect(screen.getByText(t('rc3_video_none'))).toBeTruthy();
+    expect(build.disabled).toBe(false);
+    act(() => fail(new Error('denied')));
+    expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+    expect(build.disabled).toBe(true);
+  });
+
+  it('keeps Generate off, and counts nothing to make, until the clips are answered', () => {
+    show([plan()]);
+    let read: (c: Rc3Clip[], answered?: boolean) => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    mockSubscribeClips.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, _plan: string, cb: typeof read, onError: typeof fail) => {
+        read = cb;
+        fail = onError;
+        return () => {};
+      }
+    );
+    renderSection();
+    const generate = () => screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement;
+    expect(generate().disabled).toBe(true);
+    expect(screen.queryByTestId('render-count')).toBeNull();
+    act(() => read([], true));
+    expect(generate().disabled).toBe(false);
+    expect(screen.getByTestId('render-count')).toBeTruthy();
+    act(() => fail(new Error('denied')));
+    expect(generate().disabled).toBe(true);
+    expect(screen.getByTestId('clips-unreadable').textContent).toBe(t('rc3_read_failed'));
+  });
+
   it('shows the Build plan refusal', async () => {
     mockSubmitPlan.mockResolvedValue({ success: false, error: 'must be approved' });
     renderSection();
@@ -658,6 +708,12 @@ describe('VideoSection', () => {
     );
   });
 
+  it('says when a continued shot went back to its approved picture (Steps 6-7 audit, gap 1)', () => {
+    show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'first_frame', frameModeReason: 'chain_drifted' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(`(${t('rc3_video_chain_drifted')})`);
+  });
+
   it('says which clip a chained clip continues from (batch 5)', () => {
     show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'chain', frameModeReason: null, chainedFrom: 'SH1' })]);
     renderSection();
@@ -665,6 +721,18 @@ describe('VideoSection', () => {
       `(${interpolate(t('rc3_video_chained_from'), { shot: 'SH1' })})`
     );
     expect(screen.getByTestId('sheets-not-sent-SH2')).toBeTruthy();
+  });
+
+  it('says when the clip it continues from was made again', () => {
+    const chained = { frameMode: 'chain' as const, chainedFrom: 'SH1', chainedFromFrameKey: 'sh1-a.last' };
+    show([plan()], [clip('SH1', { lastFrameKey: 'sh1-a.last' }), clip('SH2', chained)]);
+    const { unmount } = renderSection();
+    expect(screen.queryByTestId('clip-before-changed-SH2')).toBeNull();
+    unmount();
+    show([plan()], [clip('SH1', { lastFrameKey: 'sh1-b.last' }), clip('SH2', chained)]);
+    renderSection();
+    expect(screen.getByTestId('clip-before-changed-SH2').textContent).toBe(t('rc3_video_clip_before_changed'));
+    expect(screen.queryByTestId('clip-before-changed-SH1')).toBeNull();
   });
 
   it('lists what the clip checks found, or says they passed (batch 2)', () => {

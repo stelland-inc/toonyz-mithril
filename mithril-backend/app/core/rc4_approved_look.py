@@ -124,11 +124,13 @@ _MOST_FORMS = 4  # ``sent_ids`` tries every subset of at most this many carrying
 
 
 def model_text(text: Any) -> str | None:
-    """Question B: the form of a fact's text a model is sent (its ``LOOK_LANGUAGE`` form, every run of whitespace one
+    """Question B: the form of a fact's text a model is sent (its ``LOOK_LANGUAGE`` form, else its Korean form: the card
+    is what a person is drawn from, so a value the owner typed in Korean only is sent as typed rather than the whole
+    look dropped for the older description, owner decision 2026-12-19; every run of whitespace one
     space, so a line break can never split the one-line-per-character LOOK block or start a line of its own; review
     C06-R-L2), or None when the fact has none, or nothing but whitespace."""
-    value = text.get(LOOK_LANGUAGE) if isinstance(text, dict) else None
-    return (" ".join(value.split()) or None) if isinstance(value, str) else None
+    forms = [text.get(lang) for lang in (LOOK_LANGUAGE, "ko")] if isinstance(text, dict) else []
+    return next((said for value in forms if isinstance(value, str) and (said := " ".join(value.split()))), None)
 
 
 def scene_of(direction_doc: Any, shot_id: str) -> str | None:
@@ -370,6 +372,11 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
                                                    ("build", "build")) if parts.get(f)]
     out += [parts["marks"]] if parts.get("marks") else []  # PV12-F3: a phrase, never "marks …"
     return "; ".join(out + _wearing(parts))
+
+
+def worn(look: dict[str, Any]) -> str:
+    """The outfit an approved look says, in its own words; "" when it says none."""
+    return str((look.get("parts") or {}).get("outfit") or "")
 
 
 def _wearing(parts: dict[str, Any]) -> list[str]:

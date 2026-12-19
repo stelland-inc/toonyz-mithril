@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "rooms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "indoor",
+              "outdoor"
+            ]
+          },
+          "label": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ko": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ko",
+              "en"
+            ]
+          },
+          "size": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "w": {
+                "type": "number"
+              },
+              "d": {
+                "type": "number"
+              },
+              "h": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "w",
+              "d",
+              "h"
+            ]
+          },
+          "light": {
+            "type": "string"
+          },
+          "finishes": {
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "stated",
+              "guess"
+            ]
+          },
+          "quote": {
+            "type": "string"
+          },
+          "paragraph": {
+            "type": "string"
+          },
+          "things": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "ko": {
+                      "type": "string"
+                    },
+                    "en": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ko",
+                    "en"
+                  ]
+                },
+                "wall": {
+                  "enum": [
+                    "N",
+                    "E",
+                    "S",
+                    "W",
+                    "middle"
+                  ]
+                },
+                "along": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "d": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                },
+                "from_floor": {
+                  "type": "number"
+                },
+                "look": {
+                  "type": "string"
+                },
+                "category": {
+                  "enum": [
+                    "furniture",
+                    "structural",
+                    "window",
+                    "fixture",
+                    "light",
+                    "small"
+                  ]
+                },
+                "landmark": {
+                  "type": "boolean"
+                },
+                "basis": {
+                  "enum": [
+                    "stated",
+                    "guess"
+                  ]
+                },
+                "quote": {
+                  "type": "string"
+                },
+                "paragraph": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "wall",
+                "along",
+                "w",
+                "d",
+                "h",
+                "from_floor",
+                "look",
+                "category",
+                "landmark",
+                "basis",
+                "quote",
+                "paragraph"
+              ]
+            }
+          },
+          "spots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "near": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "near",
+                "words"
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "label",
+          "size",
+          "light",
+          "finishes",
+          "basis",
+          "quote",
+          "paragraph",
+          "things",
+          "spots"
+        ]
+      }
+    },
+    "openings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "door",
+              "archway",
+              "window"
+            ]
+          },
+          "label": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ko": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ko",
+              "en"
+            ]
+          },
+          "between": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wall": {
+            "enum": [
+              "N",
+              "E",
+              "S",
+              "W"
+            ]
+          },
+          "along": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          },
+          "hinge": {
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "opens_into": {
+            "type": "string"
+          },
+          "look": {
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "stated",
+              "guess"
+            ]
+          },
+          "quote": {
+            "type": "string"
+          },
+          "paragraph": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "between",
+          "wall",
+          "along",
+          "w",
+          "h",
+          "hinge",
+          "opens_into",
+          "look",
+          "basis",
+          "quote",
+          "paragraph"
+        ]
+      }
+    }
+  },
+  "required": [
+    "rooms",
+    "openings"
+  ]
+}

@@ -35,13 +35,11 @@ def test_a_project_without_a_series_keeps_its_records_under_itself(project):
     assert SC.root_of("p1", project) == "projects/p1"
 
 
-def test_a_project_that_names_a_series_would_keep_them_under_the_series():
-    assert SC.root_of("p1", {"seriesId": "s_1"}) == "series/s_1"
-
-
-@pytest.mark.parametrize("series", [7, True, ["s1"], {"id": "s1"}, "a/b", "__s__", " s1", "s" * 129, "시리즈"])
-def test_a_series_named_in_a_form_that_is_no_id_is_refused(series):
-    assert code_of(SC.root_of, "p1", {"seriesId": series}) == SC.SERIES_ID
+@pytest.mark.parametrize("series", ["s_1", 7, True, ["s1"], {"id": "s1"}, "a/b", "__s__", " s1", "s" * 129, "시리즈"])
+def test_a_project_of_a_series_keeps_its_own_records_whatever_its_series_says(series):
+    """Owner decision 2026-12-19 (in place of Q13's option D): each episode has its own cards. The series is written by the
+    browser, so it decides no root and refuses nothing."""
+    assert SC.root_of("p1", {"seriesId": series}) == "projects/p1"
 
 
 @pytest.mark.parametrize("project", [None, [], "p1", 0])
@@ -134,14 +132,12 @@ def test_a_pin_of_another_root_is_refused():
     assert code_of(SC.scope_writes, "projects/p1", {}, other, by=OWNER, at=AT) == SC.SCOPE_MOVED
 
 
-def test_a_project_that_joined_a_series_has_no_root_while_the_gate_is_closed():
-    for pin in (None, _pin()):
-        assert code_of(SC.scope_of, "projects/p1", {"seriesId": "s1"}, pin) == SC.SERIES_GATE_CLOSED
-
-
-def test_with_the_gate_open_a_project_that_joined_a_series_is_moved_never_followed(monkeypatch):
-    monkeypatch.setattr(SC, "SERIES_GATE_OPEN", True)
-    assert code_of(SC.scope_of, "projects/p1", {"seriesId": "s1"}, _pin()) == SC.SCOPE_MOVED
+@pytest.mark.parametrize("gate", [False, True])
+def test_a_project_that_joined_a_series_keeps_its_records_where_they_are(monkeypatch, gate):
+    monkeypatch.setattr(SC, "SERIES_GATE_OPEN", gate)
+    assert SC.scope_of("projects/p1", {"seriesId": "s1"}, None) is None
+    assert SC.scope_of("projects/p1", {"seriesId": "s1"}, _pin()) == "p1"
+    assert code_of(SC.scope_of, "projects/p1", {"seriesId": "s1"}, _pin(root="series/s1")) == SC.SCOPE_MOVED
 
 
 def test_the_project_must_be_there_whatever_its_pin_says():
@@ -193,9 +189,7 @@ def test_a_series_root_is_refused_before_anything_is_read():
 
 
 @pytest.mark.parametrize(("project", "pin", "code"), [
-    ({"seriesId": "s1"}, None, SC.SERIES_GATE_CLOSED),
-    ({"seriesId": "s1"}, "ours", SC.SERIES_GATE_CLOSED),
-    ({"seriesId": 3}, None, SC.SERIES_ID),
+    ({"seriesId": "s1"}, "another root", SC.SCOPE_MOVED),
     (None, None, SC.NO_PROJECT),
     ({}, "another root", SC.SCOPE_MOVED),
     ({}, "not a pin", SC.PIN_STORED),
@@ -229,7 +223,7 @@ def test_a_record_is_read_for_a_page_only_where_its_project_keeps_it():
     assert run(store.read_record(db.root, KEY)).exists
     assert code_of(run, store.read_record("series/s1", KEY)) == SC.SERIES_GATE_CLOSED
     client.docs["projects/p1"] = {"seriesId": "s1"}
-    assert code_of(run, store.read_record(db.root, KEY)) == SC.SERIES_GATE_CLOSED
+    assert run(store.read_record(db.root, KEY)).exists  # an episode of a series keeps its own cards
     client.docs["projects/p1"] = {}
     client.docs[PIN] = _pin(root="projects/p9")
     assert code_of(run, store.read_record(db.root, KEY)) == SC.SCOPE_MOVED

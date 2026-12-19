@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PicturePin, PinCrops } from '@/lib/rc4/picturePins';
 import { FakeStep3Store, ageState, fact, person } from './step3RecordsFake.testkit';
 import { personViews, type PersonView } from './step3Records';
-import { approvalWaits, approvedLookCount, lookTodos, newerApprovedVersion } from './step3Downstream';
+import { approvalWaits, approvedLookCount, lookTodos, newerApprovedVersion, sheetOfOtherVersion } from './step3Downstream';
 
 /** CC-14: which approved looks still need the writer, and when a sheet was drawn from an older approved version. */
 
@@ -121,5 +121,44 @@ describe('newerApprovedVersion', () => {
     expect(newerApprovedVersion(records, from('chr_a', 1.5))).toBeNull();
     expect(newerApprovedVersion(records, from('chr_a', Number.NaN))).toBeNull();
     expect(newerApprovedVersion([{ recordKey: 'chr_a', readable: true, approvedVersion: 2.5 }], from('chr_a', 1))).toBeNull();
+  });
+});
+
+describe('a version and its sheet (G2)', () => {
+  const short = { ...ageState('st_short', null, {}, null), kind: 'condition' as const, modifies: 'st_adult', label: { ko: '짧은 머리', en: 'Short hair' } };
+  const withVersion = (sheet: string | null = null) => {
+    const store = new FakeStep3Store('u1');
+    store.add(
+      person('chr_mira', { ko: '미라', en: 'Mira' }, [
+        ageState('st_adult', 'adult', look(), 'card_a'),
+        { ...short, sheet: sheet ? { cardId: sheet } : null },
+      ]),
+      { approved: true }
+    );
+    return [store.pageRecord('chr_mira')];
+  };
+  const cast = (...stateKeys: string[]) => ({ scenes: [{ sceneId: 'SC1', number: 1, cast: [{ recordKey: 'chr_mira', stateKeys }] }] });
+  const from = (stateKey: string | null, recordKey = 'chr_mira') => ({ recordKey, stateKey });
+
+  it('takes the picture of the age it changes', () => {
+    const views = personViews(withVersion());
+    const pins = [pin('st_adult', pictures.card_a), pin('st_short', pictures.card_a)];
+    expect(brief(lookTodos(views, pins, pictureOf, false))).toEqual([]);
+  });
+
+  it('flags a picture of another version than the episode uses', () => {
+    const found = sheetOfOtherVersion(withVersion(), cast('st_short'), 'card_a', from('st_adult'));
+    expect([found?.used.stateKey, found?.drawn?.stateKey]).toEqual(['st_short', 'st_adult']);
+    expect(sheetOfOtherVersion(withVersion(), cast('st_short'), 'card_a', null)).toMatchObject({ used: { stateKey: 'st_short' }, drawn: null });
+    expect(sheetOfOtherVersion(withVersion(), cast('st_adult'), 'card_a', from('st_short'))?.used.stateKey).toBe('st_adult');
+  });
+
+  it('says nothing for the version the episode uses, another card, or a person not in it', () => {
+    expect(sheetOfOtherVersion(withVersion(), cast('st_short'), 'card_a', from('st_short'))).toBeNull();
+    expect(sheetOfOtherVersion(withVersion(), cast('st_adult', 'st_short'), 'card_a', from('st_adult'))).toBeNull();
+    expect(sheetOfOtherVersion(withVersion(), cast('st_adult'), 'card_a', null)).toBeNull();
+    expect(sheetOfOtherVersion(withVersion('card_s'), cast('st_short'), 'card_a', from('st_adult'))).toBeNull();
+    expect(sheetOfOtherVersion(withVersion(), cast(), 'card_a', from('st_adult'))).toBeNull();
+    expect(sheetOfOtherVersion(withVersion(), null, 'card_a', from('st_adult'))).toBeNull();
   });
 });

@@ -30,7 +30,7 @@ from app.models.job import (
     Rc3FramesReadinessRequest,
     Rc3FramesStartRequest,
 )
-from app.services import rc3_keyframe_start, rc4_step3_staleness
+from app.services import rc3_keyframe_start, rc4_cast_gate, rc4_step3_staleness
 from app.services.firestore import (
     Rc3StoryboardRefused,
     get_job_queue_service,
@@ -105,7 +105,7 @@ async def submit_rc3_frame_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
-    if get_settings().rc4_fact_gate_enabled:
+    if get_settings().rc4_fact_gate_enabled or rc4_cast_gate.enabled():
         try:
             await rc3_keyframe_start.refuse_held(get_rc3_run_service(), request.project_id, request.run_id,
                                                  request.direction_id, request.storyboard_id, request.shot_id)

@@ -28,6 +28,8 @@ import {
   subscribeToRc3Storyboards,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
+import type { ReadState } from "../../services/firestore/liveList";
+import { ReadStateBox } from "./ReadStateBox";
 import type {
   Rc3AssetSource,
   Rc3Direction,
@@ -84,6 +86,7 @@ import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from 
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
+import { PromptSources, type Rc3PromptSource } from "./PromptSources";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
@@ -111,6 +114,7 @@ const FRAME_STATUS_KEYS: Record<Rc3FrameStatus, TranslationKey> = {
 };
 
 const STYLE_SOURCE_KEYS: Record<Rc3ImageSettings["stylePromptSource"], TranslationKey> = {
+  project: "rc3_storyboard_source_project",
   imageGen: "rc3_storyboard_source_imageGen",
   brief: "rc3_storyboard_source_brief",
 };
@@ -131,6 +135,8 @@ function approvedAtLabel(frame: Rc3Frame): string {
 }
 
 interface FrameCardProps {
+  /** Where each part of the shot's next picture comes from (Step 3, Step 4), and what still waits for a yes. */
+  sources?: Rc3PromptSource[];
   storyboardFrame: Rc3StoryboardFrame;
   frame: Rc3Frame | undefined;
   storyboard: Rc3Storyboard;
@@ -198,6 +204,7 @@ const isFrameBusy = (frame: Rc3Frame | undefined, lostJobId?: string): boolean =
   !(lostJobId && frame?.jobId === lostJobId);
 
 function FrameCard({
+  sources,
   storyboardFrame,
   frame,
   storyboard,
@@ -230,7 +237,7 @@ function FrameCard({
   onAcceptFacts,
   sceneFrames = [],
 }: FrameCardProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -346,16 +353,11 @@ function FrameCard({
                 <span className="text-status-failed">
                   {frame.factGate?.status === "hold"
                     ? t("rc3_fact_frame_held")
-                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
+                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : jobFailureText(frame.error, language)}
                 </span>
               ) : (
                 statusText
               )}
-            </div>
-          )}
-          {frame?.imageUrl && status === "failed" && frame.error && frame.factGate?.status !== "hold" && (
-            <div className="text-sm text-status-failed">
-              {frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
             </div>
           )}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}
@@ -392,6 +394,8 @@ function FrameCard({
             </p>
           )}
         </div>
+
+        <PromptSources sources={sources} shotId={shotId} />
 
         {/* The redraws, then the decision */}
         <div className="space-y-2.5">
@@ -1080,9 +1084,8 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
           )}
           {storyboard.error && (
             <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2.5 text-sm text-status-failed">
-              <span className="font-semibold">{t("rc3_script_error")}</span>
-              {storyboard.error.stage ? <span className="font-mono text-xs"> ({storyboard.error.stage})</span> : null}:{" "}
-              {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : storyboard.error.message}
+              <span className="font-semibold" title={[storyboard.error.stage, storyboard.error.message].filter(Boolean).join(": ")}>{t("rc3_script_error")}</span>{": "}
+              {storyboard.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : jobFailureText(storyboard.error.message)}
             </div>
           )}
           <FactGateTasks gate={factGate} onOpenShot={showGrid ? setOpenShotId : undefined} />
@@ -1263,6 +1266,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onHold={onHold(storyboardFrame.shot_id)}
+                  sources={keyframes.readiness?.shots.find((shot) => shot.shotId === storyboardFrame.shot_id)?.sources}
                   onApprove={handleApprove}
                   shotReasons={reasonsApi.of(frameOf(storyboardFrame.shot_id))}
                   approveStartsPlan={startsPlanFor(storyboardFrame.shot_id)}
@@ -1401,6 +1405,8 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
   const config = useRc3Config();
   const perShotCurrency = Boolean(config?.perShotCurrency);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
+  // Whether `storyboards` is the answer: before it, an empty list is not "none", and making one could pay twice.
+  const [readState, setReadState] = useState<ReadState>("loading");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -1408,8 +1414,18 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
 
   useEffect(() => {
     setStoryboards([]);
+    setReadState("loading");
     setSelectedId(null);
-    return subscribeToRc3Storyboards(projectId, run.id, direction.id, setStoryboards);
+    return subscribeToRc3Storyboards(
+      projectId,
+      run.id,
+      direction.id,
+      (read, answered) => {
+        setStoryboards(read);
+        if (answered !== false) setReadState("ready");
+      },
+      () => setReadState("error")
+    );
   }, [projectId, run.id, direction.id]);
 
   const handleJobUpdate = useCallback((update: Rc3StoryboardJobUpdate) => {
@@ -1443,7 +1459,10 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
   // #1027 S8: a shot that shows a beat note blocks the storyboard run (the audit put S3 above 30%).
   const beatNoteShots = rc3BeatsChanged(direction, run.script);
   const canRun =
-    !submitting && !storyboards.some((storyboard) => storyboard.status === "running") && beatNoteShots.length === 0;
+    readState === "ready" &&
+    !submitting &&
+    !storyboards.some((storyboard) => storyboard.status === "running") &&
+    beatNoteShots.length === 0;
 
   const handleRun = async (continueWithHeld = false) => {
     setSubmitting(true);
@@ -1527,12 +1546,25 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
         </p>
       )}
 
+      {(storyboards.length === 0 || readState === "error") && <ReadStateBox state={readState} loadingKey="rc3_storyboard_loading" />}
       {storyboards.length === 0 ? (
-        <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
-          <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
-            <LayoutGrid />
-          </span>
-          <p className="max-w-sm text-sm text-ink-muted">{t("rc3_storyboard_none")}</p>
+        readState === "ready" && (
+          <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
+            <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+              <LayoutGrid />
+            </span>
+            <p className="max-w-sm text-sm text-ink-muted">{t("rc3_storyboard_none")}</p>
+          </div>
+        )
+      ) : running ? (
+        <div
+          role="status"
+          className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong bg-white/[0.015] text-center"
+          data-testid="storyboard-waiting"
+        >
+          <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong motion-reduce:animate-none" />
+          <p className="text-sm text-ink-muted">{t("rc3_storyboard_running")}</p>
+          <p className="text-xs text-ink-subtle">{t("rc3_wait_can_leave")}</p>
         </div>
       ) : (
         selected && (

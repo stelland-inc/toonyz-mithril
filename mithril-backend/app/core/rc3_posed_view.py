@@ -26,6 +26,8 @@ HFOV_RANGE, PITCH_RANGE, HEIGHT_RANGE = (30.0, 100.0), (-30.0, 30.0), (0.3, 2.2)
 STATES = ("closed", "ajar", "open")
 GUIDE_LABEL = "the draft to finish: flat blocks, already in the right camera"
 LOOK_LABEL = "the place's look, seen from a different camera"
+SAME, NEXT, NONE = "same", "next", "none"  # what image 2 shows: this place, the place next to it, or there is none
+NEXT_LABEL = "the place on the other side of the door: only for the style and the door itself"
 _PROPOSED = "posed_view"
 _INSET, _STEP, _TURN = 0.15, 0.25, 15  # candidate cameras: this far from a wall, this far apart (m), this turn (degrees)
 _SIDE = 0.9
@@ -79,13 +81,14 @@ def checked_doors(record: dict[str, Any], doors: Any) -> dict[str, str]:
     return {**known, **asked}
 
 
-def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None) -> dict[str, Any]:
+def plan(record: dict[str, Any], room_id: str, pose: Any, doors: Any = None, *, film_set: bool = False) -> dict[str, Any]:
     """The empty place from one camera, in the shape ``rc3_world_guide.render`` and the WORLD words read. ``pose`` is
     the camera asked for; ``camera`` is where the picture is drawn from: the same, or straight back from it through the
-    wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show."""
+    wall behind (``stage``, the layout with that wall moved back) when the wall it looks at is too near to show.
+    ``film_set`` (the place plan's own two pictures): what stands behind that wall, or hangs on it, goes with it."""
     at, states = checked_pose(record, room_id, pose), checked_doors(record, doors)
-    stage, camera, back = _stepped_back(record, room_id, at)
-    return {"pose": {**at, **({"back": round(back, 3)} if back else {})}, "camera": {**camera, "room": room_id},
+    stage, camera, back = _stepped_back(record, room_id, at, film_set=film_set)
+    return {"pose": {**at, **({"back": round(back, 3), **({"filmSet": True} if film_set else {})} if back else {})}, "camera": {**camera, "room": room_id},
             "doors": states, "placed": {}, "stage": stage,
             "view": wm.view(stage, camera, {}, states, ASPECT, _SMALL)}
 
@@ -106,8 +109,8 @@ def _reach(polygon: list[list[float]], at: dict[str, float], yaw: float) -> tupl
     return best
 
 
-def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], step: float | None = None
-                  ) -> tuple[dict[str, Any], dict[str, float], float]:
+def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], step: float | None = None, *,
+                  film_set: bool = False) -> tuple[dict[str, Any], dict[str, float], float]:
     """``(layout, camera, how far back)`` to draw from: unchanged (0) unless the wall ahead is nearer than ``_NEAR``.
     Then the camera goes straight back until it is ``_FULL`` away, and the wall behind it goes with it: everything the
     asked camera sees stays exactly where the approved layout has it, and the side walls show what they hold. ``step``:
@@ -115,7 +118,9 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
 
     Only where that is true: the camera looks nearly square to the wall behind it, that wall's neighbours run straight
     back, the way back is free of the room's own walls and of other rooms, and nothing that stood behind the asked camera
-    would stand in the picture. Otherwise unchanged."""
+    would stand in the picture. Otherwise unchanged. With ``film_set`` the rooms on that way back and everything behind the
+    asked camera are taken away instead, as on a film set: a narrow corridor has a room on one side and a window on the
+    other, so neither of its walls could be shown without it."""
     room = next(r for r in record["rooms"] if r["roomId"] == room_id)
     polygon = [[float(x), float(y)] for x, y in room["polygon"]]
     stay = (record, at, 0.0)
@@ -146,8 +151,8 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
     own = any(wm.point_in_polygon((ax + tx * length * (i + 0.5) / across + nx * out * (k + 0.5) / deep,
                                    ay + ty * length * (i + 0.5) / across + ny * out * (k + 0.5) / deep), polygon)
               for i in range(across) for k in range(deep))
-    if own or not wm.point_in_polygon((camera["x"], camera["y"]), moved) or any(
-            _overlap(strip, r["polygon"]) for r in record["rooms"] if r["roomId"] != room_id):
+    way = {r["roomId"] for r in record["rooms"] if r["roomId"] != room_id and _overlap(strip, r["polygon"])}
+    if own or not wm.point_in_polygon((camera["x"], camera["y"]), moved) or (way and not film_set):
         return stay
 
     def on_the_wall(span: list[Any]) -> bool:
@@ -161,10 +166,12 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
 
     gone = {o["objectId"] for o in record.get("objects") or [] if o["room"] == room_id and behind_it(o)
             and not o.get("doorOf")}
+    gone |= {o["objectId"] for o in record.get("objects") or [] if o["room"] in way}
     stage = {**record,
-             "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"]],
-             "openings": [o for o in record.get("openings") or [] if room_id not in o["rooms"] or not on_the_wall(o["span"])]}
-    if any(it["id"] in gone for it in wm.view(stage, camera, {}, {}, ASPECT)["items"]):
+             "rooms": [{**r, "polygon": moved} if r["roomId"] == room_id else r for r in record["rooms"] if r["roomId"] not in way],
+             "openings": [o for o in record.get("openings") or [] if not way & set(o["rooms"])
+                          and (room_id not in o["rooms"] or not on_the_wall(o["span"]))]}
+    if not film_set and any(it["id"] in gone for it in wm.view(stage, camera, {}, {}, ASPECT)["items"]):
         return stay
     return {**stage, "objects": [o for o in record.get("objects") or [] if o["objectId"] not in gone]}, camera, step
 
@@ -172,7 +179,8 @@ def _stepped_back(record: dict[str, Any], room_id: str, at: dict[str, float], st
 def drawn_from(record: dict[str, Any], room_id: str, pose: dict[str, float]) -> tuple[dict[str, Any], dict[str, float]]:
     """``(layout, camera)`` a stored picture of this layout was drawn from (``pose["back"]``, as ``posed_request`` keeps
     it); the pose itself where the layout no longer allows it."""
-    stage, camera, _ = _stepped_back(record, room_id, {k: v for k, v in pose.items() if k != "back"}, pose["back"])
+    stage, camera, _ = _stepped_back(record, room_id, {k: v for k, v in pose.items() if k not in ("back", "filmSet")},
+                                     pose["back"], film_set=bool(pose.get("filmSet")))
     return stage, camera
 
 
@@ -190,6 +198,13 @@ def guide(record: dict[str, Any], view_plan: dict[str, Any]) -> bytes:
     return rc3_world_guide.render(view_plan.get("stage") or record, view_plan, GUIDE_SIZE)
 
 
+def _handle(record: dict[str, Any], opening_id: str, view_plan: dict[str, Any]) -> str:
+    """The side a planned door's handle and hinges are on, which nothing in the draft shows."""
+    o = next((o for o in (view_plan.get("stage") or record).get("openings") or [] if o["openingId"] == opening_id), None)
+    side = handle_words(record, o, view_plan["camera"]) if o and wm.planned(record) else None
+    return f"; its handle is on the {side.upper()}, its hinges on the {'left' if side == 'right' else 'right'}" if side else ""
+
+
 def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str], list[str]]:
     """``(in view left to right, not in view)``: the camera's room's fixed things, each door once. One that the draft
     shows as a speck is in neither: the words never deny what image 1 shows."""
@@ -200,8 +215,11 @@ def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str
     for it in view_plan["view"]["items"]:
         if it["kind"] == "opening":
             state = it["state"]
-            inside.append(f"{it['label']} (a doorway, {state})" if _is_arch(record, it["id"]) else
-                          f"{it['label']} (a door, {state})")
+            # how a planned door looks (``look``, only in a place plan's record), so both its sides are drawn the same
+            look = next((str(o.get("look") or "") for o in record.get("openings") or [] if o["openingId"] == it["id"]), "")
+            made = f"; {look}" if look else ""
+            inside.append(f"{it['label']} (a doorway, {state}{made})" if _is_arch(record, it["id"]) else
+                          f"{it['label']} (a door, {state}{made}{_handle(record, it['id'], view_plan)})")
         elif not it.get("doorOf"):
             obj = next(o for o in record["objects"] if o["objectId"] == it["id"])
             words = [wm.object_words(record, obj) if obj.get("size") else "", str(obj.get("look") or "")]
@@ -214,6 +232,17 @@ def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str
         if o["room"] == room and not o.get("doorOf") and o["objectId"] not in seen:
             outside.append(str(o.get("label") or "object"))
     return inside, outside
+
+
+_LOOKS = {
+    SAME: "IMAGE 2 IS THE LOOK ONLY: the same place from a DIFFERENT camera. Take from it the materials, the colours, "
+          "the light and the drawing style, and how the things named below are made. Do not take its camera, its "
+          "composition, or anything it shows that is not named below.",
+    NEXT: "IMAGE 2 IS THE PLACE ON THE OTHER SIDE OF THE DOOR. Take from it only the drawing style and how the door "
+          "between the two places is made (its colour, its handle). Never its walls, its light, its furniture or its "
+          "camera: this is another place.",
+    NONE: "",
+}
 
 
 def _is_arch(record: dict[str, Any], opening_id: str) -> bool:
@@ -259,27 +288,110 @@ def follows(guide_png: bytes, picture: bytes) -> float:
     return round(float((best > 12).mean()), 2)
 
 
+HANDLE_HEIGHT = (0.8, 1.25)  # metres above the floor: where a door's handle or keypad is
+HANDLE_CLEAR = 1.6  # the side with the handle has at least this many times the detail of the other
+
+
+def handle_side(picture: bytes, box: list[int], height: float) -> str | None:
+    """Which side of a closed door its handle is on in a drawn picture (``box``: the doorway; ``height`` in metres), or None
+    when neither side clearly has one. A door's leaf is flat but for its handle. Pure pixels, no model."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(io.BytesIO(picture)) as image:
+        a = np.asarray(image.convert("L"), dtype=float)
+    x0, y0, x1, y1 = box
+    wide, tall = x1 - x0, y1 - y0
+    if wide < 30 or tall < 60:
+        return None
+    rows = a[int(y1 - tall * HANDLE_HEIGHT[1] / height):int(y1 - tall * HANDLE_HEIGHT[0] / height)]
+
+    def detail(low: float, high: float) -> float:
+        part = rows[:, int(x0 + wide * low):int(x0 + wide * high)]
+        # across the rows only: the frame and the leaf's edge are upright lines and change nothing from row to row
+        return float(np.abs(np.diff(part, axis=0)).mean()) if part.size and part.shape[0] > 2 else 0.0
+
+    left, right = detail(0.06, 0.38), detail(0.62, 0.94)
+    if max(left, right) < 0.5:
+        return None
+    return "left" if left > right * HANDLE_CLEAR else "right" if right > left * HANDLE_CLEAR else None
+
+
+def door_colour(picture: bytes, box: list[int]) -> str:
+    """The colour a door is drawn in, in plain words ("light warm grey"): the middle of its leaf, above the handle."""
+    import colorsys
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    x0, y0, x1, y1 = box
+    wide, tall = x1 - x0, y1 - y0
+    with Image.open(io.BytesIO(picture)) as image:
+        a = np.asarray(image.convert("RGB").crop((int(x0 + wide * 0.3), int(y0 + tall * 0.2), int(x0 + wide * 0.7),
+                                                  int(y0 + tall * 0.5))), dtype=float)
+    r, g, b = (float(v) for v in np.median(a.reshape(-1, 3), axis=0) / 255)
+    hue, light, full = colorsys.rgb_to_hls(r, g, b)
+    chroma = max(r, g, b) - min(r, g, b)
+    depth = "dark" if light < 0.35 else "mid" if light < 0.6 else "light"
+    if chroma < 0.16:
+        tone = "warm " if r - b > 0.025 else "cool " if b - r > 0.025 else ""
+        return "white" if light > 0.93 else "black" if light < 0.12 else f"{depth} {tone}grey"
+    names = ((15, "red"), (40, "brown" if light < 0.55 else "beige"), (70, "yellow"), (165, "green"), (255, "blue"),
+             (290, "purple"), (345, "pink"), (361, "red"))
+    return f"{depth} {next(n for top, n in names if hue * 360 < top)}"
+
+
+def doors_drawn(record: dict[str, Any], view_plan: dict[str, Any], picture: bytes, boxes: dict[str, list[int]]
+                ) -> dict[str, dict[str, Any]]:
+    """``{door: {handle, agrees, colour}}`` for each closed door wholly in a drawn picture: the side its handle is on (when
+    it can be told), its colour, and whether the handle is away from the plan's hinges. Two pictures of one door had it
+    open on the side the plan has its hinges, so a shot's words said left and its picture said right (S04_SH04 of the
+    2026-12-19 paid test)."""
+    out: dict[str, dict[str, Any]] = {}
+    stage = view_plan.get("stage") or record
+    for it in view_plan["view"]["items"]:
+        o = next((o for o in stage.get("openings") or [] if o["openingId"] == it["id"]), None) if it["kind"] == "opening" else None
+        b = it.get("box") or {}
+        if not o or o.get("kind") != "door" or not o.get("hinge") or it["state"] != "closed" or it["id"] not in boxes \
+                or b["u0"] < 0 or b["u1"] > 1:
+            continue
+        side = handle_side(picture, boxes[it["id"]], float(o.get("height") or 2.1))
+        hinge = handle_words(stage, o, view_plan["camera"])
+        out[it["id"]] = {"colour": door_colour(picture, boxes[it["id"]]),
+                         **({"handle": side, "agrees": side == hinge} if side and hinge else {})}
+    return out
+
+
+def handle_words(record: dict[str, Any], o: dict[str, Any], camera: dict[str, Any]) -> str | None:
+    """The side of a door its handle is on as this camera sees it: across from its hinges."""
+    said = wm.door_words(record, o, wm.pose_of(camera), camera.get("room"))
+    return "right" if f"{wm.HINGED} left edge" in said else "left" if f"{wm.HINGED} right edge" in said else None
+
+
 def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = "", finishes: str = "",
-           description: str = "") -> str:
+           description: str = "", look: str = SAME) -> str:
     """The words sent with image 1 (the layout) and image 2 (the look). Every statement about the place is read from
     the approved record; ``description`` is the person's own note and never overrules the layout."""
     cam = view_plan["camera"]
     room = next(r for r in record["rooms"] if r["roomId"] == cam["room"])
     inside, outside = _things(record, view_plan)
+    open_air = room.get("kind") == "outdoor"
     lines = [f"{style.rstrip('.')}." if style.strip() else "",
              f"Finish image 1: the draft of one background picture, the empty {room['label']}.",
              "IMAGE 1 IS THE DRAFT TO FINISH: flat grey blocks, already in the right camera. Paint over it and keep its "
-             "composition: every line of image 1 (where walls meet, the edge of the ceiling, the sides of each door and "
-             "piece of furniture) stays at the same place in the frame and at the same size, cut off by the frame where "
+             "composition: every line of image 1 " + ("(the horizon and the outline of each thing)" if open_air else
+             "(where walls meet, the edge of the ceiling, the sides of each door and piece of furniture)") + " stays at the same place in the frame and at the same size, cut off by the frame where "
              "image 1 cuts it off. Replace its greys and outlines with finished surfaces.",
-             "IMAGE 2 IS THE LOOK ONLY: the same place from a DIFFERENT camera. Take from it the materials, the colours, "
-             "the light and the drawing style, and how the things named below are made. Do not take its camera, its "
-             "composition, or anything it shows that is not named below.",
+             _LOOKS[look],
              f"Camera: about {cam['z']:.1f} m above the floor, looking {wm._compass(cam['yaw'])}."]
     if inside:
         lines += ["In this picture, left to right: " + "; ".join(inside) + "."]
     else:
-        lines += ["In this picture there are only plain walls, the floor and the ceiling."]
+        lines += ["In this picture there is only open ground and sky." if open_air else
+                  "In this picture there are only plain walls, the floor and the ceiling."]
     lines += [f"- {w}" for w in wm.frame_lines(view_plan.get("stage") or record, view_plan, ASPECT)]
     if outside:
         lines.append(f"NOT in this picture, because the camera looks away from them: {', '.join(outside)}.")
@@ -288,7 +400,9 @@ def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = ""
     if description.strip():
         lines.append(f"Note: {description.strip().rstrip('.')}. Where this note and image 1 differ, image 1 is right.")
     doors = sum(1 for it in view_plan["view"]["items"] if it["kind"] == "opening" and not _is_arch(record, it["id"]))
-    lines.append("Every wall that image 1 shows bare stays bare: add no door, window, archway or furniture that is not "
+    lines.append("It is outdoors: above the horizon is the sky, and the ground goes on past the frame. Add no building, wall, "
+                 "fence, door or large thing that is not named above." if open_air else
+                 "Every wall that image 1 shows bare stays bare: add no door, window, archway or furniture that is not "
                  "named above" + ("" if inside or doors else "; this picture has none") + ".")
     lines.append("Nobody is in the picture: no people, no characters, no animals, no text or lettering.")
     return "\n".join(line for line in lines if line)

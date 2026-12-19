@@ -46,7 +46,12 @@ from app.core.credit_limit import FRAME_USD, JOB_ESTIMATE_USD
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.models.job import JobType
 from app.services import firestore as firestore_service
-from app.services import rc3_derived_inputs, rc3_final_approval_inputs, rc3_places
+from app.services import (
+    rc3_approved_rooms,
+    rc3_derived_inputs,
+    rc3_final_approval_inputs,
+    rc3_places,
+)
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -613,9 +618,10 @@ def _step3_effects(settings: Any) -> dict[str, bool]:
 
 
 @router.get("/config")
-async def rc3_config(user: AuthenticatedUser) -> dict:
+async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> dict:
     """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
-    instead of mirroring each one in a NEXT_PUBLIC flag."""
+    instead of mirroring each one in a NEXT_PUBLIC flag. ``project_id``: the room page is on only for the projects it is
+    opened for, so the place tools stay where it is not (2026-12-19); without it, the switch alone, as before."""
     settings = get_settings()
     return {
         "qualityProfile": settings.rc3_quality_profile,
@@ -642,15 +648,19 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
         # S3-302 (B-03): the room page in place of the three room panels.
-        "roomRecords": settings.rc4_room_records_enabled,
+        "roomRecords": settings.rc4_room_records_enabled and (project_id is None or rc3_approved_rooms.opted_in(project_id)),
+        # The place plan's card in Step 3 (2026-12-19). Sent only while on.
+        **({"placePlan": True} if settings.rc3_place_plan_enabled else {}),
         # C-12 (S3-202): character sheets drawn from approved Step 3 records, only with the records switch and the
         # foundation switch on too (the route it reads asks the opt-in list and the person as well).
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                             and settings.rc4_sheet_from_record_enabled),
         # CC-1: the owner's picture pins on the character page, only with the records switch, the foundation switch and
-        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so).
+        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so) or
+        # the people-only check (G1a), which holds a shot drawn from another picture than the pinned one.
         **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
-                                     and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
+                                     and settings.rc4_picture_pins_enabled
+                                     and (settings.rc4_fact_gate_enabled or settings.rc4_cast_gate_enabled))
            else {}),
         # CC-2: the owner's crops of a pinned picture, only where the pins show and the identity crops are used.
         **({"approvedCrops": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled

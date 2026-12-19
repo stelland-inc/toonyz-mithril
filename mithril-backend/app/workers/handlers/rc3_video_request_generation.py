@@ -27,6 +27,7 @@ from typing import Any
 from app.config import get_settings
 from app.core import (
     lipsync_warp,
+    rc3_camera_side,
     rc3_dialogue,
     rc3_dialogue_record,
     rc3_door_hands_off,
@@ -58,17 +59,18 @@ from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_video_plan_look as rc4_video_plan_look_service
-from app.services.rc4_continuity import step6 as beat_step6
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
     live_asset_sources,
 )
 from app.services.lipsync_media import FfmpegMedia
+from app.services.rc4_continuity import step6 as beat_step6
 from app.services.s3 import download_image
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
+    MEDIA_PROVIDERS,
     SCRIPT_CHANGED_MESSAGE,
     STORYBOARD_CHANGED_MESSAGE,
     SUPPORTED_PROVIDERS,
@@ -80,6 +82,7 @@ from app.workers.handlers.rc3_calls import (
     direction_changed_since,
     ledger_scope,
     script_changed_since,
+    stage_route,
     storyboard_changed_since,
 )
 
@@ -239,6 +242,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             return await fail("invalid_request", "RC3 run, direction, storyboard or plan document not found")
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to film")
+        if settings.rc3_place_plan_enabled:
+            direction_doc = rc3_camera_side.with_stands(direction_doc)  # as the keyframes were drawn
 
         # The submit route checked this; the PD may have redrawn a frame since it was queued.
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)
@@ -286,8 +291,10 @@ async def process_rc3_video_request(job_id: str) -> dict:
                 "invalid_request",
                 f"RC3 video request supports gemini and anthropic only; the run used {provider_id!r}",
             )
+        # 06 runs where its task is routed (``stage_route``); only a call on Gemini needs the Gemini key.
+        ran = stage_route("rc3_video_request", provider_id, model)
         api_key = settings.gemini_api_key or ""
-        if not api_key:
+        if ran.provider == "gemini" and not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
 
         script = run["script"]
@@ -434,7 +441,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # Audit P1.5: speech first, then one solve for every shot within tolerance of the target.
             # E2E 2026-11-18 (L-1): a voiced plan sizes each dialogue shot so its clip can lip-sync the line.
             lipsync_stretch = settings.lipsync_stretch_max if not silent else None
-            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch)
+            # Steps 6-7 audit, gap 6: a glance counts for its time on screen, not for the shortest clip there is.
+            glance = rc3_duration.glances(direction_doc, script) if settings.rc4_on_screen_length_enabled else frozenset()
+            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch, glance=glance)
             if beat_roles is not None:
                 shot_needs = beat_step6.weigh_needs(shot_needs, beat_roles)  # Stream C: minor first, climax kept
             duration = rc3_duration.solve(shot_needs, brief.get("target_duration_sec"))
@@ -565,17 +574,17 @@ async def process_rc3_video_request(job_id: str) -> dict:
             await rc3_places_service.room_sets_for(runs, project_id, direction_doc)
             if settings.rc3_room_rules_enabled else {}
         )
-        # C-08 (D9, the 06 part): each shot's approved keyframe, as a reference the 06 model sees (Gemini only; attached
-        # media needs it). Off, or with nothing to attach, the payload and the call are exactly as before.
+        # C-08 (D9, the 06 part): each shot's approved keyframe, as a reference the 06 model sees (a provider that takes
+        # pictures: ``MEDIA_PROVIDERS``). Off, or with nothing to attach, the payload and the call are exactly as before.
         keyframes: dict[str, Any] = {"input": None, "media": [], "sent": []}
         if settings.rc4_video_request_keyframes_enabled:
-            if provider_id == "gemini":
+            if ran.provider in MEDIA_PROVIDERS:
                 keyframes = await rc3_video_keyframes.gather(
                     plan, frames, storyboard_doc, sources, download=download_image, doubles_only=doubles_only)
                 keyframe_record = keyframes["record"]
             else:
                 keyframe_record = {"version": rc3_video.KEYFRAME_INPUT_VERSION, "sent": [],
-                                   "notSent": "provider", "provider": provider_id}
+                                   "notSent": "provider", "provider": ran.provider}
             await update_plan({"keyframeInput": keyframe_record})
         template = video_request_template(neighbours, bool(room_sets))
         # CD-106 (the 06 half; rc3_handoff_carry_enabled, with the scene graph): the plan's shots' facts from the walked

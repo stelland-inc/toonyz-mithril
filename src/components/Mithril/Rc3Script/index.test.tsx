@@ -89,7 +89,11 @@ const renderPage = () =>
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_RC3_ENABLED', 'true');
   mockAuth.mockReturnValue({ user: { id: 'u1', displayName: 'PD', email: 'pd@x.y' }, isAdmin: true });
-  mockSubscribeRuns.mockReturnValue(() => {});
+  // Read, and none yet; a test of the reading itself answers when it wants to.
+  mockSubscribeRuns.mockImplementation((_projectId: string, callback: (runs: unknown[]) => void) => {
+    callback([]);
+    return () => {};
+  });
   mockSubmitJob.mockReset();
   mockSetRc3Selection.mockReset();
   mockSetPipelineSettings.mockReset();
@@ -836,6 +840,69 @@ describe('Rc3Script page', () => {
       const review = screen.getByTestId('script-review-column');
       expect(review.className).toContain('[grid-area:right]');
       expect(within(review).getByText(t('rc3_script_runs'))).toBeTruthy();
+    });
+
+    it('says it is still reading, keeps the paid button off and the settings closed until the scripts are answered', async () => {
+      let read: (runs: unknown[], answered?: boolean) => void = () => {};
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: typeof read) => {
+        read = callback;
+        return () => {};
+      });
+      renderStep();
+      // The story text is in, so only the scripts still hold the button back.
+      await waitFor(() => expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).disabled).toBe(false));
+      const button = () => screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement;
+      const opened = () => within(screen.getByTestId('script-settings')).queryByRole('button', { name: new RegExp(t('rc3_settings_close')) });
+      const stillReading = () => {
+        expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_script_loading'));
+        expect(screen.queryByText(t('rc3_script_no_runs'))).toBeNull();
+        expect(opened()).toBeNull();
+        expect(button().disabled).toBe(true);
+      };
+      stillReading();
+      fireEvent.click(button());
+      expect(mockSubmitJob).not.toHaveBeenCalled();
+      act(() => read([], false)); // Firestore's own empty list after 10 s without an answer
+      stillReading();
+
+      act(() => read([], true));
+      expect(screen.getByText(t('rc3_script_no_runs'))).toBeTruthy();
+      expect(opened()).toBeTruthy();
+      expect(button().disabled).toBe(false);
+
+      act(() => read([readyRunDoc('ws-run')], true));
+      expect(screen.queryByText(t('rc3_script_no_runs'))).toBeNull();
+      expect(screen.queryByTestId('read-state')).toBeNull();
+      expect(screen.getByText('WORKSPACE STORY')).toBeTruthy();
+      expect(button().disabled).toBe(false);
+    });
+
+    it.each([true, false])('scripts that cannot be read are an error, with the paid button off (nested: %s)', async (nested) => {
+      let read: (runs: unknown[]) => void = () => {};
+      let fail: (error: Error) => void = () => {};
+      mockSubscribeRuns.mockImplementation((_projectId: string, callback: typeof read, onError: typeof fail) => {
+        read = callback;
+        fail = onError;
+        return () => {};
+      });
+      render(
+        <LanguageProvider>
+          <Rc3Script nested={nested} />
+        </LanguageProvider>
+      );
+      await waitFor(() => expect((screen.getAllByRole('combobox')[0] as HTMLSelectElement).disabled).toBe(false));
+      const button = () => screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement;
+      act(() => fail(new Error('denied')));
+      expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+      expect(screen.queryByText(t('rc3_script_no_runs'))).toBeNull();
+      expect(button().disabled).toBe(true);
+      // Lost after a script was read: the script stays on the page, with the same line.
+      act(() => read([readyRunDoc('ws-run')]));
+      expect(button().disabled).toBe(false);
+      act(() => fail(new Error('denied')));
+      expect(screen.getByText('WORKSPACE STORY')).toBeTruthy();
+      expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+      expect(button().disabled).toBe(true);
     });
 
     it('opens the settings before the first script', async () => {

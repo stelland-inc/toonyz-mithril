@@ -838,7 +838,7 @@ def test_clip_is_current_with_live_sheets_and_line_follows_shared_fixture(case):
     got = core.clip_is_current(
         case["clip"], case["frame"], case["storyboard"], case["plan_doc"],
         case["sources"], case["direction"], case["script"],
-        voices=case.get("voices"), picks=case.get("picks"),
+        voices=case.get("voices"), picks=case.get("picks"), clips=case.get("clips"),
     )
     assert got is case["expect"]
 

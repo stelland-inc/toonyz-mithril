@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { submitFailureText } from '@/lib/credits/refusal';
 import type { Rc3FactGateTask } from '../../services/firestore/types';
+import type { Rc3PromptSource } from '../components/PromptSources';
 
 /** One shot of a storyboard as the server sees it now (backend `rc3_keyframe_start`). */
 export interface Rc3ShotReadiness {
@@ -13,6 +14,8 @@ export interface Rc3ShotReadiness {
   lostJobId?: string;
   /** Why a held shot is held: fact tasks, or a rule about the shot itself (`code` and `message` only). */
   reasons: Array<Partial<Rc3FactGateTask> & { code: string; message: string }>;
+  /** What the shot's next picture is made from. Absent: this server does not list it. */
+  sources?: Rc3PromptSource[];
 }
 
 /** Which shots can be drawn now, and what drawing the ready ones costs. */

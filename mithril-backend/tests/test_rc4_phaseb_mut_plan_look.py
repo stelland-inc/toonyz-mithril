@@ -65,10 +65,13 @@ def test_identity_text_of_an_unknown_id_is_none_and_never_raises():
 
 
 def test_identity_text_with_a_fact_in_no_look_language_is_none():
-    # L56 (return '' instead of None): parts_of gives no parts when a fact has no English form.
+    # L56 (return '' instead of None): parts_of gives no parts when a fact has neither an English nor a Korean form.
     pkg = _synthetic()
-    pkg["entries"]["chr_a"]["facts"]["shared.eyes"] = {"ko": "회색"}
+    pkg["entries"]["chr_a"]["facts"]["shared.eyes"] = {"ja": "灰色"}
     assert L._identity_text(pkg, "C_A", face_hidden=False) is None
+    # Owner decision 2026-12-19: a value typed in Korean only is sent as typed, never the whole look dropped.
+    pkg["entries"]["chr_a"]["facts"]["shared.eyes"] = {"ko": "회색"}
+    assert "회색" in L._identity_text(pkg, "C_A", face_hidden=False)
 
 
 def test_identity_text_with_only_a_gender_or_only_costume_is_none():

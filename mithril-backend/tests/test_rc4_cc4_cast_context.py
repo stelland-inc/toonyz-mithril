@@ -611,7 +611,7 @@ async def test_the_service_reads_the_versions_through_the_jobs_package(monkeypat
         await svc.for_sent(None, "p", "r", "planning", [], None)
 
 
-SENT = [["SC1", "C_A"], ["SC1", "C_B"], ["SC2", "C_A"]]
+SENT = [{"scene": s, "id": i} for s, i in (("SC1", "C_A"), ("SC1", "C_B"), ("SC2", "C_A"))]
 
 
 @pytest.mark.asyncio

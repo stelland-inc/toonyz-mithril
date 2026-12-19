@@ -45,6 +45,8 @@ RC3_STAGE_TASKS: dict[str, str] = {
     "rc3_direction_editor": "direction_analysis",
     "rc3_staging": "direction_analysis",
     "rc3_story_reasoning": "story_reasoning",
+    "rc3_character_cards": "story_reasoning",
+    "rc3_place_plan": "story_reasoning",
     "rc3_storyboard": "storyboard_writing",
     "rc3_video_request": "storyboard_writing",
     "rc3_semantic_review": "content_review",
@@ -1093,7 +1095,7 @@ async def carry_clips(
                     if c.get("shotId") in old_frames
                     and rc3_video.clip_is_current(
                         c, old_frames[c["shotId"]], sb, old_plan, sources, direction, script,
-                        voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
+                        voices=live_voices(c), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only, clips=clips,
                     )
                 ]
                 candidates.append({"planId": old_plan["id"], "_stamp": _stamp(old_plan), "clips": current})

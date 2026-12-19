@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from contextvars import ContextVar
 from typing import Any
@@ -79,6 +80,11 @@ def reference_intro(index: int, label: str) -> str:
     """The line that names one reference image to the model."""
     text = label.strip() or "reference"
     return f"Reference image {index + 1} — {text}:"
+
+
+def without_number(intro: str) -> str:
+    """A reference's line without its number ("Reference 5 — how the door looks:" -> "Reference — how the door looks:")."""
+    return re.sub(r"^(Reference(?: image)?) \d+ — ", r"\1 — ", intro)
 
 
 def _handle_common_errors(error: Exception) -> None:
@@ -218,8 +224,10 @@ def build_parts(request: Any, full_prompt: str, part: Any, log: Any = logger) ->
                 limit = min(int(getattr(request, "reference_label_limit", None) or MAX_LABEL_CHARS),
                             MAX_COMPOSED_LABEL_CHARS)
                 label = sanitize_label(request.reference_labels[i], limit) if i < len(request.reference_labels) else ""
-                parts.append(part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
-                    part="intro", index=i, label=label, role=request.reference_roles[i])))
+                intro = ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
+                    part="intro", index=i, label=label, role=request.reference_roles[i])
+                parts.append(part.from_text(
+                    text=without_number(intro) if getattr(request, "reference_unnumbered", False) else intro))
             elif named_references(request) and not request.subject_is_character:
                 parts.append(part.from_text(text=reference_intro(i, request.reference_labels[i])))
             parts.append(part.from_bytes(data=img_bytes, mime_type=mime_type))

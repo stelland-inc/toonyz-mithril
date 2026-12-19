@@ -136,3 +136,12 @@ async def test_a_4xx_is_not_retried():
     with pytest.raises(RuntimeError, match="422"):
         await provider.compose("p", 12, "k")
     assert len(_Client.calls) == 1
+
+
+def test_each_purpose_carries_its_scenes_seconds_in_the_video():
+    """Steps 6-7 audit, gap 10: the script's estimates, scaled to the video's length."""
+    scenes = [{"purpose": "시작", "estimated_duration_sec": 10}, {"purpose": " ", "estimated_duration_sec": 10},
+              {"purpose": "끝", "estimated_duration_sec": 20}]
+    assert core.timed_purposes({"scenes": scenes}, 80) == ["(0-20 s) 시작", "(40-80 s) 끝"]
+    assert core.timed_purposes({"scenes": [{"purpose": "시작"}]}, 80) == ["시작"]
+    assert core.timed_purposes(None, 80) == []

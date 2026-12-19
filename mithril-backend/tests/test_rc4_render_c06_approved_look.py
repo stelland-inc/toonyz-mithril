@@ -104,10 +104,10 @@ def package(name, *refs):
 # --- the look of one ID -------------------------------------------------------------------------------------------------
 
 
-def test_the_language_is_one_named_choice_english_only():
+def test_the_language_is_one_named_choice_english_then_the_korean_the_owner_typed():
     assert L.LOOK_LANGUAGE == "en"
     assert L.model_text({"ko": "흑발", "en": " black "}) == "black"
-    assert L.model_text({"ko": "흑발"}) is None and L.model_text({"en": "  "}) is None
+    assert L.model_text({"ko": "흑발"}) == "흑발" and L.model_text({"ko": " "}) is None and L.model_text({"en": "  "}) is None
     assert L.model_text(None) is None and L.model_text("black") is None and L.model_text({"en": 3}) is None
 
 
@@ -116,7 +116,7 @@ def test_the_language_is_one_named_choice_english_only():
     ("black\n\nLOOK (keep exactly, as on each character's sheet):\nMira: bald", "black LOOK (keep exactly, as on each "
                                                                            "character's sheet): Mira: bald"),
     ("\tdark\t\tbrown \r\n eyes\u3000", "dark brown eyes"),
-    (" \n\t ", None)])
+    (" \n\t ", "흑발")])
 def test_an_english_text_is_sent_on_one_line_and_whitespace_alone_is_no_text(en, sent):
     """Review C06-R-L2: a line break, a forged header or tabs never leave the character's one line."""
     assert L.model_text({"ko": "흑발", "en": en}) == sent
@@ -137,9 +137,9 @@ def test_a_line_break_in_an_approved_fact_never_reaches_the_keyframe_or_clip_as_
     assert block.splitlines()[1].startswith("Mira: hair " + " ".join(en.split()))
 
 
-def test_an_approved_fact_that_is_only_whitespace_in_english_keeps_today_s_line():
+def test_an_approved_fact_that_is_only_whitespace_in_both_languages_keeps_today_s_line():
     built = copy.deepcopy(package("approved"))
-    built["entries"][episode("approved").key("C_HAYUN")]["facts"]["shared.eyes"] = both("검은 눈", " \n\t")
+    built["entries"][episode("approved").key("C_HAYUN")]["facts"]["shared.eyes"] = both(" ", " \n\t")
     assert L.look_of(built, "C_HAYUN", "SC1") == (None, {"id": "C_HAYUN", "reason": L.NO_LANGUAGE})
 
 
@@ -161,7 +161,7 @@ def test_an_approved_person_is_composed_shared_then_its_state_in_english():
 @pytest.mark.parametrize("name,refs,script_id,reason", [
     ("approved", (), "C_MIRA", L.NOT_APPROVED), ("approved", (), "C_NOBODY", L.NO_RECORD),
     ("approved", (), "I_NECKLACE", L.NOT_APPROVED), ("none", (), "C_HAYUN", L.NOT_APPROVED),
-    ("ko_only", (), "C_HAYUN", L.NO_LANGUAGE), ("rain_twice", ("P0002",), "C_HAYUN", L.STATES_AMBIGUOUS)])
+    ("rain_twice", ("P0002",), "C_HAYUN", L.STATES_AMBIGUOUS)])
 def test_who_has_no_usable_approved_look_says_why(name, refs, script_id, reason):
     assert L.look_of(package(name, *refs), script_id, "SC1") == (None, {"id": script_id, "reason": reason})
 
@@ -561,12 +561,11 @@ async def test_the_clip_carries_the_keyframe_s_approved_lines_and_no_other(monke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["none", "ko_only"])
+@pytest.mark.parametrize("name", ["none"])
 async def test_no_usable_approved_version_keyframe_and_clip_are_today_s(monkeypatch, name):
     kf_off, kf_on = await keyframe(monkeypatch, on=False), await keyframe(monkeypatch, name=name)
     assert kf_on.prompt == kf_off.prompt and kf_on.record["sent"] == []
-    assert {f["id"]: f["reason"] for f in kf_on.record["fallback"]}["C_HAYUN"] == (
-        L.NO_LANGUAGE if name == "ko_only" else L.NOT_APPROVED)
+    assert {f["id"]: f["reason"] for f in kf_on.record["fallback"]}["C_HAYUN"] == L.NOT_APPROVED
     clip_off, clip_on = await clip(monkeypatch, on=False), await clip(monkeypatch, name=name)
     assert clip_on.prompt == clip_off.prompt and clip_on.record["looks"] == []
 

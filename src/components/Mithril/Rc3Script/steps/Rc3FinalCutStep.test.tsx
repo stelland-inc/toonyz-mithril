@@ -17,6 +17,8 @@ const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
 const state = vi.hoisted(() => ({
   upstream: {} as Record<string, unknown>,
+  plansRead: 'ready' as 'loading' | 'ready' | 'error',
+  clipsRead: 'ready' as 'loading' | 'ready' | 'error',
   selection: { partIndex: null, runId: null, directionId: null, storyboardId: null, planId: null } as Record<string, unknown>,
   plans: [] as unknown[],
   clips: [] as unknown[],
@@ -91,8 +93,11 @@ vi.mock('../components/LedgerPanel', () => ({ LedgerPanel: () => null }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: state.toast }) }));
 vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/firestore/rc3Runs')>()),
-  subscribeToRc3VideoPlans: (_p: string, _r: string, _d: string, _s: string, cb: (x: unknown[]) => void) => {
-    cb(state.plans);
+  subscribeToRc3VideoPlans: (
+    _p: string, _r: string, _d: string, _s: string, cb: (x: unknown[], answered?: boolean) => void, onError: () => void
+  ) => {
+    if (state.plansRead === 'error') onError();
+    else cb(state.plans, state.plansRead === 'ready');
     return () => {};
   },
   subscribeToRc3FinalApprovals: (_p: string, cb: (x: unknown[]) => void) => {
@@ -102,9 +107,10 @@ vi.mock('../../services/firestore/rc3Runs', async (importOriginal) => ({
   setRc3PlanMusic: (...args: unknown[]) => state.setPlanMusic(...args),
   saveRc3TimelineEdit: (...args: unknown[]) => state.saveTimeline(...args),
   saveRc3Captions: (...args: unknown[]) => state.saveCaptions(...args),
-  subscribeToRc3Clips: (_p: string, _r: string, _d: string, _s: string, planId: string, cb: (x: unknown[]) => void) => {
+  subscribeToRc3Clips: (_p: string, _r: string, _d: string, _s: string, planId: string, cb: (x: unknown[], answered?: boolean) => void, onError: () => void) => {
     state.clipsSubscribedWith(planId);
-    cb(state.clips);
+    if (state.clipsRead === 'error') onError();
+    else cb(state.clips, state.clipsRead === 'ready');
     return () => {};
   },
 }));
@@ -206,6 +212,8 @@ beforeEach(() => {
   state.selection = { partIndex: null, runId: null, directionId: null, storyboardId: null, planId: null };
   state.plans = [plan('newest'), plan('older')];
   state.clips = [clip('SH1'), clip('SH2')];
+  state.plansRead = 'ready';
+  state.clipsRead = 'ready';
   state.cuts = [];
   state.running = false;
   state.finalVideoUrl = null;
@@ -249,6 +257,42 @@ describe('Rc3FinalCutStep (#1017)', () => {
     wrap();
     expect(screen.getByText(t('rc3_step_make_video_first'))).toBeTruthy();
     expect(screen.queryByTestId('editor')).toBeNull();
+  });
+
+  it('video plans still loading or unreadable never ask to make one', () => {
+    state.plans = [];
+    for (const [read, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      state.plansRead = read;
+      wrap();
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_make_video_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each(['runsState', 'directionsState', 'storyboardsState'])('%s loading or unreadable: no "approve first"', (key) => {
+    const chain = { runs: [run], run, directions: [direction], direction };
+    const missing = { runsState: {}, directionsState: { runs: [run], run }, storyboardsState: chain }[key];
+    for (const [read, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      state.upstream = { ...empty, ...missing, [key]: read };
+      wrap();
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      for (const ask of ['rc3_step_approve_script_first', 'rc3_step_approve_direction_first', 'rc3_step_approve_storyboard_first'] as const) {
+        expect(screen.queryByText(t(ask))).toBeNull();
+      }
+      cleanup();
+    }
+  });
+
+  it('clips not answered yet say loading, and unreadable clips say so, never "no ready clips"', () => {
+    state.clips = [];
+    for (const [read, text] of [['loading', 'rc3_read_loading'], ['error', 'rc3_read_failed']] as const) {
+      state.clipsRead = read;
+      wrap();
+      expect(screen.getByTestId('read-state').textContent).toBe(t(text));
+      expect(screen.queryByText(t('rc3_cut_no_ready_clips'))).toBeNull();
+      cleanup();
+    }
   });
 
   it('puts ready clips in the editor and names a failed shot in the amber note (R5)', () => {
@@ -417,6 +461,17 @@ describe('Rc3FinalCutStep (#1017)', () => {
     ];
     wrap();
     expect(screen.getByTestId('cut-jl-c1').textContent).toBe(interpolate(t('rc3_cut_jl'), { j: 1, l: 1 }));
+  });
+
+  it('names the joins where the picture may jump', () => {
+    const seam = { after: 'SH1', before: 'SH2', kind: 'continuous', similarity: 0.31, weak: true };
+    state.cuts = [
+      cutDoc('c1', { seams: [seam, { ...seam, after: 'SH2', before: 'SH3', similarity: 0.9, weak: false }] }),
+      cutDoc('c2', { seams: [{ ...seam, similarity: null, weak: false }] }),
+    ];
+    wrap();
+    expect(screen.getByTestId('cut-seams-c1').textContent).toBe(interpolate(t('rc3_cut_seams_weak'), { shots: 'SH1 → SH2' }));
+    expect(screen.queryByTestId('cut-seams-c2')).toBeNull();
   });
 
   it('shows how many vocal cues the cut laid (audio V7)', () => {
@@ -691,10 +746,21 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     expect(state.submitMusic).not.toHaveBeenCalled();
   });
 
-  it('a track this tab asked for is picked when it lands', async () => {
-    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+  it('the first track of a film is switched on when it lands (audit gap 10)', async () => {
+    withMusic();
     wrap();
     fireEvent.click(screen.getByTestId('music-make-track'));
+    await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
+    await act(async () => {});
+    act(() => state.onTrackUpdate?.(track('mj1')));
+    expect(state.setPlanMusic.mock.calls[0][5]).toEqual({ trackId: 'mj1', enabled: true });
+  });
+
+  it('a track this tab asked for is picked when it lands', async () => {
+    withMusic({ enabled: true, trackId: 't0', mutedShotIds: [] });
+    state.musicTracks = [track('t0')];
+    wrap();
+    fireEvent.click(screen.getByText(t('rc3_music_new_track')));
     await waitFor(() => expect(state.submitMusic).toHaveBeenCalled());
     state.setPlanMusic.mockClear();
     act(() => state.onTrackUpdate?.(track('mj1')));

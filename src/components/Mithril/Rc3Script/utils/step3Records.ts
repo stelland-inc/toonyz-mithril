@@ -13,6 +13,7 @@
  */
 
 import required from '../../../../../mithril-backend/app/core/rc3_step3_required_fields.json';
+import { containsHangul } from '@/lib/promptTranslate';
 import type { Step3Fact, Step3Op, Step3PageRecord, Step3Question, Step3State, Step3Text } from './step3RecordsApi';
 
 /** Section 5.5: the look fields of a version, in the order the page shows them. */
@@ -334,11 +335,12 @@ export function numberedNames(names: string[]): string[] {
   });
 }
 
-/** A typed value, stored in the language the PD writes in. */
+/** A typed value, stored in the language it is written in: Korean words are never kept as the English ones. */
 export function typedText(value: string, language: string): Step3Text | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  return language === 'ko' ? { ko: trimmed } : { en: trimmed };
+  if (containsHangul(trimmed)) return { ko: trimmed };
+  return language === 'ko' ? { ko: trimmed, en: trimmed } : { en: trimmed };
 }
 
 /** What each button of a row sends: the PD's own operation, at the row's place. */

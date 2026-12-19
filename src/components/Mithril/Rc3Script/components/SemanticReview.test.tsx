@@ -173,6 +173,12 @@ describe("meaning review: states", () => {
     show([review({ status: "failed", error: { stage: null, message: "boom" } })]);
     expect(section()?.textContent).toContain(interpolate(t("rc3_semantic_review_failed_why"), { reason: "boom" }));
   });
+
+  it("failed on the provider's side says so in plain words", () => {
+    show([review({ status: "failed", error: { stage: null, message: "RateLimitError: Error code: 429 - You have no credits remaining." } })]);
+    expect(section()?.textContent).toContain(t("error_provider_quota"));
+    expect(section()?.textContent).not.toContain("429");
+  });
 });
 
 describe("meaning review: findings", () => {

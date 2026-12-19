@@ -96,11 +96,39 @@ export interface Step3Available {
   start: boolean;
 }
 
+/** The cards filled from the story (owner decision 2026-12-19): what the last paid call did, and the guesses it kept. */
+export interface Step3Fill {
+  fillId: string;
+  status: 'running' | 'done' | 'failed';
+  startedAt: string | null;
+  error: string | null;
+  /** How many fields the story stated, and how many the call could only guess. */
+  stated: number;
+  guessed: number;
+  /** The fields still open that a guess is kept for: putting them on the card is free. */
+  guesses: Record<string, Record<string, string[]>>;
+}
+
+/** A card an earlier episode of the series decided, as it can be brought in here. */
+export interface Step3CarryOffer {
+  recordKey: string;
+  fromProjectId: string;
+  title: string | null;
+  episodeNumber: number | null;
+}
+
 export interface Step3RecordList {
   records: Step3PageRecord[];
   more: boolean;
   questions: Step3Question[];
   available: Step3Available;
+  /** Which version of each person this episode uses: `{recordKey: {stateKey: [script ID]}}`. Absent: an older server. */
+  uses?: Record<string, Record<string, string[]>>;
+  fill?: Step3Fill | null;
+  /** The project's objects with the script IDs each stands for. Absent: this server asks no approval for an object. */
+  items?: Array<Step3PageRecord & { ids: string[] }>;
+  /** The cards that came from an earlier episode, by record. */
+  carried?: Record<string, { title?: string | null; episodeNumber?: number | null }>;
 }
 
 /**
@@ -126,7 +154,11 @@ export type Step3Op =
   | { op: 'override'; where: string; text: Step3Text; reason: string }
   | { op: 'choose'; where: string; text: Step3Text; reason?: string }
   /** CC-5 (outfit switch): one more outfit for an age; the server makes the state. */
-  | { op: 'addState'; kind: 'outfit'; modifies: string; label: Step3Text; outfit?: Step3Text };
+  | { op: 'addState'; kind: 'outfit'; modifies: string; label: Step3Text; outfit?: Step3Text }
+  /** Owner decision 2026-12-19: the same person in another condition (cut hair, a bandaged leg); `look`: what differs. */
+  | { op: 'addState'; kind: Step3VersionKind; modifies: string; label: Step3Text; look: Record<string, Step3Text> };
+
+export type Step3VersionKind = 'outfit' | 'condition' | 'transformation';
 
 export type Step3Reply =
   | { answer: 'same'; recordKey: string; states: Record<string, string | null> }
@@ -264,4 +296,32 @@ export function answerStep3Question(
     '/answer',
     post({ projectId, requestId, questionIds, reply, ...(runId ? { runId } : {}) })
   );
+}
+
+/** Which version of a person this episode uses from now on (owner decision 2026-12-19). */
+export function chooseStep3Version(projectId: string, recordKey: string, stateKey: string, requestId: string = newRequestId()) {
+  return call<{ outcome: string }>('/use', post({ projectId, recordKey, stateKey, requestId }));
+}
+
+/** Who an earlier episode of the series decided already. [] for a project in no series. */
+export function readStep3Carry(projectId: string) {
+  return call<{ offers: Step3CarryOffer[] }>(`/carry?projectId=${encodeURIComponent(projectId)}`);
+}
+
+/** Bring the cards of earlier episodes in: all that are offered, or the named ones. Nothing here is overwritten. */
+export function carryStep3Records(projectId: string, recordKeys?: string[]) {
+  return call<{ carried: unknown; notWritten: unknown }>('/carry', post({ projectId, ...(recordKeys ? { recordKeys } : {}) }));
+}
+
+/**
+ * Fill the cards from the story: one paid AI call (the page's paid guard asks first). `guess`: what the story does not
+ * say is put on the cards as suggestions too; without it the guesses are kept for `takeStep3Guesses`.
+ */
+export function fillStep3Records(projectId: string, options: { runId?: string | null; recordKeys?: string[]; guess: boolean }) {
+  return call<{ outcome: string; fillId: string; people: number }>('/fill', post({ projectId, ...options }));
+}
+
+/** Put the kept guesses on a card (or on every card) as suggestions. Free. */
+export function takeStep3Guesses(projectId: string, recordKey?: string, stateKey?: string) {
+  return call<{ outcome: string }>('/guesses', post({ projectId, recordKey, stateKey }));
 }

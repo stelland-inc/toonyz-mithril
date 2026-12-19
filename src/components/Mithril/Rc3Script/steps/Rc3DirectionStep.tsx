@@ -34,6 +34,7 @@ export default function Rc3DirectionStep() {
           id: r.id,
           label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
         }))}
+        state={up.runsState}
         selectedId={up.run?.id ?? null}
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}

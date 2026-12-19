@@ -38,7 +38,7 @@ const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | n
 const identityList = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
-  return { ...actual, useRc3Config: () => rc3Config.value };
+  return { ...actual, useRc3Config: () => rc3Config.value, useRc3ProjectConfig: () => rc3Config.value };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
   useRc3Identity: () => ({
@@ -436,6 +436,44 @@ describe('RC3 stepper steps', () => {
     wrap(<Rc3DirectionStep />);
     fireEvent.click(screen.getByText('go-sheets'));
     expect(goToStage).toHaveBeenCalledWith(41);
+  });
+
+  it.each([
+    ['direction', Rc3DirectionStep],
+    ['storyboard', Rc3StoryboardStep],
+    ['video', Rc3VideoStep],
+    ['sheets', Rc3SheetsStep],
+  ])('%s step: scripts still loading or unreadable never ask for a script', (_name, Step) => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runsState: state };
+      wrap(<Step />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_script_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['storyboard', Rc3StoryboardStep],
+    ['video', Rc3VideoStep],
+  ])('%s step: directions still loading or unreadable never ask for a direction', (_name, Step) => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runs: [run], run, runsState: 'ready', directionsState: state };
+      wrap(<Step />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_direction_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('video step: storyboards still loading or unreadable never ask for an approval', () => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runs: [run], run, directions: [direction], direction, storyboardsState: state };
+      wrap(<Rc3VideoStep />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_storyboard_first'))).toBeNull();
+      cleanup();
+    }
   });
 
   it('storyboard step: run but no approved direction asks for a direction', () => {
@@ -963,11 +1001,12 @@ describe('voices on the character cards (VC P-1..P-3)', () => {
     expect(screen.queryByTestId('character-voice-shared-C_MIN')).toBeNull();
   });
 
-  it('the series section sits above the list and shows only the voices no card shows (P-3)', () => {
+  it('the series section is folded under the cards (owner, 2026-12-19) and shows only the voices no card shows (P-3)', () => {
     wrap(<Rc3SheetsStep />);
     const section = screen.getByTestId('rc3-voice-settings');
     const firstCard = screen.getByTestId('character-voice-C_NARIN_CHILD_DREAM');
-    expect(section.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstCard.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('rc3_card_more_voices') }).getAttribute('aria-expanded')).toBe('false');
     const inSection = within(section);
     expect(inSection.getByTestId('voice-bible-seed')).toBeTruthy();
     expect(inSection.getByTestId('voice-bible-on-cards').textContent).toBe(t('rc3_voice_cards_note'));

@@ -58,7 +58,7 @@ def test_the_storyboard_the_keyframe_and_the_sheet_say_the_same_gender_word():
     assert sheet.startswith("female; age early 20s; hair black")
     for words in (storyboard, keyframe.split(": ", 1)[1], sheet):
         assert words.split("; ")[0] == "female" and "male" not in words.replace("female", "")
-    assert part["sent"] == [["SC1", "C_HAYUN"]] and "female" not in json.dumps(part)
+    assert part["sent"] == [{"scene": "SC1", "id": "C_HAYUN"}] and "female" not in json.dumps(part)
 
 
 # --- what the storyboard is sent ---------------------------------------------------------------------------------------
@@ -164,7 +164,7 @@ async def test_on_the_storyboard_job_is_sent_the_gender_first_and_nothing_else_m
         k: v for k, v in before.items() if k != P.STORYBOARD_FIELD}
     assert job.sent[0]["system"] == plain.sent[0]["system"]
     record = next(x["step3Planning"] for x in job.runs.writes if "step3Planning" in x)
-    assert record["storyboard"]["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+    assert record["storyboard"]["sent"] == [{"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}, {"scene": "E4_S2", "id": "C_HAYUN"}]
     assert "female" not in json.dumps(record)
 
 

@@ -94,6 +94,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- consumers: read state only through v2 readers or dispatched functions -------------------------------------
     W + "rc3_calls.py::zone_view_sources": (CONSUMER, None, "places_for_shot, dispatched"),
     "app/services/rc3_world_model.py::_plan_shot": (CONSUMER, None, "shot_inputs, dispatched (world model)"),
+    "app/services/rc3_world_model.py::camera_facts": (CONSUMER, None, "facts_for_shot and plan_only, as prepare "
+                                                                       "(2026-12-19)"),
     "app/services/rc3_world_model.py::plan_only": (CONSUMER, None, "facts_for_shot and shot_inputs, as prepare "
                                                     "plans (review H4: no references made)"),
     "app/services/rc3_world_model.py::prepare": (CONSUMER, None, "facts_for_shot and shot_inputs (world model); a "
@@ -124,6 +126,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_approved_look.py::looks_for_shot": (CONSUMER, None, "C-06: names_for_shot, dispatched, for the "
                                                                           "characters of the shot's scene; a stamped "
                                                                           "failure uses no approved look (build_failed)"),
+    "app/services/rc4_approved_look.py::outfit_changes": (CONSUMER, None, "C-06's looks_for_shot, with the place plan; a "
+                                                                          "stamped failure finds no look, so nothing changes"),
     W + "rc3_visual_qa_check.py::record_looks": (CONSUMER, None, "D-04: C-06's looks_for_shot, for the record questions "
                                                                  "of a check; a stamped failure asks none "
                                                                  "(build_failed), the check goes on"),
@@ -173,6 +177,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_chain_dependencies": (STRUCTURAL, None, "transition chains"),
     W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
+    W + "rc3_cut_generation.py::_seams": (STRUCTURAL, None, "transitions"),
+    C + "rc4_cut_joins.py::scene_dips": (STRUCTURAL, None, "transitions, a scene's place and time of day"),
+    C + "rc3_duration.py::glances": (STRUCTURAL, None, "transitions"),
+    C + "rc4_cut_joins.py::seams": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
     W + "rc3_direction_generation.py::_find_watchers": (STRUCTURAL, None, "W1 timelines: the dream watchers (CD-104)"),
     C + "rc3_derived.py::_skip": (STRUCTURAL, None, "W1: the scenes off the main timeline (P4-D-4a)"),
@@ -182,6 +190,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
     C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),
+    C + "rc3_frame_prompt.py::as_drawn": (ACTING, None, "performances' start expression (2026-12-19)"),
+    C + "rc3_frame_prompt.py::feelings_of": (ACTING, None, "performances' expression names (2026-12-19)"),
     C + "rc3_sound_plan.py::_music": (ACTING, None, "performance arcs"),
     C + "rc3_vocal_plan.py::_side": (ACTING, None, "pan from in_frame"),
     C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),
@@ -221,6 +231,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_shot_contract.py::_people": (CONSUMER, None, "the spec's visible cast and the staged performances"),
     C + "rc4_shot_contract.py::_walk_door_states": (CONSUMER, None, "shot_facts' doors through CD-109's mapping"),
     C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "the scene graph's names, then prompt_findings"),
+    "app/services/rc4_cast_gate.py::shots": (CONSUMER, None, "_spec, per shot (G1a: the people-only check)"),
+    "app/services/rc4_cast_gate.py::prompt_sources": (CONSUMER, None, "_spec, per shot (which objects a picture is made of)"),
+    C + "rc3_camera_side.py::with_stands": (CONSUMER, None, "shot_inputs, dispatched (which zone a door's side is)"),
+    "app/services/rc4_cast_gate.py::_spec": (CONSUMER, None, "shot_spec, dispatched (who staging has in the shot)"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
     "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),
@@ -297,6 +311,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    C + "rc3_staging.py::speaking_two_shots": (ORCHESTRATION, None, "2026-12-19: the staging reply's shot sizes and who speaks, "
+                                                            "before any state is computed from it"),
     C + "rc3_staging.py::_engine_shots": (ORCHESTRATION, None, "SC2C-R-M8: the shots whose event change the repair "
                                                                "verifier accepts on the engine's violations alone"),
     C + "rc3_staging.py::_ended_by_walk": (ORCHESTRATION, None, "D9: the fact parts the verified walk ended, from the "
@@ -367,6 +383,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                               "(engine, via rc3_state_review) and W1 "
                                                                               "skip, read before 03; an unreadable "
                                                                               "stamp fails the job (P4-C-7c-4)"),
+    C + "rc3_place_names.py::_slots": (ORCHESTRATION, None, "the place plan: where a reply holds a zone or opening ID, "
+                                                            "read before the engine judges it (2026-12-19)"),
+    C + "rc3_place_names.py::adopt": (ORCHESTRATION, None, "the place plan: a repair's names put into the first reply, "
+                                                           "which the engine then evaluates (2026-12-19)"),
     C + "rc3_derived.py::staged_fields": (ORCHESTRATION, None, "derived fields, moved from _stage (P4-D-4a); a stamped "
                                                                "failure leaves the field out (P4-C-6)"),
     C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),

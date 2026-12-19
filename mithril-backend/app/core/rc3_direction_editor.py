@@ -15,7 +15,7 @@ import copy
 from typing import Any
 
 from app.core import rc3_direction_reading as reading_rules
-from app.core import rc3_duration, rc3_watchers
+from app.core import rc3_duration, rc3_key_shots, rc3_watchers
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_shot_budget import budget_report
@@ -68,16 +68,21 @@ def code_facts(
     the shots' takes, when the direction has them.
 
     ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``WATCHER_SEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``,
-    ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
+    ``KEY_WEAK`` (G4, ``rc3_key_shots.weak``), ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
     (STEP4_FINAL_QUALITY_REPORT.md). ``watchers`` (CD-104, ``rc3_watchers.Watchers``; the job passes them only with the
     timelines on): ``WATCHER_SEEN`` is a take that shows a watcher of a dream, memory or vision in a shot that does not
     place them, and ``REACTION_UNSEEN`` spares such a watcher; None: neither changes."""
     facts: list[dict[str, Any]] = []
+    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
+    # Paid test 2026-12-19: at the most shots the length allows, an edit that only split a shot was thrown away
+    # (``SHOT_BUDGET``) after it was paid for; so the numbers are said where a split is asked for.
+    full = (f" 지금 샷은 {budget['shots']}개이고 최대 {budget['high']}개다. 한 샷을 나누면 이웃한 다른 두 샷을 하나로 묶어 "
+            f"{budget['high']}개를 넘기지 않는다.") if budget and budget["shots"] >= budget["high"] else ""
     for shot_id, (count, seconds) in reading_rules.lines_too_long(direction, script).items():
         facts.append({
             "shot_id": shot_id, "code": "LINES_TOO_LONG",
             "detail": f"대사 {count}개를 말하고 반응하는 데 {seconds}초가 필요하다. 클립은 최대 {rc3_duration.TESTED_MAX}초다. "
-                      "대사 beat를 다른 샷으로 나눈다.",
+                      "대사 beat를 다른 샷으로 나눈다." + full,
         })
     for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script, watchers):
         facts.append({
@@ -104,13 +109,21 @@ def code_facts(
                 "shot_id": shot["shot_id"], "code": "KEY_CROWDED",
                 "detail": f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
             })
-    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
+    facts += rc3_key_shots.weak(direction, reading)
     if budget and (budget.get("over") or budget.get("under")):
         facts.append({
             "shot_id": None, "code": "SHOT_BUDGET",
             "detail": f"샷 {budget['shots']}개. 목표 {budget['targetSec']}초에는 {budget['low']}~{budget['high']}개.",
         })
     return facts
+
+
+def knowledge_facts(warnings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Direction's own continuity warnings (``rc4_continuity`` ``check_direction``: acting that plays a fact before the
+    character learns it) as facts the editor can act on (audit G6, 2026-12-19)."""
+    return [{"shot_id": w.get("ref"), "code": w["code"],
+             "detail": f"{(w.get('message') or {}).get('ko', '')} 이 샷의 연기를 그 사실을 아직 모르는 사람으로 쓴다."}
+            for w in warnings]
 
 
 # --------------------------------------------------------------------------- the call

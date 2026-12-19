@@ -1279,8 +1279,10 @@ class Settings(BaseSettings):
     # model. Default OFF; in no quality profile.
     rc3_step3_records_enabled: bool = False
     # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
-    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
-    rc3_step3_records_projects_csv: str = ""
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Owner decision
+    # 2026-12-19: the cards are open to every project, so the default is "*" (every project). Who may change a card is
+    # still the writers list below.
+    rc3_step3_records_projects_csv: str = "*"
     # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
     # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
     # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
@@ -1545,6 +1547,24 @@ class Settings(BaseSettings):
     # (the Step 3 records gate) and the scene graph's stamped readers; without them every shot is held. Off:
     # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
     rc4_fact_gate_enabled: bool = False
+    # G1a (Direction and storyboard audit 2026-12-19; app/core/rc4_cast_gate.py): the people part of the gate above, for a
+    # project whose places and objects are not approved yet. Acts only while rc4_fact_gate_enabled is off. A shot is held,
+    # before 05 and before any picture is paid for, while a person in it (not an extra) has no approved Step 3 card, no
+    # sheet picture, or a sheet that shows another version of them than this episode uses (G2, rc4_sheet_version); the
+    # hold is recorded as ``factGate`` with what to do. A project that does not use the Step 3 cards is not held. Off:
+    # nothing is read or written (tests/test_rc4_cast_gate.py).
+    rc4_cast_gate_enabled: bool = False
+
+    # Owner, 2026-12-19 (the storyboard is made from what was approved in Step 3 and Step 4): with the people's check above
+    # on, a shot is held too while a place or an object in it waits for the person's approval in Step 3. A place counts as
+    # approved only as its card showed it; an object without a Step 3 card does not hold. Off: neither is asked for.
+    rc4_source_approvals_enabled: bool = False
+
+    # Direction and storyboard audit G5 (2026-12-19): 05 is sent ``shot_intent``, one line per shot from the reading
+    # Direction already wrote (is this a moment that must land, its effect, the scene's tension, why this camera, what
+    # not to show yet), with its block (app/prompts/rc4_shot_intent.py). No new call. Off, or a direction with no
+    # reading: the 05 request is unchanged (tests/test_rc3_key_shots.py).
+    rc4_shot_intent_enabled: bool = False
 
     # Fact authority, Slice 4 (owner brief 2026-12-13, "structured prompt compiler"): with the fact gate on and the
     # shot's approved layout planned, every keyframe and clip request is compiled as a render contract
@@ -1613,7 +1633,8 @@ class Settings(BaseSettings):
     # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
     rc4_room_records_enabled: bool = False
     # B-03 (S3-302): the projects whose room page reads and writes room records (Question C, the owner's opt-in), as
-    # comma-separated project IDs. Empty (the default): none. The frozen evidence project is refused whatever it says.
+    # comma-separated project IDs, or ``*`` for every project, as for the Step 3 cards. Empty (the default): none. The
+    # frozen evidence project is refused whatever it says.
     rc4_room_records_projects: str = ""
 
     # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
@@ -1735,6 +1756,57 @@ class Settings(BaseSettings):
     # script line or shot is changed. Fail-open: a failed or timed-out review is recorded and never fails the Direction.
     # Off: no read, no call, no field.
     rc3_story_reasoning_enabled: bool = False
+
+    # Direction and storyboard audit G6 (2026-12-19), with rc3_story_reasoning_enabled and the editor pass: the review runs
+    # before staging instead of at the end, and its critical or major issues that Direction itself caused go to the
+    # editor once more (stage rc3_direction_editor, recorded as ``storyRepair``); issues from the script stay notes. At
+    # most one extra paid call. Off: the review runs at the end and changes nothing (tests/test_rc4_story_repair.py).
+    rc3_story_repair_enabled: bool = False
+    # --- The place plan (owner decision 2026-12-19). Append-only; off by default, for every project (no list). ----------
+    # With it on, Step 3 can work out each place from the script in one text call the person says yes to
+    # (POST /rc3-places/plan, stage rc3_place_plan): what stands on each wall, the doors, and the spaces behind them, each
+    # value stated (with a checked quote) or worked out. Code turns it into the place's ``rc4.world.v1`` record, the one
+    # rc3_world_model_enabled reads, so with that switch every shot of the place and of the place beyond its door is
+    # planned from it. Directing and staging are sent the plan's fixed names of spots and doors (staging is checked against
+    # them, one repair inside its own), keyframes keep the place's own picture as the look where the plan has none yet,
+    # a shot that looks across a door the solver cannot place is sent the next place's picture and words (from the plan, or
+    # from the places the person linked), and three layout checks (hinge side, landmark's side, an extra door or window) are
+    # hard: they ask for the one automatic redraw where rc3_visual_qa_redraw_kinds lists "place_plan". Two exact pictures
+    # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Only that next picture acts for a
+    # place without a plan. In no quality profile. Off: nothing is read and every request is byte-identical.
+    rc3_place_plan_enabled: bool = False
+    # --- Steps 6-7 audit · the video as one whole (2026-12-19). Append-only; every switch off by default, in no quality
+    # profile, and off sends and writes what it did before. -------------------------------------------------------------
+    # Who says each line is told to the video model: only the mouth of a person in the picture moves; a voice-over and
+    # someone out of the picture are heard with no mouth moving; and the copy of the line that 06 already wrote into its
+    # own text is taken out, so no line is asked for twice. With rc4_revoice_layers_enabled, a line the voice step lays
+    # afterwards is not asked for at all (the render keeps its room sound without an invented voice).
+    rc4_native_line_wording_enabled: bool = False
+    # The voice step after the render (CC-13) also lays the lines no visible mouth says: voice-overs and people out of the
+    # picture, alone or after the one lip-synced line, each in its approved voice (Audio V6's layering; needs
+    # rc3_dialogue_director_enabled and what CC-13 needs). It also covers a clip drawn from its references in place of
+    # its keyframe. Two people who both speak in the picture still keep "needs a listen". A line that does not fit in the
+    # clip holds the clip; nothing ships with a line missing.
+    rc4_revoice_layers_enabled: bool = False
+    # The final cut's sound where two clips meet (app/core/rc4_cut_joins.py): a fade of 0.08 s at both sides, the picture
+    # untouched; every speaking clip brought to one loudness (at most 6 dB); and, where a shared scene sound runs, each
+    # clip's own background a step lower outside its lines. ffmpeg only, $0.
+    rc4_cut_audio_joins_enabled: bool = False
+    # How two scenes meet in the final cut, from where and when they play: the same place and time is a plain cut, another
+    # place or time a 0.3 s dip through black, into or out of a dream 0.6 s; and one scene's background sound crosses over
+    # into the next (0.5 s either side). Acts with rc3_transitions_enabled and rc3_scene_graph_enabled. $0.
+    rc4_scene_joins_enabled: bool = False
+    # A glance (a detail, a look, a step closer, with nobody speaking) is planned at about 2.5 s on screen: the clip is
+    # still rendered at 4 s, the shortest there is, and the Final cut opens with it cut shorter. The planner counts the
+    # seconds on screen. Acts with rc3_duration_planner_enabled and the scene graph's transitions. $0.
+    rc4_on_screen_length_enabled: bool = False
+    # A shot that goes straight on from the one before opens on that clip's last picture only while it still looks like
+    # the picture approved for this shot (the same limit as the opening check, 0.5); else on the approved picture. Changes
+    # the owner's decision of 2026-12-15 (CC-13 Q3), so it needs the owner's yes. ffmpeg only, $0.
+    rc4_chain_match_enabled: bool = False
+    # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
+    # theme. The same two calls as before, made only when the user asks for a track.
+    rc4_music_scene_times_enabled: bool = False
 
 
 @lru_cache

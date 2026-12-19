@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 /** Owner decision R3: the server's rates for estimating what a clip action may cost. */
 export interface Rc3ClipCostRates {
@@ -96,6 +96,8 @@ export interface Rc3ServerConfig {
    * place of the room review, views and place-set panels. In no profile.
    */
   roomRecords?: boolean;
+  /** The place plan's card (what is in each place, and what its doors open onto). Sent only while on. */
+  placePlan?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
   durationPlanner?: boolean;
   /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */
@@ -189,4 +191,29 @@ export function useRc3Config(): Rc3ServerConfig | null {
     };
   }, []);
   return config;
+}
+
+/**
+ * The server's switches with the room page answered for this project: it is opened project by project, and where it is not,
+ * the place tools stay. Until the answer is here (or when it cannot be read) the room page counts as off.
+ */
+export function useRc3ProjectConfig(projectId: string | null | undefined): Rc3ServerConfig | null {
+  const config = useRc3Config();
+  const [answer, setAnswer] = useState<{ projectId: string; rooms: boolean } | null>(null);
+  const ask = Boolean(config?.roomRecords && projectId);
+  useEffect(() => {
+    if (!ask || !projectId) return;
+    let live = true;
+    fetch(`/api/rc3-config?projectId=${encodeURIComponent(projectId)}`)
+      .then((response) => (response.ok ? (response.json() as Promise<Rc3ServerConfig>) : null))
+      .catch(() => null)
+      .then((value) => {
+        if (live) setAnswer({ projectId, rooms: value?.roomRecords === true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [ask, projectId]);
+  const rooms = answer?.projectId === projectId && answer?.rooms === true;
+  return useMemo(() => (config?.roomRecords ? { ...config, roomRecords: rooms } : config), [config, rooms]);
 }

@@ -565,17 +565,19 @@ async def test_two_first_writes_of_one_project_at_once_leave_one_pin_and_both_re
 
 
 @pytest.mark.asyncio
-async def test_the_pin_holds_when_the_project_names_a_series_or_its_pin_another_root():
-    """Phase 4 (A-07, Q13-a): records are never moved. Once the project names a series, nothing of its records is written
-    or read for a page; a pin of another root refuses the same. The pin itself is never written again."""
+async def test_the_pin_holds_when_the_project_is_gone_or_its_pin_names_another_root():
+    """Phase 4 (A-07, Q13-a): records are never moved. A series the project names changes nothing (owner decision
+    2026-12-19); with no project, or a pin of another root, nothing is written or read. The pin is never written again."""
     client = make_client()
     store, twin, _ = await written_through_the_store(client)
     pinned = (await client.document(PIN).get()).to_dict()
     before = await everything(client, PROJECT, KEY)
     await client.document(PROJECT).set({"seriesId": "s1"})  # as the page would (the browser writes it)
+    assert (await store.read_record(PROJECT, KEY)).exists
+    await client.document(PROJECT).delete()
     result = await store.submit(raw(twin.ask("change", ops=[suggest("shared.face", "둥근")])), root=PROJECT, by=MODEL)
-    assert (result.outcome, result.code) == ("refused", "SERIES_GATE_CLOSED")
-    with pytest.raises(P.PlanError, match="SERIES_GATE_CLOSED"):
+    assert (result.outcome, result.code) == ("refused", "NO_PROJECT")
+    with pytest.raises(P.PlanError, match="NO_PROJECT"):
         await store.read_record(PROJECT, KEY)
     await client.document(PROJECT).set({})
     await client.document(PIN).set({**pinned, "doc": {**pinned["doc"], "root": "projects/p9"}})

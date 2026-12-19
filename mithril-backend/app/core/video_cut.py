@@ -228,6 +228,34 @@ def audio_level_filter(
     return out
 
 
+BACKGROUND_FADE_SEC = 0.15
+
+
+def background_filter(gain: float, speech: list[tuple[float, float]]) -> str:
+    """The clip at ``gain`` outside ``speech`` and at its own level inside, ramping over ``BACKGROUND_FADE_SEC``."""
+    if gain == 1:
+        return ""
+    if not speech:
+        return f",volume={_num(gain)}"
+    fade = BACKGROUND_FADE_SEC
+    said = ""
+    for start, end in speech:
+        term = f"clip(min((t-{_num(start - fade)})/{fade},({_num(end + fade)}-t)/{fade}),0,1)"
+        said = f"max({said},{term})" if said else term
+    return f",volume='{_num(gain)}+{_num(1 - gain)}*{said}':eval=frame"
+
+
+def edge_fade_filter(clip: CutClip, duration: float) -> str:
+    """The sound fades of a hard cut; none where the clip already fades at that end."""
+    out = ""
+    in_d, out_d = clamp_fade(clip.edge_fade_in, duration), clamp_fade(clip.edge_fade_out, duration)
+    if in_d > 0 and not clamp_fade(clip.fade_in, duration):
+        out += f",afade=t=in:st=0:d={_num(in_d)}"
+    if out_d > 0 and not clamp_fade(clip.fade_out, duration):
+        out += f",afade=t=out:st={_num(max(0.0, duration - out_d))}:d={_num(out_d)}"
+    return out
+
+
 def pan_filter(pan: float | None) -> str:
     """Audio V7: a stereo balance for a stereo stream; nothing at the centre."""
     value = max(-1.0, min(1.0, float(pan or 0.0)))
@@ -265,6 +293,12 @@ class CutClip:
     # Audio V7: the room of the clip's dialogue (``rc3_vocal_plan.REVERB`` key) and its pan.
     reverb: str | None = None
     pan: float = 0.0
+    # Steps 6-7 audit (``rc4_cut_joins``): a short sound fade at a hard cut, the picture untouched; and the clip's own
+    # background at ``background_gain`` outside ``speech`` (seconds on the clip's output).
+    edge_fade_in: float = 0.0
+    edge_fade_out: float = 0.0
+    background_gain: float = 1.0
+    speech: list[tuple[float, float]] = field(default_factory=list)
 
 
 # --- Music bed (#1044) --------------------------------------------------------------------
@@ -562,8 +596,9 @@ def build_cut_plan(
             f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB"
             # Audio V7: the room and pan go before apad + atrim, so the clip keeps its exact length.
             f"{rate_audio}{space_filter(clip.reverb, clip.pan)},apad,atrim=duration={_num(duration)},"
-            f"asetpts=PTS-STARTPTS"
-            f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}[a{i}]"
+            f"asetpts=PTS-STARTPTS{background_filter(clip.background_gain, clip.speech)}"
+            f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}"
+            f"{edge_fade_filter(clip, duration)}[a{i}]"
         )
 
     if music is None:

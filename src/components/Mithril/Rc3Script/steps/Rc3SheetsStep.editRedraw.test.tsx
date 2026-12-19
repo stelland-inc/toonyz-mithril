@@ -22,6 +22,7 @@ const page = vi.hoisted(() => ({
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useRc3Config: () => page.config,
+  useRc3ProjectConfig: () => page.config,
 }));
 vi.mock('../hooks/useRc3Identity', () => ({ useRc3Identity: () => ({ list: null, busy: [], error: null }) }));
 vi.mock('./useRc3Step', () => ({

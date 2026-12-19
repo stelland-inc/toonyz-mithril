@@ -187,11 +187,14 @@ NARRATIVE_TEMPLATES = {
 # Production overhaul (2026-12-18): the Story Reasoning review of the whole plan after Direction (Gemini 4 Neon); only
 # with rc3_story_reasoning_enabled (off).
 STORY_REASONING_TEMPLATES = {"rc4_story_reasoning"}
+CHARACTER_CARDS_TEMPLATES = {"rc3_character_cards"}  # owner decision 2026-12-19: Step 3's cards filled from the story
+PLACE_PLAN_TEMPLATES = {"rc3_place_plan"}  # owner decision 2026-12-19: the places worked out from the script
 LATER_TEMPLATES = (
+    PLACE_PLAN_TEMPLATES |
     STORY_REASONING_TEMPLATES | ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | NARRATIVE_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
-    | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES
+    | CHARACTER_CARDS_TEMPLATES | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

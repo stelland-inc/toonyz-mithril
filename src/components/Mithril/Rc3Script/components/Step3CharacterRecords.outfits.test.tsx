@@ -83,7 +83,7 @@ describe('outfits of an age', () => {
     fireEvent.change(within(form).getByLabelText(t('rc3_s3rec_outfit_wearing', lang)), { target: { value: '노란 비옷' } });
     fireEvent.click(save);
     await waitFor(() => expect(changes()).toHaveLength(1));
-    const text = (words: string) => (lang === 'ko' ? { ko: words } : { en: words });
+    const text = (words: string) => ({ ko: words }); // Korean words stay Korean words, whatever the page's language is
     expect(changes()[0]).toEqual([{ op: 'addState', kind: 'outfit', modifies: 'st_now', label: text('비옷'), outfit: text('노란 비옷') }]);
     // the new version is named with its age, and takes what it does not say from it
     const age = t(stageKey('teenager'), lang);

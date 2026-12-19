@@ -45,11 +45,11 @@ class MusicCancelledError(Exception):
 # --- Seams the tests replace ----------------------------------------------------------
 
 
-async def _write_brief(purposes: list[str], length_sec: int, api_key: str) -> tuple[Any, Any]:
+async def _write_brief(purposes: list[str], length_sec: int, api_key: str, timed: bool = False) -> tuple[Any, Any]:
     """The Gemini call: ``(parsed reply, Usage)``. Raises on any provider error."""
     return await get_llm_provider("gemini").generate_structured(
         BRIEF_PROMPT.model,
-        BRIEF_PROMPT.render(purposes=purposes, length_sec=length_sec),
+        BRIEF_PROMPT.render(purposes=purposes, length_sec=length_sec, **({"timed": True} if timed else {})),
         RESPONSE_SCHEMA,
         api_key=api_key,
         temperature=0.7,
@@ -110,12 +110,16 @@ async def process_rc3_music(job_id: str) -> dict:
             raise MusicFailedError("invalid_request", "The run has no script scenes to score")
         length_sec = rc3_music.round_length_sec(job.rc3_music_length_sec)
 
+        timed: dict[str, Any] = {}
+        if settings.rc4_music_scene_times_enabled:
+            purposes, timed = rc3_music.timed_purposes(run["script"], length_sec), {"timed": True}
+
         await check_cancelled()
         state.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
 
         try:
-            reply, usage = await _write_brief(purposes, length_sec, settings.gemini_api_key)
+            reply, usage = await _write_brief(purposes, length_sec, settings.gemini_api_key, **timed)
         except Exception as exc:  # noqa: BLE001
             raise MusicFailedError("provider_error", f"Music brief failed: {type(exc).__name__}: {exc}") from exc
         # 12-17 (cost ledger): one record with the brief's model and usage, booked as "gemini_text" as before.

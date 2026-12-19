@@ -234,7 +234,7 @@ def test_every_off_pair_reads_nothing_whatever_is_opted_in(monkeypatch, foundati
 def test_by_default_the_switch_is_off_and_nothing_is_read(monkeypatch):
     defaults = Settings(_env_file=None)
     assert defaults.rc3_step3_records_enabled is False and defaults.rc3_step3_foundation_enabled is False
-    assert defaults.rc3_step3_records_projects == frozenset()
+    assert defaults.rc3_step3_records_projects == {"*"}  # every project (owner, 2026-12-19), once the switches are on
     for field in ("rc3_step3_foundation_enabled", "rc3_step3_records_enabled", "rc3_step3_records_projects_csv"):
         monkeypatch.setattr(config.get_settings(), field, getattr(defaults, field))
     got = run(capture(monkeypatch))

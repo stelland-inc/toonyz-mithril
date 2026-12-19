@@ -294,8 +294,12 @@ def test_a_look_of_face_words_only_with_a_hidden_face_is_empty():
     assert S.look_of(package("approved"), "C_HAYUN", face_hidden=False)[0] is not None
 
 
+def test_a_look_typed_in_korean_only_is_the_look_the_sheet_is_drawn_from():
+    look, source = S.look_of(package("ko_only"), "C_HAYUN")
+    assert "큰 키" in str(look) and source["recordKey"]
+
+
 @pytest.mark.parametrize("name,script_id,reason", [
-    ("ko_only", "C_HAYUN", S.NO_LANGUAGE),
     ("none", "C_HAYUN", S.NOT_APPROVED),
     ("approved", "C_MIRA", S.NOT_APPROVED),
     ("approved", "C_NOBODY", S.NO_RECORD),
@@ -361,8 +365,10 @@ def test_the_language_is_c06_s_one_named_choice():
 def test_c06_s_parts_are_unchanged_by_their_move_into_parts_of():
     assert L.parts_of({"hairColour": {"en": "black"}, "marks": [{"en": "a"}, {"en": " b "}]}) == (
         {"hairColour": "black", "marks": "a, b"}, None)
-    assert L.parts_of({"hairColour": {"ko": "흑발"}}) == (None, L.NO_LANGUAGE)
-    assert L.parts_of({"marks": [{"en": "a"}, {"ko": "b"}]}) == (None, L.NO_LANGUAGE)
+    # Owner decision 2026-12-19: a value typed in Korean only is sent as typed, never the whole look dropped.
+    assert L.parts_of({"hairColour": {"ko": "흑발"}}) == ({"hairColour": "흑발"}, None)
+    assert L.parts_of({"marks": [{"en": "a"}, {"ko": "b"}]}) == ({"marks": "a, b"}, None)
+    assert L.parts_of({"marks": [{"en": "a"}, {"en": " "}]}) == (None, L.NO_LANGUAGE)
     assert L.parts_of({}) == (None, L.EMPTY)
 
 

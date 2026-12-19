@@ -181,9 +181,7 @@ async def pin_picture(body: PicturePinRequest, user: AuthenticatedUser, session_
     if number != body.version:
         raise _refused(core.RECORD_CHANGED, "This look was approved again since the page was read")
     approved = versions.approved(read.history, number)
-    state = next((s for s in (approved.get("content") or {}).get("states") or []
-                  if isinstance(s, dict) and s.get("stateKey") == body.state_key), None)
-    card = ((state or {}).get("sheet") or {}).get("cardId")
+    card = (core.sheet_of(approved.get("content"), body.state_key) or {}).get("cardId")
     prop = await _sheet_card(body.project_id, card) if isinstance(card, str) and card else None
     image = (prop or {}).get("designSheetImageRef")
     if isinstance(image, str) and image and image != body.image_ref:

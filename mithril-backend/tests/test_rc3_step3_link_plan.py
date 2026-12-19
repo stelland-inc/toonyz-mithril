@@ -303,7 +303,8 @@ def test_the_names_the_store_writes_and_refuses_with_are_fixed():
     """What is stored in Firestore and what a route reads in a refusal: changing one is a change of contract (K-1, K-2)."""
     assert (L.GUARD_SCHEMA, L.HISTORY_SCHEMA, L.ANSWERS_SCHEMA) == ("rc3LinkGuard/1", "rc3LinkHistory/1", "rc3LinkAnswers/1")
     assert (L.EPISODE_STORED, L.LINK, L.ID_CONFLICT) == ("EPISODE_STORED", "LINK", "ID_CONFLICT")
-    assert L.SOURCES == ("resolve", "answer", "plan")  # "plan": planned links (FR-D1, CD-81)
+    # "plan": planned links (FR-D1, CD-81); "use": which version an episode uses (owner decision 2026-12-19)
+    assert L.SOURCES == ("resolve", "answer", "plan", "use") and L.USE_STATE == "USE_STATE"
 
 
 def test_what_was_read_and_what_was_planned_cannot_be_changed_afterwards():

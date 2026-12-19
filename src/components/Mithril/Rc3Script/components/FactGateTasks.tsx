@@ -1,5 +1,8 @@
 "use client";
 
+import { ArrowRight } from "lucide-react";
+
+import { requestFix } from "@/lib/nav/fixTarget";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Rc3FactGate, Rc3FactGateTask } from "../../services/firestore/types";
@@ -31,6 +34,7 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   FACT_REFERENCE_NOT_APPROVED: "rc3_fact_reference_not_approved",
   FACT_REFERENCE_UNTRACED: "rc3_fact_reference_untraced",
   FACT_SHEET_NOT_STEP3_CARD: "rc3_fact_sheet_not_step3_card",
+  FACT_SHEET_OTHER_VERSION: "rc3_fact_sheet_other_version",
   FACT_KEYFRAME_UNCHECKED: "rc3_fact_keyframe_unchecked",
   FACT_KEYFRAME_STALE: "rc3_fact_keyframe_stale",
   FACT_PICTURE_CHANGED: "rc3_fact_picture_changed",
@@ -78,6 +82,9 @@ export const RECOMPILE_CODES = new Set(["FACT_FIRST_MOMENT", "FACT_DOOR_CONFLICT
 export function textHeldAtStep5(gate: Rc3FactGate | null | undefined): boolean {
   return (gate?.tasks ?? []).some((t) => t.level === "hold" && t.step === "step5" && RECOMPILE_CODES.has(t.code));
 }
+
+/** What one press on its Step 3 card settles: the row opens that card. */
+const APPROVE_HERE: Record<string, true> = { FACT_PLACE_NOT_APPROVED: true, FACT_CAST_NOT_APPROVED: true, FACT_PROP_NOT_APPROVED: true };
 
 const STEP_WORDS: Record<string, TranslationKey> = {
   step2: "rc3_fact_step_script",
@@ -134,6 +141,16 @@ function TaskRow({ task, onOpenShot }: { task: Rc3FactGateTask; onOpenShot?: (sh
       </div>
       <p className="mt-1 text-sm text-ink">
         {t("rc3_fact_fix_at")} <strong>{t(STEP_WORDS[task.step] ?? "rc3_fact_step_other")}</strong>
+        {APPROVE_HERE[task.code] && task.subject && (
+          <button
+            type="button"
+            onClick={() => requestFix({ stage: 41, id: `sheet:${task.subject.replace(/^(CHAR|BG|ITEM):/, "")}` })}
+            className="ml-2 inline-flex items-center gap-1 rounded-full border border-status-draft/40 bg-status-draft/10 px-2.5 py-0.5 text-xs font-medium text-ink transition-colors hover:border-status-draft hover:bg-status-draft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          >
+            {t("rc3_src_approve")}
+            <ArrowRight aria-hidden className="size-3" />
+          </button>
+        )}
       </p>
       {task.shots.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1 text-sm">

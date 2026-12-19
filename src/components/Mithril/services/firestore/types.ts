@@ -3541,6 +3541,8 @@ export interface Rc3VisualQa extends Rc3StoryVerdict {
   model: string;
   level: 'ok' | 'soft' | 'hard' | null;
   findings?: Rc3VisualQaFinding[];
+  /** Every answer of the check; `seconds` on the ones that say when something happens. */
+  answers?: { id: string; answer: string; seconds?: number | null }[];
   asked?: number;
   passed?: number;
   unsure?: number;
@@ -3908,7 +3910,7 @@ export type Rc3StoryboardStatus = 'running' | 'blocked' | 'review' | 'failed' | 
 /** Where the image style / aspect used for the frames came from (D7). */
 export interface Rc3ImageSettings {
   stylePrompt: string;
-  stylePromptSource: 'imageGen' | 'brief';
+  stylePromptSource: 'project' | 'imageGen' | 'brief';
   aspectRatio: string;
   aspectSource: 'imageGen' | 'project' | 'default';
 }
@@ -4562,6 +4564,8 @@ export interface Rc3Clip {
   frameMode?: 'first_frame' | 'omni_reference' | 'chain';
   /** Batch 5: the shot whose last frame this clip started from (frameMode `chain`). */
   chainedFrom?: string;
+  /** Which last frame of that clip it opened on; another one there now means that clip was made again. */
+  chainedFromFrameKey?: string | null;
   /** Batch 13: the earlier clip with the same inputs this one reused at no cost. */
   reusedFrom?: { runId: string; planId: string; shotId: string; jobId: string } | null;
   /** Why a clip fell back to the reference mode: no_frame, reference_audio, character_not_in_frame. */
@@ -4857,6 +4861,11 @@ export interface Rc3Cut {
     mixed: boolean;
     error: string | null;
   };
+  /** Where a shot goes straight on from the one before: how alike the two pictures at the cut are (warn only). */
+  seams?: { after: string; before: string; kind: string; similarity: number | null; weak: boolean }[];
+  /** Steps 6-7 audit: the dips between two scenes, and the level each clip's sound was brought to. */
+  sceneJoins?: { after: string; before: string; dipSec: number }[];
+  audioLevels?: { shotId: string; lufs: number | null; gainDb: number }[];
   createdBy: string;
   createdAt: Timestamp | null;
 }

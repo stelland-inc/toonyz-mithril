@@ -48,6 +48,8 @@ CUT_PENDING = "voice_after_pending"
 # unapproved voice is in that track too), back at full level DUCK_FADE_SEC after it stops, ramping over DUCK_FADE_SEC.
 DUCK_GAIN = 0.05
 DUCK_FADE_SEC = 0.15
+# Under the new voice when the render's track has no voice of its own (about -10 dB).
+QUIET_GAIN = 0.3
 BED_DUCKED = "ducked"
 BED_NONE = "none"
 # Owner 2026-12-16: the clip field that records who listened to a "needs a listen" render and when (``check_voice``).
@@ -289,12 +291,12 @@ def duck_expression(windows: list[tuple[float, float]], gain: float = DUCK_GAIN,
 
 
 def bed(mark: dict[str, Any], kind: str, windows: list[tuple[float, float]] | None = None,
-        error: str | None = None) -> dict[str, Any]:
+        error: str | None = None, gain: float = DUCK_GAIN) -> dict[str, Any]:
     """The mark with how the re-voice laid Seedance's own track: ``ducked`` under the voice, or ``none`` (the mix failed
     and the voice replaced the whole track; ``error`` says why)."""
     record: dict[str, Any] = {"kind": kind}
     if kind == BED_DUCKED:
-        record.update({"gain": DUCK_GAIN, "fadeSec": DUCK_FADE_SEC, "windows": [list(w) for w in windows or []]})
+        record.update({"gain": gain, "fadeSec": DUCK_FADE_SEC, "windows": [list(w) for w in windows or []]})
     if error:
         record["error"] = error[:300]
     return {**mark, "bed": record}

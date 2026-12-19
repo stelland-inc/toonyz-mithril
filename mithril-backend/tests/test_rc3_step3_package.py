@@ -528,7 +528,8 @@ def test_the_package_module_reads_no_client_writes_nothing_and_has_no_clock():
     # CD-103 second fix pass (FP-Low-1): ``unicodedata``, to read an actor ID as a link holds it (NFC)
     assert imported == {"__future__.annotations", "asyncio", "copy", "hashlib", "json", "typing.Any", "app.core.rc3_step3_access",
                         "app.core.rc3_step3_facts", "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
-                        "app.config.get_settings", "unicodedata"}
+                        # G2 (2026-12-19): the pins' pure ``sheet_of``, the card a version is drawn on
+                        "app.core.rc4_picture_pins", "app.config.get_settings", "unicodedata"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
               if isinstance(n, ast.Call)}
     assert not called & {"create", "update", "delete", "batch", "commit", "submit", "submit_links", "transaction",
@@ -671,10 +672,12 @@ def test_only_the_direction_handler_calls_the_package():
     # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts, through build_for_episode only, no settings
     # argument, after the shared switch and opt-in rule, with the run's script and no paragraphs, to read which script IDs
     # one record holds (its ``lookup``) and never draft a second voice for a known person.
+    # G1a (2026-12-19): the people-only check's pure module reads a built package's ``roles`` / ``kinds`` as E-04b's does,
+    # and the codes of a closed gate; it calls no builder.
     # Any other caller is a change this pin makes a reviewer see.
     assert users == {"workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
                      "api/routes/rc3_step3_records.py", "services/rc3_step3_gate.py", "core/rc3_step3_gate.py",
-                     "workers/handlers/rc3_voices.py"}
+                     "workers/handlers/rc3_voices.py", "core/rc4_cast_gate.py"}
 
 
 # --- AC-7: a later change ----------------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
 import { jobFailureText } from '@/lib/credits/refusal';
 import type { Rc3MusicTrack } from '../../services/firestore/types';
+import { rc3MusicPriceUsd } from '../utils/finalCut';
 import { Rc3StopJob } from './Rc3StopJob';
 
 interface Rc3MusicPanelProps {
@@ -102,7 +103,11 @@ export function Rc3MusicPanel({
           )}
         </div>
       </div>
-      {!hasFinished && !enabled && <p className="text-xs text-ink-muted">{t('rc3_music_needs_track')}</p>}
+      {!hasFinished && !enabled && (
+        <p className="text-xs text-ink-muted">
+          {interpolate(t('rc3_music_needs_track'), { usd: rc3MusicPriceUsd(timelineSec).toFixed(2) })}
+        </p>
+      )}
       {showTracks && (
         <>
           <p className="text-xs text-ink-muted">{t('rc3_music_hint')}</p>

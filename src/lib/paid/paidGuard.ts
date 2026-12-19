@@ -17,7 +17,7 @@
 
 import { withPlainServerErrors } from '@/lib/api/plainServerErrors';
 import { submitFailureText } from '@/lib/credits/refusal';
-import { matchPaidRequest, type PaidActionInfo } from './paidActions';
+import { matchPaidRequest, totalOf, type PaidActionInfo } from './paidActions';
 
 export type PaidConfirmer = (info: PaidActionInfo) => Promise<boolean>;
 
@@ -210,11 +210,27 @@ async function readOutcome(response: Response, entry: number): Promise<void> {
 export async function askPaidAhead(url: string, body: Record<string, unknown>): Promise<(() => void) | null> {
   const info = matchPaidRequest(url, 'POST', JSON.stringify(body));
   if (!info || typeof window === 'undefined' || !window.__mithrilPaidGuardInstalled__) return () => {};
-  if (!confirmer || !(await confirmer(info))) return null;
+  // Said yes to together with others already (`askPaidTogether`): not asked a second time.
+  if (!granted.has(info.dedupeKey) && (!confirmer || !(await confirmer(info)))) return null;
   granted.add(info.dedupeKey);
   return () => {
     granted.delete(info.dedupeKey);
   };
+}
+
+/**
+ * One yes for several paid requests of the same kind (every character's drawing): the dialog names their number and
+ * their total. Each request then goes without asking again; a yes is used up by its own request. False: nothing may run.
+ */
+export async function askPaidTogether(requests: { url: string; body: Record<string, unknown> }[]): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.__mithrilPaidGuardInstalled__) return true;
+  const infos = requests
+    .map(({ url, body }) => matchPaidRequest(url, 'POST', JSON.stringify(body)))
+    .filter((info): info is PaidActionInfo => info !== null);
+  if (infos.length === 0) return true;
+  if (!confirmer || !(await confirmer(totalOf(infos)))) return false;
+  infos.forEach((info) => granted.add(info.dedupeKey));
+  return true;
 }
 
 /** Wrap `window.fetch` once per page. Safe to call more than once. */

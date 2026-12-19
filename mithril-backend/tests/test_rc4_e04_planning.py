@@ -73,7 +73,7 @@ def test_direction_is_sent_the_behaviour_facts_of_each_scenes_approved_people_an
         {"scene_id": "E4_S1", "people": [{"ids": ["C_HAYUN"], **HAYUN_BEHAVIOUR},
                                          {"ids": ["C_MIRA"], "personality": ["warm and talkative"]}]},
         {"scene_id": "E4_S2", "people": [{"ids": ["C_HAYUN"], **HAYUN_BEHAVIOUR}]}]}
-    assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+    assert part["sent"] == [{"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}, {"scene": "E4_S2", "id": "C_HAYUN"}]
     assert part["leftOut"] == [{"scene": "E4_S2", "id": "C_DOGYEOM", "reason": P.NOT_APPROVED},
                                {"scene": "E4_S2", "id": "I_NECKLACE", "reason": P.NOT_APPROVED}]
     _none_of(json.dumps(block, ensure_ascii=False))
@@ -96,7 +96,7 @@ def test_staging_is_sent_each_persons_outfit_at_the_scenes_start():
     outfits, part = P.outfits_block(package(), SCRIPT)
     assert outfits == {"E4_S1": [{"ids": ["C_HAYUN"], "outfit": "a navy school uniform"},
                                  {"ids": ["C_MIRA"], "outfit": "a green apron"}]}  # E4_S2: her outfit changes there
-    assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"]]
+    assert part["sent"] == [{"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}]
 
 
 def test_a_state_whose_paragraph_is_inside_the_scene_is_a_change_never_the_entry_outfit():
@@ -155,7 +155,7 @@ def test_accessories_go_with_the_outfit_only_when_every_item_can_be_sent():
     entry["facts"][f"states.{age}.accessories[1]"] = {"en": "a wristwatch"}
     assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform",
                                                         "accessories": "a red scarf, a wristwatch"}, None, [])
-    entry["facts"][f"states.{age}.accessories[1]"] = {"ko": "손목시계"}
+    entry["facts"][f"states.{age}.accessories[1]"] = {"en": " "}
     assert P.outfit_of(built, "C_HAYUN", "E4_S1") == ({"outfit": "a navy school uniform"}, None,
                                                        [{"reason": P.NO_LANGUAGE, "field": "accessories"}])
 
@@ -230,7 +230,7 @@ def test_the_storyboard_is_sent_each_persons_approved_look_without_face_words_fo
     shown, _ = P.storyboard_block(built, SCRIPT)
     hidden, _ = P.storyboard_block(built, SCRIPT, face_hidden={"C_HAYUN"})
     assert "eyes dark brown" in json.dumps(shown) and "eyes" not in json.dumps(hidden)
-    assert part["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+    assert part["sent"] == [{"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}, {"scene": "E4_S2", "id": "C_HAYUN"}]
     _none_of(json.dumps(block, ensure_ascii=False))
 
 
@@ -276,7 +276,8 @@ def test_nothing_approved_sends_nothing():
     ({"en": "calm‮​\x07 voice x"}, ("calm voice x", None)),
     ({"en": "x" * P.MOST_FACT_CHARS}, ("x" * P.MOST_FACT_CHARS, None)),
     ({"en": "x" * (P.MOST_FACT_CHARS + 1)}, (None, P.TOO_LONG)),
-    ({"ko": "조용함"}, (None, P.NO_LANGUAGE)),
+    ({"ko": "조용함"}, ("조용함", None)),
+    ({"ko": " "}, (None, P.NO_LANGUAGE)),
     ({"en": " ​  "}, (None, P.NO_LANGUAGE)),
     ({"en": 3}, (None, P.NO_LANGUAGE)),
     ("plain", ("plain", None)),
@@ -332,7 +333,7 @@ def test_a_request_block_stops_at_its_bound_in_scene_order_and_names_every_perso
     sent = [i for p in people for i in p["ids"]]
     left = [x["id"] for x in part["leftOut"] if x["reason"] == P.OVER_LIMIT]
     assert sent + left == [f"C_S{n}P{i}" for n in range(3) for i in range(P.MOST_PEOPLE)]
-    assert [x[1] for x in part["sent"]] == sent
+    assert [x["id"] for x in part["sent"]] == sent
 
 
 def test_an_id_whose_state_is_not_approved_is_never_sent_though_its_record_is():
@@ -417,7 +418,7 @@ async def test_on_03_is_sent_step3_people_last_with_its_block_and_nothing_else_m
     _none_of(json.dumps(user[P.DIRECTION_FIELD], ensure_ascii=False))
     record = next(x["step3Planning"] for x in env.runs.writes if "step3Planning" in x)
     assert record["refused"] is None and record["direction"]["sent"] == [
-        ["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+        {"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}, {"scene": "E4_S2", "id": "C_HAYUN"}]
 
 
 @pytest.mark.asyncio
@@ -440,7 +441,7 @@ async def test_on_v4_staging_is_sent_approved_outfits_only_for_the_scenes_with_a
             assert base._sha(json.dumps(user, ensure_ascii=False)) == was["user"] and h["schema"] == was["schema"]
             assert sent["system"] == job.sent[1]["system"] + "\n\n" + prompts.RC3_STEP3_STAGING_TEXT
     record = next(x["step3Planning"] for x in env.runs.writes if "step3Planning" in x)
-    assert record["staging"]["sent"] == [["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"]]
+    assert record["staging"]["sent"] == [{"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}]
     assert record["staging"]["notes"] == [{"scene": "E4_S2", "id": "C_HAYUN", "reason": P.CHANGES_IN_SCENE}]
 
 
@@ -562,7 +563,45 @@ async def test_on_05_is_sent_approved_looks_last_with_its_block(monkeypatch):
     assert job.checks == [(w.PROJECT_ID, w.USER)] and job.store.calls == [f"projects/{w.PROJECT_ID}"]
     record = next(x["step3Planning"] for x in job.runs.writes if "step3Planning" in x)
     assert record["refused"] is None and record["storyboard"]["sent"] == [
-        ["E4_S1", "C_HAYUN"], ["E4_S1", "C_MIRA"], ["E4_S2", "C_HAYUN"]]
+        {"scene": "E4_S1", "id": "C_HAYUN"}, {"scene": "E4_S1", "id": "C_MIRA"}, {"scene": "E4_S2", "id": "C_HAYUN"}]
+
+
+def test_the_record_can_be_stored():
+    """Paid test 2026-12-19: Firestore refuses a list directly inside a list, so every direction failed at its record."""
+    def nested(value, inside=False):
+        if isinstance(value, (list, tuple)):
+            return inside or any(nested(v, True) for v in value)
+        return isinstance(value, dict) and any(nested(v) for v in value.values())
+
+    built = package()
+    parts = {"direction": P.direction_block(built, SCRIPT)[1],
+             "staging": P.outfits_block(built, SCRIPT)[1], "storyboard": P.storyboard_block(built, SCRIPT)[1]}
+    assert all(p["sent"] for p in parts.values()) and not nested(P.record(built, parts=parts))
+
+
+def test_05_reads_the_approved_look_in_place_of_the_sheets_older_description():
+    """G9 (audit 2026-12-19): never two answers about one person; places, objects and people with no look are as they were."""
+    looks = {"scenes": [{"scene_id": "S1", "people": [{"ids": ["C_A"], "look": "hair cut short"},
+                                                       {"ids": ["C_B"], "look": "wearing a coat"}]},
+                        {"scene_id": "S2", "people": [{"ids": ["C_A"], "look": "hair cut short"},
+                                                       {"ids": ["C_B"], "look": "wearing pyjamas"}]}]}
+    assets = [{"asset_id": i, "kind": "character", "description": f"old {i}"} for i in ("CHAR:C_A", "CHAR:C_B", "CHAR:C_C")]
+    assets.append({"asset_id": "BG:C_A", "kind": "background", "description": "a room"})
+    kept = copy.deepcopy(assets)
+    sent = {a["asset_id"]: a["description"] for a in P.assets_with_looks(assets, looks)}
+    assert sent == {"CHAR:C_A": "hair cut short", "CHAR:C_B": "", "CHAR:C_C": "old CHAR:C_C", "BG:C_A": "a room"}
+    assert assets == kept  # the stored direction's assets are never changed
+
+
+@pytest.mark.asyncio
+async def test_on_the_storyboard_job_sends_those_descriptions(monkeypatch):
+    real, seen = P.assets_with_looks, []
+    monkeypatch.setattr(P, "assets_with_looks", lambda assets, looks: seen.append(looks) or real(
+        [*assets, {"asset_id": "CHAR:C_MIRA", "description": "an old coat"}], looks))
+    _, job = await base.storyboard_requests(monkeypatch, "storyboard_records_on", on=ON)
+    user = _user(job.sent[0])
+    assert seen == [user[P.STORYBOARD_FIELD]]
+    assert user["assets"][-1] == {"asset_id": "CHAR:C_MIRA", "description": "wearing a green apron"}
 
 
 @pytest.mark.asyncio
@@ -808,10 +847,10 @@ def test_a_visibility_rule_of_the_scene_hides_the_face_words_without_a_source_co
     assert "eyes" not in json.dumps(block) and "hair black" in json.dumps(block)
 
 
-def test_a_look_with_one_fact_not_in_english_is_not_sent_at_all():
-    """F19: C-06's rule: a look is all in English or not sent (never a look with a fact silently missing)."""
+def test_a_look_with_one_fact_with_no_words_is_not_sent_at_all():
+    """F19: C-06's rule: a look is sent whole or not at all (never a look with a fact silently missing)."""
     built = package()
-    built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]["facts"]["shared.eyes"] = {"ko": "갈색 눈"}
+    built["entries"][built["lookup"]["C_HAYUN"]["recordKey"]]["facts"]["shared.eyes"] = {"en": " "}
     block, part = P.storyboard_block(built, {"scenes": [w.E4_S1]})
     assert [p["ids"] for p in block["scenes"][0]["people"]] == [["C_MIRA"]]
     assert {"scene": "E4_S1", "id": "C_HAYUN", "reason": P.NO_LANGUAGE} in part["leftOut"]

@@ -175,6 +175,10 @@
     "hash": "397bf752cace",
     "version": "v10.narrative-v2-en"
   },
+  "rc3_character_cards": {
+    "hash": "8bc629253abb",
+    "version": "v2"
+  },
   "rc3_correction_label": {
     "hash": "778bfca3d3a3",
     "version": "v1"
@@ -372,8 +376,8 @@
     "version": "v1"
   },
   "rc3_music_brief": {
-    "hash": "d753a9a00ce5",
-    "version": "v1"
+    "hash": "b2196ebcc31c",
+    "version": "v2"
   },
   "rc3_opt_conflict": {
     "hash": "70db0f874e65",
@@ -390,6 +394,10 @@
   "rc3_people_check": {
     "hash": "69488666b28c",
     "version": "v2"
+  },
+  "rc3_place_plan": {
+    "hash": "bbafd0febfa3",
+    "version": "v1"
   },
   "rc3_place_record": {
     "hash": "9125d8824b1d",
