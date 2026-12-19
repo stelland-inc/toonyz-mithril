@@ -20,6 +20,7 @@ import math
 import re
 from typing import Any
 
+from app.core import rc3_scene_graph as sg
 from app.core import rc3_shot_spec, rc3_step4_words, rc4_background
 from app.core import rc3_world_model as wm
 
@@ -249,6 +250,29 @@ def _acting(performance: str | None) -> dict[str, str]:
     return out
 
 
+NEW_HAIR = "hair now: "
+
+
+def now_is(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
+    """``{entity ID: what is different about them when the shot opens}``: a wound, wet clothes, hair cut short during the
+    story. Read from the walked staging itself. STAGING's line holds them after the clothes, and reading the clothes out of
+    that line took them along, so a hurt person was drawn unhurt."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return {}
+    shots = sg._scene(graph).get("shots") or []
+    state = sg.walk(graph)[0][next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)]
+    out = {}
+    for entity, c in (state.get("characters") or {}).items():
+        parts = [str(p.get("text") or "") for p in c.get("conditions") or [] if isinstance(p, dict)] or [str(c.get("condition") or "")]
+        said = [p.strip().rstrip(".") for p in parts if p.strip() and not sg.is_neutral_condition(p)]
+        if c.get("appearance"):
+            said.append(f"{NEW_HAIR}{str(c['appearance']).strip().rstrip('.')}")
+        if said:
+            out[str(entity)] = "; ".join(dict.fromkeys(said))
+    return out
+
+
 def _gaze(acting: str, plan: dict[str, Any], spec: dict[str, Any], way: str | None) -> str:
     """The cues with a gaze this picture can show: naming a person or a door outside it had them drawn."""
     cues, _, at = acting.partition("; looking at ")
@@ -266,9 +290,10 @@ def _gaze(acting: str, plan: dict[str, Any], spec: dict[str, Any], way: str | No
 
 def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, staging: str | None,
               performance: str | None, looks_at: dict[str, tuple[float, float]], feelings: dict[str, str],
-              words: dict[str, Any] | None = None, beyond_door: dict[str, str] | None = None) -> list[str]:
+              words: dict[str, Any] | None = None, beyond_door: dict[str, str] | None = None,
+              now: dict[str, str] | None = None) -> list[str]:
     """``words``: the Direction's shot, when its own words are sent: what they say of touch and shut eyes is not said
-    otherwise here."""
+    otherwise here. ``now``: ``now_is``."""
     held_close, asleep = rc3_step4_words.touching(words), rc3_step4_words.eyes_shut(words)
     size = str((spec.get("framing") or {}).get("size") or "").upper()
     looks, staged, acting, detail = _looks(look), _staged(staging), _acting(performance), on_a_detail(spec)
@@ -278,8 +303,13 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         where = ", ".join(x for x in (_SIDES.get(c.get("side") or ""), _DEPTHS.get(c.get("depth") or "")) if x)
         says = [f"- {name}" + (f", {where}" if where else "") + "."]
         said, wears = looks.get(name, ("", ""))
+        state = (now or {}).get(str(entity)) or ""
+        if NEW_HAIR in state:  # the hair it had before is not the hair it has
+            said = "; ".join(p for p in said.split("; ") if not re.match(r"hair", p.strip()))
         if said and not detail:
             says.append(f"Look: {_look_words(said, size)}.")
+        if state := "; ".join(x for x in state.split("; ") if not (detail and x.startswith(NEW_HAIR))):
+            says.append(f"Now, whatever their picture shows: {state}.")
         label = (c.get("outfit") or {}).get("label")
         outfit = outfit_seen(str(label or wears), "" if detail else size)
         if outfit:
@@ -300,7 +330,10 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             placed, looks_at.get(entity), plan["camera"], size in CLOSE[:3] or rc3_step4_words.both_faces(words))
         if way and c.get("faceHidden"):  # "never shown" and "clearly visible" stood in one request (S01_SH02)
             way = re.sub(r", face clearly visible$", "", way)
-        pose = ", ".join(x for x in (staged["people"].get(name, ""), way) if x)
+        posed = staged["people"].get(name, "")
+        for said_already in state.split("; "):  # said above
+            posed = posed.replace(said_already.replace(NEW_HAIR, "hair: "), "") if said_already else posed
+        pose = ", ".join(x for x in (", ".join(p.strip() for p in posed.split(",") if p.strip()), way) if x)
         if words and placed and (beyond_door or {}).get(placed.get("room")) and len(spec.get("visibleCast") or []) == 1:
             pose += f"{', ' if pose else ''}{beyond_door[placed['room']]}"  # a face in the room behind the gap
         if pose and not (held_close and len(spec.get("visibleCast") or []) > 1):
@@ -607,11 +640,12 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   staging: str | None, performance: str | None, angle: str | None, looks_at: dict[str, tuple[float, float]],
                   feelings: dict[str, str], references: list[dict[str, Any]], guide_sent: bool, constraints: str | None = None,
                   moment: str | None = None, more: list[str | None] | None = None, no_lettering: bool = True,
-                  own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False) -> dict[str, Any]:
+                  own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False,
+                  now: dict[str, str] | None = None) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
     storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
-    (``rc4_clip_story.later``), so no part of them is in the frame."""
+    (``rc4_clip_story.later``), so no part of them is in the frame. ``now``: ``now_is``."""
     words = words if rc3_step4_words.has_words(words) else None
     for sentence in own or []:
         prose = prose.replace(sentence, " ")
@@ -651,7 +685,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         | {a[3:] for a in ids if a.startswith("BG:")}
     pictured |= in_pictures(record, ids)
     who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
-                    words=words, beyond_door=behind_doors(record, plan))
+                    words=words, beyond_door=behind_doors(record, plan), now=now)
     place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None)
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))

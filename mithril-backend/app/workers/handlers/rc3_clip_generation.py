@@ -69,10 +69,12 @@ from app.core import (
     rc3_voice_identity,
     rc3_step3_approvers,
     rc3_voices,
+    rc4_approved_acting,
     rc4_clip_joins,
     rc4_clip_story,
     rc4_end_picture,
     rc4_fact_gate,
+    rc4_object_look,
     rc4_place_names,
     rc4_render_contract,
     story_abilities,
@@ -95,7 +97,7 @@ from app.core import credit_limit
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
-from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
+from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
@@ -863,6 +865,7 @@ async def _check_clip(
             return None
         if settings.rc4_story_in_clips_enabled:
             items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id, spoken, part)
+            items = rc4_approved_acting.questions(items, direction_doc, shot_id)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]
@@ -882,6 +885,21 @@ async def _check_clip(
     except Exception:
         logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
         return None
+
+
+async def _things_taken_out(runs: Any, ids: tuple, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_id: str,
+                            found: dict[str, list[dict[str, str]]], sources: dict[str, Any]) -> list[dict[str, Any]]:
+    """How each thing taken out during the clip looks, for its last picture: its approved Step 3 picture, else the first
+    picture of the film that shows it; nothing for a thing neither knows."""
+    out = []
+    for item in found["items"]:
+        url = rc4_object_look.sheet_of(direction_doc, shot_id, item["id"], sources)
+        if not url:
+            url = (await rc3_neighbours.look_of(runs, ids[:4], direction_doc, storyboard_doc, shot_id, item["id"]) or {}).get("imageUrl")
+        if url:
+            out.append({"name": item["name"], "imageRef": url, "label": rc4_object_look.only_the_look(item["name"]),
+                        "asked": rc4_object_look.label(item["name"])})
+    return out
 
 
 async def _check_story(job: Any, project_id: str, run_id: str, shot_id: str, video: bytes, tmpdir: str, seconds: float,
@@ -1275,6 +1293,8 @@ async def _generate_in(
         if staging and settings.rc3_performance_enabled
         else None
     )
+    if settings.rc4_story_in_clips_enabled:
+        performance = rc4_approved_acting.as_approved(performance, direction_doc, shot_id)
     clip_look: str | None = None
     approved_look: dict[str, Any] | None = None
     if staging and settings.rc3_sheet_look_enabled and settings.rc4_approved_look_text_enabled:
@@ -1683,6 +1703,8 @@ async def _generate_in(
             for r in bound["roster"]
             if (r.get("assetId") or "").startswith(rc3_binding.CHARACTER_PREFIX) and r.get("name")
         }
+        if story:  # first-frame mode binds no picture to a name, and the speaker was called "Speaker 1"
+            roster_names = {**staged_names, **roster_names}
         native_labels = native_core.label_map(native_found["lines"], roster_names)
         if settings.rc4_native_line_wording_enabled and native_found["lines"]:
             direction = direction_doc.get("direction") or {}
@@ -1745,17 +1767,19 @@ async def _generate_in(
         # Step 6 story audit: an ending that words alone do not bring about is drawn first and sent as the last frame. Drawn
         # and checked before the render is paid for; one that does not show the approved ending stops the clip here.
         coming = {p["id"] for p in comes_later["people"]}
+        things = await _things_taken_out(runs, ids, direction_doc, storyboard_doc, shot_id, comes_later, live_sources)
+        shown = [t["name"] for t in things]
         try:
             end_picture = await rc4_end_picture_draw.make(
                 job, project_id=project_id, run_id=run_id, aspect=aspect, first_url=start_url,
                 prefix=f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}",
                 first_key=str(mode_fields.get("chainedFromFrameKey") or frame.get("imageKey")),
                 sheets=[r for r in request["references"] if str(r.get("assetId") or "").removeprefix(
-                    rc3_binding.CHARACTER_PREFIX) in coming],
+                    rc3_binding.CHARACTER_PREFIX) in coming] + things,
                 text=lambda wrong: provider_text.clean(rc4_end_picture.prompt(
                     direction_doc, shot_id, names=staged_names, said=said_names, found=comes_later, beyond=beyond,
-                    doors=door_lines, look=clip_look, wrong=wrong), names),
-                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines),
+                    doors=door_lines, look=clip_look, wrong=wrong, objects=shown), names),
+                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown),
                 before=previous.get("endPicture"))
         except Exception as exc:
             logger.exception(f"[RC3-CLIP] {job.id}: no last picture")

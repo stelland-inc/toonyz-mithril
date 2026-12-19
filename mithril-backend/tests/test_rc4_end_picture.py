@@ -196,10 +196,10 @@ def studio(monkeypatch):
     return state
 
 
-async def make(before=None, words="draw it"):
+async def make(before=None, words="draw it", sheets=None):
     return await draw.make(
         SimpleNamespace(id="J", rc3_shot_id="SH1"), project_id="P", run_id="R", prefix="x", aspect="16:9", first_url="u", first_key="k",
-        sheets=[{"name": "Doyun", "imageRef": "r"}], text=lambda wrong: f"{words} {wrong or ''}", questions=[{"id": "q1"}], before=before)
+        sheets=sheets or [{"name": "Doyun", "imageRef": "r"}], text=lambda wrong: f"{words} {wrong or ''}", questions=[{"id": "q1"}], before=before)
 
 
 WRONG = {"findings": [{"id": "q1", "correction": "keep a gap"}], "answers": [], "costUsd": 0.01}

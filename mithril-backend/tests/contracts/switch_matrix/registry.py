@@ -521,7 +521,14 @@ SWITCHES: tuple[S, ...] = (
       "rc4_story_in_clips_enabled and rc3_first_frame_mode_enabled)"),
     S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
       "together whatever the scene number, and the finished clip is compared with the one before",
-      needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled")),
+      needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled"),
+      # A keyframe is also sent the first picture of the film that shows a worn or held thing Step 3 made no picture of
+      # (``rc4_object_look``, 2026-12-19), which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
     S("rc4_story_music_enabled", "C", "Step 6 story audit: the music follows the approved tension and sound notes: scenes "
       "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
     S("rc4_first_viewer_enabled", "C", "Step 6 story audit: on a person's press a finished cut is watched by a viewer who "
@@ -706,11 +713,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # not drive. Off and on: tests/test_rc4_cut_joins.py (off: the same ffmpeg arguments and cut doc).
     "rc4_cut_audio_joins_enabled",
     "rc4_scene_joins_enabled",
-    # Step 6 story audit: acts on a clip with a shot before it that has finished, and on the 06 request at a scene number
-    # between two shots of one place and time; the episode has one scene and renders each clip alone. Off and on:
-    # tests/test_rc4_clip_joins.py.
-    "rc4_clip_joins_enabled",
-    # The same audit: acts on a clip with approved words in which somebody comes in or stops a door; the episode's shots
+    # Step 6 story audit: acts on a clip with approved words in which somebody comes in or stops a door; the episode's shots
     # have no such words. Off and on: tests/test_rc4_end_picture.py.
     "rc4_end_picture_enabled",
     # The same audit: read only by the music track's job, which the matrix does not drive. Off and on:

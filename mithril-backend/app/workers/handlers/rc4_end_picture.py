@@ -36,14 +36,16 @@ async def make(job: Any, *, project_id: str, run_id: str, prefix: str, aspect: s
                before: dict[str, Any] | None) -> dict[str, Any]:
     """The record the clip keeps (``endPicture``): ``{imageUrl, imageKey, madeFrom, wrong, tries, ...}``. ``text(wrong)`` gives
     the request's words, told what the draw before got wrong. ``before``: the clip's earlier record, used again while it was
-    made from the same things. ``wrong`` is what the last try still got wrong ([] for none; a check that could not run finds
+    made from the same things. ``sheets``: ``{name, imageRef}``, with its own ``label``, and ``asked`` when the check compares
+    the drawn thing with it. ``wrong`` is what the last try still got wrong ([] for none; a check that could not run finds
     nothing wrong and says so in ``checkError``). Raises when no picture could be drawn."""
     made_from = core.digest(first_key, text(None), [str(r.get("imageRef")) for r in sheets])
     if core.usable(before, made_from):
         return {**(before or {}), "reused": True}
     first = await download_image(first_url)
     pictures = [await download_image(r["imageRef"]) for r in sheets]
-    labels = [f"how {r['name']} looks; only for the look, not for the pose or the place" for r in sheets]
+    labels = [r.get("label") or f"how {r['name']} looks; only for the look, not for the pose or the place" for r in sheets]
+    objects = [(r["asked"], picture) for r, picture in zip(sheets, pictures, strict=True) if r.get("asked")]
     wrong: list[str] = []
     tries: list[dict[str, Any]] = []
     record: dict[str, Any] = {}
@@ -72,7 +74,7 @@ async def make(job: Any, *, project_id: str, run_id: str, prefix: str, aspect: s
             lambda data=image, name=key: upload_image(data, name, "image/png"), job_id=job.id, what="the clip's last picture")
         checked = await rc3_visual_qa_check.run_check(
             job=job, media="image", items=questions, target=(image, rc3_visual_qa.image_mime(image)),
-            sheets=[(rc4_clip_story.FIRST_PICTURE, first)], s3_prefix=f"rc3/{project_id}/{run_id}/qa",
+            sheets=[(rc4_clip_story.FIRST_PICTURE, first), *objects], s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"end_{getattr(job, 'rc3_shot_id', '')}_{job.id}_{attempt}.json", critical=True)
         wrong = [str(f.get("correction")) for f in checked.get("findings") or [] if not f.get("unsure")]
         tries.append({"imageKey": key, "imageUrl": url, "costUsd": call["costUsd"], "checkCostUsd": checked.get("costUsd"),

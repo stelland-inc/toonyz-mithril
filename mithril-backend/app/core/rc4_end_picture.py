@@ -15,7 +15,7 @@ import hashlib
 import json
 from typing import Any
 
-from app.core import rc3_step4_words, rc4_clip_story
+from app.core import rc3_step4_words, rc4_clip_story, rc4_object_look
 
 VERSION = "rc4.endpicture.v1"
 WRONG = "END_PICTURE_WRONG"
@@ -29,16 +29,17 @@ FAILED = "The last picture of this clip could not be drawn ({why}). No clip was 
 
 
 def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]]) -> bool:
-    """Whether this clip gets a last picture: its approved words say how it ends, and somebody comes in during it or a door
-    is stopped."""
+    """Whether this clip gets a last picture: its approved words say how it ends, and somebody comes in or something is taken
+    out during it (the picture it opens on cannot say how that looks), or a door is stopped."""
     ending = str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip()
-    return bool(ending) and bool(found["people"] or rc4_clip_story.stopped_doors(direction_doc, shot_id))
+    return bool(ending) and bool(found["people"] or found["items"] or rc4_clip_story.stopped_doors(direction_doc, shot_id))
 
 
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
            found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]], doors: list[str],
-           look: str | None, wrong: list[str] | None = None) -> str:
-    """The request that changes the clip's first picture into its last one. ``wrong``: what the draw before got wrong."""
+           look: str | None, wrong: list[str] | None = None, objects: list[str] | None = None) -> str:
+    """The request that changes the clip's first picture into its last one. ``wrong``: what the draw before got wrong.
+    ``objects``: what is taken out during the shot and has a picture of its own here."""
     shot, clean = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_clip_story._clean
     out = ["The attached picture to edit is the FIRST picture of one film shot. Draw the LAST picture of the same shot, a few "
            "seconds later.",
@@ -55,6 +56,8 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
         out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
     out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
     out += [line for line in doors]
+    out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
+            "colours and material, at its natural size." for name in objects or []]
     if look:
         out.append(f"{look}\nOnly the part of a person that this framing holds is drawn.")
     if wrong:
@@ -64,7 +67,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
 
 
 def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
-              beyond: dict[str, dict[str, str]], doors: list[str]) -> list[dict[str, Any]]:
+              beyond: dict[str, dict[str, str]], doors: list[str], objects: list[str] | None = None) -> list[dict[str, Any]]:
     """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back."""
     def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
         return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
@@ -82,6 +85,11 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
             out.append(ask("end_side", f"Does {p['name']}, or the part of them that shows, reach in from the other side of {door}, through its "
                            "opening, rather than stand on the camera's side in front of it?", "yes",
                            f"{p['name']} reaches in from beyond {door}, through its opening, never in front of it"))
+    for name in objects or []:
+        label = rc4_object_look.label(name)
+        out.append(ask("end_object", f"Look at {the(name)} in the checked picture and at the image “{label}”. Is it the same thing, with the same "
+                       "main colour and the same kind of shape? (unsure if it is too small or turned away to tell)", "yes",
+                       f"{the(name)} has the shape and the colours of its own picture"))
     for line in doors:
         if rc4_clip_story.NEVER_SHUT in line:
             door = the(line.split(":")[0])

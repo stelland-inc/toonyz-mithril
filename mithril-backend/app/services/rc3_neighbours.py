@@ -27,7 +27,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core import rc3_storyboard, rc3_video
+from app.core import rc3_storyboard, rc3_video, rc4_object_look
 from app.services import rc3_places
 
 logger = logging.getLogger(__name__)
@@ -222,6 +222,24 @@ async def same_view(
     except Exception:
         logger.warning(f"[RC3-NEIGHBOURS] the earlier view {earlier} left out", exc_info=True)
         return None
+
+
+async def look_of(
+    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_id: str,
+    prop_id: str, *, skip: set[str] | None = None, accept: Callable[[dict[str, Any], str], bool] | None = None,
+) -> dict[str, Any] | None:
+    """Step 6 story audit (2026-12-19): the first picture of the film that shows a thing Step 3 made no picture of:
+    ``{shotId, imageKey, imageUrl}``, or None. When that picture is one of ``skip`` (sent already), None. Never raises."""
+    try:
+        for other in rc4_object_look.shown_in(direction_doc, shot_id, prop_id):
+            frame = await runs.get_frame(*ids, other) or {}
+            if (frame.get("status") == "done" and usable(frame, other, storyboard_doc)
+                    and (accept is None or accept(frame, other))):
+                return None if other in (skip or set()) else {
+                    "shotId": other, "imageKey": frame.get("imageKey"), "imageUrl": frame["imageUrl"]}
+    except Exception:
+        logger.warning(f"[RC3-NEIGHBOURS] the look of {prop_id} left out", exc_info=True)
+    return None
 
 
 async def busy_neighbours(

@@ -100,17 +100,48 @@ def speech_load(script: dict[str, Any] | None, target: Any) -> dict[str, Any] | 
     }
 
 
+_WATCHED = {"characters": ("present", "posture", "facing", "holding", "outfit", "appearance"),
+            "props": ("holder", "condition"), "openings": None, "openingsV2": ("blockedBy",)}
+
+
+def something_happens(direction_doc: dict[str, Any] | None, shot_id: str) -> bool:
+    """Whether something is done in the shot: the approved staging leaves it otherwise than it found it (a door is stopped, a
+    thing is picked up, somebody leaves), or the approved acting plays more than one thing, one after the other."""
+    from app.core import rc3_scene_graph as sg
+    from app.core import rc3_step4_words
+
+    played = [a for a in rc3_step4_words.shot_of(direction_doc, shot_id).get("acting") or []
+              if isinstance(a, dict) and str(a.get("instruction") or "").strip()]
+    if len(played) > 1:
+        return True
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    shots = sg._scene(graph).get("shots") or [] if graph else []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return False
+    states = sg.walk(graph)[0]
+
+    def seen(state: dict[str, Any]) -> dict[str, Any]:
+        return {(kind, key): {f: (v or {}).get(f) for f in fields} if fields else v
+                for kind, fields in _WATCHED.items() for key, v in (state.get(kind) or {}).items()}
+
+    return seen(states[index]) != seen(states[index + 1])
+
+
 def glances(direction_doc: dict[str, Any], script: dict[str, Any]) -> frozenset[str]:
     """Gap 6 (``rc4_on_screen_length_enabled``): the shots that are only a glance: a detail, a look or a step closer by
     the staging's own label, with nobody speaking. Never a shot the next one goes straight on from: that one starts at
-    this clip's last picture."""
+    this clip's last picture. Nor a shot a moment that must land is in, nor one in which something is done: what happens
+    in front of the camera has to be seen happening (a foot stops a closing door: two seconds were not enough)."""
+    from app.core import rc3_key_shots
     from app.core import rc3_scene_graph as sg
 
     speech = shot_speech(direction_doc.get("direction") or {}, script)
     into = {shot_id: sg.transition_into(direction_doc, shot_id) or {} for shot_id in speech}
     goes_on = {t.get("previous") for t in into.values() if t.get("kind") == "continuous"}
-    return frozenset(s for s, t in into.items()
-                     if t.get("kind") in GLANCE_KINDS and not speech[s]["beats"] and s not in goes_on)
+    key = {x["shot_id"] for x in rc3_key_shots.shot_intent(direction_doc) if x.get("key")}
+    return frozenset(s for s, t in into.items() if t.get("kind") in GLANCE_KINDS and not speech[s]["beats"]
+                     and s not in goes_on and s not in key and not something_happens(direction_doc, s))
 
 
 def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:

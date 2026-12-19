@@ -48,11 +48,13 @@ from app.core import (
     rc3_visual_qa,
     rc3_step3_approvers,
     rc3_world_model,
+    rc4_approved_acting,
     rc4_background,
     rc4_clip_story,
     rc4_fact_gate,
     rc4_place_names,
     rc4_identity_drift,
+    rc4_object_look,
     rc4_render_contract,
     rc4_shot_contract,
     rc4_visual_facts,
@@ -943,6 +945,30 @@ async def process_rc3_frame(job_id: str) -> dict:
             elif previous_shot:
                 earlier_view = (previous_shot["shotId"], images[-1])
 
+        object_looks: list[dict[str, Any]] = []
+        if settings.rc4_clip_joins_enabled and shot_spec:
+            # Step 6 story audit: what Step 3 made no picture of (a bag somebody wears) looks as it did in the first picture
+            # that shows it. Only in the room every other picture leaves, and not when that picture is here already.
+            here = {(previous_shot or {}).get("shotId"), ((seen_before or {}).get("record") or {}).get("shotId"), *(
+                (n or {}).get("shotId") for n in ((neighbours_sent or {}).get("record") or {}).values())}
+            by_shot: dict[str, dict[str, Any]] = {}  # one picture says it for everything it shows
+            for thing in rc4_object_look.without_a_sheet(shot_spec, sources):
+                known = await rc3_neighbours.look_of(
+                    runs, ids[:4], direction_doc, storyboard_doc, shot_id, thing["id"], skip=here,
+                    **({"accept": _continuity_ok} if fact_gate_on else {}))
+                if known:
+                    by_shot.setdefault(known["shotId"], {**known, "things": []})["things"].append(thing)
+            for known in list(by_shot.values())[:max(0, (budget if integrity else provider_max - anchors) - len(images))]:
+                try:
+                    images.append(await download_image(known["imageUrl"]))
+                except Exception:
+                    logger.warning(f"[RC3-FRAME] {job_id} the look of a thing left out", exc_info=True)
+                    continue
+                labels.append(rc4_object_look.only_the_look(" and the ".join(t["name"] for t in known["things"])))
+                roles.append("continuity")
+                object_looks.append({"objects": [t["id"] for t in known["things"]], "shotId": known["shotId"],
+                                     "imageKey": known["imageKey"]})
+
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
@@ -959,6 +985,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         )
         if staging and comes_later["items"]:
             staging = rc4_clip_story.hands_free(staging, [i["name"] for i in comes_later["items"]])
+        # What is different about each person when the shot opens (a wound, wet clothes, hair cut during the story).
+        now = rc3_frame_prompt.now_is(direction_doc, shot_id) if settings.rc4_story_in_clips_enabled else None
         staging_core = staging  # Slice 4: STAGING alone (the story state, a fact); PERFORMANCE is a shot instruction
         performance_text: str | None = None
         look_text: str | None = None
@@ -971,6 +999,10 @@ async def process_rc3_frame(job_id: str) -> dict:
                 acting_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
                 **({"face_hidden": no_expression} if no_expression else {}),
             )
+            if performance and settings.rc4_story_in_clips_enabled:
+                called = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+                performance = rc4_approved_acting.as_approved(performance, direction_doc, shot_id, {
+                    called[e]: said for e, said in rc3_frame_prompt.feelings_of(acting_doc, shot_id).items() if e in called})
             if performance:
                 performance_text = performance
                 staging = f"{staging}\n\n{performance}"
@@ -1014,6 +1046,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 refs = [*references, *([{}] * max(0, len(labels) - len(references)))]
                 labels = [rc4_approved_look_core.label_with_hair(label, looks.get(_entity(r.get("assetId"))))
                           if str(r.get("assetId") or "").startswith("CHAR:") and not r.get(rc3_identity.EDGE_MARK)
+                          and rc3_frame_prompt.NEW_HAIR not in (now or {}).get(_entity(r.get("assetId")), "")
                           else label for r, label in zip(refs, labels, strict=False)]
             if look and consistency:
                 head = look
@@ -1202,6 +1235,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     performance=performance_text, angle=angle, looks_at=world.get("looksAt") or {},
                     feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
                     words=rc3_step4_words.shot_of(direction_doc, shot_id), nobody_yet=bool(comes_later["people"]),
+                    now=now,
                     guide_sent=guide_sent, constraints=constraints, moment=moment,
                     more=[lasting, ability_text,
                           written,
@@ -1449,7 +1483,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # R-2: which neighbours a redraw was sent (only with the setting on and a redraw).
                 **({"neighbours": neighbours_sent["record"]} if neighbours_sent is not None else {}),
                 # Step 6 story audit: the earlier picture of the same people that went along (switch on only).
-                **({"seenBefore": (seen_before or {}).get("record")} if settings.rc4_clip_joins_enabled else {}),
+                **({"seenBefore": (seen_before or {}).get("record"), "objectLooks": object_looks}
+                   if settings.rc4_clip_joins_enabled else {}),
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
@@ -1766,6 +1801,8 @@ async def _check_frame(
         items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
         if world_questions or unseen:
             items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
+        if items and settings.rc4_story_in_clips_enabled:
+            items = rc4_approved_acting.questions(items, direction_doc, shot_id)
         if not items:
             await write_frame({"visualQa": None})
             return False

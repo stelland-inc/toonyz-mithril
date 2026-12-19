@@ -175,6 +175,11 @@ def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
     return out
 
 
+def taken_out_in(direction_doc: dict[str, Any] | None, shot_id: str, prop_id: str) -> bool:
+    """Whether the thing is only taken out during this shot, so its first picture does not show it."""
+    return any(i["id"] == prop_id for i in later(direction_doc, shot_id, None)["items"])
+
+
 # --- Step 5: the picture the clip opens on ---------------------------------------------------------------------------
 
 
