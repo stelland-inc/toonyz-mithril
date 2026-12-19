@@ -103,6 +103,7 @@ const AGREE_WORDS: Record<string, CheckWords> = {
   PERSON_NOT_THERE: { group: 'staging', title: 'rc4_agree_person_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
   DOOR_STATE: { group: 'staging', title: 'rc4_agree_door_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
   CAMERA_SIDE: { group: 'staging', title: 'rc4_agree_side_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  START_STATE: { group: 'staging', title: 'rc4_agree_start_title', why: 'rc4_agree_start_why', action: 'rc4_agree_start_action' },
   ITEM_NO_CARD: { group: 'sheets', title: 'rc4_agree_item_title', why: 'rc4_agree_item_why', action: 'rc4_agree_item_action' },
   OUTFIT_UNFIT: { group: 'sheets', title: 'rc4_agree_outfit_title', why: 'rc4_agree_outfit_why', action: 'rc4_agree_outfit_action' },
 };

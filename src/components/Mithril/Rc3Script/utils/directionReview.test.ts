@@ -44,7 +44,7 @@ describe('one truth per shot', () => {
     const codes = ['rc4_shot_agreement', 'rc4_card_needed'].flatMap((file) =>
       [...fs.readFileSync(path.join(process.cwd(), `mithril-backend/app/core/${file}.py`), 'utf8').matchAll(/^([A-Z_]+) = "\1"/gm)].map((m) => m[1])
     );
-    expect(codes).toHaveLength(5);
+    expect(codes).toHaveLength(6);
     const items = checkItems(direction({ checkErrors: codes.map((c) => `AGREE:${c}:S01_SH01`) }));
     expect(items.map((i) => [i.severity, i.shotId])).toEqual(codes.map(() => ['override', 'S01_SH01']));
     expect(new Set(items.map((i) => i.words.title)).size).toBe(codes.length);

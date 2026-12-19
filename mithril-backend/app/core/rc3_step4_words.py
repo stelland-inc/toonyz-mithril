@@ -21,7 +21,8 @@ ITEM = "ITEM:"
 _JOINED = re.compile(r"(?<=[가-힣]{2})(?:와|과)\s+|\s+(?:및|그리고|and|with)\s+|\s*[,&/+]\s*", re.I)  # one card for two things
 _OTHER_NAMES = {"번호판": ("호수판",), "그루터기": ("나무 밑동",)}  # one thing, two everyday words
 _TOUCH = re.compile(r"끌어안|껴안|안고 있|안겨|안긴|품에|업고|업혀|\b(?:hug(?:s|ging|ged)?|embrac\w+|in (?:his|her|their) arms)\b", re.I)
-_EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\s+(?:are\s+)?(?:closed|shut)\b|\bclosed eyes\b", re.I)
+_EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\s+(?:are\s+)?(?:closed|shut)\b|\bclosed eyes\b|"
+                        r"잠든|잠들어\s*있|자고\s*있|\basleep\b", re.I)
 _HAND = re.compile(r"손|\b(?:hands?|fingers?|fists?)\b", re.I)
 _OPENS = re.compile(r"문(?:을|짝을|이|짝이)?\s*(?:[가-힣]+\s+){0,3}?(?:밀어|당겨|벌컥|활짝|살짝)?\s*열(?:며|고|면서|어|린|려|리[는며고])|열린\s*(?:현관)?문|"
                     r"\b(?:open(?:s|ing)|pushes|pulls)\b[^.]{0,30}\bdoor\b|\bdoor\b[^.]{0,20}\b(?:is |stands |swings )?open\b", re.I)

@@ -28,6 +28,7 @@ from app.core import (
     rc3_step4_words,
     rc4_card_needed,
     rc4_frame_words,
+    rc4_start_state,
 )
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_step45_consistency as consistency
@@ -37,7 +38,8 @@ PREFIX = "AGREE:"  # ``AGREE:<code>:<shot>`` in a Direction's ``checkErrors``
 PERSON_NOT_THERE = "PERSON_NOT_THERE"  # the words have somebody in the picture whom the staged scene does not have there
 DOOR_STATE = "DOOR_STATE"  # the words have the door open and the scene closed at the first picture, or the reverse
 CAMERA_SIDE = "CAMERA_SIDE"  # the words put the camera on both sides of a door
-CODES = (PERSON_NOT_THERE, DOOR_STATE, CAMERA_SIDE, rc4_card_needed.ITEM_NO_CARD, rc4_card_needed.OUTFIT_UNFIT)
+START_STATE = "START_STATE"  # the first words already show what the shot's acting makes happen (``rc4_start_state``)
+CODES = (PERSON_NOT_THERE, DOOR_STATE, CAMERA_SIDE, START_STATE, rc4_card_needed.ITEM_NO_CARD, rc4_card_needed.OUTFIT_UNFIT)
 AT_CUT = "at_cut"  # on a staged event: it has happened when the shot's first picture is taken (``rc3_state_v2``)
 DOOR_AT_START = "door_at_start"  # on a staged shot: {door: "ajar"}, part open in the first picture, then opened by the shot
 
@@ -422,6 +424,8 @@ def findings(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | 
         except Exception:  # noqa: BLE001 - as above
             continue
         english = sg.names_for_shot(doc, shot_id) or {}
+        out += [{"code": START_STATE, "shotId": shot_id, "who": english.get(f["who"]) or f["who"], "change": f["change"],
+                 "words": f["said"]} for f in rc4_start_state.found(shot, said_names or english)]
         _, _, gone = _frame_of(shot, shots[index], state, people_of(doc, shot_id, said_names))
         out += [{"code": PERSON_NOT_THERE, "shotId": shot_id, "who": english.get(k) or k} for k in gone]
         door = _door_differs(shot, state)

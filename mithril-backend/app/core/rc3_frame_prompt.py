@@ -21,7 +21,7 @@ import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_shot_spec, rc3_step4_words, rc4_background
+from app.core import rc3_shot_spec, rc3_step4_words, rc4_background, rc4_start_state
 from app.core import rc3_world_model as wm
 
 VERSION = "frame-prompt-v3"  # v2: what happens is said in the approved Direction's own words
@@ -342,7 +342,10 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             pose += f"{', ' if pose else ''}{beyond_door[placed['room']]}"  # a face in the room behind the gap
         if pose and not (held_close and len(spec.get("visibleCast") or []) > 1):
             says.append(f"{wm._cap(pose)}.")
-        if acting.get(name) and not detail and not (asleep and len(spec.get("visibleCast") or []) == 1):
+        alone = len(spec.get("visibleCast") or []) == 1
+        if alone and not detail and not c.get("faceHidden") and rc4_start_state.starts_asleep(words):
+            says.append("Eyes closed in this picture: they open later, if at all.")
+        elif acting.get(name) and not detail and not (asleep and alone):
             feeling = feelings.get(str(entity) or "")
             if acting[name].partition("; looking at ")[0] == feeling:  # the feeling is what is said: once
                 feeling = ""
@@ -560,6 +563,12 @@ def _apart(line: str) -> str:
     return re.sub(r", on either side of (the [^:]+): .*; neither stands deep in a room\.$", r" on either side of \1, neither deep in a room.", line)
 
 
+# Owner, 2026-12-19: the camera's angle changes how the picture is taken, never the plan or where anything stands.
+FIXED_PLACE = ("The place is the same in every picture: only the camera moves, and its walls, doors, windows and furniture keep "
+               "their spots, sizes and the way they face.")
+FRONT_AREA = 0.01  # of the picture: smaller, and which way it faces hardly shows
+
+
 def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str], whole: set[str],
                 named: set[str] | None = None) -> list[str]:
     """What is in the frame and where. ``pictured``: the things whose own picture goes with this request (it shows how
@@ -573,7 +582,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
     two = bool(plan.get("gaps")) and not entered
     made = "" if room.get("roomId") in whole and not two else str(room.get("finishes") or "").strip().rstrip(".")
     outdoor = room.get("kind") == "outdoor"
-    out = [f"{wm._cap(name)}{f' ({made})' if made else ''}."]
+    out = [f"{wm._cap(name)}{f' ({made})' if made else ''}. {FIXED_PLACE}"]
     objects = {o["objectId"]: o for o in record.get("objects") or []}
     beyond = [] if entered else wm.beyond(record, plan)
     through = {t["id"] for b in beyond for t in b["seen"]}
@@ -590,7 +599,9 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
             if it.get("room") != (entered or cam["room"]):
                 continue
             look = str((objects.get(it["id"]) or {}).get("look") or "").rstrip(".")
-            out.append(f"- {it['label']}, {_spot(it['box'])}" + (f": {look}" if look and it["id"] not in pictured else "") + ".")
+            front = wm.front_words(record, objects.get(it["id"]) or {}, wm.pose_of(cam)) if it["box"]["area"] >= FRONT_AREA else ""
+            out.append(f"- {it['label']}, {_spot(it['box'])}" + (f": {look}" if look and it["id"] not in pictured else "")
+                       + (f". {wm._cap(front)}" if front else "") + ".")
         elif not entered:
             o = wm._opening_for(record, it["id"]) or {}
             doors = doors or o.get("kind") == "door"
@@ -614,6 +625,10 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                          f"narrow opening is at the {free}")
             out.append(line + ".")
     out.extend(f"- {wm.lying_line(how)}" for how in ([] if entered else wm.lying_seen(record, plan)))
+    if square := [wm._thing(o["label"]) for o in wm.square(record, plan)[:3]]:
+        out.append(f"- {wm._cap(' and '.join(square) if len(square) < 3 else f'{square[0]}, {square[1]} and {square[2]}')} "
+                   f"stand{'s' if len(square) == 1 else ''} straight along the wall, not turned in the room: the edges run the same "
+                   "way as the wall and as the line where the wall meets the floor.")
     told = None if entered else plan.get("gaps")  # all that really shows through each doorway (``rc4_background``)
     if told is not None:
         out.extend(rc4_background.lines(record, plan, pictured, named, lambda o: _door_look(record, o)))

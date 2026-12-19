@@ -1844,7 +1844,7 @@ async def _check_frame(
         if world_questions or unseen:
             items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
         if items and settings.rc4_story_in_clips_enabled:
-            items = rc4_approved_acting.questions(items, direction_doc, shot_id)
+            items = rc4_approved_acting.questions(items, direction_doc, shot_id, first=True)
         if detail:  # last: what a frame with no face cannot answer is asked by nothing above either
             items = rc3_visual_qa.for_a_detail(items)
         if not items:

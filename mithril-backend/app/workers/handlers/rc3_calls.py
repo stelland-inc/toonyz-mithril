@@ -19,6 +19,8 @@ from typing import Any
 from app.core import credit_limit, rc3_script
 from app.core.llm_stage_selection import resolve_max_output_tokens
 from app.core.model_routing import Route, fixed_route, route_for_call, route_on, task_configured
+from app.prompts.base import PromptTemplate
+from app.prompts.rc3_english import english_siblings
 from app.prompts.registry import ENGLISH_TEMPLATES
 from app.providers.llm.base import CALL_ATTEMPTS, now_iso, record_attempt
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
@@ -138,7 +140,10 @@ async def stage_template(recorder: "CallRecorder", template: Any) -> Any:
 
     A template with no sibling (bible, identity, place, sheet card, visual QA) never reads the project.
     """
-    sibling = ENGLISH_TEMPLATES.get(template.id)
+    # A template that a switch's block was added to is not in the registry: its sibling is made from it, or an English
+    # project would be written in Korean (found 2026-12-19 with the place plan's and the shot start's blocks).
+    sibling = ENGLISH_TEMPLATES.get(template.id) or (
+        english_siblings([template]).get(template.id) if isinstance(template, PromptTemplate) else None)
     if sibling is None or await output_language(recorder) != "en":
         return template
     return sibling

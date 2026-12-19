@@ -989,11 +989,13 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     turns = (*AIM_TURNS, 0.1, -0.1) if dense else AIM_TURNS
     faces = [s for s in subjects if not s["lying"]] if whole and not floor else []
     lying = {s["entityId"]: lies(record, s) for s in subjects if s["lying"]} if whole else {}
-    heights = [z]
+    heights = [(z, 0.0)]
     if len(faces) > 1 and angle == "low":
         # two faces at once: a camera as low as usual has the nearer one's head over the top of the picture
-        heights.append(min(s["top"] * EYE_FRACTION for s in faces) - SLIGHTLY_LOW)
-    for step, stand in ((s, h) for s in range(144 if dense else 72) for h in heights):
+        heights.append((min(s["top"] * EYE_FRACTION for s in faces) - SLIGHTLY_LOW, 0.0))
+    if angle == "high" and any(lying.values()):
+        heights += [(h, rise) for h, rise in LOWER_STANDS if aim_z + rise + 0.5 < h < z]
+    for step, (stand, rise) in ((s, h) for s in range(144 if dense else 72) for h in heights):
         yaw_from = step * (2.5 if dense else 5.0)  # direction from the target to the camera
         out = _forward(yaw_from)
         for scale in (*DISTANCE_SCALES, *FARTHER) if roomy else DISTANCE_SCALES:
@@ -1017,7 +1019,7 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 over = _top_of(record, buried) + LENS_ROOM + 0.01
                 if over < aim_z - 0.2 and in_a_thing(record, (cx, cy, over)) is None:
                     cz, buried = over, None
-            pitch = math.degrees(math.atan2(aim_z - cz, flat))
+            pitch = math.degrees(math.atan2(aim_z + rise - cz, flat))
             wedged = whole and _in_the_wedge(record, {"x": cx, "y": cy}, doors)
             # the subject centred, or a fifth of the lens to either side (composition)
             for turn, wider in ((t, w) for w in (WIDER if roomy else lenses) for t in turns):
@@ -1039,7 +1041,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                         score, notes = score + 8.0, [*notes, "door_leaf"]
                     score += _faceless(pose, faces, target, aspect)
                     if lying:
-                        score += _upside_down(pose, in_frame, lying, stand > aim_z + 0.5)
+                        score += _upside_down(pose, in_frame, lying, stand > aim_z + 0.5, aspect)
+                        score += LOWER_STAND * heights.index((stand, rise))
                     if buried:
                         score, notes = score + 8.0, [*notes, "in_furniture"]
                     if through and _leafless(record, pose, placed, in_frame, doors, room, aspect):
@@ -1135,8 +1138,28 @@ HEAD_DOWN = 2.5  # what it costs a camera to look from the head of the bed to it
 ACROSS = 1.0  # ... and, looking down on them, from the side: the face and the room then lie on their side
 
 
+LEANS = 0.01  # ... and for each degree past LEAN_FREE that a body seen from above leans in the picture
+LEAN_FREE = 10.0
+# How a high angle on somebody in bed may stand too, in metres: (how high the camera stands, how far above the middle of
+# them it aims). It still looks down on them, and the wall behind the bed comes into the picture over their head.
+LOWER_STANDS = ((1.85, 0.2), (1.6, 0.35))
+LOWER_STAND = 0.01  # what each of them costs, the first the least
+
+
+def _lean(pose: dict[str, Any], how: dict[str, Any], aspect: float) -> float | None:
+    """How far from straight up the body of somebody lying down runs in the picture, in degrees (to the right positive).
+    The request asks for an upright face, and a body that leans 38 degrees cannot have one: the picture then had the bed
+    turned straight and the room behind it askew (demo 2026-12-19, shot 2-1)."""
+    z = float((how["on"].get("z") or [0.0, 0.5])[1]) + 0.15
+    head, chest = (project(pose, (how["head"][0] - how["way"][0] * m, how["head"][1] - how["way"][1] * m, z), aspect)
+                   for m in (0.2, 0.75))
+    if not head or not chest:
+        return None
+    return math.degrees(math.atan2((head[0] - chest[0]) * aspect, chest[1] - head[1]))
+
+
 def _upside_down(pose: dict[str, Any], in_frame: list[dict[str, Any]],
-                 lying: dict[str, dict[str, Any] | None], down: bool) -> float:
+                 lying: dict[str, dict[str, Any] | None], down: bool, aspect: float) -> float:
     """Somebody lying down is seen from the foot of the bed or from beside it, as a person would look at them: from behind
     their head the face is upside down and the whole room the other way round (demo 2026-12-19, shot 2-1)."""
     fx, fy = _forward(pose["yaw"])
@@ -1146,6 +1169,8 @@ def _upside_down(pose: dict[str, Any], in_frame: list[dict[str, Any]],
         if how:
             along = how["way"][0] * fx + how["way"][1] * fy
             cost += HEAD_DOWN * max(0.0, -along) + (ACROSS * (1.0 - abs(along)) if down else 0.0)
+            lean = _lean(pose, how, aspect) if down else None
+            cost += LEANS * max(0.0, abs(lean) - LEAN_FREE) if lean is not None else 0.0
     return cost
 
 
@@ -2199,6 +2224,95 @@ def wall_side(record: dict[str, Any], obj: dict[str, Any], pose: dict[str, Any])
     return None, edge_on
 
 
+# --- which way a piece of furniture faces (demo 2026-12-19) ---------------------------------------------------------------
+#
+# One wardrobe against the right-hand wall was drawn with its doors toward the camera in one picture of the room and toward
+# the bed in the other: the request said where it stood and never which way it faced.
+
+FRONT = "doors, drawers or open side"
+FRONT_HIGH, FRONT_WIDE, FRONT_DEEP = 0.7, 0.4, 0.2  # metres: a smaller thing has no front worth saying
+AGAINST = 0.2  # metres from its wall
+WALL_OUT = {"N": (0.0, -1.0), "S": (0.0, 1.0), "E": (-1.0, 0.0), "W": (1.0, 0.0)}  # from a wall into the room
+PLAIN_SIDE = 0.3  # the cosine under which a front is seen almost from its edge
+
+
+def front_way(record: dict[str, Any], obj: dict[str, Any]) -> tuple[float, float] | None:
+    """The way the front of a piece of furniture looks, as a direction on the plan: away from the wall it stands against.
+    None where nobody can say: it stands free, it is low (a bed, a low table), or it is no furniture or fitting."""
+    if not planned(record) or obj.get("category") not in ("furniture", "structural") or obj.get("doorOf"):
+        return None
+    size, out = obj.get("size") or {}, WALL_OUT.get(str(obj.get("wall") or ""))
+    room = _rooms(record).get(obj.get("room"))
+    if out is None or not room or room.get("kind") == "outdoor" or float(size.get("h") or 0.0) < FRONT_HIGH:
+        return None
+    x0, y0, x1, y1 = obj["box"]
+    wide, deep = (x1 - x0, y1 - y0) if out[0] == 0.0 else (y1 - y0, x1 - x0)
+    if wide < FRONT_WIDE or deep < FRONT_DEEP:
+        return None
+    back = ((x0 + x1) / 2 - out[0] * deep / 2, (y0 + y1) / 2 - out[1] * deep / 2)
+    return out if _dist_to_edges(back, room["polygon"]) <= AGAINST else None
+
+
+def front_seen(record: dict[str, Any], obj: dict[str, Any], pose: dict[str, Any]) -> dict[str, Any] | None:
+    """How this camera sees that front: ``{"way": "camera", "left", "right" or "away", "plain": the face toward the camera
+    is its side, not its front}``; None where it has none, or it is turned halfway and there is nothing sure to say."""
+    out = front_way(record, obj)
+    if out is None:
+        return None
+    x0, y0, x1, y1 = obj["box"]
+    at = ((x0 + x1) / 2 + out[0] * (x1 - x0) / 2, (y0 + y1) / 2 + out[1] * (y1 - y0) / 2)
+    dx, dy = at[0] - pose["x"], at[1] - pose["y"]
+    far = math.hypot(dx, dy)
+    if far < 0.05:
+        return None
+    shows = -(dx * out[0] + dy * out[1]) / far  # 1: looked at straight on; 0: along it; below: from behind
+    rx, ry = _right(pose["yaw"])
+    fx, fy = _forward(pose["yaw"])
+    side, toward = out[0] * rx + out[1] * ry, -(out[0] * fx + out[1] * fy)
+    if toward >= 0.8:
+        return {"way": "camera", "plain": False}
+    if toward <= -0.8:
+        return {"way": "away", "plain": True}
+    if abs(side) < 0.6:
+        return None
+    return {"way": "right" if side > 0 else "left", "plain": shows < PLAIN_SIDE}
+
+
+def front_words(record: dict[str, Any], obj: dict[str, Any], pose: dict[str, Any]) -> str:
+    """``front_seen`` in a request's words, or ""."""
+    how = front_seen(record, obj, pose)
+    if how is None:
+        return ""
+    if how["way"] == "camera":
+        return f"its front ({FRONT}) faces the camera"
+    if how["way"] == "away":
+        return f"seen from behind: its front ({FRONT}) faces away and does not show"
+    said = f"its front ({FRONT}) faces the {how['way']} of the picture"
+    return said + (", so the face toward the camera is its plain side, with no door, drawer or handle on it" if how["plain"] else "")
+
+
+def square(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The furniture in this frame that stands along a wall of the camera's room, the biggest in the picture first: its
+    edges run the same way as the walls. A bed was drawn turned in a room whose floor line ran another way (shot 2-1)."""
+    if not planned(record):
+        return []
+    entered = in_doorway(record, plan)
+    room = entered or plan["camera"]["room"]
+    if (_rooms(record).get(room) or {}).get("kind") == "outdoor":
+        return []
+    things = {o["objectId"]: o for o in record.get("objects") or []}
+    out = []
+    for it in plan["view"]["items"]:
+        o = things.get(it["id"])
+        if it["kind"] == "object" and o and o.get("room") == room and o.get("category") in ("furniture", "structural") \
+                and str(o.get("wall") or "") in WALL_OUT and it["box"]["area"] >= SQUARE_AREA:
+            out.append((-it["box"]["area"], o["objectId"], o))
+    return [o for *_, o in sorted(out, key=lambda x: x[:2])]
+
+
+SQUARE_AREA = 0.04  # of the picture: smaller, and how it is turned hardly shows
+
+
 HIDDEN_MARGIN = 0.15  # metres: a thing is named hidden only when no point of it, pushed this far out, is in sight
 
 
@@ -2959,6 +3073,21 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
             out.append(ask(f"Is {how['name']}'s head at the far end of {_thing(how['label'])}, with the face upright in the picture and "
                            "not upside down?", "yes", f"Draw {how['name']} with the head at the far end of {_thing(how['label'])} and the "
                                                       "face upright, seen from the foot of it."))
+    things_here = {o["objectId"]: o for o in record.get("objects") or []}
+    fronts = sorted((it for it in seen["items"] if it["kind"] == "object" and it.get("room") == seen["cameraRoom"]
+                     and it["box"]["area"] >= 0.02), key=lambda it: -it["box"]["area"])
+    for it, how in [(it, how) for it in fronts if (how := front_seen(record, things_here[it["id"]], cam))
+                    and how["way"] in ("left", "right")][:most]:
+        thing = _thing(it["label"])
+        out.append(ask(f"Does the front of {thing} (its {FRONT}) face the {how['way']} of the picture, and not the camera? Answer yes "
+                       "too when its front cannot be seen.", "yes",
+                       f"Turn {thing} so that {front_words(record, things_here[it['id']], cam)}."))
+    for o in square(record, plan)[:1]:  # not yet measured on real pictures: a note for the person, no redraw
+        thing = _thing(o["label"])
+        out.append({**ask(f"Does {thing} stand straight along the wall, its edges running the same way as that wall and the line where "
+                          "the wall meets the floor, and not turned at an angle in the room?", "yes",
+                          f"Stand {thing} straight along its wall: its edges run the same way as the wall and the floor line."),
+                    "severity": "soft"})
     windows = {o["objectId"] for o in record.get("objects") or [] if o.get("category") == "window"}
     names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening" or it["id"] in windows))
     # A door that stands open in the camera's room may show at the edge of a frame that holds no more than someone's face

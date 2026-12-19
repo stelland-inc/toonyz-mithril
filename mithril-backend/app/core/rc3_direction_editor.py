@@ -15,7 +15,7 @@ import copy
 from typing import Any
 
 from app.core import rc3_direction_reading as reading_rules
-from app.core import rc3_duration, rc3_key_shots, rc3_watchers
+from app.core import rc3_duration, rc3_key_shots, rc3_watchers, rc4_start_state
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_shot_budget import budget_report
@@ -63,12 +63,14 @@ def code_facts(
     reading: dict[str, Any] | None = None,
     notes: list[dict[str, Any]] | None = None,
     watchers: Any = None,
+    names: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """What code can measure about a draft, in words the editor can act on (``{shot_id, code, detail}``). ``notes`` are
     the shots' takes, when the direction has them.
 
     ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``WATCHER_SEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``,
-    ``KEY_WEAK`` (G4, ``rc3_key_shots.weak``), ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
+    ``KEY_WEAK`` (G4, ``rc3_key_shots.weak``), ``START_AFTER_CHANGE`` (``rc4_start_state``; ``names``: what the story
+    calls each person; None: not measured), ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
     (STEP4_FINAL_QUALITY_REPORT.md). ``watchers`` (CD-104, ``rc3_watchers.Watchers``; the job passes them only with the
     timelines on): ``WATCHER_SEEN`` is a take that shows a watcher of a dream, memory or vision in a shot that does not
     place them, and ``REACTION_UNSEEN`` spares such a watcher; None: neither changes."""
@@ -110,6 +112,7 @@ def code_facts(
                 "detail": f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
             })
     facts += rc3_key_shots.weak(direction, reading)
+    facts += rc4_start_state.facts(direction, names) if names is not None else []
     if budget and (budget.get("over") or budget.get("under")):
         facts.append({
             "shot_id": None, "code": "SHOT_BUDGET",

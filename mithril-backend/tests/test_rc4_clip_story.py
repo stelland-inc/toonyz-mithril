@@ -12,6 +12,7 @@ import pytest
 from app.core import rc3_frame_prompt, rc3_storyboard, rc3_video
 from app.core import rc4_clip_story as cs
 from app.prompts import rc4_clip_story as prompts
+from app.prompts.rc3_english import english_siblings
 from app.prompts.rc3_templates import video_request_template
 from app.prompts.registry import ENGLISH_TEMPLATES
 from app.workers.handlers import rc3_clip_generation as clip_handler
@@ -212,7 +213,8 @@ def test_06_gets_its_block_last_in_both_languages():
     made = prompts.video_request(base)
     assert made.render() == base.render() + "\n\n" + prompts.RC4_CLIP_STORY_RULES
     assert made.content_hash != base.content_hash and prompts.video_request(base) is made
-    assert prompts.RC4_CLIP_STORY_RULES in ENGLISH_TEMPLATES[made.id].render()
+    sent = english_siblings([made])[made.id]  # what ``rc3_calls.stage_template`` sends an English project
+    assert prompts.RC4_CLIP_STORY_RULES in sent.render() and made.id not in ENGLISH_TEMPLATES
 
 
 @pytest.mark.asyncio

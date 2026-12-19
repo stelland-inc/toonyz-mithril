@@ -44,6 +44,7 @@ from app.core import (
     rc3_step3_people,
     rc3_step3_planning,
     rc3_watchers,
+    rc4_shot_agreement,
     story_abilities,
     story_entities,
     story_identity,
@@ -59,6 +60,7 @@ from app.prompts import rc3_place_plan_blocks as place_plan_blocks
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_beat_plan as beat_plan_prompts
 from app.prompts import rc4_direction_facts as facts_prompts
+from app.prompts import rc4_start_state as start_prompts
 from app.prompts.rc3_direction_editor import extend_editor_schema
 from app.prompts.rc3_direction_reading import (
     add_takes,
@@ -541,13 +543,16 @@ async def _editor_pass(
     """
     seeing = {"watchers": watchers} if watchers else {}
     script, brief = run["script"], run.get("brief")
+    # One truth per shot: how each shot starts is measured and told too; off, the facts and the request are as before.
+    one_truth = rc4_shot_agreement.enabled(settings)
+    names = rc3_script.entity_names(run.get("storyPack") or {}) if one_truth else None
     reading = split.reading if split is not None and not reading_schema_errors(split.reading) else None
     record: dict[str, Any] = {"version": rc3_direction_editor.EDITOR_VERSION, "outcome": rc3_direction_editor.FAILED,
                               "reason": None, "review": [], "facts": [], "factsAfter": []}
     try:
         draft_direction, _, draft_errors = checked(reply["payload"])
         facts = rc3_direction_editor.code_facts(
-            draft_direction, script, brief, reading, split.notes if split is not None else [], **seeing
+            draft_direction, script, brief, reading, split.notes if split is not None else [], names=names, **seeing
         ) + (story_facts(draft_direction) if story_facts is not None else [])
         record.update({"facts": facts, "factsAfter": facts})
 
@@ -557,6 +562,10 @@ async def _editor_pass(
             if kept:
                 await recorder.update(kept)
 
+        editor_template = beat_plan_prompts.extend(
+            (facts_prompts.with_facts(direction_editor_template(split is not None))
+             if approved_facts is not None else direction_editor_template(split is not None)),
+            narrative or {})
         editor_recorder = CallRecorder(recorder.s3_prefix, keep_status, job=recorder.job)
         editor_recorder.calls = recorder.calls  # one list: the direction's calls, in order
         edited_reply = await asyncio.wait_for(
@@ -566,10 +575,7 @@ async def _editor_pass(
                 provider_id=provider_id,
                 model=model,
                 api_key=api_key,
-                template=beat_plan_prompts.extend(
-                    (facts_prompts.with_facts(direction_editor_template(split is not None))
-                     if approved_facts is not None else direction_editor_template(split is not None)),
-                    narrative or {}),
+                template=start_prompts.with_start(editor_template) if one_truth else editor_template,
                 stage="rc3_direction_editor",
                 schema_name="direction",
                 file_name="03_direction_editor.json" if found is None else "03_direction_repair.json",
@@ -594,7 +600,7 @@ async def _editor_pass(
         if payload is not None:
             edited_direction, _, edited_errors = checked(payload)
             edited_facts = rc3_direction_editor.code_facts(edited_direction, script, brief, reading, edited_split.notes,
-                                                           **seeing) + (
+                                                           names=names, **seeing) + (
                 story_facts(edited_direction) if story_facts is not None else [])
         outcome, reason = rc3_direction_editor.choose(
             edited_direction, draft_errors=draft_errors, edited_errors=edited_errors, draft_facts=facts,
@@ -1369,6 +1375,8 @@ async def process_rc3_direction(job_id: str) -> dict:
         if place_view:
             template = place_plan_blocks.direction(template)
         template = beat_plan_prompts.extend(template, narrative_extra)  # Stream C: its blocks last; none, unchanged
+        if rc4_shot_agreement.enabled(settings):
+            template = start_prompts.with_start(template)
         try:
             reply = await call_stage(
                 recorder,

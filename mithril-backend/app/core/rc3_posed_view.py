@@ -222,7 +222,8 @@ def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str
                           f"{it['label']} (a door, {state}{made}{_handle(record, it['id'], view_plan)})")
         elif not it.get("doorOf"):
             obj = next(o for o in record["objects"] if o["objectId"] == it["id"])
-            words = [wm.object_words(record, obj) if obj.get("size") else "", str(obj.get("look") or "")]
+            words = [wm.object_words(record, obj) if obj.get("size") else "", str(obj.get("look") or ""),
+                     wm.front_words(record, obj, wm.pose_of(view_plan["camera"]))]
             said = "; ".join(w for w in words if w)
             inside.append(f"{it['label']}{f' ({said})' if said else ''}")
     for o in record.get("openings") or []:
