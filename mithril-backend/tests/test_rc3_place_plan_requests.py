@@ -276,8 +276,8 @@ def test_the_three_checks_a_planned_place_may_ask_a_redraw_for():
     hard = [q for q in wm.qa_questions(rec, plan) if q["severity"] == "hard"]
     assert {q["kind"] for q in hard} == {wm.PLAN_CHECK}
     said = " | ".join(q["question"] for q in hard)
-    assert ("Does the open leaf of the front door hang from the left side of its doorway and stretch to the right from there, with the "
-            "handle at its right, free end?") in said
+    # square to a door that opens away from the camera: its leaf runs back, and nothing stands across the doorway (3-5, 2026-12-20)
+    assert "Does the open leaf of the front door run back, away from the camera, from the left side of the doorway" in said
     assert "Is there any door or window in the picture other than the front door?" in said
     from_him = wm.qa_questions(rec, door_shot(rec, "CN", "s2", "corridor outside"))  # the leaf hangs out of this picture
     assert not any("leaf" in q["question"] or "hinged" in q["question"] for q in from_him)

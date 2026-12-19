@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_contract
+from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_agreement, rc4_shot_contract
 from app.core import rc3_scene_graph as sg
 
 VERSION = "rc4.clipstory.v1"
@@ -206,6 +206,47 @@ def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
         if prop["description"] and taken and not _says(opening, names):
             out["items"].append({"id": prop["id"], "name": prop["description"]})
     return out
+
+
+_HAND = re.compile(r"손|팔|\b(?:hands?|arms?|forearms?|fingers?)\b", re.I)
+# The one who watches a dream from where the camera is (``rc3_watchers``) reaches into it: the first picture of that shot had
+# the arm in it already, a grey one (shot 1-4, 2026-12-20).
+REACHES = ("NOT IN THIS PICTURE YET (it comes in only after this moment, so do not draw it): the hand and arm of {name}, who sees this "
+           "from where the camera stands. Every hand and arm in this picture belongs to somebody named above.")
+EYES = ("- {name} is not in the picture: the camera stands where {name} does and sees what {name} sees. No face or body of {name} "
+        "comes into it.{hand}")
+
+
+def eyes_of(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str] | None) -> list[dict[str, Any]]:
+    """``[{id, name, hand, wears}]``: who acts in the shot only from where the camera is, by its own words; ``hand``: a hand of
+    theirs reaches into the picture, and not from the start."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if not rc3_step4_words.has_words(shot):
+        return []
+    acts = [a for a in shot.get("acting") or [] if isinstance(a, dict)]
+    seen = rc4_shot_agreement._seen_acting(shot) | set(sg.in_frame_of(direction_doc, shot_id) or [])
+    out = []
+    for who in dict.fromkeys(str(a.get("actor_ref")) for a in acts):
+        if who in seen or not (names or {}).get(who):
+            continue
+        does = " ".join(str(a.get("instruction") or "") for a in acts if str(a.get("actor_ref")) == who)
+        opens = _HAND.search(str(shot.get("entry_state") or "")) and _named(str(shot.get("entry_state") or ""), [names[who]])
+        out.append({"id": who, "name": names[who], "hand": bool(_HAND.search(does)) and not opens, "wears": _wears(direction_doc, shot_id, who)})
+    return out
+
+
+def _wears(direction_doc: dict[str, Any] | None, shot_id: str, who: str) -> str:
+    graph = sg._current_graph_with(direction_doc or {}, shot_id)
+    shots = (sg._scene(graph).get("shots") or []) if graph else []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
+    if index is None:
+        return ""
+    return str(((sg.walk(graph)[0][index].get("characters") or {}).get(who) or {}).get("outfit") or "").strip().rstrip(".")
+
+
+def reaching(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str] | None) -> str | None:
+    """The keyframe's line for a hand that only reaches in during the shot."""
+    return "\n".join(REACHES.format(name=e["name"]) for e in eyes_of(direction_doc, shot_id, names) if e["hand"]) or None
 
 
 def _there_before(direction_doc: dict[str, Any] | None, shot_id: str) -> set[str]:
@@ -496,6 +537,10 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
             if edge and side:
                 parts.append(f"it hangs on its {edge} edge, as the first picture shows it, and opens {side}; it turns only there and "
                              "only on that side, and its frame stops it: it never swings through the frame to the other side")
+                if way_shut := _closed_by(o, record, acting):
+                    parts[-1] += way_shut
+                if (told := rc3_step4_words.leaf_side(words)) and told != edge:
+                    parts[-1] += f"; where the words have it come from the {told}, this is the side"
         if (was != "closed" or shutting) and (now != "closed" or still):
             parts.append(f"{NEVER_SHUT}: a gap is open from the first picture to the last")
         if parts:
@@ -709,6 +754,20 @@ def with_story_check(checked: dict[str, Any] | None, found: dict[str, Any]) -> d
     return out
 
 
+_SHUT_BY_PUSH = re.compile(r"밀어\s*(?:서\s*)?닫|\bpush(?:es|ing)?\b[^.]{0,40}\b(?:clos|shut)", re.I)
+
+
+def _closed_by(o: dict[str, Any], record: dict[str, Any], acting: str) -> str:
+    """How a door that is pushed shut in the words moves in the approved place: a door that opens into the corridor is pulled shut
+    from the room, whoever does it (shot 3-5, 2026-12-20)."""
+    if not _SHUT_BY_PUSH.search(acting):
+        return ""
+    rooms = {r["roomId"]: rc3_world_model._thing(r["label"]) for r in record.get("rooms") or [] if r.get("label")}
+    far = o.get("swingInto")
+    near = next((r for r in o.get("rooms") or [] if r != far), None)
+    return f"; it is closed by pulling it from {rooms[near]}, and by pushing it from {rooms[far]}" if near in rooms and far in rooms else ""
+
+
 def _the_door(record: dict[str, Any], direction_doc: dict[str, Any] | None, shot_id: str, key: str, doors: int) -> dict[str, Any] | None:
     """The approved place's door that staging calls ``key``: by its ID, by the two zones it joins, or the only one there is."""
     found = rc3_world_model._opening_for(record, key)
@@ -776,6 +835,10 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
     out = [TITLE]
     if same:
         out.append(f"- Names: {'; '.join(same)}.")
+    for one in eyes_of(direction_doc, shot_id, english):
+        sleeve = f", in the sleeve of what {one['name']} wears ({one['wears']})" if one["wears"] else ""
+        out.append(EYES.format(name=one["name"], hand=f" The hand and forearm that reach in from the lower edge are {one['name']}'s{sleeve}."
+                               if one["hand"] else ""))
     if before:
         out.append(before)
     out.append(f"- The clip opens on: “{_clean(shot.get('entry_state'))}”")

@@ -43,6 +43,9 @@ _DOORWAY = re.compile(r"문턱(?:에|에서)\s*(?:[가-힣]+\s+){0,2}?(?:서\s*�
 _FLOOR = re.compile(r"(?:바닥|지면)\s*(?:높이|레벨|시점)|\b(?:floor|ground)[- ](?:level|height)\b|\bat the height of the floor\b", re.I)
 _LEAF_FROM = re.compile(r"(?:화면\s*)?(왼쪽|오른쪽)(?:에서)\s*(?:서서히\s*|빠르게\s*)?(?:닫혀|열려)\s*(?:오는|드는|들어오는)\s*(?:현관\s*)?문|"
                         r"\bdoor\b[^.]{0,40}\b(?:clos|swing)(?:ing|es|s) (?:[\w-]+ )?(?:in )?from the (left|right)\b", re.I)
+# "closes from the right toward the left jamb": its free end comes from the right, so the words have its hinges there
+_LEAF_WAY = re.compile(r"문(?:짝)?(?:이|은)\s*(왼쪽|오른쪽)에서\s*(?:왼쪽|오른쪽)\s*(?:문틀|문설주)?(?:을|를|으로|쪽)?[^.。]{0,16}?닫|"
+                       r"\bdoor\b[^.]{0,40}\b(?:clos|swing|sweep)(?:ing|es|s)\b[^.]{0,20}\bfrom (?:the )?(left|right) (?:to|toward|towards) ", re.I)
 _LIT = re.compile(r"^(?:으로|에서|로)?\s*(?:들어온|들어오는|비쳐|비치는|쏟아지는|스며드는)")  # "the light coming from the window": not the window
 # The same in English, where the light comes first: "sunlight coming in through the window".
 _LIT_EN = re.compile(r"\b(?:light|\w*light|sun|glow|glare|rays?|beams?)\b[^.,;]{0,40}?\b(?:from|through|of)\s+(?:the\s+)?(?:[\w-]+\s+){0,2}$", re.I)
@@ -210,6 +213,14 @@ def camera_hints(shot: dict[str, Any] | None) -> dict[str, Any]:
     return {**({"doorway": True} if _DOORWAY.search(entry) else {}), **({"floor": True} if _FLOOR.search(words) else {}),
             **({"leafFrom": {"왼쪽": "left", "오른쪽": "right"}.get(leaf.group(1) or leaf.group(2), (leaf.group(2) or "").lower())}
                if leaf else {})}
+
+
+def leaf_side(shot: dict[str, Any] | None) -> str | None:
+    """The side of the picture the words have a closing door's leaf come from: the side its hinges would be on."""
+    words = _text(shot or {})
+    m = _LEAF_FROM.search(words) or _LEAF_WAY.search(words)
+    said = next((g for g in m.groups() if g), "") if m else ""
+    return {"왼쪽": "left", "오른쪽": "right"}.get(said, said.lower()) or None
 
 
 def both_faces(shot: dict[str, Any] | None) -> bool:

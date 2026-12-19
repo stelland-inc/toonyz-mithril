@@ -592,7 +592,7 @@ def by_the_words(record: dict[str, Any], placed: dict[str, dict[str, Any]], in_f
 
 FAR_APART = 4.5  # metres: farther than this, somebody in the foreground and the others are in no one picture
 FOREGROUND = ((1.4, 0.14), (1.7, 0.16), (1.1, 0.1), (2.0, 0.2))  # metres from the camera, and how far in from the edge of the picture
-AT_A_DETAIL = ((0.6, 0.06), (0.5, 0.05), (0.4, 0.0))  # ... and the same for whose feet are at the side of a close-up of a doorway
+AT_A_DETAIL = ((1.0, 0.1), (0.8, 0.08), (0.6, 0.06), (0.5, 0.05), (0.4, 0.0))  # ... and the same for whose feet are at the side of a close-up of a doorway
 HIDES = 2.0  # score: somebody in the foreground covering one of the others wholly
 
 
@@ -1077,6 +1077,9 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
         aim_z = target["top"] / 2  # its middle; an eye-level shot with someone in it looks level, as at a person
     else:
         aim_z = max(0.3, target["top"] - min(visible_h, target["top"]) / 2) if angle != "eye" else z
+    if floor and whole and detail and target.get("opening") and (o := _opening_for(record, toward_id)) and o.get("span"):
+        # both sides of the doorway: with one of them out of the frame nobody can tell how far the door is open (3-5)
+        visible_h = max(visible_h, BOTH_JAMBS * math.dist(*o["span"]) / aspect)
     if floor:
         z = FLOOR_Z
         if whole and detail and target.get("opening"):
@@ -1155,6 +1158,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                     score += 0.6 * math.log(wider)
                 if floor and target.get("opening"):
                     score += 1.5 * _askew(record, pose, target)
+                    if whole and detail:
+                        score += 3.0 * _screened(record, pose, math.hypot(target["x"] - cx, target["y"] - cy))
                 if roomy:
                     score += _crowds(pose, placed, in_frame, target, aspect)
                 if back_to:
@@ -1328,6 +1333,21 @@ def _askew(record: dict[str, Any], pose: dict[str, Any], target: dict[str, Any])
     return abs((bx - ax) * fx + (by - ay) * fy) / (math.hypot(bx - ax, by - ay) or 1.0)
 
 
+def _screened(record: dict[str, Any], pose: dict[str, Any], to: float) -> float:
+    """How much of a floor camera's picture furniture beside it fills, nearer than ``to`` metres (0 to 1): it lay beside the
+    kitchen unit, which then stood before the feet at that side (shot 3-5, 2026-12-20)."""
+    start = (pose["x"], pose["y"])
+    sides = [(a, b) for o in record.get("objects") or [] if (o.get("box") or o.get("corners")) and (o.get("z") or [0.0])[0] <= pose["z"] < (
+        o.get("z") or [0.0, 1.0])[-1] for pts in [_outline(o)] for a, b in zip(pts, pts[1:] + pts[:1], strict=True)]
+    hit = 0
+    for i in range(21):
+        ahead = math.tan(math.radians(pose["hfov"]) / 2) * (i / 10 - 1)
+        (fx, fy), (rx, ry) = _forward(pose["yaw"]), _right(pose["yaw"])
+        end = (start[0] + (fx + rx * ahead) * to, start[1] + (fy + ry * ahead) * to)
+        hit += any(_cross_point(start, end, a, b) is not None for a, b in sides)
+    return hit / 21
+
+
 NAMED_UNSEEN = 0.45  # what it costs a camera not to show a thing the Direction's words name; less than half cutting someone off
 NAMED_LATER = 0.15  # ... one only the composition names, which tells the whole shot and not its first picture
 NAMED_SIDE = 0.9  # and to show it on the other side of the picture than they say
@@ -1356,6 +1376,7 @@ def _unnamed_cost(record: dict[str, Any], pose: dict[str, Any], named: dict[str,
     return cost
 
 
+BOTH_JAMBS = 1.45  # a floor camera's frame at the doorway, in widths of the doorway
 FLOOR_Z = 0.12  # metres: a camera the Direction puts at floor height
 NAMED_LENSES = {"MLS": (1.0, 1.25, 1.5, 1.8), "LS": (1.0, 1.25, 1.5, 1.8), "FS": (1.0, 1.25, 1.5, 1.8), "WS": (1.0, 1.25, 1.5)}
 NAMED_LENS = (1.0, 1.2, 1.5)  # ... and for the closer sizes, which must stay the size they are called
@@ -1869,8 +1890,11 @@ def leaf_seen(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], s
     way = _turns(pose, hinge, leaf[1])
     if not edge or not way:
         return None
+    fx, fy = _forward(pose["yaw"])
+    back = (leaf[1][0] - hinge[0]) * fx + (leaf[1][1] - hinge[1]) * fy  # how much farther off its free end is than its hinges
     return {"edge": "left" if edge == "right" else "right", "way": way, "wide": span[1] - span[0],
-            "edgeOn": span[1] - span[0] < LEAF_EDGE_ON}
+            "edgeOn": span[1] - span[0] < LEAF_EDGE_ON,
+            **({"runsBack": True} if back > RUNS_BACK * math.dist(hinge, leaf[1]) and span[1] - span[0] < LEAF_STRIP else {})}
 
 
 def leaf_face(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], state: str) -> str | None:
@@ -1960,6 +1984,8 @@ def face_crops(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, A
     return [*faces, *out]
 
 
+RUNS_BACK = 0.7  # of the leaf's length: an open leaf that goes this much away from the camera is foreshortened to a strip
+LEAF_STRIP = 0.3  # ... of no more than this much of the frame's width
 LEAF_EDGE_ON = 0.04  # of the frame's width: a leaf this narrow is seen along its own plane
 
 
@@ -3205,6 +3231,14 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
         if not o or o.get("kind") != "door" or not o.get("hinge") or it["box"]["area"] < 0.02:
             continue
         leaf = leaf_seen(record, o, cam, it["state"], plan.get("aspect") or 16 / 9)
+        if it["state"] == "open" and leaf and leaf.get("runsBack") and planned(record):
+            free = "right" if leaf["edge"] == "left" else "left"
+            out.append(ask(f"Does the open leaf of the {it['label']} run back, away from the camera, from the {leaf['edge']} side of the doorway, so "
+                           f"that no door leaf stands across the doorway and the way through is open to its {free} side? Answer yes too when "
+                           "the leaf is not seen.", "yes",
+                           f"The open leaf of the {it['label']} runs back, away from the camera, from the {leaf['edge']} side of the doorway: draw "
+                           f"it as a narrow slanted strip there, never flat across the doorway, and leave the opening clear to its {free} side."))
+            continue
         if it["state"] == "open" and (not leaf or leaf["wide"] < LEAF_SHOWN):
             continue  # its leaf is out of the picture or no more than an edge in it: there is nothing to answer from
         if it["state"] == "open":

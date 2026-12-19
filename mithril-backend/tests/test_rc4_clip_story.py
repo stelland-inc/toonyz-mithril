@@ -675,3 +675,34 @@ def test_a_listed_thing_nobody_has_and_no_word_names_sends_no_picture(name, sile
     assert cs.not_there(made(tells), "SH1", {"props": []}, said) == set()
     assert cs.not_there(made(silent), "SH1", {"props": [{"entityId": "I_PHONE"}]}, said) == set()  # somebody has it
     assert cs.not_there(made(silent), "SH1", {"props": []}, {}) == set()  # what it is called is not known: kept
+
+
+# --- a hand that reaches into what its owner sees (shot 1-4, 2026-12-20) ------------------------------------------------
+
+
+@pytest.mark.parametrize("opens,does,moves,name", [
+    ("골목에 아무도 없다.", "얼굴과 몸은 나오지 않고 오른손만 화면 아래쪽에서 들어온다.", "천천히 걸어 나온다.", "Doyun"),
+    ("The alley is empty.", "Only his right hand comes into the frame from the lower edge.", "He walks out slowly.", "Doyun")])
+def test_the_hand_of_who_watches_comes_in_only_during_the_clip_and_is_dressed_as_they_are(opens, does, moves, name):
+    def made(act):
+        one = doc(shot(entry=opens, acting=[("P2", "B1", act)]))
+        for s in one["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]:
+            s["in_frame"] = [i for i in s["in_frame"] if i["entity_id"] != "P2"]
+        return one
+
+    line = cs.reaching(made(does), "SH1", EN)
+    assert name in line and "NOT IN THIS PICTURE YET" in line
+    (found,) = cs.eyes_of(made(does), "SH1", EN)
+    told = cs.block(made(does), "SH1", KO, EN)
+    assert f"{name} is not in the picture: the camera stands where" in told and f"are {name}'s" in told
+    assert not found["wears"] or found["wears"] in told
+    assert cs.reaching(made(moves), "SH1", EN) is None and "is not in the picture" not in cs.block(made(moves), "SH1", KO, EN)
+
+
+@pytest.mark.parametrize("words,said", [("현관문을 힘껏 밀어 닫으려 한다.", True), ("She pushes the front door shut.", True),
+                                        ("문을 밀어 연다.", False), ("She closes the door.", False)])
+def test_a_door_that_opens_out_is_pulled_shut_from_the_room(words, said):
+    record = {"rooms": [{"roomId": "r", "label": "Studio"}, {"roomId": "c", "label": "Corridor"}]}
+    told = cs._closed_by({"rooms": ["r", "c"], "swingInto": "c"}, record, words)
+    assert told == ("; it is closed by pulling it from the Studio, and by pushing it from the Corridor" if said else "")
+    assert cs._closed_by({"rooms": ["r", "c"]}, record, words) == ""

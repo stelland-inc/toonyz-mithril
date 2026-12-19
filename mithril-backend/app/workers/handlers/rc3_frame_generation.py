@@ -1287,6 +1287,9 @@ async def process_rc3_frame(job_id: str) -> dict:
         put_away = rc4_clip_story.put_away(direction_doc, shot_id, said_names) if settings.rc4_story_in_clips_enabled else []
         if not_yet := rc4_clip_story.left_for_later({**comes_later, "items": [*comes_later["items"], *put_away]}):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{not_yet}"
+        if settings.rc4_story_in_clips_enabled and settings.rc4_shot_agreement_enabled and (
+                reaching := rc4_clip_story.reaching(direction_doc, shot_id, rc3_scene_graph.names_for_shot(direction_doc, shot_id))):
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{reaching}"
         if settings.rc3_place_plan_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_frame_prompt.NO_EFFECT_MARKS}"
         if settings.rc4_close_look_enabled and (cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id)):

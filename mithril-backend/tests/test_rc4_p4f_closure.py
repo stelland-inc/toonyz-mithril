@@ -90,6 +90,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::facts_as_approved": (V2, "sg", "names_for_shot, dispatched, and what later and _unnamed give, on facts the v2 reader made"),
     C + "rc4_clip_story.py::later": (V2, "calls", "what _props_held gives, and in_frame"),
     C + "rc4_clip_story.py::put_away": (V2, "calls", "what _props_held gives"),
+    C + "rc4_clip_story.py::eyes_of": (V2, "calls", "what _wears gives, and in_frame"),
+    C + "rc4_clip_story.py::reaching": (V2, "calls", "what eyes_of gives"),
+    C + "rc4_clip_story.py::block": (V2, "calls", "what eyes_of gives"),
+    C + "rc4_clip_story.py::_wears": (V2, "sg", "walk, dispatched: what somebody out of the picture wears (2026-12-20)"),
     C + "rc4_clip_story.py::_there_before": (V2, "sg", "walk, dispatched: who still stands where the shot before showed them (2026-12-20)"),
     C + "rc4_clip_story.py::asked_as_approved": (V2, "calls", "what _unnamed gives"),
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
@@ -646,6 +650,13 @@ def _told(e: _Env) -> dict:
     return {**e.doc, "direction": {**e.direction, "shots": shots}}
 
 
+def _watched(e: _Env) -> dict:
+    """The same, with somebody who acts in it only from where the camera stands (2026-12-20)."""
+    act = {"actor_ref": "C_WATCHER", "beat_id": "B", "instruction": "Only her right hand comes into the frame from the lower edge."}
+    doc = _told(e)
+    return {**doc, "direction": {**doc["direction"], "shots": [{**x, "acting": [act]} for x in doc["direction"]["shots"]]}}
+
+
 FACT = {"entryId": "e-1", "projectId": "p-1", "entityId": HOST, "name": HOST, "attribute": "condition",
         "value": "injured", "scope": "arc"}
 PROFILES = [{"abilityId": "AB_FLIGHT", "ownerKey": "host", "name": "flight", "status": "approved"}]
@@ -678,8 +689,12 @@ EXERCISERS = {
     C + "rc3_visual_qa.py::cast_names": lambda e: [vq.cast_names(e.doc, sid) for sid in e.shots],
     C + "rc4_clip_story.py::_props_held": lambda e: [rc4_clip_story._props_held(e.doc, sid) for sid in e.shots],
     C + "rc4_clip_story.py::_unnamed": lambda e: [rc4_clip_story._unnamed(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::reaching": lambda e: [rc4_clip_story.reaching(_watched(e), sid, {"C_WATCHER": "Mina"}) for sid in e.shots],
+    C + "rc4_clip_story.py::block": lambda e: [rc4_clip_story.block(_watched(e), sid, {"C_WATCHER": "Mina"}, {"C_WATCHER": "Mina"}) for sid in e.shots],
     C + "rc4_clip_story.py::later": lambda e: [rc4_clip_story.later(_told(e), sid, {HOST: "Host"}, {}) for sid in e.shots],
     C + "rc4_clip_story.py::put_away": lambda e: [rc4_clip_story.put_away(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::eyes_of": lambda e: [rc4_clip_story.eyes_of(_watched(e), sid, {"C_WATCHER": "Mina"}) for sid in e.shots],
+    C + "rc4_clip_story.py::_wears": lambda e: [rc4_clip_story._wears(_told(e), sid, HOST) for sid in e.shots],
     C + "rc4_clip_story.py::_there_before": lambda e: [rc4_clip_story._there_before(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::asked_as_approved":
         lambda e: [rc4_clip_story.asked_as_approved([{"kind": "holding", "question": "?"}], _told(e), sid) for sid in e.shots],
@@ -754,6 +769,10 @@ EXPECTED = {
     C + "rc4_clip_story.py::later": {"walk"},
     C + "rc4_clip_story.py::put_away": {"walk"},
     C + "rc4_clip_story.py::_there_before": {"walk"},
+    C + "rc4_clip_story.py::_wears": {"walk"},
+    C + "rc4_clip_story.py::eyes_of": {"walk"},
+    C + "rc4_clip_story.py::reaching": {"walk"},
+    C + "rc4_clip_story.py::block": {"walk"},
     C + "rc4_clip_story.py::staging": {"walk"},
     C + "rc4_clip_story.py::doors_move": {"walk"},
     C + "rc4_clip_story.py::stopped_doors": {"walk"},

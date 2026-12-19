@@ -160,6 +160,20 @@ def test_the_feet_are_at_their_side_and_the_doorway_is_in_the_middle(side):
     assert (feet[0] < 0.4) if side == "left" else (feet[0] > 0.6)
 
 
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_a_floor_camera_shows_both_sides_of_the_doorway_and_no_unit_before_the_feet(side):
+    """It lay beside the kitchen unit, which stood before her feet, and only one side of the doorway was in the picture, so
+    nobody could tell how far the door was open (shot 3-5, 2026-12-20)."""
+    unit = {"objectId": "unit", "label": "Kitchen Unit", "room": "flat", "box": [3.0, 0.95, 3.6, 2.55], "z": [0.0, 0.9]}
+    made = plan([f("C_A", side)], INSIDE, record={**FLAT, "objects": [*FLAT["objects"], unit]},
+                camera={"size": "CU", "angle": "low", "toward": "door", "detail": True}, floor=True, doors={"door": "open"})
+    pose = wm.pose_of(made["camera"])
+    assert wm._screened({"objects": [unit]}, pose, 1.4) < 0.15
+    ends = [wm.project(pose, (x, 0.0, 0.1), 16 / 9)[0] for x in (2.2, 3.1)]
+    assert all(-0.15 <= u <= 1.15 for u in ends), ends
+    assert wm._screened({"objects": [unit]}, {**pose, "x": 2.9, "y": 1.4, "yaw": 180.0}, 1.4) > 0.2
+
+
 def test_who_comes_in_later_hides_nothing_behind_the_doorway():
     made = plan([f("C_A", "left")], INSIDE, record=FLAT, camera={"size": "MS", "angle": "eye", "toward": "door"}, doors={"door": "open"})
     gaps = rc4_background.gaps(FLAT, made)

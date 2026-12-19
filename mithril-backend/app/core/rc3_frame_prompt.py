@@ -582,6 +582,16 @@ def _leaf_behind(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any]
 def _open_leaf(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any], leaf: dict[str, Any], pictured: bool) -> str:
     """An open leaf as this camera sees it: where it is fixed, where it stretches, and so where its handle is."""
     edge, way = leaf["edge"], leaf["way"]
+    if leaf.get("runsBack") and not leaf["edgeOn"] and wm.planned(record):
+        # "across part of the opening" had it drawn flat in the doorway, with a gap beside it no door can leave (shot 3-5)
+        free = "right" if edge == "left" else "left"
+        far = next((wm._thing(r["label"]) for r in record.get("rooms") or [] if r["roomId"] == o.get("swingInto") and r.get("label")), "the next room")
+        line = (f". It stands open, swung away from the camera into {far}: from the hinges at the {edge} side of the doorway its leaf runs "
+                f"back, away from the camera, so it shows only as a narrow slanted strip at that side (about {max(5, round(leaf['wide'] * 20) * 5)}% "
+                f"of the picture's width), its free end farther off than its hinges and its bottom edge running back over the floor beyond "
+                f"the threshold. No leaf stands across the doorway: from that strip to its {free} side it is open")
+        return line + (", its open leaf behind the people" if _leaf_behind(record, plan, o) else "") + (
+            ". Its picture shows it closed" if pictured else "")
     if leaf["edgeOn"]:
         line = (f". It stands open and is seen almost edge-on: no more than a narrow upright edge at the {edge} side of the "
                 "doorway, so its face and handle hardly show")
@@ -819,7 +829,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     if words and len(cast) > 1 and not detail and not rc3_step4_words.touching(words):
         sizes += sizes_seen(plan, shown)
     if words:
-        told = rc3_step4_words.lines(words, unseen_names(words, record, plan))
+        told = rc3_step4_words.lines(words, unseen_names(words, record, plan)) + _other_side(words, record, plan)
         text, removed, staged["other"], staged["also"] = "", [{"text": prose.strip(), "why": "direction"}], [], ""
     else:
         told = []
@@ -843,6 +853,18 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         " ".join(rules)]
     request = "\n\n".join(b.strip() for b in blocks if b and b.strip())
     return {"text": request, "removed": removed, "words": word_count(request), "version": VERSION}
+
+
+def _other_side(words: dict[str, Any], record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """Where the words have the door come from the side its hinges are not on in the approved place, seen from here: the place
+    is right, and the words went to the picture beside it, so the door was drawn to fit neither (shot 3-5, 2026-12-20)."""
+    side = rc3_step4_words.leaf_side(words)
+    doors = [o for it in plan["view"]["items"] if it["kind"] == "opening" and (o := wm._opening_for(record, it["id"])) and o.get("kind") == "door"]
+    edge = wm.hinge_edge(doors[0], wm.pose_of(plan["camera"])) if side and len(doors) == 1 else None
+    if not edge or edge == side:
+        return []
+    return [f"These words have the door come from the {side}. In this place, seen from here, the {doors[0].get('label')} hangs on its {edge} side "
+            f"and closes toward its {side} side: draw it so."]
 
 
 def _low_frame(record: dict[str, Any], plan: dict[str, Any], on: dict[str, Any]) -> str:
