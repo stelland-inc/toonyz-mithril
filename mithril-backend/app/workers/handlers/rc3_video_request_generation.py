@@ -36,10 +36,12 @@ from app.core import (
     rc3_handoff_carry,
     rc3_key_shots,
     rc3_scene_text,
+    rc3_script,
     rc3_step5_request_fixes,
     rc3_video,
     rc4_approved_look,
     rc4_clip_joins,
+    rc4_clip_story,
     rc4_fact_gate,
     rc4_place_names,
     rc4_record_voice,
@@ -608,6 +610,9 @@ async def process_rc3_video_request(job_id: str) -> dict:
                     rc4_place_names.named(direction_doc, await rc4_fact_gate_service.approved_places(project_id))
                     if settings.rc4_fact_gate_enabled else direction_doc, [sid for job in plan["jobs"] for sid in job["shot_ids"]],
                     keyframe_fixes=settings.rc3_keyframe_fixes_enabled, room_sets=room_sets, skipped=skipped)
+                if settings.rc4_story_in_clips_enabled:  # here, where an object is called what the facts call it
+                    facts = rc4_clip_story.facts_as_approved(
+                        facts, direction_doc, rc3_script.entity_names(run.get("storyPack") or {}))
             await update_plan({"shotFacts": {"shots": [f["shot_id"] for f in facts], "skipped": skipped,
                                              **({"transient": rc3_step5_request_fixes.dropped(fixes)}
                                                 if fixes is not None else {})}})
@@ -641,16 +646,20 @@ async def process_rc3_video_request(job_id: str) -> dict:
             await update_plan({"videoPlanLook": look_record, **cast_fields})
             look_assets = {"assets": assets_for_06}  # nothing sent: the same assets, item for item
         story: dict[str, Any] = {}
+        retold = storyboard_doc["storyboard"]
         if settings.rc4_story_in_clips_enabled:
             # Step 6 story audit, part 1: the clip carries the approved words; 06 says the same in English, whole.
             template = story_prompts.video_request(template)
             story["shot_intent"] = rc3_key_shots.shot_intent(direction_doc)
+            # 06 retells the approved words, so it is given no other model's retelling of the picture (nor, above, a fact
+            # that contradicts them).
+            retold = rc4_clip_story.own_words_only(retold, direction_doc)
         if settings.rc4_clip_joins_enabled:
             # Part 2: a shot that plays on at the same place and time has a neighbour, whatever the scene number.
             story["going_on"] = rc4_clip_joins.going_on(direction_doc, run.get("script"), run.get("sceneTimelineOverrides"))
             await update_plan({"goingOn": story["going_on"]})
         payload = rc3_video.video_payload(
-            run, direction_doc, storyboard_doc["storyboard"], brief, plan, neighbours, room_sets,
+            run, direction_doc, retold, brief, plan, neighbours, room_sets,
             **({"keyframes": keyframes["input"]} if keyframes["input"] else {}),
             **({"shot_facts": facts} if facts else {}),
             **look_assets,

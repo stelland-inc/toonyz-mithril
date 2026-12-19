@@ -78,6 +78,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_shot_spec.py::_shot": (V2, "sg", "v1 body's walk, dispatched; build sends stamped graphs to v2 first"),
     C + "rc4_clip_story.py::_props_held": (V2, "sg", "walk, dispatched (Step 6 story audit, 2026-12-19)"),
     C + "rc4_clip_story.py::_unnamed": (V2, "calls", "what _props_held gives; a scene that cannot be walked gives nothing"),
+    C + "rc4_clip_story.py::facts_as_approved": (V2, "sg", "names_for_shot, dispatched, and what later and _unnamed give, on facts the v2 reader made"),
     C + "rc4_clip_story.py::later": (V2, "calls", "what _props_held gives, and in_frame"),
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
     C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
@@ -617,6 +618,8 @@ EXERCISERS = {
     C + "rc4_clip_story.py::_props_held": lambda e: [rc4_clip_story._props_held(e.doc, sid) for sid in e.shots],
     C + "rc4_clip_story.py::_unnamed": lambda e: [rc4_clip_story._unnamed(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::later": lambda e: [rc4_clip_story.later(_told(e), sid, {HOST: "Host"}, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::facts_as_approved":
+        lambda e: [rc4_clip_story.facts_as_approved([{"shot_id": sid, "start_frame": {}}], _told(e), {HOST: "Host"}) for sid in e.shots],
     C + "rc4_clip_story.py::staging":
         lambda e: [rc4_clip_story.staging("STAGING:", _told(e), sid, {"people": [], "items": []}) for sid in e.shots],
     C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
@@ -655,6 +658,7 @@ EXPECTED = {
     C + "rc3_visual_qa.py::cast_names": {"names_for_shot"},
     C + "rc4_clip_story.py::_props_held": {"walk"},
     C + "rc4_clip_story.py::_unnamed": {"walk"},
+    C + "rc4_clip_story.py::facts_as_approved": {"walk"},
     C + "rc4_clip_story.py::later": {"walk"},
     C + "rc4_clip_story.py::staging": {"walk"},
     C + "rc3_vocal_plan.py::vocal_cues": {"audio_events"},

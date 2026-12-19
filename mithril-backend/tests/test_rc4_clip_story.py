@@ -194,6 +194,11 @@ def test_the_first_frame_sentence_stays_first():
     assert cs.with_story("retold", "STORY") == f"STORY\n\n{cs.IN_ENGLISH}\nretold"
 
 
+def test_the_retelling_names_no_picture_the_clip_is_not_sent():
+    assert "Continuing the first frame, Mira waits." in cs.with_story("Continuing the approved keyframe image 3, Mira waits.", "STORY", "Start.")
+    assert "From the approved keyframe, Mira" in cs.with_story("From the approved keyframe (image 12), Mira waits.", "STORY")
+
+
 def test_only_a_shot_of_a_person_who_is_not_there_yet_loses_the_part_of_them_line():
     assert "nobody_yet" in rc3_frame_prompt.compile_frame.__kwdefaults__
     assert rc3_frame_prompt.compile_frame.__kwdefaults__["nobody_yet"] is False
@@ -220,6 +225,37 @@ async def test_the_video_request_sends_the_block_and_the_key_moments_only_with_t
         assert (await vt._process(env, [vt.generation_reply()]))["plan_status"] == "ready"
         sent = str(env.provider.calls[0])
         assert (prompts.RC4_CLIP_STORY_RULES.split("\n")[0] in sent) is on and ("relief" in sent) is on
+        assert ("visual_instruction" in sent) is not on
+
+
+def test_06_is_not_given_another_model_s_words_for_a_shot_that_has_the_approved_ones():
+    board = {"frames": [{"shot_id": "SH1", "asset_ids": ["CHAR:P1"], "start_state": "Mira holds a torch.", "visual_instruction": "Show it."},
+                        {"shot_id": "SH9", "asset_ids": [], "start_state": "kept", "visual_instruction": "kept"}]}
+    told = cs.own_words_only(board, doc(shot()))
+    assert told["frames"] == [{"shot_id": "SH1", "asset_ids": ["CHAR:P1"]}, board["frames"][1]]
+    assert board["frames"][0]["start_state"] == "Mira holds a torch."  # the stored storyboard is not touched
+
+
+def _fact(*holding, during=()):
+    who = [{"ref": "P1", "name": "Mira", "where": "inside", "holding": list(holding)}, {"ref": "P2", "name": "Doyun", "where": "outside", "holding": []}]
+    return {"shot_id": "SH1", "start_frame": {"in_frame": who, "partly_in_frame": [], "not_in_frame": [], "doors": []},
+            "during_shot_after_start_frame": list(during)}
+
+
+def test_the_facts_06_gets_follow_the_approved_words():
+    late = cs.facts_as_approved([_fact(during=["Doyun keeps the door from closing."])], doc(shot(acting=IN_LATER)), KO)[0]
+    assert [w["ref"] for w in late["start_frame"]["in_frame"]] == ["P1"]
+    assert late["start_frame"]["not_in_frame"] == [{"ref": "P2", "name": "Doyun", "where": "outside"}]
+    assert late["during_shot_after_start_frame"] == [
+        "Doyun comes into the picture; no part of them is in the first frame.", "Doyun keeps the door from closing."]
+    for words, taken in ((shot(acting=TAKES_OUT, asset_ids=["ITEM:X1"]), True), (shot(), False)):  # taken out later; not known to the words
+        got = cs.facts_as_approved([_fact("old torch (dented)", "a key")], doc(words, holding="old torch"), KO)[0]
+        assert got["start_frame"]["in_frame"][0]["holding"] == ["a key"]
+        assert got["during_shot_after_start_frame"] == (
+            ["Old torch is taken out; it is in nobody's hand in the first frame."] if taken else [])
+    same = _fact("old torch")
+    held = shot(entry="미라가 손전등을 들고 서 있다.", asset_ids=["ITEM:X1"])
+    assert cs.facts_as_approved([same], doc(held, holding="old torch"), KO) == [same]
 
 
 # --- the clip ----------------------------------------------------------------------------------------------------------

@@ -221,6 +221,50 @@ def drawn_without(found: dict[str, list[dict[str, str]]], image_key: str) -> dic
     return {"imageKey": image_key, "people": [p["id"] for p in found["people"]], "items": [i["id"] for i in found["items"]]}
 
 
+# --- Step 6: the retelling (06) ---------------------------------------------------------------------------------------
+
+_RETOLD = ("start_state", "visual_instruction")  # the storyboard step's own words for the picture
+
+
+def own_words_only(storyboard: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, Any]:
+    """The storyboard 06 reads, without another model's words for a shot that has the approved ones: they told the paid
+    test's 06 of a phone in her hand and a shoe in the door before either was there. The picture itself is attached."""
+    return {**storyboard, "frames": [
+        {k: v for k, v in f.items() if k not in _RETOLD}
+        if rc3_step4_words.has_words(rc3_step4_words.shot_of(direction_doc, str(f.get("shot_id")))) else f
+        for f in storyboard.get("frames") or []]}
+
+
+def facts_as_approved(facts: list[dict[str, Any]], direction_doc: dict[str, Any] | None,
+                      said_names: dict[str, str] | None) -> list[dict[str, Any]]:
+    """``rc3_handoff_carry.shot_facts`` in line with the approved words, as the picture and STAGING are: nobody is in the
+    first frame who only comes in later, no hand holds what is taken out later or what the words do not know, and what
+    comes later is listed as happening during the shot (06 writes no other change of hands or people)."""
+    out = []
+    for fact in facts:
+        shot_id = str(fact.get("shot_id"))
+        found = later(direction_doc, shot_id, said_names, sg.names_for_shot(direction_doc, shot_id))
+        people = {p["id"] for p in found["people"]}
+        gone = {i["name"] for i in found["items"]} | {p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
+        start = fact.get("start_frame")
+        if not isinstance(start, dict) or not (people or gone):
+            out.append(fact)
+            continue
+        # "X" and "X (its condition)" are the same thing in a hand
+        seen = [{**who, "holding": [h for h in who.get("holding") or [] if not any(h == g or str(h).startswith(f"{g} (") for g in gone)]}
+                for who in start.get("in_frame") or []]
+        coming = [f"{p['name']} comes into the picture; no part of them is in the first frame." for p in found["people"]]
+        coming += [f"{i['name'][:1].upper()}{i['name'][1:]} is taken out; it is in nobody's hand in the first frame." for i in found["items"]]
+        out.append({**fact, "start_frame": {
+            **start,
+            "in_frame": [w for w in seen if w.get("ref") not in people],
+            "partly_in_frame": [w for w in start.get("partly_in_frame") or [] if w.get("ref") not in people],
+            "not_in_frame": [*(start.get("not_in_frame") or []),
+                             *({k: w[k] for k in ("ref", "name", "where") if k in w} for w in seen if w.get("ref") in people)],
+        }, "during_shot_after_start_frame": [*coming, *(fact.get("during_shot_after_start_frame") or [])]})
+    return out
+
+
 # --- Step 6: the clip -------------------------------------------------------------------------------------------------
 
 
@@ -340,7 +384,8 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
 def with_story(text: str, story: str, opens: str | None = None) -> str:
     """The clip's request with the story first and the retelling after it, named as such. ``opens``: the sentence of
     first-frame mode, which stays the first thing said."""
-    rest = text.strip()
+    # 06 numbers the pictures it was shown; the clip is sent its own only.
+    rest = re.sub(r"\bapproved keyframe,? \(?image \d+\)?", "first frame" if opens else "approved keyframe", text.strip())
     head = ""
     if opens and rest.startswith(opens):
         head, rest = f"{opens}\n\n", rest[len(opens):].strip()
