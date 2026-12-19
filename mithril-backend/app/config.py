@@ -1775,6 +1775,14 @@ class Settings(BaseSettings):
     # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Only that next picture acts for a
     # place without a plan. In no quality profile. Off: nothing is read and every request is byte-identical.
     rc3_place_plan_enabled: bool = False
+    # 2026-12-20, acts with the switch above: a picture of a place is looked at right after it is drawn (one Gemini 4 Neon
+    # call, stage rc3_room_check, app/core/rc3_room_check.py), before a person approves it and every keyframe takes its look
+    # from it. Asked from the place's own plan: each thing there and on its side, its front turned the right way, standing
+    # square to its wall, nothing extra, nobody in it. A thing that matters drawn wrong asks for the one second picture there
+    # already was, told what was wrong; what is left is shown on the place's card. It never blocks and never fails a picture.
+    # The price shown and checked before drawing includes it. In no quality profile. Off: no call, no field, byte-identical
+    # (tests/test_rc3_room_check.py).
+    rc3_room_check_enabled: bool = False
     # --- Steps 6-7 audit · the video as one whole (2026-12-19). Append-only; every switch off by default, in no quality
     # profile, and off sends and writes what it did before. -------------------------------------------------------------
     # Who says each line is told to the video model: only the mouth of a person in the picture moves; a voice-over and

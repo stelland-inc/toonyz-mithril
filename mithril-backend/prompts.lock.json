@@ -403,6 +403,10 @@
     "hash": "9125d8824b1d",
     "version": "v1"
   },
+  "rc3_room_check": {
+    "hash": "41a57f20ccd3",
+    "version": "v1"
+  },
   "rc3_rule_draft": {
     "hash": "aa39cb89816e",
     "version": "v1"

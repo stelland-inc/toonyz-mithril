@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 import { PLACE_PLAN_POLL_MS, useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
-import type { PlacePlanView, PlaceSummary } from '../utils/placePlanApi';
+import type { PlacePicture, PlacePlanView, PlaceSummary } from '../utils/placePlanApi';
 import { PlacePlanCard } from './PlacePlanCard';
 
 const t = (key: Parameters<typeof translate>[0], values: Record<string, string> = {}) => interpolate(translate(key, 'en'), values);
@@ -100,6 +100,69 @@ describe('PlacePlanCard', () => {
     expect(await screen.findByText(t('rc3_pplan_approved'))).toBeTruthy();
     expect(String(calls('POST')[0][0])).toMatch(/\/approve$/);
     expect(bodyOf(calls('POST')[0])).toEqual({ projectId: 'p1', place: 'L1' });
+  });
+
+  describe('what a look at a picture found', () => {
+    const drawn = (checks: Array<PlacePicture['check']>, outOfDate = false, more: Partial<PlacePlanView> = {}) =>
+      view({
+        groups: [{ group: ['L1'], version: 2, toDraw: [], places: [
+          { ...STUDIO, opensOnto: [], approval: 'waiting', pictures: [
+            { ...picture('in', 'https://new/in.png', outOfDate), check: checks[0] }, { ...picture('back', 'https://new/back.png', outOfDate), check: checks[1] },
+          ] },
+        ] }],
+        ...more,
+      });
+    const bed = STUDIO.things[0].label;
+
+    it.each(['en', 'ko'] as const)('says in plain words what differs, and says it again beside the approval (%s)', async (language) => {
+      localStorage.setItem('language_override', language);
+      const said = (key: Parameters<typeof translate>[0], values: Record<string, string> = {}) => interpolate(translate(key, language), values);
+      fetchMock.mockResolvedValue(answer(drawn([
+        { status: 'differs', findings: [
+          { kind: 'front', thing: bed, unsure: false }, { kind: 'more_doors', thing: null, unsure: false },
+          { kind: 'straight', thing: bed, unsure: true }, { kind: 'more_things', thing: null, unsure: true },
+        ] },
+        { status: 'ok', findings: [] },
+      ])));
+      show();
+      const name = language === 'ko' ? 'bed-ko' : 'bed';
+      expect(await screen.findByText(said('rc3_pplan_found_front', { name }))).toBeTruthy();
+      expect(screen.getByText(said('rc3_pplan_found_more_doors'))).toBeTruthy();
+      expect(screen.getByText(said('rc3_pplan_found_unsure', { name }))).toBeTruthy();
+      expect(screen.getByText(said('rc3_pplan_found_unsure', { name: said('rc3_pplan_whole_things') }))).toBeTruthy();
+      expect(screen.getByText(said('rc3_pplan_check_differs'))).toBeTruthy();
+      expect(screen.getByText(said('rc3_pplan_check_ok'))).toBeTruthy();
+      // it is said before the yes, and the yes can still be given
+      expect(screen.getByText(said('rc3_pplan_approve_differs'))).toBeTruthy();
+      expect((screen.getByText(said('rc3_pplan_approve')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+      expect(document.body.textContent).not.toMatch(/\{name\}|more_|unsure/);
+    });
+
+    it('says which picture nobody looked at, and which has another angle', async () => {
+      fetchMock.mockResolvedValue(answer(drawn([{ status: 'unchecked', findings: [] }, { status: 'missed', findings: [] }])));
+      show();
+      expect(await screen.findByText(t('rc3_pplan_check_none'))).toBeTruthy();
+      expect(screen.getByText(t('rc3_pplan_check_missed'))).toBeTruthy();
+      cleanup();
+      // drawn before pictures were looked at: said only where they are looked at now
+      fetchMock.mockResolvedValue(answer(drawn([undefined, undefined], false, { looksAtPictures: true })));
+      show();
+      expect(await screen.findAllByText(t('rc3_pplan_check_none'))).toHaveLength(2);
+      expect(screen.getByText(t('rc3_pplan_approve_hint'))).toBeTruthy();
+      cleanup();
+      fetchMock.mockResolvedValue(answer(drawn([undefined, undefined])));
+      show();
+      expect(await screen.findByText(t('rc3_pplan_approve_hint'))).toBeTruthy();
+      expect(screen.queryByText(t('rc3_pplan_check_none'))).toBeNull();
+    });
+
+    it('says nothing of a picture whose list changed since: it is out of date', async () => {
+      fetchMock.mockResolvedValue(answer(drawn([{ status: 'differs', findings: [{ kind: 'front', thing: bed, unsure: false }] }, { status: 'ok', findings: [] }], true)));
+      show();
+      expect(await screen.findAllByText(t('rc3_pplan_out_of_date'))).toHaveLength(2);
+      expect(screen.queryByText(t('rc3_pplan_check_differs'))).toBeNull();
+      expect(screen.queryByText(t('rc3_pplan_found_front', { name: 'bed' }))).toBeNull();
+    });
   });
 
   it('asks for nothing and shows nothing while off, or for a place it does not know', async () => {

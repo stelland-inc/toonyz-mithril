@@ -38,11 +38,23 @@ export interface PlaceOpening extends PlaceSource {
   opens: 'in' | 'out' | null;
 }
 
+/** What an AI look at a drawn picture found against the place's list (backend `rc3_room_check`). */
+export type PlaceCheckKind = 'there' | 'handle' | 'front' | 'straight' | 'look' | 'more_doors' | 'more_things' | 'living' | 'marks';
+
+export interface PlacePictureCheck {
+  /** `unchecked`: the look could not run. `missed`: drawn from another angle than asked for, so nothing was compared. */
+  status: 'ok' | 'differs' | 'unchecked' | 'missed';
+  /** `thing`: what it is about; null for the picture as a whole. `unsure`: nobody could tell from the picture. */
+  findings: Array<{ kind: PlaceCheckKind; thing: PlaceText | null; unsure: boolean }>;
+}
+
 export interface PlacePicture {
   view: 'in' | 'back';
   imageRef: string | null;
   /** The list changed after it was drawn. */
   outOfDate: boolean;
+  /** Absent: it was never looked at. */
+  check?: PlacePictureCheck;
 }
 
 export interface PlaceSummary extends PlaceSource {
@@ -80,6 +92,8 @@ export interface PlacePlanView {
   groups: PlaceGroup[];
   planUsd: number;
   pictureUsd: number;
+  /** New pictures are looked at against their list; one without a check says so. */
+  looksAtPictures?: boolean;
 }
 
 export interface PlaceValues {

@@ -65,6 +65,10 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # ``FIRST_VIEWER_USD_PER_SECOND`` of the film. Re-tune from the ledger's ``rc4_first_viewer`` rows.
     "rc4_first_viewer": 0.20,
 }
+# 2026-12-20: one look at a drawn picture of a place (``rc3_room_check``), one Gemini 4 Neon call. Not measured: the same
+# model's close look at a keyframe was $0.03-0.17, $0.09 on average (demo of 2026-12-19). Re-tune from the ledger's
+# ``rc3_room_check`` rows.
+ROOM_CHECK_USD = 0.10
 # $3 for a million tokens of input, about 300 tokens a second, rounded up. The page shows the same (paidActions.ts).
 FIRST_VIEWER_USD_PER_SECOND = 0.001
 
@@ -128,7 +132,8 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     # #1057 stage 7 follow-up: rc4's paid calls made inside a request (no job doc). An image draw
     # (Bible view, state sheet, ability effect, background view) is one Pro image, a frame's price.
     if job_type == "rc3_image_draw":
-        return picture_usd(bool(ctx.get("openai"))) * max(int(ctx.get("count", 1)), 1)
+        each = picture_usd(bool(ctx.get("openai"))) + (ROOM_CHECK_USD if ctx.get("room_check") else 0.0)
+        return each * max(int(ctx.get("count", 1)), 1)
     # Voice Design is booked at a flat per-call setting; the route passes it in.
     if job_type == "rc3_voice_design":
         return max(float(ctx.get("usd", 0.0)), 0.0)

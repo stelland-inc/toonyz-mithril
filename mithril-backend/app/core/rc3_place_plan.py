@@ -24,7 +24,7 @@ import json
 import re
 from typing import Any
 
-from app.core import english_quotes
+from app.core import english_quotes, rc3_room_check
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_world_model as wm
 
@@ -1222,7 +1222,9 @@ def summary(record: dict[str, Any]) -> list[dict[str, Any]]:
             pic = pictures.get(f"{key}:{view}")
             shown.append({"view": view, "imageRef": (pic or {}).get("imageRef"),
                           "outOfDate": bool(pic) and pic.get("layoutDigest") != now,
-                          "match": (pic or {}).get("match")})
+                          "match": (pic or {}).get("match"),
+                          # how it stands against the list (``rc3_room_check``), of a picture that was looked at
+                          **({"check": check} if (check := rc3_room_check.for_page((pic or {}).get("check"))) else {})})
         out.append({
             "place": key, "workedOut": bool(room.get("workedOut")), "label": label(room), **room["source"],
             "things": [{"id": o["objectId"], "label": label(o), "look": o["look"], "where": _where(record, key, o),

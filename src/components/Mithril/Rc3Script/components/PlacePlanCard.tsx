@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { Check, DoorOpen, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import { Disclosure, StatusPill } from '@/features/studio/Workspace';
+import { Disclosure, StatusPill, type StatusTone } from '@/features/studio/Workspace';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
 import { Button, IconButton, Input, NativeSelect } from '@/ui';
 import type { PlaceFailure, UseRc3PlacePlan } from '../hooks/useRc3PlacePlan';
-import type { PlaceOpening, PlacePicture, PlaceSource, PlaceSummary, PlaceText, PlaceThing, PlaceValues, PlaceWhere } from '../utils/placePlanApi';
+import type { PlaceCheckKind, PlaceOpening, PlacePicture, PlacePictureCheck, PlaceSource, PlaceSummary, PlaceText, PlaceThing, PlaceValues, PlaceWhere } from '../utils/placePlanApi';
 
 /** The walls a thing can be put on, in the order the list shows them. */
 const WHERE: Array<Exclude<PlaceWhere, 'wall'>> = ['far', 'left', 'right', 'door', 'middle'];
@@ -33,6 +33,36 @@ const FAILURE_KEYS: Record<PlaceFailure, TranslationKey> = {
   busy: 'rc3_pplan_fail_busy',
   failed: 'rc3_pplan_fail',
 };
+const CHECK_PILLS: Record<PlacePictureCheck['status'], { tone: StatusTone; key: TranslationKey }> = {
+  ok: { tone: 'ready', key: 'rc3_pplan_check_ok' },
+  differs: { tone: 'blocked', key: 'rc3_pplan_check_differs' },
+  unchecked: { tone: 'neutral', key: 'rc3_pplan_check_none' },
+  missed: { tone: 'blocked', key: 'rc3_pplan_check_missed' },
+};
+const FOUND_KEYS: Record<PlaceCheckKind, TranslationKey> = {
+  there: 'rc3_pplan_found_there',
+  handle: 'rc3_pplan_found_handle',
+  front: 'rc3_pplan_found_front',
+  straight: 'rc3_pplan_found_straight',
+  look: 'rc3_pplan_found_look',
+  more_doors: 'rc3_pplan_found_more_doors',
+  more_things: 'rc3_pplan_found_more_things',
+  living: 'rc3_pplan_found_living',
+  marks: 'rc3_pplan_found_marks',
+};
+/** What a person is asked to look at where the picture did not show enough to tell, for what is about no single thing. */
+const WHOLE_KEYS: Partial<Record<PlaceCheckKind, TranslationKey>> = {
+  more_doors: 'rc3_pplan_whole_doors',
+  more_things: 'rc3_pplan_whole_things',
+  living: 'rc3_pplan_whole_living',
+  marks: 'rc3_pplan_whole_marks',
+};
+
+/** The picture's check, of one drawn from the list as it is now; null where pictures are not looked at. */
+function checkOf(picture: PlacePicture, looked: boolean): PlacePictureCheck | null {
+  if (!picture.imageRef || picture.outOfDate) return null;
+  return picture.check ?? (looked ? { status: 'unchecked', findings: [] } : null);
+}
 
 function useSaid() {
   const { language } = useLanguage();
@@ -103,7 +133,26 @@ function ThingForm({ thing, busy, onSave, onClose }: {
   );
 }
 
-function Pictures({ pictures, name, before }: { pictures: PlacePicture[]; name: string; before?: string | null }) {
+/** What differs in a picture, one plain sentence each. */
+function Found({ check }: { check: PlacePictureCheck }) {
+  const { t } = useLanguage();
+  const said = useSaid();
+  const lines = check.findings.map(({ kind, thing, unsure }) => {
+    const whole = WHOLE_KEYS[kind];
+    const name = thing ? said(thing) : whole ? t(whole) : '';
+    return interpolate(t(unsure ? 'rc3_pplan_found_unsure' : FOUND_KEYS[kind]), { name });
+  });
+  if (lines.length === 0) return null;
+  return (
+    <ul className="space-y-0.5 text-xs leading-relaxed text-ink-muted">
+      {[...new Set(lines)].map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Pictures({ pictures, name, before, looked }: { pictures: PlacePicture[]; name: string; before?: string | null; looked: boolean }) {
   const { t } = useLanguage();
   if (pictures.every((picture) => !picture.imageRef)) {
     return before ? (
@@ -120,6 +169,7 @@ function Pictures({ pictures, name, before }: { pictures: PlacePicture[]; name: 
     <div className="grid gap-3 sm:grid-cols-2">
       {pictures.map((picture) => {
         const title = t(picture.view === 'in' ? 'rc3_pplan_view_in' : 'rc3_pplan_view_back');
+        const check = checkOf(picture, looked);
         return (
           <figure key={picture.view} className="space-y-1.5">
             <div className="aspect-video overflow-hidden rounded-xl border border-line bg-black/40">
@@ -133,7 +183,9 @@ function Pictures({ pictures, name, before }: { pictures: PlacePicture[]; name: 
             <figcaption className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               {title}
               {picture.outOfDate && <StatusPill tone="neutral">{t('rc3_pplan_out_of_date')}</StatusPill>}
+              {check && <StatusPill tone={CHECK_PILLS[check.status].tone}>{t(CHECK_PILLS[check.status].key)}</StatusPill>}
             </figcaption>
+            {check && <Found check={check} />}
           </figure>
         );
       })}
@@ -159,7 +211,7 @@ function Room({ room, plan, locked, before }: { room: PlaceSummary; plan: UseRc3
 
   return (
     <div className="space-y-4" data-testid={`place-plan-room-${room.place}`}>
-      <Pictures pictures={room.pictures} name={said(room.label)} before={before} />
+      <Pictures pictures={room.pictures} name={said(room.label)} before={before} looked={plan.view?.looksAtPictures ?? false} />
       <section className="space-y-2">
         <h6 className="text-small font-semibold text-ink">{t('rc3_pplan_here')}</h6>
         {walls.map((wall) => (
@@ -262,6 +314,8 @@ export function PlacePlanCard({ place, plan, before }: { place: string; plan: Us
   const failure = plan.failure && (plan.failure.place === '' || rooms.some((r) => r.place === plan.failure?.place)) ? plan.failure : null;
   const failed = !plan.working && view.plan?.status === 'failed' && open;
   const drawFailed = !plan.drawing && view.pictures?.status === 'failed' && rooms.some((r) => view.pictures?.places?.includes(r.place));
+  // A picture that is not as the list says is said before the person says yes; it never stops them.
+  const differs = rooms.some((r) => r.pictures.some((p) => ['differs', 'missed'].includes(checkOf(p, false)?.status ?? '')));
   const usd = (n: number) => n.toFixed(2);
 
   return (
@@ -323,7 +377,7 @@ export function PlacePlanCard({ place, plan, before }: { place: string; plan: Us
         // Owner, 2026-12-19: the storyboard is drawn only from what a person approved; a change here asks again.
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4" data-testid={`place-approval-${place}`}>
           <p className="min-w-0 flex-1 text-small text-ink-muted">
-            {t(room.approval === 'approved' ? 'rc3_pplan_approved_hint' : room.approval === 'waiting' ? 'rc3_pplan_approve_hint' : 'rc3_pplan_approve_after')}
+            {t(room.approval === 'approved' ? 'rc3_pplan_approved_hint' : room.approval === 'waiting' ? (differs ? 'rc3_pplan_approve_differs' : 'rc3_pplan_approve_hint') : 'rc3_pplan_approve_after')}
           </p>
           {room.approval === 'approved' ? (
             <StatusPill tone="ready">{t('rc3_pplan_approved')}</StatusPill>

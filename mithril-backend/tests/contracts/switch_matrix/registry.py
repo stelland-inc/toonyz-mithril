@@ -545,6 +545,8 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
     S("rc4_story_music_enabled", "C", "Step 6 story audit: the music follows the approved tension and sound notes: scenes "
       "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
+    S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
+      "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",)),
     S("rc4_first_viewer_enabled", "C", "Step 6 story audit: on a person's press a finished cut is watched by a viewer who "
       "is told nothing of the story, and what they understood is compared with the approved one; it only informs"),
 )
@@ -709,6 +711,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # read, no call, no field).
     "rc3_story_reasoning_enabled",
     "rc3_place_plan_enabled",  # tests/test_rc3_place_plan_requests.py
+    # 2026-12-20: read only by the place pictures' task and page, which the matrix does not drive. Off and on:
+    # tests/test_rc3_room_check.py.
+    "rc3_room_check_enabled",
     # Production overhaul (2026-12-18): read only by the visual checks of a drawn keyframe or clip (rc3_visual_qa_check,
     # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
     # (off: no new field and the redraw choice unchanged).
