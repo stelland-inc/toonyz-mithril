@@ -6902,6 +6902,16 @@ export const TRANSLATIONS = {
   rc3_storyboard_loading: { ko: "이미 만든 스토리보드가 있는지 확인하는 중입니다…", en: "Checking for storyboards you already made…" },
   rc3_video_loading: { ko: "이미 만든 영상 계획이 있는지 확인하는 중입니다…", en: "Checking for video plans you already made…" },
   rc3_script_loading: { ko: "이미 쓴 대본이 있는지 확인하는 중입니다…", en: "Checking for scripts you already wrote…" },
+  rc3_video_error_picture_ahead: { ko: "이 샷의 그림에 샷 도중에야 나오는 인물이나 물건이 이미 그려져 있어서, 영상이 자기 동작이 끝난 뒤에 시작하게 됩니다. 스토리보드에서 이 샷의 그림을 다시 그린 뒤 영상을 만들어 주세요. 비용은 들지 않았습니다.", en: "This shot's picture already shows someone or something that only comes in during the shot, so the video would start after its own action. Draw this shot's picture again in Storyboard, then make the video. Nothing was charged." },
+  rc3_video_join_ok: { ko: "앞 영상과 자연스럽게 이어집니다", en: "Carries on from the video before" },
+  rc3_video_join_changed: { ko: "앞 영상과 이어지는 곳에서 달라 보입니다: {what}. 확인해 주세요.", en: "Looks different from the end of the video before: {what}. Please look at it." },
+  rc3_video_join_not_checked: { ko: "앞 영상과 이어지는지 확인하지 못했습니다", en: "The join with the video before could not be checked" },
+  rc3_video_join_person: { ko: "인물의 모습이나 옷", en: "a person's look or clothes" },
+  rc3_video_join_hands: { ko: "손에 든 것", en: "what is in a hand" },
+  rc3_video_join_side: { ko: "인물의 좌우 위치", en: "who is on which side" },
+  rc3_video_join_door: { ko: "문이 열린 정도", en: "how far a door is open" },
+  rc3_video_join_things: { ko: "방 안의 물건", en: "things in the room" },
+  rc3_video_join_light: { ko: "빛", en: "the light" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

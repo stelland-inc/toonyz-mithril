@@ -593,10 +593,11 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   staging: str | None, performance: str | None, angle: str | None, looks_at: dict[str, tuple[float, float]],
                   feelings: dict[str, str], references: list[dict[str, Any]], guide_sent: bool, constraints: str | None = None,
                   moment: str | None = None, more: list[str | None] | None = None, no_lettering: bool = True,
-                  own: list[str] | None = None, words: dict[str, Any] | None = None) -> dict[str, Any]:
+                  own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
-    storyboard model's retelling of them is not sent."""
+    storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
+    (``rc4_clip_story.later``), so no part of them is in the frame."""
     words = words if rc3_step4_words.has_words(words) else None
     for sentence in own or []:
         prose = prose.replace(sentence, " ")
@@ -607,7 +608,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     on = wm._opening_for(record, f.get("toward")) or {}
     toward = rc3_shot_spec._toward_words(spec, f.get("toward")) or (wm._the(on["label"]) if on.get("label") else None)
     shot = f"SHOT: {head}{f' on {toward}' if toward else ''}."
-    if detail:
+    if detail and not (nobody_yet and not cast):
         shot += " Only the part of the person that the action below names is in the frame; no face."
     elif cast and wm.SIZE_CUT.get(size):
         cut = wm.SIZE_CUT[size]

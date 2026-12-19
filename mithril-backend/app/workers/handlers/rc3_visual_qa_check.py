@@ -180,6 +180,7 @@ async def run_check(
     s3_prefix: str,
     file_name: str,
     record_questions: dict[str, Any] | None = None,
+    critical: bool = False,
 ) -> dict[str, Any]:
     """Ask the vision model the questions about ``target`` and judge the answers.
 
@@ -188,9 +189,11 @@ async def run_check(
 
     ``record_questions`` (D-04): the record of the check's questions from approved Step 3 records, kept as
     ``recordQuestions`` whatever the outcome; None (the switch off) stores exactly what is stored today.
-    """
+
+    ``critical``: asked once, on the critical check's own model (always Gemini 4 Neon), with no first pass."""
     video = str(target[1]).startswith("video/")
-    route = check_route(video)
+    route = route_for_call("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model) if critical else (
+        check_route(video))
     model = route.model
     structured = settings.rc3_qa_calibration_enabled
     template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT if structured else ACTIVE_RC3_VISUAL_QA_PROMPT

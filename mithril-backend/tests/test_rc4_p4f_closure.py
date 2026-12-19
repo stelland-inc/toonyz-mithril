@@ -38,6 +38,7 @@ from app.core import (
     rc3_vocal_plan,
     rc3_vocal_state,
     rc3_world_model,
+    rc4_clip_story,
     story_abilities,
     story_checks,
 )
@@ -75,6 +76,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
     C + "rc3_shot_spec.py::build": (V2, "self", "shot_spec reader (F.d-1)"),
     C + "rc3_shot_spec.py::_shot": (V2, "sg", "v1 body's walk, dispatched; build sends stamped graphs to v2 first"),
+    C + "rc4_clip_story.py::_props_held": (V2, "sg", "walk, dispatched (Step 6 story audit, 2026-12-19)"),
+    C + "rc4_clip_story.py::_unnamed": (V2, "calls", "what _props_held gives; a scene that cannot be walked gives nothing"),
+    C + "rc4_clip_story.py::later": (V2, "calls", "what _props_held gives, and in_frame"),
+    C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
     C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
     C + "rc3_sound_plan.py::_foley": (V2, "via:plan_from_graphs", "cued from the timed events only (F.d-2)"),
     C + "rc3_sound_plan.py::sound_plan": (V2, "via:plan_from_graphs", "the plan the cut lays (F.d-2)"),
@@ -147,6 +152,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
     W + "rc3_frame_generation.py::_shot_angle": (CONSUMER, None, "the camera angle, for Slice 5's limit and check"),
+    W + "rc3_clip_generation.py::_only_a_part": (CONSUMER, None, "the shot spec's framing (2026-12-19)"),
+    W + "rc3_clip_generation.py::_check_join": (CONSUMER, None, "names_for_shot for the join questions (2026-12-19); a "
+                                                               "failure is recorded and leaves the finished clip"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
                                                           "(caught: P4-C reporting), never v1 state"),
     W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
@@ -187,11 +195,17 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
     "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
     W + "rc3_frame_generation.py::_cards": (STRUCTURAL, None, "sheet descriptions"),
+    # Step 6 story audit (2026-12-19).
+    C + "rc4_clip_joins.py::_staged_scene": (STRUCTURAL, None, "a scene's zones and time of day"),
+    C + "rc4_clip_joins.py::going_on": (STRUCTURAL, None, "a scene's place and time of day"),
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
     C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),
     C + "rc3_frame_prompt.py::as_drawn": (ACTING, None, "performances' start expression (2026-12-19)"),
     C + "rc3_frame_prompt.py::feelings_of": (ACTING, None, "performances' expression names (2026-12-19)"),
+    C + "rc4_clip_joins.py::_in_frame": (ACTING, None, "in_frame (2026-12-19)"),
+    C + "rc4_clip_joins.py::questions": (ACTING, None, "in_frame (2026-12-19)"),
+    C + "rc4_clip_story.py::opening_doc": (ACTING, None, "in_frame of one shot on a loaded copy (2026-12-19)"),
     C + "rc3_sound_plan.py::_music": (ACTING, None, "performance arcs"),
     C + "rc3_vocal_plan.py::_side": (ACTING, None, "pan from in_frame"),
     C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),
@@ -558,6 +572,13 @@ class _Env:
         self.locations = {"S02_MEETING": "L_HOME", "S03_WARNING": "L_HOME"}
 
 
+def _told(e: _Env) -> dict:
+    """The same document with a shot's approved words, which the clip's story reads (2026-12-19)."""
+    shots = [{**x, "entry_state": "The yard is empty.", "acting": [{"actor_ref": HOST, "beat_id": "B", "instruction": "Waits."}]}
+             for x in e.direction["shots"]]
+    return {**e.doc, "direction": {**e.direction, "shots": shots}}
+
+
 FACT = {"entryId": "e-1", "projectId": "p-1", "entityId": HOST, "name": HOST, "attribute": "condition",
         "value": "injured", "scope": "arc"}
 PROFILES = [{"abilityId": "AB_FLIGHT", "ownerKey": "host", "name": "flight", "status": "approved"}]
@@ -588,6 +609,11 @@ EXERCISERS = {
         lambda e: [vq.clip_checklist(e.doc, sid, HOST, timing=True, conditions=True, lasting=True, abilities=True)
                    for sid in e.shots],
     C + "rc3_visual_qa.py::cast_names": lambda e: [vq.cast_names(e.doc, sid) for sid in e.shots],
+    C + "rc4_clip_story.py::_props_held": lambda e: [rc4_clip_story._props_held(e.doc, sid) for sid in e.shots],
+    C + "rc4_clip_story.py::_unnamed": lambda e: [rc4_clip_story._unnamed(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::later": lambda e: [rc4_clip_story.later(_told(e), sid, {HOST: "Host"}, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::staging":
+        lambda e: [rc4_clip_story.staging("STAGING:", _told(e), sid, {"people": [], "items": []}) for sid in e.shots],
     C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
     C + "rc3_vocal_plan.py::space": lambda e: [rc3_vocal_plan.space(e.doc, sid, HOST) for sid in e.shots],
     C + "rc3_vocal_state.py::vocal_states": lambda e: [rc3_vocal_state.vocal_states(e.doc, sid, HOST) for sid in e.shots],
@@ -622,6 +648,10 @@ EXPECTED = {
     C + "rc3_visual_qa.py::keyframe_checklist": {"keyframe_checklist"},
     C + "rc3_visual_qa.py::clip_checklist": {"clip_checklist"},
     C + "rc3_visual_qa.py::cast_names": {"names_for_shot"},
+    C + "rc4_clip_story.py::_props_held": {"walk"},
+    C + "rc4_clip_story.py::_unnamed": {"walk"},
+    C + "rc4_clip_story.py::later": {"walk"},
+    C + "rc4_clip_story.py::staging": {"walk"},
     C + "rc3_vocal_plan.py::vocal_cues": {"audio_events"},
     C + "rc3_vocal_plan.py::space": {"walk"},
     C + "rc3_vocal_state.py::vocal_states": {"vocal_events"},

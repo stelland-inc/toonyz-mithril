@@ -3585,6 +3585,15 @@ export interface Rc3ClipChecks {
   flags: string[];
 }
 
+/** What changed between the last picture of the clip before and the first picture of this one. */
+export interface Rc3JoinCheck {
+  previousShot: string;
+  /** The last picture it was compared with; another one there now means this answer is about an older clip. */
+  previousFrameKey?: string | null;
+  changed: ('person' | 'hands' | 'side' | 'door' | 'things' | 'light')[];
+  error?: string | null;
+}
+
 /** W1: a scene's timeline as code derived it: from the script's time words, a waking transition, or the default. */
 export interface Rc3SceneTimeline {
   timeline: Rc3Timeline;
@@ -4577,6 +4586,8 @@ export interface Rc3Clip {
   clipChecks?: Rc3ClipChecks | null;
   /** Batch 6 (warn-only): the shipped clip checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Step 6 story audit (warn-only): the two pictures at the cut from the clip before; null when there was none to compare. */
+  joinCheck?: Rc3JoinCheck | null;
   /** Batch 15: a calibrated check failed hard here; the Generate chain stopped at this clip. */
   redoSuggested?: { kinds: string[]; corrections: string[] } | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */

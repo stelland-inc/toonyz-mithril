@@ -400,6 +400,8 @@ def video_payload(
     keyframes: dict[str, Any] | None = None,
     shot_facts: list[dict[str, Any]] | None = None,
     assets: list[dict[str, Any]] | None = None,
+    going_on: dict[str, str] | None = None,
+    shot_intent: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -420,6 +422,9 @@ def video_payload(
 
     CC-6 (``rc4_video_plan_look_enabled``): ``assets`` in place of the Direction's (its characters described by their
     approved Step 3 look, ``rc4_video_plan_look``). None leaves the payload byte-identical.
+
+    Step 6 story audit: ``going_on`` (``rc4_clip_joins.going_on``) makes a neighbour over a scene number the same moment;
+    ``shot_intent`` (``rc3_key_shots.shot_intent``, the plan's shots) another input, last. None: byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -433,13 +438,15 @@ def video_payload(
         "generation_plan": plan,
     }
     if neighbours:
-        payload["neighbour_states"] = neighbour_states(plan, direction)
+        payload["neighbour_states"] = neighbour_states(plan, direction, going_on)
     if room_sets:
         payload["room_sets"] = room_sets
     if keyframes:
         payload["approved_keyframes"] = keyframes
     if shot_facts:
         payload["shot_facts"] = shot_facts
+    if shot_intent:
+        payload["shot_intent"] = [x for x in shot_intent if x.get("shot_id") in shot_ids]
     return payload
 
 
@@ -769,7 +776,7 @@ OMNI_REFERENCE = "omni_reference"
 
 
 def frame_mode(
-    request: dict[str, Any], frame: dict[str, Any], reference_audio: bool
+    request: dict[str, Any], frame: dict[str, Any], reference_audio: bool, only_a_part: frozenset[str] | set[str] = frozenset()
 ) -> tuple[str, str | None]:
     """How the approved frame reaches Seedance (batch 2): ``(mode, reason it fell back)``.
 
@@ -777,7 +784,8 @@ def frame_mode(
     staging come from the frame. Seedance cannot mix that mode with reference images or audio, so
     it falls back to ``omni_reference`` (today's mode: the frame and sheets as references) when
     there is no frame image, when lip-sync sends reference audio, or when the clip references a
-    character the frame was not drawn with (it would enter the clip with no sheet at all).
+    character the frame was not drawn with (it would enter the clip with no sheet at all), unless that
+    character is one of ``only_a_part`` (asset IDs): only a part of them ever shows, no face.
     """
     if not (request.get("startImage") or {}).get("imageUrl"):
         return OMNI_REFERENCE, "no_frame"
@@ -786,7 +794,7 @@ def frame_mode(
     drawn = {r.get("assetId") for r in frame.get("references") or []}
     for reference in request.get("references") or []:
         asset_id = reference.get("assetId") or ""
-        if asset_id.startswith("CHAR:") and asset_id not in drawn:
+        if asset_id.startswith("CHAR:") and asset_id not in drawn and asset_id not in only_a_part:
             return OMNI_REFERENCE, "character_not_in_frame"
     return FIRST_FRAME, None
 

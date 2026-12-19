@@ -144,13 +144,16 @@ def compile_now(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
     approved places ``rooms``): ``{facts, factsDigest, sources, world, extras, record, plan, rooms}``. No read, nothing
     made. Raises when the shot has no approved layout or cannot be planned (Slice 6 reads it for every shot of an
     episode with one package read; ``for_clip`` for one clip)."""
-    from app.core import rc3_direction, rc3_handoff_carry, rc4_place_names
+    from app.core import rc3_direction, rc3_handoff_carry, rc4_clip_story, rc4_place_names
     from app.core import rc3_world_model as wm
     from app.core import rc4_fact_gate as gate
     from app.services import rc3_world_model as world_service
     from app.services import rc4_fact_gate as gate_service
 
     direction_doc = rc4_place_names.named(direction_doc, rooms)  # as the keyframe was compiled
+    # Step 6 story audit: without the people its picture was asked to leave for later in the shot (no mark: the document).
+    direction_doc = rc4_clip_story.opening_doc(
+        direction_doc, shot_id, {"people": [{"id": p} for p in rc4_clip_story.whom_the_picture_left_out(frame)], "items": []})
     frame05 = next((f for f in ((storyboard_doc or {}).get("storyboard") or {}).get("frames") or []
                     if f.get("shot_id") == shot_id), {}) or {}
     place_ids = gate._place_ids(direction_doc, shot_id, frame05)

@@ -2205,7 +2205,7 @@ def guide_label(names: dict[str, str]) -> str:
     """The layout guide's reference label: what its marks mean, and that only positions and sizes are kept."""
     figures = "; ".join(f"{colour} figure = {name}" for name, colour in names.items())
     return ("layout guide for this exact camera: grey blocks are the walls, doors and furniture in their true places, "
-            f"{figures}, each at true height; copy only positions, sizes and perspective from it, never its flat look "
+            f"{f'{figures}, each at true height' if figures else 'with nobody in it'}; copy only positions, sizes and perspective from it, never its flat look "
             "or colours")
 
 

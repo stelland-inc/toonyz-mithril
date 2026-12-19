@@ -31,6 +31,10 @@ export const VOICE_PREPARE_FAILED = 'VOICE_PREPARE_FAILED';
  */
 export const LINE_DOES_NOT_FIT = 'LINE_DOES_NOT_FIT';
 
+/** Step 6 story audit: the clip was stopped before it was paid for; its picture has to be drawn again first. Mirrors
+ * `rc4_clip_story.HELD`. */
+export const PICTURE_AHEAD_OF_STORY = 'PICTURE_AHEAD_OF_STORY';
+
 /**
  * 2026-12-15 (owner): Seedance's copyright filter refused the audio it made. The filter checks the output, which differs
  * each render, so the page asks to try again, in amber, not red. Mirrors `rc3_clip_generation`.
@@ -116,6 +120,8 @@ export function rc3ClipErrorText(clip: Rc3Clip | undefined, t: Translate): strin
   // Phase B review M-4: CC-3 refused the clip in the worker (an approved Step 3 record changed).
   if (clip.error.code === STEP3_CHANGED) return t('rc3_job_refused_step3_changed');
   // Step 6 check: the worker's own line names the numbers only ("Recorded cost $15.25 reached the $15.00 cap").
+  // Step 6 story audit: the picture the clip opens on already shows what only comes in during the shot.
+  if (clip.error.code === PICTURE_AHEAD_OF_STORY) return t('rc3_video_error_picture_ahead');
   if (clip.error.code === 'BUDGET_REACHED') return t('rc3_video_error_budget_reached');
   return jobFailureText(clip.error.message);
 }
