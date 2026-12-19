@@ -222,3 +222,26 @@ def test_a_camera_in_the_open_doorway_is_told_only_the_room_it_looks_into():
     assert not any(d in words["sees"] for d in doors)
     assert wm.in_doorway(rec, {**plan, "doors": {k: "ajar" for k in plan["doors"]}}) is None
     assert wm.in_doorway({**rec, "madeBy": "someone"}, plan) is None
+
+
+def test_a_planned_frame_says_where_it_cuts_what_they_carry_and_what_each_item_picture_is():
+    spec = {"framing": {"size": "MCU"}, "visibleCast": [{"entityId": "C_N", "name": "Narin"}],
+            "props": [{"entityId": "I_PHONE", "heldBy": "C_N", "description": "Narin's smartphone."},
+                      {"entityId": "bag", "heldBy": "C_N", "description": "small crossbody bag"},
+                      {"entityId": "cup", "heldBy": None, "description": "a cup"}]}
+    assert "from the chest up" in wm.size_line(spec)
+    worn = wm.worn_line(spec)
+    assert "- Narin: small crossbody bag" in worn and "- Narin: Narin's smartphone" in worn and "cup" not in worn
+    refs = [{"assetId": "CHAR:C_N"}, {"assetId": "ITEM:I_PHONE"}]
+    got = wm.item_labels(refs, ["Narin's face", "I_PHONE", "a style picture"], spec)
+    assert got[0] == "Narin's face" and got[2] == "a style picture"
+    assert got[1].startswith("Narin's smartphone: this exact object")
+    # an item staging calls by another id is found through its link
+    linked = {**spec, "props": [{"entityId": "phone_1", "heldBy": "C_N", "description": "her phone"}]}
+    assert wm.item_labels(refs, ["a", "I_PHONE"], linked, {"phone_1": "ITEM:I_PHONE"})[1].startswith("her phone: this")
+    # a close-up carries no list of things; a wide shot, or nobody in frame, has no cut
+    close = {**spec, "framing": {"size": "CU"}}
+    assert wm.worn_line(close) is None and "collar" in wm.size_line(close)
+    assert wm.size_line({**spec, "framing": {"size": "WS"}}) is None
+    assert wm.size_line({**spec, "visibleCast": []}) is None and wm.size_line(None) is None
+    assert wm.worn_line(None) is None and wm.item_labels([], ["x"], None) == ["x"]

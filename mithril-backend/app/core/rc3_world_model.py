@@ -1778,6 +1778,50 @@ def without_through(staging: str) -> str:
                      if not line.startswith(("Through the open doorway of ", "Through the narrow gap of ")))
 
 
+# What each close size cuts at, for a planned place: its WORLD lists doors and furniture, and a "close-up" beside them was
+# drawn from head to knee (S05_SH01 of the 2026-12-19 paid test). Wider sizes need no cut.
+SIZE_CUT = {
+    "ECU": "only part of the face, filling the frame",
+    "CU": "the face fills most of the frame height; the frame cuts at the collar, with no chest, hands or legs in it",
+    "MCU": "from the chest up; the frame cuts below the chest, with no hips or legs in it",
+    "MS": "from the waist up; the frame cuts at the hips, with no legs in it",
+}
+
+
+def size_line(spec: dict[str, Any] | None) -> str | None:
+    """FRAMING's size said as where the frame cuts the person it is on; None with nobody in frame or a wider size."""
+    cut = SIZE_CUT.get(str(((spec or {}).get("framing") or {}).get("size") or "").upper())
+    if not cut or not (spec or {}).get("visibleCast"):
+        return None
+    return f"FRAME CUT: {cut}. What stands around them is only what fits beside and behind at that size."
+
+
+def worn_line(spec: dict[str, Any] | None) -> str | None:
+    """What someone in frame wears or holds besides clothes (a bag, a phone), said on a line of
+    its own: at the end of the outfit it was forgotten (S04_SH04 lost her bag). Not for a close-up, where it is cut."""
+    size = str(((spec or {}).get("framing") or {}).get("size") or "").upper()
+    names = {c.get("entityId"): c.get("name") for c in (spec or {}).get("visibleCast") or []}
+    if size in ("ECU", "CU"):
+        return None
+    lines = [f"- {names[p['heldBy']]}: {str(p['description']).strip().rstrip('.')}"
+             for p in (spec or {}).get("props") or [] if names.get(p.get("heldBy")) and p.get("description")]
+    if not lines:
+        return None
+    return ("WITH THEM (each must be seen in this frame; where the frame cuts one, the part inside the frame still shows, "
+            "such as a bag's strap):\n" + "\n".join(lines))
+
+
+def item_labels(references: list[dict[str, Any]], labels: list[str], spec: dict[str, Any] | None,
+                links: dict[str, str] | None = None) -> list[str]:
+    """The labels with each Step 3 item's picture told as what it is: its own name is often only its ID, which never
+    reaches the model, so an approved pink phone was drawn green (S02_SH02). ``links``: ``{prop id: item asset id}``."""
+    said = {(links or {}).get(p.get("entityId")) or f"ITEM:{p.get('entityId')}": str(p["description"]).strip().rstrip(".")
+            for p in (spec or {}).get("props") or [] if p.get("description")}
+    refs = [*references, *([{}] * max(0, len(labels) - len(references)))]
+    return [f"{said[r['assetId']]}: this exact object; keep its shape, colours and ornaments, whatever the light"
+            if r.get("assetId") in said else label for r, label in zip(refs, labels, strict=False)]
+
+
 def world_rule(guide_sent: bool) -> str:
     """``WORLD_RULE`` for what this request sends: without a layout guide among its pictures, the rule names none (a
     model told to follow a picture it was not given fills the gap itself)."""

@@ -1114,7 +1114,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             if plan_on:
                 cam = (world.get("plan") or {}).get("camera") or {}
                 framing = "\n".join(x for x in (framing, rc4_visual_facts.angle_line(
-                    cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))) if x) or framing
+                    cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id)),
+                    rc3_world_model.size_line(shot_spec), rc3_world_model.worn_line(shot_spec)) if x) or framing
+                labels = rc3_world_model.item_labels(references, labels, shot_spec, rc3_handoff_carry.item_links(
+                    shot_spec, direction_doc.get("assetSources") or {}))
             if framing:
                 # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
                 sent_prompt = f"{framing}\n\n{sent_prompt}"
