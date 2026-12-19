@@ -527,6 +527,25 @@ async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dic
             **({"lookOnly": True, "missed": True, "crops": {}} if best["match"] < posed.FOLLOWS else {})}
 
 
+async def keep_directions(project_id: str, place: str) -> None:
+    """After the pictures: a Direction that was told the same list of a place goes on with its new picture, for nothing
+    (owner decision of 2026-12-20: only the picture changed). Never raises: it is then out of date, as any redraw made it."""
+    from app.core.rc3_zone_views import medium_angle
+
+    try:
+        group = await _group(project_id, place)
+        layout, told = core.layout_digest(group), core.told_digest(group)
+        mine = {p["room"]: p["imageRef"] for p in group.get("pictures") or [] if p["view"] == core.IN and p.get("layoutDigest") == layout}
+        for background in await _runs().list_backgrounds(project_id):
+            key = str(background.get("matchedLocationId"))
+            if key in mine and (medium_angle(background) or {}).get("imageRef") == mine[key]:
+                kept = await _runs().repin_planned_picture(project_id, background, key, told)
+                if kept:
+                    logger.info("[PLACE-PLAN] %s: %s has a new picture of the same list; %s directions go on with it", project_id, key, len(kept))
+    except Exception:  # noqa: BLE001
+        logger.warning("[PLACE-PLAN] %s: the directions were not moved to the new pictures", project_id, exc_info=True)
+
+
 async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> dict[str, Any]:
     """The pictures the person said yes to, one after the other. Never raises."""
     from app.config import get_settings
@@ -570,6 +589,7 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
             done += 1
             await note(client, project_id, PICTURES, run_id, {"done": done})
         ended = {"status": DONE, "error": None, "done": done}
+        await keep_directions(project_id, claimed["place"])
     except PlanRefused as err:
         ended = {"status": FAILED, "error": err.code, "done": done}
     except Exception:  # noqa: BLE001 - what was drawn is kept; the page offers the rest again

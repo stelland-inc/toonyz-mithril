@@ -34,6 +34,7 @@ from app.core import (
     rc3_env_config,
     rc3_env_trace,
     rc3_place_names,
+    rc3_place_plan,
     rc3_scene_graph,
     rc3_scene_state,
     rc3_script,
@@ -1307,7 +1308,9 @@ async def process_rc3_direction(job_id: str) -> dict:
         place_view = rc3_place_names.for_direction(places_planned, run.get("script"))
         if place_view:
             payload = {**payload, rc3_place_names.FIELD: place_view}
-            await update_direction({"placePlanSent": {p: r.get("version") for p, r in sorted(places_planned.items())}})
+            await update_direction({"placePlanSent": {p: r.get("version") for p, r in sorted(places_planned.items())},
+                                    # what it was told, so a place's picture drawn again from the same list keeps it
+                                    rc3_direction.PLAN_READ: {p: rc3_place_plan.told_digest(r) for p, r in sorted(places_planned.items())}})
         # Stream C (2026-12-17): with rc4_beat_shot_allocation_enabled and/or rc4_continuity_checks_enabled, the run's
         # narrative plan (Stream B) shapes 03: ``beat_plan`` (seconds, shots and lengths per scene by importance, and why
         # each shot is needed) and ``story_continuity`` (knowledge, emotions, transitions, setups), each with its block

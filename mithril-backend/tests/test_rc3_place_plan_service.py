@@ -51,6 +51,9 @@ class Col:
     def document(self, name):
         return Doc(self.db, f"{self.path}/{name}")
 
+    def select(self, fields):
+        return self
+
     async def stream(self):
         for path in sorted(self.db.docs):
             if path.rsplit("/", 1)[0] == self.path:

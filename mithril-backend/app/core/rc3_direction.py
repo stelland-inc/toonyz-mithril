@@ -437,6 +437,38 @@ def _sheet_image(sheet_type: str, doc: dict[str, Any]) -> str:
     return _text(doc.get("designSheetImageRef"))
 
 
+PLAN_READ = "placePlanRead"  # {place: rc3_place_plan.told_digest} of the place plan a direction was told
+REPINS = "sheetRepins"
+
+
+def repinned(direction: dict[str, Any] | None, background: dict[str, Any], place: str, digest: str, at: str) -> dict[str, Any] | None:
+    """The fields that let a direction go on with a place's new picture, or None to leave it as it is.
+
+    Owner decision of 2026-12-20: a direction is made from words, so a planned place whose picture is drawn again while its
+    list stays the same does not ask for a new (paid) direction. The direction then pins the new picture in place of the old
+    one, so every later step reads the new one whatever its switches; what it replaced is kept in ``sheetRepins``. Anything
+    else that changed (the list, the description, another angle in use as the place's picture, a direction that does not say
+    what it read) changes nothing here, and the direction is out of date as before."""
+    asset_id = BACKGROUND_PREFIX + place
+    pin, source = ((direction or {}).get(k) for k in ("sheetPin", "assetSources"))
+    pinned = pin.get(asset_id) if isinstance(pin, dict) else None
+    used = source.get(asset_id) if isinstance(source, dict) else None
+    if not isinstance(pinned, dict) or not isinstance(used, dict) or not digest or used.get("sheetType") != "background" \
+            or (direction.get(PLAN_READ) or {}).get(place) != digest or used.get("docId") != background.get("id"):
+        return None
+    image, now = _first_angle_image(background), _sheet_state("background", background)
+    medium = next((a for a in background.get("angles") or [] if isinstance(a, dict) and a.get("angle") == "medium"), {})
+    if not image or medium.get("imageRef") != image or _text(now["description"]) != _text(pinned.get("description")):
+        return None
+    if used.get("imageRef") == image and _stamp(pinned.get("drawnAt")) == now["drawnAt"]:
+        return None
+    return {"assetSources": {**source, asset_id: {**used, "imageRef": image}},
+            "sheetPin": {**pin, asset_id: {**pinned, "drawnAt": now["drawnAt"]}},
+            REPINS: [*(direction.get(REPINS) or []), {"assetId": asset_id, "at": at, "planDigest": digest,
+                                                      "from": {"imageRef": used.get("imageRef"), "drawnAt": pinned.get("drawnAt")},
+                                                      "to": {"imageRef": image, "drawnAt": now["drawnAt"]}}]}
+
+
 def live_asset_sources(
     direction: dict[str, Any],
     props: list[dict[str, Any]],

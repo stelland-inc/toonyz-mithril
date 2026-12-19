@@ -193,6 +193,7 @@ async def test_directing_reads_the_plan_only_when_there_is_one(env, monkeypatch)
     assert told["system_instruction"] == without["system_instruction"] + "\n\n" + blocks.RC3_PLACE_PLAN_DIRECTION_RULES
     assert "place_plan" not in without["prompt"]
     assert env.runs.doc["placePlanSent"] == {"L1": 1}
+    assert env.runs.doc["placePlanRead"] == {"L1": pp.told_digest(planned)}  # so a new picture of it keeps the direction
 
 
 @pytest.mark.asyncio

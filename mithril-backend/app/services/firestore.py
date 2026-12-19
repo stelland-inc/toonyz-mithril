@@ -5,6 +5,7 @@ import base64
 import copy
 import difflib
 import hashlib
+import functools
 import json
 import logging
 import math
@@ -9693,6 +9694,20 @@ class Rc3RunService:
             return True
 
         return await _txn(self.db.transaction())
+
+    async def repin_planned_picture(self, project_id: str, background: dict, place: str, digest: str) -> list[str]:
+        """The place plan: every direction that was told exactly this list of ``place`` goes on with the place's new
+        picture (``rc3_direction.repinned``), each in its own transaction. Returns the directions changed."""
+        from app.core import rc3_direction
+
+        at, changed = datetime.now(timezone.utc).isoformat(), []
+        runs = self.db.collection("projects").document(project_id).collection("rc3Runs")
+        for run_id in [doc.id async for doc in runs.select([]).stream()]:
+            for direction in await self.list_directions(project_id, run_id):
+                decide = functools.partial(rc3_direction.repinned, background=background, place=place, digest=digest, at=at)
+                if decide(direction) and await self.transact_direction(project_id, run_id, direction["id"], decide):
+                    changed.append(direction["id"])
+        return changed
 
     async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
         """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one
