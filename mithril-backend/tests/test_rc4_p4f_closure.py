@@ -134,6 +134,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- consumers: read state only through v2 readers or dispatched functions -------------------------------------
     W + "rc3_calls.py::zone_view_sources": (CONSUMER, None, "places_for_shot, dispatched"),
     "app/services/rc3_world_model.py::_plan_shot": (CONSUMER, None, "shot_inputs, dispatched (world model)"),
+    "app/services/rc3_world_model.py::drawn_as_planned": (CONSUMER, None, "plan_only, dispatched (was a neighbour drawn from the plan of now, 2026-12-20)"),
     "app/services/rc3_world_model.py::as_said": (CONSUMER, None, "shot_inputs, dispatched (how far a door stands open, 2026-12-20)"),
     "app/services/rc3_world_model.py::camera_facts": (CONSUMER, None, "facts_for_shot and plan_only, as prepare "
                                                                        "(2026-12-19)"),

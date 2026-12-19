@@ -5,13 +5,22 @@ was (the reason is recorded on the frame)."""
 
 from __future__ import annotations
 
+import copy
 import io
+import json
 import logging
 import re
+from collections import OrderedDict
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_step4_words, rc3_world_guide, rc4_background, rc4_shot_agreement
+from app.core import (
+    rc3_step4_words,
+    rc3_world_guide,
+    rc4_background,
+    rc4_shot_agreement,
+    rc4_unseen_face,
+)
 from app.core import rc3_world_model as wm
 from app.core.rc3_handoff_carry import SIDE
 
@@ -68,6 +77,24 @@ def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str)
     return wm.half_open(record, inputs) if inputs else record
 
 
+_PLANS: OrderedDict[str, dict[str, Any]] = OrderedDict()  # the last plans solved, by all they were solved from
+_PLANS_KEPT = 64
+
+
+def _solved(record: dict[str, Any], inputs: dict[str, Any], aspect: float, previous: dict[str, Any] | None, **how: Any) -> dict[str, Any]:
+    """``wm.shot_plan``, solved once for the same input: one drawing plans its shot, the one before and both neighbours several
+    times over, and a shot with a foot in a door took more than a minute. A copy each time: a caller may change it."""
+    before = {k: (previous or {}).get(k) for k in ("ok", "record", "placed", "axis", "side", "inDoorway", "shotId")}
+    key = json.dumps([id(wm.shot_plan), record, inputs, aspect, before, ((previous or {}).get("camera") or {}).get("room"), how],
+                     sort_keys=True, ensure_ascii=False, default=lambda x: sorted(x) if isinstance(x, set | frozenset) else str(x))
+    if key not in _PLANS:
+        _PLANS[key] = wm.shot_plan(record, inputs, aspect, previous, **how)
+        while len(_PLANS) > _PLANS_KEPT:
+            _PLANS.popitem(last=False)
+    _PLANS.move_to_end(key)
+    return copy.deepcopy(_PLANS[key])
+
+
 def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
                handoff: dict[str, Any] | None, previous: dict[str, Any] | None,
                back_to: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -80,11 +107,16 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
         inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
                   "named": rc3_step4_words.named(shot, record), **rc3_step4_words.camera_hints(shot)}
         if names := direction_doc.get(rc4_shot_agreement.SAID_NAMES):
-            inputs["stands"] = rc4_shot_agreement.stands_by(shot, record, rc4_shot_agreement.people_of(direction_doc, shot_id, names))
+            people = rc4_shot_agreement.people_of(direction_doc, shot_id, names)
+            inputs["stands"] = rc4_shot_agreement.stands_by(shot, record, people)
+            if above := rc4_unseen_face.cut_above(shot, people):
+                inputs["cutAbove"] = above
+        if rc3_step4_words.touching(shot):
+            inputs["together"] = True
     limit = pitch_limit(inputs)
-    plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
+    plan = _solved(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
                         **({"back_to": back_to} if back_to else {}))
-    if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot):
+    if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot) and not plan.get("together"):
         plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
     return plan
 
@@ -182,6 +214,33 @@ def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any
     except Exception as exc:  # noqa: BLE001 - the gate holds a shot it could not plan (WORLD_ERROR, Step 3)
         logger.warning(f"[RC3-WORLD] {shot_id}: planning failed", exc_info=True)
         return {"ok": False, "trace": {"ok": False, "reason": "WORLD_ERROR", "error": f"{type(exc).__name__}: {exc}"}}
+
+
+MOVED_CAMERA, TURNED_CAMERA = 0.3, 6.0  # metres, degrees: a picture taken from farther off than this shows another layout
+
+
+def drawn_as_planned(direction_doc: dict[str, Any], record: dict[str, Any] | None, frame: dict[str, Any] | None, shot_id: str,
+                     aspect_ratio: Any) -> bool:
+    """Whether a neighbouring picture was taken where that shot's camera stands now. A picture from an older plan shows the
+    things of the place elsewhere, and the new one was drawn after it instead of after its own sketch (the meadow's bench,
+    shots 1-2 to 1-4, 2026-12-20). A place nobody planned, another place, or a picture that does not say: as before."""
+    then = (frame or {}).get("worldModel") or {}
+    was = then.get("camera") or {}
+    if not record or not wm.planned(record) or not then.get("ok") or (then.get("record") or {}).get("placeKey") != record.get("placeKey") \
+            or any(was.get(k) is None for k in ("x", "y", "z", "yaw")):
+        return True
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    plain = {**record, "openings": [{k: v for k, v in o.items() if k != "ajarAngle"} for o in record.get("openings") or []]}
+    made = plan_only(direction_doc, shot_id, plain, rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=True), aspect_ratio)
+    if not made["ok"]:
+        return True
+    if made["plan"].get("guide") and isinstance(then.get("references"), list) and not any(
+            str(r.get("assetId") if isinstance(r, dict) else r).endswith(":guide") for r in then["references"]):
+        return False  # drawn without the sketch it would have now: nothing held its layout to the camera's (shot 1-3)
+    now = made["plan"]["camera"]
+    return (max(abs(now[k] - was[k]) for k in ("x", "y", "z")) <= MOVED_CAMERA
+            and abs((now["yaw"] - was["yaw"] + 180) % 360 - 180) <= TURNED_CAMERA)
 
 
 async def camera_facts(runs: Any, project_id: str, direction_doc: dict[str, Any], script: dict[str, Any] | None,
@@ -356,7 +415,7 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
         inline[key] = rc3_world_guide.render(record, plan, _size(aspect))
         entry = {"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
-                 "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"}
+                 "name": wm.guide_label(plan.get("guideColours") or {}, bool(plan.get("together"))), "world": "guide"}
         # The render contract (``guide_early``): after the place's own picture, before the others, which are left out
         # first when the model takes no more; otherwise last, as before.
         out.insert(0 if across else 1, entry) if guide_early or across else out.append(entry)

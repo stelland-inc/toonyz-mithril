@@ -340,3 +340,140 @@ def test_a_foot_in_the_gap_never_costs_the_picture_its_people():
     assert moved or made["camera"] == usual["camera"]
     measured = {k: v for k, v in FLAT.items() if k != "madeBy"}
     assert _foot_in_the_door(measured, {"door": "C_B"}) == _foot_in_the_door(measured, None)  # a measured place: as before
+
+
+# --- in each other's arms, a step inside, a face above the picture, far behind (check of the fourteen pictures, 2026-12-20) ---
+
+
+def _gap(made):
+    a, b = made["placed"]["C_A"], made["placed"]["C_B"]
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+
+def test_two_who_hold_each_other_stand_at_arms_length_and_the_place_stays():
+    pair, two = [f("C_A", "left"), f("C_B", "right")], [{**ANA, "zone": "z_mid"}, BEN]
+    apart, made = plan(pair, two, named=NAMED), plan(pair, two, named=NAMED, together=True)
+    assert _gap(apart) > 0.8 and _gap(made) == pytest.approx(wm.ARMS, abs=0.01) and made["together"] and "together" not in apart
+    assert "SCREEN_SIDE_UNSOLVED" not in {x["code"] for x in made["findings"]}
+    mid = [sum(p["placed"][e][k] for e in ("C_A", "C_B")) / 2 for p in (apart, made) for k in ("x", "y")]
+    assert mid[:2] == pytest.approx(mid[2:], abs=0.01)  # they meet halfway: nothing else of the picture moves
+    tree = [box(p, "tree") for p in (apart, made)]
+    assert (tree[0] is None) == (tree[1] is None) and (not tree[0] or abs(tree[0]["uc"] - tree[1]["uc"]) < 0.25)
+
+
+@pytest.mark.parametrize("state,meet", [("open", True), ("closed", False)])
+def test_through_a_doorway_they_meet_in_it_and_never_through_a_closed_door(state, meet):
+    placed, _ = wm.place_people(FLAT, INSIDE)
+    held = wm.held_close(FLAT, placed, [f("C_A", "left"), f("C_B", "right")], {"door": state})
+    assert bool(held) is meet
+    if held:
+        a, b = held["C_A"], held["C_B"]
+        assert a["y"] > 0 > b["y"] and (a["room"], b["room"]) == ("flat", "hall") and a["x"] == b["x"] == pytest.approx(2.65)
+
+
+@pytest.mark.parametrize("change", ["one", "lying", "sitting"])
+def test_who_is_not_brought_together(change):
+    placed, _ = wm.place_people(MEADOW, [{**ANA, "zone": "z_mid"}, BEN])
+    pair = [f("C_A", "left"), f("C_B", "right")]
+    if change == "one":
+        pair = pair[:1]
+    else:
+        placed["C_B"].update({"lying": True} if change == "lying" else {"posture": "sitting"})
+    assert wm.held_close(MEADOW, placed, pair, {}) is None
+
+
+def _was_in_the_door(**more):
+    return {"ok": True, "record": wm._record_id(FLAT), "inDoorway": {"entityId": "C_A", "openingId": "door"}, **more}
+
+
+def test_who_stood_in_the_doorway_and_is_now_inside_stands_one_step_inside():
+    placed, _ = wm.place_people(FLAT, INSIDE)
+    pair = [f("C_A", "left"), f("C_B", "right")]
+    here = wm.a_step_back(FLAT, placed, pair, {"door": "open"}, _was_in_the_door())
+    assert here["C_A"]["y"] == pytest.approx(wm.INSIDE) and here["C_A"]["room"] == "flat" and here["C_B"] == placed["C_B"]
+    for doors, before, who in (({"door": "closed"}, _was_in_the_door(), pair), ({"door": "open"}, None, pair), ({"door": "open"}, _was_in_the_door(record="other"), pair),
+                               ({"door": "open"}, _was_in_the_door(), pair[:1])):
+        assert wm.a_step_back(FLAT, placed, who, doors, before) is None
+
+
+def _side_view(**more):
+    wide = copy.deepcopy(FLAT)
+    wide["zones"] = [{"zoneId": "z_in", "label": "a", "room": "hall", "at": [2.2, -0.7]}, {"zoneId": "z_out", "label": "b", "room": "hall", "at": [3.0, -0.7]}]
+    return wide, plan([f("C_A", "left"), f("C_B", "right")], INSIDE, record=wide, doors={"door": "open"}, **more)
+
+
+def test_the_camera_goes_down_to_cut_a_face_off_and_nobody_grows():
+    record, usual = _side_view()
+    _, made = _side_view(cutAbove={"C_B"})
+    cam, ben, ana = made["camera"], made["placed"]["C_B"], made["placed"]["C_A"]
+    assert made["cutAbove"] == ["C_B"] and wm.LOWEST_CUT <= cam["z"] < usual["camera"]["z"] and cam["pitch"] == 0
+    assert (cam["x"], cam["y"], cam["yaw"]) == tuple(usual["camera"][k] for k in ("x", "y", "yaw"))
+    edge = wm.project(wm.pose_of(cam), (ben["x"], ben["y"], ben["top"] - wm.CHIN), 16 / 9)
+    assert edge[1] == pytest.approx(0.0, abs=0.02)  # his chin is at the top edge
+    assert wm.project(wm.pose_of(cam), (ana["x"], ana["y"], ana["top"]), 16 / 9)[1] > 0  # her head is whole
+    words = fp._cut_words(made)
+    assert "not because Ben is bigger" in words and "Ben's shoulders are about as high as the top of Ana's head" in words
+
+
+def test_no_face_that_is_wanted_is_cut_off_with_it():
+    wide, usual = _side_view()
+    pair = [f("C_A", "left"), f("C_B", "right")]
+    assert wm.under_the_chin(usual["camera"], usual["placed"], pair, {"C_A"}, 16 / 9) is None  # the taller one would lose his too
+    assert wm.under_the_chin({**usual["camera"], "pitch": -25.0}, usual["placed"], pair, {"C_B"}, 16 / 9) is None
+    assert wm.under_the_chin(usual["camera"], usual["placed"], pair, set(), 16 / 9) is None
+
+
+CAST = {"C_A": {"names": ["나린", "Narin"], "cast": True, "young": False, "shared": []}, "C_B": {"names": ["백은호", "Baek Eunho"], "cast": True, "young": False, "shared": []}}
+
+
+@pytest.mark.parametrize("text,who", [
+    ("백은호의 얼굴은 화면 상단 밖으로 두어 다음 샷을 기다리게 한다.", {"C_B"}),
+    ("백은호의 어깨는 프레임 위쪽으로 얼굴이 잘린 채 선명하게 둔다.", {"C_B"}),
+    ("Baek Eunho's head is cropped at the top of the frame.", {"C_B"}), ("Baek Eunho's face stays above the frame.", {"C_B"}),
+    ("Narin's face is out of the top of the picture.", {"C_A"}),
+    ("백은호의 얼굴이 화면 위쪽 왼편에 또렷하다.", set()), ("Baek Eunho's face is at the top left of the frame.", set()),
+    ("Baek Eunho's head is not cropped at the top.", set()), ("백은호의 얼굴이 강한 역광에 가려진다.", set())])
+def test_whose_face_the_top_edge_cuts_off_is_read_from_the_words(text, who):
+    from app.core import rc4_unseen_face as uf
+
+    assert uf.cut_above({"composition": text}, CAST) == who
+    assert uf.cut_above({"end_state": text}, CAST) == set() and uf.cut_above(None, CAST) == set()
+
+
+def _people_and(depth, width=0.2):
+    return {"ok": True, "view": {"items": [{"id": "C_A", "kind": "person", "label": "Ana", "box": {"depth": 2.0, "u0": .1, "u1": .4}}]}}, {
+        "id": "bench", "kind": "object", "label": "Bench", "box": {"depth": depth, "u0": .5, "u1": .5 + width}}
+
+
+@pytest.mark.parametrize("depth,width,far", [(8.0, 0.2, "Ana"), (4.6, 0.2, "Ana"), (4.2, 0.2, None), (3.0, 0.2, None), (8.0, 0.5, None)])
+def test_what_stands_far_behind_the_people_is_said_to(depth, width, far):
+    assert wm.far_behind(*_people_and(depth, width)) == far
+    made, it = _people_and(depth)
+    assert wm.far_behind({**made, "view": {"items": []}}, it) is None
+
+
+def test_the_request_and_the_check_say_small_and_well_behind():
+    made = plan([f("C_B", "center")], [ANA, BEN])
+    bench = {"id": "bench", "kind": "object", "label": "Bench", "room": "meadow", "box": {
+        "area": .03, "u0": .4, "u1": .6, "uc": .5, "v0": .5, "v1": .65, "depth": box(made, "C_B")["depth"] * 4 + 3}}
+    made["view"]["items"] = [x for x in made["view"]["items"] if x["id"] == "C_B"] + [bench]
+    line = next(x for x in fp.place_lines(MEADOW, made, set(), set()) if x.startswith("- Bench"))
+    assert "small, about" in line and "m from the camera and well behind Ben" in line
+    assert any("small and well behind Ben" in c["question"] for c in wm.plan_checks(MEADOW, made) if "Bench" in c["question"])
+
+
+def test_nobody_is_taller_than_the_door_they_stand_at():
+    record, made = _side_view()
+    if not wm.beside_a_door(record, made):
+        made["view"]["items"].append({"id": "door", "kind": "opening", "label": "Front Door", "state": "open", "rooms": ["flat", "hall"], "box": {"area": .1, "u0": .3, "u1": .6, "uc": .45, "depth": 2}})
+    here, = wm.beside_a_door(record, made)
+    assert here == {"who": "Ben", "label": "Front Door", "height": 2.05, "others": True}
+    asked = next(c for c in wm.plan_checks(record, made) if "impossibly big" in c["question"])
+    assert asked["expect"] == "no" and "Ben" in asked["question"]
+    giant = {**made, "placed": {**made["placed"], "C_B": {**made["placed"]["C_B"], "height": 2.3}}}
+    assert [d["who"] for d in wm.beside_a_door(record, giant)] == ["Ana"]  # a real giant is left alone
+    assert wm.beside_a_door({**record, "madeBy": None}, made) == [] and wm.beside_a_door(record, {**made, "floor": True}) == []
+
+
+def test_the_sketch_of_two_in_each_others_arms_says_so():
+    assert wm.guide_label({"Ana": "blue"}, True).startswith(wm.guide_label({"Ana": "blue"})) and "hold each other" in wm.guide_label({"Ana": "blue"}, True)

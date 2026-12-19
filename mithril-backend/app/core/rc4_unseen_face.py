@@ -284,6 +284,30 @@ def said(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str, d
     return out
 
 
+# The top edge of the picture cuts the face off: "얼굴은 화면 상단 밖으로", "프레임 위쪽으로 얼굴이 잘린 채", "his head cropped at the top".
+_ABOVE = re.compile(
+    r"(?:얼굴|머리)[^.。!?;,]{0,14}?(?:화면|프레임)\s*(?:의\s*)?(?:상단|위쪽|위)(?![가-힣]*\s*(?:왼|오른|가까이|근처))[^.。!?;,]{0,6}?(?:밖|바깥|너머|잘|벗어)|"
+    r"(?:화면|프레임)\s*(?:의\s*)?(?:상단|위쪽|위)(?:\s*(?:으로|로|에서|에|밖으로))?\s*(?:얼굴|머리)[^.。!?;,]{0,8}?(?:잘|벗어|나가)|"
+    r"\b(?:face|head)\b[^.;]{0,30}?\babove (?:the )?(?:top of the )?(?:frame|picture|screen)\b|"
+    r"\b(?:face|head)\b[^.;]{0,30}?\b(?:cut|cropped|chopped|out|off|beyond|past|leaves|hidden)\b[^.;]{0,16}?\btop\b|"
+    r"\btop (?:edge )?(?:of (?:the )?(?:frame|picture|screen) )?(?:cuts|crops|cutting|cropping)\b[^.;]{0,20}?\b(?:face|head)\b", re.I)
+
+
+def cut_above(shot: dict[str, Any] | None, people: dict[str, dict[str, Any]]) -> set[str]:
+    """Whose face the first picture's framing leaves above its top edge. Without a camera placed for it the drawing made the
+    man a giant to get his face out: his collar stood as high as the top of the door (shot 3-1, 2026-12-20)."""
+    out: set[str] = set()
+    for field in ("entry_state", "composition", "focus"):
+        clauses = _clauses((shot or {}).get(field))
+        for i, clause in enumerate(clauses):
+            m = _ABOVE.search(clause)
+            part = re.search(r"얼굴|머리|\b(?:face|head)\b", m.group(0), re.I) if m and not _NOT.search(clause) else None
+            who = _of_whom(clause, m.start() + part.start(), m.end(), people, " ".join(clauses[:i]), None) if m and part else None
+            if who:
+                out.add(who)
+    return out
+
+
 def hidden(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
            whole: bool = False) -> dict[str, dict[str, str]]:
     """``{entity ID: {"name", "words"}}`` of everybody in the shot's scene whose face its first picture may not show.

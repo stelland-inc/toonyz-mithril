@@ -646,6 +646,17 @@ def sizes_seen(plan: dict[str, Any], shown: set[Any]) -> list[str]:
     return out
 
 
+def _cut_words(plan: dict[str, Any]) -> str:
+    """Why a face is above the picture: where the camera is, and never a bigger body."""
+    cut = [plan["placed"][e] for e in plan["cutAbove"] if e in plan["placed"]]
+    names = " and ".join(str(p["name"]) for p in cut)
+    rest = [p for it in plan["view"]["items"] if it["kind"] == "person" and it["id"] not in plan["cutAbove"] and (p := plan["placed"].get(it["id"]))]
+    words = (f" The camera is level at about {plan['camera']['z']:.1f} m above the floor, chest height, so the top edge of the picture passes at "
+             f"{names}'s chin: the head is above the picture because of where the camera is, not because {names} is bigger.")
+    beside = next((p for p in rest if p["top"] >= max(c["top"] for c in cut) * 0.82 - 0.03), None)
+    return words + (f" {names}'s shoulders are about as high as the top of {beside['name']}'s head, no higher." if beside else "")
+
+
 def _apart(line: str) -> str:
     """``wm.people_lines`` said shortly: the distance, the door between them, and that nobody stands deep in a room."""
     line = line.replace(", within talking distance", "")
@@ -689,7 +700,9 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                 continue
             look = str((objects.get(it["id"]) or {}).get("look") or "").rstrip(".")
             front = wm.front_words(record, objects.get(it["id"]) or {}, wm.pose_of(cam)) if it["box"]["area"] >= FRONT_AREA else ""
-            out.append(f"- {it['label']}, {_spot(it['box'])}" + (f": {look}" if look and it["id"] not in pictured else "")
+            far = wm.far_behind(plan, it) if wm.planned(record) else None
+            far = f", small, about {max(1, round(it['box']['depth'])):.0f} m from the camera and well behind {far}" if far else ""
+            out.append(f"- {it['label']}, {_spot(it['box'])}{far}" + (f": {look}" if look and it["id"] not in pictured else "")
                        + (f". {wm._cap(front)}" if front else "") + ".")
         elif not entered:
             o = wm._opening_for(record, it["id"]) or {}
@@ -715,6 +728,8 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
             out.append(line + ".")
+    out.extend(f"- The {d['label']} is about {d['height']:.1f} m high, taller than everybody here: {d['who']}, standing in it, would not reach its top."
+               for d in wm.beside_a_door(record, plan)[:1])
     out.extend(f"- {wm.lying_line(how)}" for how in ([] if entered else wm.lying_seen(record, plan)))
     if square := [wm._thing(o["label"]) for o in wm.square(record, plan)[:3]]:
         out.append(f"- {wm._cap(' and '.join(square) if len(square) < 3 else f'{square[0]}, {square[1]} and {square[2]}')} "
@@ -805,6 +820,8 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         shot += f" {wm._cap(cut)}."
     if size in ("MLS", "LS") and cast and _roomy(plan, cast):
         shot += " The lens is wide, so the room shows on both sides and the figure is in it nearly from head to toe."
+    if plan.get("cutAbove"):
+        shot = shot.replace(rc3_shot_spec.ANGLE_WORDS["eye"], "level camera", 1) + _cut_words(plan)
     if plan.get("floor"):
         angle = None
         shot += f" The camera is at floor height, about {plan['camera']['z']:.1f} m above the floor, level, square to the doorway."
