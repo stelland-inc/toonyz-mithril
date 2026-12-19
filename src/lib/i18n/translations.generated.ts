@@ -7008,7 +7008,7 @@ export const TRANSLATIONS = {
   rc4_agree_unchecked: { ko: "샷을 확인하지 못해 승인하지 않았습니다. 다시 시도하세요.", en: "The shots could not be checked, so nothing was approved. Try again." },
   rc4_frame_words_sent: { ko: "아래는 승인된 연출의 글입니다. 그림은 이 글 그대로 요청됩니다.", en: "These are the approved direction's own words. The picture is asked for in exactly these words." },
   rc4_frame_movement_title: { ko: "샷이 진행되는 동안", en: "What happens during the shot" },
-  rc4_frame_movement_note: { ko: "클립은 이 글대로 만들어집니다. 그림을 바꿨다면 움직임도 맞춰 주세요.", en: "The clip is made from these words. If you changed the picture - make the movement fit it too." },
+  rc4_frame_movement_note: { ko: "클립은 이 글대로 만들어집니다. 그림을 바꿨다면 움직임도 맞춰 주세요.", en: "The clip is made from these words. If you changed the picture, make the movement fit it too." },
   rc4_frame_movement_acting: { ko: "움직임", en: "Action" },
   rc4_frame_movement_end: { ko: "샷의 끝", en: "How it ends" },
   rc4_frame_movement_camera: { ko: "카메라 움직임", en: "Camera move" },
