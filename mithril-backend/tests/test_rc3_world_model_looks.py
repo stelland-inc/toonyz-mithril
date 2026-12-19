@@ -266,3 +266,15 @@ def test_a_door_this_camera_does_not_see_is_said_to_be_outside_the_frame():
     assert f"Outside this frame, even where the text below names it: {door}" in wm.world_block(rec, unseen)
     assert "Outside this frame" not in wm.world_block(rec, {**unseen, "behind": [door]})
     assert "Outside this frame" not in wm.world_block({**rec, "madeBy": "someone"}, unseen)
+
+
+def test_an_ajar_door_says_which_side_its_leaf_covers_and_where_it_opens():
+    rec, given = shot(gaze="CE", door="ajar")
+    plan = wm.shot_plan(rec, given)
+    told = wm.world_block(rec, plan)
+    side = "left" if f"{wm.HINGED} left edge" in told else "right"
+    free = "right" if side == "left" else "left"
+    assert f"its leaf covers the {side.upper()} part" in told and f"opening is at the {free.upper()}" in told
+    opened = wm.shot_plan(*shot(gaze="CE", door="open"))
+    assert "its leaf covers" not in wm.world_block(rec, opened)
+    assert "its leaf covers" not in wm.world_block({**rec, "madeBy": "someone"}, plan)

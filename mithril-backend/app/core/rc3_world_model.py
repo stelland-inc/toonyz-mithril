@@ -1361,6 +1361,13 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
             if o and o.get("kind") == "door" and o.get("look"):  # drawn in the far room's pale colours otherwise
                 lines.append(f"- The {it['label']} and its frame keep their own colour and material on both faces, whatever "
                              f"the rooms on either side look like: {str(o['look']).rstrip('.')}.")
+            edge = next((e for e in ("left", "right") if o and o.get("kind") == "door" and it["state"] == "ajar"
+                         and f"{HINGED} {e} edge" in door_words(record, o, pose_of(cam), seen["cameraRoom"])), None)
+            if edge:  # "hinged on its left edge" alone came back mirrored (S04_SH04, second paid round)
+                free = "right" if edge == "left" else "left"
+                lines.append(f"- The {it['label']} is only ajar: its leaf covers the {edge.upper()} part of the doorway, with "
+                             f"its handle at the leaf's {free} edge. The narrow opening is at the {free.upper()}, between "
+                             f"that edge and the door frame's {free} post; the other room shows only there.")
     far = across(record, plan)
     if far and not entered:  # S04_SH02: her desk and window were drawn out in the corridor, beside her door
         own = [it["label"] for it in fixed if it.get("room") == cam["room"]]
