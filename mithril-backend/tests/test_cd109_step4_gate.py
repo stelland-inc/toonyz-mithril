@@ -191,6 +191,51 @@ def test_direction_s_entry_state_door_against_the_facts_start(door, entry_state,
     assert _codes(_before(entry_state, door=door)) == expected
 
 
+def _end_before(entry_state, start, end, doors=1):
+    facts = _facts("S1", start)
+    facts["start_frame"]["doors"] *= doors
+    if end is not None:
+        facts["doors_at_end_of_shot"] = [{"door": "front door", "position": end, "held_by": None}] * doors
+    return gate.before_storyboard(_doc(("S1", _cam(), {"entry_state": entry_state})), [facts])
+
+
+LATER = [(gate.DIRECTION_DOOR_STATE_LATER, "warning")]
+HELD = [(gate.DIRECTION_DOOR_STATE, "error")]
+
+
+@pytest.mark.parametrize("entry_state, start, end, expected", [
+    ("활짝 열린 문 앞에 서 있다.", "closed", "open", LATER),  # the shot opens the door its words already have open
+    ("The front door stands wide open.", "closed", AJAR, LATER),  # opened, only not as far: still the same moment
+    ("The front door is closed.", "open", "closed", HELD),  # the reverse stays held: 05 once drew the door closed
+    ("The front door is closed.", AJAR, "closed", HELD),
+    ("활짝 열린 문 앞에 서 있다.", "closed", None, HELD),  # nobody moves the door in this shot
+    ("활짝 열린 문 앞에 서 있다.", "closed", "closed", HELD),
+    ("The front door is closed.", "open", AJAR, HELD),  # it moves, but never to what the words say
+    ("The front door is closed.", "closed", "open", []),
+])
+def test_words_that_only_run_ahead_of_the_shot_s_own_door_are_a_warning(entry_state, start, end, expected):
+    """Demo of 2026-12-19: one such shot stopped a whole storyboard, though the approved script opens the door in it."""
+    found = _end_before(entry_state, start, end)
+    assert _codes(found) == expected
+    assert gate.error_codes(found) == ([gate.DIRECTION_DOOR_STATE] if expected == HELD else [])
+    if expected == LATER:
+        assert "only early" in found[0]["explanation"] and "correct the text" not in found[0]["explanation"]
+
+
+def test_05_s_own_start_state_is_never_only_early():
+    facts = {**_facts("S1", "closed"), "doors_at_end_of_shot": [{"door": "front door", "position": "open"}]}
+    found = gate.after_storyboard(_board(("S1", "Mina stands at the open front door.", "Draw it.")), _doc(("S1", _cam(), {})), [facts])
+    assert _codes(found) == [(gate.STORYBOARD_DOOR_STATE, "error")]
+
+
+def test_two_doors_of_one_name_are_never_told_apart():
+    assert all(not gate._opened_in_shot("front door", f) for f in [
+        {"start_frame": {"doors": [{"door": "front door", "position": "closed"}] * 2},
+         "doors_at_end_of_shot": [{"door": "front door", "position": "open"}] * 2},
+        {"start_frame": {"doors": [{"door": "front door", "position": "closed"}]},
+         "doors_at_end_of_shot": [{"door": "back door", "position": "open"}]}])
+
+
 def test_only_the_entry_state_is_read_for_the_door_state():
     assert _before("", door=AJAR, composition="현관문이 완전히 닫혀 있다.") == []
 

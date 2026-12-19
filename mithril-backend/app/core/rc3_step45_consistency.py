@@ -35,6 +35,10 @@ ERROR, WARNING = "error", "warning"
 # --- codes (every one is also a ``checkErrors`` code when its level is error) --------------------------------------
 # before 05: Direction vs STAGING / shot facts
 DIRECTION_DOOR_STATE = "STEP45_DIRECTION_DOOR_STATE"  # error: entry_state says closed where the start is open/ajar, or the reverse
+# warning (demo of 2026-12-19): the words have the door open and the shot itself opens it (the approved script's own
+# event). The start stays STAGING's: 05 is told to draw the facts' start and is checked against it. The reverse, a door
+# written closed that the shot only then closes, stays an error.
+DIRECTION_DOOR_STATE_LATER = "STEP45_DIRECTION_DOOR_STATE_LATER"
 DIRECTION_DOOR_OPENING = "STEP45_DIRECTION_DOOR_OPENING"  # warning: "wide open" against ajar, or "ajar" against open
 DIRECTION_DOOR_MATERIAL = "STEP45_DIRECTION_DOOR_MATERIAL"  # warning: Direction's door material is not the record's
 DIRECTION_EMBRACE_APART = "STEP45_DIRECTION_EMBRACE_APART"  # warning: entry_state assumes an embrace; the start has them apart
@@ -48,7 +52,7 @@ STORYBOARD_DOOR_OPENING = "STEP45_STORYBOARD_DOOR_OPENING"  # warning: "wide ope
 STORYBOARD_DOOR_MATERIAL = "STEP45_STORYBOARD_DOOR_MATERIAL"  # warning (fix pass H3): until calibrated on real output
 
 LEVELS = {
-    DIRECTION_DOOR_STATE: ERROR, DIRECTION_DOOR_OPENING: WARNING, DIRECTION_DOOR_MATERIAL: WARNING,
+    DIRECTION_DOOR_STATE: ERROR, DIRECTION_DOOR_STATE_LATER: WARNING, DIRECTION_DOOR_OPENING: WARNING, DIRECTION_DOOR_MATERIAL: WARNING,
     DIRECTION_EMBRACE_APART: WARNING,
     STORYBOARD_SHOT_SIZE: ERROR, STORYBOARD_SHOT_SIZE_NEAR: WARNING, STORYBOARD_CAMERA_ANGLE: ERROR,
     STORYBOARD_CAMERA_ANGLE_NEAR: WARNING, STORYBOARD_DOOR_STATE: ERROR, STORYBOARD_DOOR_OPENING: WARNING,
@@ -494,8 +498,23 @@ _DOOR_WORDS = {"open": "open", "open_full": "wide open", "ajar": "ajar (open onl
                "closed": "closed", "not_closed": "not closed"}
 
 
+def _opened_in_shot(name: Any, facts_entry: dict[str, Any]) -> bool:
+    """Whether the shot itself opens this one door: closed at its start, open or ajar at its end. Two doors of one name,
+    or no end recorded (the door did not move), are never read as opened."""
+    ends = [d for d in facts_entry.get("doors_at_end_of_shot") or [] if isinstance(d, dict) and d.get("door") == name]
+    starts = [d for d in (facts_entry.get("start_frame") or {}).get("doors") or []
+              if isinstance(d, dict) and d.get("door") == name]
+    if len(ends) != 1 or len(starts) != 1:
+        return False
+    return (_facts_door_class(starts[0].get("position")) == "closed"
+            and _facts_door_class(ends[0].get("position")) in ("open", "ajar"))
+
+
 def _door_findings(text: str, path: str, source: str, facts_entry: dict[str, Any], facts_path: str, shot_id: str,
-                   codes: tuple[str, str], versions: dict[str, Any], who: str) -> list[dict[str, Any]]:
+                   codes: tuple[str, str], versions: dict[str, Any], who: str,
+                   later: str | None = None) -> list[dict[str, Any]]:
+    """``later``: the code of words that are only early, a door the shot itself then opens (Direction's entry state;
+    never 05's start state, which is the picture itself)."""
     doors = [d for d in (facts_entry.get("start_frame") or {}).get("doors") or [] if isinstance(d, dict)]
     if not doors or not text:
         return []
@@ -515,6 +534,9 @@ def _door_findings(text: str, path: str, source: str, facts_entry: dict[str, Any
         kind = "state" if any(c == "state" for c, _, _ in conflicts) else "opening"
         code = codes[0] if kind == "state" else codes[1]
         cls, phrase = next((cls, p) for c, cls, p in conflicts if c == kind)
+        early = bool(later) and kind == "state" and _opened_in_shot(door.get("door"), facts_entry)
+        if later and early:
+            code = later
         held = f", held by {door['held_by']}" if door.get("held_by") else ""
         if door.get("blocked_by"):
             held = f", blocked by {door['blocked_by']}"  # S2-A A2: the facts' key with rc3_step5_request_fixes_enabled
@@ -525,8 +547,11 @@ def _door_findings(text: str, path: str, source: str, facts_entry: dict[str, Any
              _field("shot_facts", f"{facts_path}.start_frame.doors[{index}].position", door.get("position"))],
             versions,
             f"{who} says the {name} is {_DOOR_WORDS[cls]} when {shot_id} starts, but STAGING starts the shot with it "
-            f"{_text(door.get('position')).split(' (')[0]}{held}. STAGING is the physical source the keyframe is drawn "
-            f"from; correct the text or the staging so they agree."))
+            f"{_text(door.get('position')).split(' (')[0]}{held}. "
+            + ("The shot itself opens it, so the words are only early: the keyframe shows STAGING's start."
+               if early else
+               "STAGING is the physical source the keyframe is drawn from; correct the text or the staging so they "
+               "agree.")))
     return out
 
 
@@ -724,7 +749,8 @@ def before_storyboard(direction_doc: dict[str, Any] | None, facts: list[dict[str
         base = f"direction.shots[{n}]"
         entry_state = _text(shot.get("entry_state"))
         out += _door_findings(entry_state, f"{base}.entry_state", "direction", entry, facts_path, shot_id,
-                              (DIRECTION_DOOR_STATE, DIRECTION_DOOR_OPENING), versions, "Direction's entry state")
+                              (DIRECTION_DOOR_STATE, DIRECTION_DOOR_OPENING), versions, "Direction's entry state",
+                              later=DIRECTION_DOOR_STATE_LATER)
         record, record_fields = _record_materials(doc, shot, entry, facts_path)
         said = [(m, f"{base}.{name}", phrase) for name in DIRECTION_FIELDS
                 for m, phrase in _materials(_text(shot.get(name)))]

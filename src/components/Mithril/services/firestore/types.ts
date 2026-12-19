@@ -3975,6 +3975,15 @@ export interface Rc3FactGate {
   tasks?: Rc3FactGateTask[];
 }
 
+/** One CD-109 finding (`rc3_step45_consistency`): the shot and the words that differ from the staged start. */
+export interface Rc3ConsistencyFinding {
+  code: string;
+  level: 'error' | 'warning';
+  shot_id: string;
+  explanation?: string;
+  fields?: { source: string; path: string; value: string }[];
+}
+
 export interface Rc3Storyboard {
   id: string;
   /** Fact authority: what must be fixed, at which step, before its shots can be drawn. */
@@ -4003,6 +4012,8 @@ export interface Rc3Storyboard {
   storyboard: { frames: Rc3StoryboardFrame[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** CD-109: where Direction's or the storyboard's words differ from the staged start; `level` "error" stops the work. */
+  consistency?: { before?: Rc3ConsistencyFinding[]; after?: Rc3ConsistencyFinding[] } | null;
   /** R0.3: per shot, a frame whose background is not its scene's own (always recorded; an error with the check on). */
   checkDetails?: Rc3BindingDetail[];
   /** R0.3 (D4): shots the PD marked as having no background, with the reason. */

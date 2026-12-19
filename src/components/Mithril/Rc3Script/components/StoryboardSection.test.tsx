@@ -495,6 +495,28 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
   });
 
+  it('says which shot stopped a storyboard before its text was written, and why (demo 2026-12-19)', () => {
+    const finding = (shot_id: string, code: string, level: 'error' | 'warning') => ({ shot_id, code, level });
+    show([
+      storyboard({
+        status: 'review',
+        storyboard: null,
+        checkErrors: ['STEP45_DIRECTION_DOOR_STATE'],
+        consistency: {
+          before: [finding('S01_SH03', 'STEP45_DIRECTION_EMBRACE_APART', 'warning'), finding('S03_SH01', 'STEP45_DIRECTION_DOOR_STATE', 'error')],
+          after: [],
+        },
+      }),
+    ]);
+    renderSection();
+    const list = screen.getByTestId('storyboard-held-findings');
+    expect(list.querySelectorAll('li')).toHaveLength(1);
+    expect(list.textContent).toContain(t('rc3_storyboard_held_direction_door'));
+    expect(list.textContent).toContain(t('rc3_shot_label').replace('{scene}', '3').replace('{shot}', '1'));
+    expect(document.body.textContent).toContain(t('rc3_storyboard_held_before_text'));
+    expect(document.body.textContent).not.toContain(t('rc3_storyboard_check_errors_plain').replace('{n}', '1'));
+  });
+
   it('a ready storyboard with check errors draws no grid even though it has frames', () => {
     show([storyboard({ checkErrors: ['REFERENCE_LIMIT'] })]);
     renderSection();

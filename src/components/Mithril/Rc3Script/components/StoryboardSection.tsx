@@ -90,6 +90,14 @@ import { PromptSources, type Rc3PromptSource } from "./PromptSources";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
+/** CD-109's stopping findings in plain words, by code. */
+const HELD_REASONS: Record<string, TranslationKey> = {
+  STEP45_DIRECTION_DOOR_STATE: "rc3_storyboard_held_direction_door",
+  STEP45_STORYBOARD_DOOR_STATE: "rc3_storyboard_held_frame_door",
+  STEP45_STORYBOARD_SHOT_SIZE: "rc3_storyboard_held_shot_size",
+  STEP45_STORYBOARD_CAMERA_ANGLE: "rc3_storyboard_held_camera_angle",
+};
+
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
   blocked: "rc3_storyboard_status_blocked",
@@ -984,6 +992,10 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
   const acceptedErrors = new Set(direction.approval?.override?.codes ?? []);
   const step4First = (direction.checkErrors ?? []).some((code) => code.startsWith("FACT:") && !acceptedErrors.has(code));
   const shownCheckErrors = factTasks.length > 0 ? storyboard.checkErrors.filter((code) => !code.startsWith("FACT_")) : storyboard.checkErrors;
+  // CD-109: which shots stop it and why; warnings never do.
+  const heldFindings = [...(storyboard.consistency?.before ?? []), ...(storyboard.consistency?.after ?? [])].filter(
+    (finding) => finding.level === "error"
+  );
   // Notes alone never stop the work: they fold to one line, so the frames are what the page opens on.
   const reviewIsQuiet =
     !autoError && factTasks.length === 0 && !storyboard.error && shownCheckErrors.length === 0 && storyboard.status !== "review" && !stale && !frameError;
@@ -1106,12 +1118,28 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
               </Button>
             </div>
           )}
-          {storyboard.storyboard &&
+          {(storyboard.storyboard || shownCheckErrors.length > 0) &&
             (shownCheckErrors.length > 0 ? (
               <section className="space-y-2">
                 <h5 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-failed">{t("rc3_storyboard_check_errors")}</h5>
                 <div className="rounded-xl border border-status-failed/25 bg-status-failed/10 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
-                  <p>{interpolate(t("rc3_storyboard_check_errors_plain"), { n: shownCheckErrors.length })}</p>
+                  {heldFindings.length > 0 && (
+                    <ul className="mb-2 space-y-1.5" data-testid="storyboard-held-findings">
+                      {heldFindings.map((finding) => (
+                        <li key={`${finding.shot_id}:${finding.code}`}>
+                          <span className="font-semibold">{shotLabel(t, finding.shot_id)}</span>
+                          {": "}
+                          {t(HELD_REASONS[finding.code] ?? "rc3_storyboard_held_other")}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {/* Stopped before its text was written: what differs is in Direction, so making it again changes nothing. */}
+                  <p>
+                    {storyboard.storyboard || heldFindings.length === 0
+                      ? interpolate(t("rc3_storyboard_check_errors_plain"), { n: shownCheckErrors.length })
+                      : t("rc3_storyboard_held_before_text")}
+                  </p>
                   <TechnicalDetails label={t("rc3_state_review_details")}>{shownCheckErrors.join(" · ")}</TechnicalDetails>
                 </div>
               </section>
