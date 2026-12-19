@@ -235,6 +235,13 @@ export function rc3MusicPriceUsd(timelineSec: number): number {
   return Math.max(0.01, (rc3MusicLengthSec(timelineSec) / 60) * 0.15);
 }
 
+/** The timeline's clips in order, each with its shot and how long it is on screen. */
+export function rc3TimelineShots(clips: TimelineClip[]): { shotId: string; sec: number }[] {
+  return clips
+    .map((c) => ({ shotId: c.id.split('#')[0], sec: Math.round(rc3TimelineSeconds([c]) * 1000) / 1000 }))
+    .filter((s) => s.sec > 0);
+}
+
 /** Shot ids of the clips with the bed muted. A split or copy (`SH1#a`) counts as its shot. */
 export function rc3MutedShotIds(clips: TimelineClip[]): string[] {
   return [...new Set(clips.filter((c) => c.musicMuted).map((c) => c.id.split('#')[0]))].sort();

@@ -4823,9 +4823,38 @@ export interface Rc3ExportManifest {
   override: { by: string; reason: string; at: string; codes: string[] } | null;
 }
 
+export type Rc3ViewerLevel = 'yes' | 'partly' | 'no';
+
+/**
+ * Step 6 story audit, part 4: what a viewer who was told nothing of the story understood of a finished cut, beside the
+ * approved story (`mithril-backend/app/core/rc4_first_viewer.py`). It only informs.
+ */
+export interface Rc3FirstViewerResult {
+  version: string;
+  inShort: string;
+  questionLeft: string;
+  happened: { fromSec: number; toSec: number; what: string; why: string; felt: string }[];
+  lost: { atSec: number; shotId: string | null; what: string }[];
+  scenes: { sceneId: string; fromSec: number; toSec: number; understood: Rc3ViewerLevel; missing: string }[];
+  moments: { beatId: string; fromSec: number; shotId: string | null; effect: string; landed: Rc3ViewerLevel; felt: string }[];
+  question: { approved?: string | null; left: Rc3ViewerLevel | 'none' };
+  breaks: { atSec: number; shotId: string | null; what: string; why: string; cause: 'action' | 'join' | 'words' | 'sound' | 'order' }[];
+}
+
+export interface Rc3FirstViewer {
+  id: string;
+  status: 'running' | 'done' | 'failed';
+  startedAt: string;
+  finishedAt?: string;
+  error: string | null;
+  result?: Rc3FirstViewerResult;
+}
+
 export interface Rc3Cut {
   id: string;
   status: Rc3CutStatus;
+  /** Part 4: the last look of a first viewer at this cut. */
+  firstViewer?: Rc3FirstViewer | null;
   /** Audit P0.4: present when the export contract was on; decides whether the cut is final. */
   manifest?: Rc3ExportManifest | null;
   /** 0..1 while rendering. */

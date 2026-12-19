@@ -93,6 +93,13 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     expect(plan?.capUsd).toBe(4);
   });
 
+  it('asks before a finished film is shown to the first viewer', () => {
+    expect(matchPaidRequest('/api/rc3-cut/orchestrator/first-viewer', 'POST', JSON.stringify({ jobId: 'c1', durationSec: 94 }))).toMatchObject({
+      kind: 'first_viewer',
+      estimateUsd: 0.29,
+    });
+  });
+
   it('asks before working out the places and before drawing them, and never for a correction', () => {
     const asked = (path: string, body: unknown) => matchPaidRequest(path, 'POST', JSON.stringify(body));
     expect(asked('/api/rc3-place-plan', { projectId: 'p1' })).toMatchObject({ kind: 'place_plan', estimateUsd: 0.2, projectId: 'p1' });

@@ -1603,6 +1603,14 @@
     "hash": "266a51f78f91",
     "version": "v1"
   },
+  "rc4_first_viewer_compare": {
+    "hash": "f6a92d16b70f",
+    "version": "v1"
+  },
+  "rc4_first_viewer_watch": {
+    "hash": "be3ac0116432",
+    "version": "v1"
+  },
   "rc4_narrative_analysis": {
     "hash": "9c2eb337301c",
     "version": "v3"

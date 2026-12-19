@@ -32,7 +32,8 @@ export type PaidKind =
   | 'place_plan'
   | 'place_pictures'
   | 'story_guide'
-  | 'final_export';
+  | 'final_export'
+  | 'first_viewer';
 
 /** Backend p90 estimates in USD (credit_limit.py). Keep in step with that file. */
 export const PAID_ESTIMATE_USD = {
@@ -54,6 +55,9 @@ export const PAID_ESTIMATE_USD = {
   sheet_max: 0.2,
   /** One reading of the script for what is in its places (rc3_place_plan). */
   place_plan: 0.2,
+  /** One finished film watched by a first viewer and compared with the story (rc4_first_viewer): and for each second. */
+  first_viewer: 0.2,
+  first_viewer_second: 0.001,
   /** One keyframe (FRAME_USD). */
   frame: 0.17,
 } as const;
@@ -134,6 +138,7 @@ const RULES: Rule[] = [
   // The export lays the sound bed, Foley and voices when those are on (rc3_sound.lay_sound books the ElevenLabs
   // cost); sounds made before are reused. The cost is not known before it runs.
   { kind: 'final_export', path: /^\/api\/rc3-cut\/orchestrator\/submit$/ },
+  { kind: 'first_viewer', path: /^\/api\/rc3-cut\/orchestrator\/first-viewer$/, estimate: (b) => firstViewerUsd(num(b.durationSec)) },
   { kind: 'voice_design', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'design' },
   { kind: 'voice_sample', path: /^\/api\/rc3-voice-bible\/orchestrator$/, when: (b) => b.action === 'reference' },
   { kind: 'voice_sample', path: /^\/api\/audio\/tts\/synthesize$/ },
@@ -212,6 +217,11 @@ const TARGET_FIELDS = [
   'trackId',
   'place',
 ] as const;
+
+/** What showing one film to the first viewer costs, by its length (the server's `estimate_usd`). */
+export function firstViewerUsd(durationSec: number | null): number {
+  return round2(PAID_ESTIMATE_USD.first_viewer + PAID_ESTIMATE_USD.first_viewer_second * Math.max(durationSec ?? 0, 0));
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;

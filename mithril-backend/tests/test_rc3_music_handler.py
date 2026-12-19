@@ -30,6 +30,7 @@ def make_job(length=33.2):
         rc3_storyboard_id="sb-1",
         rc3_plan_id="plan-1",
         rc3_music_length_sec=length,
+        rc3_music_shots=None,
         user_id="u1",
         type=JobType.RC3_MUSIC,
         status=JobStatus.PENDING,
@@ -115,6 +116,7 @@ def env(monkeypatch):
         elevenlabs_api_key="e",
         elevenlabs_music_cost_per_min=0.15,
         rc4_music_scene_times_enabled=False,
+        rc4_story_music_enabled=False,
     )
     e.settings = settings
     monkeypatch.setattr(handler, "get_settings", lambda: settings)

@@ -198,6 +198,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # Step 6 story audit (2026-12-19).
     C + "rc4_clip_joins.py::_staged_scene": (STRUCTURAL, None, "a scene's zones and time of day"),
     C + "rc4_clip_joins.py::going_on": (STRUCTURAL, None, "a scene's place and time of day"),
+    C + "rc4_story_music.py::_runs_on": (STRUCTURAL, None, "a scene's place and time of day, through going_on"),
+    C + "rc4_story_music.py::pieces": (STRUCTURAL, None, "a scene's place and time of day, through going_on"),
+    W + "rc3_music_generation.py::_from_the_story": (STRUCTURAL, None, "the same, for the track of the whole film"),
+    W + "rc3_music_generation.py::process_rc3_music": (STRUCTURAL, None, "music worker: _from_the_story"),
+    "app/workers/tasks.py::process_rc3_music_job": (STRUCTURAL, None, "task wrapper"),
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
     C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),

@@ -1795,6 +1795,38 @@ async def process_rc3_character_cards(project_id: str, fill_id: str, uid: str) -
 
 @broker.task
 @isolate_job_scope
+async def process_rc4_first_viewer(cut_id: str, look_id: str, uid: str) -> dict:
+    """Step 7 task (Step 6 story audit, part 4): a first viewer watches a finished cut. The cut's own document says how it
+    stands (``firstViewer``); a task delivered twice pays once (``rc4_first_viewer.take``)."""
+    from fastapi import HTTPException
+
+    from app.api.deps import CurrentUser
+    from app.api.rc3_access import require_series_of_project_access
+    from app.api.video_key_access import has_project_access
+    from app.services import rc4_first_viewer
+    from app.services.firestore import get_job_queue_service, get_rc3_run_service
+
+    job = await get_job_queue_service().get_job(cut_id)
+    if job is None:
+        return {"status": "failed", "error": "not_found"}
+    runs = get_rc3_run_service()
+    allowed = await has_project_access(job.project_id, CurrentUser(uid=uid))
+    if allowed:
+        try:  # as ``rc3_job_access.may_run``: the series the project names now, for who asked
+            await require_series_of_project_access(job.project_id, CurrentUser(uid=uid))
+        except HTTPException:
+            allowed = False
+    if not allowed:
+        logger.warning(f"[FIRST-VIEWER-TASK] {cut_id}: refused, its user may not use the project")
+        await rc4_first_viewer.finish(runs, rc4_first_viewer.ids_of(job), look_id, {"status": "failed", "error": "forbidden"})
+        return {"status": "failed", "error": "forbidden"}
+    result = await rc4_first_viewer.run(runs, job, look_id, uid)
+    logger.info(f"[FIRST-VIEWER-TASK] {cut_id}/{look_id}: {result}")
+    return result
+
+
+@broker.task
+@isolate_job_scope
 async def process_rc3_place_plan(project_id: str, kind: str, run_id: str, uid: str) -> dict:
     """Step 3 task (owner decision 2026-12-19): work out the places from the script (``kind`` "plan"), or draw their
     pictures ("pictures"). Its document says how it stands (``projects/{id}/rc3PlacePlan/{kind}``); a task delivered

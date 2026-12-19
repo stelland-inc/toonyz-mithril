@@ -9,6 +9,7 @@ import { Panel, WorkspaceTitle, WorkspaceToolbar } from '@/features/studio/Works
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { AudioQaLine } from '../components/AudioQaLine';
+import { FirstViewerPanel } from '../components/FirstViewerPanel';
 import { ReadStateBox } from '../components/ReadStateBox';
 import { useToast } from '@/hooks/use-toast';
 import { interpolate } from '@/lib/i18n';
@@ -60,6 +61,7 @@ import {
   rc3MutedShotIds,
   rc3TimelineClips,
   rc3TimelineSeconds,
+  rc3TimelineShots,
   type Rc3CutNote,
 } from '../utils/finalCut';
 import {
@@ -275,6 +277,7 @@ function CutRow({
   approved = false,
   foreseen,
   onApprove,
+  onFirstViewer,
 }: {
   cut: Rc3Cut;
   onAccept?: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
@@ -282,6 +285,8 @@ function CutRow({
   approved?: boolean;
   foreseen?: { leftOut: number; stale: number };
   onApprove?: (jobId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  /** Part 4: present while a finished cut can be shown to a first viewer. */
+  onFirstViewer?: (jobId: string, durationSec: number | null) => Promise<{ success: boolean; error?: string; code?: string }>;
 }) {
   const { t } = useLanguage();
   const when = cut.createdAt ? new Date(cut.createdAt.seconds * 1000).toLocaleString() : '';
@@ -408,6 +413,7 @@ function CutRow({
         </div>
       )}
       <ExportVerdict cut={cut} onAccept={onAccept} />
+      {onFirstViewer && cut.status === 'completed' && cut.videoKey && <FirstViewerPanel cut={cut} onAsk={onFirstViewer} />}
     </div>
   );
 }
@@ -458,7 +464,8 @@ function FinalCut({
   onGoVideo,
 }: FinalCutProps) {
   // Audit P1.5 (DUR-05): with the duration planner, the plan fits the target; speed stays 1x.
-  const speedLocked = Boolean(useRc3Config()?.durationPlanner);
+  const serverConfig = useRc3Config();
+  const speedLocked = Boolean(serverConfig?.durationPlanner);
   const { t } = useLanguage();
   const { toast } = useToast();
   // Handoff open item: captions are on unless the PD turns them off; the choice is kept on the plan (free to save).
@@ -517,7 +524,7 @@ function FinalCut({
     [toast, t]
   );
 
-  const { cuts, running, submitJob, cancelJob, acceptCut, pendingCompletedUpdates, clearPendingUpdates } = useRc3CutOrchestrator({
+  const { cuts, running, submitJob, cancelJob, acceptCut, askFirstViewer, pendingCompletedUpdates, clearPendingUpdates } = useRc3CutOrchestrator({
     projectId,
     runId: run.id,
     directionId: direction.id,
@@ -525,6 +532,8 @@ function FinalCut({
     planId: plan.id,
     onCutUpdate: handleCutUpdate,
   });
+
+  const firstViewer = serverConfig?.firstViewer ? askFirstViewer : undefined;
 
   // #1105: the final approval of each story part, read against what this step holds for the plan it shows.
   const partIndex = run.source?.partIndex ?? 0;
@@ -729,7 +738,10 @@ function FinalCut({
   const pickedTrack = musicTracks.find((track) => track.id === music?.trackId) ?? null;
 
   const startTrack = async () => {
-    const response = await submitMusicJob({ lengthSec: rc3MusicLengthSec(timelineSec) });
+    const response = await submitMusicJob({
+      lengthSec: rc3MusicLengthSec(timelineSec),
+      ...(serverConfig?.storyMusic ? { shots: rc3TimelineShots(timelineClips) } : {}),
+    });
     if (response.success && response.jobId) {
       pickWhenDone.current.add(response.jobId);
       if (!musicTracks.some((track) => track.status === 'completed')) firstTrack.current = response.jobId;
@@ -1053,7 +1065,7 @@ function FinalCut({
             {latest && (
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t('rc3_cut_latest')}</div>
-                <CutRow cut={latest} onAccept={acceptCut} approved={latest.id === approvedCutId} foreseen={foreseenFor(latest)} onApprove={approveCut} />
+                <CutRow cut={latest} onAccept={acceptCut} approved={latest.id === approvedCutId} foreseen={foreseenFor(latest)} onApprove={approveCut} onFirstViewer={firstViewer} />
               </div>
             )}
             {earlier.length > 0 && (
@@ -1063,7 +1075,7 @@ function FinalCut({
                 </summary>
                 <div className="space-y-2 pt-3">
                   {earlier.map((c) => (
-                    <CutRow key={c.id} cut={c} onAccept={acceptCut} approved={c.id === approvedCutId} foreseen={foreseenFor(c)} onApprove={approveCut} />
+                    <CutRow key={c.id} cut={c} onAccept={acceptCut} approved={c.id === approvedCutId} foreseen={foreseenFor(c)} onApprove={approveCut} onFirstViewer={firstViewer} />
                   ))}
                 </div>
               </details>

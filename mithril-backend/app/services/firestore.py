@@ -3662,6 +3662,7 @@ class JobQueueService:
             rc3_storyboard_id=request.storyboard_id,
             rc3_plan_id=request.plan_id,
             rc3_music_length_sec=request.length_sec,
+            **({"rc3_music_shots": [s.model_dump() for s in request.shots]} if request.shots else {}),
         )
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.create_music_track(

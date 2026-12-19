@@ -518,6 +518,10 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
       "together whatever the scene number, and the finished clip is compared with the one before",
       needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled")),
+    S("rc4_story_music_enabled", "C", "Step 6 story audit: the music follows the approved tension and sound notes: scenes "
+      "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
+    S("rc4_first_viewer_enabled", "C", "Step 6 story audit: on a person's press a finished cut is watched by a viewer who "
+      "is told nothing of the story, and what they understood is compared with the approved one; it only informs"),
 )
 
 
@@ -705,4 +709,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     # The same audit: read only by the music track's job, which the matrix does not drive. Off and on:
     # tests/test_rc3_music_handler.py and tests/test_rc3_music_prompt.py.
     "rc4_music_scene_times_enabled",
+    # The same audit: read only by the final cut's worker, the music track's job and the final cut's page. Off and on:
+    # tests/test_rc4_story_music.py and tests/test_rc3_music_handler.py.
+    "rc4_story_music_enabled",
+    # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
+    # Off and on: tests/test_rc4_first_viewer.py.
+    "rc4_first_viewer_enabled",
 })

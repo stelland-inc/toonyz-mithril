@@ -1819,6 +1819,18 @@ class Settings(BaseSettings):
     # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
     # theme. The same two calls as before, made only when the user asks for a track.
     rc4_music_scene_times_enabled: bool = False
+    # Step 6 story audit (2026-12-19), part 3 (app/core/rc4_story_music.py): the music is read from the approved Direction
+    # (each scene's tension, each shot's sound note): one piece runs for as long as the story stays at one place and time
+    # and changes where the story does, and it is silent where a note says the sound stops. Applies to the sound bed's
+    # music (with rc3_sound_bed_enabled) and to a track made by hand, which then needs no Gemini call. A Direction without
+    # tensions keeps the music it had. Off: byte-identical (tests/test_rc4_story_music.py).
+    rc4_story_music_enabled: bool = False
+    # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
+    # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
+    # with the approved story; the cut then says which scenes and moments came through and at which second the story
+    # breaks. Only on a person's yes to the cost; nothing is made again. Off: the route answers 404 and a cut does not store
+    # its timeline (tests/test_rc4_first_viewer.py).
+    rc4_first_viewer_enabled: bool = False
 
 
 @lru_cache

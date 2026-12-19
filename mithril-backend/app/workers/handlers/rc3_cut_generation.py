@@ -41,6 +41,7 @@ from app.core import (
     rc3_visual_qa,
     rc4_cut_joins,
     rc4_first_frame_voice,
+    rc4_story_music,
     story_position,
     video_cut,
 )
@@ -366,6 +367,10 @@ async def process_rc3_cut(job_id: str) -> dict:
                 duration_sec=bed_duration,
                 muted=[item["shot_id"] in muted_ids for item in requested],
             )
+            if get_settings().rc4_story_music_enabled:
+                # Step 6 story audit, part 3: the track stops where the approved sound notes say it does.
+                music = dataclasses.replace(music, silent=[
+                    (gap["start"], gap["end"]) for gap in _silences(await runs.get_direction(*ids[:3]), requested, cut_clips)])
             music_doc = {
                 "trackId": music_request["track_id"],
                 "mutedShotIds": sorted(muted_ids),
@@ -568,6 +573,10 @@ async def process_rc3_cut(job_id: str) -> dict:
         }
         if music_doc:
             completed["music"] = music_doc
+        if get_settings().rc4_first_viewer_enabled:
+            # Step 6 story audit, part 4: where each shot is in the film, for what the first viewer says of it.
+            completed["timeline"] = [{"shotId": r["shot_id"], "sec": round(video_cut.effective_duration(c), 3)}
+                                     for r, c in zip(requested, cut_clips, strict=True)]
         await update_cut(completed)
         # #1105 R2: a finished cut no longer writes the project's finalVideoUrl; only a final approval does.
         if get_settings().rc3_carry_forward_enabled and get_settings().rc3_scene_graph_enabled:
@@ -1022,10 +1031,19 @@ async def _lay_sound(
     # speaks in it: nothing is laid over them a second time.
     native = {s: c for s, c in (clips_by_shot or {}).items() if c.get("audioSource") == rc3_native_audio.SOURCE_NATIVE}
     spoken = frozenset(s for s, c in native.items() if c.get("spokenLine") or c.get("lipsyncStatus"))
+    story_music = bed and get_settings().rc4_story_music_enabled
     try:
         layers: list[video_cut.SoundLayer] = []
         report: dict[str, Any] = {}
-        plan = rc3_sound_plan.sound_plan(await runs.get_direction(*ids[:3])) if (bed or vocal) else None
+        direction_doc = await runs.get_direction(*ids[:3]) if (bed or vocal) else None
+        plan = rc3_sound_plan.sound_plan(direction_doc) if (bed or vocal) else None
+        told: dict[str, Any] = {}
+        if story_music:
+            # Step 6 story audit, part 3: the music and its silences from the approved Direction.
+            run_doc = await _run_doc(runs, ids)
+            told = {"silent": _silences(direction_doc, requested, cut_clips), "pieces": rc4_story_music.pieces(
+                direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
+                [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips])}
         if vocal and plan:
             vocal_layers, vocal_report = await rc3_sound.lay_vocals(
                 job=job,
@@ -1042,9 +1060,9 @@ async def _lay_sound(
             layers.extend(vocal_layers)
             report["vocal"] = vocal_report
         if bed:
-            if not plan and not extra_layers and not layers:
+            if not plan and not extra_layers and not layers and not told.get("pieces"):
                 return {"mixed": False, "error": "no current scene graphs"}
-            if plan:
+            if plan or told.get("pieces"):
                 bed_layers, bed_report = await rc3_sound.lay_sound(
                     job=job,
                     project_id=job.project_id,
@@ -1058,9 +1076,12 @@ async def _lay_sound(
                     music=not music_bed,
                     own_effects=frozenset(native),
                     **({"bed_lead": rc3_sound_plan.BED_LEAD_SEC} if get_settings().rc4_scene_joins_enabled else {}),
+                    **told,
                 )
                 layers.extend(bed_layers)
                 report.update(bed_report)
+                if told.get("pieces") is not None and not music_bed:
+                    report["story"] = rc4_story_music.report(told["pieces"], told["silent"])
         layers = [*layers, *(extra_layers or [])]
         if not layers:
             return {**report, "mixed": False, "error": None}
@@ -1080,6 +1101,13 @@ async def _lay_sound(
     except Exception as exc:
         logger.warning(f"[RC3-CUT] {job.id} sound bed skipped: {exc}", exc_info=True)
         return {"mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _silences(direction_doc: dict[str, Any] | None, requested: list[dict[str, Any]],
+              cut_clips: list[video_cut.CutClip]) -> list[dict[str, Any]]:
+    """Where the approved sound notes say the music stops, in the cut's seconds."""
+    return rc4_story_music.silences(rc4_story_music.notes(direction_doc), [r["shot_id"] for r in requested],
+                                    [video_cut.effective_duration(c) for c in cut_clips])
 
 
 async def _with_space(

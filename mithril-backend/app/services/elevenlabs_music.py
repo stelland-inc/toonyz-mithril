@@ -19,13 +19,13 @@ MUSIC_TIMEOUT_SECONDS = 120.0
 MAX_ATTEMPTS = 2
 
 
-async def compose(prompt: str, length_sec: float, api_key: str) -> bytes:
-    """Compose a ``length_sec`` instrumental track from ``prompt``.
+async def compose(prompt: str, length_sec: float, api_key: str, composition_plan: dict | None = None) -> bytes:
+    """Compose a ``length_sec`` instrumental track from ``prompt``, or from its parts in ``composition_plan``.
 
     Raises:
         RuntimeError: on a non-2xx response, or when both attempts time out or fail to connect.
     """
-    body = compose_body(prompt, length_sec)
+    body = compose_body(prompt, length_sec, composition_plan)
     last = "no attempt"
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:

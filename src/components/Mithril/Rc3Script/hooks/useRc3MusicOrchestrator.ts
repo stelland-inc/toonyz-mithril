@@ -12,6 +12,8 @@ const isInFlight = (track: Rc3MusicTrack) => IN_FLIGHT.includes(track.status);
 /** One track to make: the timeline's current length in seconds (the backend rounds and clamps). */
 export interface Rc3MusicSubmitInput {
   lengthSec: number;
+  /** The timeline's clips in order: sent only while the music follows the story (`storyMusic`). */
+  shots?: { shotId: string; sec: number }[];
 }
 
 interface SubmitJobResponse {
