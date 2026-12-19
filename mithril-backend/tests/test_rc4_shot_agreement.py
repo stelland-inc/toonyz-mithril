@@ -181,6 +181,85 @@ def test_an_edit_on_the_page_is_the_shot_from_then_on_once():
     assert rc4_frame_words.with_edits(doc, {"storyboard": BOARD}) is doc
 
 
+# what happens during the shot is edited on the same card (owner, 2026-12-20)
+
+MOVING = told("SH1", entry="미나가 문 앞에 서 있다.", composition="허리 위.", focus="손.", acting=[(MINA, "손잡이를  쥔다."), (JUN, "고개를 돌린다.")],
+              exit_state="문이 열려 있다.", camera_movement="고정.")
+
+
+def card(doc, **extra):
+    return {"storyboard": rc4_frame_words.as_approved(BOARD, doc)[0], rc4_frame_words.MARK: rc4_frame_words.DIRECTION, **extra}
+
+
+def edited(doc, stored, **fields):
+    moves, records = rc4_frame_words.edit_movement(stored, doc, "SH1", fields)
+    return {**stored, rc4_frame_words.MOVEMENT: moves}, records
+
+
+@pytest.mark.parametrize("acting,exit_state", [
+    (["빈손으로 문을 민다.", "고개를 돌린다."], "문이 반쯤 열려 있다."),
+    (["Pushes the door with an empty hand.", "Turns away."], "The door stands half open."),
+])
+def test_what_happens_is_the_persons_words_in_the_clip_and_nothing_else_moves(acting, exit_state):
+    from app.core import rc4_clip_story
+
+    doc = document([MOVING], {})
+    stored, records = edited(doc, card(doc), acting=acting, exit_state=exit_state)
+    read = ag.loaded(doc, stored, KO)["direction"]["shots"][0]
+    assert [a["instruction"] for a in read["acting"]] == acting and read["exit_state"] == exit_state
+    assert [a["actor_ref"] for a in read["acting"]] == [MINA, JUN]
+    assert {k: v for k, v in read.items() if k not in ("acting", "exit_state")} == {k: v for k, v in MOVING.items() if k not in ("acting", "exit_state")}
+    assert doc["direction"]["shots"][0] == MOVING  # the approved Direction itself is never written
+    said = rc4_clip_story.block(ag.loaded(doc, stored, KO), "SH1", KO, {MINA: "Mina", JUN: "Jun"})
+    assert acting[0] in said and exit_state in said and "손잡이" not in said and "고정." in said
+    assert [(r["field"], r["before"]) for r in records] == [("acting", "손잡이를 쥔다.\n고개를 돌린다."), ("exit_state", "문이 열려 있다.")]
+
+
+def test_an_edit_of_what_happens_is_never_put_over_a_newer_direction():
+    doc = document([MOVING], {})
+    stored, _ = edited(doc, card(doc), acting=["뛴다.", "웃는다."], camera_movement="천천히 다가간다.")
+    newer = document([{**MOVING, "acting": [{"actor_ref": MINA, "instruction": "앉는다."}]}], {})
+    read = rc4_frame_words.with_edits(newer, {**card(newer), rc4_frame_words.MOVEMENT: stored[rc4_frame_words.MOVEMENT]})["direction"]["shots"][0]
+    assert [a["instruction"] for a in read["acting"]] == ["앉는다."] and read["camera_movement"] == "천천히 다가간다."
+
+
+def test_put_back_as_the_direction_has_it_is_no_edit_any_more():
+    doc = document([MOVING], {})
+    stored, _ = edited(doc, card(doc), exit_state="다르다.")
+    back, records = edited(doc, stored, exit_state="문이 열려 있다.")
+    assert back[rc4_frame_words.MOVEMENT] == {} and len(records) == 1 and rc4_frame_words.with_edits(doc, back) is doc
+    assert edited(doc, stored, exit_state=" 다르다. ")[1] == []  # nothing changed
+
+
+@pytest.mark.parametrize("fields,code", [
+    ({"acting": ["하나."]}, "empty_text"), ({"acting": ["하나.", "  "]}, "empty_text"), ({"acting": "하나."}, "empty_text"),
+    ({"exit_state": ""}, "empty_text"), ({"purpose": "x"}, "unknown_field"),
+])
+def test_words_that_cannot_be_the_shot_are_refused(fields, code):
+    doc = document([MOVING], {})
+    with pytest.raises(rc4_frame_words.rc3_storyboard.Rc3StoryboardEditError) as refused:
+        rc4_frame_words.edit_movement(card(doc), doc, "SH1", fields)
+    assert refused.value.code == code
+
+
+def test_a_card_without_the_directions_own_words_has_no_movement_to_edit():
+    doc = document([MOVING], {})
+    with pytest.raises(rc4_frame_words.rc3_storyboard.Rc3StoryboardEditError) as refused:
+        rc4_frame_words.edit_movement({"storyboard": BOARD}, doc, "SH1", {"exit_state": "x"})
+    assert refused.value.code == "unknown_field"
+
+
+def test_a_request_written_before_the_edit_is_known_to_be_older():
+    from app.core import rc3_video
+
+    doc = document([MOVING], {})
+    before = card(doc)
+    plan = {"framePrompts": rc3_video.plan_frame_prompts(before)}
+    stored, _ = edited(doc, before, acting=["뛴다.", "웃는다."], exit_state="끝.")
+    assert rc3_video.frame_text_changed(plan, before) == [] and rc3_video.frame_text_changed(plan, stored) == ["SH1"]
+    assert rc3_video.plan_frame_prompts(stored)["SH1"].endswith("\n\n뛴다.\n웃는다.\n끝.")  # as the page builds it
+
+
 # --- 4. a face the story hides -------------------------------------------------------------------------------------------
 
 

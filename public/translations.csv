@@ -7023,4 +7023,9 @@ rc4_agree_outfit_action,"3단계에서 잠잘 때의 옷차림을 추가한 뒤 
 rc4_agree_in_shots,(샷 {n}개),,({n} shots)
 rc4_agree_unchecked,샷을 확인하지 못해 승인하지 않았습니다. 다시 시도하세요.,,"The shots could not be checked, so nothing was approved. Try again."
 rc4_frame_words_sent,아래는 승인된 연출의 글입니다. 그림은 이 글 그대로 요청됩니다.,,These are the approved direction's own words. The picture is asked for in exactly these words.
+rc4_frame_movement_title,샷이 진행되는 동안,,What happens during the shot,,,,,,
+rc4_frame_movement_note,클립은 이 글대로 만들어집니다. 그림을 바꿨다면 움직임도 맞춰 주세요.,,The clip is made from these words. If you changed the picture - make the movement fit it too.,,,,,,
+rc4_frame_movement_acting,움직임,,Action,,,,,,
+rc4_frame_movement_end,샷의 끝,,How it ends,,,,,,
+rc4_frame_movement_camera,카메라 움직임,,Camera move,,,,,,
 rc4_frame_previous_wrong,"바로 앞 샷의 그림이 이야기와 달라 여기서 멈췄습니다. 비용은 들지 않았습니다. 앞 그림을 고치거나 다시 그린 뒤 남은 그림을 시작하세요.",,"Stopped here because the picture before it does not match the story. Nothing was charged. Correct or redraw that picture, then start the ones that are left."

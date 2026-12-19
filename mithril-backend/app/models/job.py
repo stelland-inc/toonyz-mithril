@@ -2025,8 +2025,9 @@ class Rc3DirectionEditResponse(BaseModel):
 class Rc3StoryboardEditRequest(BaseModel):
     """Edit one frame's text, or reset to the model's storyboard (#997 D2).
 
-    ``fields`` may hold ``start_state`` and ``visual_instruction``; the core refuses any
-    other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``; ``reset="all"``
+    ``fields`` may hold ``start_state`` and ``visual_instruction``, and, where the frames show the
+    Direction's own words, ``acting`` (one text per acting entry), ``exit_state`` and ``camera_movement``;
+    the core refuses any other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``; ``reset="all"``
     needs none. ``base_digest`` is the optimistic lock.
     """
 

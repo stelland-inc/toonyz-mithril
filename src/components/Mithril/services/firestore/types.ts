@@ -3939,13 +3939,23 @@ export interface Rc3StoryboardFrame {
 /** The two frame text fields the PD may edit (#997 D2). */
 export type Rc3FrameTextField = 'start_state' | 'visual_instruction';
 
+/** What happens after the first picture, edited on the same card where the frames carry the Direction's own words. */
+export type Rc3MovementField = 'acting' | 'exit_state' | 'camera_movement';
+
+/** A person's words (`now`) in place of the Direction's (`of`). `acting` has one text per acting entry of the shot. */
+export interface Rc3FrameMovement {
+  acting?: { of: string[]; now: string[] };
+  exit_state?: { of: string; now: string };
+  camera_movement?: { of: string; now: string };
+}
+
 /** One PD edit to a storyboard frame (#997). One record per changed field; a reset is one record. */
 export interface Rc3StoryboardEdit {
   kind: 'edit' | 'reset_shot' | 'reset_all';
   /** Null for `reset_all`. */
   shotId: string | null;
   /** Null on a reset. */
-  field: Rc3FrameTextField | null;
+  field: Rc3FrameTextField | Rc3MovementField | null;
   before: string | null;
   after: string | null;
   reason: string | null;
@@ -4034,6 +4044,8 @@ export interface Rc3Storyboard {
    */
   /** `direction`: the frames carry the approved Direction's own words, which are what the pictures are asked for. */
   frameWords?: 'direction' | null;
+  /** `{[shotId]: …}`: what a person wrote of what happens during a shot. Outside `storyboard`, inside its digest. */
+  frameMovement?: Record<string, Rc3FrameMovement> | null;
   textSourceKo?: Record<string, { start_state?: string; visual_instruction?: string }>;
   calls: Rc3StoryboardCall[];
   error: { stage: string | null; message: string } | null;

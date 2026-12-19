@@ -68,11 +68,12 @@ import { Rc3LanguageFlag, Rc3ReadingText, Rc3ShowOriginalToggle } from "./Rc3Rea
 import { VisualQaLine } from "./VisualQaLine";
 import { VisualFactsLine } from "./VisualFactsLine";
 import { QualityReportLine } from "./QualityReportLine";
-import { frameDiffersFromModel, isRc3StoryboardEditable } from "../utils/storyboard";
+import { frameDiffersFromModel, isRc3StoryboardEditable, shotMovement } from "../utils/storyboard";
 import {
   StoryboardEditErrors,
   StoryboardEditLog,
   StoryboardFrameEditor,
+  FrameMovement,
   StoryboardFrameOriginal,
   type Rc3StoryboardEditApi,
 } from "./StoryboardFrameEditor";
@@ -277,6 +278,7 @@ function FrameCard({
   const imageLabels = frame ? frameApprovalLabels(frame, approved) : null;
   const imageKnown = Boolean(imageLabels && imageLabels.approved !== null && imageLabels.current !== null);
   const edited = frameDiffersFromModel(storyboard, shotId);
+  const movement = shotMovement(storyboard, shot);
   const reasons = shotReasons?.reasons ?? [];
   // #1120: approved, but with a reason its approval did not accept, so the video plan will refuse it.
   const lookAgain = approved && needsLook(shotReasons);
@@ -585,6 +587,9 @@ function FrameCard({
           <StoryboardFrameEditor
             frame={storyboardFrame}
             sourceKo={storyboard.textSourceKo?.[shotId]}
+            movement={movement}
+            acting={shot?.acting}
+            nameOf={nameOf}
             edit={edit}
             onClose={() => setEditing(false)}
           />
@@ -619,6 +624,7 @@ function FrameCard({
                 />
               </dd>
             </div>
+            {movement && <FrameMovement movement={movement} acting={shot?.acting ?? []} nameOf={nameOf} shotId={shotId} />}
           </dl>
         )}
 

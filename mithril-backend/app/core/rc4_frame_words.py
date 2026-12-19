@@ -7,18 +7,26 @@ was added to the request beside the Direction's words it had just changed, so th
 
 ``as_approved`` puts the approved words on the frames themselves (the retelling is kept aside, ``retold``). ``with_edits``
 puts a person's edit of them back onto the loaded Direction's shot (never stored), so the camera, the doors, who is in the
-picture, the request, its check and the clip all read the words on the page, once. Pure.
+picture, the request, its check and the clip all read the words on the page, once.
+
+What happens after the first picture (each person's acting, how the shot ends, the camera's move) is edited on the same card
+(owner, 2026-12-20: a picture put right still had a clip that told the old movement). It is kept beside the digested frames, in
+``MOVEMENT``, with the Direction's words it replaces, so it is never put over other words than those a person saw. Pure.
 """
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
-from app.core import rc3_step4_words
+from app.core import rc3_step4_words, rc3_storyboard
 
 MARK = "frameWords"  # on a storyboard whose frames carry the approved words
 DIRECTION = "direction"
 FIELDS = ("start_state", "visual_instruction")
+MOVEMENT = "frameMovement"  # on the storyboard: {shot_id: {field: {"of": the Direction's words, "now": a person's}}}
+ACTING = "acting"  # one text per acting entry of the shot, in the Direction's order
+MOVES = (ACTING, "exit_state", "camera_movement")
 
 
 def _one_line(text: Any) -> str:
@@ -67,7 +75,73 @@ def with_edits(direction_doc: dict[str, Any] | None, storyboard_doc: dict[str, A
                 new["entry_state"] = _one_line(frame["start_state"])
             if _one_line(frame.get("visual_instruction")) not in ("", _one_line(words["visual_instruction"])):
                 new["composition"], new["focus"] = _one_line(frame["visual_instruction"]), ""
+            new = _moved(new, ((storyboard_doc or {}).get(MOVEMENT) or {}).get(str(shot.get("shot_id"))))
             changed = changed or new != shot
             shot = new
         shots.append(shot)
     return {**direction_doc, "direction": {**direction, "shots": shots}} if changed else direction_doc
+
+
+# --- what happens during the shot ------------------------------------------------------------------------------------------
+
+
+def movement_of(shot: dict[str, Any] | None) -> dict[str, Any]:
+    """The Direction's own words for what happens during the shot, by field; a field it leaves empty is not there."""
+    shot = shot or {}
+    acts = [_one_line(a.get("instruction")) for a in shot.get(ACTING) or [] if isinstance(a, dict)]
+    said = {ACTING: acts if acts and all(acts) and len(acts) == len(shot.get(ACTING) or []) else None,
+            **{f: _one_line(shot.get(f)) for f in MOVES if f != ACTING}}
+    return {k: v for k, v in said.items() if v}
+
+
+def _moved(shot: dict[str, Any], edits: Any) -> dict[str, Any]:
+    """The shot with a person's movement in place of the very words it was written over; after a new Direction, untouched."""
+    if not isinstance(edits, dict):
+        return shot
+    own, new = movement_of(shot), dict(shot)
+    for field in MOVES:
+        edit = edits.get(field)
+        if not isinstance(edit, dict) or field not in own or edit.get("of") != own[field]:
+            continue
+        if field == ACTING:
+            new[ACTING] = [{**a, "instruction": t} for a, t in zip(shot[ACTING], edit["now"], strict=True)]
+        else:
+            new[field] = edit["now"]
+    return new
+
+
+def edit_movement(storyboard_doc: dict[str, Any], direction_doc: dict[str, Any] | None, shot_id: str,
+                  fields: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """``(the storyboard's movement edits, one record per changed field)``. Words put back as the Direction has them are no
+    edit any more. Raises ``Rc3StoryboardEditError``: ``unknown_field`` (also where the page does not show the Direction's own
+    words, or the Direction has none), ``shot_not_found``, ``empty_text``."""
+    refused = rc3_storyboard.Rc3StoryboardEditError
+    rc3_storyboard._find_frame(storyboard_doc.get("storyboard") or {}, shot_id)
+    own = movement_of(rc3_step4_words.shot_of(direction_doc, shot_id)) if shown(storyboard_doc) else {}
+    unknown = sorted(set(fields) - set(own))
+    if unknown:
+        raise refused("unknown_field", ", ".join(unknown))
+    every = copy.deepcopy(storyboard_doc.get(MOVEMENT) or {})
+    mine, records = dict(every.get(shot_id) or {}), []
+    for field in MOVES:
+        if field not in fields:
+            continue
+        texts = fields[field] if field == ACTING else [fields[field]]
+        if (not isinstance(texts, list) or not all(isinstance(t, str) and t.strip() for t in texts)
+                or (field == ACTING and len(texts) != len(own[ACTING]))):
+            raise refused("empty_text", field)
+        now = [_one_line(t) for t in texts] if field == ACTING else _one_line(texts[0])
+        stored = mine.get(field) or {}
+        was = stored["now"] if stored.get("of") == own[field] else own[field]
+        if now == was:
+            continue
+        records.append({"kind": "edit", "shotId": shot_id, "field": field, "before": _told(was), "after": _told(now)})
+        mine.pop(field, None)
+        if now != own[field]:
+            mine[field] = {"of": own[field], "now": now}
+    every.pop(shot_id, None)
+    return {**every, **({shot_id: mine} if mine else {})}, records
+
+
+def _told(value: Any) -> str:
+    return "\n".join(value) if isinstance(value, list) else str(value)

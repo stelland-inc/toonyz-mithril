@@ -29,6 +29,7 @@ import type {
   Rc3Direction,
   Rc3FinalApprovalHead,
   Rc3Frame,
+  Rc3FrameMovement,
   Rc3LineDirection,
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
@@ -1593,8 +1594,14 @@ export function rc3FrameTextChanged(plan: Rc3VideoPlan, storyboard: Rc3Storyboar
   const pinned = plan.framePrompts;
   if (!pinned) return [];
   return (storyboard.storyboard?.frames ?? [])
-    .filter((f) => pinned[f.shot_id] !== rc3FramePrompt(f))
+    .filter((f) => pinned[f.shot_id] !== [rc3FramePrompt(f), ...rc3MovementText(storyboard.frameMovement?.[f.shot_id])].join('\n\n'))
     .map((f) => f.shot_id);
+}
+
+/** A person's words for what happens during a shot, as one text (none: empty). Mirrors the backend's `_moves_text`. */
+function rc3MovementText(edits: Rc3FrameMovement | undefined): string[] {
+  const said = [edits?.acting?.now, edits?.exit_state?.now, edits?.camera_movement?.now].filter((x) => x !== undefined);
+  return said.length > 0 ? [said.flat().join('\n')] : [];
 }
 
 /**

@@ -700,6 +700,58 @@ async def test_reset_all_and_shot_restore_the_model_storyboard(edit_env):
     assert edit_env.calls[-1][5] == E_STORYBOARD and edit_env.calls[-1][7][0]["kind"] == "reset_shot"
 
 
+# --- what happens during the shot, edited on the same card (owner, 2026-12-20) ---
+
+
+def _moving_env(env):
+    shot = next(s for s in env.direction["direction"]["shots"] if s["shot_id"] == FIRST)
+    shot.update(entry_state="She sleeps.", composition="From above.", focus="Her face.", exit_state="She sits up.",
+                acting=[{"actor_ref": "C_X", "beat_id": "b", "instruction": "Grips the phone."}])
+    env.doc["frameWords"] = "direction"
+    return env
+
+
+@pytest.mark.asyncio
+async def test_what_happens_is_stored_beside_the_frames_and_inside_the_digest(edit_env):
+    env = _moving_env(edit_env)
+    moved = {"acting": ["Wakes and reaches for the phone beside her."]}
+    response = await route.edit_rc3_storyboard(_edit_request(env, fields=moved), USER)
+    stored = env.kwargs["movement"]
+    assert stored == {FIRST: {"acting": {"of": ["Grips the phone."], "now": moved["acting"]}}}
+    assert env.calls[-1][5] == E_STORYBOARD and response.edits_appended == 1
+    assert response.storyboard_digest == sb_core.storyboard_digest(E_STORYBOARD, stored) != env.doc["storyboardDigest"]
+
+    env.doc.update(frameMovement=stored, storyboardDigest=response.storyboard_digest)
+    again = await route.edit_rc3_storyboard(_edit_request(env), USER)  # another field: the movement stays, in the digest too
+    assert "movement" not in env.kwargs and again.storyboard_digest == sb_core.storyboard_digest(env.calls[-1][5], stored)
+
+    await route.edit_rc3_storyboard(_edit_request(env, reset="shot", fields=None), USER)
+    assert env.kwargs["movement"] == {} and env.calls[-1][7][0]["kind"] == "reset_shot"
+    assert env.calls[-1][6] == sb_core.storyboard_digest(E_STORYBOARD)
+    await route.edit_rc3_storyboard(_edit_request(env, reset="all", shot_id=None, fields=None), USER)
+    assert env.kwargs["movement"] == {} and env.calls[-1][7][0]["kind"] == "reset_all"
+
+
+@pytest.mark.asyncio
+async def test_both_kinds_of_words_are_saved_in_one_press(edit_env):
+    env = _moving_env(edit_env)
+    same = env.doc["storyboard"]["frames"][0]["start_state"]
+    await route.edit_rc3_storyboard(_edit_request(env, fields={"start_state": "N.", "exit_state": "She stands."}), USER)
+    assert [r["field"] for r in env.calls[-1][7]] == ["start_state", "exit_state"]
+    assert env.kwargs["source_ko_change"]["fields"] == {"start_state": "N."}
+    await route.edit_rc3_storyboard(_edit_request(env, fields={"start_state": same, "exit_state": "She stands."}), USER)
+    assert [r["field"] for r in env.calls[-1][7]] == ["exit_state"]
+
+
+@pytest.mark.asyncio
+async def test_what_happens_is_refused_as_any_other_words_are(edit_env):
+    assert (await _refusal(edit_env, fields={"acting": ["x"]})).detail["code"] == "unknown_field"  # a retelling's card
+    env = _moving_env(edit_env)
+    assert (await _refusal(env, fields={"acting": [" "]})).detail["code"] == "empty_text"
+    assert (await _refusal(env, fields={"exit_state": "She sits up."})).detail["code"] == "nothing_to_change"
+    assert env.calls == []
+
+
 # --- service transaction (fake Firestore) ---
 
 
@@ -756,6 +808,7 @@ async def _apply(service, env, **overrides):
     return await service.apply_storyboard_edit(
         "p", "r", "d", "s", args["base_digest"], args["new_storyboard"], args["new_digest"],
         args["records"], args["editor"], args["reason"], source_ko_change=source_ko_change,
+        **({"movement": args["movement"]} if "movement" in args else {}),
     )
 
 
@@ -782,6 +835,18 @@ async def test_service_writes_storyboard_digest_log_and_model_copy_once_never_ap
     txn.updates.clear()
     await _apply(service, env)
     assert "modelStoryboard" not in txn.updates[0][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("movement", [None, {}, {"SH1": {"exit_state": {"of": "a", "now": "b"}}}])
+async def test_service_writes_what_happens_during_the_shots_only_when_it_changed(monkeypatch, movement):
+    env = _EditService()
+    service, txn = _txn_service(monkeypatch, env)
+    await _apply(service, env, **({} if movement is None else {"movement": movement}))
+    fields = txn.updates[0][1]
+    assert ("frameMovement" in fields) is (movement is not None)
+    if movement is not None:
+        assert fields["frameMovement"] == (movement or fs.firestore.DELETE_FIELD)
 
 
 @pytest.mark.asyncio
