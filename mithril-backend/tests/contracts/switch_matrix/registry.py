@@ -521,6 +521,15 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_end_picture_enabled", "C", "Step 6 story audit: where somebody comes in during a shot or stops a door in it, the "
       "picture the approved ending describes is drawn and checked first and sent as the clip's last frame (acts only with "
       "rc4_story_in_clips_enabled and rc3_first_frame_mode_enabled)"),
+    S("rc4_close_look_enabled", "C", "Step 6 story audit: a drawn keyframe and a clip's last picture are looked at enlarged where "
+      "hands are and where solid things meet, and what is drawn wrong is put right in the same picture",
+      # It adds one sentence on hands to the keyframe's request, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_clip_joins_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_story_in_clips_enabled",
+                 "rc4_visual_facts_enabled")),
     S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
       "together whatever the scene number, and the finished clip is compared with the one before",
       needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled"),

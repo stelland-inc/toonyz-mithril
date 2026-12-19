@@ -100,7 +100,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_approved_acting.py::questions": (V2, "sg", "names_for_shot, dispatched, and what _names gives"),
     C + "rc4_approved_acting.py::opening_words": (V2, "calls", "what later and names_of_items give (2026-12-19)"),
     C + "rc4_clip_story.py::names_of_items": (V2, "calls", "what _props_held gives"),
-    C + "rc4_end_picture.py::prompt": (V2, "calls", "what stopped_doors gives"),
+    C + "rc4_end_picture.py::prompt": (V2, "calls", "what must_be gives"),
+    C + "rc4_end_picture.py::must_be": (V2, "calls", "what stopped_doors gives"),
     C + "rc3_duration.py::something_happens": (V2, "sg", "walk, dispatched: whether the shot leaves things as it found them"),
     C + "rc4_object_look.py::sheet_of": (V2, "sg", "names_for_shot, dispatched, and what _props_held gives (2026-12-19)"),
     C + "rc4_object_look.py::shown_in": (V2, "sg", "walk, dispatched: who holds the thing when each shot opens"),
@@ -670,6 +671,8 @@ EXERCISERS = {
     C + "rc4_approved_acting.py::questions": lambda e: [rc4_approved_acting.questions([], _told(e), sid) for sid in e.shots],
     C + "rc4_approved_acting.py::opening_words": lambda e: [rc4_approved_acting.opening_words(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::names_of_items": lambda e: [rc4_clip_story.names_of_items(_told(e), sid) for sid in e.shots],
+    C + "rc4_end_picture.py::must_be":
+        lambda e: [rc4_end_picture.must_be(_told(e), sid, [f"Door: {rc4_clip_story.NEVER_SHUT}."]) for sid in e.shots],
     C + "rc4_end_picture.py::prompt":
         lambda e: [rc4_end_picture.prompt(_told(e), sid, names={}, said={}, found={"people": [], "items": []}, beyond={},
                                           doors=[f"Door: {rc4_clip_story.NEVER_SHUT}."], look=None) for sid in e.shots],
@@ -731,6 +734,7 @@ EXPECTED = {
     C + "rc4_approved_acting.py::opening_words": {"walk"},
     C + "rc4_clip_story.py::names_of_items": {"walk"},
     C + "rc4_end_picture.py::prompt": {"walk"},
+    C + "rc4_end_picture.py::must_be": {"walk"},
     C + "rc3_duration.py::something_happens": {"walk"},
     C + "rc4_object_look.py::sheet_of": {"walk", "names_for_shot"},
     C + "rc4_object_look.py::shown_in": {"walk"},

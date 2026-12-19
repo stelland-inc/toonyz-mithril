@@ -1819,6 +1819,11 @@ class Settings(BaseSettings):
     # the clip's last frame. One that does not show the ending stops the clip before it is rendered. Needs the switch above
     # and rc3_first_frame_mode_enabled. Off: byte-identical (tests/test_rc4_end_picture.py).
     rc4_end_picture_enabled: bool = False
+    # The close look (app/core/rc4_close_look.py): a drawn keyframe and a clip's last picture are looked at where hands are
+    # and where solid things meet, enlarged (one small call and one Gemini 4 Neon call), and what is drawn wrong is put right
+    # in that same picture, at most twice (one image call each, looked at again). A last picture still wrong stops its clip. Off:
+    # byte-identical (tests/test_rc4_close_look.py).
+    rc4_close_look_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,

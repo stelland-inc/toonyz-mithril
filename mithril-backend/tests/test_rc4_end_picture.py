@@ -123,7 +123,7 @@ def test_the_request_holds_the_approved_words_the_side_and_what_was_wrong():
         d, "SH1", names=EN, said=KO, found=found, beyond=side, doors=doors, look=None, wrong=["keep a gap"])
     asked = ep.questions(d, "SH1", found, side, doors)
     assert [(q["kind"], q["expect"]) for q in asked] == [
-        ("end_ending", "yes"), ("end_place", "yes"), ("end_side", "yes"), ("end_shut", "no"), ("end_touch", "yes")]
+        ("end_ending", "yes"), ("end_place", "yes"), ("end_side", "yes"), ("end_shut", "no")]
     clip = cs.what_must_happen(d, "SH1", found, side, doors, place=True)
     assert [(q["kind"], q["expect"]) for q in clip] == [
         ("door_shut", "no"), ("only_touch", "no"), ("comes_from", "yes"), ("ending", "yes"), ("place_stays", "yes")]

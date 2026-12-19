@@ -18,14 +18,13 @@ from app.prompts.rc3_performance_lexicon import NUANCES, describe
 from app.services import rc3_neighbours as nb
 from app.workers.handlers import rc3_clip_generation as clip_handler
 from app.workers.handlers import rc3_frame_generation as frame_handler
-from app.workers.handlers import rc4_end_picture as end_handler
 from tests import test_rc3_clip_handler as clip_tests
 from tests import test_rc3_neighbour_redraw as redraw
 from tests.test_rc3_duration import _glance_doc, say, script
 from tests.test_rc3_frame_handler import env  # noqa: F401 - a fixture
 from tests.test_rc3_frame_prompt import _compile
 from tests.test_rc4_clip_story import EN, KO, TAKES_OUT, _clip_env, doc, shot
-from tests.test_rc4_end_picture import make, png, studio  # noqa: F401 - a fixture
+from tests.test_rc4_end_picture import make, studio  # noqa: F401 - a fixture
 
 LAMP = "an old flashlight"
 
@@ -326,19 +325,11 @@ def test_a_door_is_followed_through_the_clip_and_nothing_of_its_way_is_said_of_a
     kinds = {q["kind"]: q for q in cs.what_must_happen(d, "SH1", nothing, {}, doors)}
     assert kinds["door_turns_back"]["expect"] == "no" and "Follow the Iron Door through" in kinds["door_turns_back"]["question"]
     text = ep.prompt(d, "SH1", names=EN, said=KO, found=nothing, beyond={}, doors=doors, look=None)
-    assert way not in text and doors[0] in text and cs.SOLID in text and "whole flat board" not in text  # nobody stops it
+    assert way not in text and doors[0] in text and cs.SOLID in text and "free edge" not in text  # nobody stops it
 
 
-def test_what_stops_a_door_stands_whole_in_its_gap(monkeypatch):
+def test_what_stops_a_door_leaves_its_edge_whole(monkeypatch):
     monkeypatch.setattr(cs, "stopped_doors", lambda *a: ["o1"])
     d, nothing = doc(shot(exit_state="문이 멈춘다.")), {"people": [], "items": []}
     text = ep.prompt(d, "SH1", names=EN, said=KO, found=nothing, beyond={}, doors=[f"Iron Door: {cs.NEVER_SHUT}: a gap."], look=None)
-    assert "What stops the Iron Door stands whole in the gap" in text
-    touch = ep.questions(d, "SH1", nothing, {}, [])[-1]
-    assert (touch["kind"], touch["expect"]) == ("end_touch", "yes") and "only touch" in touch["question"]
-
-
-def test_the_check_sees_the_picture_enlarged_too():
-    parts = end_handler.close_ups(png("red"))
-    assert [name for name, _ in parts] == [ep.CLOSE_UP.format(n=n) for n in (1, 2, 3, 4)]
-    assert end_handler.close_ups(b"no picture") == []
+    assert "the free edge of the Iron Door runs straight and unbroken down to its bottom corner" in text

@@ -51,6 +51,7 @@ from app.core import (
     rc4_approved_acting,
     rc4_background,
     rc4_clip_story,
+    rc4_close_look,
     rc4_fact_gate,
     rc4_place_names,
     rc4_identity_drift,
@@ -78,6 +79,7 @@ from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
 from app.core import rc4_approved_look as rc4_approved_look_core
 from app.core import rc4_record_names
+from app.workers.handlers import rc4_close_look as rc4_close_look_handler
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_age_variants as rc4_age_variants_service
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
@@ -1257,6 +1259,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 sent_prompt = f"{moment}\n\n{sent_prompt}"
         if not_yet := rc4_clip_story.left_for_later(comes_later):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{not_yet}"
+        if settings.rc4_close_look_enabled and (cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id)):
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc4_close_look.HANDS}"
         # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
         names = provider_text.names_for(
             await runs.get_run(project_id, run_id),
@@ -1391,6 +1395,12 @@ async def process_rc3_frame(job_id: str) -> dict:
             image_bytes, _ = repair_image_to_aspect_ratio(image_bytes, aspect_ratio)
         except Exception:
             logger.warning(f"[RC3-FRAME] {job_id} aspect-ratio repair failed", exc_info=True)
+        close = None
+        if settings.rc4_close_look_enabled:
+            # Hands and the spots where things meet, enlarged, and put right once, before the picture is stored.
+            image_bytes, close = await rc4_close_look_handler.mended(
+                job, image_bytes, aspect=aspect_ratio, s3_prefix=f"rc3/{project_id}/{run_id}/qa", name=f"close_{shot_id}_{job_id}",
+                must=rc4_close_look.hands_named(direction_doc, shot_id))
 
         image_key = (
             f"rc3/{project_id}/{run_id}/storyboard/{storyboard_id}/frames/{shot_id}/{job_id}.png"
@@ -1488,7 +1498,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
-                "costUsd": call["costUsd"],
+                "costUsd": call["costUsd"] if close is None else round((call["costUsd"] or 0) + close["costUsd"], 6),
+                **({"closeLook": close} if close is not None else {}),
                 "imageCall": call,
                 "latencyMs": latency_ms,
                 "error": None,
@@ -1529,7 +1540,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
-                handoff_facts=carry,
+                handoff_facts=carry, **({"close": close} if close is not None else {}),
                 **({"world_questions": [*world["questions"], *background]} if world and world["ok"] else {}),
                 **({"earlier_view": earlier_view[1]} if earlier_view and any(
                     rc4_background.EARLIER in q["question"] for q in background) else {}),
@@ -1760,6 +1771,7 @@ async def _check_frame(
     unseen: list[str] | None = None,
     words: dict[str, Any] | None = None,
     earlier_view: bytes | None = None,
+    close: dict[str, Any] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
@@ -1824,6 +1836,7 @@ async def _check_frame(
             file_name=f"keyframe_{shot_id}_{job.id}.json",
             **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
+        result = rc4_close_look.with_findings(result, close)
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)
     except Exception:

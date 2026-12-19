@@ -15,7 +15,7 @@ import hashlib
 import json
 from typing import Any
 
-from app.core import rc3_step4_words, rc4_clip_story, rc4_object_look
+from app.core import rc3_step4_words, rc4_clip_story, rc4_close_look, rc4_object_look
 
 VERSION = "rc4.endpicture.v1"
 WRONG = "END_PICTURE_WRONG"
@@ -25,7 +25,6 @@ LAST_FRAME_LINE = ("The second picture given is the clip's last frame: end exact
                    "comes from the STORY, once and in its order, and passes through nothing that contradicts either picture.")
 ONE_THING = ("{names}, which comes into view during the clip, is the very thing of that last frame from the first moment any of it shows: "
              "its back, its edges and its front have the same colours and material. No other one is seen before it.")
-CLOSE_UP = "enlarged part {n} of 4 of the checked picture"  # what the check sees beside it, to look at where things touch
 HELD = ("This shot ends on something that words alone did not bring about in a clip, so its last picture was drawn first, and it "
         "does not show the approved ending ({why}). No clip was rendered. Make the clip again to draw that picture anew.")
 FAILED = "The last picture of this clip could not be drawn ({why}). No clip was rendered; make the clip again."
@@ -69,10 +68,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
     out += [line for line in doors if rc4_clip_story.ONE_WAY not in line]  # how it moves is nothing a picture shows
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
-    stopped = [_door_name(line) for line in doors if rc4_clip_story.NEVER_SHUT in line] if rc4_clip_story.stopped_doors(
-        direction_doc, shot_id) else []
-    out += [f"What stops {door} stands whole in the gap between the door's free edge and the frame. The door is one whole flat board down to "
-            "its corner, and its edge rests against the side of what stops it, as the words above say." for door in stopped]
+    out += [f"It must be so, whatever else is drawn: {m}." for m in must_be(direction_doc, shot_id, doors)]
     out.append(rc4_clip_story.SOLID)
     if look:
         out.append(f"{look}\nOnly the part of a person that this framing holds is drawn.")
@@ -80,6 +76,11 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
         out.append("THE LAST TRY WAS WRONG. Put this right: " + "; ".join(wrong) + ".")
     out.append("Nothing else has changed. One single picture: no second panel, no arrow, no lettering.")
     return "\n".join(out)
+
+
+def must_be(direction_doc: dict[str, Any] | None, shot_id: str, doors: list[str]) -> list[str]:
+    """What must be so of a door somebody stops: how its edge and what stops it meet (the request and the close look)."""
+    return rc4_close_look.stopped(doors, bool(rc4_clip_story.stopped_doors(direction_doc, shot_id)))
 
 
 def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
@@ -110,16 +111,8 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
         if rc4_clip_story.NEVER_SHUT in line:
             door = the(line.split(":")[0])
             out.append(ask("end_shut", f"Is {door} fully shut in its frame, with no gap?", "no", f"{door} is not shut: what stops it keeps a gap open"))
-    out.append(ask("end_touch", "Look closely, also at the enlarged parts, at every spot where two solid things meet (a door and what stops it, a hand "
-                   "and what it holds, a foot and the floor). Do they only touch, each with its whole outline? (Answer no when one cuts into, "
-                   "melts into or passes through the other, or when an edge, a corner or a piece of one is missing there. "
-                   "A hand in a bag, a key in its lock, or what the moment above puts into something is right.)", "yes",
-                   "where two solid things meet they only touch: each keeps its whole outline, and nothing is cut away or passes into the other"))
     return [{"id": f"q{i + 1}", **q} for i, q in enumerate(out)]
 
-
-def _door_name(line: str) -> str:
-    return rc4_clip_story._the(line.split(":")[0])
 
 
 def digest(first_picture: str, text: str, references: list[str]) -> str:
