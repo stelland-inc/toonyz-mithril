@@ -1822,6 +1822,32 @@ def item_labels(references: list[dict[str, Any]], labels: list[str], spec: dict[
             if r.get("assetId") in said else label for r, label in zip(refs, labels, strict=False)]
 
 
+def entered_text(text: str, record: dict[str, Any], plan: dict[str, Any]) -> str:
+    """The storyboard's prose or STAGING for a camera standing in an open doorway (``in_doorway``): both still asked to
+    show the door that WORLD says is beside the camera. Sentences about the door or the near room go, unless they say
+    what someone does; who faces the door faces the camera. Any other camera: the text as it is."""
+    if not text or not in_doorway(record, plan):
+        return text
+    near = plan["camera"]["room"]
+    doors = [str(o["label"]) for k in plan.get("doors") or {} if (o := _opening_for(record, k) or {}).get("label")
+             and near in (o.get("rooms") or [])]
+    room = next((str(r.get("label") or "") for r in record.get("rooms") or [] if r.get("roomId") == near), "")
+    people = [str(p["name"]) for p in (plan.get("placed") or {}).values() if p.get("name")]
+    for door in doors:
+        text = text.replace(f"facing {door}", "facing the camera, which stands in the doorway")
+    out = []
+    for line in text.split("\n"):
+        if line.startswith("Place:"):  # where they stand, the hour and the light
+            out.append(line)
+            continue
+        kept = [x for x in re.split(r"(?<=[.!?])\s+", line)
+                if x.startswith("Over the shot") or "STAGING" in x or not (any(n and n in x for n in (*doors, room))
+                        or (re.search(r"\bdoor\b", x, re.I) and not any(n in x for n in people)))]
+        if kept or not line.strip():
+            out.append(" ".join(kept))
+    return "\n".join(out)
+
+
 def world_rule(guide_sent: bool) -> str:
     """``WORLD_RULE`` for what this request sends: without a layout guide among its pictures, the rule names none (a
     model told to follow a picture it was not given fills the gap itself)."""

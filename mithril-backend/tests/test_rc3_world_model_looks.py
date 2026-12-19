@@ -222,6 +222,15 @@ def test_a_camera_in_the_open_doorway_is_told_only_the_room_it_looks_into():
     assert not any(d in words["sees"] for d in doors)
     assert wm.in_doorway(rec, {**plan, "doors": {k: "ajar" for k in plan["doors"]}}) is None
     assert wm.in_doorway({**rec, "madeBy": "someone"}, plan) is None
+    # the prose and STAGING ask for no door either; who faces it faces the camera, and the place's light stays
+    door, who = doors[0], plan["placed"]["CN"]["name"]
+    text = (f"Seen through the open {door} at {who}. {who} holds her phone. The open {door} is visible. The door is open. "
+            f"{who} waits by the door.\n\nPlace: inside the door; morning.\n{door} is open at the start.\n"
+            f"In frame: {who}, facing {door}, standing.")
+    assert wm.entered_text(text, rec, plan) == (
+        f"{who} holds her phone. {who} waits by the door.\n\nPlace: inside the door; morning.\n"
+        f"In frame: {who}, facing the camera, which stands in the doorway, standing.")
+    assert wm.entered_text(text, rec, {**plan, "doors": {k: "ajar" for k in plan["doors"]}}) == text
 
 
 def test_a_planned_frame_says_where_it_cuts_what_they_carry_and_what_each_item_picture_is():

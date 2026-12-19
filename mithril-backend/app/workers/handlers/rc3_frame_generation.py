@@ -958,6 +958,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         plan_on = bool(settings.rc3_place_plan_enabled and world and world["ok"] and world.get("planned"))
         if plan_on and staging:
             staging = rc3_world_model.without_through(staging)
+        if plan_on and world.get("planRecord"):
+            # A camera in an open doorway: the prose and STAGING ask for no door either (WORLD says it is beside it).
+            body = rc3_world_model.entered_text(body, world["planRecord"], world["plan"])
+            staging = rc3_world_model.entered_text(staging, world["planRecord"], world["plan"]) if staging else staging
         if consistency:
             # Who looks how and where it happens come first. The storyboard text loses its ids at the
             # provider-text boundary below, in every mode.
