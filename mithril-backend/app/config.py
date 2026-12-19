@@ -1804,9 +1804,49 @@ class Settings(BaseSettings):
     # the picture approved for this shot (the same limit as the opening check, 0.5); else on the approved picture. Changes
     # the owner's decision of 2026-12-15 (CC-13 Q3), so it needs the owner's yes. ffmpeg only, $0.
     rc4_chain_match_enabled: bool = False
+    # Step 6 story audit (2026-12-19), part 1 (app/core/rc4_clip_story.py): a clip is asked for in the approved Direction's
+    # own words (how it opens, what each person does in order, how it ends, its camera, its sound, the effect of a moment
+    # that must land); 06's text stays beside them as the English telling, and 06 is told to leave nothing out
+    # (app/prompts/rc4_clip_story.py). Staging's notes about the opening are put right where the words say otherwise. A
+    # clip whose approved picture already shows what only comes in during the shot is held before it is paid for, and
+    # Step 5 leaves that out of a new picture. A door that moves in the clip is told the edge it hangs on and the side it
+    # opens to, from its approved place, and whether it is ever shut. What the clip's check finds is asked once more on the
+    # escalation model, and left out when that does not see it (one more call for a clip with a finding). Off:
+    # byte-identical (tests/test_rc4_clip_story.py).
+    rc4_story_in_clips_enabled: bool = False
+    # ... and where somebody comes in during a shot, or a door is stopped in it, the picture the approved ending describes is
+    # drawn first (app/core/rc4_end_picture.py: one image call and one Gemini 4 Neon check, at most two of each), and sent as
+    # the clip's last frame. One that does not show the ending stops the clip before it is rendered. Needs the switch above
+    # and rc3_first_frame_mode_enabled. Off: byte-identical (tests/test_rc4_end_picture.py).
+    rc4_end_picture_enabled: bool = False
+    # The close look (app/core/rc4_close_look.py): a drawn keyframe and a clip's last picture are looked at where hands are
+    # and where solid things meet, enlarged (one small call and one Gemini 4 Neon call), and what is drawn wrong is put right
+    # in that same picture, at most twice (one image call each, looked at again). A last picture still wrong stops its clip. Off:
+    # byte-identical (tests/test_rc4_close_look.py).
+    rc4_close_look_enabled: bool = False
+    # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
+    # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
+    # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,
+    # which only informs. A shot that comes back to the same people at the same spots, with another between, is planned
+    # to look the same way where nothing asked for is lost, and its picture is sent the earlier one; a picture drawn
+    # before the switch may then be of another camera than its plan. Needs the scene graph. Off: byte-identical
+    # (tests/test_rc4_clip_joins.py, tests/test_rc4_same_view.py).
+    rc4_clip_joins_enabled: bool = False
     # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
     # theme. The same two calls as before, made only when the user asks for a track.
     rc4_music_scene_times_enabled: bool = False
+    # Step 6 story audit (2026-12-19), part 3 (app/core/rc4_story_music.py): the music is read from the approved Direction
+    # (each scene's tension, each shot's sound note): one piece runs for as long as the story stays at one place and time
+    # and changes where the story does, and it is silent where a note says the sound stops. Applies to the sound bed's
+    # music (with rc3_sound_bed_enabled) and to a track made by hand, which then needs no Gemini call. A Direction without
+    # tensions keeps the music it had. Off: byte-identical (tests/test_rc4_story_music.py).
+    rc4_story_music_enabled: bool = False
+    # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
+    # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
+    # with the approved story; the cut then says which scenes and moments came through and at which second the story
+    # breaks. Only on a person's yes to the cost; nothing is made again. Off: the route answers 404 and a cut does not store
+    # its timeline (tests/test_rc4_first_viewer.py).
+    rc4_first_viewer_enabled: bool = False
 
 
 @lru_cache

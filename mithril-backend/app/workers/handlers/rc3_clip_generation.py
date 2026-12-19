@@ -59,6 +59,7 @@ from app.core import (
     rc3_places,
     rc3_reference_budget,
     rc3_scene_graph,
+    rc3_script,
     rc3_shot_spec,
     rc3_staging_status,
     rc3_state_refs,
@@ -68,7 +69,13 @@ from app.core import (
     rc3_voice_identity,
     rc3_step3_approvers,
     rc3_voices,
+    rc4_approved_acting,
+    rc4_clip_joins,
+    rc4_clip_story,
+    rc4_close_look,
+    rc4_end_picture,
     rc4_fact_gate,
+    rc4_object_look,
     rc4_place_names,
     rc4_render_contract,
     story_abilities,
@@ -91,14 +98,14 @@ from app.core import credit_limit
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
-from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_request_record
+from app.services import provider_readiness, rc3_approved_rooms, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_record_names as rc4_record_names_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_cast_context as rc4_cast_context_service
-from app.services import rc4_step3_staleness
+from app.services import rc4_step3_staleness, video_frames
 from app.services import rc3_places as rc3_places_service
 from app.services.credits import (
     SEEDANCE_ESTIMATE_PER_SECOND,
@@ -122,6 +129,7 @@ from app.services.s3 import (
 from app.workers import completion_guard
 from app.workers.handlers import rc3_lipsync, rc3_scene_text_check, rc3_visual_qa_check
 from app.workers.handlers import rc3_native_audio as rc3_native
+from app.workers.handlers import rc4_end_picture as rc4_end_picture_draw
 from app.workers.handlers import rc4_voice_after
 from app.workers.handlers.lipsync_dialogue import LipsyncResult, RenderOutcome, run_lipsync
 from app.workers.handlers.rc3_calls import (
@@ -692,10 +700,11 @@ def _clip_trace(*, staging_record: dict[str, Any], direction_doc: dict[str, Any]
         ]
         urls = list(submit.reference_image_urls or [])
         ids = [r.get("assetId") for r in request.get("references") or []][: len(urls)]
-        ordered, dropped = reference_binding.ordered_references_with_drops(submit.image_url, None, urls, ids)
+        ordered, dropped = reference_binding.ordered_references_with_drops(submit.image_url, submit.image_end_url, urls, ids)
         role = "first_frame" if first_frame else "reference_image"
-        sent = [{"slot": i + 1, "kind": "start" if r.role == "start" else "reference", "tier": "mandatory",
-                 "ref": {"assetId": r.id, "role": "first_frame" if r.role == "start" and first_frame else
+        sent = [{"slot": i + 1, "kind": r.role if r.role in ("start", "end") else "reference", "tier": "mandatory",
+                 "ref": {"assetId": r.id, "role": "last_frame" if r.role == "end" else
+                         "first_frame" if r.role == "start" and first_frame else
                          ("start" if r.role == "start" else role), "imageRef": r.url}} for i, r in enumerate(ordered)]
         omitted = [{"slot": None, "kind": "reference", "tier": "optional", "reason": rc3_reference_budget.BUDGET,
                     "ref": {"assetId": r.id, "imageRef": r.url}} for r in dropped]
@@ -743,6 +752,15 @@ async def _keyframe_room(
     return out, text, {**(how or {"set": None}), "backgrounds": {a: drawn[a]["view"] for a in shared}}, record
 
 
+def _only_a_part(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any]) -> set[str]:
+    """Step 6 story audit: the characters the picture left for later in a close-up of a thing (a shoe in a door). No face
+    of theirs ever shows, so the clip opens on its picture without their sheet. Somebody who walks in whole still needs it."""
+    late = rc4_clip_story.whom_the_picture_left_out(frame) if settings.rc4_story_in_clips_enabled else []
+    if not late or not rc3_frame_prompt.on_a_detail(rc3_shot_spec.build(direction_doc, shot_id)):
+        return set()
+    return {f"CHAR:{who}" for who in late}
+
+
 async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
                      shot_id: str, frame: dict[str, Any], sources: dict[str, Any], live_sources: dict[str, Any],
                      reference_ids: list[str], request: dict[str, Any],
@@ -763,7 +781,7 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
         keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
         earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=rooms)
     first_frame = (settings.rc3_first_frame_mode_enabled
-                   and rc3_video.frame_mode(request, frame, voice_refs)[0] == rc3_video.FIRST_FRAME)
+                   and rc3_video.frame_mode(request, frame, voice_refs, _only_a_part(direction_doc, shot_id, frame))[0] == rc3_video.FIRST_FRAME)
     extra = [] if first_frame else rc4_fact_gate_service.effect_candidates(*await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
     needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
@@ -820,8 +838,11 @@ async def _check_clip(
     video: bytes,
     speaker: str | None = None,
     no_expression: set[str] | None = None,
+    spoken: bool = False,
+    part: bool = False,
 ) -> dict[str, Any] | None:
-    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01."""
+    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01.
+    ``spoken``: the render was asked for with the shot's lines in it. ``part``: no more than a part of a person is shown."""
     try:
         # D-04 (S3-316): with its switch on, questions from each character's approved Step 3 record (warn-only).
         record_looks, record_read = await rc3_visual_qa_check.record_looks(
@@ -843,6 +864,9 @@ async def _check_clip(
         )
         if not items:
             return None
+        if settings.rc4_story_in_clips_enabled:
+            items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id, spoken, part)
+            items = rc4_approved_acting.questions(items, direction_doc, shot_id)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]
@@ -856,11 +880,103 @@ async def _check_clip(
             sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"clip_{shot_id}_{job.id}.json",
+            **({"confirm": True} if settings.rc4_story_in_clips_enabled else {}),
             **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
     except Exception:
         logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
         return None
+
+
+async def _things_taken_out(runs: Any, ids: tuple, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_id: str,
+                            found: dict[str, list[dict[str, str]]], sources: dict[str, Any]) -> list[dict[str, Any]]:
+    """How each thing taken out during the clip looks, for its last picture: its approved Step 3 picture, else the first
+    picture of the film that shows it; nothing for a thing neither knows."""
+    out = []
+    for item in found["items"]:
+        url = rc4_object_look.sheet_of(direction_doc, shot_id, item["id"], sources)
+        if not url:
+            url = (await rc3_neighbours.look_of(runs, ids[:4], direction_doc, storyboard_doc, shot_id, item["id"]) or {}).get("imageUrl")
+        if url:
+            out.append({"name": item["name"], "imageRef": url, "label": rc4_object_look.only_the_look(item["name"]),
+                        "asked": rc4_object_look.label(item["name"])})
+    return out
+
+
+async def _check_story(job: Any, project_id: str, run_id: str, shot_id: str, video: bytes, tmpdir: str, seconds: float,
+                       first_url: str, items: list[dict[str, Any]], checked: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Step 6 story audit (warn only): the questions about what had to happen (``rc4_clip_story.what_must_happen``), asked of
+    Gemini 4 Neon with the clip's moments beside it in order: the model reads a video about once a second, and a door was
+    shut and open again between two looks. Added to ``checked`` (the clip's other check). Never raises."""
+    if not items:
+        return checked
+    try:
+        path = os.path.join(tmpdir, "story.mp4")
+        with open(path, "wb") as f:
+            f.write(video)
+        stills = await asyncio.to_thread(video_frames.extract_frames, path, rc4_clip_story.moments(seconds))
+        sheets = [(rc4_clip_story.MOMENTS_LABEL, await asyncio.to_thread(video_frames.contact_sheet, stills, 4))]
+        if any(rc4_clip_story.FIRST_PICTURE in i["question"] for i in items):
+            sheets.insert(0, (rc4_clip_story.FIRST_PICTURE, await download_image(first_url)))
+        numbered = [{"id": f"s{i + 1}", **item} for i, item in enumerate(items)]
+        found = await rc3_visual_qa_check.run_check(
+            job=job, media="clip", items=numbered, target=(video, "video/mp4"), sheets=sheets,
+            s3_prefix=f"rc3/{project_id}/{run_id}/qa", file_name=f"story_{shot_id}_{job.id}.json", critical=True)
+    except Exception as exc:  # noqa: BLE001 - the clip is finished and paid for; the check only informs
+        logger.warning(f"[RC3-CLIP] {job.id}: the story of the clip could not be checked", exc_info=True)
+        found = {"error": (str(exc) or type(exc).__name__)[:300]}
+    return rc4_clip_story.with_story_check(checked, found)
+
+
+async def _place_of_the_picture(runs: Any, project_id: str, frame: dict[str, Any],
+                                contract: dict[str, Any] | None) -> dict[str, Any]:
+    """``{record, camera}``: the approved place the clip's first picture was drawn in and the camera it was planned with, or
+    {} (no plan, or the place was changed since: what it says now is not what the picture shows). Never raises."""
+    if contract is not None and contract.get("ok"):
+        return {"record": contract["record"], "camera": contract["plan"]["camera"]}
+    drawn = frame.get("worldModel") or {}
+    made_from = drawn.get("record") or {}
+    if not drawn.get("ok") or not drawn.get("camera") or not made_from.get("placeKey"):
+        return {}
+    try:
+        record = await runs.get_world_record(project_id, made_from["placeKey"])
+    except Exception:  # noqa: BLE001 - the clip is asked for without how the door hangs
+        logger.warning("[RC3-CLIP] the place of the picture could not be read", exc_info=True)
+        return {}
+    if not record or record.get("version") != made_from.get("version"):
+        return {}
+    return {"record": record, "camera": drawn["camera"]}
+
+
+async def _check_join(
+    job: Any, project_id: str, run_id: str, direction_doc: dict[str, Any], shot_id: str,
+    previous: str | None, clips_now: Any, video: bytes, tmpdir: str,
+) -> dict[str, Any] | None:
+    """Step 6 story audit, part 2 (warn only): the last picture of the clip before against this clip's first, one Gemini 4
+    Neon call. ``clips_now`` reads the clips again: the one before may have finished, or been made again, while this one
+    was rendered. None where there is no clip to compare with; a check that could not run says so. Never raises."""
+    if not previous:
+        return None
+    before: dict[str, Any] = {"shotId": previous}
+    try:
+        found = next((c for c in await clips_now() if c.get("shotId") == previous), None)
+        if not found or found.get("status") != "done" or not found.get("lastFrameUrl"):
+            return None
+        before = found
+        path = os.path.join(tmpdir, "join.mp4")
+        with open(path, "wb") as f:
+            f.write(video)
+        first = (await asyncio.to_thread(video_frames.extract_frames, path, [0.0]))[0]
+        items = rc4_clip_joins.questions(direction_doc, before["shotId"], shot_id,
+                                         rc3_scene_graph.names_for_shot(direction_doc, shot_id))
+        checked = await rc3_visual_qa_check.run_check(
+            job=job, media="image", items=items, target=(first, rc3_visual_qa.image_mime(first)),
+            sheets=[("last picture of the clip before", await download_image(before["lastFrameUrl"]))],
+            s3_prefix=f"rc3/{project_id}/{run_id}/qa", file_name=f"join_{shot_id}_{job.id}.json", critical=True)
+        return rc4_clip_joins.result(before, checked)
+    except Exception as exc:  # noqa: BLE001 - the clip is finished and paid for; the check only informs
+        logger.warning(f"[RC3-CLIP] {job.id}: the cut from {before.get('shotId')} could not be checked", exc_info=True)
+        return rc4_clip_joins.result(before, {"error": (str(exc) or type(exc).__name__)[:300]})
 
 
 def _voice_trace(ref: Any, dropped: bool = False) -> dict[str, Any]:
@@ -1178,6 +1294,8 @@ async def _generate_in(
         if staging and settings.rc3_performance_enabled
         else None
     )
+    if settings.rc4_story_in_clips_enabled:
+        performance = rc4_approved_acting.as_approved(performance, direction_doc, shot_id)
     clip_look: str | None = None
     approved_look: dict[str, Any] | None = None
     if staging and settings.rc3_sheet_look_enabled and settings.rc4_approved_look_text_enabled:
@@ -1344,7 +1462,8 @@ async def _generate_in(
     mode_fields: dict[str, Any] = {}
     if settings.rc3_first_frame_mode_enabled:
         # CC-13: the native voice references count (planned above); the lip-sync take is never made now (#1041).
-        mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None or planned_audio)
+        mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None or planned_audio,
+                                                  _only_a_part(direction_doc, shot_id, frame))
         first_frame = mode == rc3_video.FIRST_FRAME
         mode_fields = {"frameMode": mode, "frameModeReason": mode_reason}
     start_url = request["startImage"]["imageUrl"]
@@ -1389,6 +1508,27 @@ async def _generate_in(
         mode_fields = {**mode_fields, "chainSimilarity": None}
     if previous.get("chainedFromFrameKey") and "chainedFromFrameKey" not in mode_fields:
         mode_fields = {**mode_fields, "chainedFromFrameKey": None}  # this draw continues from no clip
+    # Step 6 story audit, part 1 (rc4_story_in_clips_enabled): the approved words of this shot, and who or what only comes
+    # in during it. A clip that would open on a picture already showing that is stopped here, before anything is paid.
+    story: str | None = None
+    comes_later: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
+    goes_on_from: str | None = None  # part 2: the shot this one goes straight on from
+    goes_on_to: str | None = None  # ... and the one that goes straight on from this
+    if settings.rc4_clip_joins_enabled and settings.rc3_scene_graph_enabled:
+        follows = rc4_clip_joins.going_on(direction_doc, spoken_script, run_doc.get("sceneTimelineOverrides"))
+        goes_on_from = follows.get(shot_id)
+        goes_on_to = next((s for s, before in follows.items() if before == shot_id), None)
+    if settings.rc4_story_in_clips_enabled:
+        said_names = rc3_script.entity_names(run_doc.get("storyPack") or {})
+        staged_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
+        comes_later = rc4_clip_story.later(direction_doc, shot_id, said_names, staged_names)
+        # In the reference mode too: the picture is still what the clip is drawn after, and a redraw that failed leaves its
+        # own references beside the older picture, which changes the mode.
+        too_early = rc4_clip_story.hold(comes_later, frame) if mode_fields.get("frameMode") != "chain" else None
+        if too_early:
+            raise ClipStopped(rc4_clip_story.HELD, too_early)
+        story = rc4_clip_story.block(direction_doc, shot_id, said_names, staged_names,
+                                     rc4_clip_joins.just_before(direction_doc, goes_on_from))
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
     # by a re-voice. Planned now, from reads only, before anything is paid; a voice the Voice Bible refuses stops it here.
     voice_after: dict[str, Any] | None = None
@@ -1485,7 +1625,22 @@ async def _generate_in(
         sent_prompt = f"{bound['sent_prompt'].rstrip()}\n{NOBODY_SPEAKS}"
     else:
         sent_prompt = bound["sent_prompt"]
-    if staging and performance:
+    story_fixed: list[str] = []
+    door_lines: list[str] = []
+    place_now: dict[str, Any] = {}  # the approved place and camera of the clip's first picture
+    beyond: dict[str, dict[str, str]] = {}  # who stands on the other side of a door from that camera
+    if story:
+        sent_prompt = rc4_clip_story.with_story(sent_prompt, story, rc3_binding.FIRST_FRAME_LINE if first_frame else None)
+        staging, story_fixed = rc4_clip_story.staging(staging, direction_doc, shot_id, comes_later)
+        if staging:
+            place_now = await _place_of_the_picture(runs, project_id, frame, clip_contract)
+            door_lines = rc4_clip_story.doors_move(direction_doc, shot_id, goes_on_to, **place_now)
+            beyond = rc4_clip_story.beyond_a_door(
+                direction_doc, shot_id, **place_now, stand=((carry or {}).get("camera") or {}).get("zone"))
+            staging = rc4_clip_story.on_their_side(staging, comes_later, beyond, staged_names) or staging
+            staging = "\n".join([staging, *door_lines])
+    if staging and performance and not (story and _only_a_part(direction_doc, shot_id, frame)):
+        # (A shot of no more than a shoe is told nothing of a gaze or a jaw: told of one, the camera goes looking for it.)
         # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
         staging = f"{staging}\n\n{performance}"
     if staging and handoff:
@@ -1495,6 +1650,8 @@ async def _generate_in(
         # CD-105 F-2: the video instruction above was written without STAGING; STAGING wins where they disagree.
         # Hands off the door: the line also covers how a door is blocked, when STAGING says so (switch on).
         staging = f"{staging}\n{rc3_door_hands_off.wins_line(staging, rc3_handoff_carry.STAGING_WINS)}"
+    if staging and story:
+        staging = f"{staging}\n{rc4_clip_story.WINS}"
     if staging:
         # Batch 3: where everyone is, what they wear and hold, and what changes in this shot.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{staging}"
@@ -1509,6 +1666,10 @@ async def _generate_in(
                                                      (frame.get("renderContract") or {}).get("worldExtras"))
         if facts_block:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{facts_block}"
+    place_text = None if clip_contract is not None and clip_contract.get("ok") else (
+        rc4_clip_story.place_stays(direction_doc, shot_id, **place_now) if place_now else None)
+    if place_text:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{place_text}"
     if room_set_text:
         # W-3: the keyframe's SET block, and that the set holds still for the whole clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{room_set_text}\n{rc3_places.CLIP_SET_RULE}"
@@ -1543,6 +1704,8 @@ async def _generate_in(
             for r in bound["roster"]
             if (r.get("assetId") or "").startswith(rc3_binding.CHARACTER_PREFIX) and r.get("name")
         }
+        if story:  # first-frame mode binds no picture to a name, and the speaker was called "Speaker 1"
+            roster_names = {**staged_names, **roster_names}
         native_labels = native_core.label_map(native_found["lines"], roster_names)
         if settings.rc4_native_line_wording_enabled and native_found["lines"]:
             direction = direction_doc.get("direction") or {}
@@ -1600,9 +1763,40 @@ async def _generate_in(
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
     sent_prompt = provider_text.clean(sent_prompt, names)
 
+    end_picture: dict[str, Any] | None = None
+    if settings.rc4_end_picture_enabled and story and first_frame and rc4_end_picture.needed(direction_doc, shot_id, comes_later):
+        # Step 6 story audit: an ending that words alone do not bring about is drawn first and sent as the last frame. Drawn
+        # and checked before the render is paid for; one that does not show the approved ending stops the clip here.
+        coming = {p["id"] for p in comes_later["people"]}
+        things = await _things_taken_out(runs, ids, direction_doc, storyboard_doc, shot_id, comes_later, live_sources)
+        shown = [t["name"] for t in things]
+        try:
+            end_picture = await rc4_end_picture_draw.make(
+                job, project_id=project_id, run_id=run_id, aspect=aspect, first_url=start_url,
+                prefix=f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}",
+                first_key=str(mode_fields.get("chainedFromFrameKey") or frame.get("imageKey")),
+                sheets=[r for r in request["references"] if str(r.get("assetId") or "").removeprefix(
+                    rc3_binding.CHARACTER_PREFIX) in coming] + things,
+                text=lambda wrong: provider_text.clean(rc4_end_picture.prompt(
+                    direction_doc, shot_id, names=staged_names, said=said_names, found=comes_later, beyond=beyond,
+                    doors=door_lines, look=clip_look, wrong=wrong, objects=shown), names),
+                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown),
+                before=previous.get("endPicture"), must=[*rc4_end_picture.must_be(direction_doc, shot_id, door_lines),
+                                                         *rc4_close_look.hands_named(direction_doc, shot_id, last=True)])
+        except Exception as exc:
+            logger.exception(f"[RC3-CLIP] {job.id}: no last picture")
+            raise ClipStopped(rc4_end_picture.NOT_DRAWN, rc4_end_picture.FAILED.format(
+                why=(str(exc) or type(exc).__name__)[:200])) from exc
+        if end_picture["wrong"]:
+            raise ClipStopped(rc4_end_picture.WRONG, rc4_end_picture.HELD.format(why="; ".join(end_picture["wrong"])),
+                              fields={"endPicture": end_picture})
+        sent_prompt = sent_prompt.replace(rc3_binding.FIRST_FRAME_LINE,
+                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.last_frame_line(comes_later)}", 1)
+
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
         image_url=start_url,
+        image_end_url=end_picture["imageUrl"] if end_picture else None,
         reference_image_urls=[]
         if first_frame
         else [r["imageRef"] for r in request["references"][:bound_count]]
@@ -1673,6 +1867,13 @@ async def _generate_in(
             **request,
             "sentPrompt": sent_prompt,
             "stagingBlock": staging,
+            # Step 6 story audit: which approved words the clip was sent and which staging notes they put right; which clip
+            # it goes on from.
+            **({"story": {"version": rc4_clip_story.VERSION, "block": story, "putRight": story_fixed, "doors": door_lines}}
+               if settings.rc4_story_in_clips_enabled else {}),
+            **({"goesOnFrom": goes_on_from} if settings.rc4_clip_joins_enabled else {}),
+            # The last picture this clip was sent (None: it was sent its first picture only).
+            **({"endPicture": end_picture} if settings.rc4_end_picture_enabled else {}),
             # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
             **({"roomSet": clip_room} if clip_room else {}),
             # C-07: this clip's pins and its keyframe's checked, every key written.
@@ -1713,6 +1914,8 @@ async def _generate_in(
     stale_voice = {"rawVideoKey": None, "voiceAfter": None} if voice_after is None and previous.get("voiceAfter") else {}
     if previous.get(rc4_first_frame_voice.CHECKED):  # owner 2026-12-16: a new draw clears the voice check
         stale_voice = {**stale_voice, rc4_first_frame_voice.CHECKED: None}
+    if previous.get("joinCheck"):  # it was about the earlier render's first picture
+        stale_voice = {**stale_voice, "joinCheck": None}
     reuse_key = None
     # CC-13: a render that waits for its voice is never reused (the reuse would ship it without its mark).
     if settings.rc3_clip_reuse_enabled and job.rc3_chain and voice_after is None:
@@ -2222,8 +2425,22 @@ async def _generate_in(
                 job, project_id, run_id, shot_id, direction_doc, request, video,
                 prepared.speaker if prepared else None,
                 **({"no_expression": no_expression} if no_expression else {}),
+                **({"spoken": True} if settings.rc4_story_in_clips_enabled and native_found.get("lines") else {}),
+                **({"part": True} if story and _only_a_part(direction_doc, shot_id, frame) else {}),
             )
         }
+        if story:
+            # Whether the clip did what the approved words say, from its first moment to its last, on the critical check's model.
+            qa_fields["visualQa"] = await _check_story(
+                job, project_id, run_id, shot_id, video, tmpdir, float(request["durationSec"]), start_url,
+                rc4_clip_story.what_must_happen(direction_doc, shot_id, comes_later, beyond, door_lines, place=first_frame),
+                qa_fields["visualQa"])
+
+    if settings.rc4_clip_joins_enabled:
+        # Part 2 (warn only): the two pictures at the cut, the clip before's last and this one's first. Written every time,
+        # so an earlier draw's answer never stays on a new one.
+        qa_fields["joinCheck"] = await _check_join(
+            job, project_id, run_id, direction_doc, shot_id, goes_on_from, lambda: runs.list_clips(*ids, plan_id), video, tmpdir)
 
     history = list(previous.get("history") or [])
     if previous.get("videoKey") and previous["videoKey"] != video_key:

@@ -29,7 +29,9 @@ from pathlib import Path
 import pytest
 
 from app.core import (
+    rc3_duration,
     rc3_episode_state,
+    rc3_frame_prompt,
     rc3_handoff_carry,
     rc3_ledger,
     rc3_shot_spec,
@@ -38,6 +40,10 @@ from app.core import (
     rc3_vocal_plan,
     rc3_vocal_state,
     rc3_world_model,
+    rc4_approved_acting,
+    rc4_clip_story,
+    rc4_end_picture,
+    rc4_object_look,
     story_abilities,
     story_checks,
 )
@@ -75,6 +81,30 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
     C + "rc3_shot_spec.py::build": (V2, "self", "shot_spec reader (F.d-1)"),
     C + "rc3_shot_spec.py::_shot": (V2, "sg", "v1 body's walk, dispatched; build sends stamped graphs to v2 first"),
+    C + "rc4_clip_story.py::_props_held": (V2, "sg", "walk, dispatched (Step 6 story audit, 2026-12-19)"),
+    C + "rc4_clip_story.py::_unnamed": (V2, "calls", "what _props_held gives; a scene that cannot be walked gives nothing"),
+    C + "rc4_clip_story.py::facts_as_approved": (V2, "sg", "names_for_shot, dispatched, and what later and _unnamed give, on facts the v2 reader made"),
+    C + "rc4_clip_story.py::later": (V2, "calls", "what _props_held gives, and in_frame"),
+    C + "rc4_clip_story.py::asked_as_approved": (V2, "calls", "what _unnamed gives"),
+    C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
+    C + "rc4_clip_story.py::_the_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
+    C + "rc4_clip_story.py::doors_move": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::stopped_doors": (V2, "sg", "walk, dispatched: who stops a door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::beyond_a_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
+    C + "rc4_clip_story.py::place_stays": (V2, "sg", "walk, dispatched: which doors stand open in the shot"),
+    C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
+    C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
+    C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
+    C + "rc4_approved_acting.py::_names": (V2, "sg", "names_for_shot, dispatched (2026-12-19)"),
+    C + "rc4_approved_acting.py::as_approved": (V2, "sg", "names_for_shot, dispatched, and what _names and felt give"),
+    C + "rc4_approved_acting.py::questions": (V2, "sg", "names_for_shot, dispatched, and what _names gives"),
+    C + "rc4_approved_acting.py::opening_words": (V2, "calls", "what later and names_of_items give (2026-12-19)"),
+    C + "rc4_clip_story.py::names_of_items": (V2, "calls", "what _props_held gives"),
+    C + "rc4_end_picture.py::prompt": (V2, "calls", "what must_be gives"),
+    C + "rc4_end_picture.py::must_be": (V2, "calls", "what stopped_doors gives"),
+    C + "rc3_duration.py::something_happens": (V2, "sg", "walk, dispatched: whether the shot leaves things as it found them"),
+    C + "rc4_object_look.py::sheet_of": (V2, "sg", "names_for_shot, dispatched, and what _props_held gives (2026-12-19)"),
+    C + "rc4_object_look.py::shown_in": (V2, "sg", "walk, dispatched: who holds the thing when each shot opens"),
     C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
     C + "rc3_sound_plan.py::_foley": (V2, "via:plan_from_graphs", "cued from the timed events only (F.d-2)"),
     C + "rc3_sound_plan.py::sound_plan": (V2, "via:plan_from_graphs", "the plan the cut lays (F.d-2)"),
@@ -96,6 +126,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc3_world_model.py::_plan_shot": (CONSUMER, None, "shot_inputs, dispatched (world model)"),
     "app/services/rc3_world_model.py::camera_facts": (CONSUMER, None, "facts_for_shot and plan_only, as prepare "
                                                                        "(2026-12-19)"),
+    "app/services/rc3_world_model.py::_in_order": (CONSUMER, None, "facts_for_shot and shot_inputs, for plan_only and "
+                                                                    "prepare (2026-12-19)"),
+    "app/services/rc3_world_model.py::comes_back_to": (CONSUMER, None, "facts_for_shot and shot_inputs (2026-12-19)"),
+    "app/services/rc3_world_model.py::background_questions": (CONSUMER, None, "facts_for_shot and shot_inputs (2026-12-19)"),
     "app/services/rc3_world_model.py::plan_only": (CONSUMER, None, "facts_for_shot and shot_inputs, as prepare "
                                                     "plans (review H4: no references made)"),
     "app/services/rc3_world_model.py::prepare": (CONSUMER, None, "facts_for_shot and shot_inputs (world model); a "
@@ -147,6 +181,11 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
     W + "rc3_frame_generation.py::_shot_angle": (CONSUMER, None, "the camera angle, for Slice 5's limit and check"),
+    W + "rc3_clip_generation.py::_things_taken_out": (CONSUMER, None, "sheet_of, whose walk is dispatched (2026-12-19)"),
+    "app/services/rc3_neighbours.py::look_of": (CONSUMER, None, "shown_in, whose walk is dispatched (2026-12-19)"),
+    W + "rc3_clip_generation.py::_only_a_part": (CONSUMER, None, "the shot spec's framing (2026-12-19)"),
+    W + "rc3_clip_generation.py::_check_join": (CONSUMER, None, "names_for_shot for the join questions (2026-12-19); a "
+                                                               "failure is recorded and leaves the finished clip"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
                                                           "(caught: P4-C reporting), never v1 state"),
     W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
@@ -187,11 +226,23 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
     "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
     W + "rc3_frame_generation.py::_cards": (STRUCTURAL, None, "sheet descriptions"),
+    # Step 6 story audit (2026-12-19).
+    C + "rc4_clip_joins.py::_staged_scene": (STRUCTURAL, None, "a scene's zones and time of day"),
+    C + "rc4_clip_joins.py::going_on": (STRUCTURAL, None, "a scene's place and time of day"),
+    C + "rc4_story_music.py::_runs_on": (STRUCTURAL, None, "a scene's place and time of day, through going_on"),
+    C + "rc4_story_music.py::pieces": (STRUCTURAL, None, "a scene's place and time of day, through going_on"),
+    W + "rc3_music_generation.py::_from_the_story": (STRUCTURAL, None, "the same, for the track of the whole film"),
+    W + "rc3_music_generation.py::process_rc3_music": (STRUCTURAL, None, "music worker: _from_the_story"),
+    "app/workers/tasks.py::process_rc3_music_job": (STRUCTURAL, None, "task wrapper"),
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
     C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),
     C + "rc3_frame_prompt.py::as_drawn": (ACTING, None, "performances' start expression (2026-12-19)"),
+    C + "rc4_approved_acting.py::felt": (ACTING, None, "performances' expression names, in their order (2026-12-19)"),
     C + "rc3_frame_prompt.py::feelings_of": (ACTING, None, "performances' expression names (2026-12-19)"),
+    C + "rc4_clip_joins.py::_in_frame": (ACTING, None, "in_frame (2026-12-19)"),
+    C + "rc4_clip_joins.py::questions": (ACTING, None, "in_frame (2026-12-19)"),
+    C + "rc4_clip_story.py::opening_doc": (ACTING, None, "in_frame of one shot on a loaded copy (2026-12-19)"),
     C + "rc3_sound_plan.py::_music": (ACTING, None, "performance arcs"),
     C + "rc3_vocal_plan.py::_side": (ACTING, None, "pan from in_frame"),
     C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),
@@ -558,6 +609,13 @@ class _Env:
         self.locations = {"S02_MEETING": "L_HOME", "S03_WARNING": "L_HOME"}
 
 
+def _told(e: _Env) -> dict:
+    """The same document with a shot's approved words, which the clip's story reads (2026-12-19)."""
+    shots = [{**x, "entry_state": "The yard is empty.", "acting": [{"actor_ref": HOST, "beat_id": "B", "instruction": "Waits."}]}
+             for x in e.direction["shots"]]
+    return {**e.doc, "direction": {**e.direction, "shots": shots}}
+
+
 FACT = {"entryId": "e-1", "projectId": "p-1", "entityId": HOST, "name": HOST, "attribute": "condition",
         "value": "injured", "scope": "arc"}
 PROFILES = [{"abilityId": "AB_FLIGHT", "ownerKey": "host", "name": "flight", "status": "approved"}]
@@ -588,6 +646,41 @@ EXERCISERS = {
         lambda e: [vq.clip_checklist(e.doc, sid, HOST, timing=True, conditions=True, lasting=True, abilities=True)
                    for sid in e.shots],
     C + "rc3_visual_qa.py::cast_names": lambda e: [vq.cast_names(e.doc, sid) for sid in e.shots],
+    C + "rc4_clip_story.py::_props_held": lambda e: [rc4_clip_story._props_held(e.doc, sid) for sid in e.shots],
+    C + "rc4_clip_story.py::_unnamed": lambda e: [rc4_clip_story._unnamed(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::later": lambda e: [rc4_clip_story.later(_told(e), sid, {HOST: "Host"}, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::asked_as_approved":
+        lambda e: [rc4_clip_story.asked_as_approved([{"kind": "holding", "question": "?"}], _told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::facts_as_approved":
+        lambda e: [rc4_clip_story.facts_as_approved([{"shot_id": sid, "start_frame": {}}], _told(e), {HOST: "Host"}) for sid in e.shots],
+    C + "rc4_clip_story.py::_the_door":
+        lambda e: [rc4_clip_story._the_door({"openings": []}, _told(e), sid, "x", 1) for sid in e.shots],
+    C + "rc4_clip_story.py::doors_move": lambda e: [rc4_clip_story.doors_move(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::stopped_doors": lambda e: [rc4_clip_story.stopped_doors(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::beyond_a_door": lambda e: [rc4_clip_story.beyond_a_door(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::place_stays":
+        lambda e: [rc4_clip_story.place_stays(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_end_picture.py::needed":
+        lambda e: [rc4_end_picture.needed({**_told(e), "direction": {**e.direction, "shots": [
+            {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
+    C + "rc4_clip_story.py::taken_out_in": lambda e: [rc4_clip_story.taken_out_in(_told(e), sid, "x") for sid in e.shots],
+    C + "rc3_frame_prompt.py::now_is": lambda e: [rc3_frame_prompt.now_is(e.doc, sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::_names": lambda e: [rc4_approved_acting._names(_told(e), sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::as_approved":
+        lambda e: [rc4_approved_acting.as_approved("Host: jaw set.", _told(e), sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::questions": lambda e: [rc4_approved_acting.questions([], _told(e), sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::opening_words": lambda e: [rc4_approved_acting.opening_words(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::names_of_items": lambda e: [rc4_clip_story.names_of_items(_told(e), sid) for sid in e.shots],
+    C + "rc4_end_picture.py::must_be":
+        lambda e: [rc4_end_picture.must_be(_told(e), sid, [f"Door: {rc4_clip_story.NEVER_SHUT}."]) for sid in e.shots],
+    C + "rc4_end_picture.py::prompt":
+        lambda e: [rc4_end_picture.prompt(_told(e), sid, names={}, said={}, found={"people": [], "items": []}, beyond={},
+                                          doors=[f"Door: {rc4_clip_story.NEVER_SHUT}."], look=None) for sid in e.shots],
+    C + "rc3_duration.py::something_happens": lambda e: [rc3_duration.something_happens(e.doc, sid) for sid in e.shots],
+    C + "rc4_object_look.py::sheet_of": lambda e: [rc4_object_look.sheet_of(_told(e), sid, "x", {}) for sid in e.shots],
+    C + "rc4_object_look.py::shown_in": lambda e: [rc4_object_look.shown_in(_told(e), "none", "x")],
+    C + "rc4_clip_story.py::staging":
+        lambda e: [rc4_clip_story.staging("STAGING:", _told(e), sid, {"people": [], "items": []}) for sid in e.shots],
     C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
     C + "rc3_vocal_plan.py::space": lambda e: [rc3_vocal_plan.space(e.doc, sid, HOST) for sid in e.shots],
     C + "rc3_vocal_state.py::vocal_states": lambda e: [rc3_vocal_state.vocal_states(e.doc, sid, HOST) for sid in e.shots],
@@ -622,6 +715,30 @@ EXPECTED = {
     C + "rc3_visual_qa.py::keyframe_checklist": {"keyframe_checklist"},
     C + "rc3_visual_qa.py::clip_checklist": {"clip_checklist"},
     C + "rc3_visual_qa.py::cast_names": {"names_for_shot"},
+    C + "rc4_clip_story.py::_props_held": {"walk"},
+    C + "rc4_clip_story.py::_unnamed": {"walk"},
+    C + "rc4_clip_story.py::asked_as_approved": {"walk"},
+    C + "rc4_clip_story.py::facts_as_approved": {"walk"},
+    C + "rc4_clip_story.py::later": {"walk"},
+    C + "rc4_clip_story.py::staging": {"walk"},
+    C + "rc4_clip_story.py::doors_move": {"walk"},
+    C + "rc4_clip_story.py::stopped_doors": {"walk"},
+    C + "rc4_clip_story.py::beyond_a_door": {"walk"},
+    C + "rc4_clip_story.py::place_stays": {"walk"},
+    C + "rc4_end_picture.py::needed": {"walk"},
+    C + "rc4_clip_story.py::taken_out_in": {"walk"},
+    C + "rc3_frame_prompt.py::now_is": {"walk"},
+    C + "rc4_approved_acting.py::_names": {"names_for_shot"},
+    C + "rc4_approved_acting.py::as_approved": {"names_for_shot"},
+    C + "rc4_approved_acting.py::questions": {"names_for_shot"},
+    C + "rc4_approved_acting.py::opening_words": {"walk"},
+    C + "rc4_clip_story.py::names_of_items": {"walk"},
+    C + "rc4_end_picture.py::prompt": {"walk"},
+    C + "rc4_end_picture.py::must_be": {"walk"},
+    C + "rc3_duration.py::something_happens": {"walk"},
+    C + "rc4_object_look.py::sheet_of": {"walk", "names_for_shot"},
+    C + "rc4_object_look.py::shown_in": {"walk"},
+    C + "rc4_clip_story.py::_the_door": {"walk"},
     C + "rc3_vocal_plan.py::vocal_cues": {"audio_events"},
     C + "rc3_vocal_plan.py::space": {"walk"},
     C + "rc3_vocal_state.py::vocal_states": {"vocal_events"},

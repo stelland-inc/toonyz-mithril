@@ -66,8 +66,11 @@ def music_cost_usd(length_sec: float, cost_per_min: float) -> float:
     return length_sec / 60 * cost_per_min
 
 
-def compose_body(prompt: str, length_sec: float) -> dict:
-    """The ElevenLabs ``POST /v1/music`` body: instrumental, ``music_v2_5``, exact length."""
+def compose_body(prompt: str, length_sec: float, composition_plan: dict | None = None) -> dict:
+    """The ElevenLabs ``POST /v1/music`` body: instrumental, ``music_v2_5``, exact length. ``composition_plan``: the
+    track's parts with their own lengths (``rc4_story_music``), sent in place of the prompt."""
+    if composition_plan is not None:
+        return {"composition_plan": composition_plan, "model_id": MUSIC_MODEL_ID}
     return {
         "prompt": prompt,
         "music_length_ms": round_length_sec(length_sec) * 1000,

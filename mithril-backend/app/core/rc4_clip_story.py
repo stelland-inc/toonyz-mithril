@@ -1,0 +1,707 @@
+"""A clip tells the approved Direction (Step 6 story audit, 2026-12-19, part 1; ``rc4_story_in_clips_enabled``).
+
+A clip was asked for in the video step's retelling of the shot, beside staging notes that could say something else: the
+door that swings shut was sent as a door standing ajar, the man who puts his foot in the gap as already standing there.
+The words a person approved were never sent. Now they are, word for word and in their order: how the shot opens, what
+each person does, how it ends, its camera and its sound, and the effect of a moment that must land. The retelling stays
+beside them in English, because the video model reads it best; the approved words win.
+
+What staging says about the opening and the approved words contradict is put right from those words, and recorded. One
+contradiction no text can put right: the clip opens on its approved picture, and that picture already shows a person or
+an object that only comes in during the shot (``later``). Step 5 then leaves it out of the picture (``opening_doc``,
+``left_for_later``), and a clip whose picture was drawn before that is held, before it is paid for (``hold``).
+
+Pure: no I/O, no settings, no model call. Nothing here reads a story: only a shot's own fields and the names given.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model
+from app.core import rc3_scene_graph as sg
+
+VERSION = "rc4.clipstory.v1"
+HELD = "PICTURE_AHEAD_OF_STORY"
+DRAWN_WITHOUT = "notYetInPicture"  # on a frame: who and what its picture was asked to leave for later
+
+# The rules below decide that something is not in the opening picture yet, which takes it out of a drawing and can hold a
+# clip. So each asks for the whole sure form (who or what, the verb, and the place), never a verb alone: "a look of surprise
+# appears on his face", "he pushes the key into the lock" and "she takes a letter out of the bag" bring nobody in and leave
+# the bag where it is. A form they do not know is simply not found.
+_PLACE_KO = r"(?:방|안|안쪽|실내|집|문|문틈|문간|문가|문턱|현관|현관문|화면|프레임|골목|복도|교실|가게|건물|입구|마당)"
+_PLACE_EN = (r"(?:(?:the|a|an|her|his|their) )?(?:[\w'’-]+ )?(?:room|frame|shot|hall|hallway|corridor|apartment|house|home|office|kitchen|"
+             r"bedroom|bathroom|classroom|shop|store|alley|yard|garden|building|door|doorway|gate|entrance)\b(?! of\b)")
+_BODY_KO = r"(?<![가-힣])(?:발|발끝|한쪽 발|오른발|왼발|구두|신발|손|손끝|오른손|왼손|팔|몸|몸통|어깨|다리|무릎|머리)(?:을|를|로)?\s"
+_BODY_EN = r"\b(?:foot|shoe|boot|toe|hand|fingers|arm|elbow|shoulder|body|leg|knee|himself|herself|themselves)\b"
+_COMES_IN = re.compile(
+    # a part of them goes into the gap of a door
+    _BODY_KO + r"(?:[^.。]{0,24}\s)?(?:문틈|틈|문|문짝|문틀)[^.。]{0,24}?(?:(?:밀어|끼워|디밀어|집어|들이)\s*[넣밀민]|끼[운웠우])|"
+    r"(?<![가-힣])(?:문틈|틈|문|문짝|문틀)\S*\s(?:[^.。]{0,16}\s)?" + _BODY_KO + r"[^.。]{0,24}?(?:(?:밀어|끼워|디밀어|집어|들이)\s*[넣밀민]|끼[운웠우])|"
+    # they come in by a named way
+    r"(?<![가-힣])" + _PLACE_KO + r"(?:\s*안)?(?:으로|로|에|을|를)\s+(?:[^.。,\s]+\s+){0,2}?(?:들어[서선설섰오온와왔]|뛰어\s*[드든들듭])|"
+    r"(?<![가-힣])(?:문가|문간|문틈|모퉁이|화면|입구|복도|계단|어둠|골목)\S*\s+(?:[^.。,\s]+\s+){0,2}?나타[난나났]|"
+    r"(?<![가-힣])모습을\s*드러[내낸낼냅냈]|"
+    + _BODY_EN + r"[^.]{0,30}\b(?:into|in|between|through)\b[^.]{0,20}\b(?:gap|door|doorway|door frame|crack)\b|"
+    r"\benters? " + _PLACE_EN + r"|"
+    r"\b(?:comes?|steps?|walks?|runs?|rush(?:es)?|bursts?|slips?) (?:in|into|in through|through) " + _PLACE_EN + r"|"
+    r"\bappears? (?:in|at|from|from behind) " + _PLACE_EN, re.I)
+# Somebody is in the opening picture though no name says so: then nobody is called late.
+_SOMEBODY = re.compile(
+    r"(?<![가-힣])(?:사람|남자|여자|남성|여성|사내|청년|소년|소녀|아이|노인|인물|주인공|일행|부부|연인|커플|모두|누군가|누구|엄마|아빠|어머니|아버지|"
+    r"형사|경찰|학생|선생|군인|그[가는의를도]|그녀|둘[이은의]|(?:두|세|네|몇)\s*(?:명|사람)|실루엣|형체|그림자|뒷모습|옆모습|"
+    r"얼굴|눈동자|눈[가빛썹매]|두 눈|입술|입가|뺨|볼|이마|턱|목덜미|어깨|가슴|손(?!잡이)|손가락|손등|주먹|발(?!코니|매트|판)|구두|맨발)|"
+    r"\b(?:he|she|they|his|her|their|someone|somebody|man|men|woman|women|boy|girl|child|children|people|person|couple|soldier|officer|"
+    r"student|mother|father|stranger|crowd|figure|silhouette|shadow|face|eyes?|lips?|mouth|cheeks?|hands?|fingers?|fist|foot|feet|shoes?|"
+    r"shoulders?|back of)\b", re.I)
+_KO_WORD = r"[^.。,\s]*[^.。,\s을를고며]"  # a word between an object and its verb that starts no other object or action
+_TAKEN_KO = (r"(?:을|를)\s+(?:" + _KO_WORD + r"\s+){0,4}?(?:꺼[내낸낼냅냈]|뽑[아는은을았]|빼\s*[드든들듭내낸낼냅냈]|집어\s*[드든들듭올]|주워)")
+_OUT_OF = (r"(?:out\b|from (?:(?:her|his|their|the|a|an) )?(?:[\w'’-]+ ){0,2}(?:pocket|bag|coat|jacket|drawer|purse|backpack|box|case|"
+           r"desk|table|shelf|floor|ground|holster|sleeve)\b)")
+_TAKE = r"\b(?:takes?|pulls?|draws?|whips?|digs?|fish(?:es)?|slides?|snatch(?:es)?|grabs?) "
+_DOOR = (r"(?<![가-힣])(?:문짝|(?:현관|대|방|철|뒷|앞|옆|쪽|유리|교실|나무|철제|자동|회전|미닫이|여닫이|화장실|욕실|침실|엘리베이터\s?)?문)")
+_STEP = r"(?:[^.。,\s]*[^.。,\s이가]\s+){0,4}?"  # up to four words, none of them another subject
+_SHUTTING = re.compile(
+    _DOOR + r"(?:짝)?(?:\s*(?:하단|상단|아래쪽|윗부분|끝|모서리))?(?:이|가|은|는)\s+" + _STEP
+    + r"(?:닫혀\s*[오온와가간갔]|닫히고\s*있|닫히는\s*(?:중|순간|찰나)|닫히려|닫힌다)|"
+    r"(?:닫혀\s*오는|닫히는)\s+(?:[^.。,\s]+\s+){0,1}?" + _DOOR
+    + r"|\bdoor (?:(?:is|was|slowly|quickly|already|still|heavily) ){0,3}(?:closing|(?:swinging|sliding|slamming|falling) (?:shut|closed))\b"
+    r"(?! (?:her|his|the|a|an) )|\bdoor (?:(?:slowly|quickly|heavily) )?(?:swings|slides|slams|falls|closes)(?: (?:slowly|quickly|heavily))?(?: shut| closed)\b|"
+    r"\bclosing (?:[\w-]+ )?door\b", re.I)
+_DOOR_LINE = re.compile(r"^(?P<door>.+?) is (?P<value>open|closed|ajar)\b.*? at the start.*$")
+NEVER_SHUT = "it is never fully shut in this clip"
+SOLID = ("Solid things only touch, they never pass into each other: each keeps its whole outline to its last corner, and where one is in "
+         "front of another it covers it along one clean edge. (Only what the approved words put into something, through an opening "
+         "or by force, goes into it.)")
+ONE_WAY = "moves once and one way only"
+_SHUTS = re.compile(r"닫(?:는|아|고|으|힌|혀|히)|\b(?:clos(?:e|es|ing)|shuts?|shutting)\b", re.I)
+_HOW_OPEN = {"closed": 0, "ajar": 1, "open": 2}
+MOMENTS_LABEL = "moments of the checked clip itself, in order, left to right and top to bottom"
+FIRST_PICTURE = "first picture of the clip"  # the label the check sees it under
+_THROUGH = re.compile(r"^Through the [^:]+: ")
+
+TITLE = "STORY OF THIS CLIP (the approved direction, word for word; what happens comes from here, once, in this order):"
+IN_ENGLISH = ("The same shot told in English, to help read the words above; where the two differ, the approved words win, "
+              "and nothing is added to them:")
+WINS = "On what happens, when, and what the clip opens and ends on, STORY OF THIS CLIP wins over every other text."
+
+
+def _clean(value: Any) -> str:
+    return " ".join(str(value or "").split()).replace("“", "'").replace("”", "'")
+
+
+def _says(text: str, names: list[str]) -> bool:
+    """Whether ``text`` names one of ``names``, or a name's last word ("핸드폰" of "나린의 알람용 핸드폰")."""
+    for name in names:
+        tail = (name.split() or [""])[-1].strip(".,")
+        if len(tail) > 1 and re.search(rc3_step4_words._pattern(tail), text, re.I):
+            return True
+    return False
+
+
+def _named(text: str, names: list[str]) -> bool:
+    """Whether ``text`` names a person by any part of a name: "Elizabeth" of "Elizabeth Bennet", "태오" of "강태오"."""
+    for name in names:
+        for word in re.split(r"[\s·]+", name):
+            parts = [word, word[1:]] if re.fullmatch(r"[가-힣]{3}", word) else [word]
+            if any(len(w) > 1 and re.search(re.escape(w) if re.search(r"[가-힣]", w) else rf"(?<![A-Za-z]){re.escape(w)}(?![A-Za-z])",
+                                            text, re.I) for w in parts):
+                return True
+    return False
+
+
+def _taken_out(action: str, names: list[str]) -> bool:
+    """Whether ``action`` takes out one of ``names``: the thing itself, never what it is taken out of."""
+    for name in names:
+        tail = (name.split() or [""])[-1].strip(".,")
+        if len(tail) < 2:
+            continue
+        one = re.escape(tail)
+        if re.search(r"[가-힣]", tail):
+            found = re.search(rf"{one}{_TAKEN_KO}", action)
+        else:
+            found = re.search(rf"{_TAKE}(?:out )?(?:(?!from\b|of\b)[\w'’-]+ ){{0,4}}{one}s?\b(?: [\w'’-]+)?,? {_OUT_OF}|"
+                              rf"{_TAKE}out (?:(?!from\b|of\b)[\w'’-]+ ){{0,4}}{one}s?\b|"
+                              rf"\bpicks? up (?:(?!from\b|of\b)[\w'’-]+ ){{0,4}}{one}s?\b|"
+                              rf"\bpicks? (?:(?!from\b|of\b)[\w'’-]+ ){{0,4}}{one}s? up\b", action, re.I)
+        if found:
+            return True
+    return False
+
+
+# --- what only comes in during the shot ------------------------------------------------------------------------------
+
+
+def _props_held(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+    """The objects staging puts in somebody's hand, or on them, when the shot opens."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return []
+    shots = sg._scene(graph).get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    state = sg.walk(graph)[0][index]
+    return [{"id": str(key), "holder": str(p.get("holder")), "description": str(p.get("description") or "").strip().rstrip(".")}
+            for key, p in (state.get("props") or {}).items()
+            if p.get("holder") and (p.get("carry") or "hand") == "hand"]
+
+
+def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
+          english: dict[str, str] | None = None) -> dict[str, list[dict[str, str]]]:
+    """``{"people": [{id, name}], "items": [{id, name}]}``: who staging has in the picture, and what it has in a hand, when
+    the shot opens, while the approved words bring them in only during the shot. Sure cases only: the opening words do not
+    name them (nor anybody unnamed), and the person's own action says they come in, or take it out.
+
+    ``said_names``: entity ID to the name the words use; ``english``: to the name staging uses."""
+    out: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if not rc3_step4_words.has_words(shot):
+        return out
+    said, english = said_names or {}, english or {}
+    opening = str(shot.get("entry_state") or "")
+    does: dict[str, str] = {}
+    for act in shot.get("acting") or []:
+        if isinstance(act, dict) and act.get("actor_ref"):
+            does[str(act["actor_ref"])] = f"{does.get(str(act['actor_ref']), '')}\n{act.get('instruction') or ''}"
+    seen = sg.in_frame_of(direction_doc, shot_id) or []
+    held = _props_held(direction_doc, shot_id)
+    for who in seen:
+        names = [n for n in (said.get(who), english.get(who)) if n]
+        if (said.get(who) and _COMES_IN.search(does.get(who, "")) and not _named(opening, names)
+                and not _SOMEBODY.search(opening)):
+            out["people"].append({"id": who, "name": english.get(who) or said[who]})
+    described = _described(direction_doc)
+    for prop in held:
+        names = [n for n in (described.get(prop["id"]), prop["description"]) if n]
+        taken = any(_taken_out(part, names) for part in does.get(prop["holder"], "").split("\n"))
+        if prop["description"] and taken and not _says(opening, names):
+            out["items"].append({"id": prop["id"], "name": prop["description"]})
+    return out
+
+
+def _described(direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """``{item ID: its name in the story's own language}``."""
+    return {str(a.get("asset_id"))[len(rc3_step4_words.ITEM):]: str(a.get("description") or "")
+            for a in (direction_doc or {}).get("assets") or []
+            if isinstance(a, dict) and str(a.get("asset_id") or "").startswith(rc3_step4_words.ITEM)}
+
+
+def names_of_items(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str]:
+    """What the things in somebody's hand in this shot are called, in the story's words and in staging's."""
+    described = _described(direction_doc)
+    return [n for p in _props_held(direction_doc, shot_id) for n in (described.get(p["id"]), p["description"]) if n]
+
+
+def taken_out_in(direction_doc: dict[str, Any] | None, shot_id: str, prop_id: str) -> bool:
+    """Whether the thing is only taken out during this shot, so its first picture does not show it."""
+    return any(i["id"] == prop_id for i in later(direction_doc, shot_id, None)["items"])
+
+
+# --- Step 5: the picture the clip opens on ---------------------------------------------------------------------------
+
+
+def opening_doc(direction_doc: dict[str, Any], shot_id: str, found: dict[str, list[dict[str, str]]]) -> dict[str, Any]:
+    """The loaded Direction with the people of ``found`` not in this shot's first picture, for every reader of the scene
+    (never stored). The document itself when there is nobody."""
+    gone = {p["id"] for p in found["people"]}
+    graphs = direction_doc.get("sceneGraphs")
+    if not gone or not isinstance(graphs, dict):
+        return direction_doc
+
+    def scene(graph: Any) -> Any:
+        if not isinstance(graph, dict):
+            return graph
+        if isinstance(graph.get("scene"), dict):
+            return {**graph, "scene": scene(graph["scene"])}
+        if not any(s.get("shot_id") == shot_id for s in graph.get("shots") or []):
+            return graph
+        return {**graph, "shots": [
+            {**s, "in_frame": [i for i in s.get("in_frame") or [] if i.get("entity_id") not in gone]}
+            if s.get("shot_id") == shot_id else s for s in graph["shots"]]}
+
+    return {**direction_doc, "sceneGraphs": {
+        k: {**e, "graph": scene(e.get("graph"))} if isinstance(e, dict) else e for k, e in graphs.items()}}
+
+
+def without_later(spec: dict[str, Any] | None, found: dict[str, list[dict[str, str]]]) -> dict[str, Any] | None:
+    """The shot spec without the objects that are taken out only during the shot."""
+    gone = {i["id"] for i in found["items"]}
+    return {**spec, "props": [p for p in spec.get("props") or [] if str(p.get("entityId")) not in gone]} if spec and gone else spec
+
+
+def left_for_later(found: dict[str, list[dict[str, str]]]) -> str | None:
+    """The keyframe request's line for what is not in the picture yet."""
+    parts = [f"{p['name']}, and no part of them" for p in found["people"]] + [f"{i['name']} in a hand" for i in found["items"]]
+    return f"NOT IN THIS PICTURE YET (it comes in only after this moment, so do not draw it): {'; '.join(parts)}." if parts else None
+
+
+def whom_the_picture_left_out(frame: dict[str, Any] | None) -> list[str]:
+    """The people this frame's current picture was asked to leave for later, by ID."""
+    mark = (frame or {}).get(DRAWN_WITHOUT) or {}
+    return [str(p) for p in mark.get("people") or []] if mark.get("imageKey") and mark["imageKey"] == (frame or {}).get("imageKey") else []
+
+
+def drawn_without(found: dict[str, list[dict[str, str]]], image_key: str) -> dict[str, Any]:
+    """What a keyframe records with its picture: the IDs it was asked to leave for later."""
+    return {"imageKey": image_key, "people": [p["id"] for p in found["people"]], "items": [i["id"] for i in found["items"]]}
+
+
+# --- Step 6: the retelling (06) ---------------------------------------------------------------------------------------
+
+_RETOLD = ("start_state", "visual_instruction")  # the storyboard step's own words for the picture
+
+
+def own_words_only(storyboard: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, Any]:
+    """The storyboard 06 reads, without another model's words for a shot that has the approved ones: they told the paid
+    test's 06 of a phone in her hand and a shoe in the door before either was there. The picture itself is attached."""
+    return {**storyboard, "frames": [
+        {k: v for k, v in f.items() if k not in _RETOLD}
+        if rc3_step4_words.has_words(rc3_step4_words.shot_of(direction_doc, str(f.get("shot_id")))) else f
+        for f in storyboard.get("frames") or []]}
+
+
+def facts_as_approved(facts: list[dict[str, Any]], direction_doc: dict[str, Any] | None,
+                      said_names: dict[str, str] | None) -> list[dict[str, Any]]:
+    """``rc3_handoff_carry.shot_facts`` in line with the approved words, as the picture and STAGING are: nobody is in the
+    first frame who only comes in later, no hand holds what is taken out later or what the words do not know, and what
+    comes later is listed as happening during the shot (06 writes no other change of hands or people)."""
+    out = []
+    for fact in facts:
+        shot_id = str(fact.get("shot_id"))
+        found = later(direction_doc, shot_id, said_names, sg.names_for_shot(direction_doc, shot_id))
+        people = {p["id"] for p in found["people"]}
+        gone = {i["name"] for i in found["items"]} | {p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
+        start = fact.get("start_frame")
+        if not isinstance(start, dict) or not (people or gone):
+            out.append(fact)
+            continue
+        # "X" and "X (its condition)" are the same thing in a hand
+        seen = [{**who, "holding": [h for h in who.get("holding") or [] if not any(h == g or str(h).startswith(f"{g} (") for g in gone)]}
+                for who in start.get("in_frame") or []]
+        coming = [f"{p['name']} comes into the picture; no part of them is in the first frame." for p in found["people"]]
+        coming += [f"{i['name'][:1].upper()}{i['name'][1:]} is taken out; it is in nobody's hand in the first frame." for i in found["items"]]
+        out.append({**fact, "start_frame": {
+            **start,
+            "in_frame": [w for w in seen if w.get("ref") not in people],
+            "partly_in_frame": [w for w in start.get("partly_in_frame") or [] if w.get("ref") not in people],
+            "not_in_frame": [*(start.get("not_in_frame") or []),
+                             *({k: w[k] for k in ("ref", "name", "where") if k in w} for w in seen if w.get("ref") in people)],
+        }, "during_shot_after_start_frame": [*coming, *(fact.get("during_shot_after_start_frame") or [])]})
+    return out
+
+
+# --- Step 6: the clip -------------------------------------------------------------------------------------------------
+
+
+def hold(found: dict[str, list[dict[str, str]]], frame: dict[str, Any]) -> str | None:
+    """Why this clip must not be rendered from ``frame``'s picture, or None. Only where the request that drew the picture
+    asked for the person or the object; a picture whose request is not known is not called wrong."""
+    done = frame.get(DRAWN_WITHOUT) or {}
+    done = done if done.get("imageKey") == frame.get("imageKey") else {}  # of another picture: says nothing of this one
+    # A line that says who is elsewhere asks for nobody. The line about what is not in the picture yet stays: a picture that
+    # was made from it carries the mark above, and without the mark it is the request of a redraw that never finished.
+    asked = "\n".join(x for x in str(frame.get("sentPrompt") or "").split("\n") if not x.startswith("Not in frame:"))
+    shown = [x["name"] for kind in ("people", "items") for x in found[kind]
+             if x["id"] not in (done.get(kind) or []) and (x["name"].lower() in asked.lower() or _says(asked, [x["name"]]))]
+    if not shown:
+        return None
+    what = " and ".join(dict.fromkeys(shown))
+    return (f"This shot's picture already shows {what}, but in the approved direction that comes in only during the shot, so "
+            "the clip would start after its own action. Draw this shot's picture again in Storyboard, then make the clip. "
+            "Nothing was rendered or charged.")
+
+
+def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str,
+            found: dict[str, list[dict[str, str]]]) -> tuple[str | None, list[str]]:
+    """``(STAGING, what was put right)``: the notes about the opening brought in line with the approved words."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if not text or not rc3_step4_words.has_words(shot):
+        return text, []
+    opening, lines, changed = str(shot.get("entry_state") or ""), text.split("\n"), []
+    doors = [i for i, line in enumerate(lines) if _DOOR_LINE.match(line)]
+    if len(doors) == 1:
+        m = _DOOR_LINE.match(lines[doors[0]])
+        assert m is not None
+        now = None
+        if _SHUTTING.search(opening) and m["value"] != "open":
+            now = f"{m['door']} is swinging shut when the clip opens; it is still moving."
+        elif m["value"] == "closed" and rc3_step4_words._OPENS.search(opening) and not rc3_step4_words._SHUT.search(opening):
+            now = f"{m['door']} is being opened when the clip opens."
+        if now:
+            lines[doors[0]] = now
+            lines = [line for line in lines if not _THROUGH.match(line)]
+            changed.append("door")
+    for person in found["people"]:
+        for i, line in enumerate(lines):
+            if line.startswith(f"In frame: {person['name']} "):
+                lines[i] = f"{line.rstrip('.')}; not in the picture when the clip opens, only once the STORY brings them in."
+                changed.append("person")
+    gone = {i["name"] for i in found["items"]} | {
+        p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
+    emptied = hands_free("\n".join(lines), gone)
+    if emptied != "\n".join(lines):
+        lines = emptied.split("\n")
+        changed.append("item")
+    for item in found["items"]:
+        lines.append(f"{item['name'][:1].upper()}{item['name'][1:]} is in nobody's hand when the clip opens; it is taken out during it.")
+    return "\n".join(lines), list(dict.fromkeys(changed))
+
+
+# A door that goes sideways (or up) has a leaf that turns on nothing, whatever a plan of the place says of its hinges.
+_SLIDES = re.compile(r"미닫이|슬라이드|슬라이딩|자동문|엘리베이터|승강기|셔터|회전문|\b(?:sliding|slides?|pocket door|automatic|elevator|lift|shutter|"
+                     r"roll(?:er|-up)|revolving|shoji|fusuma)\b", re.I)
+
+
+def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | None = None,
+               record: dict[str, Any] | None = None, camera: dict[str, Any] | None = None) -> list[str]:
+    """How each door that moves in this shot moves, as lines for the video model, which shut a door it was told only
+    "swings shut", and opened it again to the wrong side (paid test, 2026-12-19). From staging: whether the door is ever
+    shut in this clip. From the approved place (``record``) and the camera its picture was planned with (``camera``): the
+    edge it hangs on and the side it opens to. ``after``: the shot that goes straight on from this one
+    (``rc4_clip_joins.going_on``). And, as a line of its own, that it only closes or only opens: a door with a short way to go
+    swung to and fro for the rest of the time; not said where it has to do both or lets somebody through.
+    [] for a shot no door moves in: a door at rest is not spoken of."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return []
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    states = sg.walk(graph)[0]
+    start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
+    words = rc3_step4_words.shot_of(direction_doc, shot_id)
+    held = set(stopped_doors(direction_doc, shot_id))
+    shutting = len(start) == 1 and _SHUTTING.search(str(words.get("entry_state") or ""))
+    still = len(start) == 1 and after and _SHUTTING.search(str(
+        rc3_step4_words.shot_of(direction_doc, after).get("entry_state") or ""))
+    described = {str(o.get("opening_id")): o for o in (scene.get("geography") or {}).get("openings") or []}
+    acting = "\n".join(str(a.get("instruction") or "") for a in words.get("acting") or [] if isinstance(a, dict))
+    both_ways = bool(rc3_step4_words._OPENS.search(acting) and _SHUTS.search(acting)) or _passes(states[index], states[index + 1])
+    out = []
+    for key, was in start.items():
+        now = end.get(key, was)
+        if was == now and key not in held and not shutting:
+            continue
+        o = _the_door(record, direction_doc, shot_id, key, len(start)) if record else None
+        name = str((described.get(key) or {}).get("description") or (o or {}).get("label") or "").strip().rstrip(".")
+        if not name or (o or {}).get("kind", "door") != "door":
+            continue
+        parts = []
+        if o and camera and not _SLIDES.search(f"{name} {o.get('label') or ''} {o.get('labelKo') or ''} {o.get('look') or ''}"):
+            edge = rc3_world_model.hinge_edge(o, rc3_world_model.pose_of(camera))
+            side = o.get("swingInto") and ("toward the camera" if o["swingInto"] == camera.get("room") else "away from the camera")
+            if edge and side:
+                parts.append(f"it hangs on its {edge} edge, as the first picture shows it, and opens {side}; it turns only there and "
+                             "only on that side, and its frame stops it: it never swings through the frame to the other side")
+        if (was != "closed" or shutting) and (now != "closed" or still):
+            parts.append(f"{NEVER_SHUT}: a gap is open from the first picture to the last")
+        if parts:
+            out.append(f"{name[:1].upper()}{name[1:]}: {'; '.join(parts)}.")
+        way = "closes" if shutting or _HOW_OPEN.get(now, 0) < _HOW_OPEN.get(was, 0) else "opens" if now != was else None
+        if way and not both_ways:
+            out.append(f"{name[:1].upper()}{name[1:]} {ONE_WAY}: from how far open the first picture shows it, it only {way}, evenly, and then "
+                       "it rests. It never turns back and never swings to and fro; the light on it stays as it is.")
+    return out
+
+
+def _passes(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Whether somebody is somewhere else, or has come or gone, when the shot ends: a door may have let them through."""
+    people = [{k: (c.get("zone"), c.get("present")) for k, c in (s.get("characters") or {}).items()} for s in (before, after)]
+    return people[0] != people[1]
+
+
+# --- who is on the other side of a door -------------------------------------------------------------------------------
+
+_DEPTH = re.compile(r", in (?:the )?(?:foreground|middle ground|background)\b")
+
+
+def beyond_a_door(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None = None,
+                  camera: dict[str, Any] | None = None, stand: str | None = None) -> dict[str, dict[str, str]]:
+    """``{entity ID: {"door", "there", "here"}}``: everybody who stands on the other side of a door from the camera when the
+    shot opens. The clip that was told "in the foreground, outside the front door" while its camera stood inside put a shoe
+    on the camera's side of a shut door (paid test 2026-12-19). By the approved place and the camera its picture was planned
+    with; without them by the zone the camera stands in (``stand``, else staging's own). {} where the side is not known."""
+    inputs = rc3_world_model.shot_inputs(direction_doc, shot_id)
+    if not inputs:
+        return {}
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    described = {str(o.get("opening_id")): str(o.get("description") or "") for o in (
+        sg._scene(graph).get("geography") or {}).get("openings") or []} if graph else {}
+    zone, out = stand or inputs.get("cameraZone"), {}
+    for person in inputs["people"]:
+        for key, door in inputs["doorZones"].items():
+            ends, labels = door["between"], door["labels"]
+            if len(ends) != 2 or person["zone"] not in ends:
+                continue
+            mine = ends.index(person["zone"])
+            if record and camera:
+                rooms = [(rc3_world_model.resolve_zone(record, z, label) or {}).get("room") for z, label in zip(ends, labels, strict=True)]
+                apart = rooms[1 - mine] == camera.get("room") and rooms[mine] not in (None, camera.get("room"))
+                if None in rooms:
+                    apart = zone == ends[1 - mine]
+            else:
+                apart = zone == ends[1 - mine]
+            if apart:
+                out[person["entityId"]] = {"door": described.get(key, "").strip().rstrip(".") or "the door",
+                                           "there": str(labels[mine] or "").strip().rstrip("."),
+                                           "here": str(labels[1 - mine] or "").strip().rstrip(".")}
+                break
+    return out
+
+
+def on_their_side(text: str | None, found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]],
+                  names: dict[str, str] | None) -> str | None:
+    """STAGING with everybody beyond a door said to be there, never "in the foreground", and with where those come from who
+    come in during the shot."""
+    if not text or not beyond:
+        return text
+    late, lines = {p["id"] for p in found["people"]}, text.split("\n")
+    for who, side in beyond.items():
+        name = (names or {}).get(who)
+        for i, line in enumerate(lines):
+            if not name or not line.startswith(f"In frame: {name} "):
+                continue
+            lines[i] = _DEPTH.sub("", line, count=1) + f" {comes_through(name, side)}" if who in late else _DEPTH.sub(
+                f", beyond {_the(side['door'])}", line, count=1)
+    shown = [line for line in lines if line.startswith("In frame: ")]
+    coming = [(names or {}).get(p) for p in late if p in beyond]
+    if shown and coming and all(any(line.startswith(f"In frame: {n} ") for n in coming if n) for line in shown):
+        # Nobody is there yet: the place is the camera's side of the door, not theirs.
+        side = next(beyond[p] for p in late if p in beyond)
+        lines = [f"Place: {side['here']}{line[len('Place: ' + side['there']):]}" if side["there"] and side["here"]
+                 and line.startswith(f"Place: {side['there']}") else line for line in lines]
+    return "\n".join(lines)
+
+
+def comes_through(name: str, side: dict[str, str]) -> str:
+    """Where somebody comes from who is on the other side of a door when the shot opens."""
+    there = f" ({side['there']})" if side["there"] else ""
+    return (f"{name} is beyond {_the(side['door'])}{there} and comes from there, only through its opening: the part of them that "
+            "shows first shows in the opening and reaches from the far side toward the camera (a foot or a hand pushed through points "
+            "toward the camera's side, not along the door). Nobody stands or steps in front of "
+            f"{_the(side['door'])} on the camera's side.")
+
+
+def _the(name: str) -> str:
+    return name if re.match(r"(?:the|a|an|his|her|their)\b", name, re.I) or "'s " in name else f"the {name}"
+
+
+def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
+                camera: dict[str, Any] | None) -> str | None:
+    """The place for the video model, which was told nothing of it and papered the corridor like the room behind the door:
+    all stays as the first picture shows it, and what each side of a door that stands open in this clip is made of."""
+    if not record or not camera or not camera.get("room"):
+        return None
+    rooms, here = rc3_world_model._rooms(record), str(camera["room"])
+
+    def said(room: str) -> str:
+        r = rooms.get(room) or {}
+        made = str(r.get("finishes") or "").strip().rstrip(".")
+        return f"{_the(str(r.get('label') or room))}{f' ({made})' if made else ''}"
+
+    out = ["PLACE (the walls, floor, doors, windows, furniture and light stay exactly as the first picture shows them until the "
+           "last; nothing of the place appears, vanishes, moves or changes colour):", f"- The camera is in {said(here)}."]
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is not None:
+        shots = sg._scene(graph).get("shots") or []
+        index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+        states = sg.walk(graph)[0]
+        start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
+        for key, was in start.items():
+            o = _the_door(record, direction_doc, shot_id, key, len(start))
+            far = next((r for r in (o or {}).get("rooms") or [] if r != here), None)
+            if not o or not far or here not in o["rooms"] or o.get("kind") == "window" or (was == "closed" and end.get(key, was) == "closed"):
+                continue
+            more = was != "open" and end.get(key, was) == "open" or ((shots[index].get("camera") or {}).get("move") or "static") != "static"
+            things = [str(x.get("label")) for x in record.get("objects") or [] if more and x.get("room") == far
+                      and not x.get("doorOf") and x.get("label")]
+            out.append(f"- Beyond {_the(str(o.get('label') or 'door'))} is {said(far)}" + (
+                f"; should more of it come into view, what stands there is: {', '.join(things)}" if things else "")
+                + ". Each side keeps its own walls.")
+    return "\n".join(out)
+
+
+def stopped_doors(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str]:
+    """The doors somebody stops during this shot (staging's ``blockedBy`` at its end and not at its start)."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return []
+    shots = sg._scene(graph).get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    states = sg.walk(graph)[0]
+    held = [{k for k, v in (states[i].get("openingsV2") or {}).items() if (v or {}).get("blockedBy")} for i in (index, index + 1)]
+    return sorted(held[1] - held[0])
+
+
+def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
+                     beyond: dict[str, dict[str, str]], doors: list[str], place: bool = False) -> list[dict[str, Any]]:
+    """The check's questions about whether the clip did what the approved words say, beside those staging gives: a door that
+    must not shut or turn back, a thing taken out that must stay one thing, things that meet and must only touch, from where
+    somebody comes, how the clip ends, and whether the place stayed (``place``: the clip's first picture goes to the check
+    under ``FIRST_PICTURE``). Each asks for the whole clip, from its first moment to its last."""
+    def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
+        return {"kind": kind, "severity": "soft", "question": question, "expect": expect, "correction": correction,
+                "dimension": "story", "impact": "critical"}
+
+    out = []
+    for line in doors:
+        if NEVER_SHUT in line:
+            name = _the(line.split(":")[0])
+            out.append(ask("door_shut", f"Look at {name} in every moment of the clip, above all in the middle. Is there any moment when it is "
+                           "fully shut in its frame, with no gap left?", "no", f"never shut {name} in this clip"))
+        if ONE_WAY in line:
+            name = _the(line.split(f" {ONE_WAY}")[0])
+            out.append(ask("door_turns_back", f"Follow {name} through the moments in their order. Does it ever turn back (open wider and then close, "
+                           "or close and then open wider), or swing out through its frame to the other side?", "no",
+                           f"{name} moves once and one way only, and stays on its own side of its frame"))
+    for item in found["items"]:
+        out.append(ask("one_thing", f"Follow {_the(item['name'])} from the first moment any of it shows, even half hidden in a hand, to the last. Does "
+                       "each side of it (its front, its back, its edges) keep the same colour and shape throughout, with no different one seen first?", "yes",
+                       f"{_the(item['name'])} is one and the same thing from the first moment it shows"))
+    if doors or found["items"]:
+        out.append(ask("only_touch", "Look closely at every spot where two solid things meet in the clip (a door and what is in its gap, a hand and what "
+                       "it holds). Is there any moment when one cuts into, melts into or passes through the other, "
+                       "though the approved words do not say so? (A hand in a bag or a key in its lock is right.)", "no",
+                       "where two solid things meet they only touch, and each keeps its whole outline"))
+    for p in found["people"]:
+        side = beyond.get(p["id"])
+        if side:
+            out.append(ask("comes_from", f"When {p['name']}, or a part of them, comes into the picture: do they come from the other side of "
+                           f"{_the(side['door'])}, through its opening? (Answer no when they come from this side of it, or stand in front of a "
+                           "shut door.)", "yes", f"bring {p['name']} in from beyond {_the(side['door'])}, through its opening"))
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if rc3_step4_words.has_words(shot) and _clean(shot.get("exit_state")):
+        out.append(ask("ending", f"Is this what the last moment of the clip shows, as far as the picture can show it: “{_clean(shot['exit_state'])}”?",
+                       "yes", "end the clip on its approved ending"))
+    if place:
+        out.append(ask("place_stays", f"Compare the whole clip with the image “{FIRST_PICTURE}”. Do the walls, floor, doors, windows and furniture "
+                       "keep their places, shapes and colours until the end? (A camera that moves and a door that is opened or closed are no "
+                       "change.)", "yes", "keep the place as in the clip's first picture"))
+    return out
+
+
+def moments(seconds: float) -> list[float]:
+    """When to take the stills the story check sees beside the clip: three a second, 12 to 24 of them, first to last."""
+    count = min(24, max(12, round(seconds * 3)))
+    return [round(max(0.0, seconds - 0.1) * i / (count - 1), 3) for i in range(count)]
+
+
+def with_story_check(checked: dict[str, Any] | None, found: dict[str, Any]) -> dict[str, Any] | None:
+    """The clip's check with the story check's questions, answers and findings in it: one verdict for the page. ``storyCheck``
+    says which model answered, what it cost, and whether it could run at all."""
+    from app.core import rc3_visual_qa as vq  # noqa: PLC0415
+
+    mark = {k: found.get(k) for k in ("model", "costUsd", "callKey", "error")}
+    if checked is None:
+        return {**found, "storyCheck": mark} if found.get("items") else None
+    out = {**checked, "storyCheck": mark}
+    if found.get("error") or not found.get("items"):
+        return out
+    for key in ("items", "answers", "findings"):
+        out[key] = [*(checked.get(key) or []), *(found.get(key) or [])]
+    if not checked.get("error"):
+        out["level"] = vq.level_of(out["findings"])
+    if "storySeverity" in checked or "storyReview" in checked:
+        out.update(vq.story_summary(out["findings"]))
+    return out
+
+
+def _the_door(record: dict[str, Any], direction_doc: dict[str, Any] | None, shot_id: str, key: str, doors: int) -> dict[str, Any] | None:
+    """The approved place's door that staging calls ``key``: by its ID, by the two zones it joins, or the only one there is."""
+    found = rc3_world_model._opening_for(record, key)
+    if found:
+        return found
+    inputs = rc3_world_model.shot_inputs(direction_doc, shot_id, None) or {}
+    named = rc3_world_model.doors_by_zones(record, inputs).get(key)
+    if named:
+        return rc3_world_model._opening_for(record, named)
+    only = [o for o in record.get("openings") or [] if o.get("kind") == "door"]
+    return only[0] if len(only) == 1 and doors == 1 else None
+
+
+def hands_free(text: str, names: Any) -> str:
+    """STAGING without ``names`` in anybody's hand ("holding X", with X's condition beside it)."""
+    lines = text.split("\n")
+    for name in sorted({n for n in names if n}, key=len, reverse=True):
+        one = re.escape(name) + r"(?: \([^)]*\))?"
+        for i, line in enumerate(lines):
+            if not line.startswith("In frame: ") or "holding " not in line:
+                continue
+            new = re.sub(rf"holding {one} and ", "holding ", line)
+            new = re.sub(rf"(holding .*?) and {one}(?=[,.])", r"\1", new) if new == line else new
+            lines[i] = re.sub(rf", holding {one}(?=[,.;])", "", new) if new == line else new
+    return "\n".join(lines)
+
+
+def _unnamed(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, str]]:
+    """What staging leaves in a hand in a shot whose words neither list nor name it (``rc3_step4_words.unnamed_items``)."""
+    held = _props_held(direction_doc, shot_id)
+    spec = {"props": [{"entityId": p["id"], **p} for p in held]}
+    return rc3_step4_words.unnamed_items(direction_doc, shot_id, spec)
+
+
+_OF_THE_FACE = {"record_hair", "expression", "identity", "mouth"}  # what a shot of no more than a hand or a foot cannot answer
+
+
+def asked_as_approved(items: list[dict[str, Any]], direction_doc: dict[str, Any] | None, shot_id: str,
+                      spoken: bool = False, part: bool = False) -> list[dict[str, Any]]:
+    """The check's questions about a made clip, without whether somebody holds what the approved words do not know of.
+    ``spoken``: the clip was asked for with its own lines, so a mouth that moves is no fault, and what is said is no
+    lettering. ``part``: only a part of a person is in the shot, so nothing is asked about a face or hair."""
+    if part:
+        items = [i for i in items if i.get("kind") not in _OF_THE_FACE]
+    gone = {p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
+    if spoken:
+        items = [{**i, "question": f"{i['question']} Words that are only spoken are not lettering."} if i.get("kind") == "text" else i
+                 for i in items if not (i.get("kind") == "mouth" and str(i.get("question")).startswith("Does anyone's mouth"))]
+    return [i for i in items if i.get("kind") != "holding" or not any(
+        re.search(rf"holding {re.escape(g)}(?= \(|\?)", str(i.get("question"))) for g in gone)]
+
+
+def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
+          english: dict[str, str] | None, before: str | None = None) -> str | None:
+    """The shot's approved words as the clip's story, or None where the Direction has none. ``before``: part 2's line."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if not rc3_step4_words.has_words(shot):
+        return None
+    said, english = said_names or {}, english or {}
+    acts = [a for a in shot.get("acting") or [] if isinstance(a, dict) and _clean(a.get("instruction"))]
+    words = " ".join([_clean(shot.get("entry_state")), _clean(shot.get("exit_state")), *(_clean(a["instruction"]) for a in acts)])
+    cast = list(dict.fromkeys([*(str(a.get("actor_ref")) for a in acts), *english]))
+    same = list(dict.fromkeys(f"{said[c]} is {english[c]}" for c in cast
+                              if said.get(c) and english.get(c) and said[c] != english[c] and said[c] in words))
+    out = [TITLE]
+    if same:
+        out.append(f"- Names: {'; '.join(same)}.")
+    if before:
+        out.append(before)
+    out.append(f"- The clip opens on: “{_clean(shot.get('entry_state'))}”")
+    beat: Any = None
+    for act in acts:
+        who = english.get(str(act.get("actor_ref"))) or said.get(str(act.get("actor_ref"))) or "Someone"
+        together = act.get("beat_id") is not None and act.get("beat_id") == beat
+        out.append(f"- {'At the same moment' if together else 'Then'} {who}: “{_clean(act['instruction'])}”")
+        beat = act.get("beat_id")
+    if _clean(shot.get("exit_state")):
+        out.append(f"- The clip ends on: “{_clean(shot.get('exit_state'))}”")
+    if _clean(shot.get("camera_movement")):
+        out.append(f"- Camera: “{_clean(shot.get('camera_movement'))}”")
+    if _clean(shot.get("audio_intent")):
+        out.append("- Sound of this clip only; music these words name is added later, so make none: "
+                   f"“{_clean(shot.get('audio_intent'))}”")
+    intent = next((x for x in rc3_key_shots.shot_intent(direction_doc) if x.get("shot_id") == shot_id), {})
+    if intent.get("key") and _clean(intent.get("effect")):
+        out.append("- This is a moment the film depends on. Give it room: let it be read clearly before the clip ends. "
+                   f"What the viewer should feel: “{_clean(intent['effect'])}”")
+    return "\n".join(out)
+
+
+def with_story(text: str, story: str, opens: str | None = None) -> str:
+    """The clip's request with the story first and the retelling after it, named as such. ``opens``: the sentence of
+    first-frame mode, which stays the first thing said."""
+    # 06 numbers the pictures it was shown; the clip is sent its own only.
+    rest = re.sub(r"\bapproved keyframe,? \(?image \d+\)?", "first frame" if opens else "approved keyframe", text.strip())
+    head = ""
+    if opens and rest.startswith(opens):
+        head, rest = f"{opens}\n\n", rest[len(opens):].strip()
+    return f"{head}{story}\n\n{IN_ENGLISH}\n{rest}"

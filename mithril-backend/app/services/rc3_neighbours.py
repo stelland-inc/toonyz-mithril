@@ -27,7 +27,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core import rc3_storyboard, rc3_video
+from app.core import rc3_storyboard, rc3_video, rc4_object_look
 from app.services import rc3_places
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,9 @@ LABEL_CLIP_END = "the end of the previous shot's clip"
 LABEL_PREVIOUS = "the previous shot"
 LABEL_NEXT = "the next shot"
 ROLE_BEFORE, ROLE_AFTER = "continuity", "next_shot"
+LABEL_SAME_PEOPLE = ("these same people a moment ago: their clothes, and which shoulder or side a bag or strap is on, stay as here; "
+                     "what they hold and do comes from the text")
+LABEL_SAME_VIEW = f"{LABEL_SAME_PEOPLE}. The film comes back to this view: what stands behind them stays as here too"
 TEXT_MAX = 400
 FFMPEG_TIMEOUT_SEC = 60
 TEXT_HEAD = "NEIGHBOURS (continuity only; this shot's own framing, poses and action come from the text above):"
@@ -197,6 +200,46 @@ async def gather(
         except Exception:
             logger.warning(f"[RC3-NEIGHBOURS] next shot {after_id} left out", exc_info=True)
     return out
+
+
+async def same_view(
+    runs: Any, ids: tuple[str, str, str, str], storyboard_doc: dict[str, Any], earlier: str | None, *,
+    download: Download, behind: bool, accept: Callable[[dict[str, Any], str], bool] | None = None,
+) -> dict[str, Any] | None:
+    """Step 6 story audit (2026-12-19, ``rc4_clip_joins_enabled``): the picture of the shot this one comes back to
+    (``rc3_world_model.comes_back_to``): ``{image, label, role, record}``, or None. The shot between showed something else,
+    so nothing said how these people were last drawn, and a bag changed shoulders. ``behind``: the camera looks the same way
+    as then, so what stands behind them stays too. Never raises."""
+    if not earlier:
+        return None
+    try:
+        frame = await runs.get_frame(*ids, earlier) or {}
+        if (frame.get("status") != "done" or not usable(frame, earlier, storyboard_doc)
+                or (accept is not None and not accept(frame, earlier))):
+            return None
+        return {"image": await download(frame["imageUrl"]), "label": LABEL_SAME_VIEW if behind else LABEL_SAME_PEOPLE,
+                "role": ROLE_BEFORE, "record": {"shotId": earlier, "imageKey": frame.get("imageKey"), "behind": behind}}
+    except Exception:
+        logger.warning(f"[RC3-NEIGHBOURS] the earlier view {earlier} left out", exc_info=True)
+        return None
+
+
+async def look_of(
+    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_id: str,
+    prop_id: str, *, skip: set[str] | None = None, accept: Callable[[dict[str, Any], str], bool] | None = None,
+) -> dict[str, Any] | None:
+    """Step 6 story audit (2026-12-19): the first picture of the film that shows a thing Step 3 made no picture of:
+    ``{shotId, imageKey, imageUrl}``, or None. When that picture is one of ``skip`` (sent already), None. Never raises."""
+    try:
+        for other in rc4_object_look.shown_in(direction_doc, shot_id, prop_id):
+            frame = await runs.get_frame(*ids, other) or {}
+            if (frame.get("status") == "done" and usable(frame, other, storyboard_doc)
+                    and (accept is None or accept(frame, other))):
+                return None if other in (skip or set()) else {
+                    "shotId": other, "imageKey": frame.get("imageKey"), "imageUrl": frame["imageUrl"]}
+    except Exception:
+        logger.warning(f"[RC3-NEIGHBOURS] the look of {prop_id} left out", exc_info=True)
+    return None
 
 
 async def busy_neighbours(

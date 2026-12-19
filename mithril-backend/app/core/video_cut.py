@@ -333,6 +333,8 @@ class MusicBed:
     duration_sec: float
     muted: list[bool] = field(default_factory=list)
     measured: LoudnormMeasure | None = None
+    # Stretches of the cut, in its seconds, where the story says the music stops (rc4_story_music).
+    silent: list[tuple[float, float]] = field(default_factory=list)
 
 
 def parse_loudnorm_json(stderr: str) -> LoudnormMeasure:
@@ -383,6 +385,7 @@ def music_envelope(
     speech: list[list[tuple[float, float]]],
     muted: list[bool],
     track_sec: float,
+    silent: list[tuple[float, float]] | None = None,
 ) -> str:
     """The bed's gain over output time as one ffmpeg expression in ``t`` (D11).
 
@@ -393,7 +396,7 @@ def music_envelope(
     gain = f"{BED_GAIN}*clip(t/{FADE_IN_SEC},0,1)*clip(({_num(end)}-t)/{FADE_OUT_SEC},0,1)"
 
     duck: list[tuple[float, float]] = []
-    mute: list[tuple[float, float]] = []
+    mute: list[tuple[float, float]] = list(silent or [])
     offset = 0.0
     for i, length in enumerate(durations):
         for a, b in speech[i] if i < len(speech) else []:
@@ -640,7 +643,7 @@ def _music_chains(
 ) -> tuple[str, str]:
     """The bed chain (``[bed]``) and the mix of ``[mix]`` with it into ``[outa]`` (D11, D12)."""
     total = sum(durations)
-    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec)
+    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec, list(music.silent))
     bed = (
         f"[{bed_index}:a]aresample=async=1,"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"

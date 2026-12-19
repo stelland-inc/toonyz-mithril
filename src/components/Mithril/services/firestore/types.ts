@@ -3585,6 +3585,15 @@ export interface Rc3ClipChecks {
   flags: string[];
 }
 
+/** What changed between the last picture of the clip before and the first picture of this one. */
+export interface Rc3JoinCheck {
+  previousShot: string;
+  /** The last picture it was compared with; another one there now means this answer is about an older clip. */
+  previousFrameKey?: string | null;
+  changed: ('person' | 'hands' | 'side' | 'door' | 'things' | 'light')[];
+  error?: string | null;
+}
+
 /** W1: a scene's timeline as code derived it: from the script's time words, a waking transition, or the default. */
 export interface Rc3SceneTimeline {
   timeline: Rc3Timeline;
@@ -4577,6 +4586,8 @@ export interface Rc3Clip {
   clipChecks?: Rc3ClipChecks | null;
   /** Batch 6 (warn-only): the shipped clip checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Step 6 story audit (warn-only): the two pictures at the cut from the clip before; null when there was none to compare. */
+  joinCheck?: Rc3JoinCheck | null;
   /** Batch 15: a calibrated check failed hard here; the Generate chain stopped at this clip. */
   redoSuggested?: { kinds: string[]; corrections: string[] } | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
@@ -4812,9 +4823,38 @@ export interface Rc3ExportManifest {
   override: { by: string; reason: string; at: string; codes: string[] } | null;
 }
 
+export type Rc3ViewerLevel = 'yes' | 'partly' | 'no';
+
+/**
+ * Step 6 story audit, part 4: what a viewer who was told nothing of the story understood of a finished cut, beside the
+ * approved story (`mithril-backend/app/core/rc4_first_viewer.py`). It only informs.
+ */
+export interface Rc3FirstViewerResult {
+  version: string;
+  inShort: string;
+  questionLeft: string;
+  happened: { fromSec: number; toSec: number; what: string; why: string; felt: string }[];
+  lost: { atSec: number; shotId: string | null; what: string }[];
+  scenes: { sceneId: string; fromSec: number; toSec: number; understood: Rc3ViewerLevel; missing: string }[];
+  moments: { beatId: string; fromSec: number; shotId: string | null; effect: string; landed: Rc3ViewerLevel; felt: string }[];
+  question: { approved?: string | null; left: Rc3ViewerLevel | 'none' };
+  breaks: { atSec: number; shotId: string | null; what: string; why: string; cause: 'action' | 'join' | 'words' | 'sound' | 'order' }[];
+}
+
+export interface Rc3FirstViewer {
+  id: string;
+  status: 'running' | 'done' | 'failed';
+  startedAt: string;
+  finishedAt?: string;
+  error: string | null;
+  result?: Rc3FirstViewerResult;
+}
+
 export interface Rc3Cut {
   id: string;
   status: Rc3CutStatus;
+  /** Part 4: the last look of a first viewer at this cut. */
+  firstViewer?: Rc3FirstViewer | null;
   /** Audit P0.4: present when the export contract was on; decides whether the cut is final. */
   manifest?: Rc3ExportManifest | null;
   /** 0..1 while rendering. */

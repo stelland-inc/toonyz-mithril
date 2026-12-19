@@ -630,6 +630,8 @@ class JobDocument(BaseModel):
     # RC3 music track (for type=RC3_MUSIC, #1044). The track doc id is the job id; the length is
     # the timeline's current length in seconds, rounded and clamped by the handler.
     rc3_music_length_sec: float | None = None
+    # The timeline's clips in order, ``{shot_id, sec}``: sent only with rc4_story_music_enabled.
+    rc3_music_shots: list[dict[str, Any]] | None = None
     # RC3 semantic review (for type=RC3_SEMANTIC_REVIEW, #1059). The review doc id is the job id; the digest is the
     # script's when the review was queued, and `rc3_review_trigger` is "auto" or "manual".
     rc3_script_digest: str | None = None
@@ -2539,6 +2541,13 @@ RC3_MUSIC_MIN_SEC = 10.0
 RC3_MUSIC_MAX_SEC = 180.0
 
 
+class Rc3MusicShot(BaseModel):
+    """One clip of the timeline a track is made for: its shot and how long it is on screen."""
+
+    shot_id: str = Field(min_length=1, max_length=200)
+    sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
+
+
 class Rc3MusicJobSubmitRequest(BaseModel):
     """Request model for making one RC3 music track for a plan's timeline (#1044 D2)."""
 
@@ -2550,6 +2559,7 @@ class Rc3MusicJobSubmitRequest(BaseModel):
     # The timeline's current length. Over the cut limit is refused; the handler rounds up and
     # raises anything under RC3_MUSIC_MIN_SEC.
     length_sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
+    shots: list[Rc3MusicShot] | None = Field(default=None, max_length=500)
 
 
 class Rc3MusicJobStatusResponse(BaseModel):

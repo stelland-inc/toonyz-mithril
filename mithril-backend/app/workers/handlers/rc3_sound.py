@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.core import video_cut
+from app.core import rc4_story_music, video_cut
 from app.core.http_retry import send_with_retries
 from app.core.rate_limiter import distributed_rate_limit
 from app.services import cost_ledger, s3
@@ -40,7 +40,7 @@ TIMEOUT_SEC = 300.0
 
 def cache_key(project_id: str, kind: str, prompt: str, length_sec: float) -> str:
     # The sound model is part of the key: a model change renders each sound once more.
-    model = sound_model() if kind != "music" else MUSIC_MODEL
+    model = {"music": MUSIC_MODEL, "score": rc4_story_music.MODEL}.get(kind) or sound_model()
     digest = hashlib.sha256(json.dumps([kind, prompt, round(length_sec, 1), model]).encode()).hexdigest()[:24]
     return f"rc3/{project_id}/sound/{kind}-{digest}.mp3"
 
@@ -93,6 +93,11 @@ async def render_music(prompt: str, length_sec: int, api_key: str) -> bytes:
     )
 
 
+async def render_score(composition_plan: dict[str, Any], api_key: str) -> bytes:
+    """One piece from its parts, each with its styles and exact length (``rc4_story_music.composition``)."""
+    return await _post("/music", {"composition_plan": composition_plan, "model_id": rc4_story_music.MODEL}, api_key)
+
+
 async def _cached(key: str) -> bytes | None:
     try:
         return await s3.download_binary_object(key)
@@ -104,7 +109,7 @@ async def lay_sound(
     *,
     job: Any,
     project_id: str,
-    plan: dict[str, Any],
+    plan: dict[str, Any] | None,
     shot_ids: list[str],
     durations: list[float],
     tmpdir: str,
@@ -114,10 +119,14 @@ async def lay_sound(
     music: bool = True,
     own_effects: frozenset[str] = frozenset(),
     bed_lead: float = 0.0,
+    pieces: list[dict[str, Any]] | None = None,
+    silent: list[dict[str, Any]] | None = None,
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
     """Render (or reuse) every bed and cue the plan lays on this cut.
 
     ``music=False``: the #1044 music bed owns the cut's music (#1057), so no music cue is rendered, paid or laid.
+    ``pieces``: the music read from the story (``rc4_story_music``), in place of the plan's cues. ``silent``: where the
+    story says the sound stops: the pieces stop there, and the ambience too where the whole background does.
 
     Returns the layers for ``video_cut.sound_mix_args`` and the report stored on the cut:
     beds, music cues, how many files were rendered or reused, and the estimated cost.
@@ -129,6 +138,8 @@ async def lay_sound(
     laid = rc3_sound_plan.segments(plan, shot_ids, durations, event_times, trims_in, rates,
                                     own_effects=own_effects, bed_lead=bed_lead)
     skipped_music = 0
+    if pieces is not None:
+        laid = {**laid, "music": pieces}
     if not music:
         skipped_music = len(laid["music"])
         laid = {**laid, "music": []}
@@ -158,6 +169,9 @@ async def lay_sound(
             elif kind == "foley":
                 data = await render_foley(prompt, api_key)
                 cost = FOLEY_SEC * settings.rc3_sound_effect_usd_per_sec
+            elif kind == "score":
+                data = await render_score(json.loads(prompt), api_key)
+                cost = length * settings.rc3_music_usd_per_sec
             else:
                 data = await render_music(prompt, int(length), api_key)
                 cost = length * settings.rc3_music_usd_per_sec
@@ -179,8 +193,24 @@ async def lay_sound(
     layers = []
     for bed in laid["beds"]:
         path = await fetch("bed", bed["prompt"], BED_SEC)
-        layers.append(video_cut.SoundLayer(path, bed["start"], bed["length"], video_cut.BED_VOLUME, loop=True))
-    for cue in laid["music"]:
+        stops = [gap for gap in silent or [] if gap["all"]]
+        for span in rc4_story_music.spans(bed, stops) if stops else [None]:
+            if span is None:
+                layers.append(video_cut.SoundLayer(path, bed["start"], bed["length"], video_cut.BED_VOLUME, loop=True))
+            else:
+                layers.append(video_cut.SoundLayer(path, span["start"], span["length"], video_cut.BED_VOLUME, loop=True,
+                                                   fade=span["fade"], source_start=span["from"]))
+    for piece in laid["music"] if pieces is not None else []:
+        spans = rc4_story_music.spans(piece, silent or [])
+        if not spans:
+            continue  # silent from its start to its end: nothing is bought
+        score = rc4_story_music.composition(piece)
+        path = await fetch("score", json.dumps(score, sort_keys=True), rc4_story_music.length_sec(score))
+        layers.extend(
+            video_cut.SoundLayer(path, span["start"], span["length"], video_cut.MUSIC_VOLUME, music=True,
+                                 fade=span["fade"], source_start=span["from"])
+            for span in spans)
+    for cue in laid["music"] if pieces is None else []:
         path = await fetch("music", cue["prompt"], music_length(cue["length"]))
         layers.append(video_cut.SoundLayer(path, cue["start"], cue["length"], video_cut.MUSIC_VOLUME, music=True))
     total = sum(durations)

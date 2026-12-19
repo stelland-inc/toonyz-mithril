@@ -1,0 +1,83 @@
+"""Step 6 story audit (2026-12-19), after the paid test: the background of a picture is known thing by thing, asked for, and
+compared with the earlier picture of the same view. Invented places and stories only. Offline and $0."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.config import get_settings
+from app.core import rc3_frame_prompt, rc4_background
+from app.core import rc3_world_model as wm
+from app.services import rc3_world_model as service
+from tests.test_rc4_same_view import HALL, WARD, place, planned, seen
+
+# he in the hall and she in the ward behind him, seen from the hall; then she alone; then the two again
+SHOTS = [seen("A", "MAN", size="MS", more=("NURSE",)), seen("B"), seen("C", "NURSE", size="MS", more=("MAN",), fromBehind=True)]
+
+
+@pytest.mark.parametrize("hinge,into", [("left", HALL), ("right", HALL), ("right", WARD)])
+def test_what_stands_beyond_a_door_is_found_however_the_door_hangs(monkeypatch, hinge, into):
+    record = place(hinge=hinge, into=into)
+    plan = planned(monkeypatch, record, SHOTS, "A")
+    (gap,) = plan["gaps"]
+    assert gap["room"] == WARD and gap["people"] == ["Ida"] and gap["things"]
+    text = "\n".join(rc4_background.lines(record, plan, set()))
+    for t in rc4_background.told(gap):
+        assert t["label"] in text
+    assert "Draw every one of them" in text
+
+
+def test_a_wall_hides_and_a_person_in_front_hides_and_both_are_said(monkeypatch):
+    record = place()
+    plan = planned(monkeypatch, record, SHOTS, "A")
+    board = next(o for o in record["objects"] if o["label"] == "notice board")  # behind the camera, in the hall
+    assert rc4_background.shown(record, plan, board) is None
+    window = next(o for o in record["objects"] if o["label"] == "window")
+    cam, (x, y) = plan["camera"], wm._centre(window)
+    in_the_way = {**plan["placed"]["NURSE"], "top": 2.4,  # somebody tall, halfway between the camera and the window
+                  "x": (cam["x"] + x) / 2, "y": (cam["y"] + y) / 2}
+    hidden = rc4_background.shown(record, {**plan, "placed": {"X": in_the_way}}, window)
+    assert hidden["behind"] == ["Ida"] and hidden["clear"] < rc4_background.shown(record, {**plan, "placed": {}}, window)["clear"]
+    everything = [rc4_background.shown(record, plan, o) for o in record["objects"]]
+    alone = {**plan, "placed": {}}
+    without = [rc4_background.shown(record, alone, o) for o in record["objects"]]
+    assert all((a or {}).get("clear", 0) <= (b or {}).get("clear", 0) for a, b in zip(everything, without, strict=True))
+    shut = {**plan, "doors": {o["openingId"]: "closed" for o in record["openings"]}}
+    assert rc4_background.gaps(record, shut) == []
+    assert all(rc4_background.shown(record, shut, o) is None for o in record["objects"] if o["room"] == WARD and not o.get("doorOf"))
+
+
+def test_the_request_no_longer_denies_what_it_names(monkeypatch):
+    record = place()
+    plan = planned(monkeypatch, record, SHOTS, "A")
+    text = "\n".join(rc3_frame_prompt.place_lines(record, plan, set(), set()))
+    for t in rc4_background.told(plan["gaps"][0]):
+        line = next(x for x in text.splitlines() if x.startswith("- Through the"))
+        assert t["label"] in line
+        assert not any(t["label"] in x for x in text.splitlines() if "ut of sight" in x)
+    assert "Apart from what is named here, the walls are plain" in text
+
+
+def test_off_the_plan_and_its_words_are_as_they_were(monkeypatch):
+    record = place()
+    on, off = (planned(monkeypatch, record, SHOTS, "A", on=x) for x in (True, False))
+    assert "gaps" in on and "gaps" not in off
+    text = "\n".join(rc3_frame_prompt.place_lines(record, off, set(), set()))
+    assert "Draw every one of them" not in text and "Apart from what is named here" not in text
+    monkeypatch.setattr(get_settings(), "rc4_clip_joins_enabled", False)
+    assert service.background_questions({}, record, off, "A", "16:9") == []
+
+
+def test_the_check_asks_for_each_thing_the_picture_must_show_and_compares_it_with_the_earlier_one(monkeypatch):
+    record = place()
+    first = planned(monkeypatch, record, SHOTS, "A")
+    later = planned(monkeypatch, record, SHOTS, "C")
+    alone = rc4_background.questions(record, first)
+    assert alone
+    assert all("through the" in q["question"] for q in alone)
+    sure = {t["label"] for t in rc4_background.in_sight(record, first).values() if t["sure"]}
+    assert all(any(label in q["question"] for label in sure) and q["severity"] == "hard" and q["kind"] == wm.PLAN_CHECK for q in alone)
+    both = rc4_background.questions(record, later, first)
+    compared = [q for q in both if rc4_background.EARLIER in q["question"]]
+    common = set(rc4_background.in_sight(record, later)) & set(rc4_background.in_sight(record, first))
+    assert len(compared) == min(len(common), rc4_background.ASKED_MOST) and len(both) <= rc4_background.ASKED_MOST

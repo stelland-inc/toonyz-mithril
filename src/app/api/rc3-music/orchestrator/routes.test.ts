@@ -92,6 +92,12 @@ describe("RC3 music proxies: admin forwards", () => {
     });
   });
 
+  it("submit passes the timeline's shots on when the page sends them", async () => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "now" });
+    await submit(post("/s", { ...BODY, shots: [{ shotId: "S1", sec: 4.5 }] }));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).shots).toEqual([{ shot_id: "S1", sec: 4.5 }]);
+  });
+
   it("submit needs a positive length", async () => {
     expect((await submit(post("/s", { ...BODY, lengthSec: undefined }))).status).toBe(400);
     expect((await submit(post("/s", { ...BODY, lengthSec: 0 }))).status).toBe(400);

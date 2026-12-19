@@ -14,6 +14,7 @@ import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
 import { POST as accept } from "./accept/route";
+import { POST as firstViewer } from "./first-viewer/route";
 import { PUT as saveTimeline } from "./timeline/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
@@ -70,6 +71,7 @@ describe("RC3 cut proxies: session gate", () => {
     ["submit", () => submit(post("/s", BODY))],
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
+    ["first-viewer", () => firstViewer(post("/f", { jobId: "j1" }))],
   ];
 
   it.each(calls)("%s returns 401 without a session", async (_name, call) => {
@@ -121,6 +123,19 @@ describe("RC3 cut proxies: admin forwards", () => {
       caption_cues: [{ start_sec: 1, end_sec: 2, text: "안녕" }],
     });
     expect(sent.clips[1]).toMatchObject({ video_key: "k/SH2.mp4", caption: "한 줄", caption_cues: [] });
+  });
+
+  it("first-viewer names the cut only, and passes the server's reason for a refusal on", async () => {
+    backendReturns({ job_id: "j1", look_id: "l1", status: "running" });
+    expect(await (await firstViewer(post("/f", { jobId: "j1" }))).json()).toEqual({ jobId: "j1", status: "running" });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-cut-jobs/j1/first-viewer");
+    expect(init.headers["X-User-Id"]).toBe("u1");
+    expect((await firstViewer(post("/f", {}))).status).toBe(400);
+    backendReturns({ detail: { code: "no_timeline", message: "Export it again" } }, false, 409);
+    const refused = await firstViewer(post("/f", { jobId: "j1" }));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "Export it again", code: "no_timeline" });
   });
 
   it("submit sends only keys: no URL field reaches the backend", async () => {

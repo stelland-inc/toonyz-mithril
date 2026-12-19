@@ -252,8 +252,8 @@ def test_every_project_route_of_the_rc3_job_routers_is_covered():
             name = route.endpoint.__name__
             if "{job_id}" in route.path:
                 # The caller's own job: the existing ``job.user_id == user.uid`` rule (status, cancel). A cut accept
-                # is checked against the project instead (#1105 R3).
-                assert name.startswith(("get_", "cancel_", "accept_")), name
+                # is checked against the project instead (#1105 R3), as is the first viewer of a cut (Step 6 story audit).
+                assert name.startswith(("get_", "cancel_", "accept_")) or name == "start_first_viewer", name
                 continue
             seen.add(name)
             assert name in covered or name in NOT_PROJECT_ROUTES, f"{module.__name__}.{name} has no P0-4e test"
@@ -281,6 +281,28 @@ async def test_cut_accept_refuses_a_job_on_a_project_its_user_may_not_use(world,
     assert caught.value.status_code == 403
     assert caught.value.detail == FORBIDDEN
     assert world.proceeded == []  # no cut read, no manifest write, no final video
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "project_id, user",
+    [("mine", STRANGER), ("mine", FORGED), ("legacy", STRANGER), ("missing", OWNER), ("a/b", OWNER)],
+    ids=["stranger", "forged-admin-role", "empty-owner", "missing", "malformed"],
+)
+async def test_the_first_viewer_refuses_a_cut_of_a_project_its_user_may_not_use(world, monkeypatch, project_id, user):
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id=user.uid, project_id=project_id)
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+    monkeypatch.setattr(rc3_cut_jobs.get_settings(), "rc4_first_viewer_enabled", True)
+
+    with pytest.raises(HTTPException) as caught:
+        await rc3_cut_jobs.start_first_viewer("cut-1", user)
+
+    assert caught.value.status_code == 403 and caught.value.detail == FORBIDDEN
+    assert world.proceeded == []  # no cut read, nothing claimed or paid
 
 
 # After #1080 the decider rule (``require_project_decider``) always runs after this check and takes the session's role

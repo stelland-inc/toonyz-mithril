@@ -39,18 +39,23 @@ _LINES = (
 RC3_NEIGHBOUR_RULES: str = _HEADER + "\n" + "\n".join(_LINES)
 
 
-def _side(shot: dict[str, Any] | None, scene_id: Any, *fields: str) -> dict[str, Any] | None:
+def _side(shot: dict[str, Any] | None, scene_id: Any, *fields: str, goes_on: bool = False) -> dict[str, Any] | None:
     if shot is None:
         return None
     side: dict[str, Any] = {"shot_id": shot.get("shot_id")}
     for name in fields:
         side[name] = shot.get(name)
-    side["same_scene"] = shot.get("scene_id") == scene_id
+    side["same_scene"] = shot.get("scene_id") == scene_id or goes_on
     return side
 
 
-def neighbour_states(plan: dict[str, Any], direction: dict[str, Any]) -> list[dict[str, Any]]:
+def neighbour_states(
+    plan: dict[str, Any], direction: dict[str, Any], going_on: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
     """One entry per plan job, in plan order: the job's own states and its neighbours'.
+
+    ``going_on`` (``rc4_clip_joins.going_on``): shots that go straight on from the one before although their scene number
+    changes; the two then count as one scene here. None: the scene number decides, as before.
 
     A job's first shot looks back to the shot before it in direction order, its last shot looks
     ahead to the shot after; jobs are contiguous runs of shots (``make_context`` refuses others).
@@ -72,8 +77,10 @@ def neighbour_states(plan: dict[str, Any], direction: dict[str, Any]) -> list[di
                 "shot_ids": ids,
                 "entry_state": head.get("entry_state"),
                 "exit_state": tail.get("exit_state"),
-                "previous": _side(before, head.get("scene_id"), "exit_state", "composition"),
-                "next": _side(after, tail.get("scene_id"), "entry_state"),
+                "previous": _side(before, head.get("scene_id"), "exit_state", "composition",
+                                  goes_on=before is not None and (going_on or {}).get(ids[0]) == before.get("shot_id")),
+                "next": _side(after, tail.get("scene_id"), "entry_state",
+                              goes_on=after is not None and (going_on or {}).get(after.get("shot_id")) == ids[-1]),
             }
         )
     return out

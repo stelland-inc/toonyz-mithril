@@ -52,6 +52,14 @@ const state = vi.hoisted(() => ({
   // #1105: the final-approval heads the subscription delivers.
   heads: [] as unknown[],
   finalState: 'approved' as 'approved' | 'out_of_date',
+  // Step 6 story audit, parts 3 and 4: what the server's config says is on.
+  config: null as null | Record<string, unknown>,
+  askFirstViewer: vi.fn(async (_jobId: string, _sec: number | null) => ({ success: true })),
+}));
+
+vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/rc3/useRc3Config')>()),
+  useRc3Config: () => state.config,
 }));
 
 vi.mock('../../services/firestore/rc3VoiceBible', async (importOriginal) => ({
@@ -122,6 +130,7 @@ vi.mock('../hooks/useRc3CutOrchestrator', () => ({
       running: state.running,
       submitJob: state.submitJob,
       acceptCut: state.acceptCut,
+      askFirstViewer: state.askFirstViewer,
       cancelJob: state.cancelCut,
       pendingCompletedUpdates: [],
       clearPendingUpdates: vi.fn(),
@@ -215,6 +224,7 @@ beforeEach(() => {
   state.plansRead = 'ready';
   state.clipsRead = 'ready';
   state.cuts = [];
+  state.config = null;
   state.running = false;
   state.finalVideoUrl = null;
   state.musicTracks = [];
@@ -736,6 +746,25 @@ describe('Rc3FinalCutStep music (#1044)', () => {
     });
     expect(state.cancelMusic).toHaveBeenCalledWith('t3');
     expect(screen.getByTestId('music-stop').getAttribute('data-state')).toBe('stopping');
+  });
+
+  it('sends the timeline with the music request only while the music follows the story', async () => {
+    withMusic();
+    state.config = { storyMusic: true };
+    wrap();
+    fireEvent.click(screen.getByTestId('music-make-track'));
+    await waitFor(() => expect(state.submitMusic).toHaveBeenCalledTimes(1));
+    expect(state.submitMusic).toHaveBeenCalledWith({ lengthSec: 10, shots: [{ shotId: 'SH1', sec: 5 }, { shotId: 'SH2', sec: 5 }] });
+  });
+
+  it('offers the first viewer on a finished video, only while the server has it on', async () => {
+    state.cuts = [cutDoc('c1')];
+    const view = wrap();
+    expect(screen.queryByTestId('first-viewer-c1')).toBeNull();
+    state.config = { firstViewer: true };
+    view.rerender(<LanguageProvider><Rc3FinalCutStep /></LanguageProvider>);
+    fireEvent.click(screen.getByTestId('first-viewer-ask-c1'));
+    await waitFor(() => expect(state.askFirstViewer).toHaveBeenCalledWith('c1', 10));
   });
 
   it('switching on with a finished track starts none', () => {

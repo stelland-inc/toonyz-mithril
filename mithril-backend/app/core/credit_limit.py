@@ -60,7 +60,13 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # most one repair). Provisional, not measured: about $0.06-0.12 for a 10,000-word chapter; the top of the range with
     # room for the repair. Re-tune from the ledger's ``rc3_place_plan`` rows.
     "rc3_place_plan": 0.20,
+    # Step 6 story audit (2026-12-19): the first viewer, two Gemini 4 Neon calls: the film (about 300 tokens a second) and
+    # the comparison, which may be asked twice. Provisional, not measured; ``estimate_usd`` adds
+    # ``FIRST_VIEWER_USD_PER_SECOND`` of the film. Re-tune from the ledger's ``rc4_first_viewer`` rows.
+    "rc4_first_viewer": 0.20,
 }
+# $3 for a million tokens of input, about 300 tokens a second, rounded up. The page shows the same (paidActions.ts).
+FIRST_VIEWER_USD_PER_SECOND = 0.001
 
 # 12-17 (Stream B): with ``rc4_narrative_plan_enabled`` Step 2 makes one more call, the narrative analysis of the
 # whole story (and at most one repair): about $0.10-0.25 on gemini-3.8-flash / gpt-6.2-sol for a long chapter. The top
@@ -136,6 +142,8 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         return clip_estimate_usd(
             float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
         )
+    if job_type == "rc4_first_viewer":
+        return JOB_ESTIMATE_USD[job_type] + FIRST_VIEWER_USD_PER_SECOND * max(float(ctx.get("duration_sec", 0.0)), 0.0)
     if job_type == "rc3_script" and ctx.get("narrative_plan"):
         # The caller says whether the narrative plan is on (this module reads no settings).
         return JOB_ESTIMATE_USD["rc3_script"] + NARRATIVE_PLAN_USD

@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_step4_words, rc3_world_guide
+from app.core import rc3_step4_words, rc3_world_guide, rc4_background
 from app.core import rc3_world_model as wm
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,8 @@ def _plan_on() -> bool:
 
 
 def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
-               handoff: dict[str, Any] | None, previous: dict[str, Any] | None) -> dict[str, Any]:
+               handoff: dict[str, Any] | None, previous: dict[str, Any] | None,
+               back_to: dict[str, Any] | None = None) -> dict[str, Any]:
     inputs = wm.shot_inputs(direction_doc, shot_id, handoff)
     if inputs is None:
         return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
@@ -69,10 +70,74 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
         inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
                   "named": rc3_step4_words.named(shot, record), **rc3_step4_words.camera_hints(shot)}
     limit = pitch_limit(inputs)
-    plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}))
+    plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
+                        **({"back_to": back_to} if back_to else {}))
     if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot):
         plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
     return plan
+
+
+def comes_back_to(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any] | None = None) -> str | None:
+    """The earlier shot whose view ``shot_id`` comes back to (``rc3_world_model.comes_back_to``), or None: with
+    ``rc4_clip_joins_enabled`` off, and in a place nobody planned."""
+    from app.config import get_settings  # noqa: PLC0415
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    if not get_settings().rc4_clip_joins_enabled or (record is not None and not wm.planned(record)):
+        return None
+    if not sg.graph_is_current(direction_doc):
+        return None
+    return wm.comes_back_to(direction_doc.get("direction"), shot_id, lambda s: wm.shot_inputs(
+        direction_doc, s, rc3_handoff_carry.facts_for_shot(direction_doc, s, first_frame=True)))
+
+
+def _in_order(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
+              handoff: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
+    """``(plan, the plan of the shot before, its ID)``: the one way a shot is planned, for the drawing, the gate and the clip."""
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    def first(shot: str, previous: dict[str, Any] | None = None) -> dict[str, Any]:
+        return _plan_shot(record, direction_doc, shot, aspect,
+                          rc3_handoff_carry.facts_for_shot(direction_doc, shot, first_frame=True), previous)
+
+    direction = direction_doc.get("direction")
+    before = wm.chain_previous(direction, shot_id)
+    previous = first(before) if before else None
+    plan = _plan_shot(record, direction_doc, shot_id, aspect, handoff, previous)
+    view = comes_back_to(direction_doc, shot_id, record) if plan.get("ok") else None
+    if view:
+        # The first of its kind comes back to none itself, so it is planned as it was drawn.
+        earlier = wm.chain_previous(direction, view)
+        plan = wm.same_view(plan, first(view, first(earlier) if earlier else None), lambda camera: _plan_shot(
+            record, direction_doc, shot_id, aspect, handoff, previous, camera))
+    if plan.get("ok") and _details_on(record):
+        # All that really shows through each doorway, for the request's words and the check (``rc4_background``).
+        plan = {**plan, "gaps": rc4_background.gaps(record, plan, aspect)}
+        plan["questions"] = wm.asked(record, plan)
+    return plan, previous, before
+
+
+def _details_on(record: dict[str, Any]) -> bool:
+    from app.config import get_settings  # noqa: PLC0415
+
+    return bool(get_settings().rc4_clip_joins_enabled) and wm.planned(record)
+
+
+def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], plan: dict[str, Any], earlier: str | None,
+                         aspect_ratio: Any) -> list[dict[str, Any]]:
+    """What the check asks about the background thing by thing (``rc4_background.questions``): ``earlier`` is the shot whose
+    picture goes to the check beside this one, or None. [] with ``rc4_clip_joins_enabled`` off. Never raises."""
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    if not _details_on(record):
+        return []
+    try:
+        then = plan_only(direction_doc, earlier, record, rc3_handoff_carry.facts_for_shot(
+            direction_doc, earlier, first_frame=True), aspect_ratio) if earlier else {}
+        return rc4_background.questions(record, plan, then.get("plan"))
+    except Exception:  # noqa: BLE001 - the picture is drawn and paid for; the check only asks less
+        logger.warning("[RC3-WORLD] the background could not be asked about", exc_info=True)
+        return []
 
 
 def pitch_limit(inputs: dict[str, Any]) -> float | None:
@@ -94,15 +159,7 @@ def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any
     """Fact authority (review H4): the shot planned in ``record`` as ``prepare`` plans it, without its references (no
     download, nothing made): ``{ok, plan, trace}``. Never raises (a failure is ``WORLD_ERROR``)."""
     try:
-        from app.core import rc3_handoff_carry  # noqa: PLC0415
-
-        aspect = _aspect(aspect_ratio)
-        before = wm.chain_previous(direction_doc.get("direction"), shot_id)
-        previous = None
-        if before:
-            previous = _plan_shot(record, direction_doc, before, aspect,
-                                  rc3_handoff_carry.facts_for_shot(direction_doc, before, first_frame=True), None)
-        plan = _plan_shot(record, direction_doc, shot_id, aspect, handoff, previous)
+        plan, _, _ = _in_order(record, direction_doc, shot_id, _aspect(aspect_ratio), handoff)
         if not plan.get("ok"):
             return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"),
                                            **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
@@ -158,17 +215,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
             return {"ok": False, "trace": {"ok": False, "reason": wm.NOT_APPROVED,
                                            "record": wm._record_id(record)}}
         aspect = _aspect(aspect_ratio)
-        from app.core import (
-            rc3_handoff_carry,  # noqa: PLC0415 - the stamped reads, as the handler's
-        )
-
-        direction = direction_doc.get("direction")
-        before = wm.chain_previous(direction, shot_id)
-        previous = None
-        if before:
-            before_facts = rc3_handoff_carry.facts_for_shot(direction_doc, before, first_frame=True)
-            previous = _plan_shot(record, direction_doc, before, aspect, before_facts, None)
-        plan = _plan_shot(record, direction_doc, shot_id, aspect, handoff, previous)
+        plan, previous, before = _in_order(record, direction_doc, shot_id, aspect, handoff)
         if not plan.get("ok"):
             return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"), "record": wm._record_id(record),
                                            **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
@@ -183,6 +230,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
             "missing": plan["references"]["missing"], "findings": plan["findings"],
             "previous": before, "previousLabelled": bool(wm.previous_label(plan, previous)),
             "scale": plan["scale"],
+            **({"sameViewAs": plan["sameViewAs"]} if plan.get("sameViewAs") else {}),
         }
         return {"ok": True, "plan": plan, "refs": refs, "bytes": inline, "text": wm.world_block(record, plan),
                 "previousLabel": wm.previous_label(plan, previous), "questions": plan["questions"], "trace": trace,

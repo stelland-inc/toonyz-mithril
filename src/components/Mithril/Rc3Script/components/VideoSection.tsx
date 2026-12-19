@@ -99,6 +99,7 @@ import {
 import { ReviewContinue } from "./ReviewContinue";
 import { FramesNeedLook } from "./FramesNeedLook";
 import { VisualQaLine } from "./VisualQaLine";
+import { ClipJoinLine } from "./ClipJoinLine";
 import { RoomWarningsLine } from "./RoomWarningsLine";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
@@ -301,6 +302,8 @@ interface ShotRowProps {
   clip: Rc3Clip | undefined;
   /** The clip opened on the last frame of the clip before it, which was made again since. */
   beforeChanged?: boolean;
+  /** The last picture now on the clip this one's join was compared with. */
+  joinBeforeKey?: string | null;
   frame: Rc3Frame | undefined;
   storyboard: Rc3Storyboard;
   direction: Rc3Direction;
@@ -447,6 +450,7 @@ function ShotRow({
   showOriginal,
   hidden = false,
   beforeChanged = false,
+  joinBeforeKey,
   nameOf,
   inputCauses,
   assetSources,
@@ -732,6 +736,9 @@ function ShotRow({
           {clip?.videoUrl && status === "failed" && error && !tryAgain && <div className="text-sm text-status-failed">{error}</div>}
           {clip?.clipChecks && <ClipChecksLine checks={clip.clipChecks} shotId={shotId} t={t} />}
           {clip?.status === "done" && <VisualQaLine check={clip.visualQa} testId={`clip-qa-${shotId}`} />}
+          {clip?.status === "done" && (
+            <ClipJoinLine check={clip.joinCheck} beforeFrameKey={joinBeforeKey} testId={`clip-join-${shotId}`} />
+          )}
           {clip?.status === "done" && <RoomWarningsLine trace={clip.envTrace} testId={`clip-room-${shotId}`} />}
           {clip?.redoSuggested && (
             <p className="text-xs font-semibold text-status-failed" data-testid={`clip-redo-suggested-${shotId}`}>
@@ -1777,6 +1784,7 @@ function PlanDetail({
                     lengthSec={job.request_duration_sec}
                     referenceIds={job.reference_ids}
                     clip={clipByShot.get(shotId)}
+                    joinBeforeKey={clipByShot.get(clipByShot.get(shotId)?.joinCheck?.previousShot ?? "")?.lastFrameKey}
                     beforeChanged={Boolean(clipByShot.get(shotId)?.videoUrl) && !isRc3ChainCurrent(clipByShot.get(shotId) as Rc3Clip, clips)}
                     frame={frames.find((f) => f.shotId === shotId)}
                     storyboard={storyboard}
