@@ -443,14 +443,14 @@ def test_a_thing_the_first_words_lay_down_is_not_in_a_hand_then(entry, laid):
     assert in_hand(before) == [MINA] * 3
     assert in_hand(doc) == [None if laid else MINA, MINA, MINA]  # what is staged after the first picture stays as it was
     assert (doc.get("shotAgreement") or {}).get("SH1", []) == ([{"what": "laid_down", "item": "I_LAMP", "from": MINA}] if laid else [])
-    verbs = [e["verb"] for e in sg._scene(doc["sceneGraphs"]["S1"]["graph"])["shots"][0]["events"]]
-    assert verbs == (["put_down", "pick_up"] if laid else [])
 
 
-def test_it_is_taken_up_before_the_first_thing_staging_does_with_it():
-    doc = ag.agreed(holding("랜턴이 탁자 위에 놓여 있다.", events=[ev("put_down", MINA, target="I_LAMP")]), KO)
-    assert in_hand(doc) == [None, None, None]
-    assert [e["verb"] for e in sg._scene(doc["sceneGraphs"]["S1"]["graph"])["shots"][0]["events"]] == ["put_down", "pick_up", "put_down"]
+def test_nothing_staged_after_the_first_picture_moves():
+    put = [ev("put_down", MINA, target="I_LAMP")]
+    doc = ag.agreed(holding("랜턴이 탁자 위에 놓여 있다.", events=put), KO)
+    first = sg._scene(doc["sceneGraphs"]["S1"]["graph"])["shots"][0]
+    assert in_hand(doc) == [None, None, None] and [e["verb"] for e in first["events"]] == ["put_down"]
+    assert sg.walk(doc["sceneGraphs"]["S1"]["graph"])[0][0]["props"]["I_LAMP"]["zone"] == "z_door"  # beside the person
 
 
 def test_other_words_for_the_same_thing_are_known():

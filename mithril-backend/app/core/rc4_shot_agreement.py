@@ -44,6 +44,7 @@ START_STATE = "START_STATE"  # the first words already show what the shot's acti
 CODES = (PERSON_NOT_THERE, DOOR_STATE, CAMERA_SIDE, START_STATE, rc4_card_needed.ITEM_NO_CARD, rc4_card_needed.OUTFIT_UNFIT)
 AT_CUT = "at_cut"  # on a staged event: it has happened when the shot's first picture is taken (``rc3_state_v2``)
 DOOR_AT_START = "door_at_start"  # on a staged shot: {door: "ajar"}, part open in the first picture, then opened by the shot
+LAID_AT_START = "laid_at_start"  # on a staged shot: [thing], beside its holder in the first picture and in their hand after it
 
 _YOUNG = re.compile(r"\b(?:young|little|child(?:hood)?|kid|preteen|teen|boy|girl|baby|toddler)\b|어린|꼬마|어릴|아기", re.I)
 _YOUNG_BEFORE = re.compile(r"(?:어린|꼬마|어릴\s*적|어린\s*시절(?:의)?|소녀|소년|과거(?:의)?|\b(?:young|little|child|the\s+child))\s*$", re.I)
@@ -440,27 +441,9 @@ def _laid(shot: dict[str, Any], state: dict[str, Any], direction_doc: dict[str, 
 
 
 def _with_laid(staged: dict[str, Any], laid: list[tuple[str, str]]) -> dict[str, Any]:
-    """The staged shot with the thing put down when its first picture is taken, and taken up during it: before the first thing
-    staging does with it, else at the end, so that everything staged after the first picture stays as it was."""
-    events = list(staged.get("events") or [])
-    empty = {"salience": "mid", "outfit": None, "to": None, "reason": None, "carry": None, "characters": None,
-             "conditions": None, "detail": None, "source_refs": []}
-    for pid, who in laid:
-        head = next((i for i, e in enumerate(events) if e.get("verb") not in ("reblock", "change_outfit") and not e.get(AT_CUT)), len(events))
-        used = next((i for i, e in enumerate(events) if i >= head and pid in (e.get("target"), e.get("to"))), len(events))
-        if used == len(events) or events[used].get("verb") != "pick_up":
-            events.insert(used, {**empty, "verb": "pick_up", "actor": who, "target": pid})
-        events.insert(head, {**empty, "verb": "put_down", "actor": who, "target": pid, AT_CUT: True})
-    return {**staged, "events": events}
-
-
-def _hands(graph: dict[str, Any], shots: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    """Who holds what at the start of each shot, and at the scene's end (None: these shots cannot be walked)."""
-    try:
-        states = sg.walk({**graph, "scene": {**sg._scene(graph), "shots": shots}})[0]
-    except Exception:  # noqa: BLE001 - the scene then stays as staged
-        return None
-    return [{pid: p.get("holder") for pid, p in (s.get("props") or {}).items()} for s in states]
+    """The staged shot whose first picture has these things beside the person, not in their hand. Nothing staged moves: the
+    walk goes on from staging's own state, so every later moment stays as it was."""
+    return {**staged, LAID_AT_START: [pid for pid, _ in laid]}
 
 
 def _with_door(staged: dict[str, Any], index: int, position: str) -> dict[str, Any]:
@@ -511,12 +494,9 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
                 if _door_at(graph, [*new_shots, opened, *shots[len(new_shots) + 1:]], len(new_shots), target) == door[1]:
                     new, changes = opened, [*changes, {"what": "door_open", "door": target, "to": door[1]}]
             if laid := _laid(shot, state, direction_doc):
-                # A person's words lay down what staging has in a hand: the picture, its check and the clip then agree.
-                i, rest = len(new_shots), shots[len(new_shots) + 1:]
-                put = _with_laid(new, laid)
-                was, now = _hands(graph, [*new_shots, new, *rest]), _hands(graph, [*new_shots, put, *rest])
-                if was and now and now[i + 1:] == was[i + 1:] and not any(now[i].get(pid) for pid, _ in laid):
-                    new, changes = put, [*changes, *({"what": "laid_down", "item": pid, "from": who} for pid, who in laid)]
+                # the words lay down what staging has in a hand: the picture, its check and the clip's first frame then agree
+                new = _with_laid(new, laid)
+                changes = [*changes, *({"what": "laid_down", "item": pid, "from": who} for pid, who in laid)]
             if changes:
                 record[shot_id], touched = changes, True
             new_shots.append(new)
