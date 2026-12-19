@@ -453,6 +453,27 @@ def changed_records(earlier: dict[str, Any], newer: dict[str, Any]) -> list[str]
     return sorted(k for k in keys if _view(earlier, k) != _view(newer, k))
 
 
+def only_approved(earlier: dict[str, Any], newer: dict[str, Any], key: str) -> bool:
+    """True when all that happened to a record is that somebody approved it, and the approved version states nothing: it was
+    left out of the earlier package for waiting for its approval, this is its first version, with no fact, state or rule,
+    under the same IDs in the same scenes. Nothing a direction could have read differently (2026-12-19: the page asked for
+    Narin's phone to be approved before a drawing, and that approval then asked for a new, paid direction)."""
+    entry = newer["entries"].get(key)
+    if entry is None or earlier["entries"].get(key) is not None or entry.get("version") != 1:
+        return False
+    if any(entry.get(part) for part in ("facts", "states", "visibility", "omitted")):
+        return False
+    left = [m for m in earlier["notApproved"] if m["recordKey"] == key]
+    if not left or any(m["reason"] != "NOT_APPROVED" for m in left) or any(m["recordKey"] == key for m in newer["notApproved"]):
+        return False
+
+    def linked(package: dict[str, Any]) -> Any:
+        _, ids, _, cast = _view(package, key)
+        return ([(i, state) for i, state, _ in ids],
+                [(scene, {k: v for k, v in member.items() if k != "approved"}) for scene, member in cast])
+    return linked(earlier) == linked(newer)
+
+
 # --- through the store, behind the switch ----------------------------------------------------------------------------
 
 
