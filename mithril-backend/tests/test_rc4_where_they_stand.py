@@ -274,3 +274,69 @@ def test_nobodys_back_fills_the_frame_the_other_is_the_subject_of(sides, size):
     pair = [f("C_A", sides[0]), f("C_B", sides[1], "foreground")]
     made = plan(pair, INSIDE, record=FLAT, camera={"size": size, "angle": "eye", "toward": "C_A"}, doors={"door": "open"})
     assert wm._crowds(wm.pose_of(made["camera"]), made["placed"], pair, made["placed"]["C_A"], 16 / 9) < wm.BURIED
+
+
+# --- a foot in the gap of a half open door (shot 3-9, 2026-12-20) --------------------------------------------------------
+
+
+def _foot_in_the_door(record, blockers):
+    return wm.shot_plan(record, {"shotId": "S", "camera": {"size": "MS", "angle": "eye", "toward": "C_A"},
+                                 "inFrame": [f("C_A", "left"), f("C_B", "right")], "people": INSIDE, "doors": {"door": "ajar"},
+                                 **({"blockers": blockers} if blockers else {})})
+
+
+@pytest.mark.parametrize("hinge,into", [([3.1, 0.0], "hall"), ([2.2, 0.0], "hall"), ([3.1, 0.0], "flat"), ([2.2, 0.0], "flat")])
+def test_whoever_has_a_foot_in_the_gap_stands_at_it(hinge, into):
+    flat = {**FLAT, "openings": [{**FLAT["openings"][0], "hinge": hinge, "swingInto": into}]}
+    record = wm.half_open(flat, {"doors": {"door": "ajar"}})
+    assert record["openings"][0]["ajarAngle"] == wm.HALF_OPEN and "ajarAngle" not in flat["openings"][0]
+    far = wm.place_people(record, INSIDE)[0]
+    far, near = far["C_B"], wm.at_the_gap(record, far, {"door": "ajar"}, {"door": "C_B"})["C_B"]
+    free = 2.2 if hinge[0] > 3 else 3.1
+    off = [math.hypot(p["x"] - free, p["y"]) for p in (far, near)]
+    assert off[1] < 0.75 and off[1] < off[0] and near["room"] == "hall"
+    leaf = wm.door_leaf(record["openings"][0], record, "ajar")
+    assert wm._point_segment((near["x"], near["y"]), *leaf) >= wm.BODY  # beside the leaf, never in it
+
+
+def test_a_foot_in_the_gap_moves_nobody_else_and_only_at_an_ajar_door():
+    record = wm.half_open(FLAT, {"doors": {"door": "ajar"}})
+    placed, _ = wm.place_people(record, INSIDE)
+    moved = wm.at_the_gap(record, placed, {"door": "ajar"}, {"door": "C_B"})
+    assert moved["C_A"] == placed["C_A"] and moved["C_B"] != placed["C_B"]
+    for doors, who in (({"door": "open"}, "C_B"), ({"door": "closed"}, "C_B"), ({"door": "ajar"}, "C_X")):
+        assert wm.at_the_gap(record, placed, doors, {"door": who}) == placed
+    assert wm.half_open(FLAT, {"doors": {"door": "open"}}) is FLAT
+
+
+@pytest.mark.parametrize("entry,half", [
+    ("반쯤 열린 현관문 틈을 사이에 두고 서 있다.", True), ("문이 절반쯤 열려 있다.", True), ("She stands behind the half-open door.", True),
+    ("The door is open halfway.", True), ("The half opened door.", True), ("문이 살짝 열려 있다.", False), ("The door is ajar.", False),
+    ("Half the room is dark; the door is open.", False), ("문이 활짝 열려 있다.", False)])
+def test_a_half_open_door_is_read_from_the_first_words(entry, half):
+    from app.core import rc3_step4_words as words
+
+    assert words.half_open({"entry_state": entry, "composition": "half-open door"}) is half
+
+
+def test_the_request_says_half_open_and_not_a_narrow_gap():
+    from app.core import rc3_frame_prompt as fp
+
+    record = wm.half_open(FLAT, {"doors": {"door": "ajar"}})
+    text = f"Front Door is {fp.AJAR_GLOSS} at the start. Through it a narrow strip of the corridor shows."
+    assert fp.half_open(text, record) == "Front Door is half open at the start. Through it part of the corridor shows."
+    assert fp.half_open(text, FLAT) == text
+    made = _foot_in_the_door(record, {"door": "C_B"})
+    line = next(x for x in fp.place_lines(record, made, set(), set()) if x.startswith("- Front Door"))
+    assert "half open" in line and "never flat in its frame" in line and ("nearer to" if made["camera"]["room"] == "hall" else "farther from") + " the camera" in line and "narrow" not in line
+
+
+def test_a_foot_in_the_gap_never_costs_the_picture_its_people():
+    record = {**wm.half_open(FLAT, {"doors": {"door": "ajar"}}), "madeBy": wm.PLANNED}
+    usual, made = _foot_in_the_door(record, None), _foot_in_the_door(record, {"door": "C_B"})
+    moved = made["placed"]["C_B"] != usual["placed"]["C_B"]
+    assert made["camera"]["room"] == usual["camera"]["room"]
+    assert made["camera"]["score"] <= usual["camera"]["score"] + wm.OTHER_ORDER
+    assert moved or made["camera"] == usual["camera"]
+    measured = {k: v for k, v in FLAT.items() if k != "madeBy"}
+    assert _foot_in_the_door(measured, {"door": "C_B"}) == _foot_in_the_door(measured, None)  # a measured place: as before

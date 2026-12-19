@@ -23,6 +23,7 @@ from typing import Any
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_shot_spec, rc3_step4_words, rc4_background, rc4_start_state
 from app.core import rc3_world_model as wm
+from app.core.rc3_handoff_carry import AJAR_GLOSS
 
 VERSION = "frame-prompt-v3"  # v2: what happens is said in the approved Direction's own words
 MOST_WORDS = 480  # a request longer than this, the Direction's own words apart, is said to be long (``conflicts``)
@@ -579,6 +580,13 @@ def _leaf_behind(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any]
         math.hypot(p["x"] - cam["x"], p["y"] - cam["y"]) for p in people)
 
 
+def _half_leaf(o: dict[str, Any], room: str, edge: str, free: str) -> str:
+    """A half open door as this camera sees it: turned on its hinges, and never flat in its frame with a gap beside it."""
+    way = "nearer to" if o.get("swingInto") == room else "farther from"
+    return (f". It stands half open: from the hinges at the {edge} side of the doorway its leaf is turned about halfway, its free end, with the "
+            f"handle, {way} the camera than its hinges, so it shows foreshortened and never flat in its frame; the way through is at the {free}")
+
+
 def _open_leaf(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any], leaf: dict[str, Any], pictured: bool) -> str:
     """An open leaf as this camera sees it: where it is fixed, where it stretches, and so where its handle is."""
     edge, way = leaf["edge"], leaf["way"]
@@ -687,7 +695,8 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
             o = wm._opening_for(record, it["id"]) or {}
             doors = doors or o.get("kind") == "door"
             look = "as in its picture, on both faces" if it["id"] in pictured else _door_look(record, o)
-            line = f"- {it['label']}, {_spot(it['box'])}, {it['state']}" + (f": {look}" if look else "")
+            state = "half open" if it["state"] == "ajar" and o.get("ajarAngle") else it["state"]
+            line = f"- {it['label']}, {_spot(it['box'])}, {state}" + (f": {look}" if look else "")
             leaf = wm.leaf_seen(record, o, wm.pose_of(cam), it["state"], plan.get("aspect") or 16 / 9) \
                 if o.get("kind") == "door" and it["state"] != "closed" else None
             hinge = re.search(rf"{wm.HINGED} (left|right) edge", wm.door_words(record, o, wm.pose_of(cam), seen["cameraRoom"]))
@@ -702,6 +711,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                     gaps[it["id"]] = free
                 line += (". It stands open and its leaf is outside the picture: only the empty doorway shows" if it["state"] == "open" else
                          f". Hinges on the {edge}, handle on the {free}" if it["state"] != "ajar" else
+                         _half_leaf(o, seen["cameraRoom"], edge, free) if o.get("ajarAngle") else
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
             out.append(line + ".")
@@ -851,8 +861,15 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         "ASKED FOR THIS PICTURE (these words win over any line above): " + " ".join(own) if own else None,
         *(more or []),
         " ".join(rules)]
-    request = "\n\n".join(b.strip() for b in blocks if b and b.strip())
+    request = half_open("\n\n".join(b.strip() for b in blocks if b and b.strip()), record)
     return {"text": request, "removed": removed, "words": word_count(request), "version": VERSION}
+
+
+def half_open(text: str, record: dict[str, Any]) -> str:
+    """The request without "only a narrow gap" for a door its own words have half open."""
+    if not any(o.get("ajarAngle") for o in record.get("openings") or []):
+        return text
+    return text.replace(AJAR_GLOSS, "half open").replace("a narrow strip of", "part of")
 
 
 def _other_side(words: dict[str, Any], record: dict[str, Any], plan: dict[str, Any]) -> list[str]:

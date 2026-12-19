@@ -203,6 +203,14 @@ def doors(shot: dict[str, Any] | None, record: dict[str, Any], staged: dict[str,
     return staged
 
 
+_HALF_OPEN = re.compile(r"(?:반쯤|절반(?:쯤|정도)?|반만|반 정도)\s*(?:만\s*)?(?:열|벌어)|\bhalf(?:[- ]|way )open(?:ed)?\b|\bopen(?:ed)? half(?:way)?\b", re.I)
+
+
+def half_open(shot: dict[str, Any] | None) -> bool:
+    """Whether the first picture's words have a door half open: more than the narrow gap staging's "ajar" stands for."""
+    return bool(_HALF_OPEN.search(str((shot or {}).get("entry_state") or "")))
+
+
 def camera_hints(shot: dict[str, Any] | None) -> dict[str, Any]:
     """What the words say of where the camera and the people stand that no staging field holds, for the solver: ``doorway``
     (someone stands in, or steps over, the threshold in the first picture), ``floor`` (the camera is at floor height) and

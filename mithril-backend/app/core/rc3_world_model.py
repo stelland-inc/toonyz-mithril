@@ -280,6 +280,18 @@ def door_state(position: Any) -> str:
 
 
 DOOR_ANGLE = {"open": 80.0, "ajar": 30.0, "closed": 0.0}
+HALF_OPEN = 50.0  # ... of an ajar door the Direction's words call half open (``half_open``)
+
+
+def half_open(record: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    """``record`` for one shot whose words have the door half open: staging knows only "ajar", which is read as a narrow gap,
+    and nobody can stand in that (shot 3-9, 2026-12-20). ``shot``: ``shot_inputs``. Only where one door is ajar."""
+    by_zones = doors_by_zones(record, shot)
+    ajar = {o["openingId"] for k, v in (shot.get("doors") or {}).items() if door_state(v) == "ajar"
+            and (o := _opening_for(record, k) or _opening_for(record, by_zones.get(k))) and o.get("kind") == "door" and o.get("hinge")}
+    if len(ajar) != 1:
+        return record
+    return {**record, "openings": [{**o, "ajarAngle": HALF_OPEN} if o["openingId"] in ajar else o for o in record["openings"]]}
 
 
 def door_leaf(opening: dict[str, Any], record: dict[str, Any], state: str) -> tuple[tuple[float, float],
@@ -290,7 +302,7 @@ def door_leaf(opening: dict[str, Any], record: dict[str, Any], state: str) -> tu
     a, b = (tuple(p) for p in opening["span"])
     hinge = tuple(opening["hinge"])
     free = b if _close(hinge, a) else a
-    angle = DOOR_ANGLE.get(state, 0.0)
+    angle = opening.get("ajarAngle") or DOOR_ANGLE["ajar"] if state == "ajar" else DOOR_ANGLE.get(state, 0.0)
     if angle == 0:
         return hinge, free
     vx, vy = free[0] - hinge[0], free[1] - hinge[1]
@@ -724,6 +736,42 @@ def _nearer_the_gap(record: dict[str, Any], placed: dict[str, dict[str, Any]], i
     if abs(off) < step + BODY or not _room_to_stand(record, person["room"], here, p, doors, others):
         return []
     return [(step, {**placed, entity: {**person, "x": round(p[0], 3), "y": round(p[1], 3)}})]
+
+
+IN_THE_GAP = (0.001, 0.15, 0.3)  # metres from the gap's middle toward the hinges: beside the frame, the frame hides half of them
+GAP_REACH = 0.8  # metres: whoever has a foot in a door's gap stands no farther from it than this
+
+
+def at_the_gap(record: dict[str, Any], placed: dict[str, dict[str, Any]], doors: dict[str, str],
+               blockers: dict[str, str], inward: float = 0.0) -> dict[str, dict[str, Any]]:
+    """``placed`` with whoever keeps a door from closing standing at its gap, on their own side of it. Their zone is one point,
+    and it lay 0.8 m behind the door whose gap their foot is in: they were drawn well back in the corridor (shot 3-9,
+    2026-12-20). ``blockers``: ``{opening ID: entity ID}``. Nobody moves where there is no room to stand."""
+    out = dict(placed)
+    for opening_id, who in blockers.items():
+        me, o = out.get(who), _opening_for(record, opening_id)
+        leaf = door_leaf(o, record, "ajar") if o and me and doors.get(o["openingId"]) == "ajar" else None
+        if not leaf or me["lying"] or me["room"] not in o["rooms"]:
+            continue
+        hinge, tip = leaf
+        free = next(tuple(p) for p in o["span"] if not _close(tuple(p), tuple(hinge)))
+        wide = math.hypot(free[0] - hinge[0], free[1] - hinge[1]) or 1.0
+        ux, uy = (free[0] - hinge[0]) / wide, (free[1] - hinge[1]) / wide
+        side = 1.0 if (me["x"] - hinge[0]) * -uy + (me["y"] - hinge[1]) * ux > 0 else -1.0
+        gap = ((tip[0] + free[0]) / 2, (tip[1] + free[1]) / 2) if me["room"] == o.get("swingInto") else (
+            free[0] - ux * wide * 0.25, free[1] - uy * wide * 0.25)
+        gap = (gap[0] - ux * inward, gap[1] - uy * inward)
+        others = [(q["x"], q["y"]) for e, q in out.items() if e != who]
+        best = None
+        for along in range(-8, 5):
+            for off in range(4, 17):
+                p = (free[0] + ux * along * 0.05 - uy * side * off * 0.05, free[1] + uy * along * 0.05 + ux * side * off * 0.05)
+                far = math.hypot(p[0] - gap[0], p[1] - gap[1])
+                if far <= GAP_REACH and (best is None or far < best[0]) and _room_to_stand(record, me["room"], p, p, doors, others):
+                    best = (far, p)
+        if best and best[0] < math.hypot(me["x"] - gap[0], me["y"] - gap[1]):
+            out[who] = {**me, "x": round(best[1][0], 3), "y": round(best[1][1], 3)}
+    return out
 
 
 DOORWAY_STEP = 0.15  # metres past the door's line, on the side its leaf opens to: in the doorway, one step out
@@ -2799,6 +2847,13 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     ``shot["named"]``: the things the Direction's words put in the picture (``rc3_step4_words.named``); ``doorway``: they
     have whoever is inside stand in the open doorway; ``floor``: the camera is at floor height; ``leafFrom``: the side of
     the picture the door's leaf comes from (``rc3_step4_words``). ``stands``: ``by_the_words``."""
+    if shot.get("blockers") and planned(record) and not shot.get("atGap"):
+        # at the gap, unless the picture then shows its people worse: 3-7 is of two faces, seen from outside, and no foot
+        usual = shot_plan(record, {k: v for k, v in shot.items() if k != "blockers"}, aspect, previous, max_down, back_to)
+        tried = [shot_plan(record, {**shot, "atGap": inward}, aspect, previous, max_down, back_to) for inward in IN_THE_GAP]
+        near = min(tried, key=lambda p: p["camera"]["score"] if p.get("ok") else math.inf)
+        return near if near.get("ok") and (not usual.get("ok") or (
+            near["camera"]["room"] == usual["camera"]["room"] and near["camera"]["score"] <= usual["camera"]["score"] + OTHER_ORDER)) else usual
     problems = validate(record)
     if problems:
         return {"ok": False, "reason": NO_RECORD, "problems": problems}
@@ -2835,6 +2890,10 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     in_door = _in_the_doorway(record, placed, in_frame, doors) if shot.get("doorway") else None
     if in_door:
         placed = in_door["placed"]
+    if shot.get("atGap"):
+        placed = at_the_gap(record, placed, doors, {(o or {}).get("openingId"): who for key, who in shot["blockers"].items()
+                                                    if (o := _opening_for(record, key) or _opening_for(record, by_zones.get(key)))},
+                            shot["atGap"])
     prev_axis = None
     if previous and previous.get("ok"):
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
@@ -3501,6 +3560,7 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
     doors = {oid: (o or {}).get("position") for oid, o in (state.get("openingsV2") or {}).items()}
     if not doors:
         doors = dict(state.get("openings") or {})
+    blockers = {oid: o["blockedBy"] for oid, o in (state.get("openingsV2") or {}).items() if (o or {}).get("blockedBy")}
     door_zones = {}
     for oid, o in sg._openings(scene).items():
         between = list((o or {}).get("between") or [])
@@ -3520,4 +3580,5 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
     return {"shotId": shot_id, "sceneId": scene.get("scene_id"), "camera": camera,
             "inFrame": [dict(f) for f in shot.get("in_frame") or [] if f.get("entity_id") not in unseen], "people": people, "doors": doors,
             "doorZones": door_zones, "fromBehind": _wants_the_back(direction_doc, shot_id),
-            "cameraZone": camera_zone, "cameraZoneLabel": labels.get(camera_zone), "props": props}
+            "cameraZone": camera_zone, "cameraZoneLabel": labels.get(camera_zone), "props": props,
+            **({"blockers": blockers} if blockers else {})}

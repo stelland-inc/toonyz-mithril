@@ -1567,7 +1567,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             await progress.mark(job, "checking", write_frame)
             background = rc3_world_model_service.background_questions(
                 direction_doc, world["planRecord"], world["plan"], earlier_view[0] if earlier_view else None,
-                aspect_ratio) if world and world["ok"] and world.get("planRecord") else []
+                aspect_ratio, shot_id) if world and world["ok"] and world.get("planRecord") else []
             outcome["auto_redrawn"] = await _check_frame(
                 job, ids, acting_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,

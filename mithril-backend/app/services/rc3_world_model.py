@@ -60,12 +60,21 @@ def _plan_on() -> bool:
     return get_settings().rc3_place_plan_enabled
 
 
+def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
+    """``record`` with how far the shot's own words have its door open (``wm.half_open``); a place nobody planned: as it is."""
+    if not wm.planned(record) or not rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id)):
+        return record
+    inputs = wm.shot_inputs(direction_doc, shot_id, None)
+    return wm.half_open(record, inputs) if inputs else record
+
+
 def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
                handoff: dict[str, Any] | None, previous: dict[str, Any] | None,
                back_to: dict[str, Any] | None = None) -> dict[str, Any]:
     inputs = wm.shot_inputs(direction_doc, shot_id, handoff)
     if inputs is None:
         return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
+    record = as_said(record, direction_doc, shot_id)
     if wm.planned(record):  # owner, 2026-12-19: the picture the approved Direction's own words describe
         shot = rc3_step4_words.shot_of(direction_doc, shot_id)
         inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
@@ -115,6 +124,7 @@ def _in_order(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: st
             record, direction_doc, shot_id, aspect, handoff, previous, camera))
     if plan.get("ok") and _details_on(record):
         # All that really shows through each doorway, for the request's words and the check (``rc4_background``).
+        record = as_said(record, direction_doc, shot_id)
         plan = {**plan, "gaps": rc4_background.gaps(record, plan, aspect)}
         plan["questions"] = wm.asked(record, plan)
     return plan, previous, before
@@ -127,7 +137,7 @@ def _details_on(record: dict[str, Any]) -> bool:
 
 
 def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], plan: dict[str, Any], earlier: str | None,
-                         aspect_ratio: Any) -> list[dict[str, Any]]:
+                         aspect_ratio: Any, shot_id: str | None = None) -> list[dict[str, Any]]:
     """What the check asks about the background thing by thing (``rc4_background.questions``): ``earlier`` is the shot whose
     picture goes to the check beside this one, or None. [] with ``rc4_clip_joins_enabled`` off. Never raises."""
     from app.core import rc3_handoff_carry  # noqa: PLC0415
@@ -137,7 +147,7 @@ def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], 
     try:
         then = plan_only(direction_doc, earlier, record, rc3_handoff_carry.facts_for_shot(
             direction_doc, earlier, first_frame=True), aspect_ratio) if earlier else {}
-        return rc4_background.questions(record, plan, then.get("plan"))
+        return rc4_background.questions(as_said(record, direction_doc, shot_id) if shot_id else record, plan, then.get("plan"))
     except Exception:  # noqa: BLE001 - the picture is drawn and paid for; the check only asks less
         logger.warning("[RC3-WORLD] the background could not be asked about", exc_info=True)
         return []
@@ -222,6 +232,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         if not plan.get("ok"):
             return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"), "record": wm._record_id(record),
                                            **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
+        record = as_said(record, direction_doc, shot_id)
         refs, inline = await _references(record, plan, references, download, aspect, guide, guide_early,
                                          **({"sources": direction_doc.get("assetSources") or {}}
                                             if wm.planned(record) else {}))

@@ -3954,6 +3954,9 @@
   "shotId": "S03_SH06"
  },
  "inputs S03_SH07": {
+  "blockers": {
+   "door_front": "C_JUN"
+  },
   "camera": {
    "angle": "eye",
    "move": "static",
