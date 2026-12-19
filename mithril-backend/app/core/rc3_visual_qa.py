@@ -67,6 +67,26 @@ def _numbered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"id": f"q{i + 1}", **item} for i, item in enumerate(items)]
 
 
+IN_VIEW_ONLY = " (judge only the clothes that are in view)"
+
+
+def for_a_detail(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The checklist of a frame that shows only a part of someone and no face (a shoe in a door:
+    ``rc3_frame_prompt.on_a_detail``, whose request says so). Hair and expression cannot be seen in it, so they are not
+    asked about; clothes are judged by what is in view. The rest is kept, and numbered again."""
+    out = []
+    for it in items or []:
+        question = str(it.get("question") or "")
+        if it.get("kind") in ("record_hair", "expression") or (it.get("kind") == "identity" and it.get("report") != "garments" and (
+                it.get("hair") or "'s hair " in question)):
+            continue
+        it = {k: v for k, v in it.items() if k != "id"}
+        if it.get("kind") in ("outfit", "record_outfit") or (it.get("kind") == "identity" and "wearing the costume" in question):
+            it["question"] = question[:-1] + IN_VIEW_ONLY + "?" if question.endswith("?") else question + IN_VIEW_ONLY
+        out.append(it)
+    return _numbered(out) if items else items
+
+
 def _people(count: int) -> str:
     return "1 person" if count == 1 else f"{count} people"
 

@@ -1441,7 +1441,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 handoff_facts=carry,
                 **({"world_questions": world["questions"]} if world and world["ok"] else {}),
                 **({"unseen": [*rc3_world_model.out_of_frame(world["planRecord"], world["plan"]), *not_held],
-                    "words": rc3_step4_words.shot_of(direction_doc, shot_id)}
+                    "words": rc3_step4_words.shot_of(direction_doc, shot_id),
+                    # the same rule, and only where ``compile_frame`` wrote the request ("no face")
+                    "detail": bool(plan_on and shot_spec) and rc3_frame_prompt.on_a_detail(shot_spec)}
                    if world and world["ok"] and world.get("planRecord") else {}),
             )
         if drift_on and not outcome["auto_redrawn"]:
@@ -1665,10 +1667,12 @@ async def _check_frame(
     world_questions: list[dict[str, Any]] | None = None,
     unseen: list[str] | None = None,
     words: dict[str, Any] | None = None,
+    detail: bool = False,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
-    in a split shot, and a shot beyond the place is not asked about the interior."""
+    in a split shot, and a shot beyond the place is not asked about the interior. ``detail``: the request asked for a part
+    of someone and no face, so what only a face shows is not asked (``rc3_visual_qa.for_a_detail``)."""
     project_id, run_id, _, _, shot_id = ids
     try:
         # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
@@ -1706,6 +1710,8 @@ async def _check_frame(
         items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
         if world_questions or unseen:
             items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
+        if detail:
+            items = rc3_visual_qa.for_a_detail(items)
         if not items:
             await write_frame({"visualQa": None})
             return False
