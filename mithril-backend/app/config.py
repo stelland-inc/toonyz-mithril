@@ -1809,12 +1809,18 @@ class Settings(BaseSettings):
     # that must land); 06's text stays beside them as the English telling, and 06 is told to leave nothing out
     # (app/prompts/rc4_clip_story.py). Staging's notes about the opening are put right where the words say otherwise. A
     # clip whose approved picture already shows what only comes in during the shot is held before it is paid for, and
-    # Step 5 leaves that out of a new picture. No new call. Off: byte-identical (tests/test_rc4_clip_story.py).
+    # Step 5 leaves that out of a new picture. A door that moves in the clip is told the edge it hangs on and the side it
+    # opens to, from its approved place, and whether it is ever shut. What the clip's check finds is asked once more on the
+    # escalation model, and left out when that does not see it (one more call for a clip with a finding). Off:
+    # byte-identical (tests/test_rc4_clip_story.py).
     rc4_story_in_clips_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,
-    # which only informs. Needs the scene graph. Off: byte-identical (tests/test_rc4_clip_joins.py).
+    # which only informs. A shot that comes back to the same people at the same spots, with another between, is planned
+    # to look the same way where nothing asked for is lost, and its picture is sent the earlier one; a picture drawn
+    # before the switch may then be of another camera than its plan. Needs the scene graph. Off: byte-identical
+    # (tests/test_rc4_clip_joins.py, tests/test_rc4_same_view.py).
     rc4_clip_joins_enabled: bool = False
     # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
     # theme. The same two calls as before, made only when the user asks for a track.

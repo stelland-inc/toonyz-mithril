@@ -171,6 +171,12 @@ def compare_errors(reply: Any, approved: dict[str, Any], length_sec: float) -> l
 # --- what the page is given -------------------------------------------------------------------------------------------
 
 
+def _cut_at(film: list[dict[str, Any]], second: int) -> str | None:
+    """The shot a break is in. The viewer writes whole seconds, so one seen as the picture cuts at 11.6 s is written as 11:
+    the clip that comes in within that second is the one it speaks of."""
+    return next((p["shot"] for p in film if second < p["start"] < second + 1), None) or _shot_at(film, second)
+
+
 def _shot_at(film: list[dict[str, Any]], second: float) -> str | None:
     if not film:
         return None
@@ -200,6 +206,6 @@ def result(approved: dict[str, Any], film: list[dict[str, Any]], account: dict[s
                     for m in approved["moments"]],
         "question": {"approved": approved.get("question"),
                      "left": compared["question"] if approved.get("question") else "none"},
-        "breaks": [{"atSec": at(b["at"]), "shotId": _shot_at(film, at(b["at"])), "what": _clean(b["what"]), "why": _clean(b["why"]),
+        "breaks": [{"atSec": at(b["at"]), "shotId": _cut_at(film, at(b["at"])), "what": _clean(b["what"]), "why": _clean(b["why"]),
                     "cause": b["cause"]} for b in sorted(compared["breaks"], key=lambda b: at(b["at"]))],
     }

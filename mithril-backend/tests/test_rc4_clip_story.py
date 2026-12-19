@@ -267,6 +267,83 @@ def test_the_check_does_not_ask_for_what_the_words_do_not_know():
     assert cs.asked_as_approved(asked, taken, "SH1") == asked
 
 
+def test_a_clip_that_speaks_is_not_asked_for_closed_mouths_and_what_is_said_is_no_lettering():
+    asked = [{"kind": "mouth", "question": "Does anyone's mouth move as if speaking?"},
+             {"kind": "mouth", "question": "Does Mira's mouth move as if speaking?"}, {"kind": "text", "question": "Does any text appear?"}]
+    assert cs.asked_as_approved(asked, doc(shot()), "SH1") == asked
+    one, text = cs.asked_as_approved(asked, doc(shot()), "SH1", spoken=True)
+    assert one == asked[1] and text["question"] == "Does any text appear? Words that are only spoken are not lettering."
+
+
+# --- how a door moves --------------------------------------------------------------------------------------------------
+
+
+def _place(look="steel door", hinge=(2.0, 0.0), into="ward", **more):
+    """A ward and the hall before it, joined by one door in the ward's south wall."""
+    def room(key, y0, y1):
+        return {"roomId": key, "label": key, "height": 2.5, "polygon": [[0, y0], [5, y0], [5, y1], [0, y1]]}
+    return {"rooms": [room("ward", 0, 4), room("hall", -2, 0)], "openings": [{
+        "openingId": "O1", "kind": "door", "label": "Ward Door", "rooms": ["ward", "hall"], "span": [[1.0, 0.0], [2.0, 0.0]],
+        "height": 2.1, "hinge": list(hinge), "swingInto": into, "look": look, **more}]}
+
+
+INSIDE = {"room": "ward", "x": 1.5, "y": 3.0, "z": 1.5, "yaw": 180.0, "hfov": 60.0, "pitch": 0.0}  # looks at the door, out
+OUTSIDE = {**INSIDE, "room": "hall", "y": -1.8, "yaw": 0.0}
+
+
+def _moves(one, *, door="open", event=None, after=None, record=None, camera=None):
+    d = doc(one, door=door, shots=tuple(s["shot_id"] for s in (one if isinstance(one, list) else [one])))
+    scene = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]
+    for e in scene["shots"][0]["events"]:
+        e.clear()
+    scene["shots"][0]["events"] = [event] if event else []
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    if event:
+        event["target"] = oid
+    if record:
+        record["openings"][0]["openingId"] = oid
+    return cs.doors_move(d, "SH1", after, record, camera)
+
+
+def _does(verb, **more):
+    return {"verb": verb, "actor": "P1", "target": "", "source_refs": ["P1"], **more}
+
+
+@pytest.mark.parametrize("hinge,into,camera,edge,side", [
+    ((2.0, 0.0), "ward", INSIDE, "left", "toward the camera"), ((2.0, 0.0), "ward", OUTSIDE, "right", "away from the camera"),
+    ((1.0, 0.0), "ward", INSIDE, "right", "toward the camera"), ((1.0, 0.0), "hall", INSIDE, "right", "away from the camera"),
+    ((1.0, 0.0), "hall", OUTSIDE, "left", "toward the camera")])
+def test_a_door_that_moves_hangs_where_its_place_says_seen_from_this_camera(hinge, into, camera, edge, side):
+    (line,) = _moves(shot(entry="She waits."), event=_does("close"), record=_place(hinge=hinge, into=into), camera=camera)
+    assert f"hangs on its {edge} edge" in line and f"opens {side}" in line and "never swings through the frame" in line
+    assert "never fully shut" not in line  # it is closed in this shot
+
+
+@pytest.mark.parametrize("look,label", [("sliding glass door", "Ward Door"), ("흰 미닫이", "Ward Door"), ("", "Elevator Door")])
+def test_a_door_that_slides_is_told_of_no_hinge(look, label):
+    assert _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE) == []
+
+
+def test_a_door_at_rest_is_not_spoken_of():
+    assert _moves(shot(entry="She waits."), record=_place(), camera=INSIDE) == []
+    assert _moves(shot(entry="문 앞에 서 있다."), door="closed") == []
+
+
+@pytest.mark.parametrize("next_opens,open_still", [
+    ("The door is swinging shut.", True), ("문이 빠르게 닫혀 오고 있다.", True), ("She stands in the dark hall.", False)])
+def test_a_door_still_closing_as_the_next_shot_opens_is_never_shut_in_this_one(next_opens, open_still):
+    one = [shot(entry="She waits."), shot("SH2", entry=next_opens)]
+    said = _moves(one, event=_does("close"), after="SH2", record=_place(), camera=INSIDE)
+    assert ("a gap is open from the first picture to the last" in said[0]) is open_still
+    assert "never fully shut" not in str(_moves(one, event=_does("close"), record=_place(), camera=INSIDE))  # nothing goes on from it
+
+
+def test_a_door_seen_closing_that_staging_leaves_ajar_is_never_shut():
+    (line,) = _moves(shot(entry="철문이 빠르게 닫혀 오고 있다."), door="ajar")
+    assert line.endswith("it is never fully shut in this clip: a gap is open from the first picture to the last.")
+
+
+
 # --- the clip ----------------------------------------------------------------------------------------------------------
 
 
@@ -290,6 +367,29 @@ async def test_the_clip_is_sent_the_words_and_the_retelling_beside_them(monkeypa
     assert [sent.index(p) for p in parts] == sorted(sent.index(p) for p in parts)
     clip = state.runs.clips["SH2"]
     assert clip["story"]["putRight"] == [] and clip["story"]["block"] in sent and clip["providerPrompt"] == "Prompt SH2."
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("version,edge", [(3, True), (4, False)])
+async def test_the_clip_is_told_how_the_door_of_its_place_moves(monkeypatch, version, edge):
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 3}})
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    for s in scene["shots"]:
+        s["events"] = [_does("close", target=oid)] if s["shot_id"] == "SH2" else []
+
+    async def get_world_record(project_id, key):
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": version}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    assert ("hangs on its left edge, as the first picture shows it, and opens toward the camera" in sent) is edge
+    assert len(state.runs.clips["SH2"]["story"]["doors"]) == int(edge)  # the place was changed since the picture: not said
 
 
 @pytest.mark.asyncio

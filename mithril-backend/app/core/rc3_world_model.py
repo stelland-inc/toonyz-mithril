@@ -857,7 +857,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                  max_down: float | None = None, looks: dict[str, tuple[float, float]] | None = None,
                  max_up: float | None = None, whole: bool = False, through: bool = False,
                  roomy: bool = False, named: dict[str, dict[str, Any]] | None = None,
-                 lenses: tuple[float, ...] = (1.0,), floor: bool = False) -> dict[str, Any]:
+                 lenses: tuple[float, ...] = (1.0,), floor: bool = False,
+                 back_to: dict[str, Any] | None = None) -> dict[str, Any]:
     """The camera pose that best keeps what staging says: the shot size at the subject (``camera.toward``), each
     person in frame on the named screen side and in the named depth order, nobody behind a wall, the camera inside a
     room (``camera_room`` when staging puts it on one side of a door), and near the previous shot's side of the action.
@@ -881,6 +882,9 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     ``lenses`` ((1.0,): unchanged): how much wider than the shot size the lens may be, to show what the words name.
 
     ``floor`` (False: unchanged): the Direction has the camera at floor height, whatever a low angle usually means.
+
+    ``back_to`` (None: unchanged): the camera that showed these same people here earlier (``same_view``); one
+    that looks another way costs more.
 
     ``looks`` (``looks_at``; None or empty: unchanged): where each person looks, so the camera stands where their face
     shows, across the doorway when that is where they look."""
@@ -963,7 +967,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                     turned, more = _turned_away(pose, placed, in_frame, looks)
                     score, notes = score + turned, notes + more
                 if named:
-                    score += _unnamed_cost(record, pose, named, doors, aspect)
+                    # coming back, nothing the words name is given up to keep the view
+                    score += _unnamed_cost(record, pose, named, doors, aspect) * (4.0 if back_to else 1.0)
                 if whole:
                     cut, more = _cut_off(record, pose, placed, in_frame, doors)
                     score, notes = score + cut, notes + more
@@ -980,6 +985,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                     score += 1.5 * _askew(record, pose, target)
                 if roomy:
                     score += _crowds(pose, placed, in_frame, target, aspect)
+                if back_to:
+                    score += SAME_WAY * min(1.0, _yaw_diff(yaw, back_to["yaw"]) / SAME_WAY_DEG)
                 key = score + 0.05 * abs(turn) * 5 + 0.001 * step
                 if best is None or key < best[0]:
                     best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes,
@@ -990,6 +997,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     return {"solved": True, **{k: (round(v, 3) if isinstance(v, float) else v) for k, v in pose.items()}}
 
 
+SAME_WAY = 1.5  # what a camera that comes back to the same people costs when it looks SAME_WAY_DEG or more another way
+SAME_WAY_DEG = 45.0
 LENS_ROOM = 0.08  # metres a camera keeps from a thing it stands beside
 
 
@@ -1535,19 +1544,28 @@ def door_words(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], 
     rooms = _rooms(record)
     width = _span_length(o)
     out = f"{width:.2f} m wide, {float(o.get('height') or 2.0):.2f} m tall"
-    hinge = o.get("hinge")
-    if o.get("kind") == "door" and hinge:
-        other = o["span"][1] if _same(o["span"][0], hinge) else o["span"][0]
-        a, b = project(pose, (float(hinge[0]), float(hinge[1]), 1.0), 16 / 9), \
-            project(pose, (float(other[0]), float(other[1]), 1.0), 16 / 9)
-        if a is not None and b is not None:
-            out += f", {HINGED} {'left' if a[0] < b[0] else 'right'} edge as seen here"
+    if o.get("kind") == "door" and o.get("hinge"):
+        edge = hinge_edge(o, pose)
+        if edge:
+            out += f", {HINGED} {edge} edge as seen here"
         into = o.get("swingInto")
         if into:
             label = rooms.get(into, {}).get("label") or "the other side"
             out += (f", {OPENING_INTO} {label}, toward the camera" if into == camera_room
                     else f", {OPENING_INTO} {label}, away from the camera")
     return out
+
+
+def hinge_edge(o: dict[str, Any], pose: dict[str, Any]) -> str | None:
+    """The edge of the doorway a door's hinges are on as this camera sees it, "left" or "right"; None when it has none, or
+    the camera does not see both edges before it."""
+    hinge = o.get("hinge")
+    if o.get("kind") != "door" or not hinge:
+        return None
+    other = o["span"][1] if _same(o["span"][0], hinge) else o["span"][0]
+    a, b = project(pose, (float(hinge[0]), float(hinge[1]), 1.0), 16 / 9), \
+        project(pose, (float(other[0]), float(other[1]), 1.0), 16 / 9)
+    return None if a is None or b is None else "left" if a[0] < b[0] else "right"
 
 
 def _same(p: Any, q: Any) -> bool:
@@ -2240,7 +2258,8 @@ def _frame_findings(record: dict[str, Any], pose: dict[str, Any], placed: dict[s
 
 
 def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 / 9,
-              previous: dict[str, Any] | None = None, max_down: float | None = None) -> dict[str, Any]:
+              previous: dict[str, Any] | None = None, max_down: float | None = None,
+              back_to: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything one keyframe needs from the record. ``shot``: ``camera`` (size, angle, toward), ``inFrame``
     ([{entity_id, screen, depth}]), ``people`` ([{entityId, name, zone, zoneLabel, posture}] at the first frame),
     ``doors`` ({staging opening ID: position}), ``doorZones`` ({staging opening ID: {between, labels}}: the two staging
@@ -2248,6 +2267,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     says), ``props`` (hand-prop IDs held or in view), ``shotId``. ``previous``: the previous shot's plan in the chain.
     Returns ``{ok: False, reason}`` when the record cannot place the shot (the request then stays as it was).
     ``max_down`` (Slice 5, S5-2): the steepest downward pitch the camera may take (``solve_camera``); None: no limit.
+    ``back_to`` (None: unchanged): the camera to look the same way as, where it can (``same_view``).
     ``shot["named"]``: the things the Direction's words put in the picture (``rc3_step4_words.named``); ``doorway``: they
     have whoever is inside stand in the open doorway; ``floor``: the camera is at floor height; ``leafFrom``: the side of
     the picture the door's leaf comes from (``rc3_step4_words``)."""
@@ -2302,7 +2322,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                             previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}),
                             looks=looks_at(record, people, shot), max_up=PLANNED_UP if planned(record) else None,
                             whole=planned(record), through=through, roomy=roomy, named=shot.get("named"), lenses=lenses,
-                            floor=bool(shot.get("floor")))
+                            floor=bool(shot.get("floor")), **({"back_to": back_to} if back_to else {}))
 
     camera = solve(placed)
     if side_room and (not camera.get("solved") or _cannot_see(camera)):
@@ -2396,6 +2416,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         **({"aspect": aspect} if abs(aspect - 16 / 9) > 1e-9 else {}),
         **({"inDoorway": {"entityId": in_door["who"], "openingId": in_door["openingId"]}} if in_door else {}),
         **({"floor": True} if shot.get("floor") else {}),
+        **({"unnamed": round(_unnamed_cost(record, camera, shot["named"], doors, aspect), 3)} if shot.get("named") else {}),
     }
     plan["scale"] = scale_lines(record, placed, seen, shot.get("props") or [])
     plan["guideColours"] = {placed[e]["name"]: GUIDE_COLOURS[i % len(GUIDE_COLOURS)]
@@ -2414,6 +2435,31 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         and ("ajar" not in (plan.get("doors") or {}).values() or _leaf_and_gap(record, pose, plan, aspect))) or bool(
         shot.get("floor") and toward and toward.get("opening"))
     return plan
+
+
+def same_view(plan: dict[str, Any], seen_before: dict[str, Any] | None, plan_again: Any) -> dict[str, Any]:
+    """The plan of a shot that comes back to the same people at the same spots (``comes_back_to``), with what lies behind
+    them as it was. The bed and the window were behind her, and when the film came back to her she stood in front of a
+    kitchen corner: a viewer thought of another room (paid test 2026-12-19). ``seen_before``: the earlier shot's plan;
+    ``plan_again(camera)``: this shot planned once more, looking the same way as ``camera``. Taken only where it shows
+    everything staging and the Direction's words ask for just as well as ``plan``."""
+    if not plan.get("ok") or not (seen_before or {}).get("ok"):
+        return plan
+    then = seen_before["camera"]
+
+    def away(p: dict[str, Any]) -> float:  # from the other side of a door everything behind them is another
+        return _yaw_diff(p["camera"]["yaw"], then["yaw"]) if p["camera"]["room"] == then["room"] else 180.0
+
+    turned = away(plan)
+
+    def short(p: dict[str, Any]) -> tuple[float, int]:
+        return p.get("unnamed") or 0.0, len(p["camera"]["notes"]) + len(p["findings"])
+
+    back = plan_again(then) if turned > 1.0 else {}
+    if back.get("ok") and away(back) < min(turned, SAME_WAY_DEG) and all(
+            a <= b for a, b in zip(short(back), short(plan), strict=True)):
+        plan, turned = back, away(back)
+    return {**plan, "sameViewAs": {"shotId": seen_before.get("shotId"), "turned": round(turned, 1)}} if turned < SAME_WAY_DEG else plan
 
 
 def _leaf_and_gap(record: dict[str, Any], pose: dict[str, Any], plan: dict[str, Any], aspect: float) -> bool:
@@ -2596,6 +2642,37 @@ def chain_previous(direction: dict[str, Any] | None, shot_id: Any) -> str | None
 
     before, _ = rc3_storyboard.scene_neighbours(direction, shot_id)
     return before or _continuing(direction, shot_id)
+
+
+def comes_back_to(direction: dict[str, Any] | None, shot_id: Any, inputs_of: Any) -> str | None:
+    """The first shot of this unbroken stretch of the story (shot after shot of a scene, and on into the next scene at the
+    same place) that shows the same people, at the same spots and looked at from the same zone, as ``shot_id`` does, with
+    at least one other shot between. The shot right before is no coming back: a cut within one view turns the camera on
+    purpose. ``inputs_of(shot_id)``: ``shot_inputs``. None when there is none."""
+    def what(inputs: dict[str, Any] | None) -> Any:
+        frame = {str(f.get("entity_id") or f.get("entityId")) for f in (inputs or {}).get("inFrame") or []}
+        where = {str(p.get("entityId")): (p.get("zone"), p.get("posture")) for p in (inputs or {}).get("people") or []}
+        if not frame or not all(where.get(e, (None,))[0] for e in frame):
+            return None
+        return (frozenset((e, *where[e]) for e in frame), str(((inputs or {}).get("camera") or {}).get("toward") or ""),
+                inputs.get("cameraZone"), bool(inputs.get("fromBehind")))
+
+    now, found, at, step = what(inputs_of(shot_id)), None, chain_previous(direction, shot_id), 1
+    seen = {shot_id}
+    if now is None:
+        return None
+    other = False  # a shot of something else has come between
+    while at and at not in seen and step <= SAME_VIEW_WITHIN:
+        seen.add(at)
+        same = what(inputs_of(at)) == now
+        if same and other:
+            found = at
+        other = other or not same
+        at, step = chain_previous(direction, at), step + 1
+    return found
+
+
+SAME_VIEW_WITHIN = 12  # shots back that a viewer still remembers what was behind somebody
 
 
 def previous_label(plan: dict[str, Any] | None, previous: dict[str, Any] | None) -> str | None:

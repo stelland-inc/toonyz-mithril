@@ -181,6 +181,7 @@ async def run_check(
     file_name: str,
     record_questions: dict[str, Any] | None = None,
     critical: bool = False,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Ask the vision model the questions about ``target`` and judge the answers.
 
@@ -190,7 +191,10 @@ async def run_check(
     ``record_questions`` (D-04): the record of the check's questions from approved Step 3 records, kept as
     ``recordQuestions`` whatever the outcome; None (the switch off) stores exactly what is stored today.
 
-    ``critical``: asked once, on the critical check's own model (always Gemini 4 Neon), with no first pass."""
+    ``critical``: asked once, on the critical check's own model (always Gemini 4 Neon), with no first pass.
+
+    ``confirm``: a soft finding is asked again on the escalation model too, and left out when that does not see it (the
+    first model read spoken words as lettering and a moving door as a cut, paid test 2026-12-19)."""
     video = str(target[1]).startswith("video/")
     route = route_for_call("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model) if critical else (
         check_route(video))
@@ -263,9 +267,11 @@ async def run_check(
     escalation = None
     second = escalation_route(video)
     hard = [f for f in verdict["findings"] if f["severity"] == rc3_visual_qa.HARD]
-    if structured and hard and second is not None and second.model != model:
+    again = verdict["findings"] if confirm else hard if structured else []
+    if again and second is not None and second.model != model:
         # Audit P2.3 (VIS-19): a hard finding stands only if the escalation model sees it too.
-        escalation = await _escalate(ask, items, verdict, hard, second, file_name, calls, critical_stands=severity)
+        escalation = await _escalate(ask, items, verdict, again, second, file_name, calls, critical_stands=severity,
+                                     **({"structured": structured} if confirm else {}))
     return {**base, **verdict, "answers": reply.get("answers") or [], **fields,
             **({"escalation": escalation} if escalation else {}),
             **(rc3_visual_qa.story_summary(verdict["findings"]) if severity else {})}
@@ -300,13 +306,17 @@ async def _escalate(
     file_name: str,
     calls: list[dict[str, Any]],
     critical_stands: bool = False,
+    structured: bool = True,
 ) -> dict[str, Any]:
     """Ask the hard findings' questions again on ``escalation`` (its model); a finding it does not confirm
     becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings.
 
     ``critical_stands`` (12-18, ``rc4_qa_story_severity_enabled``): a critical story finding is overruled only when the
     escalation answers that very question as planned (``rc3_visual_qa.overrules``); unsure, missing or another answer
-    keeps it hard (``escalationUnsure`` when it was not answered yes or no)."""
+    keeps it hard (``escalationUnsure`` when it was not answered yes or no).
+
+    A soft finding in ``hard`` (``run_check``'s ``confirm``) that the escalation answers as planned is taken out of the
+    verdict, and kept under ``dropped``."""
     escalation_model = escalation.model
     ids = {f["id"] for f in hard}
     asked = [it for it in items if it["id"] in ids]
@@ -317,12 +327,16 @@ async def _escalate(
         logger.warning(f"[RC3-QA] escalation failed; the findings stand: {exc}")
         return {"model": escalation_model, "asked": sorted(ids), "confirmed": None,
                 "error": (str(exc) or type(exc).__name__)[:300], **_call_fields(calls, escalation_model)}
-    again = rc3_visual_qa.judge(asked, reply, structured=True)
+    again = rc3_visual_qa.judge(asked, reply, structured=structured)
     confirmed = {f["id"] for f in again["findings"] if f["severity"] == rc3_visual_qa.HARD}
     by_item = {it["id"]: it for it in asked}
     answers = {a.get("id"): a for a in reply.get("answers") or [] if isinstance(a, dict)}
+    dropped = [f for f in verdict["findings"] if f["id"] in ids and f["severity"] == rc3_visual_qa.SOFT
+               and rc3_visual_qa.overrules(by_item[f["id"]], answers.get(f["id"]))]
+    soft = {f["id"] for f in verdict["findings"] if f["id"] in ids and f["severity"] == rc3_visual_qa.SOFT}
+    verdict["findings"] = [f for f in verdict["findings"] if f not in dropped]
     for finding in verdict["findings"]:
-        if finding["id"] in ids and finding["id"] not in confirmed:
+        if finding["id"] in ids - soft and finding["id"] not in confirmed:
             if critical_stands and finding.get("impact") == rc3_visual_qa.CRITICAL and finding.get(
                     "dimension") == rc3_visual_qa.STORY and not rc3_visual_qa.overrules(
                     by_item[finding["id"]], answers.get(finding["id"])):
@@ -334,6 +348,7 @@ async def _escalate(
             finding["overruledBy"] = escalation_model
     verdict["level"] = rc3_visual_qa.level_of(verdict["findings"])
     return {"model": escalation_model, "asked": sorted(ids), "confirmed": sorted(confirmed), "error": None,
+            **({"dropped": dropped} if dropped else {}),
             "answers": reply.get("answers") or [], **_call_fields(calls, escalation_model)}
 
 

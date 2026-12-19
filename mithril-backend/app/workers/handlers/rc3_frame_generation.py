@@ -914,6 +914,23 @@ async def process_rc3_frame(job_id: str) -> dict:
                 except Exception:
                     logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
 
+        seen_before: dict[str, Any] | None = None
+        if settings.rc4_clip_joins_enabled and settings.rc3_scene_graph_enabled:
+            # Step 6 story audit: the film comes back to these people, so the picture they were last drawn in goes along,
+            # only in the room every other picture leaves.
+            earlier = rc3_world_model_service.comes_back_to(direction_doc, shot_id)
+            sent_already = {(previous_shot or {}).get("shotId"), *(
+                (n or {}).get("shotId") for n in ((neighbours_sent or {}).get("record") or {}).values())}
+            if earlier not in sent_already and len(images) < (budget if integrity else provider_max - anchors):
+                seen_before = await rc3_neighbours.same_view(
+                    runs, ids[:4], storyboard_doc, earlier, download=download_image,
+                    behind=(((world or {}).get("plan") or {}).get("sameViewAs") or {}).get("shotId") == earlier,
+                    **({"accept": _continuity_ok} if fact_gate_on else {}))
+            if seen_before:
+                images.append(seen_before["image"])
+                labels.append(seen_before["label"])
+                roles.append(seen_before["role"])
+
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
@@ -1419,6 +1436,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "previousShot": previous_shot,
                 # R-2: which neighbours a redraw was sent (only with the setting on and a redraw).
                 **({"neighbours": neighbours_sent["record"]} if neighbours_sent is not None else {}),
+                # Step 6 story audit: the earlier picture of the same people that went along (switch on only).
+                **({"seenBefore": (seen_before or {}).get("record")} if settings.rc4_clip_joins_enabled else {}),
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,

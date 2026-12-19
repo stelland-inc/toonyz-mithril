@@ -832,8 +832,10 @@ async def _check_clip(
     video: bytes,
     speaker: str | None = None,
     no_expression: set[str] | None = None,
+    spoken: bool = False,
 ) -> dict[str, Any] | None:
-    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01."""
+    """Batch 6 (warn-only): ask the vision model about the shipped clip; fail-open (None). ``no_expression``: C-01.
+    ``spoken``: the render was asked for with the shot's lines in it."""
     try:
         # D-04 (S3-316): with its switch on, questions from each character's approved Step 3 record (warn-only).
         record_looks, record_read = await rc3_visual_qa_check.record_looks(
@@ -856,7 +858,7 @@ async def _check_clip(
         if not items:
             return None
         if settings.rc4_story_in_clips_enabled:
-            items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id)
+            items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id, spoken)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]
@@ -870,11 +872,32 @@ async def _check_clip(
             sheets=rc3_visual_qa_check.sheet_references(wanted, images, names),
             s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"clip_{shot_id}_{job.id}.json",
+            **({"confirm": True} if settings.rc4_story_in_clips_enabled else {}),
             **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
     except Exception:
         logger.warning(f"[RC3-CLIP] {job.id} visual check failed", exc_info=True)
         return None
+
+
+async def _place_of_the_picture(runs: Any, project_id: str, frame: dict[str, Any],
+                                contract: dict[str, Any] | None) -> dict[str, Any]:
+    """``{record, camera}``: the approved place the clip's first picture was drawn in and the camera it was planned with, or
+    {} (no plan, or the place was changed since: what it says now is not what the picture shows). Never raises."""
+    if contract is not None and contract.get("ok"):
+        return {"record": contract["record"], "camera": contract["plan"]["camera"]}
+    drawn = frame.get("worldModel") or {}
+    made_from = drawn.get("record") or {}
+    if not drawn.get("ok") or not drawn.get("camera") or not made_from.get("placeKey"):
+        return {}
+    try:
+        record = await runs.get_world_record(project_id, made_from["placeKey"])
+    except Exception:  # noqa: BLE001 - the clip is asked for without how the door hangs
+        logger.warning("[RC3-CLIP] the place of the picture could not be read", exc_info=True)
+        return {}
+    if not record or record.get("version") != made_from.get("version"):
+        return {}
+    return {"record": record, "camera": drawn["camera"]}
 
 
 async def _check_join(
@@ -1440,9 +1463,11 @@ async def _generate_in(
     story: str | None = None
     comes_later: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
     goes_on_from: str | None = None  # part 2: the shot this one goes straight on from
+    goes_on_to: str | None = None  # ... and the one that goes straight on from this
     if settings.rc4_clip_joins_enabled and settings.rc3_scene_graph_enabled:
-        goes_on_from = rc4_clip_joins.going_on(
-            direction_doc, spoken_script, run_doc.get("sceneTimelineOverrides")).get(shot_id)
+        follows = rc4_clip_joins.going_on(direction_doc, spoken_script, run_doc.get("sceneTimelineOverrides"))
+        goes_on_from = follows.get(shot_id)
+        goes_on_to = next((s for s, before in follows.items() if before == shot_id), None)
     if settings.rc4_story_in_clips_enabled:
         said_names = rc3_script.entity_names(run_doc.get("storyPack") or {})
         staged_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
@@ -1551,9 +1576,14 @@ async def _generate_in(
     else:
         sent_prompt = bound["sent_prompt"]
     story_fixed: list[str] = []
+    door_lines: list[str] = []
     if story:
         sent_prompt = rc4_clip_story.with_story(sent_prompt, story, rc3_binding.FIRST_FRAME_LINE if first_frame else None)
         staging, story_fixed = rc4_clip_story.staging(staging, direction_doc, shot_id, comes_later)
+        if staging:
+            door_lines = rc4_clip_story.doors_move(
+                direction_doc, shot_id, goes_on_to, **await _place_of_the_picture(runs, project_id, frame, clip_contract))
+            staging = "\n".join([staging, *door_lines])
     if staging and performance:
         # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
         staging = f"{staging}\n\n{performance}"
@@ -1746,7 +1776,7 @@ async def _generate_in(
             "stagingBlock": staging,
             # Step 6 story audit: which approved words the clip was sent and which staging notes they put right; which clip
             # it goes on from.
-            **({"story": {"version": rc4_clip_story.VERSION, "block": story, "putRight": story_fixed}}
+            **({"story": {"version": rc4_clip_story.VERSION, "block": story, "putRight": story_fixed, "doors": door_lines}}
                if settings.rc4_story_in_clips_enabled else {}),
             **({"goesOnFrom": goes_on_from} if settings.rc4_clip_joins_enabled else {}),
             # W-3: which background picture the keyframe lent the clip, and which SET it was sent.
@@ -2300,6 +2330,7 @@ async def _generate_in(
                 job, project_id, run_id, shot_id, direction_doc, request, video,
                 prepared.speaker if prepared else None,
                 **({"no_expression": no_expression} if no_expression else {}),
+                **({"spoken": True} if settings.rc4_story_in_clips_enabled and native_found.get("lines") else {}),
             )
         }
 

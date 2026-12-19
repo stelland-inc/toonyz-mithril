@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core import rc3_key_shots, rc3_step4_words
+from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model
 from app.core import rc3_scene_graph as sg
 
 VERSION = "rc4.clipstory.v1"
@@ -322,6 +322,69 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
     return "\n".join(lines), list(dict.fromkeys(changed))
 
 
+# A door that goes sideways (or up) has a leaf that turns on nothing, whatever a plan of the place says of its hinges.
+_SLIDES = re.compile(r"미닫이|슬라이드|슬라이딩|자동문|엘리베이터|승강기|셔터|회전문|\b(?:sliding|slides?|pocket door|automatic|elevator|lift|shutter|"
+                     r"roll(?:er|-up)|revolving|shoji|fusuma)\b", re.I)
+
+
+def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | None = None,
+               record: dict[str, Any] | None = None, camera: dict[str, Any] | None = None) -> list[str]:
+    """How each door that moves in this shot moves, as lines for the video model, which shut a door it was told only
+    "swings shut", and opened it again to the wrong side (paid test, 2026-12-19). From staging: whether the door is ever
+    shut in this clip. From the approved place (``record``) and the camera its picture was planned with (``camera``): the
+    edge it hangs on and the side it opens to. ``after``: the shot that goes straight on from this one
+    (``rc4_clip_joins.going_on``). [] for a shot no door moves in: a door at rest is not spoken of."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None:
+        return []
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    states = sg.walk(graph)[0]
+    start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
+    words = rc3_step4_words.shot_of(direction_doc, shot_id)
+    stops = [{k: (v or {}).get("blockedBy") for k, v in (states[i].get("openingsV2") or {}).items()} for i in (index, index + 1)]
+    held = {k for k, who in stops[1].items() if who and not stops[0].get(k)}  # somebody stops it during the shot
+    shutting = len(start) == 1 and _SHUTTING.search(str(words.get("entry_state") or ""))
+    still = len(start) == 1 and after and _SHUTTING.search(str(
+        rc3_step4_words.shot_of(direction_doc, after).get("entry_state") or ""))
+    described = {str(o.get("opening_id")): o for o in (scene.get("geography") or {}).get("openings") or []}
+    out = []
+    for key, was in start.items():
+        now = end.get(key, was)
+        if was == now and key not in held and not shutting:
+            continue
+        o = _the_door(record, direction_doc, shot_id, key, len(start)) if record else None
+        name = str((described.get(key) or {}).get("description") or (o or {}).get("label") or "").strip().rstrip(".")
+        if not name or (o or {}).get("kind", "door") != "door":
+            continue
+        parts = []
+        if o and camera and not _SLIDES.search(f"{name} {o.get('label') or ''} {o.get('labelKo') or ''} {o.get('look') or ''}"):
+            edge = rc3_world_model.hinge_edge(o, rc3_world_model.pose_of(camera))
+            side = o.get("swingInto") and ("toward the camera" if o["swingInto"] == camera.get("room") else "away from the camera")
+            if edge and side:
+                parts.append(f"it hangs on its {edge} edge, as the first picture shows it, and opens {side}; it turns only there and "
+                             "only on that side, and its frame stops it: it never swings through the frame to the other side")
+        if (was != "closed" or shutting) and (now != "closed" or still):
+            parts.append("it is never fully shut in this clip: a gap is open from the first picture to the last")
+        if parts:
+            out.append(f"{name[:1].upper()}{name[1:]}: {'; '.join(parts)}.")
+    return out
+
+
+def _the_door(record: dict[str, Any], direction_doc: dict[str, Any] | None, shot_id: str, key: str, doors: int) -> dict[str, Any] | None:
+    """The approved place's door that staging calls ``key``: by its ID, by the two zones it joins, or the only one there is."""
+    found = rc3_world_model._opening_for(record, key)
+    if found:
+        return found
+    inputs = rc3_world_model.shot_inputs(direction_doc, shot_id, None) or {}
+    named = rc3_world_model.doors_by_zones(record, inputs).get(key)
+    if named:
+        return rc3_world_model._opening_for(record, named)
+    only = [o for o in record.get("openings") or [] if o.get("kind") == "door"]
+    return only[0] if len(only) == 1 and doors == 1 else None
+
+
 def hands_free(text: str, names: Any) -> str:
     """STAGING without ``names`` in anybody's hand ("holding X", with X's condition beside it)."""
     lines = text.split("\n")
@@ -343,9 +406,15 @@ def _unnamed(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[st
     return rc3_step4_words.unnamed_items(direction_doc, shot_id, spec)
 
 
-def asked_as_approved(items: list[dict[str, Any]], direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
-    """The check's questions about a made clip, without whether somebody holds what the approved words do not know of."""
+def asked_as_approved(items: list[dict[str, Any]], direction_doc: dict[str, Any] | None, shot_id: str,
+                      spoken: bool = False) -> list[dict[str, Any]]:
+    """The check's questions about a made clip, without whether somebody holds what the approved words do not know of.
+    ``spoken``: the clip was asked for with its own lines, so a mouth that moves is no fault, and what is said is no
+    lettering."""
     gone = {p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
+    if spoken:
+        items = [{**i, "question": f"{i['question']} Words that are only spoken are not lettering."} if i.get("kind") == "text" else i
+                 for i in items if not (i.get("kind") == "mouth" and str(i.get("question")).startswith("Does anyone's mouth"))]
     return [i for i in items if i.get("kind") != "holding" or not any(
         re.search(rf"holding {re.escape(g)}(?= \(|\?)", str(i.get("question"))) for g in gone)]
 

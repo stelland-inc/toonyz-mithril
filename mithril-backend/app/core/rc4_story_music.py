@@ -31,9 +31,12 @@ MIN_PART_SEC, MAX_PART_SEC, MAX_PARTS, MAX_PIECE_SEC = 3.0, 120.0, 30, 600.0
 END_SILENCE_SEC = 0.6  # a shot whose sound is cut off at its end
 HARD_FADE_SEC = 0.15  # where the music is cut off or comes back, against 1 s elsewhere
 MAX_MOODS = 5
+TAIL_SEC = 5.0  # played past the end of what is needed: a track comes to its own close, and that was heard 4 s too early
 
 ALWAYS = ("instrumental underscore for an animated drama", "one continuous piece with one recurring theme",
           "sparse, low in the mix, leaves room for spoken dialogue")
+GOES_ON = ("the same theme goes on at the same strength", "steady, the piece is not over")
+NO_END = ("ending", "final cadence", "fade out")
 NEVER = ("vocals", "choir", "lyrics", "spoken words", "sound effects")
 TENSION = {1: ("Calm", "at rest, no tension"), 2: ("Light", "light, little tension"),
            3: ("Rising", "tension begins to rise"), 4: ("High tension", "high tension, driving pulse"),
@@ -264,7 +267,8 @@ def _change(before: int | None, now: int) -> str:
 def composition(piece: dict[str, Any], length_sec: float | None = None) -> dict[str, Any]:
     """The provider's ``composition_plan`` of one piece. ``length_sec``: the file's whole length when it is longer. Its
     parts change on half seconds and it ends on a whole one, so a small trim does not buy the piece again (the mix cuts
-    the file to its length)."""
+    the file to its length). A few seconds more than needed are asked for (``TAIL_SEC``), so the close a track comes to by
+    itself falls after the cut: the paid test's music had faded out 4 s before its film was over (2026-12-19)."""
     total = min(math.ceil(round(max(length_sec or 0.0, piece["length"], MIN_PART_SEC), 3)), int(MAX_PIECE_SEC))
     starts = [math.floor(p["start"] * 2 + 0.5) / 2 for p in piece["parts"]]
     parts = [{**p, "length": end - start} for p, start, end in zip(piece["parts"], starts, [*starts[1:], total], strict=True)]
@@ -283,6 +287,15 @@ def composition(piece: dict[str, Any], length_sec: float | None = None) -> dict[
                 "negative_styles": list(NEVER),
             })
             before = part["tension"]
+    if total + TAIL_SEC > MAX_PIECE_SEC:
+        return {"chunks": chunks}
+    if len(chunks) == MAX_PARTS:  # no room for a part of its own: the last one goes on longer
+        if chunks[-1]["duration_ms"] + TAIL_SEC * 1000 <= MAX_PART_SEC * 1000:
+            chunks[-1]["duration_ms"] += round(TAIL_SEC * 1000)
+    else:
+        name, feel = TENSION[before or 1]
+        chunks.append({"text": f"[{name}]", "duration_ms": round(TAIL_SEC * 1000),
+                       "positive_styles": [*ALWAYS, feel, *parts[-1]["moods"], *GOES_ON], "negative_styles": [*NEVER, *NO_END]})
     return {"chunks": chunks}
 
 

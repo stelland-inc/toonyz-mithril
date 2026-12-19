@@ -183,10 +183,11 @@ async def process_rc3_music(job_id: str) -> dict:
         key = f"projects/{job.project_id}/rc3/{ids[1]}/music/{job.id}.mp3"
         url = await s3.upload_binary_object(key, audio, content_type="audio/mpeg")
 
-        cost = rc3_music.music_cost_usd(length_sec, settings.elevenlabs_music_cost_per_min)
+        made_sec = rc4_story_music.length_sec(composed["composition_plan"]) if composed else length_sec
+        cost = rc3_music.music_cost_usd(made_sec, settings.elevenlabs_music_cost_per_min)
         with ledger_scope(cost_ledger.job_record(
                 job, provider="elevenlabs", model=rc3_music.MUSIC_MODEL_ID, task="music", cost_usd=cost,
-                estimated=True, seconds=length_sec, source="rc3_music")):
+                estimated=True, seconds=made_sec, source="rc3_music")):
             await book_rc3_cost(job, "elevenlabs_music", cost)
         latency_ms = int((time.monotonic() - started) * 1000)
         await update_track(

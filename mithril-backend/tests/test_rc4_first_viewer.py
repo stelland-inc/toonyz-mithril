@@ -117,6 +117,11 @@ def test_the_page_gets_each_break_with_its_shot_in_the_films_order():
     assert told["happened"][1]["toSec"] == 75 and told["lost"][0]["shotId"] == "S3"
 
 
+def test_a_break_seen_at_a_cut_is_in_the_clip_that_comes_in():
+    film = [{"shot": "S1", "start": 0.0, "end": 7.5}, {"shot": "S2", "start": 7.5, "end": 11.0}, {"shot": "S3", "start": 11.0, "end": 20.0}]
+    assert [core._cut_at(film, at) for at in (6, 7, 8, 10, 11, 19)] == ["S1", "S2", "S2", "S2", "S3", "S3"]
+
+
 def test_the_prompts_name_no_story_and_every_field_they_ask_for():
     for text, schema in ((prompts.WATCH_RULES, prompts.WATCH_SCHEMA), (prompts.COMPARE_RULES, prompts.COMPARE_SCHEMA)):
         for field, what in schema["properties"].items():

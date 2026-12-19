@@ -108,19 +108,19 @@ def test_parts_the_provider_cannot_make_join_their_neighbour(joined):
     piece = laid(["A1", "B1", "B2"], [8.0, 1.5, 6.0])[0]
     assert [(p["start"], p["length"], p["tension"]) for p in piece["parts"]] == [(0, 9.5, 1), (9.5, 6.0, 4)]
     chunks = m.composition(piece)["chunks"]
-    assert [c["duration_ms"] for c in chunks] == [9500, 6500]  # ends on a whole second; the mix cuts it
+    assert [c["duration_ms"] for c in chunks] == [9500, 6500, 5000]  # ends on a whole second and 5 s more; the mix cuts it
     many = {"start": 0, "length": 160.0, "parts": m._merge_short(
         [{"start": i * 4.0, "length": 4.0, "tension": i % 5 + 1, "moods": []} for i in range(40)])}
-    assert len(many["parts"]) == m.MAX_PARTS and m.length_sec(m.composition(many)) == 160
+    assert len(many["parts"]) == m.MAX_PARTS and m.length_sec(m.composition(many)) == 165  # no part left: the last is longer
     long = {"start": 0, "length": 250.0, "parts": [{"start": 0, "length": 250.0, "tension": 2, "moods": []}]}
-    assert [c["duration_ms"] for c in m.composition(long)["chunks"]] == [83333, 83333, 83334]
+    assert [c["duration_ms"] for c in m.composition(long)["chunks"]] == [83333, 83333, 83334, 5000]
     mixed = m._merge_short([{"start": 0, "length": 130.0, "tension": 1, "moods": []}] + [
         {"start": 130 + i * 10.0, "length": 10.0, "tension": i % 5 + 1, "moods": []} for i in range(29)])
     assert len(m.composition({"start": 0, "length": 420.0, "parts": mixed})["chunks"]) <= m.MAX_PARTS  # 130 s takes two
     whole = {"start": 0, "length": 599.998, "parts": [{"start": 0, "length": 599.998, "tension": 2, "moods": []}]}
     assert m.length_sec(m.composition(whole)) == m.MAX_PIECE_SEC
     short = {"start": 0, "length": 1.0, "parts": [{"start": 0, "length": 1.0, "tension": 2, "moods": []}]}
-    assert m.length_sec(m.composition(short)) == 3
+    assert m.length_sec(m.composition(short)) == 8
 
 
 def test_a_small_trim_does_not_buy_the_piece_again(joined):
@@ -129,7 +129,9 @@ def test_a_small_trim_does_not_buy_the_piece_again(joined):
 
 def test_the_provider_is_given_the_storys_parts_and_nothing_of_the_note(joined):
     chunks = m.composition(laid()[0])["chunks"]
-    assert [c["text"] for c in chunks] == ["[Calm]", "[High tension]", "[High tension]"]
+    assert [c["text"] for c in chunks] == ["[Calm]", "[High tension]", "[High tension]", "[High tension]"]
+    # The close a track comes to by itself falls in the last part, past what is heard.
+    assert "the piece is not over" in chunks[-1]["positive_styles"][-1] and "fade out" in chunks[-1]["negative_styles"]
     assert "the same theme grows more intense" in chunks[1]["positive_styles"]
     assert all({"vocals", "lyrics"} <= set(c["negative_styles"]) for c in chunks)
     assert json.dumps(chunks, ensure_ascii=False).isascii()
@@ -173,7 +175,7 @@ async def test_the_pieces_are_laid_in_place_of_the_cues_once_each_and_the_silenc
     pieces, silent = laid(), m.silences(m.notes(DOC), SHOTS, SECONDS)
     ask = dict(job=None, project_id="p1", plan=PLAN, shot_ids=SHOTS, durations=SECONDS, tmpdir=scored.tmp, pieces=pieces, silent=silent)
     layers, report = await rc3_sound.lay_sound(**ask)
-    assert scored.music == [] and [m.length_sec(p) for p in scored.scores] == [22, 5]
+    assert scored.music == [] and [m.length_sec(p) for p in scored.scores] == [27, 10]
     assert [(x.start, x.length, x.source_start) for x in layers if x.music] == [(0, 10, 0), (14, 7.4, 14), (22, 5, 0)]
     assert [(x.start, x.length) for x in layers if x.loop] == [(0, 10), (14, 7.4), (22, 5)]
     assert report["music"] == 2 and report["rendered"] == 3
@@ -306,7 +308,8 @@ async def test_a_track_is_composed_from_the_story_without_a_brief(env, joined, m
     track = env.runs.track()
     assert track["status"] == "completed" and env.briefs == [] and [p for p, _ in env.bookings] == ["elevenlabs_music"]
     (length, plan), = plans
-    assert length == 27 and m.length_sec(plan["composition_plan"]) == 27
+    assert length == 27 and m.length_sec(plan["composition_plan"]) == 32 and track["lengthSec"] == 27
+    assert env.bookings[0][1] == pytest.approx(32 / 60 * env.settings.elevenlabs_music_cost_per_min)  # what was made is what is booked
     assert track["prompt"].startswith("at rest, no tension, gentle, soft strings → high tension")
 
     # The page sent no timeline, or the direction has no tensions: the brief is asked, as before.
