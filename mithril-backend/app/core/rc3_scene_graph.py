@@ -1307,12 +1307,31 @@ def with_stands(graph: dict[str, Any], stands: dict[str, str], both: list[str] |
 
 # Intent rc3-keyframe-does-not-name-the-look: the parts of a sheet's description that say who a
 # character is (hair, eyes, face, marks) rather than what they wear, which may change in a scene.
+# An English word stands alone ("chairman" and "wheelchair" are no hair, "scared" no scar); Hangul may follow it ("hair의").
+# A word that only holds the hair's or is said of something else is left out in both languages: the head of a gang
+# (우두머리), a clever head (머리가 좋은), the bedside (머리맡), somebody caught (적발된), a hairdresser.
+_HAIR_EN = (
+    r"(?<![a-z])(?:"
+    r"hair(?:s|styles?|cuts?|dos?|lines?|less|ed|pins?|bands?|ties?)?(?![a-z])(?![\s-]+(?:raising|triggers?|salons?|dressers?|stylists?|dryers?|brush|spray|care|products?)(?![a-z]))|"
+    r"blonde?s?(?![a-z])|brunettes?(?![a-z])|red-?head(?:s|ed)?(?![a-z])|(?:pony|pig)tail(?:s|ed)?(?![a-z])|"
+    r"braid(?:s|ed)?(?![a-z])(?!\s+(?:belts?|ropes?|cords?|trims?|leather|straps?|bracelets?)(?![a-z]))|"
+    r"bangs(?![a-z])(?!\s+(?:on|at|into|against|the|a|his|her|their)(?![a-z]))|dreadlocks|cornrows|mohawk|pompadour|topknot|"
+    r"bald(?:ing|ness)?(?![a-z])|shaved\s+head(?![a-z])|(?:buzz|crew|pixie|bowl|bob)[\s-]cut(?![a-z])|undercut(?![a-z])|"
+    r"(?:chin-length|shoulder-length|short|long|sleek|blunt|black|brown|dark)\s+bob(?![a-z])|(?:in|into)\s+a\s+(?:\w+\s+){0,2}bun(?![a-z])|"
+    r"(?:dark|long|golden|silver|black|brown|red|curly|wavy|flowing)\s+(?:locks|curls)(?![a-z]))")
+_HAIR_KO = (
+    r"(?<!우두)머리(?!맡|\s*회전)(?!(?:가|도|는|은)?\s*(?:아주\s*|매우\s*|정말\s*)?(?:좋|나쁘|나쁜|비상|명석|영리|아프|아픈))(?!를\s*(?:굴리|굴려|쓰))|"
+    r"[은흑금백갈]발(?!백중)|적발(?!\s*(?:되|된|될|됐|하|한|할|했|당|시))|(?<![가-힣])(?:단발|장발|삭발|포니테일|양갈래|숏컷|쇼트커트)(?!\s*(?:마|성|적|로))")
+# The colour or the shape of the eyes as the two languages say it beside "eyes" and 눈동자: "blue-eyed", 파란 눈 (never snow).
+_EYES = (
+    r"(?<![a-z])(?:blue|green|brown|hazel|gr[ae]y|black|dark|amber|golden|violet|red|bright|pale|light|almond|round|narrow|doe|one)-eyed(?![a-z])|"
+    r"(?:파란|푸른|검은|까만|새까만|갈색|회색|초록색?|녹색|붉은|빨간|금색|은색|보라색|호박색)\s*눈(?=$|[^가-힣]|[을은에의과]|이(?!\s*(?:내|오|온|쌓|녹))|이며|이고)")
 _IDENTITY = re.compile(
-    r"hair|\beyes?\b|eyebrow|\bfaces?\b|scar|glasses|beard|freckle|tattoo|"
-    r"머리|[은흑금백적갈]발|눈동자|눈매|눈빛|얼굴|흉터|안경|수염|주근깨|문신",
+    r"\beyes?\b|eyebrow|\bfaces?\b|(?<![a-z])scar(?:s|red|ring)?(?![a-z])|glasses|beard|freckle|tattoo|(?<![a-z])hairy(?![a-z])|"
+    r"눈동자|눈매|눈빛|얼굴|흉터|안경|수염|주근깨|문신|" + _HAIR_EN + "|" + _HAIR_KO + "|" + _EYES,
     re.IGNORECASE,
 )
-HAIR = re.compile(r"hair|머리|[은흑금백적갈]발", re.IGNORECASE)
+HAIR = re.compile(_HAIR_EN + "|" + _HAIR_KO, re.IGNORECASE)
 
 
 def identity_text(description: Any, only: re.Pattern[str] | None = None) -> str:

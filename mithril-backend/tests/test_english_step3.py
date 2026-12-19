@@ -19,6 +19,7 @@ from app.core import rc3_step3_look as look
 from app.core import rc3_voices as voices
 from app.core import rc4_card_needed as cards
 from app.core import story_entities as entities
+from app.core.rc3_scene_graph import HAIR, identity_text
 
 # --- how old ----------------------------------------------------------------------------------------------------------
 
@@ -196,3 +197,35 @@ def test_a_bed_is_one_to_sleep_in():
     assert cards._BED.search("나린 sleeps under the quilt") and cards._BED.search("lies in bed")
     assert not cards._BED.search("beside the flower bed") and not cards._BED.search("on the truck bed")
     assert cards._described("나린’s canvas bag", "I_BAG", "", "carries a canvas bag")
+
+
+# --- the hair, scars and eyes of a sheet's description (rc3_scene_graph.identity_text: LOOK, staging, the picture check) --
+
+@pytest.mark.parametrize(("ko", "en", "hair"), [
+    ("짧은 검은 머리", "short black hair", True), ("단발", "a short bob", True), ("포니테일", "a long ponytail", True),
+    ("금발의 여자", "a blonde woman", True), ("은발의 남자", "a silver-haired man", True), ("대머리 남자", "a bald man", True),
+    ("뺨에 흉터", "a scar on the cheek", False), ("파란 눈", "blue eyes", False), ("짙은 갈색 눈의 소녀", "a blue-eyed girl", False),
+])
+def test_a_look_is_read_in_both_languages(ko, en, hair):
+    for text in (ko, en):
+        assert identity_text(f"x1, {text}, x2") == text
+        assert identity_text(text, only=HAIR) == (text if hair else "")
+
+
+@pytest.mark.parametrize("text", [
+    "the company chairman", "uses a wheelchair", "a scared boy", "a red scarf", "Oscar's friend", "scarce words", "a scarlet dress",
+    "a mohair sweater", "a hairdresser", "a hair salon owner", "hair-raising stories", "he bangs on the door", "a braided belt",
+    "Harlan Baldwin", "Bob", "a bun in her hand", "wide-eyed with wonder",
+    "조직의 우두머리", "머리가 좋은 천재", "머리 좋은 학생", "머리맡의 시계", "음주운전으로 적발된 남자", "백발백중의 명사수", "단발마의 비명",
+    "파란 눈이 내린다", "검은 눈썹", "하얀 눈",
+])
+def test_a_word_that_only_holds_the_hairs_is_no_look(text):
+    assert identity_text(text) == ""
+
+
+@pytest.mark.parametrize("text", [
+    "black hair brushed back", "hair dressed in pearls", "dry hair", "머리가 좋고 긴 검은 머리", "Short hair의 소년", "a scarred face",
+    "나린 has long dark hair", "적발의 기사", "백발의 노인", "검은 머리를 쓸어 넘긴 남자",
+])
+def test_a_real_look_beside_such_a_word_is_kept(text):
+    assert identity_text(text) == text

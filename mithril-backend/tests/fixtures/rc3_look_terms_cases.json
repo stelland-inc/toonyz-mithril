@@ -1,5 +1,5 @@
 {
- "_comment": "Step 3 M0: the answers of the LIVE backend lists, character_facts_lint.find_transient_state_terms (Step 1 glossary check) and rc3_scene_graph.identity_text (keyframe LOOK), written by those functions. M0 leaves both lists unchanged: test_rc3_step3_look_terms.py fails if either changes. The Step 3 page no longer copies them; its own lists are app/core/rc3_step3_look_terms.json. The last five cases are defects the M0 review found in the live lists (substring matches, no match before a Korean particle); fixing them changes Step 1 and keyframe requests and waits for the owner's decision.",
+ "_comment": "Step 3 M0: the answers of the LIVE backend lists, character_facts_lint.find_transient_state_terms (Step 1 glossary check) and rc3_scene_graph.identity_text (keyframe LOOK), written by those functions. The identity list was corrected on 2026-12-19 with the owner's approval (chairman is no hair, 머리가 좋은 is no hair, 파란 눈 is read). The transient list is as it was: its defects (substring matches, no match before a Korean particle) change Step 1 and wait for the owner's decision. The Step 3 page reads its own lists, app/core/rc3_step3_look_terms.json.",
  "cases": [
   {
    "text": "얼굴에 땀이 맺힌 청년",
@@ -236,17 +236,17 @@
   {
    "text": "the company chairman",
    "transient": [],
-   "identity": "the company chairman"
+   "identity": ""
   },
   {
    "text": "머리가 좋은 천재",
    "transient": [],
-   "identity": "머리가 좋은 천재"
+   "identity": ""
   },
   {
    "text": "파란 눈",
    "transient": [],
-   "identity": ""
+   "identity": "파란 눈"
   }
  ]
 }
