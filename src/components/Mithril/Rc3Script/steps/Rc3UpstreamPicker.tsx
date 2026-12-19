@@ -1,9 +1,10 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { Button, NativeSelect } from '@/ui';
 import type { TranslationKey } from '@/lib/i18n/translations.generated';
+import type { ReadState } from '../../services/firestore/liveList';
 
 export interface Rc3PickerOption {
   id: string;
@@ -36,6 +37,11 @@ interface Rc3UpstreamPickerProps {
    * neither the options nor the selection.
    */
   notice?: Rc3PickerNotice;
+  /**
+   * Whether the options have been answered (by default they have). While `loading` with nothing to show it says so
+   * instead of asking for an approval that may exist; `error` says the list cannot be read.
+   */
+  state?: ReadState;
 }
 
 /** The button that sends the PD to an earlier step says which step and what to do there. */
@@ -62,6 +68,7 @@ export function Rc3UpstreamPicker({
   approveStageId,
   onGoApprove,
   notice,
+  state = 'ready',
 }: Rc3UpstreamPickerProps) {
   const { t } = useLanguage();
 
@@ -86,7 +93,22 @@ export function Rc3UpstreamPicker({
     </div>
   );
 
+  const failedLine = state === 'error' && (
+    <p role="alert" data-testid="rc3-picker-failed" className="text-small text-status-failed">
+      {t(labelKey)}: {t('rc3_read_failed')}
+    </p>
+  );
+
   if (options.length === 0) {
+    if (failedLine) return failedLine;
+    if (state === 'loading') {
+      return (
+        <p role="status" data-testid="rc3-picker-loading" className="flex items-center gap-2 text-small text-ink-muted">
+          <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          {t(labelKey)}: {t('rc3_read_loading')}
+        </p>
+      );
+    }
     if (notice) return noticeBox(notice, false);
     return (
       <div className={NOTICE_CLASS}>
@@ -120,6 +142,7 @@ export function Rc3UpstreamPicker({
         )}
       </label>
       {notice && noticeBox(notice, true)}
+      {failedLine}
     </>
   );
 }

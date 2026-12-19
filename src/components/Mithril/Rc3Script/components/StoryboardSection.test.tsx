@@ -317,9 +317,66 @@ describe('StoryboardSection', () => {
 
   it('subscribes to the storyboards of the direction and shows the empty state with a Run button', () => {
     renderSection();
-    expect(mockSubscribeStoryboards).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', expect.any(Function));
+    expect(mockSubscribeStoryboards).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', expect.any(Function), expect.any(Function));
     expect(screen.getByText(t('rc3_storyboard_none'))).toBeTruthy();
     expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says it is still reading and keeps the paid button off until the storyboards are answered', () => {
+    let read: (s: Rc3Storyboard[], answered?: boolean) => void = () => {};
+    mockSubscribeStoryboards.mockImplementation((_p: string, _r: string, _d: string, cb: typeof read) => {
+      read = cb;
+      return () => {};
+    });
+    renderSection();
+    const button = screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement;
+    const stillReading = () => {
+      expect(screen.getByRole('status').textContent).toBe(t('rc3_storyboard_loading'));
+      expect(screen.queryByText(t('rc3_storyboard_none'))).toBeNull();
+      expect(button.disabled).toBe(true);
+    };
+    stillReading();
+    fireEvent.click(button);
+    expect(mockSubmitStoryboard).not.toHaveBeenCalled();
+    act(() => read([], false)); // Firestore's own empty list after 10 s without an answer
+    stillReading();
+
+    act(() => read([], true));
+    expect(screen.getByText(t('rc3_storyboard_none'))).toBeTruthy();
+    expect(screen.queryByTestId('read-state')).toBeNull();
+    expect(button.disabled).toBe(false);
+
+    act(() => read([storyboard()], true));
+    expect(screen.queryByText(t('rc3_storyboard_none'))).toBeNull();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('says the storyboards cannot be read, with the paid button off, and keeps what was read before', () => {
+    let fail: (e: Error) => void = () => {};
+    mockSubscribeStoryboards.mockImplementation(
+      (_p: string, _r: string, _d: string, cb: (s: Rc3Storyboard[]) => void, onError: typeof fail) => {
+        fail = onError;
+        cb([storyboard()]);
+        return () => {};
+      }
+    );
+    renderSection();
+    act(() => fail(new Error('denied')));
+    expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+    expect(screen.getByRole('button', { name: /#1/ })).toBeTruthy();
+    expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    mockSubscribeStoryboards.mockImplementation(
+      (_p: string, _r: string, _d: string, _cb: unknown, onError: typeof fail) => {
+        onError(new Error('denied'));
+        return () => {};
+      }
+    );
+    renderSection();
+    expect(screen.getByRole('alert').textContent).toBe(t('rc3_read_failed'));
+    expect(screen.queryByText(t('rc3_storyboard_none'))).toBeNull();
+    expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('says that making a storyboard draws no pictures, and what the text costs', () => {

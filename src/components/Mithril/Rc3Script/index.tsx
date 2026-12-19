@@ -19,11 +19,13 @@ import type { TranslationKey } from "@/lib/i18n";
 import { approvalLabels, docVersions } from "./utils/revision";
 import { getStorySplits, subscribeToStorySource } from "../services/firestore";
 import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
+import type { ReadState } from "../services/firestore/liveList";
 import { loadStoryParts } from "../loaders/storyParts";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
+import { ReadStateBox } from "./components/ReadStateBox";
 import { Rc3StopJob } from "./components/Rc3StopJob";
 import { saidNotNow } from "@/lib/credits/refusal";
 import {
@@ -212,6 +214,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     return model ? formatModelName(model) : fallback;
   };
   const [runs, setRuns] = useState<Rc3Run[]>([]);
+  // Whether `runs` is the answer: before it, an empty list is not "no script", and writing one could pay twice.
+  const [runsState, setRunsState] = useState<ReadState>("loading");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -279,11 +283,18 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   }, [currentProjectId]);
 
   useEffect(() => {
-    if (!rc3Allowed || !currentProjectId) {
-      setRuns([]);
-      return;
-    }
-    return subscribeToRc3Runs(currentProjectId, setRuns);
+    // Another project: never the last one's scripts while its own load.
+    setRuns([]);
+    setRunsState("loading");
+    if (!rc3Allowed || !currentProjectId) return;
+    return subscribeToRc3Runs(
+      currentProjectId,
+      (read, answered) => {
+        setRuns(read);
+        if (answered !== false) setRunsState("ready");
+      },
+      () => setRunsState("error")
+    );
   }, [rc3Allowed, currentProjectId]);
 
   // #1100 D11: a job that failed or was stopped is said by its run's own panel, so the page reads no job updates; the
@@ -372,7 +383,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   };
   const sourceText = splitParts[partIndex] ?? "";
   const lengthMissing = lengthDraft !== null;
-  const canRun = !submitting && sourceText.trim().length > 0 && !lengthMissing;
+  const canRun = runsState === "ready" && !submitting && sourceText.trim().length > 0 && !lengthMissing;
 
   const handleRun = async () => {
     setSubmitting(true);
@@ -697,7 +708,8 @@ isRc3VoiceoverEnabled() ? (
         </p>
       </div>
     ) : null;
-  const emptyState = (
+  const readNotice = <ReadStateBox state={runsState} loadingKey="rc3_script_loading" />;
+  const emptyState = runsState !== "ready" ? readNotice : (
     <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
       <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
         <ScrollText />
@@ -718,7 +730,7 @@ isRc3VoiceoverEnabled() ? (
             runLabel={(id) => formatRc3RunTag(runTags[id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
             narration={isRc3VoiceoverEnabled()}
             // Before the first script the settings are the work; after it, the script is.
-            open={settingsOpen ?? partRuns.length === 0}
+            open={settingsOpen ?? (runsState === "ready" && partRuns.length === 0)}
             onOpenChange={setSettingsOpen}
             onRestore={restoreBrief}
             error={lengthMissing ? t("rc3_script_length_required") : undefined}
@@ -743,6 +755,7 @@ isRc3VoiceoverEnabled() ? (
           />
           {noSource}
         </div>
+        {selectedRun && runsState === "error" && readNotice}
         {selectedRun ? (
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 [grid-template-areas:'center'_'right'] lg:grid-cols-[minmax(0,1fr)_21rem] lg:[grid-template-areas:'center_right']">
           <RunDetail
@@ -787,6 +800,7 @@ isRc3VoiceoverEnabled() ? (
 
         <div className="min-w-0 space-y-4">
           {outdatedNotice}
+          {selectedRun && runsState === "error" && readNotice}
           {selectedRun ? (
             <RunDetail
               key={selectedRun.id}

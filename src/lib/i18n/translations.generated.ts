@@ -6896,6 +6896,12 @@ export const TRANSLATIONS = {
   rc3_src_own: { ko: "직접 쓴 문장", en: "Your own words" },
   rc3_src_approve: { ko: "승인하러 가기", en: "Go and approve" },
   rc3_sheets_to_approve: { ko: "승인을 기다리는 항목 {n}개", en: "{n} waiting for your approval" },
+  rc3_read_loading: { ko: "불러오는 중입니다…", en: "Loading…" },
+  rc3_read_failed: { ko: "내용을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 페이지를 새로고침해 주세요.", en: "This could not be loaded. Check your internet connection, then reload the page." },
+  rc3_direction_loading: { ko: "이미 만든 연출이 있는지 확인하는 중입니다…", en: "Checking for directions you already made…" },
+  rc3_storyboard_loading: { ko: "이미 만든 스토리보드가 있는지 확인하는 중입니다…", en: "Checking for storyboards you already made…" },
+  rc3_video_loading: { ko: "이미 만든 영상 계획이 있는지 확인하는 중입니다…", en: "Checking for video plans you already made…" },
+  rc3_script_loading: { ko: "이미 쓴 대본이 있는지 확인하는 중입니다…", en: "Checking for scripts you already wrote…" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

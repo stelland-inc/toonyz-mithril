@@ -42,6 +42,8 @@ import {
   subscribeToRc3VideoPlans,
   saveRc3PlanBudget,
 } from "../../services/firestore/rc3Runs";
+import type { ReadState } from "../../services/firestore/liveList";
+import { ReadStateBox } from "./ReadStateBox";
 import type {
   Rc3AssetSource,
   Rc3Clip,
@@ -1080,6 +1082,8 @@ function PlanDetail({
   // Slice 6: fact synchronisation runs (the server says so only while its switch is on).
   const factSync = Boolean(planConfig?.factSync);
   const [clips, setClips] = useState<Rc3Clip[]>([]);
+  // Before the clips are read every shot looks unmade, so Generate would count, and pay for, shots that have one.
+  const [clipsState, setClipsState] = useState<ReadState>("loading");
   // Owner decision R3: the Voice Bible as it is now, read only when a clip carries a Voice Bible record.
   const voiceProfiles = useRc3VoiceProfiles(projectId, seriesId, clips.some((clip) => singleClipVoice(clip.lipsyncVoice)?.profile));
   const [clipError, setClipError] = useState<string | null>(null);
@@ -1105,7 +1109,19 @@ function PlanDetail({
 
   useEffect(() => {
     setClips([]);
-    return subscribeToRc3Clips(projectId, run.id, direction.id, storyboard.id, plan.id, setClips);
+    setClipsState("loading");
+    return subscribeToRc3Clips(
+      projectId,
+      run.id,
+      direction.id,
+      storyboard.id,
+      plan.id,
+      (read, answered) => {
+        setClips(read);
+        if (answered !== false) setClipsState("ready");
+      },
+      () => setClipsState("error")
+    );
   }, [projectId, run.id, direction.id, storyboard.id, plan.id]);
 
   const handleJobUpdate = useCallback((update: Rc3ClipJobUpdate) => {
@@ -1139,7 +1155,7 @@ function PlanDetail({
   const editable = isRc3PlanPromptEditable(plan, storyboard, direction, run, clips);
   const assetSources = useRc3LiveAssetSources(projectId, direction);
   const sceneTexts = rc3SceneTextsForRun(run, direction.direction);
-  const canGenerate = plan.status === "ready" && current && approved && !submitting && !anyInFlight;
+  const canGenerate = clipsState === "ready" && plan.status === "ready" && current && approved && !submitting && !anyInFlight;
   // #1026 S9: shots whose frame text moved wait for the PD; Generate starts at the next other shot.
   const inputCauses = rc3ShotInputChanged(plan, storyboard, direction, run.script);
   const changedShots = new Set(Object.keys(inputCauses).filter((id) => inputCauses[id].length > 0));
@@ -1417,6 +1433,11 @@ function PlanDetail({
                 </span>
               )}
               {clipError && <span className="text-sm text-status-failed">{clipError}</span>}
+              {clipsState === "error" && (
+                <span role="alert" className="text-sm text-status-failed" data-testid="clips-unreadable">
+                  {t("rc3_read_failed")}
+                </span>
+              )}
               <Button variant="outline" className="gap-2" onClick={handlePlayAll}>
                 <Play className="h-4 w-4" />
                 {t("rc3_video_play_all")}
@@ -1431,7 +1452,7 @@ function PlanDetail({
                 {submitting || anyInFlight ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
                 {submitting || anyInFlight ? t("rc3_video_generating") : t("rc3_video_generate")}
               </Button>
-              {shotIds.length > 0 && (
+              {clipsState === "ready" && shotIds.length > 0 && (
                 <span className="text-sm text-ink-muted" data-testid="render-count">
                   {interpolate(t("rc3_video_render_count"), { count: toRenderCount, kept: keptCount })}
                 </span>
@@ -1762,7 +1783,7 @@ function PlanDetail({
                     direction={direction}
                     plan={plan}
                     beatTexts={beatTexts}
-                    canRedo={plan.status === "ready" && current && approved && !submitting}
+                    canRedo={clipsState === "ready" && plan.status === "ready" && current && approved && !submitting}
                     onRedo={handleRedo}
                     onRevoice={handleRevoice}
                     onPickDraw={handlePickDraw}
@@ -1915,6 +1936,8 @@ export function VideoSection({
 }: VideoSectionProps) {
   const { t } = useLanguage();
   const [plans, setPlans] = useState<Rc3VideoPlan[]>([]);
+  // Whether `plans` is the answer: before it, an empty list is not "none", and building one could pay twice.
+  const [readState, setReadState] = useState<ReadState>("loading");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [capText, setCapText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1925,8 +1948,19 @@ export function VideoSection({
 
   useEffect(() => {
     setPlans([]);
+    setReadState("loading");
     setSelectedId(null);
-    return subscribeToRc3VideoPlans(projectId, run.id, direction.id, storyboard.id, setPlans);
+    return subscribeToRc3VideoPlans(
+      projectId,
+      run.id,
+      direction.id,
+      storyboard.id,
+      (read, answered) => {
+        setPlans(read);
+        if (answered !== false) setReadState("ready");
+      },
+      () => setReadState("error")
+    );
   }, [projectId, run.id, direction.id, storyboard.id]);
 
   const handleJobUpdate = useCallback((update: Rc3VideoRequestJobUpdate) => {
@@ -1966,7 +2000,7 @@ export function VideoSection({
   const running = selected?.status === "running";
   const cap = Number(capText);
   const capValid = Number.isFinite(cap) && cap > 0;
-  const canBuild = approved && capValid && !submitting && !plans.some((plan) => plan.status === "running");
+  const canBuild = readState === "ready" && approved && capValid && !submitting && !plans.some((plan) => plan.status === "running");
 
   const handleBuild = async () => {
     setSubmitting(true);
@@ -2080,13 +2114,16 @@ export function VideoSection({
         />
       )}
 
+      {(plans.length === 0 || readState === "error") && <ReadStateBox state={readState} loadingKey="rc3_video_loading" />}
       {plans.length === 0 ? (
-        <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
-          <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
-            <Film />
-          </span>
-          <p className="max-w-sm text-sm text-ink-muted">{t("rc3_video_none")}</p>
-        </div>
+        readState === "ready" && (
+          <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
+            <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+              <Film />
+            </span>
+            <p className="max-w-sm text-sm text-ink-muted">{t("rc3_video_none")}</p>
+          </div>
+        )
       ) : (
         selected && (
           <PlanDetail

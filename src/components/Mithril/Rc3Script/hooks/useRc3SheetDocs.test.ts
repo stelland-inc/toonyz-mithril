@@ -18,7 +18,7 @@ vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => rc3Config.value }
 
 import { useRc3SheetDocs } from './useRc3SheetDocs';
 
-let emitProps: (docs: PropDocument[]) => void;
+let emitProps: (docs: PropDocument[], answered?: boolean) => void;
 let emitBackgrounds: (docs: BackgroundDocument[]) => void;
 const stopProps = vi.fn();
 const stopBackgrounds = vi.fn();
@@ -56,6 +56,17 @@ describe('useRc3SheetDocs', () => {
     expect(result.current.loaded).toBe(true);
     expect(result.current.props.map((p) => p.id)).toEqual(['a']);
     expect(result.current.backgrounds.map((b) => b.id)).toEqual(['b']);
+  });
+
+  it('is not loaded by a list the server has not answered for', () => {
+    const { result } = renderHook(() => useRc3SheetDocs('p1'));
+    act(() => {
+      emitProps([], false);
+      emitBackgrounds([bg('b')]);
+    });
+    expect(result.current.loaded).toBe(false);
+    act(() => emitProps([prop('a')], true));
+    expect(result.current.loaded).toBe(true);
   });
 
   it('updates after a later snapshot', () => {

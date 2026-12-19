@@ -306,6 +306,56 @@ describe('VideoSection', () => {
     await waitFor(() => expect(mockSubmitPlan).toHaveBeenCalledWith(12.5));
   });
 
+  it('keeps Build plan off until the plans are answered, and says when they cannot be read', () => {
+    let read: (p: Rc3VideoPlan[], answered?: boolean) => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    mockSubscribePlans.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, cb: typeof read, onError: typeof fail) => {
+        read = cb;
+        fail = onError;
+        return () => {};
+      }
+    );
+    renderSection();
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    const build = screen.getByText(t('rc3_video_build')).closest('button') as HTMLButtonElement;
+    for (const unanswered of [false, true]) {
+      if (unanswered) act(() => read([], false));
+      expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_video_loading'));
+      expect(screen.queryByText(t('rc3_video_none'))).toBeNull();
+      expect(build.disabled).toBe(true);
+    }
+    act(() => read([], true));
+    expect(screen.getByText(t('rc3_video_none'))).toBeTruthy();
+    expect(build.disabled).toBe(false);
+    act(() => fail(new Error('denied')));
+    expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+    expect(build.disabled).toBe(true);
+  });
+
+  it('keeps Generate off, and counts nothing to make, until the clips are answered', () => {
+    show([plan()]);
+    let read: (c: Rc3Clip[], answered?: boolean) => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    mockSubscribeClips.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, _plan: string, cb: typeof read, onError: typeof fail) => {
+        read = cb;
+        fail = onError;
+        return () => {};
+      }
+    );
+    renderSection();
+    const generate = () => screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement;
+    expect(generate().disabled).toBe(true);
+    expect(screen.queryByTestId('render-count')).toBeNull();
+    act(() => read([], true));
+    expect(generate().disabled).toBe(false);
+    expect(screen.getByTestId('render-count')).toBeTruthy();
+    act(() => fail(new Error('denied')));
+    expect(generate().disabled).toBe(true);
+    expect(screen.getByTestId('clips-unreadable').textContent).toBe(t('rc3_read_failed'));
+  });
+
   it('shows the Build plan refusal', async () => {
     mockSubmitPlan.mockResolvedValue({ success: false, error: 'must be approved' });
     renderSection();
