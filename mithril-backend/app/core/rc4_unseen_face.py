@@ -62,7 +62,7 @@ _ALWAYS = re.compile(r"늘|항상|언제나|한\s*번도|끝내|절대|끝까지
 _SOMEBODY = re.compile(r"(?:남자|여자)\s*아이|소년|소녀|아이|남자|여자|남성|여성|청년|노인|사내|꼬마|"
                        r"\b(?:boy|girl|man|woman|child|kid|stranger|figure|youth)\b", re.I)
 _BEFORE_A_NAME = re.compile(r"^(?:\s*(?:어린|젊은|늙은|그|한|작은|현재의|과거의|낯선|정체불명의|\S{1,3}\s*살|\d+세)(?=\s))*\s*")
-_OWNER = re.compile(r"^(?:님|씨)?(?:의|'s)\s*(?:(?:옆|앞)\s*)?$")
+_OWNER = re.compile(r"^(?:님|씨)?(?:의|['’]s)\s*(?:(?:옆|앞)\s*)?$")
 
 
 def _described(clause: str, end: int, spoken: list[tuple[int, int, str | None]]) -> tuple[int, int, str | None] | None:

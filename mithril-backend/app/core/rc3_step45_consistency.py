@@ -227,7 +227,7 @@ _EN_PERSON_WORD = re.compile(
     r"couple|pair|two|fiancée?|hero|heroine|prince\w*|king|queen|sleeps|asleep|sleeping|cries|crying|sobs|sobbing)\b", re.IGNORECASE)
 # "hugging her knees", "hugs the wall": a hug of no person.
 _EN_HUG_NOT_PERSON = re.compile(
-    r"\s+(?:(?:her|his|their|its|one's)\s+(?:own\s+)?(?:knees?|legs?|pillow|cushion|bag|backpack|blanket|arms|chest"
+    r"\s+(?:(?:her|his|their|its|one['’]s)\s+(?:own\s+)?(?:knees?|legs?|pillow|cushion|bag|backpack|blanket|arms|chest"
     r"|body|sides?|shoulders|coat|jacket|phone)|herself|himself|themselves|itself|(?:the|a)\s+(?:wall|walls|corner"
     r"|shadows?|edge|railing|curb|kerb|pillow|cushion|bag|blanket|coast|shore|ground))\b", re.IGNORECASE)
 # Fix pass L4: Korean embraces that need no object (an embrace whatever is held), and the plain verbs ("안고",

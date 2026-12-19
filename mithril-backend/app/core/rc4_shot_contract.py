@@ -328,7 +328,7 @@ _UNBLOCKED = re.compile(
     r"발을\s*(?:\S+\s*)?(?:뺀|거둔|뗀|치운)\s*(?:채|뒤|후|다음)|이미\s*발을\s*(?:\S+\s*)?(?:뺐|뺀|거뒀|뗐)|"
     r"더\s*이상\s*(?:문을\s*)?막지\s*않", re.I)
 _EMBRACE = re.compile(
-    r"\b(?:embrac(?:e|es|ing)|hug(?:s|ging)?|in\s+each\s+other's\s+arms|hold(?:s|ing)?\s+each\s+other|"
+    r"\b(?:embrac(?:e|es|ing)|hug(?:s|ging)?|in\s+each\s+other['’]s\s+arms|hold(?:s|ing)?\s+each\s+other|"
     r"kiss(?:es|ing)?)\b|포옹|껴안|끌어안|부둥켜|안아\s*(?:준|주|들)|안긴|입을\s*맞", re.I)
 # An embrace that needs the door open: in the doorway, across the threshold, through or across the door (never "by the
 # door", "near the door", "닫힌 문 앞에서": people on one side of a closed door embrace freely).

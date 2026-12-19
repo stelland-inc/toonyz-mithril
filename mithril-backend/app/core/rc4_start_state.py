@@ -73,7 +73,7 @@ _THERE_AND_BACK = re.compile(r"감았다|떴다\s*감|깜[빡박]|앉았다|일�
 _HALF = re.compile(r"(?:반쯤|엉거주춤|막)\s*$")
 _SENTENCE = re.compile(r"(?<=[.!?。;])\s+|\n+")
 _NAMES_IT = re.compile(r"^(?:[가-힣]*\s+){0,2}?$")  # "눈을 번쩍 뜬 [잠옷 차림의] 나린"
-_OBJECT = re.compile(r"^(?:을|를|에게|한테|의|과|와)(?![가-힣])|^'s\b")
+_OBJECT = re.compile(r"^(?:을|를|에게|한테|의|과|와)(?![가-힣])|^['’]s\b")
 
 
 def people(shot: dict[str, Any], names: dict[str, str] | None) -> dict[str, list[str]]:

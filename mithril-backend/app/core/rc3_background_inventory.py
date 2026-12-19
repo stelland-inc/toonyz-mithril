@@ -20,7 +20,7 @@ from app.core import rc3_environments as env
 
 SHINGLE = 8
 SAME_TEXT = 0.8
-_OWNER = re.compile(r"^([가-힣A-Za-z]{1,8})(?:의|'s)\s")
+_OWNER = re.compile(r"^([가-힣A-Za-z]{1,8})(?:의|['’]s)\s")
 # An English owner may be long, have two names or a title, and be written with either apostrophe ("Alexander’s room",
 # "Elena Cross's flat", "the old woman's house").
 _EN_OWNER = re.compile(r"^(?:the\s+)?([A-Za-z가-힣][A-Za-z가-힣.-]*(?:\s[A-Za-z][A-Za-z.-]*){0,2})(?:['’]s|(?<=s)['’])\s", re.I)

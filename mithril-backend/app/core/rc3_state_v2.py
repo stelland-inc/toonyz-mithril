@@ -2951,7 +2951,7 @@ _LEADING_ARTICLES = re.compile(r"^(?:(?:the|a|an)\s+|\S+'s\s+)+")
 def _plain(text: Any) -> str:
     """A description for comparing with another: lower case, punctuation and leading articles or possessives dropped
     ("The host's shoulder bag." → "shoulder bag"). Text only: it decides what is printed, never what is true."""
-    words = re.sub(r"[^\w\s']", " ", str(text or "").lower()).strip()
+    words = re.sub(r"[^\w\s']", " ", str(text or "").lower().replace("’", "'")).strip()
     return re.sub(r"\s+", " ", _LEADING_ARTICLES.sub("", words)).strip()
 
 
@@ -2984,7 +2984,7 @@ def _the(text: str) -> str:
     head, _, rest = text.partition(" ")
     if head in ("The", "A", "An") and rest:
         return f"{head.lower()} {rest}"
-    if head.lower() in ("the", "a", "an") or head.endswith("'s"):
+    if head.lower() in ("the", "a", "an") or head.endswith(("'s", "’s")):
         return text
     return f"the {text}"
 
@@ -3338,7 +3338,7 @@ def _carry_the(text: str) -> str:
     head, _, rest = mid.partition(" ")
     if head.lower() in _SIDE_WORDS:
         return f"{head.lower()} {rest}".strip()
-    return mid if head.endswith("'s") else f"the {mid}"
+    return mid if head.endswith(("'s", "’s")) else f"the {mid}"
 
 
 def _carry_at(text: str) -> str:
@@ -3472,7 +3472,7 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
                 looking = far
             else:
                 bare = _carry_mid(door)
-                looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith("'s") else f"the closed {bare}"
+                looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith(("'s", "’s")) else f"the closed {bare}"
             line = f"Camera: {_carry_at(_carry.described(zones, zone))}, {where}, looking toward {looking}."
             return {"zone": zone, "opening": opening_id, "line": line,
                     **({"declared": declared} if declared is not None else {})}
@@ -4098,7 +4098,7 @@ def _carry_threshold(state: dict[str, Any], zones: dict[str, Any], openings: dic
     ordered = sorted(groups, key=lambda z: _SCREEN_ORDER[placed[z]]) if known else list(groups)
     short = _carry.short_door({opening_id: door}).get(opening_id)
     bare = short.removeprefix("the ") if short else _carry_mid(door)
-    possessive = bare.split(" ", 1)[0].endswith("'s")
+    possessive = bare.split(" ", 1)[0].endswith(("'s", "’s"))
     if position == "open":
         words = f"{bare} (open)" if possessive else f"the open {bare}"
     else:
