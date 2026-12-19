@@ -827,14 +827,18 @@ def _sees(record: dict[str, Any], pose: dict[str, Any], targets: list[tuple[floa
     return any(not blocked(record, (pose["x"], pose["y"]), t, doors) for t in targets)
 
 
-def _object_targets(obj: dict[str, Any]) -> list[tuple[float, float]]:
+def _object_targets(obj: dict[str, Any], thin: bool = False) -> list[tuple[float, float]]:
+    """The points of a thing one of which has to be in sight. ``thin`` (a planned place): never a point outside the thing
+    itself. 8 cm into a plate 3 cm deep is the other side of its wall, so a corridor's number plate was seen, named and
+    drawn inside the room (demo of 2026-12-19)."""
     if obj.get("corners"):  # world builder: the centre and each corner pulled 15% toward it
         cx, cy = _centre(obj)
         return [(cx, cy), *((cx + (float(c[0]) - cx) * 0.85, cy + (float(c[1]) - cy) * 0.85) for c in obj["corners"])]
     x0, y0, x1, y1 = obj["box"]
-    inset = 0.08
-    return [((x0 + x1) / 2, (y0 + y1) / 2), (x0 + inset, y0 + inset), (x1 - inset, y0 + inset),
-            (x0 + inset, y1 - inset), (x1 - inset, y1 - inset)]
+    dx = dy = 0.08
+    if thin:
+        dx, dy = min(dx, (x1 - x0) / 2), min(dy, (y1 - y0) / 2)
+    return [((x0 + x1) / 2, (y0 + y1) / 2), (x0 + dx, y0 + dy), (x1 - dx, y0 + dy), (x0 + dx, y1 - dy), (x1 - dx, y1 - dy)]
 
 
 def _opening_points(opening: dict[str, Any], height: float) -> list[tuple[float, float, float]]:
@@ -860,7 +864,7 @@ def view(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[st
                           "rooms": list(o["rooms"]), "box": box})
     for obj in record.get("objects") or []:
         box = screen_box(pose, _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")), aspect)
-        if box and box["area"] >= (min_area / 10 if obj["objectId"] in (wanted or ()) else min_area) and _sees(record, pose, _object_targets(obj), doors):
+        if box and box["area"] >= (min_area / 10 if obj["objectId"] in (wanted or ()) else min_area) and _sees(record, pose, _object_targets(obj, planned(record)), doors):
             items.append({"kind": "object", "id": obj["objectId"], "label": obj.get("label") or obj["objectId"],
                           "room": obj["room"], "box": box,
                           **({"doorOf": obj["doorOf"]} if obj.get("doorOf") else {})})
@@ -1245,7 +1249,7 @@ def _unnamed_cost(record: dict[str, Any], pose: dict[str, Any], named: dict[str,
         if not box or min(box["u1"], 1.0) - max(box["u0"], 0.0) < min(0.04, 0.4 * (box["u1"] - box["u0"])) or (
                 box["area"] < 0.01 and (box["v0"] < 0 or box["v1"] > 1)):  # no more than its sill along the top edge
             cost += gone
-        elif obj.get("objectId") and not _sees(record, pose, _object_targets(obj), doors):
+        elif obj.get("objectId") and not _sees(record, pose, _object_targets(obj, planned(record)), doors):
             cost += gone
         elif named[key]["side"] and (box["uc"] < 0.5) != (named[key]["side"] == "left"):
             cost += NAMED_SIDE

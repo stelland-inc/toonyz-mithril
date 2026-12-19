@@ -701,3 +701,22 @@ def test_the_proposed_cameras_exactly():
         {"room": FLAT, "pose": {"x": 0.15, "y": 1.139, "z": 1.5, "yaw": 90.0, "hfov": 75.0, "pitch": 0.0}, "shots": ["S5"]},
         {"room": HALL, "pose": {"x": 4.15, "y": 0.879, "z": 1.5, "yaw": 90.0, "hfov": 75.0, "pitch": 0.0}, "shots": ["S4"]},
     ] and needs == before
+
+
+@pytest.mark.parametrize("deep", [0.02, 0.03, 0.05, 0.07, 0.1, 0.2])
+@pytest.mark.parametrize("wall", ["N", "S", "E", "W"])
+def test_a_thin_thing_on_the_other_side_of_a_wall_is_not_in_the_picture(wall, deep):
+    """The number plate beside a flat's front door hangs in the corridor. It was drawn inside the room (2026-12-19)."""
+    from app.core import rc3_place_plan as pp
+    from tests.test_rc3_place_plan import HALL, HOME, door, plan_of, reply, thing, world
+
+    given = reply()
+    other = {"N": "S", "S": "N", "E": "W", "W": "E"}[wall]
+    given["openings"] = [door("front", HOME, HALL, wall, 0.5)]
+    given["rooms"][1]["size"] = {"w": 4.0, "d": 4.0, "h": 2.4}
+    given["rooms"][1]["things"] = [thing("plate", other, along, 0.3, deep, 0.2, 1.5, category="fixture") for along in (0.25,)]
+    rec, _ = world(plan_of(given))
+    assert wm.validate(rec) == []
+    inside, outside = (posed.plan(rec, key, pp.poses(rec, key)["back"], film_set=True) for key in (HOME, HALL))
+    assert "plate" not in [it["label"] for it in inside["view"]["items"]] and "plate" not in posed.prompt(rec, inside)
+    assert "plate" in [it["label"] for it in outside["view"]["items"]]  # where it hangs it is seen
