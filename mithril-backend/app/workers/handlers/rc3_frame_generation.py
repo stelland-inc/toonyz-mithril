@@ -1545,7 +1545,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"earlier_view": earlier_view[1]} if earlier_view and any(
                     rc4_background.EARLIER in q["question"] for q in background) else {}),
                 **({"unseen": [*rc3_world_model.out_of_frame(world["planRecord"], world["plan"]), *not_held],
-                    "words": rc3_step4_words.shot_of(direction_doc, shot_id)}
+                    "words": rc3_step4_words.shot_of(direction_doc, shot_id),
+                    # the same rule, and only where ``compile_frame`` wrote the request ("no face")
+                    "detail": bool(plan_on and shot_spec) and rc3_frame_prompt.on_a_detail(shot_spec)}
                    if world and world["ok"] and world.get("planRecord") else
                    {"unseen": [i["name"] for i in comes_later["items"]]} if comes_later["items"] else {}),
             )
@@ -1772,10 +1774,12 @@ async def _check_frame(
     words: dict[str, Any] | None = None,
     earlier_view: bytes | None = None,
     close: dict[str, Any] | None = None,
+    detail: bool = False,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
-    in a split shot, and a shot beyond the place is not asked about the interior."""
+    in a split shot, and a shot beyond the place is not asked about the interior. ``detail``: the request asked for a part
+    of someone and no face, so what only a face shows is not asked (``rc3_visual_qa.for_a_detail``)."""
     project_id, run_id, _, _, shot_id = ids
     try:
         # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
@@ -1815,6 +1819,8 @@ async def _check_frame(
             items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
         if items and settings.rc4_story_in_clips_enabled:
             items = rc4_approved_acting.questions(items, direction_doc, shot_id)
+        if detail:  # last: what a frame with no face cannot answer is asked by nothing above either
+            items = rc3_visual_qa.for_a_detail(items)
         if not items:
             await write_frame({"visualQa": None})
             return False

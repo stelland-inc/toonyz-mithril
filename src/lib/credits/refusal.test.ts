@@ -82,6 +82,12 @@ describe('jobFailureText', () => {
     expect(jobFailureText('InvalidArgument: 400 Property step3Planning contains an invalid nested entity.', 'en')).toBe(
       'This could not be finished. Try again.'
     );
+    // A drawing that stopped because the database did: the page showed exactly these words (2026-12-19).
+    for (const raw of ['Unknown: None', 'Cancelled: None', 'RuntimeError: ', 'None', 'Unavailable: 503 connection reset', 'Aborted: Too much contention']) {
+      expect(jobFailureText(raw, 'en')).toBe('This could not be finished. Try again.');
+      expect(jobFailureText(raw, 'ko')).toBe(translate('error_job_failed_generic', 'ko'));
+    }
+    expect(jobFailureText('Nothing was drawn: the place has no plan yet.', 'en')).toBe('Nothing was drawn: the place has no plan yet.');
     expect(jobFailureText('failed', 'en')).toBe('This could not be finished. Try again.');
     expect(jobFailureText('The door is shut in this shot but open in the last one.', 'en')).toBe(
       'The door is shut in this shot but open in the last one.'

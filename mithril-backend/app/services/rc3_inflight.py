@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.core import credit_limit
+from app.services import picture_price
 from app.services.firestore import get_db, get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -138,7 +139,9 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
             total += credit_limit.estimate_usd(job_type, {"duration_sec": await _clip_duration(job, plans)})
         elif job_type == "rc3_script":
             total += credit_limit.estimate_usd(job_type, {"narrative_plan": _narrative_plan_on()})
+        elif job_type == "rc3_frame":
+            total += picture_price.frame_usd()
         else:
             total += credit_limit.estimate_usd(job_type)
-    total += credit_limit.estimate_usd("rc3_frame") * await _chain_pictures(counted)
+    total += picture_price.frame_usd() * await _chain_pictures(counted)
     return round(total, 6)
