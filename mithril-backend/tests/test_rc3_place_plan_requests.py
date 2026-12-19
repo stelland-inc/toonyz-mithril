@@ -408,8 +408,8 @@ def test_drawn_effects_are_asked_about_last_and_only_flag_the_picture():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", [True, False])
-async def test_the_check_of_a_first_picture_asks_about_drawn_effects_with_the_switch(monkeypatch, on):
+@pytest.mark.parametrize("on, cast, more", [(True, True, ["effects", "natural"]), (True, False, ["effects"]), (False, True, [])])
+async def test_the_check_of_a_first_picture_asks_more_with_the_switch(monkeypatch, on, cast, more):
     from types import SimpleNamespace
 
     from app.workers.handlers import rc3_frame_generation as frames
@@ -429,10 +429,10 @@ async def test_the_check_of_a_first_picture_asks_about_drawn_effects_with_the_sw
     monkeypatch.setattr(frames.settings, "rc3_place_plan_enabled", on)
     monkeypatch.setattr(frames.rc3_visual_qa, "keyframe_checklist", lambda *_a, **_k: vq._numbered(
         [vq._item("text", vq.HARD, "Is there any lettering?", "no", "x")]))
-    monkeypatch.setattr(frames.rc3_visual_qa, "cast_names", lambda *_a: {})
+    monkeypatch.setattr(frames.rc3_visual_qa, "cast_names", lambda *_a: {"C": "Moa"} if cast else {})
     for name, fake in (("run_check", run_check), ("record_looks", no_look), ("record_cast", nothing),
                        ("record_fields", lambda *_a, **_k: {})):
         monkeypatch.setattr(frames.rc3_visual_qa_check, name, fake)
     monkeypatch.setattr(frames, "_auto_redraw", nothing)
     await frames._check_frame(SimpleNamespace(id="j"), ("p", "r", "d", "s", "S1"), {}, b"\x89PNG", [], [], nothing)
-    assert [i["kind"] for i in sent["items"]] == (["text", "effects"] if on else ["text"])
+    assert [i["kind"] for i in sent["items"]] == ["text", *more]

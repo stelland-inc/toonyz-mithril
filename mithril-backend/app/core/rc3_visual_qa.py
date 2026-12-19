@@ -97,6 +97,16 @@ def with_effect_marks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "redraw without the drawn effect marks; the thing itself stays as it is")}]
 
 
+def with_natural(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist with one plain look as a viewer (owner, 2026-12-20: what the script leaves open must come out natural; a
+    woman slept calmly with a phone held up in her hand, and every question about the words was answered yes). A note only."""
+    return [*items, {"id": f"q{len(items) + 1}", **_item(
+        "natural", SOFT, "Look at it as a viewer who knows no script: is anything in how a person lies, sits, stands, reaches or holds something "
+        "plainly odd for a real person in that moment (asleep and calm with a thing held up in the air, a thing held the wrong way round, a body "
+        "that could not stay up like that)? A strong feeling, a chase, a fight, a dream or magic is not odd by itself. Say what is odd.", "no",
+        "redraw with the pose a real person would have in that moment")}]
+
+
 def _people(count: int) -> str:
     return "1 person" if count == 1 else f"{count} people"
 
@@ -1074,6 +1084,7 @@ KIND_IMPACT: dict[str, tuple[str, str]] = {
     "record_face_hidden": (STORY, MAJOR),
     # the picture itself: lettering or a comic's effect marks drawn in, a clip that cuts
     "text": (PICTURE, MAJOR), "cut": (PICTURE, MAJOR), "effects": (PICTURE, MAJOR),
+    "natural": (PICTURE, MAJOR),
 }
 # A kind no table knows is a story problem of unknown weight: major, never minor (a wrong picture is never "fine").
 UNKNOWN_IMPACT = (STORY, MAJOR)

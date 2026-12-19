@@ -29,6 +29,7 @@ from app.core import (
     rc3_step4_words,
     rc4_card_needed,
     rc4_frame_words,
+    rc4_shot_contract,
     rc4_start_state,
 )
 from app.core import rc3_scene_graph as sg
@@ -390,6 +391,78 @@ def _opened(shot: dict[str, Any], staged: dict[str, Any], state: dict[str, Any])
     return opens[0], "ajar" if _AJAR.search(entry) else "open"
 
 
+# A thing the first words lay down somewhere: it is what lies, rests or has been put there, and never on a hand.
+_LIES_KO = r"(?:놓여|놓인|올려져|올려진|얹혀|얹힌|떨어져|뒹굴)"
+_LAID_KO = re.compile(r"^(?:이|가|은|는|도)(?![가-힣])(?P<where>[^.。,]{0,40}?)" + _LIES_KO)
+_LAID_BEFORE_KO = re.compile(r"(?P<where>[^.。,]{0,30}?)(?:놓인|놓여\s*있는|올려진|얹힌|떨어져\s*있는)\s+(?:[가-힣]+\s+){0,2}?$")
+_LAID_EN = re.compile(r"^(?P<where>\s+(?:(?:is|was|still|just|now|face[- ](?:up|down))\s+){0,2}(?:lies|lying|rests|resting|sits|sitting|left|placed|put|buzzes|rings|"
+                      r"buzzing|ringing|vibrates|vibrating)\s+(?:[\w'-]+\s+){0,4}?(?:on|beside|by|next to|near|under|at)\s+(?:[\w'-]+\s*){1,3})", re.I)
+_CARRIED_EN = re.compile(r"(?:\b(?:with|hold\w*|grip\w*|clutch\w*|clasp\w*|carr\w+|to|at|of)|(?<=\w )and)\s+(?:(?:the|a|an|her|his|their)\s+)?(?:[\w'-]+\s+){0,2}$", re.I)
+_A_HAND = re.compile(r"손(?!잡이|목시계|수건|전등|거울|님|가방)|품|\b(?:hands?|palms?|fingers?|fists?|arms?|lap)\b", re.I)
+
+
+def _item_words(names: list[str]) -> list[str]:
+    """What the words may call a thing: its names' last word, and the other plain words for the same thing."""
+    out: list[str] = []
+    for name in names:
+        tail = (str(name).split(",")[0].split() or [""])[-1].strip(".")
+        concept = rc4_shot_contract._CONCEPT_OF.get(tail.lower())
+        out += [tail, *(rc4_shot_contract._CONCEPTS[concept] if concept else ())]
+    return [w for w in dict.fromkeys(out) if len(w) > 1]
+
+
+def laid_down(entry: str, names: list[str]) -> bool:
+    """Whether the first words have this thing lying somewhere, not in a hand: "베개 옆에는 휴대폰이 놓여 있다", "her phone lies beside
+    the pillow". Nothing is guessed from a thing that is only named."""
+    words = sorted(_item_words(names), key=len, reverse=True)
+    if not words:
+        return False
+    for m in re.finditer("|".join(rf"(?<![가-힣A-Za-z]){re.escape(w)}(?![A-Za-z])" for w in words), entry, re.I):
+        before, after = entry[:m.start()], entry[m.end():]
+        here = re.split(r"[.。,]", before)[-1]
+        if (ko := _LAID_KO.match(after)) and not _A_HAND.search(f"{here} {ko['where']}"):
+            return True
+        if (ko := _LAID_BEFORE_KO.search(before)) and not _A_HAND.search(ko["where"]):
+            return True
+        if (en := _LAID_EN.match(after)) and not _CARRIED_EN.search(here) and not _A_HAND.search(en["where"]):
+            return True
+    return False
+
+
+def _laid(shot: dict[str, Any], state: dict[str, Any], direction_doc: dict[str, Any]) -> list[tuple[str, str]]:
+    """``[(thing, whose hand)]``: what staging has in a hand when the shot opens and the first words have lying somewhere."""
+    entry = str(shot.get("entry_state") or "")
+    described = {str(a.get("asset_id"))[len("ITEM:"):]: str(a.get("description") or "") for a in direction_doc.get("assets") or []
+                 if isinstance(a, dict) and str(a.get("asset_id") or "").startswith("ITEM:")}
+    return [(pid, str(p["holder"])) for pid, p in (state.get("props") or {}).items()
+            if p.get("holder") and (p.get("carry") or "hand") == "hand"
+            and laid_down(entry, [n for n in (described.get(pid), p.get("description")) if n])]
+
+
+def _with_laid(staged: dict[str, Any], laid: list[tuple[str, str]]) -> dict[str, Any]:
+    """The staged shot with the thing put down when its first picture is taken, and taken up during it: before the first thing
+    staging does with it, else at the end, so that everything staged after the first picture stays as it was."""
+    events = list(staged.get("events") or [])
+    empty = {"salience": "mid", "outfit": None, "to": None, "reason": None, "carry": None, "characters": None,
+             "conditions": None, "detail": None, "source_refs": []}
+    for pid, who in laid:
+        head = next((i for i, e in enumerate(events) if e.get("verb") not in ("reblock", "change_outfit") and not e.get(AT_CUT)), len(events))
+        used = next((i for i, e in enumerate(events) if i >= head and pid in (e.get("target"), e.get("to"))), len(events))
+        if used == len(events) or events[used].get("verb") != "pick_up":
+            events.insert(used, {**empty, "verb": "pick_up", "actor": who, "target": pid})
+        events.insert(head, {**empty, "verb": "put_down", "actor": who, "target": pid, AT_CUT: True})
+    return {**staged, "events": events}
+
+
+def _hands(graph: dict[str, Any], shots: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Who holds what at the start of each shot, and at the scene's end (None: these shots cannot be walked)."""
+    try:
+        states = sg.walk({**graph, "scene": {**sg._scene(graph), "shots": shots}})[0]
+    except Exception:  # noqa: BLE001 - the scene then stays as staged
+        return None
+    return [{pid: p.get("holder") for pid, p in (s.get("props") or {}).items()} for s in states]
+
+
 def _with_door(staged: dict[str, Any], index: int, position: str) -> dict[str, Any]:
     if position == "ajar":
         return {**staged, DOOR_AT_START: {staged["events"][index]["target"]: "ajar"}}
@@ -437,6 +510,13 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
                 target = staged["events"][door[0]]["target"]
                 if _door_at(graph, [*new_shots, opened, *shots[len(new_shots) + 1:]], len(new_shots), target) == door[1]:
                     new, changes = opened, [*changes, {"what": "door_open", "door": target, "to": door[1]}]
+            if laid := _laid(shot, state, direction_doc):
+                # A person's words lay down what staging has in a hand: the picture, its check and the clip then agree.
+                i, rest = len(new_shots), shots[len(new_shots) + 1:]
+                put = _with_laid(new, laid)
+                was, now = _hands(graph, [*new_shots, new, *rest]), _hands(graph, [*new_shots, put, *rest])
+                if was and now and now[i + 1:] == was[i + 1:] and not any(now[i].get(pid) for pid, _ in laid):
+                    new, changes = put, [*changes, *({"what": "laid_down", "item": pid, "from": who} for pid, who in laid)]
             if changes:
                 record[shot_id], touched = changes, True
             new_shots.append(new)

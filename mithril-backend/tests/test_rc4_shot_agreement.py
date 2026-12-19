@@ -407,3 +407,53 @@ async def test_off_reads_nothing(monkeypatch):
         monkeypatch.setattr(service, "get_settings", lambda off=off: SimpleNamespace(**off))
         assert await service.after_direction(None, "p", "r", "d", ["X"], None) == ["X"]
         await service.before_approval(None, "p", "r", "d", {"direction": {}}, {})
+
+
+# --- what the words lay down is not in a hand (owner, 2026-12-20) ----------------------------------------------------------
+
+LAMP = {"prop_id": "I_LAMP", "description": "a brass lantern", "zone": None, "holder": MINA, "carry": "hand", "contained_in": None, "condition": ""}
+LAMP_CARD = {"asset_id": "ITEM:I_LAMP", "kind": "item", "entity_ref": "I_LAMP", "description": "미나의 놋쇠 랜턴"}
+
+
+def holding(entry, events=(), later=()):
+    """One person with a thing in their hand in both staged shots."""
+    g = graph("S1", [{**named(MINA), "holding": ["I_LAMP"]}], [shot("SH1", list(events), in_frame=BOTH[:1]), shot("SH2", list(later), in_frame=BOTH[:1])], props=[dict(LAMP)])
+    return document([told("SH1", entry=entry, acting=[(MINA, "듣는다.")]), told("SH2", entry="미나가 서 있다.")], {"S1": g}, [LAMP_CARD])
+
+
+def in_hand(doc):
+    return [s["props"]["I_LAMP"]["holder"] for s in sg.walk(doc["sceneGraphs"]["S1"]["graph"])[0]]
+
+
+@pytest.mark.parametrize("entry,laid", [
+    ("미나가 자고 있다. 베개 옆에는 랜턴이 놓여 있다.", True),
+    ("미나가 탁자 위에 놓인 랜턴을 바라본다.", True),
+    ("Mina sleeps. Her lantern rests on the table.", True),
+    ("Mina sleeps, and the lantern is lying beside the bed.", True),
+    ("미나의 손 위에 랜턴이 놓여 있다.", False),
+    ("랜턴을 든 미나가 침대에 누워 있다.", False),
+    ("The lantern rests in her hand.", False),
+    ("Mina, holding her lantern, lies on the bed.", False),
+    ("Mina with her lantern lies on the bed.", False),
+    ("미나가 서 있다.", False),
+])
+def test_a_thing_the_first_words_lay_down_is_not_in_a_hand_then(entry, laid):
+    before = holding(entry)
+    doc = ag.agreed(copy.deepcopy(before), KO)
+    assert in_hand(before) == [MINA] * 3
+    assert in_hand(doc) == [None if laid else MINA, MINA, MINA]  # what is staged after the first picture stays as it was
+    assert (doc.get("shotAgreement") or {}).get("SH1", []) == ([{"what": "laid_down", "item": "I_LAMP", "from": MINA}] if laid else [])
+    verbs = [e["verb"] for e in sg._scene(doc["sceneGraphs"]["S1"]["graph"])["shots"][0]["events"]]
+    assert verbs == (["put_down", "pick_up"] if laid else [])
+
+
+def test_it_is_taken_up_before_the_first_thing_staging_does_with_it():
+    doc = ag.agreed(holding("랜턴이 탁자 위에 놓여 있다.", events=[ev("put_down", MINA, target="I_LAMP")]), KO)
+    assert in_hand(doc) == [None, None, None]
+    assert [e["verb"] for e in sg._scene(doc["sceneGraphs"]["S1"]["graph"])["shots"][0]["events"]] == ["put_down", "pick_up", "put_down"]
+
+
+def test_other_words_for_the_same_thing_are_known():
+    names = ["나린의 핸드폰", "a smartphone, ringing"]
+    assert ag.laid_down("베개 옆에 휴대폰이 놓여 있다.", names) and ag.laid_down("Her phone buzzes on the nightstand.", names)
+    assert not ag.laid_down("베개 옆에 편지가 놓여 있다.", names) and not ag.laid_down("휴대폰이 놓여 있다.", [])

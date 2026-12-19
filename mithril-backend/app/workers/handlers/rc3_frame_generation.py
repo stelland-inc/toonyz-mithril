@@ -1854,6 +1854,8 @@ async def _check_frame(
             return False
         if settings.rc3_place_plan_enabled:
             items = rc3_visual_qa.with_effect_marks(items)
+            if cards is not None or rc3_visual_qa.cast_names(direction_doc, shot_id):
+                items = rc3_visual_qa.with_natural(items)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:

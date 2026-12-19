@@ -32,6 +32,30 @@ class S:
     interacts: tuple[str, ...] = ()
 
 
+# 2026-12-20: with ``rc3_place_plan_enabled`` every first picture's request ends with one line (no drawn shake, speed or sound
+# marks: ``rc3_frame_prompt.NO_EFFECT_MARKS``) and its check asks two more questions, so it meets every part that changes a
+# drawn request. The switches that need it bring the same.
+_DRAWN_WITH_THE_PLAN = (
+    "rc3_door_hands_off_enabled",
+    "rc3_handoff_carry_enabled",
+    "rc3_keyframe_gate_warn_enabled",
+    "rc3_step45_consistency_enabled",
+    "rc3_step5_request_fixes_enabled",
+    "rc4_age_variants_enabled",
+    "rc4_approved_crops_enabled",
+    "rc4_clip_joins_enabled",
+    "rc4_close_look_enabled",
+    "rc4_fact_gate_enabled",
+    "rc4_fact_sync_enabled",
+    "rc4_picture_pins_enabled",
+    "rc4_rc3_reference_roles_enabled",
+    "rc4_render_contract_enabled",
+    "rc4_request_record_enabled",
+    "rc4_shot_contract_enabled",
+    "rc4_story_in_clips_enabled",
+    "rc4_visual_facts_enabled",
+)
+
 SWITCHES: tuple[S, ...] = (
     S("rc3_span_tagging_enabled", "existing"),
     S("rc3_source_checks_enabled", "existing"),
@@ -452,7 +476,8 @@ SWITCHES: tuple[S, ...] = (
       "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
       "and the script is checked against it, warn-only"),
     S("rc3_place_plan_enabled", "C", "Place plan: the script's places worked out as world records; directing, staging, "
-      "keyframes and their checks read them"),  # NOT_REACHED: acts only for a place with a stored plan (the episode has none)
+      "keyframes and their checks read them",  # the episode has no stored plan: reached only by the line of every picture
+      interacts=(*_DRAWN_WITH_THE_PLAN, "rc3_room_check_enabled", "rc4_shot_agreement_enabled")),
     S("rc3_story_reasoning_enabled", "C", "Production overhaul: after Direction, one Gemini 4 Neon review of the whole "
       "plan lists material story problems with the stage that caused them; stored on the direction, warn-only"),
     S("rc4_qa_story_severity_enabled", "C", "Production overhaul: the keyframe and clip checks grade each finding by how "
@@ -532,7 +557,8 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_visual_facts_enabled")),
     S("rc4_shot_agreement_enabled", "C", "Story check 2026-12-19: one truth per shot: the approved words decide who is in the "
       "picture, where, and how the door stands; the storyboard shows those words; a hidden face is said and asked; a keyframe "
-      "that still breaks the story stops the shots after it", needs=("rc3_place_plan_enabled",)),
+      "that still breaks the story stops the shots after it", needs=("rc3_place_plan_enabled",),
+      interacts=_DRAWN_WITH_THE_PLAN),
     S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
       "together whatever the scene number, and the finished clip is compared with the one before",
       needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled"),
@@ -546,7 +572,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_story_music_enabled", "C", "Step 6 story audit: the music follows the approved tension and sound notes: scenes "
       "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
     S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
-      "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",)),
+      "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",),
+      interacts=(*_DRAWN_WITH_THE_PLAN, "rc4_shot_agreement_enabled")),
     S("rc4_first_viewer_enabled", "C", "Step 6 story audit: on a person's press a finished cut is watched by a viewer who "
       "is told nothing of the story, and what they understood is compared with the approved one; it only informs"),
 )
@@ -710,10 +737,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Gemini 4 Neon), which the matrix does not drive. Off and on: tests/test_rc4_story_reasoning_review.py (off: no
     # read, no call, no field).
     "rc3_story_reasoning_enabled",
-    "rc3_place_plan_enabled",  # tests/test_rc3_place_plan_requests.py
-    # 2026-12-20: read only by the place pictures' task and page, which the matrix does not drive. Off and on:
-    # tests/test_rc3_room_check.py.
-    "rc3_room_check_enabled",
     # Production overhaul (2026-12-18): read only by the visual checks of a drawn keyframe or clip (rc3_visual_qa_check,
     # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
     # (off: no new field and the redraw choice unchanged).
@@ -744,7 +767,4 @@ NOT_REACHED: frozenset[str] = frozenset({
     # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
     # Off and on: tests/test_rc4_first_viewer.py.
     "rc4_first_viewer_enabled",
-    # It acts on a planned place with the Direction's words, which the matrix's episode has neither of, and adds no request of
-    # its own. Off and on: tests/test_rc4_shot_agreement.py and tests/test_rc3_frame_stamped_state.py.
-    "rc4_shot_agreement_enabled",
 })
