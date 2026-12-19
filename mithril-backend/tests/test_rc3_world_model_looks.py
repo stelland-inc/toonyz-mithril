@@ -150,6 +150,7 @@ def test_the_sketch_goes_with_a_close_shot_through_a_doorway():
     rec, given = shot(gaze="CE")
     close = {**given, "camera": {**given["camera"], "size": "MCU"}}
     assert wm.shot_plan(rec, close)["guide"] is True
+    assert wm.shot_plan(rec, {**close, "doors": {k: "ajar" for k in close["doors"]}})["guide"] is False
     assert wm.shot_plan(rec, {**close, "doors": {k: "closed" for k in close["doors"]}})["guide"] is False
 
 
@@ -254,3 +255,14 @@ def test_a_planned_frame_says_where_it_cuts_what_they_carry_and_what_each_item_p
     assert wm.size_line({**spec, "framing": {"size": "WS"}}) is None
     assert wm.size_line({**spec, "visibleCast": []}) is None and wm.size_line(None) is None
     assert wm.worn_line(None) is None and wm.item_labels([], ["x"], None) == ["x"]
+
+
+def test_a_door_this_camera_does_not_see_is_said_to_be_outside_the_frame():
+    rec, given = shot(door="closed")
+    plan = wm.shot_plan(rec, given)
+    door = rec["openings"][0]["label"]
+    unseen = {**plan, "behind": [], "view": {**plan["view"], "items": [
+        it for it in plan["view"]["items"] if it["kind"] != "opening"]}}
+    assert f"Outside this frame, even where the text below names it: {door}" in wm.world_block(rec, unseen)
+    assert "Outside this frame" not in wm.world_block(rec, {**unseen, "behind": [door]})
+    assert "Outside this frame" not in wm.world_block({**rec, "madeBy": "someone"}, unseen)

@@ -1328,6 +1328,10 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
         lines.append(f"- {_cap(name)}{f' ({made})' if made else ''} fills the frame: its walls and floor are what is behind "
                      "and beside everyone. Draw no open door, no door frame and nothing of "
                      f"{_the(room_label)}: they are beside and behind the camera.")
+        look = next((str(o["look"]).rstrip(".") for k in plan.get("doors") or {}
+                     if (o := _opening_for(record, k) or {}).get("look") and cam["room"] in (o.get("rooms") or [])), "")
+        if look:  # its edge was drawn blue (S04_SH02, second paid round)
+            lines.append(f"- If an edge of the doorway shows after all, it has its own colour and material: {look}.")
     if fixed:
         parts = []
         for it in fixed:
@@ -1372,6 +1376,13 @@ def world_block(record: dict[str, Any], plan: dict[str, Any]) -> str:
     behind = plan.get("behind") or []
     if behind:
         lines.append(f"- Behind the camera, so never in this frame: {', '.join(behind)}.")
+    if planned(record) and not entered:
+        # The prose names the door someone walks to or stands beside, also where this camera does not see it.
+        named = {it["label"] for it in fixed} | set(behind)
+        out = [o["label"] for o in record.get("openings") or [] if o.get("kind") == "door" and o.get("label")
+               and cam["room"] in (o.get("rooms") or []) and o["label"] not in named]
+        if out:
+            lines.append(f"- Outside this frame, even where the text below names it: {', '.join(out)}. Draw no door.")
     for room_id in plan["references"]["missing"]:
         label = rooms.get(room_id, {}).get("label") or room_id
         room = rooms.get(room_id) or {}
@@ -2023,8 +2034,10 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         plan["questions"] = [q for q in plan["questions"] if not any(n in q["question"] for n in labels)]
     # The layout guide only where layout fills the frame: a close-up's guide is mostly one figure and a wall. A planned
     # place's close shot of someone seen through a doorway needs it too: which room is behind them is the whole point.
+    # Not through a door that is only ajar: from so near its gap the sketch shows the room alone and no door at all.
     plan["guide"] = str((shot.get("camera") or {}).get("size") or "MS").upper() in GUIDE_SIZES or bool(
-        planned(record) and toward and not toward.get("opening") and toward["room"] != camera["room"])
+        planned(record) and toward and not toward.get("opening") and toward["room"] != camera["room"]
+        and "ajar" not in (plan.get("doors") or {}).values())
     return plan
 
 
