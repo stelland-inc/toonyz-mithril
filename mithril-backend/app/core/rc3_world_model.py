@@ -1079,6 +1079,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
         aim_z = max(0.3, target["top"] - min(visible_h, target["top"]) / 2) if angle != "eye" else z
     if floor:
         z = FLOOR_Z
+        if whole and detail and target.get("opening"):
+            aim_z = z  # level, as it is told: looking up from there it showed the handle and her waist, not the threshold
     base_vfov = _vfov(BASE_HFOV, aspect)
     d0 = (visible_h / 2) / math.tan(math.radians(base_vfov) / 2)
     rooms = _rooms(record)
@@ -1359,6 +1361,9 @@ NAMED_LENSES = {"MLS": (1.0, 1.25, 1.5, 1.8), "LS": (1.0, 1.25, 1.5, 1.8), "FS":
 NAMED_LENS = (1.0, 1.2, 1.5)  # ... and for the closer sizes, which must stay the size they are called
 WIDER = (1.0, 1.25, 1.5, 1.8)  # how much wider than the shot size a lens may be to keep both people in (``roomy``)
 FARTHER = (2.4, 2.8, 3.2)  # and how much farther back it may stand, over the shoulder of the nearer one
+
+
+BURIED = 3.0  # ``_crowds``: the one the picture is about is behind somebody's back, or that back fills most of the frame
 
 
 def _crowds(pose: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
@@ -2832,6 +2837,18 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
             str(n).endswith(":out") for n in camera.get("notes") or []):
         roomy = True
         camera = solve(placed)
+    elif planned(record) and len(in_frame) > 1 and camera.get("solved") and not staged_camera.get("detail") and not shot.get("floor"):
+        # the nearer one's back fills the frame, or stands before the one it is about: a step back and a wider lens, where that
+        # shows both (shot 3-3: the corridor camera stood forty centimetres behind him, and only his coat was in the sketch)
+        subject = placed.get(str(staged_camera.get("toward"))) or placed.get(str(in_frame[0].get("entity_id") or in_frame[0].get("entityId")))
+        crowded = _crowds(camera, placed, in_frame, subject, aspect) if subject else 0.0
+        if crowded >= BURIED:
+            roomy = True
+            again = solve(placed)
+            if again.get("solved") and _crowds(again, placed, in_frame, subject, aspect) < crowded:
+                camera = again
+            else:
+                roomy = False
 
     def misses(found: dict[str, Any], people: dict[str, dict[str, Any]]) -> float:
         """How far a solved camera is from what staging says: its score, whoever it shows wrongly or not at all, and
@@ -3026,6 +3043,20 @@ def lying_line(how: dict[str, Any]) -> str:
     return f"{where}."
 
 
+MOVED_M = 0.6  # nearer than this, somebody shifted their weight
+
+
+def stands_elsewhere(plan: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    """``{people, rooms}``: who in this picture stands somewhere else than in the earlier one; ``rooms``: one of them in
+    another room. She had stepped back into her flat, and the picture of a moment ago, sent with "what stands behind them
+    stays as here too", drew her out in the corridor again (shot 3-3, 2026-12-20). {} when nobody did."""
+    now, then = plan.get("placed") or {}, before.get("placed") or {}
+    shown = [it["id"] for it in (plan.get("view") or {}).get("items") or [] if it["kind"] == "person" and it["id"] in now and it["id"] in then]
+    people = [e for e in shown if now[e].get("room") != then[e].get("room")
+              or math.hypot(now[e]["x"] - then[e]["x"], now[e]["y"] - then[e]["y"]) > MOVED_M]
+    return {"people": people, "rooms": any(now[e].get("room") != then[e].get("room") for e in people)} if people else {}
+
+
 def same_view(plan: dict[str, Any], seen_before: dict[str, Any] | None, plan_again: Any) -> dict[str, Any]:
     """The plan of a shot that comes back to the same people at the same spots (``comes_back_to``), with what lies behind
     them as it was. The bed and the window were behind her, and when the film came back to her she stood in front of a
@@ -3034,6 +3065,8 @@ def same_view(plan: dict[str, Any], seen_before: dict[str, Any] | None, plan_aga
     everything staging and the Direction's words ask for just as well as ``plan``."""
     if not plan.get("ok") or not (seen_before or {}).get("ok"):
         return plan
+    if moved := stands_elsewhere(plan, seen_before):  # behind them is another place now: no reason to look the old way either
+        return {**plan, "movedSince": {"shotId": seen_before.get("shotId"), **moved}}
     then = seen_before["camera"]
 
     def away(p: dict[str, Any]) -> float:  # from the other side of a door everything behind them is another

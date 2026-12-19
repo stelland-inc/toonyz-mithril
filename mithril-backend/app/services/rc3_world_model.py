@@ -298,6 +298,11 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         # A planned place: the whole room's picture put its desk and window on this side of the door (S04_SH02, drawn
         # wrong three times of four). What shows of it goes as cuts, and WORLD says what it is made of.
         beyond = None
+        # ... and one cut more than where that picture is sent: the wardrobe behind her had none, and was drawn as a wall
+        # of doors (S03_SH06, 2026-12-20)
+        have = plan["references"]["crops"]
+        plan["references"]["crops"] = have + [c for c in wm.choose_references(record, plan["camera"], plan["view"], aspect, 3)["crops"]
+                                              if c["id"] not in {h["id"] for h in have}][:1]
     if beyond:
         pic = pictures[beyond["pictureId"]]
         ref = pinned(pic)

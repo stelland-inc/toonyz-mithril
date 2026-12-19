@@ -233,6 +233,17 @@ def test_the_floor_camera_is_told_in_words_too():
     assert "The camera is at floor height" in made and "high angle" not in made
 
 
+def test_a_floor_cameras_close_up_ends_below_the_handle():
+    from app.core import rc3_frame_prompt as fp
+
+    door = {"label": "Front Door", "span": [[1.0, 0.0], [2.0, 0.0]]}
+    low = {"camera": {"x": 1.5, "y": 0.8, "z": 0.12, "hfov": 50.0, "pitch": 0.0}}
+    said = fp._low_frame({}, low, door)
+    assert "30 cm" in said and "Front Door" in said and "shoes" in said
+    assert fp._low_frame({}, {"camera": {**low["camera"], "y": 3.5}}, door) == ""  # from far off the door shows higher up
+    assert fp._low_frame({}, low, {"label": "Window"}) == ""
+
+
 def test_a_wider_lens_shows_what_the_words_name_and_never_loses_the_person():
     from tests.test_rc3_place_plan import HOME, world
 

@@ -100,3 +100,31 @@ def test_the_room_behind_a_door_is_asked_for_by_its_walls_and_floor_where_enough
     for r in record["rooms"]:
         r["finishes"] = ""
     assert rc4_background.far_room(record, {**plan, "gaps": [gap]}) == []  # nothing approved to compare with
+
+
+# --- the room behind a door as it is on the plan (shot 3-6, 2026-12-20) ---------------------------------------------------
+
+
+def test_a_thing_beyond_a_door_is_said_and_asked_to_face_as_it_does_on_the_plan(monkeypatch):
+    record = place()
+    plan = planned(monkeypatch, record, SHOTS, "A")
+    thing = {**plan["gaps"][0]["things"][0], "front": "its front (doors) faces the left of the picture", "way": "left", "u0": 0.2, "u1": 0.6,
+             "clear": 0.9, "share": 0.9}
+    turned = {**plan, "gaps": [{**plan["gaps"][0], "things": [thing]}]}
+    assert thing["front"] in "\n".join(rc4_background.lines(record, turned, set()))
+    asked = [q for q in rc4_background.questions(record, turned) if "face the left" in q["question"]]
+    assert len(asked) == 1 and asked[0]["severity"] == "hard" and thing["front"] in asked[0]["correction"]
+    facing = {**turned, "gaps": [{**plan["gaps"][0], "things": [{**thing, "way": "camera"}]}]}
+    assert not [q for q in rc4_background.questions(record, facing) if "face the" in q["question"]]
+
+
+def test_a_wide_room_beyond_a_door_is_not_closed_by_a_wall_beside_the_gap():
+    room = {"polygon": [[0, 0], [4, 0], [4, 5], [0, 5]]}
+    pose = {"x": 2.0, "y": -1.0, "yaw": 0.0}
+    walls = {side: rc4_background._wall_at({}, pose, room, (x, 0.0)) for side, x in (("left", 1.8), ("middle", 2.0), ("right", 3.2))}
+    assert walls["left"][0] == walls["middle"][0] == "far" and walls["middle"][1] == pytest.approx(6.0)
+    assert walls["right"][0] == "right"
+    said = rc4_background.goes_on({"wide": 0.3, "walls": walls})
+    assert "at the left" in said and "or the right" not in said and "6 m" in said
+    assert rc4_background.goes_on({"wide": 0.3, "walls": {"right": walls["right"]}}) == ""
+    assert rc4_background.goes_on({"wide": 0.01, "walls": walls}) == ""

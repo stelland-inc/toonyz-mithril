@@ -432,6 +432,9 @@ async def test_a_clip_that_would_open_on_the_end_of_its_action_is_stopped_before
     state = _clip_env(monkeypatch, True, sentPrompt="Only Mira is in the picture.")
     for one in state.runs.direction["direction"]["shots"]:
         one.update(entry_state="철문이 닫혀 오고 있다.", acting=[{"actor_ref": "P1", "beat_id": "B1", "instruction": "골목에서 문틈으로 뛰어든다."}])
+    for s in next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]["shots"]:
+        if s["shot_id"] == "SH1":
+            s["in_frame"] = []  # nobody has seen her yet
     await clip_handler.process_rc3_clip("clip-SH2")
     clip = state.runs.clips["SH2"]
     assert clip["status"] == "failed" and clip["error"]["code"] == cs.HELD and not state.credits.rows
@@ -593,3 +596,82 @@ async def test_a_picture_is_not_drawn_when_the_names_cannot_be_read(monkeypatch)
     monkeypatch.setattr(env.runs, "get_run", broken)
     result = await frame_handler.process_rc3_frame("frame-1")
     assert result["status"] == "failed" and env.provider.requests == []
+
+
+# --- a thing staging has in nobody's hand yet, and somebody takes out during the shot (shot 3-6, 2026-12-20) ----------
+
+
+def _phone(entry="문 앞에 미라가 서 있다.", act="재빨리 휴대폰을 꺼내 단단히 움켜쥔다.", name="미라의 핸드폰", listed=True, holding=None):
+    d = doc(shot(entry=entry, acting=[("P1", "B1", act)], **({"asset_ids": ["ITEM:X1"]} if listed else {})), holding=holding)
+    return {**d, "assets": [{"asset_id": "ITEM:X1", "description": name}]}
+
+
+@pytest.mark.parametrize("case", [
+    {}, {"name": "Mira's phone", "entry": "Mira stands at the door.", "act": "Quickly pulls the phone out of her pocket."},
+    {"name": "Mira's phone", "entry": "Mira stands at the door.", "act": "Takes her smartphone out of her bag and grips it."},
+    {"name": "낡은 열쇠", "act": "주머니에서 열쇠를 꺼낸다."}])
+def test_a_thing_only_taken_out_later_is_said_to_be_in_no_hand(case):
+    found = cs.put_away(_phone(**case), "SH1")
+    assert [i["id"] for i in found] == ["X1"]
+    assert "in a hand" in cs.left_for_later({"people": [], "items": found})
+
+
+@pytest.mark.parametrize("case", [
+    {"entry": "미라가 휴대폰을 쥐고 서 있다."},                 # there already, by another everyday word for it
+    {"act": "휴대폰을 바라본다."},                              # nobody takes it out
+    {"listed": False}, {"holding": "a phone"}, {"name": ""}])
+def test_nothing_is_said_of_a_thing_that_is_there_or_not_of_this_shot(case):
+    assert cs.put_away(_phone(**case), "SH1") == []
+
+
+def test_the_scripts_own_name_is_read_where_the_direction_only_describes_the_thing():
+    d = _phone(name="미라가 아침에 알람을 맞추고 신고할 때 쓰는 기기. 색과 기종은 나오지 않는다.")
+    assert cs.put_away(d, "SH1") == []
+    assert cs.put_away(d, "SH1", {"X1": "미라의 핸드폰"}) == [{"id": "X1", "name": "미라의 핸드폰"}]
+    held = {**_phone(holding="a smartphone"), "assets": d["assets"]}
+    assert cs.later(held, "SH1", {**KO, "X1": "미라의 핸드폰"}, EN)["items"] == [{"id": "X1", "name": "a smartphone"}]
+
+
+# --- somebody the shot before just showed is still there (shot 3-5, 2026-12-20) ---------------------------------------
+
+
+@pytest.mark.parametrize("acting,opens,said,name", [
+    (IN_LATER, "철문이 빠르게 닫혀 오고 있다.", KO, "Doyun"),
+    ([("P2", "B1", "He jams his boot into the gap.")], "The steel door is swinging shut.", EN, "Doyun")])
+def test_who_stood_there_in_the_shot_before_stays_and_only_what_they_do_comes_later(acting, opens, said, name):
+    both = doc([shot(), shot("SH2", entry=opens, acting=acting)], shots=("SH1", "SH2"))
+    found = cs.later(both, "SH2", said, EN)
+    assert found["people"] == [] and [p["name"] for p in found[cs.WAITS]] == [name]
+    assert cs.opening_doc(both, "SH2", found) is both  # still in the picture
+    line = cs.left_for_later(found)
+    assert name in line and "NOT IN THIS PICTURE" not in line and "comes later" in line
+    # a picture drawn before without them: the clip still brings them in
+    old = {"imageKey": "k", cs.DRAWN_WITHOUT: {"imageKey": "k", "people": ["P2"], "items": []}}
+    assert cs.as_drawn(found, old) == {"people": [{"id": "P2", "name": name}], "items": []}
+    assert cs.as_drawn(found, {"imageKey": "k"}) is found
+
+
+def test_who_the_shot_before_did_not_show_or_who_went_elsewhere_since_still_comes_in():
+    unseen = doc([shot(), shot("SH2", acting=IN_LATER)], shots=("SH1", "SH2"))
+    shots = unseen["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]
+    shots[0]["in_frame"] = [i for i in shots[0]["in_frame"] if i["entity_id"] != "P2"]
+    assert [p["id"] for p in cs.later(unseen, "SH2", KO, EN)["people"]] == ["P2"]
+    assert [p["id"] for p in cs.later(doc(shot(acting=IN_LATER)), "SH1", KO, EN)["people"]] == ["P2"]  # the first shot
+
+
+# --- a thing of the next scene (shot 1-4, 2026-12-20) -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name,silent,tells", [
+    ("미라의 휴대폰", "미라가 풀밭을 본다.", "미라가 전화기를 본다."), ("Mira's phone", "Mira looks at the meadow.", "Mira checks her phone.")])
+def test_a_listed_thing_nobody_has_and_no_word_names_sends_no_picture(name, silent, tells):
+    def made(entry):
+        one = shot(entry=entry)
+        one["asset_ids"] = ["CHAR:P1", "ITEM:I_PHONE"]
+        return {**doc(one), "assets": [{"asset_id": "ITEM:I_PHONE", "description": name}]}
+
+    said = {"P1": "미라", "I_PHONE": name}
+    assert cs.not_there(made(silent), "SH1", {"props": []}, said) == {"ITEM:I_PHONE"}
+    assert cs.not_there(made(tells), "SH1", {"props": []}, said) == set()
+    assert cs.not_there(made(silent), "SH1", {"props": [{"entityId": "I_PHONE"}]}, said) == set()  # somebody has it
+    assert cs.not_there(made(silent), "SH1", {"props": []}, {}) == set()  # what it is called is not known: kept

@@ -74,6 +74,7 @@ from app.prompts.rc3_staging import staging_bundle
 from app.prompts.rc3_templates import direction_editor_template, direction_template
 from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
 from app.prompts.rc4_story_reasoning import request_schema as story_review_schema
+from app.prompts.rc4_story_reasoning import with_watchers
 from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
@@ -423,6 +424,7 @@ def _find_watchers(job_id: str, run: dict[str, Any]) -> "rc3_watchers.Watchers |
             run["script"],
             story_position.scene_timelines(run["script"], None, run.get("sceneTimelineOverrides")),
             rc3_watchers.thought_beats(run),
+            **({"eyes": True} if rc4_shot_agreement.enabled(settings) else {}),
         )
     except Exception:  # noqa: BLE001 - the watchers only spare checks; without them the direction is made as before
         logger.warning(f"[RC3-DIRECTION] {job_id}: the watchers of the dream, memory and vision scenes could not be "
@@ -622,6 +624,8 @@ async def _editor_pass(
                 rc3_direction_editor.shots_without_take(edited_direction, edited_split.notes) if split is not None else 0
             ),
         )
+        if outcome == rc3_direction_editor.EDITED and one_truth and rc3_direction_editor.shows_a_watcher(facts, edited_facts):
+            outcome, reason = rc3_direction_editor.KEPT_DRAFT, "watcher_shown"
         record.update({"outcome": outcome, "reason": reason})
         if outcome != rc3_direction_editor.EDITED:
             return reply, split, {"editorPass": record}
@@ -1052,6 +1056,7 @@ async def _story_reasoning_review(
     narrative_read: bool,
     update: Callable[[dict[str, Any]], Awaitable[None]],
     written: dict[str, Any] | None = None,
+    watchers: "rc3_watchers.Watchers | None" = None,
 ) -> dict[str, Any]:
     """Production overhaul (2026-12-18): the Story Reasoning review (``rc4_story_reasoning_review``) of the Direction just
     written, stored as ``storyReasoning``. One call, stage ``rc3_story_reasoning``, task ``story_reasoning`` (always
@@ -1065,7 +1070,8 @@ async def _story_reasoning_review(
     from app.services.rc4_continuity import source as narrative_source
 
     now = datetime.now(UTC).isoformat()
-    template = ACTIVE_RC4_STORY_REASONING_PROMPT
+    off_screen = rc3_watchers.for_review(direction, run.get("script"), watchers) if rc4_shot_agreement.enabled(settings) else []
+    template = with_watchers(ACTIVE_RC4_STORY_REASONING_PROMPT) if off_screen else ACTIVE_RC4_STORY_REASONING_PROMPT
     prompt_version = f"{template.id}@{template.version}"
     route = stage_route(story_review.STAGE, provider_id, model, story_review.TASK)
     used = {"provider": route.provider, "model": route.model}
@@ -1085,7 +1091,7 @@ async def _story_reasoning_review(
             language = "ko"
         payload, meta = story_review.build_payload(
             run=run, direction=direction, direction_doc=doc, approved_facts=approved_facts,
-            narrative_plan=narrative_plan, output_language=language)
+            narrative_plan=narrative_plan, output_language=language, **({"off_screen": off_screen} if off_screen else {}))
         if payload is None:
             out = story_review.record(status=story_review.SKIPPED, reason="too_large", model=used,
                                       prompt_version=prompt_version, meta=meta, direction_digest=digest,
@@ -1488,7 +1494,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 facts_read=settings.rc4_fact_gate_enabled, narrative_plan=narrative_plan,
                 narrative_read=narrative_read, update=update_direction,
                 written={"issues": issues, "checkErrors": check_errors,
-                         "shotBudget": _shot_budget(direction, run, allocation_record)})
+                         "shotBudget": _shot_budget(direction, run, allocation_record)}, **seeing)
             if found := story_review.repairable(review, direction, english):
                 reply, split, repaired = await _editor_pass(
                     recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,

@@ -293,11 +293,30 @@ def _say(out: dict[str, dict[str, str]], who: str, side: str, depth: str) -> Non
         out[who] = {"screen": side, "depth": depth}
 
 
+# Whoever watches a dream from outside it is its camera (``rc3_watchers``): "화면에 나오지 않고 카메라 자리에서", "얼굴과 몸은 나오지
+# 않고 오른손만", "off screen", "only her hand comes into the frame".
+_NOT_SEEN = re.compile(
+    r"화면(?:에는?|에서는?)\s*(?:나오지|보이지|등장하지|드러나지)\s*않|화면\s*(?:밖|바깥)에서|(?:얼굴|몸|모습)[^.。]{0,10}(?:나오지|보이지|드러나지)\s*않"
+    r"|\b(?:off[- ]?(?:screen|camera)|out of (?:the )?(?:frame|picture|shot|view)|unseen)\b"
+    r"|(?<!screen )(?<!display )(?<!letter )\b(?:is|are|stays?|remains?)\s+(?:not|never)\s+(?:seen|shown|in (?:the )?(?:frame|picture|shot))\b"
+    r"|\bonly (?:her|his|their|[\w’']+[’']s) (?:own )?(?:right |left )?(?:hands?|arms?|forearms?|hand and forearm)\b[^.]{0,40}\b(?:frame|picture|shot|edge)\b", re.I)
+
+
+def _seen_acting(shot: dict[str, Any]) -> set[str]:
+    """Who acts in the shot where the camera sees them: not somebody all of whose acting is said to be out of the picture
+    (shot 1-4, 2026-12-20: the dream is seen through her eyes; her voice and her hand alone do not put her in it)."""
+    said: dict[str, list[str]] = {}
+    for act in shot.get("acting") or []:
+        if isinstance(act, dict):
+            said.setdefault(str(act.get("actor_ref")), []).append(str(act.get("instruction") or ""))
+    return {who for who, texts in said.items() if not all(_NOT_SEEN.search(t) for t in texts)}
+
+
 def shown(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> tuple[set[str], set[str], bool]:
     """``(in the picture, named anywhere in the shot, whether a group word is used)``. In the picture: whom the first words
     are about, or whom the composition is about while they also act in the shot; nobody is put beside somebody whom the
     composition has alone."""
-    acts = {str(a.get("actor_ref")) for a in shot.get("acting") or [] if isinstance(a, dict)}
+    acts = _seen_acting(shot)
     first, framed, anywhere = set(), set(), set()
     group = False
     for field in ("entry_state", "composition", "focus", "exit_state"):
@@ -399,12 +418,16 @@ def _frame_of(shot: dict[str, Any], staged: dict[str, Any], state: dict[str, Any
     present = {k for k, c in characters.items() if c.get("present", True) and c.get("zone")}
     before = [dict(i) for i in staged.get("in_frame") or []]
     ids = [i.get("entity_id") for i in before]
+    heard = {str(a.get("actor_ref")) for a in shot.get("acting") or [] if isinstance(a, dict)} - _seen_acting(shot)
+    heard -= {k for f in ("entry_state", "composition") for c in _clauses(shot.get(f)) if not _left_out(c)
+              for s, e, k in mentions(c, people) if _is_placed(c, s, e, mentions(c, people))}
     changed: list[dict[str, Any]] = []
     out: list[dict[str, Any]] = []
     for item in before:
         who = item.get("entity_id")
         others = [i for i in ids if i != who]
-        if who in people and who not in named and not group and any(o in wanted for o in others):
+        if (who in people and others and who in heard) or (
+                who in people and who not in named and not group and any(o in wanted for o in others)):
             changed.append({"what": "left_out", "who": who})
             continue
         out.append(item)
@@ -471,7 +494,7 @@ def _item_words(names: list[str]) -> list[str]:
     for name in names:
         tail = (str(name).split(",")[0].split() or [""])[-1].strip(".")
         concept = rc4_shot_contract._CONCEPT_OF.get(tail.lower())
-        out += [tail, *(rc4_shot_contract._CONCEPTS[concept] if concept else ())]
+        out += [tail, *(rc4_shot_contract.CONCEPTS[concept] if concept else ())]
     return [w for w in dict.fromkeys(out) if len(w) > 1]
 
 
@@ -619,6 +642,24 @@ def _is_agreed(direction_doc: dict[str, Any]) -> bool:
     return isinstance(made, dict) and "schema" not in made
 
 
+def _looks_at_those_left(staged: dict[str, Any], changes: list[dict[str, Any]], state: dict[str, Any]) -> str | None:
+    """What the camera looks at once whom it was turned to is out of the picture: where the others stand, or the first of
+    them. A shot's subject counts as seen (``rc3_shot_spec``), so she came back into the dream as it (shot 1-4)."""
+    gone = {c["who"] for c in changes if c.get("what") == "left_out"}
+    if (staged.get("camera") or {}).get("toward") not in gone:
+        return None
+    who = [str(i.get("entity_id")) for i in staged.get("in_frame") or []]
+    zones = {((state.get("characters") or {}).get(w) or {}).get("zone") for w in who}
+    return (next(iter(zones)) if len(zones) == 1 else None) or (who[0] if who else None)
+
+
+def _side_by_side(in_frame: list[dict[str, Any]], state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Those left, who stand at one spot: how far back each was drawn was told beside whoever is gone (a child in the boy's
+    arms was "far back")."""
+    zones = {((state.get("characters") or {}).get(i.get("entity_id")) or {}).get("zone") for i in in_frame}
+    return [{**i, "depth": "mid"} for i in in_frame] if len(zones) == 1 and len(in_frame) > 1 else in_frame
+
+
 def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | None = None) -> dict[str, Any] | None:
     """The loaded Direction whose scene graphs say what its words say (a copy along the changed path; never stored), with
     ``shotAgreement``: ``{shot_id: [what was changed]}``. The document itself when they agree already, and for a Direction
@@ -649,6 +690,9 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
                 continue
             frame, changes, _ = _frame_of(shot, staged, state, people_of(direction_doc, shot_id, said_names))
             new = {**staged, "in_frame": frame} if changes else staged
+            if aim := _looks_at_those_left(new, changes, state):
+                new = {**new, "camera": {**(staged.get("camera") or {}), "toward": aim}}
+                new["in_frame"] = _side_by_side(new["in_frame"], state)
             door = _opened(shot, staged, state)
             if door:
                 opened = _with_door(new, *door)

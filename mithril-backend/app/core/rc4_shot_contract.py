@@ -388,7 +388,7 @@ _GAZE_KO = re.compile(r"([가-힣A-Za-z]{1,8}?)(?:을|를)\s*(?:\S+\s*)?(?:바�
                       r"([가-힣]{1,8}?)\s*쪽을\s*(?:\S+\s*)?(?:바라|보|본|쳐다)")
 # Generic things a person looks at, in English and Korean, so a Korean Direction and an English storyboard compare.
 # Words for things only: never a story's own names.
-_CONCEPTS = {
+CONCEPTS = {
     "door": ("door", "doorway", "문", "현관", "현관문", "대문", "방문", "출입문"),
     "window": ("window", "창", "창문", "창밖"),
     "clock": ("clock", "watch", "시계", "벽시계", "알람시계", "자명종", "손목시계"),
@@ -409,7 +409,7 @@ _CONCEPTS = {
     "hands": ("hand", "hands", "손"),
     "camera": ("camera", "lens", "카메라", "렌즈"),
 }
-_CONCEPT_OF = {w.lower(): c for c, words in _CONCEPTS.items() for w in words}
+_CONCEPT_OF = {w.lower(): c for c, words in CONCEPTS.items() for w in words}
 
 # --- the approved swing ------------------------------------------------------------------------------------------------------
 
@@ -928,8 +928,8 @@ def _targets(entries: list[dict[str, Any]], names: dict[str, str], people: list[
 
 def _comparable(a: str, b: str) -> bool:
     """Two target keys can be told apart: people, known things, or words in the same script."""
-    if a.startswith("person:") or b.startswith("person:") or a in _CONCEPTS or b in _CONCEPTS:
-        return (a.startswith("person:") or a in _CONCEPTS) and (b.startswith("person:") or b in _CONCEPTS)
+    if a.startswith("person:") or b.startswith("person:") or a in CONCEPTS or b in CONCEPTS:
+        return (a.startswith("person:") or a in CONCEPTS) and (b.startswith("person:") or b in CONCEPTS)
     return a.isascii() == b.isascii()
 
 

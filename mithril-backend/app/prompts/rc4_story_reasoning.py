@@ -67,6 +67,21 @@ STORY_REASONING_RULES = """You are the story supervisor of Mithril, which turns 
 `verdict`: `pass` when you found no material problem, `fix_recommended` when the worst is major or minor, `fix_required` when anything is critical. Report each problem once, the most important first; at most 20 issues. An empty `issues` list with `pass` is a good answer for a sound plan."""
 
 
+WATCHER_RULES = """# Who watches a dream or a memory from outside it
+`direction.off_screen_watchers[]` lists a person who looks on at their own younger or past self in a dream, a memory or an imagined scene, and the shots (`off_screen_in`) that must not show them. In those shots the camera is that person's eyes. It is right that the viewer does not see them: their thoughts and reactions are heard, a call comes from where the camera stands, and of a reach only their own hand comes in from the edge of the picture. Never report that such a person, or their reaction, is not shown, and never ask in a `fix` to show them there. Report the opposite: a listed shot whose `entry_state`, `exit_state` or `focus` has that person standing in the picture is an IMPOSSIBLE_STAGING."""
+
+_WITH_WATCHERS: dict[str, PromptTemplate] = {}
+
+
+def with_watchers(base: PromptTemplate) -> PromptTemplate:
+    """The same review, told who is rightly out of sight; only for a direction that has such a person."""
+    if base.version not in _WITH_WATCHERS:
+        _WITH_WATCHERS[base.version] = PromptTemplate(
+            id=base.id, version=f"{base.version}.watchers-v1", model=base.model,
+            _render=lambda: base.render() + "\n\n" + WATCHER_RULES, _hash_extra=(base.content_hash, WATCHER_RULES))
+    return _WITH_WATCHERS[base.version]
+
+
 def _render() -> str:
     return STORY_REASONING_RULES
 

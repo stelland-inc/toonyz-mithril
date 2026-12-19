@@ -174,3 +174,89 @@ def test_what_shows_through_the_doorway_is_not_called_out_of_view():
     left = fp.unseen_names(words, FLAT, made)
     seen = {i["id"] for i in made["view"]["items"]}
     assert ("window" in told | seen) == (not any("Corridor Window" in n for n in left))
+
+
+# --- who stands in the room beyond the door, beside who stands on this side (shot 3-3, 2026-12-20) ----------------
+
+
+def _two(record, state="open"):
+    spec = {"framing": {"size": "MCU"}, "visibleCast": [{"name": "Ana", "entityId": "a", "side": "left"}, {"name": "Ben", "entityId": "b", "side": "right"}]}
+    made = {"camera": {"room": "HALL", "x": 0, "y": -2, "z": 1.5, "yaw": 0}, "doors": {"d": state}, "view": {"items": [
+        {"kind": "opening", "state": state, "label": "Flat Door", "rooms": ["FLAT", "HALL"]}]},
+        "placed": {"a": {"x": 0, "y": 1, "room": "FLAT", "name": "Ana"}, "b": {"x": .5, "y": -1, "room": "HALL", "name": "Ben"}}}
+    return fp.who_lines(spec, made, look=None, staging=None, performance=None, looks_at={}, feelings={}, words={"action": "they talk"},
+                        beyond_door=fp.behind_doors(record, made), nearer=fp.door_is_nearer(record, made))
+
+
+def _flat(swing, kind="door"):
+    return {"rooms": [{"roomId": "FLAT", "label": "Ana's Flat"}, {"roomId": "HALL", "label": "Hall"}],
+            "openings": [{"openingId": "d", "kind": kind, "label": "Flat Door", "rooms": ["FLAT", "HALL"], "swingInto": swing}], "objects": []}
+
+
+def test_who_stands_beyond_the_open_door_is_behind_its_frame_and_the_other_is_not(monkeypatch):
+    monkeypatch.setattr(wm, "in_doorway", lambda *a: False)
+    ana, ben = _two(_flat("HALL"))[:2]
+    assert "On the far side of the Flat Door, in Ana's Flat" in ana and "its frame is nearer to the camera than Ana" in ana
+    assert "not on this side in front of its leaf" in ana
+    assert "far side" not in ben and "nearer to the camera" not in ben
+
+
+@pytest.mark.parametrize(("swing", "kind"), [("FLAT", "door"), (None, "opening")])
+def test_the_leaf_is_named_only_where_it_opens_toward_the_camera(monkeypatch, swing, kind):
+    monkeypatch.setattr(wm, "in_doorway", lambda *a: False)
+    ana = _two(_flat(swing, kind))[0]
+    assert "its frame is nearer to the camera than Ana" in ana and "leaf" not in ana
+
+
+def test_a_closed_door_is_seen_through_by_nobody(monkeypatch):
+    monkeypatch.setattr(wm, "in_doorway", lambda *a: False)
+    assert "far side" not in _two(_flat("HALL"), "closed")[0]
+
+
+# --- how big two people are beside each other, and a picture from before somebody moved (1-4 and 3-3, 2026-12-20) ------
+
+
+def _sized(a, b):
+    people = {"a": {"entityId": "a", "name": "Ana", "room": "HALL", **a}, "b": {"entityId": "b", "name": "Ben", "room": "HALL", **b}}
+    made = {"ok": True, "camera": {"x": 0, "y": 0, "yaw": 0, "room": "HALL"}, "placed": people,
+            "view": {"items": [{"id": e, "kind": "person"} for e in people]}}
+    return made, fp.sizes_seen(made, {"a", "b"})
+
+
+def test_who_stands_far_behind_is_said_to_be_small():
+    line, = _sized({"x": 0, "y": 2, "height": 1.6, "heightKnown": False}, {"x": 2, "y": 8, "height": 1.4, "heightKnown": False})[1]
+    assert line.startswith("Ben stands about 6 m farther from the camera than Ana, not beside Ana") and "about a fifth of Ana's size" in line
+
+
+@pytest.mark.parametrize(("ben", "says"), [
+    ({"height": 1.38, "heightKnown": False}, ["Ana is clearly taller than Ben."]),  # what the card's words make of a child
+    ({"height": 1.55, "heightKnown": False}, []),                                    # nearly the same
+    ({"height": wm.STANDARD_HEIGHT, "heightKnown": False}, []),                      # nothing known: nothing said
+    ({"height": 1.38, "heightKnown": False, "lying": True}, []),
+    ({"height": 1.38, "heightKnown": False, "posture": "sitting"}, [])])
+def test_of_two_near_each_other_the_taller_is_named_only_where_it_is_known(ben, says):
+    assert _sized({"x": 0, "y": 2, "height": 1.6, "heightKnown": True}, {"x": 1, "y": 2, **ben})[1] == says
+
+
+def test_two_known_heights_are_left_to_the_scale_lines():
+    assert _sized({"x": 0, "y": 2, "height": 1.8, "heightKnown": True}, {"x": 1, "y": 2, "height": 1.4, "heightKnown": True})[1] == []
+
+
+@pytest.mark.parametrize(("ben", "people", "rooms"), [
+    ({}, None, None), ({"x": 1.3}, None, None), ({"x": 3}, ["b"], False), ({"room": "FLAT"}, ["b"], True)])
+def test_a_view_is_come_back_to_only_while_everybody_stands_where_they_stood(ben, people, rooms):
+    two = ({"x": 0, "y": 2, "height": 1.6}, {"x": 1, "y": 2, "height": 1.6})
+    before = {**_sized(*two)[0], "shotId": "S1"}
+    now = _sized(two[0], {**two[1], **ben})[0]
+    again = []
+    made = wm.same_view(now, before, lambda c: again.append(c) or now)
+    assert made.get("movedSince") == ({"shotId": "S1", "people": people, "rooms": rooms} if people else None)
+    assert ("sameViewAs" in made) == (not people) and not (people and again)
+
+
+@pytest.mark.parametrize("sides", [("left", "right"), ("right", "left")])
+@pytest.mark.parametrize("size", ["MCU", "MS", "CU"])
+def test_nobodys_back_fills_the_frame_the_other_is_the_subject_of(sides, size):
+    pair = [f("C_A", sides[0]), f("C_B", sides[1], "foreground")]
+    made = plan(pair, INSIDE, record=FLAT, camera={"size": size, "angle": "eye", "toward": "C_A"}, doors={"door": "open"})
+    assert wm._crowds(wm.pose_of(made["camera"]), made["placed"], pair, made["placed"]["C_A"], 16 / 9) < wm.BURIED

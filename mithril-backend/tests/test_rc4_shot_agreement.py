@@ -770,3 +770,53 @@ def test_whose_face_the_words_show_is_never_turned_away():
     made = rc4_unseen_face.turned_away(spec, {JUN: {"words": "역광", "name": "준호"}}, {MINA, JUN})["visibleCast"]
     assert made == [{"entityId": MINA, "faceShown": True}, {"entityId": JUN}]  # a face that must stay unseen stays so
     assert "faceShown" in open(fp.__file__, encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("texts,seen", [
+    (["화면에 나오지 않고 카메라 자리에서 지켜본다.", "얼굴과 몸은 나오지 않고 오른손과 팔뚝만 화면 아래쪽에서 들어온다."], False),
+    (["She watches off screen.", "Only her right hand comes in from the lower edge of the frame."], False),
+    (["화면에 나오지 않고 지켜본다.", "앞으로 달려 나온다."], True),
+    (["She steps forward and closes her hand."], True),
+    (["휴대폰 화면이 보이지 않게 쥔다."], True), (["전화기 화면은 보이지 않는다."], True), (["He turns the phone so that its screen is not shown."], True)])
+def test_whoever_is_only_heard_or_only_reaches_in_is_not_an_actor_in_the_picture(texts, seen):
+    from app.core import rc4_shot_agreement as ag
+
+    shot = {"acting": [{"actor_ref": "P1", "instruction": t} for t in texts]}
+    assert ag._seen_acting(shot) == ({"P1"} if seen else set())
+
+
+@pytest.mark.parametrize("said,names,opens,acts", [
+    ({"N": "나린", "Y": "어린 나린", "B": "남자아이"}, "ko", "두 아이가 아직 끌어안고 서 있다.", "얼굴과 몸은 나오지 않고 오른손만 화면 아래쪽에서 들어온다."),
+    ({"N": "Narin", "Y": "Young Narin", "B": "the boy"}, "en", "Two children hold each other.", "Only her right hand comes into the frame.")])
+def test_the_eyes_of_a_dream_leave_the_picture_even_where_the_words_say_two_of_them(said, names, opens, acts):
+    from app.core import rc4_shot_agreement as ag
+
+    people = {k: {"names": [n], "cast": k != "Y", "young": k == "Y", "shared": []} for k, n in said.items()}
+    staged = {"in_frame": [{"entity_id": k, "depth": "mid", "screen": s} for k, s in (("N", "left"), ("B", "right"))]}
+    state = {"characters": {k: {"zone": "Z", "present": True} for k in said}}
+    shot = {"entry_state": opens, "composition": opens, "focus": "", "exit_state": "", "acting": [
+        {"actor_ref": "N", "instruction": acts}]}
+    out, changed, _ = ag._frame_of(shot, staged, state, people)
+    assert [i["entity_id"] for i in out] == ["B"] and {"what": "left_out", "who": "N"} in changed
+    out, _, _ = ag._frame_of({**shot, "acting": [{"actor_ref": "N", "instruction": "..."}]}, staged, state, people)
+    assert "N" in [i["entity_id"] for i in out]
+
+
+def test_the_camera_turns_to_those_who_are_left():
+    from app.core import rc4_shot_agreement as ag
+
+    staged = {"camera": {"toward": "N"}, "in_frame": [{"entity_id": "Y"}, {"entity_id": "B"}]}
+    out = [{"what": "left_out", "who": "N"}]
+    same, apart = ({"characters": {"Y": {"zone": "Z1"}, "B": {"zone": z}}} for z in ("Z1", "Z2"))
+    assert ag._looks_at_those_left(staged, out, same) == "Z1" and ag._looks_at_those_left(staged, out, apart) == "Y"
+    assert ag._looks_at_those_left(staged, [], same) is None
+    assert ag._looks_at_those_left({**staged, "camera": {"toward": "B"}}, out, same) is None
+
+
+def test_those_left_at_one_spot_are_side_by_side():
+    from app.core import rc4_shot_agreement as ag
+
+    frame = [{"entity_id": "Y", "depth": "back"}, {"entity_id": "B", "depth": "mid"}]
+    together, apart = ({"characters": {"Y": {"zone": "Z1"}, "B": {"zone": z}}} for z in ("Z1", "Z2"))
+    assert [i["depth"] for i in ag._side_by_side(frame, together)] == ["mid", "mid"]
+    assert ag._side_by_side(frame, apart) is frame

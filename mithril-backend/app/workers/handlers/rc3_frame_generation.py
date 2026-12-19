@@ -219,6 +219,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             await write_frame({"errorCode": None})  # M-4 review L-a: an earlier refusal's code never outlives this job
         rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
         comes_later: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
+        said_names: dict[str, str] = {}
         whole_doc = direction_doc  # every person of the shot, for the approvals: the clip is checked with them too
         if settings.rc4_story_in_clips_enabled:
             # Step 6 story audit: the clip opens on this picture, so who or what only comes in during the shot (by the
@@ -477,7 +478,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                     f"{rc3_shot_spec.VISIBLE_WITHOUT_SHEET}: {who} is in this shot's frame with no drawn "
                     "sheet. Draw the sheet first; nothing was drawn or charged.",
                 )
-            frame = {**frame, "asset_ids": spec_check["assetIds"]}
+            nowhere = rc4_clip_story.not_there(direction_doc, shot_id, shot_spec, said_names) if settings.rc3_place_plan_enabled else set()
+            frame = {**frame, "asset_ids": [a for a in spec_check["assetIds"] if a not in nowhere]}
         # Slice 2 (D6): with the fact gate on, the place step (plates by wall, a paid people check, the vision-read place
         # record as SET) does not run: none of it is an approved fact; the approved place pack replaces it (S2.4).
         place_on = settings.rc3_place_sets_enabled and not fact_gate_on
@@ -941,11 +943,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             earlier = rc3_world_model_service.comes_back_to(direction_doc, shot_id)
             sent_already = {(previous_shot or {}).get("shotId"), *(
                 (n or {}).get("shotId") for n in ((neighbours_sent or {}).get("record") or {}).values())}
+            moved = bool((((world or {}).get("plan") or {}).get("movedSince") or {}).get("rooms"))
+            if moved and (previous_shot or ((neighbours_sent or {}).get("record") or {}).get("before")):
+                earlier = None  # in another room since: that picture would put them back, and the one before shows their clothes
             if earlier not in sent_already and len(images) < (budget if integrity else provider_max - anchors):
                 seen_before = await rc3_neighbours.same_view(
                     runs, ids[:4], storyboard_doc, earlier, download=download_image,
                     behind=(((world or {}).get("plan") or {}).get("sameViewAs") or {}).get("shotId") == earlier,
-                    **({"accept": _continuity_ok} if fact_gate_on else {}))
+                    **({"moved": True} if moved else {}), **({"accept": _continuity_ok} if fact_gate_on else {}))
             if seen_before:
                 images.append(seen_before["image"])
                 labels.append(seen_before["label"])
@@ -1279,7 +1284,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 sent_prompt = f"{framing}\n\n{sent_prompt}"
             if moment:
                 sent_prompt = f"{moment}\n\n{sent_prompt}"
-        if not_yet := rc4_clip_story.left_for_later(comes_later):
+        put_away = rc4_clip_story.put_away(direction_doc, shot_id, said_names) if settings.rc4_story_in_clips_enabled else []
+        if not_yet := rc4_clip_story.left_for_later({**comes_later, "items": [*comes_later["items"], *put_away]}):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{not_yet}"
         if settings.rc3_place_plan_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_frame_prompt.NO_EFFECT_MARKS}"

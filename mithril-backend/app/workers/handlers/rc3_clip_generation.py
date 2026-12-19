@@ -1529,7 +1529,8 @@ async def _generate_in(
     if settings.rc4_story_in_clips_enabled:
         said_names = rc3_script.entity_names(run_doc.get("storyPack") or {})
         staged_names = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
-        comes_later = rc4_clip_story.later(direction_doc, shot_id, said_names, staged_names)
+        comes_later = rc4_clip_story.as_drawn(
+            rc4_clip_story.later(direction_doc, shot_id, said_names, staged_names), frame)
         # In the reference mode too: the picture is still what the clip is drawn after, and a redraw that failed leaves its
         # own references beside the older picture, which changes the mode.
         too_early = rc4_clip_story.hold(comes_later, frame) if mode_fields.get("frameMode") != "chain" else None

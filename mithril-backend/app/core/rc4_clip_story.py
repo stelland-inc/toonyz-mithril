@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model
+from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_contract
 from app.core import rc3_scene_graph as sg
 
 VERSION = "rc4.clipstory.v1"
@@ -87,6 +87,10 @@ _SHUTTING = re.compile(
     r"(?:closing|swinging|sliding)\b)|is (?:about|beginning|starting) to (?:close|shut|swing shut)\b)(?! (?:her|his|the|a|an) )|"
     r"\bdoor (?:is )?(?:(?:quickly|slowly|being|already|still) ){0,2}(?:shutting|pushed (?:shut|closed))\b", re.I)
 _DOOR_LINE = re.compile(r"^(?P<door>.+?) is (?P<value>open|closed|ajar)\b.*? at the start.*$")
+WAITS = "waits"  # in ``later``'s answer, only when somebody does: in the picture where they stood, what they do comes later
+WAITING = ("{name} is in this picture only where {name} already stood in the shot before, on that side of the door or the wall, as much of "
+           "them as this camera sees there. What {name} does in this shot comes later: {name} stands wholly on the floor beyond the "
+           "threshold, and no foot, hand or other part of {name} is in the opening or on this side of it yet.")
 NEVER_SHUT = "it is never fully shut in this clip"
 SOLID = ("Solid things only touch, they never pass into each other: each keeps its whole outline to its last corner, and where one is in "
          "front of another it covers it along one clean edge. (Only what the approved words put into something, through an opening "
@@ -188,18 +192,35 @@ def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
             does[str(act["actor_ref"])] = f"{does.get(str(act['actor_ref']), '')}\n{act.get('instruction') or ''}"
     seen = sg.in_frame_of(direction_doc, shot_id) or []
     held = _props_held(direction_doc, shot_id)
+    there = _there_before(direction_doc, shot_id)
     for who in seen:
         names = [n for n in (said.get(who), english.get(who)) if n]
         if (said.get(who) and _COMES_IN.search(does.get(who, "")) and not _named(opening, names)
                 and not _SOMEBODY.search(opening)):
-            out["people"].append({"id": who, "name": english.get(who) or said[who]})
+            out.setdefault(WAITS, []) if who in there else None
+            out[WAITS if who in there else "people"].append({"id": who, "name": english.get(who) or said[who]})
     described = _described(direction_doc)
     for prop in held:
-        names = [n for n in (described.get(prop["id"]), prop["description"]) if n]
+        names = [n for n in (described.get(prop["id"]), prop["description"], *_called(said.get(prop["id"]) or "")) if n]
         taken = any(_taken_out(part, names) for part in does.get(prop["holder"], "").split("\n"))
         if prop["description"] and taken and not _says(opening, names):
             out["items"].append({"id": prop["id"], "name": prop["description"]})
     return out
+
+
+def _there_before(direction_doc: dict[str, Any] | None, shot_id: str) -> set[str]:
+    """Who the shot just before in the same scene showed, and who still stands where they stood then. A viewer has just seen
+    them there: a picture without them asks where they went (shot 3-5, 2026-12-20: he stood at the door, then nobody did)."""
+    graph = sg._current_graph_with(direction_doc or {}, shot_id)
+    shots = (sg._scene(graph).get("shots") or []) if graph else []
+    index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), 0)
+    if not index:
+        return set()
+    states = sg.walk(graph)[0]
+    before, now = ((states[i].get("characters") or {}) for i in (index - 1, index))
+    return {str(i.get("entity_id")) for i in shots[index - 1].get("in_frame") or []
+            if (c := now.get(i.get("entity_id"))) and c.get("present", True) and c.get("zone")
+            and c["zone"] == (before.get(i.get("entity_id")) or {}).get("zone")}
 
 
 def _described(direction_doc: dict[str, Any] | None) -> dict[str, str]:
@@ -213,6 +234,52 @@ def names_of_items(direction_doc: dict[str, Any] | None, shot_id: str) -> list[s
     """What the things in somebody's hand in this shot are called, in the story's words and in staging's."""
     described = _described(direction_doc)
     return [n for p in _props_held(direction_doc, shot_id) for n in (described.get(p["id"]), p["description"]) if n]
+
+
+def _called(name: str) -> list[str]:
+    """``name`` and the other everyday words for the same thing: the script's "핸드폰" is the Direction's "휴대폰"."""
+    last = (name.split() or [""])[-1].strip(".,").lower()
+    same = next((words for words in rc4_shot_contract.CONCEPTS.values() if last in {w.lower() for w in words}), ())
+    return [name, *(w for w in same if len(w) > 1 and w.lower() != last)]
+
+
+def put_away(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None = None) -> list[dict[str, str]]:
+    """``[{id, name}]``: the things of this shot that staging rightly has in nobody's hand at the start, and that somebody
+    takes out during it. Nothing said so, and the request names what comes later too: her phone was in her hand before she
+    reached for it (shot 3-6, 2026-12-20). Not when the opening words name the thing: then it is there already.
+    ``said_names``: entity ID to what the script calls it (a Direction's own description may be a whole sentence)."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if not rc3_step4_words.has_words(shot):
+        return []
+    held, listed = {p["id"] for p in _props_held(direction_doc, shot_id)}, {str(a) for a in shot.get("asset_ids") or []}
+    does = [str(a.get("instruction") or "") for a in shot.get("acting") or [] if isinstance(a, dict)]
+    out = []
+    for key, described in _described(direction_doc).items():
+        name = str((said_names or {}).get(key) or described)
+        names = _called(name) if name else []
+        if key not in held and f"{rc3_step4_words.ITEM}{key}" in listed and any(_taken_out(act, names) for act in does) \
+                and not _says(str(shot.get("entry_state") or ""), names):
+            out.append({"id": key, "name": name})
+    return out
+
+
+def not_there(direction_doc: dict[str, Any] | None, shot_id: str, spec: dict[str, Any] | None,
+              said_names: dict[str, str] | None = None) -> set[str]:
+    """The asset IDs of things the Direction lists for a shot that nobody has there and none of its words name: the phone of
+    the next scene went as a picture into the dream before it (shot 1-4, 2026-12-20)."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if not spec or not rc3_step4_words.has_words(shot):
+        return set()
+    there = {str(p.get("entityId")) for p in spec.get("props") or []}
+    words = " ".join([*(str(shot.get(f) or "") for f in ("entry_state", "composition", "focus", "exit_state")),
+                      *(str(a.get("instruction") or "") for a in shot.get("acting") or [] if isinstance(a, dict))])
+    out = set()
+    for asset in shot.get("asset_ids") or []:
+        key = str(asset)[len(rc3_step4_words.ITEM):] if str(asset).startswith(rc3_step4_words.ITEM) else ""
+        name = str((said_names or {}).get(key) or "") if key else ""
+        if name and key not in there and not _says(words, _called(name)):
+            out.add(str(asset))
+    return out
 
 
 def taken_out_in(direction_doc: dict[str, Any] | None, shot_id: str, prop_id: str) -> bool:
@@ -255,13 +322,26 @@ def without_later(spec: dict[str, Any] | None, found: dict[str, list[dict[str, s
 def left_for_later(found: dict[str, list[dict[str, str]]]) -> str | None:
     """The keyframe request's line for what is not in the picture yet."""
     parts = [f"{p['name']}, and no part of them" for p in found["people"]] + [f"{i['name']} in a hand" for i in found["items"]]
-    return f"NOT IN THIS PICTURE YET (it comes in only after this moment, so do not draw it): {'; '.join(parts)}." if parts else None
+    lines = [f"NOT IN THIS PICTURE YET (it comes in only after this moment, so do not draw it): {'; '.join(parts)}."] if parts else []
+    lines += [WAITING.format(name=p["name"]) for p in found.get(WAITS) or []]
+    return "\n".join(lines) or None
 
 
 def whom_the_picture_left_out(frame: dict[str, Any] | None) -> list[str]:
     """The people this frame's current picture was asked to leave for later, by ID."""
     mark = (frame or {}).get(DRAWN_WITHOUT) or {}
     return [str(p) for p in mark.get("people") or []] if mark.get("imageKey") and mark["imageKey"] == (frame or {}).get("imageKey") else []
+
+
+def as_drawn(found: dict[str, list[dict[str, str]]], frame: dict[str, Any] | None) -> dict[str, list[dict[str, str]]]:
+    """``later``'s answer for the clip of a picture that is there: whom it was asked to leave out still comes in later, though
+    today's picture would show them waiting where they stood."""
+    left = set(whom_the_picture_left_out(frame))
+    out = [p for p in found.get(WAITS) or [] if p["id"] in left]
+    if not out:
+        return found
+    rest = [p for p in found[WAITS] if p["id"] not in left]
+    return {**{k: v for k, v in found.items() if k != WAITS}, "people": [*found["people"], *out], **({WAITS: rest} if rest else {})}
 
 
 def drawn_without(found: dict[str, list[dict[str, str]]], image_key: str) -> dict[str, Any]:
