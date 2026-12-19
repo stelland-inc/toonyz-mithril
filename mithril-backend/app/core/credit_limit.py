@@ -65,10 +65,9 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # ``FIRST_VIEWER_USD_PER_SECOND`` of the film. Re-tune from the ledger's ``rc4_first_viewer`` rows.
     "rc4_first_viewer": 0.20,
 }
-# 2026-12-20: one look at a drawn picture of a place (``rc3_room_check``), one Gemini 4 Neon call. Not measured: the same
-# model's close look at a keyframe was $0.03-0.17, $0.09 on average (demo of 2026-12-19). Re-tune from the ledger's
-# ``rc3_room_check`` rows.
-ROOM_CHECK_USD = 0.10
+# 2026-12-20: one look at a drawn picture of a place (``rc3_room_check``), one Gemini 4 Neon call: $0.050-0.079 in the first
+# five (demo stack, 16-19 questions each). Re-tune from the ledger's ``rc3_room_check`` rows.
+ROOM_CHECK_USD = 0.08
 # $3 for a million tokens of input, about 300 tokens a second, rounded up. The page shows the same (paidActions.ts).
 FIRST_VIEWER_USD_PER_SECOND = 0.001
 

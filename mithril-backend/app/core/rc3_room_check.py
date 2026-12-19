@@ -145,11 +145,15 @@ def questions(record: dict[str, Any], view_plan: dict[str, Any]) -> list[dict[st
         ask(STRAIGHT, entry, f"Does {thing} stand square to {wall}, its edges running along the lines of the room, and not turned at an angle to "
                              "that wall? A loose part of it, such as a chair, may stand another way.", "yes",
             f"Stand {thing} square to {wall}, its edges running along the lines of the room and not turned at an angle, as in image 1.")
+    aside = {entry["objectId"]: how["way"] for entry, how in fronts if how["way"] != "camera"}
     made = [(entry, str(entry.get("look") or "").strip(" .")) for it, entry, _ in here if _part(it["box"])[0] >= BIG]
     for entry, look in [m for m in made if m[1]][:MOST_LOOKS]:
         thing = wm._thing(entry["label"])
+        # A wardrobe seen from its side was said to lack its doors and handles (paid test of 2026-12-20): they are on its front.
+        turned = f" Its front is turned toward the {aside[entry['objectId']]} side of the picture: doors, drawers and handles " \
+                 "that are hard to see or missing from here are no mistake." if entry.get("objectId") in aside else ""
         ask(LOOK, entry, f"Is {thing} made as these words say: “{look[:200]}”? Answer no when a colour, a material, a shape or a number in them is plainly "
-                         "drawn another way; what the picture does not show is no mistake.", "yes", f"Draw {thing} as it is: {look[:200]}.", hard=False)
+                         "drawn another way; what the picture does not show is no mistake." + turned, "yes", f"Draw {thing} as it is: {look[:200]}.", hard=False)
 
     # Everything the draft shows, however little of it: a thing at the edge of the picture is no extra one.
     every = wm.view(stage, camera, {}, view_plan["doors"], posed.ASPECT, 0.0)["items"]

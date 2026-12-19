@@ -440,6 +440,13 @@ async def _look(record: dict[str, Any], entry: dict[str, Any], backgrounds: dict
         return image, posed.SAME
     own = medium_angle(backgrounds.get(entry["room"]) or {})
     if own and own.get("imageRef"):
+        mine = next((p for p in record.get("pictures") or [] if p["pictureId"] == entry["pictureId"]), None)
+        if mine and mine.get("imageRef") == own["imageRef"]:
+            # Drawn again, the place's main picture is this very one: as the look "from a different camera" it would hand on
+            # the mistakes it is drawn again for (a wardrobe turned the wrong way). The room's other view is another camera.
+            other = next((p["pictureId"] for p in record["pictures"] if p["room"] == entry["room"] and p["pictureId"] != entry["pictureId"]), None)
+            if image := await stored(other):
+                return image, posed.SAME
         return await download_image(own["imageRef"]), posed.SAME
     if entry["look"] and not same and (image := await stored(entry["look"])):
         return image, posed.NEXT

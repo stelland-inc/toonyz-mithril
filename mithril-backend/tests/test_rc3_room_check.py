@@ -62,6 +62,17 @@ def test_a_wardrobe_seen_from_its_side_must_show_its_plain_side():
     assert "square to the wall at the back" in of(asked, rc.STRAIGHT, "wardrobe")[0]["question"]
 
 
+def test_doors_that_cannot_be_seen_from_here_are_not_missed():
+    """The paid test of 2026-12-20: the wardrobe rightly showed its plain side, and was said to lack its two doors."""
+    hidden = "doors, drawers and handles that are hard to see or missing from here are no mistake"
+    for wall, way in (("W", "right"), ("E", "left"), ("N", None)):
+        _, asked = seen(a_room({**thing("wardrobe", wall, 0.5, 1.0, 0.6, 2.0), "look": "white, two doors with silver handles"},
+                               {**thing("bed", "W" if wall != "W" else "E", 0.8, 2.0, 1.2, 0.5), "look": "a low wooden bed"}))
+        (look,) = of(asked, rc.LOOK, "wardrobe")
+        assert (hidden in look["question"]) == bool(way) and (not way or f"turned toward the {way} side" in look["question"])
+        assert all(hidden not in q["question"] for q in of(asked, rc.LOOK, "bed"))
+
+
 def test_a_bed_is_asked_about_its_wall_and_has_no_front():
     _, asked = seen(a_room(thing("bed", "W", 0.8, 2.0, 1.2, 0.5)))
     assert of(asked, rc.STRAIGHT, "bed") and not of(asked, rc.FRONT, "bed")

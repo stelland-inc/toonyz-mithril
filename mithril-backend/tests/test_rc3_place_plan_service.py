@@ -434,6 +434,20 @@ def test_the_places_own_picture_is_the_look_of_the_first_one(at):
     assert at.drawn[0].images[1] == b"https://main.png" and at.drawn[1].images[1] == at.drawn[0].images[0]
 
 
+def test_a_picture_drawn_again_never_takes_its_look_from_itself(at):
+    """Drawn again because its wardrobe faced the wrong way, the room's main picture was handed the old one back as the look
+    "from a different camera", mistakes and all (2026-12-20). The room's other view is another camera."""
+    at.db.docs[f"{at.backgrounds}/b1"]["angles"] = [{"angle": "medium", "name": "medium", "imageRef": "https://main.png"}]
+    start()
+    work(at)
+    draw()
+    work(at)
+    own = {p["pictureId"]: p["imageRef"] for p in stored(at)["pictures"]}
+    draw(rooms=[HOME])
+    work(at)
+    assert [d.images[1] for d in at.drawn[4:]] == [own[f"{HOME}:back"].encode(), at.drawn[4].images[0]]
+
+
 def test_what_was_drawn_is_kept_when_the_work_stops(at, monkeypatch):
     start()
     work(at)
