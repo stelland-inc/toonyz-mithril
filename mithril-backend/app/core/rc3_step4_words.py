@@ -18,6 +18,7 @@ from typing import Any
 
 FIRST = ("entry_state", "composition")  # the fields that say what the picture shows
 ITEM = "ITEM:"
+_JOINED = re.compile(r"(?<=[가-힣]{2})(?:와|과)\s+|\s+(?:및|그리고|and|with)\s+|\s*[,&/+]\s*", re.I)  # one card for two things
 _OTHER_NAMES = {"번호판": ("호수판",), "그루터기": ("나무 밑동",)}  # one thing, two everyday words
 _TOUCH = re.compile(r"끌어안|껴안|안고 있|안겨|안긴|품에|업고|업혀|\b(?:hug(?:s|ging|ged)?|embrac\w+|in (?:his|her|their) arms)\b", re.I)
 _EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\s+(?:are\s+)?(?:closed|shut)\b|\bclosed eyes\b", re.I)
@@ -78,9 +79,10 @@ def _names(record: dict[str, Any]) -> list[tuple[str, str]]:
             if not key or not name:
                 continue
             whole.append((name, str(key)))
-            tail = name.split()[-1]
-            for word in (tail, *_OTHER_NAMES.get(tail, ())):
-                last.setdefault(word.lower(), set()).add(str(key))
+            parts = [x.strip() for x in _JOINED.split(name) if len(x.strip()) > 1]  # "책상과 의자": either word names it
+            for tail in dict.fromkeys([name.split()[-1], *(w for x in parts for w in (x, x.split()[-1]) if x != name)]):
+                for word in (tail, *_OTHER_NAMES.get(tail, ())):
+                    last.setdefault(word.lower(), set()).add(str(key))
     short = [(w, next(iter(ids))) for w, ids in last.items() if len(ids) == 1 and len(w) > 1]
     return [(_pattern(n), key) for n, key in sorted([*whole, *short], key=lambda x: -len(x[0]))]
 

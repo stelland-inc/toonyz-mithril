@@ -2725,6 +2725,27 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     return plan
 
 
+OUT_OF_SIGHT = 1.35  # times as wide a lens that does not hold a thing either: it is clearly out of the frame, not just past its edge
+
+
+def out_of_sight(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The furniture and fittings of the room in the picture that are clearly outside this frame, the biggest first."""
+    if not planned(record):
+        return []
+    room = in_doorway(record, plan) or plan["camera"]["room"]
+    cam, seen = plan["camera"], {it["id"] for it in plan["view"]["items"]}
+    wide = {**pose_of(cam), "hfov": min(120.0, cam["hfov"] * OUT_OF_SIGHT)}
+    out = []
+    for o in record.get("objects") or []:
+        if o.get("room") != room or o["objectId"] in seen or o.get("doorOf") or not o.get("label"):
+            continue
+        z = o.get("z") or [0.0, 1.0]
+        if screen_box(wide, _box_points(o["box"], z, o.get("corners")), plan.get("aspect") or 16 / 9) is None:
+            x0, y0, x1, y1 = o["box"]
+            out.append((-(max(x1 - x0, y1 - y0) * max(float(z[1]) - float(z[0]), 0.1)), o))
+    return [o for _, o in sorted(out, key=lambda x: (x[0], x[1]["objectId"]))]
+
+
 def lying_seen(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
     """How each person lying down in this frame lies, as this camera sees it: ``{"entityId", "name", "id", "label": the bed,
     "end": where in the depth of the picture the head is ("far", "near", "left", "right"), "wall": the side of the bed
@@ -2951,6 +2972,16 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
                    else "Is there any door or window in the picture?", "no",
                    f"Draw no door or window other than the {', the '.join(names)}." if names
                    else "Draw no door and no window: none is in view here."))
+    # A place's own things drawn where they are not: a table with the kitchen's sink stood beside the bed (shot 2-1, drawn
+    # 2026-12-19), and nothing asked about it.
+    away = [f"the {o['label']}" for o in out_of_sight(record, plan) if o.get("category") not in ("window", "light", "small")
+            and max(o["box"][2] - o["box"][0], o["box"][3] - o["box"][1]) >= 0.5][:4]
+    if away:
+        things = " or ".join([", ".join(away[:-1]), away[-1]] if len(away) > 1 else away)
+        like = "one of them, or that mixes them" if len(away) > 1 else "it"
+        out.append(ask(f"Does any part of {things} show in the picture? Count a thing that looks like {like}; not what a person "
+                       "holds.", "no",
+                       f"Draw nothing like {things}: the camera does not see that part of the room; only bare floor and wall there."))
     # Numbers and labels drawn beside things, as on a diagram: the lettering question asks about captions and bubbles only.
     out.append(ask("Is there any number, arrow or label drawn over the picture, as on a diagram?", "no",
                    "Draw the scene only: no number, arrow or label beside anything."))

@@ -633,6 +633,8 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
     gone = list(dict.fromkeys([*hidden, *((plan.get("behind") or []) if cam["room"] in whole else [])]))
     if told is not None:
         gone = [g for g in gone if g not in shown]
+    # what a picture sent with this shows of this room and this camera does not
+    gone += [o["label"] for o in wm.out_of_sight(record, plan) if o["objectId"] in pictured and o["label"] not in gone]
     if gone:
         out.append(f"- In the room's picture but out of sight from here, so not drawn: {', '.join(gone)}.")
     for room_id in plan["references"]["missing"]:
@@ -762,7 +764,8 @@ def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dic
     seen = {it["id"] for it in plan["view"]["items"]}
     entered = wm.in_doorway(record, plan)
     things = [*((o["objectId"], o) for o in record.get("objects") or []), *((o["openingId"], o) for o in record.get("openings") or [])]
-    wanted = rc3_step4_words.named(words, record)
+    # what the focus names counts too: "the desk beside the bed, shown as the camera draws back" was drawn at once (shot 2-1)
+    wanted = {**rc3_step4_words.named({"entry_state": (words or {}).get("focus")}, record), **rc3_step4_words.named(words, record)}
     return [wm._the(str(o.get("label") or key)) for key, o in things
             if key in wanted and key not in seen and not (entered and o.get("openingId"))]
 

@@ -9,7 +9,7 @@ import random
 
 import pytest
 
-from app.core import rc3_frame_prompt, rc3_world_guide
+from app.core import rc3_frame_prompt, rc3_step4_words, rc3_world_guide
 from app.core import rc3_world_model as wm
 from app.services import rc3_world_model as service
 
@@ -165,6 +165,54 @@ def test_a_place_nobody_planned_is_as_it_was():
     placed, _ = wm.place_people(record, _shot()["people"])
     assert (placed["MOA"]["x"], placed["MOA"]["y"]) == (0.5, 4.0)
     assert wm.lying_seen(record, wm.shot_plan(record, _shot(), WIDE, None)) == []
+
+
+# --- what the room has and this camera does not see ------------------------------------------------------------------------
+
+
+def _with_a_desk():
+    """A desk and a low shelf behind a camera that looks down at the bed."""
+    record = _bedroom((0.0, 2.8, 1.0, 4.8), window=(1.2, 4.95, 2.8, 5.0))
+    for key, label, ko, box in (("desk", "Walnut Table and Stool", "탁자와 걸상", [0.0, 0.5, 0.7, 1.7]),
+                                ("shelf", "Low Shelf", "낮은 선반", [3.6, 0.2, 4.0, 1.4])):
+        record["objects"].append({"objectId": key, "label": label, "labelKo": ko, "room": "BED", "box": box, "z": [0.0, 0.8],
+                                  "category": "furniture"})
+    return record
+
+
+def test_what_is_out_of_sight_is_said_where_a_picture_shows_it_and_always_asked_about():
+    record = _with_a_desk()
+    plan = wm.shot_plan(record, _shot(), WIDE, None)
+    assert [o["objectId"] for o in wm.out_of_sight(record, plan)][:2] == ["desk", "shelf"]
+    text = "\n".join(rc3_frame_prompt.place_lines(record, plan, {"desk"}, set()))
+    assert "out of sight from here, so not drawn: Walnut Table and Stool." in text and "Low Shelf" not in text
+    asked = [q for q in plan["questions"] if "Does any part of" in q["question"]]
+    assert len(asked) == 1 and "the Walnut Table and Stool or the Low Shelf" in asked[0]["question"] and asked[0]["expect"] == "no"
+
+
+def test_nothing_in_the_frame_or_just_past_its_edge_is_called_out_of_sight():
+    record = _with_a_desk()
+    wide = wm.shot_plan(record, {**_shot("WS", "eye"), "people": [{"entityId": "MOA", "name": "Moa", "zone": "z_bed", "posture": "standing"}]},
+                        WIDE, None)
+    away, seen = {o["objectId"] for o in wm.out_of_sight(record, wide)}, {it["id"] for it in wide["view"]["items"]}
+    assert not away & seen
+    near = {**wide, "camera": {**wide["camera"], "hfov": wide["camera"]["hfov"] / wm.OUT_OF_SIGHT}}
+    assert not {o["objectId"] for o in wm.out_of_sight(record, near)} & seen
+
+
+@pytest.mark.parametrize(("words", "named"), [("침대 옆 탁자 위에 컵이 있다.", {"desk", "bed"}), ("걸상이 쓰러져 있다.", {"desk"}),
+                                              ("탁자와 걸상이 보인다.", {"desk"}), ("He leans on the table.", {"desk"}),
+                                              ("과자를 먹는다.", set())])
+def test_either_word_of_a_card_for_two_things_names_it(words, named):
+    assert set(rc3_step4_words.named({"entry_state": words}, _with_a_desk())) == named
+
+
+def test_what_only_the_focus_names_and_the_camera_does_not_see_is_left_out():
+    record = _with_a_desk()
+    plan = wm.shot_plan(record, _shot(), WIDE, None)
+    words = {"entry_state": "모아가 침대에 누워 있다.", "composition": "", "focus": "뒤로 물러나며 침대 옆 탁자를 담아낸다."}
+    assert rc3_frame_prompt.unseen_names(words, record, plan) == ["Walnut Table and Stool"] or \
+        rc3_frame_prompt.unseen_names(words, record, plan) == ["the Walnut Table and Stool"]
 
 
 # --- the side of an open door -------------------------------------------------------------------------------------------
