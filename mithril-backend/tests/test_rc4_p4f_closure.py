@@ -61,6 +61,10 @@ MONITORING, ORCHESTRATION, OTHER = "monitoring (S0, F2)", "orchestration (P4-C)"
 # Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md): an advice-only view. State comes from the dispatched walk and entry
 # alone; staging's events are read only to say who did what, less the ones the engine held back (its own review items).
 PLANNING = "planning (Step 4 blocking)"
+# One truth per shot (2026-12-19): the approved words put on the loaded scene before anything else reads it, and what they
+# still disagree on. State comes from the dispatched walk alone; staging's events are read only to find the one that opens a
+# door. A scene that cannot be walked is left exactly as it is, so the reader after it fails closed as before.
+AGREEMENT = "the loaded scene (one truth per shot)"
 C, W = "app/core/", "app/workers/handlers/"
 
 # Every discovered function: (class, how it reaches v2 state, why). ``how`` for a v2 reader: "self" (the stamp check and
@@ -284,6 +288,17 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "the scene graph's names, then prompt_findings"),
     "app/services/rc4_cast_gate.py::shots": (CONSUMER, None, "_spec, per shot (G1a: the people-only check)"),
     "app/services/rc4_cast_gate.py::prompt_sources": (CONSUMER, None, "_spec, per shot (which objects a picture is made of)"),
+    **{C + f"rc4_shot_agreement.py::{n}": (AGREEMENT, None, why) for n, why in {
+        "agreed": "walk, dispatched: who is there and how the door stands when each shot opens",
+        "findings": "walk, dispatched", "_door_at": "walk, dispatched: the scene walked again with the door opened",
+        "_frame_of": "in_frame, and the walked state it is given", "_opened": "the event that opens the door",
+        "_with_door": "that event, marked as done when the shot opens", "people_of": "names_for_shot, dispatched",
+        "loaded": "agreed", "summary": "agreed and findings"}.items()},
+    C + "rc4_card_needed.py::findings": (AGREEMENT, None, "walk, dispatched: who holds and wears what, who lies down"),
+    C + "rc4_unseen_face.py::hidden": (AGREEMENT, None, "names_for_shot, dispatched, and people_of"),
+    "app/services/rc4_shot_agreement.py::check": (CONSUMER, None, "the core's summary"),
+    "app/services/rc4_shot_agreement.py::after_direction": (CONSUMER, None, "check"),
+    "app/services/rc4_shot_agreement.py::before_approval": (CONSUMER, None, "check"),
     C + "rc3_camera_side.py::with_stands": (CONSUMER, None, "shot_inputs, dispatched (which zone a door's side is)"),
     "app/services/rc4_cast_gate.py::_spec": (CONSUMER, None, "shot_spec, dispatched (who staging has in the shot)"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
@@ -566,6 +581,14 @@ def test_planning_functions_read_state_through_the_dispatched_functions_only(fou
             e = found[key]
             assert not e.sg & V1_ONLY and "entry" not in e.raw, key
             assert e.sg & DISPATCHED <= {"walk", "initial_state"}, key
+
+
+def test_the_agreement_reads_state_through_the_dispatched_functions_only(found):
+    keys = [k for k, (c, _how, _why) in CLASSIFICATION.items() if c == AGREEMENT]
+    assert keys
+    for key in keys:
+        assert not found[key].sg & V1_ONLY and "entry" not in found[key].raw, key
+        assert found[key].sg & DISPATCHED <= {"walk", "names_for_shot"}, key
 
 
 def test_other_namespace_functions_touch_no_scene_graph(found):

@@ -1,0 +1,472 @@
+"""One truth for each shot: the approved Direction (story check of 2026-12-19, cause 1; ``rc4_shot_agreement_enabled``).
+
+The Direction's words, staging's scene graph and the storyboard's text were written by three model calls, and where they
+differed nothing decided: the words had a woman large in the left foreground while staging left her out of the picture, the
+words had a door wide open while staging started the shot with it closed, the words put a man on the left and staging put him
+on the right. The picture was then asked for in both.
+
+``agreed`` puts what the words plainly say onto the loaded scene graphs (never stored; every reader of the scene then sees
+one shot): who is in the picture, on which side of it and how near, and a door that stands open in the first picture.
+``findings`` is what still differs afterwards, which Step 4 shows and which keeps the Direction from being approved without
+a reason.
+
+Sure cases only. A name two people share is read with its qualifier ("the present-day", "young"), and without one it says
+nothing about either. Words that say something is out of the picture never put it in. Staging stays as it is wherever the
+words are silent.
+
+Pure: no I/O, no settings, no model call.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.core import (
+    rc3_camera_side,
+    rc3_key_shots,
+    rc3_step4_words,
+    rc4_card_needed,
+    rc4_frame_words,
+)
+from app.core import rc3_scene_graph as sg
+from app.core import rc3_step45_consistency as consistency
+
+SCHEMA = "rc4.shot_agreement.v1"
+PREFIX = "AGREE:"  # ``AGREE:<code>:<shot>`` in a Direction's ``checkErrors``
+PERSON_NOT_THERE = "PERSON_NOT_THERE"  # the words have somebody in the picture whom the staged scene does not have there
+DOOR_STATE = "DOOR_STATE"  # the words have the door open and the scene closed at the first picture, or the reverse
+CAMERA_SIDE = "CAMERA_SIDE"  # the words put the camera on both sides of a door
+CODES = (PERSON_NOT_THERE, DOOR_STATE, CAMERA_SIDE, rc4_card_needed.ITEM_NO_CARD, rc4_card_needed.OUTFIT_UNFIT)
+AT_CUT = "at_cut"  # on a staged event: it has happened when the shot's first picture is taken (``rc3_state_v2``)
+DOOR_AT_START = "door_at_start"  # on a staged shot: {door: "ajar"}, part open in the first picture, then opened by the shot
+
+_YOUNG = re.compile(r"\b(?:young|little|child(?:hood)?|kid|preteen|teen|boy|girl|baby|toddler)\b|어린|꼬마|어릴|아기", re.I)
+_YOUNG_BEFORE = re.compile(r"(?:어린|꼬마|어릴\s*적|어린\s*시절(?:의)?|소녀|소년|과거(?:의)?|\b(?:young|little|child|the\s+child))\s*$", re.I)
+_GROWN_BEFORE = re.compile(r"(?:현재(?:의)?|지금(?:의)?|어른(?:이\s*된)?|다\s*자란|성인(?:이\s*된)?|\b(?:present[- ]day|adult|grown(?:[- ]up)?|older|present))\s*$", re.I)
+# What a name is in its sentence. Only whom the sentence is about, whose figure it describes, or whom it places, is placed by
+# it; somebody looked at, talked to or held is not.
+_SUBJECT = re.compile(r"^\s?(?:님|씨)?(?:이|가|은|는|도|만)(?![가-힣])")
+_FIGURE = re.compile(r"^(?:의|'s)\s+(?:[^\s.。,]+\s+){0,4}?(?:얼굴|옆얼굴|앞모습|옆모습|뒷모습|모습|전신|상반신|하반신|상체|어깨|뒤통수|등|가슴|가슴팍|머리|실루엣|"
+                     r"표정|입술|눈|눈동자|몸|face|profile|figure|silhouette|shoulders?|back|head|body|eyes|upper body|expression)(?![가-힣A-Za-z]{3})", re.I)
+_PLACED = re.compile(r"^(?:을|를)\s*(?:,|(?:[^\s.。,]+\s+){0,3}?(?:배치|두고|두어|둔|둬|놓|담|세우|세워|앉히|앉혀|잡|포착|보여|채우|채워))")
+_ENDS = re.compile(r"^\s*(?:[.。,;)]|$)")
+_WITH = re.compile(r"^\s*(?:와|과|랑|하고|,|and|&)\s*")
+_EN_OBJECT = re.compile(r"\b(?:at|to|toward|towards|for|past|from|behind|beside|over|of|facing|watch(?:es|ing)?|see(?:s|ing)?|hug(?:s|ging)?|"
+                        r"hold(?:s|ing)?|meet(?:s|ing)?|with|by|near|against|follow(?:s|ing)?)\s+(?:the\s+)?(?:[\w-]+\s+)?$", re.I)
+_ALONE = re.compile(r"단독|싱글\s*(?:샷|숏|쇼트)|원\s*(?:샷|숏|쇼트)|혼자만|\b(?:single|one[- ]shot|solo|alone in (?:the )?frame)\b", re.I)
+_GROUP = re.compile(r"두\s*(?:아이|사람|남녀|소년|소녀|인물)|아이들|\bboth\s+(?:children|people|of them)\b|\b(?:the\s+)?two\s+(?:children|people|kids)\b", re.I)
+_OUT = re.compile(r"(?:화면|프레임|카메라|시야)\s*(?:밖|바깥)|보이지\s*않|빠져\s*있|목소리만|\boff[- ]?screen\b|\bout of (?:frame|shot|view)\b|"
+                  r"\bnot (?:seen|shown|visible)\b", re.I)
+_FRAMED_OUT_PART = re.compile(r"(?:얼굴|머리|눈|다리|발|하반신|상반신|손)[은는이가을를의]?[^.。,]{0,16}?(?:화면|프레임)[^.。,]{0,6}?(?:밖|바깥|위|상단)", re.I)
+_SIDE = re.compile(r"(?:(?:화면|프레임)(?:의)?\s*)?(?:(?P<ko_before>전경|중경|후경|배경)(?:의)?\s+)?(?P<ko>왼쪽|왼편|좌측|오른쪽|오른편|우측|중앙|가운데|한가운데)(?P<ko_depth>\s*(?:의\s*)?"
+                   r"(?:앞쪽|앞|전경|뒤쪽|뒤|후경|배경|중경|안쪽|바깥))?|"
+                   r"\b(?:on|at|in)\s+the\s+(?:(?P<en_depth>foreground|background)\s+)?(?P<en>left|right|cent(?:er|re)|middle)\b", re.I)
+_THING_SIDE = re.compile(r"^\s*(?:벽|가장자리|문틀|어깨|손|팔|발|볼|뺨|귀|눈|다리|무릎|허리|으로\s*(?:향|돌|몸|고개|시선)|을\s|를\s|에서\s*(?:왼쪽|오른쪽))|"
+                         r"^\s*(?:wall|edge|shoulder|hand|arm|foot|side of (?:his|her|the (?!frame|screen|picture)))", re.I)
+# Before a side: the side of the picture ("화면 왼쪽", "전경 왼쪽", "나린은 왼쪽에"), or of a thing in it ("가슴 중앙", "문의 왼쪽").
+_OF_THE_PICTURE = re.compile(r"(?:^|[\s.,;:(]|화면\s?|프레임\s?|(?:전경|중경|후경|배경|구도|앵글|샷|숏|쇼트|클로즈업)(?:으로|로|에|의)?\s|[가-힣](?:은|는|이|가|을|를|에|에서|로|고|며|면|게|해)\s)$")
+_SIDES = {"왼쪽": "left", "왼편": "left", "좌측": "left", "오른쪽": "right", "오른편": "right", "우측": "right",
+          "중앙": "center", "가운데": "center", "한가운데": "center", "left": "left", "right": "right", "center": "center",
+          "centre": "center", "middle": "center"}
+_DEPTHS = (("fore", re.compile(r"앞|전경|foreground", re.I)), ("back", re.compile(r"뒤|후경|배경|background", re.I)),
+           ("mid", re.compile(r"중경")))
+_CLAUSE = re.compile(r"(?<=[.!?。,;])\s+|(?<=고)\s+(?=(?:화면|프레임|왼|오른|중앙)|$)|\n+")
+_AJAR = re.compile(r"반쯤|조금|살짝|빼꼼|틈|\bajar\b|\bhalf[- ]open\b|\bslightly\b|\bcracked\b", re.I)
+
+
+# --- whom the words name ----------------------------------------------------------------------------------------------
+
+
+def people_of(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None) -> dict[str, dict[str, Any]]:
+    """``{entity ID: {"names", "young", "shared"}}`` of everybody in the shot's staged scene. ``shared``: another of them has
+    the same name, so only a qualifier tells who is meant."""
+    english = sg.names_for_shot(direction_doc, shot_id) or {}
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id) or {}
+    cast = {str(a.get("actor_ref")) for a in shot.get("acting") or [] if isinstance(a, dict)}
+    cast |= {str(a)[5:] for a in shot.get("asset_ids") or [] if str(a).startswith("CHAR:")}
+    out: dict[str, dict[str, Any]] = {}
+    for key, name in english.items():
+        own = [n for n in ((said_names or {}).get(key), name) if n]
+        out[key] = {"names": own, "cast": key in cast, "young": bool(_YOUNG.search(" ".join([str(name), str((said_names or {}).get(key) or "")])))}
+    for key, person in out.items():
+        mine = {_bare(n) for n in person["names"]}
+        person["shared"] = [k for k, other in out.items() if k != key and mine & {_bare(n) for n in other["names"]}]
+    return out
+
+
+def _bare(name: str) -> str:
+    return re.sub(r"^(?:young|little|old|older|the)\s+", "", name.strip(), flags=re.I).lower()
+
+
+def _spellings(name: str) -> list[str]:
+    """A name and its last word ("꿈속 남자아이": "남자아이"), and a Korean full name without its family name."""
+    words = name.split()
+    out = [name, *([words[-1]] if len(words) > 1 and len(words[-1]) > 1 and re.search(r"[가-힣]", name) else [])]
+    if re.fullmatch(r"[가-힣]{3}", name):
+        out.append(name[1:])
+    return out
+
+
+def mentions(text: str, people: dict[str, dict[str, Any]]) -> list[tuple[int, int, str]]:
+    """``[(start, end, entity ID)]`` in order, each place of the text read once, the longest name first."""
+    found: list[tuple[int, int, str]] = []
+    taken = [False] * len(text)
+    names = sorted(((s, key) for key, p in people.items() for n in p["names"] for s in _spellings(n)), key=lambda x: -len(x[0]))
+    for spelling, key in names:
+        body = re.escape(spelling) if re.search(r"[가-힣]", spelling) else rf"(?<![A-Za-z]){re.escape(spelling)}(?![A-Za-z])"
+        for m in re.finditer(body, text, re.I):
+            if any(taken[m.start():m.end()]):
+                continue
+            who = _which(text, m.start(), key, people)
+            taken[m.start():m.end()] = [True] * (m.end() - m.start())
+            if who:
+                found.append((m.start(), m.end(), who))
+    return sorted(found)
+
+
+def _which(text: str, start: int, key: str, people: dict[str, dict[str, Any]]) -> str | None:
+    """The one person a name at ``start`` means. A shared name needs its qualifier, unless the shot has only one of them."""
+    group = [key, *people[key]["shared"]]
+    if len(group) == 1:
+        return key
+    young, grown = [k for k in group if people[k]["young"]], [k for k in group if not people[k]["young"]]
+    before = text[max(0, start - 14):start]
+    if _YOUNG_BEFORE.search(before):
+        return young[0] if len(young) == 1 else None
+    if _GROWN_BEFORE.search(before):
+        return grown[0] if len(grown) == 1 else None
+    cast = [k for k in group if people[k]["cast"]]
+    return cast[0] if len(cast) == 1 else None  # one person in two states, of whom the shot has one ("Mira", now blind)
+
+
+def _settled(text: str, people: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """``people`` with a shared name that the shot qualifies one way only ("the present-day Narin ... Narin reaches out")
+    read as that person."""
+    meant = {who for _, _, who in mentions(text, people) if people[who]["shared"]}
+    out = dict(people)
+    for who in meant:
+        if not meant & set(people[who]["shared"]):
+            for other in people[who]["shared"]:
+                out[other] = {**out[other], "shared": [k for k in out[other]["shared"] if k != who], "names": [
+                    n for n in out[other]["names"] if n.strip().lower() != _bare(n)]}
+            out[who] = {**out[who], "shared": []}
+    return out
+
+
+# --- what the words say of the picture ----------------------------------------------------------------------------------
+
+
+def _clauses(text: Any) -> list[str]:
+    return [c for c in _CLAUSE.split(str(text or "")) if c and c.strip()]
+
+
+def _left_out(clause: str) -> bool:
+    """Whether the clause says somebody is out of the picture, and not only their head or their feet."""
+    return bool(_OUT.search(clause)) and not _FRAMED_OUT_PART.search(clause)
+
+
+def placed(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """``{entity ID: {"screen", "depth"}}``: where in the picture the composition (then the first words) puts each person.
+    The first thing said of somebody counts; a side goes with the next person it can mean, else with the one before it."""
+    out: dict[str, dict[str, str]] = {}
+    for field in ("composition", "entry_state"):
+        for clause in _clauses(shot.get(field)):
+            if _left_out(clause):
+                continue
+            names = [(s, e, k) for s, e, k in mentions(clause, people)]
+            groups = [(m.start(), m.end()) for m in _GROUP.finditer(clause)]
+            sides = [m for m in _SIDE.finditer(clause) if not _THING_SIDE.match(clause[m.end():]) and _of_the_picture(clause, m)]
+            placed_here = [(s, e, k) for s, e, k in names if _is_placed(clause, s, e, names)]
+            for i, m in enumerate(sides):
+                until = sides[i + 1].start() if i + 1 < len(sides) else len(clause)
+                side = _SIDES[(m.group("ko") or m.group("en")).lower()]
+                depth = next((d for d, p in _DEPTHS if p.search(m.group("ko_before") or m.group("ko_depth") or m.group("en_depth") or "")), "")
+                after = [(s, e, k) for s, e, k in placed_here if m.end() <= s < until]
+                group = next((g for g in groups if m.end() <= g[0] < until), None)
+                before = [(s, e, k) for s, e, k in placed_here if s < m.start() and m.start() - e <= 12]
+                if group and (not after or group[0] < after[0][0]):
+                    for k in people:
+                        out.setdefault(k, {"screen": side, "depth": depth, "group": "yes"})
+                elif after:
+                    _say(out, after[0][2], side, depth)
+                elif before and (i == 0 or sides[i - 1].end() <= before[-1][0]):
+                    _say(out, before[-1][2], side, depth)
+    return out
+
+
+def _of_the_picture(clause: str, m: re.Match[str]) -> bool:
+    """Whether a side is a side of the picture, and not of something in it."""
+    if m.group("en"):
+        return True
+    if re.match(r"(?:화면|프레임)", m.group(0)) or m.group("ko_before"):
+        return True
+    if re.search(r"(?:화면|프레임|구도|투\s*샷|클로즈업)", clause[:m.start()][-6:]):
+        return True
+    return bool(_OF_THE_PICTURE.search(clause[:m.start()][-8:])) and not re.search(r"[가-힣]\s$", clause[:m.start()][-2:]) or \
+        bool(re.search(r"(?:은|는|이|가|을|를|에|에서|로|고|며|면|게|해)\s$", clause[:m.start()][-4:]))
+
+
+def _is_placed(clause: str, start: int, end: int, names: list[tuple[int, int, str]]) -> bool:
+    """Whether the sentence is about the person named at ``start``, describes their figure, or puts them somewhere."""
+    rest = clause[end:]
+    if not re.search(r"[가-힣]", clause[start:end]):
+        if _EN_OBJECT.search(clause[:start]):
+            return False
+        return True
+    if _SUBJECT.match(rest) or _FIGURE.match(rest) or _PLACED.match(rest) or _ENDS.match(rest):
+        return True
+    joined = _WITH.match(rest)
+    if joined:
+        following = next(((s, e) for s, e, _ in names if 0 <= s - (end + joined.end()) <= 12), None)
+        return bool(following) and _is_placed(clause, *following, names)
+    return False
+
+
+def _say(out: dict[str, dict[str, str]], who: str, side: str, depth: str) -> None:
+    if who not in out or out[who].get("group"):
+        out[who] = {"screen": side, "depth": depth}
+    elif depth and not out[who]["depth"] and out[who]["screen"] == side:
+        out[who] = {"screen": side, "depth": depth}
+
+
+def shown(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> tuple[set[str], set[str], bool]:
+    """``(in the picture, named anywhere in the shot, whether a group word is used)``. In the picture: whom the first words
+    are about, or whom the composition is about while they also act in the shot; nobody is put beside somebody whom the
+    composition has alone."""
+    acts = {str(a.get("actor_ref")) for a in shot.get("acting") or [] if isinstance(a, dict)}
+    first, framed, anywhere = set(), set(), set()
+    group = False
+    for field in ("entry_state", "composition", "focus", "exit_state"):
+        for clause in _clauses(shot.get(field)):
+            names = mentions(clause, people)
+            anywhere |= {k for _, _, k in names}
+            group = group or bool(_GROUP.search(clause))
+            if _left_out(clause) or field not in ("entry_state", "composition"):
+                continue
+            who = {k for s, e, k in names if _is_placed(clause, s, e, names)}
+            if field == "entry_state":
+                first |= who
+            else:
+                framed |= who
+    for a in shot.get("acting") or []:
+        if isinstance(a, dict):
+            anywhere |= {k for _, _, k in mentions(str(a.get("instruction") or ""), people)}
+    if _ALONE.search(str(shot.get("composition") or "")) and len(framed) == 1:
+        return framed, anywhere | (acts & set(people)), False
+    return first | (framed & acts), anywhere | (acts & set(people)), group
+
+
+# --- one shot ------------------------------------------------------------------------------------------------------------
+
+
+def _all_words(shot: dict[str, Any]) -> str:
+    return "\n".join([*(str(shot.get(f) or "") for f in ("entry_state", "composition", "focus", "exit_state")),
+                      *(str(a.get("instruction") or "") for a in shot.get("acting") or [] if isinstance(a, dict))])
+
+
+def _frame_of(shot: dict[str, Any], staged: dict[str, Any], state: dict[str, Any],
+              people: dict[str, dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """``(in_frame as the words have it, what changed, who they want that the scene does not have there)``."""
+    people = _settled(_all_words(shot), people)
+    wanted, named, group = shown(shot, people)
+    where = placed(shot, people)
+    characters = state.get("characters") or {}
+    present = {k for k, c in characters.items() if c.get("present", True) and c.get("zone")}
+    before = [dict(i) for i in staged.get("in_frame") or []]
+    ids = [i.get("entity_id") for i in before]
+    changed: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
+    for item in before:
+        who = item.get("entity_id")
+        others = [i for i in ids if i != who]
+        if who in people and who not in named and not group and any(o in wanted for o in others):
+            changed.append({"what": "left_out", "who": who})
+            continue
+        out.append(item)
+    missing = [k for k in people if k in wanted and k not in ids]
+    for who in missing:
+        if who in present:
+            out.append({"entity_id": who, "depth": "mid", "screen": "center"})
+            changed.append({"what": "put_in", "who": who})
+    crowd = [i for i in out if (where.get(i.get("entity_id")) or {}).get("group")
+             and (where.get(i.get("entity_id")) or {}).get("screen") in ("left", "right")]
+    sided = {k for k, w in where.items() if w["screen"] != "center"}
+    for item in out:
+        said = where.get(item.get("entity_id"))
+        if not said or (said["screen"] == "center" and len(out) > 1 and not said.get("group")
+                        and not sided & {i.get("entity_id") for i in out if i is not item}):
+            continue  # "in the middle" beside somebody whose side is not said: both may be there, so staging's sides stay
+        new = {"screen": said["screen"], **({"depth": said["depth"]} if said["depth"] else {})}
+        if said.get("group"):
+            if len(crowd) != 2 or len(out) < 3:
+                continue  # a group on one side says something only beside somebody else
+            outer = max(crowd, key=lambda i: ({"left": 0, "center": 1, "right": 2}.get(str(i.get("screen")), 1)) *
+                        (1 if said["screen"] == "right" else -1))
+            new["screen"] = said["screen"] if item is outer else "center"
+        old = {k: item.get(k) for k in new}
+        if old != new:
+            item.update(new)
+            if not any(c["who"] == item["entity_id"] and c["what"] == "put_in" for c in changed):
+                changed.append({"what": "moved", "who": item["entity_id"], "from": old, "to": new})
+    if len({i.get("screen") for i in out}) < len(out) == 2 and out[0].get("screen") == out[1].get("screen") \
+            and any(c["what"] in ("moved", "put_in") for c in changed) and out[0].get("screen") != "center":
+        return before, [], [k for k in missing if k not in present]  # two on one side: not read surely
+    return out, changed, [k for k in missing if k not in present]
+
+
+def _opened(shot: dict[str, Any], staged: dict[str, Any], state: dict[str, Any]) -> tuple[int, str] | None:
+    """``(event index, position)`` of the one door the shot's first words have open while staging opens it only during the
+    shot. Only its first physical event, so nothing else of the scene moves; None for anything less sure."""
+    entry = str(shot.get("entry_state") or "")
+    if not rc3_step4_words._OPENS.search(entry) or rc3_step4_words._SHUT.search(entry):
+        return None
+    events = staged.get("events") or []
+    doors = state.get("openings") or {}
+    opens = [i for i, e in enumerate(events) if e.get("verb") == "open" and e.get("target") in doors]
+    if len(opens) != 1 or str(doors.get(events[opens[0]]["target"]) or "") != "closed":
+        return None
+    if any(e.get("verb") not in ("reblock", "change_outfit") for e in events[:opens[0]]):
+        return None
+    return opens[0], "ajar" if _AJAR.search(entry) else "open"
+
+
+def _with_door(staged: dict[str, Any], index: int, position: str) -> dict[str, Any]:
+    if position == "ajar":
+        return {**staged, DOOR_AT_START: {staged["events"][index]["target"]: "ajar"}}
+    return {**staged, "events": [{**e, AT_CUT: True} if i == index else e for i, e in enumerate(staged["events"])]}
+
+
+def _door_at(graph: dict[str, Any], shots: list[dict[str, Any]], index: int, door: str) -> str | None:
+    """Where the walk of these shots has the door at the start of one of them (None: they cannot be walked)."""
+    try:
+        state = sg.walk({**graph, "scene": {**sg._scene(graph), "shots": shots}})[0][index]
+    except Exception:  # noqa: BLE001 - the scene then stays as staged
+        return None
+    return str((state.get("openings") or {}).get(door) or "")
+
+
+def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """The loaded Direction whose scene graphs say what its words say (a copy along the changed path; never stored), with
+    ``shotAgreement``: ``{shot_id: [what was changed]}``. The document itself when they agree already, and for a Direction
+    whose staging is not its own (``graph_is_current``)."""
+    if not isinstance(direction_doc, dict) or "shotAgreement" in direction_doc or not sg.graph_is_current(direction_doc):
+        return direction_doc
+    record: dict[str, list[dict[str, Any]]] = {}
+    graphs = dict(direction_doc.get("sceneGraphs") or {})
+    for key, entry in graphs.items():
+        graph = (entry or {}).get("graph")
+        if not graph or entry.get("error"):
+            continue
+        shots = list(sg._scene(graph).get("shots") or [])
+        try:
+            states = sg.walk(graph)[0]
+        except Exception:  # noqa: BLE001 - a scene nobody could walk is left as it is; its own errors say so
+            continue
+        new_shots, touched = [], False
+        for staged, state in zip(shots, states, strict=False):
+            shot_id = str(staged.get("shot_id"))
+            shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+            if not rc3_step4_words.has_words(shot):
+                new_shots.append(staged)
+                continue
+            frame, changes, _ = _frame_of(shot, staged, state, people_of(direction_doc, shot_id, said_names))
+            new = {**staged, "in_frame": frame} if changes else staged
+            door = _opened(shot, staged, state)
+            if door:
+                opened = _with_door(new, *door)
+                target = staged["events"][door[0]]["target"]
+                if _door_at(graph, [*new_shots, opened, *shots[len(new_shots) + 1:]], len(new_shots), target) == door[1]:
+                    new, changes = opened, [*changes, {"what": "door_open", "door": target, "to": door[1]}]
+            if changes:
+                record[shot_id], touched = changes, True
+            new_shots.append(new)
+        if touched:
+            graphs[key] = {**entry, "graph": {**graph, "scene": {**sg._scene(graph), "shots": new_shots}}}
+    return {**direction_doc, "sceneGraphs": graphs, "shotAgreement": record} if record else direction_doc
+
+
+def loaded(direction_doc: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None,
+           said_names: dict[str, str] | None) -> dict[str, Any] | None:
+    """The Direction every step after Step 4 reads: a person's edits of the shown words, then ``agreed``."""
+    return agreed(rc4_frame_words.with_edits(direction_doc, storyboard_doc), said_names)
+
+
+def enabled(settings: Any) -> bool:
+    """Where the words win, the place plan draws the rest; without it the keyframe is asked for in the storyboard's text."""
+    return bool(settings.rc4_shot_agreement_enabled and settings.rc3_place_plan_enabled)
+
+
+# --- what still differs -------------------------------------------------------------------------------------------------
+
+
+def findings(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """``[{code, shotId, ...}]`` in the Direction's order: what no rule above can settle, from the Direction as it is
+    stored. Each needs a person: the shot read with another scene, or a reason to go on."""
+    if not isinstance(direction_doc, dict) or not sg.graph_is_current(direction_doc):
+        return []
+    doc = rc3_camera_side.with_stands(agreed(direction_doc, said_names)) or direction_doc
+    out: list[dict[str, Any]] = []
+    for shot in (doc.get("direction") or {}).get("shots") or []:
+        shot_id = str(shot.get("shot_id") or "")
+        graph = sg._current_graph_with(doc, shot_id)
+        if graph is None or not rc3_step4_words.has_words(shot):
+            continue
+        shots = sg._scene(graph).get("shots") or []
+        index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+        try:
+            state = sg.walk(graph)[0][index]
+        except Exception:  # noqa: BLE001 - as above
+            continue
+        english = sg.names_for_shot(doc, shot_id) or {}
+        _, _, gone = _frame_of(shot, shots[index], state, people_of(doc, shot_id, said_names))
+        out += [{"code": PERSON_NOT_THERE, "shotId": shot_id, "who": english.get(k) or k} for k in gone]
+        door = _door_differs(shot, state)
+        if door:
+            out.append({"code": DOOR_STATE, "shotId": shot_id, **door})
+        if set((state.get("openings") or {}).values()) & {"open", "ajar"} and rc3_camera_side.said_both(shot):
+            out.append({"code": CAMERA_SIDE, "shotId": shot_id})
+    return out
+
+
+def _door_differs(shot: dict[str, Any], state: dict[str, Any]) -> dict[str, str] | None:
+    """The first words against the one door of the scene: ``{"words", "scene"}``, or None when they agree or are unsure."""
+    doors = {k: str(v or "") for k, v in (state.get("openings") or {}).items()}
+    if len(doors) != 1:
+        return None
+    position = next(iter(doors.values()))
+    said = {cls for _, cls, _ in consistency._door_states(str(shot.get("entry_state") or ""), [{"door": "door"}])}
+    entry = str(shot.get("entry_state") or "")
+    opened = bool(said & {"open", "open_full", "ajar", "not_closed"}) or bool(rc3_step4_words._OPENS.search(entry))
+    shut = "closed" in said
+    if opened == shut:
+        return None
+    if opened and position == "closed":
+        return {"words": "open", "scene": "closed"}
+    if shut and position in ("open", "ajar"):
+        return {"words": "closed", "scene": position}
+    return None
+
+
+def codes(found: list[dict[str, Any]]) -> list[str]:
+    return list(dict.fromkeys(f"{PREFIX}{f['code']}:{f['shotId']}" for f in found))
+
+
+def summary(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | None = None,
+            outfits: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
+    """The Direction's ``shotAgreement`` record: what was read from the words (``followed``), and what still differs or
+    has no card (``rc4_card_needed``, with the approved ``outfits`` of each scene)."""
+    made = agreed(direction_doc, said_names) or {}
+    return {"schema": SCHEMA, "directionDigest": (direction_doc or {}).get("directionDigest"),
+            "followed": made.get("shotAgreement") if made is not direction_doc else {},
+            "open": [*findings(direction_doc, said_names), *rc4_card_needed.findings(made or direction_doc, outfits)]}
+
+
+def framing_differs(shot: dict[str, Any], camera: dict[str, Any]) -> dict[str, Any] | None:
+    """How far the composition's size and angle are from staging's camera: ``{"size", "angle"}`` steps, or None unsaid."""
+    size, angle = rc3_key_shots.framing(shot)
+    staged_size = consistency.STAGING_SIZE_CLASS.get(str(camera.get("size") or "").upper())
+    staged_angle = consistency.STAGING_ANGLE.get(str(camera.get("angle") or ""))
+    out = {**({"size": size - staged_size} if size is not None and staged_size is not None else {}),
+           **({"angle": angle - staged_angle} if angle is not None and staged_angle is not None else {})}
+    return out or None

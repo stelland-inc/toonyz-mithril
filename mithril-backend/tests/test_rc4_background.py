@@ -81,3 +81,19 @@ def test_the_check_asks_for_each_thing_the_picture_must_show_and_compares_it_wit
     compared = [q for q in both if rc4_background.EARLIER in q["question"]]
     common = set(rc4_background.in_sight(record, later)) & set(rc4_background.in_sight(record, first))
     assert len(compared) == min(len(common), rc4_background.ASKED_MOST) and len(both) <= rc4_background.ASKED_MOST
+
+
+def test_the_room_behind_a_door_is_asked_for_by_its_walls_and_floor_where_enough_of_it_shows(monkeypatch):
+    record = place()
+    plan = planned(monkeypatch, record, SHOTS, "A")
+    for r in record["rooms"]:
+        r["finishes"] = {WARD: "Pale green tiles, grey floor.", HALL: "White walls."}.get(r["roomId"], "")
+    gap = {**plan["gaps"][0], "people": [], "inView": True}
+    asked = rc4_background.far_room(record, {**plan, "gaps": [gap]})
+    assert [q["expect"] for q in asked] == ["yes"] and "Pale green tiles, grey floor" in asked[0]["question"] and "White walls" not in asked[0]["question"]
+    assert asked[0]["severity"] == "hard" and asked[0]["kind"] == wm.PLAN_CHECK and gap["label"] in asked[0]["correction"]
+    for silent in ({**gap, "wide": 0.02}, {**gap, "inView": False}, {**gap, "people": ["Ida"]}):
+        assert rc4_background.far_room(record, {**plan, "gaps": [silent]}) == []
+    for r in record["rooms"]:
+        r["finishes"] = ""
+    assert rc4_background.far_room(record, {**plan, "gaps": [gap]}) == []  # nothing approved to compare with

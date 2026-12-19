@@ -24,7 +24,7 @@ from app.core import rc3_scene_graph as sg
 from app.core import rc3_shot_spec, rc3_step4_words, rc4_background
 from app.core import rc3_world_model as wm
 
-VERSION = "frame-prompt-v2"  # v2: what happens is said in the approved Direction's own words
+VERSION = "frame-prompt-v3"  # v2: what happens is said in the approved Direction's own words
 MOST_WORDS = 480  # a request longer than this, the Direction's own words apart, is said to be long (``conflicts``)
 CLOSE = ("ECU", "CU", "MCU", "MS")  # sizes that cut the legs off
 FACE_ONLY = ("ECU", "CU")
@@ -308,6 +308,8 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         state = (now or {}).get(str(entity)) or ""
         if NEW_HAIR in state:  # the hair it had before is not the hair it has
             said = "; ".join(p for p in said.split("; ") if not re.match(r"hair", p.strip()))
+        if c.get("faceHidden"):  # what this picture may not show is not described
+            said = "; ".join(p for p in said.split("; ") if not re.match(r"(?:eyes?|face|eyebrows?|lips?|nose)\b", p.strip(), re.I))
         if said and not detail:
             says.append(f"Look: {_look_words(said, size)}.")
         if state := "; ".join(x for x in state.split("; ") if not (detail and x.startswith(NEW_HAIR))):
@@ -535,6 +537,23 @@ def _leaf_behind(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any]
         math.hypot(p["x"] - cam["x"], p["y"] - cam["y"]) for p in people)
 
 
+def _open_leaf(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any], leaf: dict[str, Any], pictured: bool) -> str:
+    """An open leaf as this camera sees it: where it is fixed, where it stretches, and so where its handle is."""
+    edge, way = leaf["edge"], leaf["way"]
+    if leaf["edgeOn"]:
+        line = (f". It stands open and is seen almost edge-on: no more than a narrow upright edge at the {edge} side of the "
+                "doorway, so its face and handle hardly show")
+    else:
+        line = (f". It stands open: its leaf is fixed by the hinges to the {edge} side of the doorway and stretches to the {way} "
+                f"from there, {'clear of' if way == edge else 'across part of'} the opening, with its handle at the {way}, free end of the "
+                "leaf and none by the hinges")
+    if _leaf_behind(record, plan, o):
+        line += ", its open leaf behind the people"
+    elif o.get("swingInto") and not (plan.get("inDoorway") or plan.get("floor")):
+        line += ", swung " + ("toward" if o["swingInto"] == plan["camera"]["room"] else "away from") + " the camera"
+    return line + (". Its picture shows it closed" if pictured else "")
+
+
 def _apart(line: str) -> str:
     """``wm.people_lines`` said shortly: the distance, the door between them, and that nobody stands deep in a room."""
     line = line.replace(", within talking distance", "")
@@ -577,19 +596,22 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
             doors = doors or o.get("kind") == "door"
             look = "as in its picture, on both faces" if it["id"] in pictured else _door_look(record, o)
             line = f"- {it['label']}, {_spot(it['box'])}, {it['state']}" + (f": {look}" if look else "")
+            leaf = wm.leaf_seen(record, o, wm.pose_of(cam), it["state"], plan.get("aspect") or 16 / 9) \
+                if o.get("kind") == "door" and it["state"] != "closed" else None
             hinge = re.search(rf"{wm.HINGED} (left|right) edge", wm.door_words(record, o, wm.pose_of(cam), seen["cameraRoom"]))
-            if hinge and o.get("kind") == "door":
+            if leaf and (it["state"] == "open" or leaf["way"] == leaf["edge"]):
+                if it["state"] == "ajar":
+                    gaps[it["id"]] = "right" if leaf["edge"] == "left" else "left"
+                line += _open_leaf(record, plan, o, leaf, it["id"] in pictured)
+            elif hinge and o.get("kind") == "door":
                 edge = hinge.group(1)
                 free = "right" if edge == "left" else "left"
                 if it["state"] == "ajar":
                     gaps[it["id"]] = free
-                line += (f". Hinges on the {edge}, handle on the {free}" if it["state"] != "ajar" else
+                line += (". It stands open and its leaf is outside the picture: only the empty doorway shows" if it["state"] == "open" else
+                         f". Hinges on the {edge}, handle on the {free}" if it["state"] != "ajar" else
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
-                if it["state"] == "open" and _leaf_behind(record, plan, o):
-                    line += ", its open leaf behind the people"
-                elif it["state"] == "open" and o.get("swingInto"):
-                    line += ", swung " + ("toward" if o["swingInto"] == cam["room"] else "away from") + " the camera"
             out.append(line + ".")
     told = None if entered else plan.get("gaps")  # all that really shows through each doorway (``rc4_background``)
     if told is not None:

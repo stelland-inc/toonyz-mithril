@@ -530,6 +530,9 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled",
                  "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_story_in_clips_enabled",
                  "rc4_visual_facts_enabled")),
+    S("rc4_shot_agreement_enabled", "C", "Story check 2026-12-19: one truth per shot: the approved words decide who is in the "
+      "picture, where, and how the door stands; the storyboard shows those words; a hidden face is said and asked; a keyframe "
+      "that still breaks the story stops the shots after it", needs=("rc3_place_plan_enabled",)),
     S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
       "together whatever the scene number, and the finished clip is compared with the one before",
       needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled"),
@@ -736,4 +739,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
     # Off and on: tests/test_rc4_first_viewer.py.
     "rc4_first_viewer_enabled",
+    # It acts on a planned place with the Direction's words, which the matrix's episode has neither of, and adds no request of
+    # its own. Off and on: tests/test_rc4_shot_agreement.py and tests/test_rc3_frame_stamped_state.py.
+    "rc4_shot_agreement_enabled",
 })

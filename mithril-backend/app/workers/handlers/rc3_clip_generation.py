@@ -78,6 +78,8 @@ from app.core import (
     rc4_object_look,
     rc4_place_names,
     rc4_render_contract,
+    rc4_shot_agreement,
+    rc4_unseen_face,
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
@@ -1071,6 +1073,11 @@ async def _generate_in(
     plan_doc = await runs.get_video_plan(*ids, plan_id)
     if not direction_doc or not storyboard_doc or not plan_doc or not plan_doc.get("plan"):
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
+    unseen_faces: dict[str, dict[str, str]] = {}
+    if rc4_shot_agreement.enabled(settings):
+        shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
+        direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
+        unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names)
     if settings.rc3_place_plan_enabled:
         # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
         direction_doc = rc3_camera_side.with_stands(direction_doc)
@@ -1286,6 +1293,7 @@ async def _generate_in(
     if settings.rc4_hidden_face_rules_enabled:
         records = await _identity_records(runs, project_id)
         no_expression = rc3_identity.face_hidden_ids(records)
+    no_expression |= set(unseen_faces)
     performance = (
         rc3_scene_graph.performance_for_shot(
             # the expression the keyframe, this clip's first frame, was drawn with
@@ -1315,7 +1323,7 @@ async def _generate_in(
         # hidden face or an outfit with no drawn image of its own is handled as in the keyframe.
         if records is None:
             records = await _identity_records(runs, project_id)
-        face_hidden = rc3_identity.face_hidden_ids(records)
+        face_hidden = rc3_identity.face_hidden_ids(records) | set(unseen_faces)
         visible = (rc3_shot_spec.build(direction_doc, shot_id, face_hidden) or {}).get("visibleCast") or []
         for reference in request["references"]:
             reference["stateKey"] = (sources.get(reference["assetId"]) or {}).get("stateKey")

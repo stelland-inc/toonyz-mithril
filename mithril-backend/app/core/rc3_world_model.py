@@ -1568,6 +1568,41 @@ def hinge_edge(o: dict[str, Any], pose: dict[str, Any]) -> str | None:
     return None if a is None or b is None else "left" if a[0] < b[0] else "right"
 
 
+def leaf_seen(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], state: str,
+              aspect: float = 16 / 9) -> dict[str, Any] | None:
+    """How this camera sees the leaf of a door that is not closed: ``{"edge": the side of the doorway it is fixed to,
+    "way": where it stretches from there (its handle is at that end), "edgeOn": seen along its own plane, "wide": how much
+    of the frame's width it covers}``; None for a closed door, one without hinges, or a leaf outside the frame. A wide open
+    leaf may stretch away from its doorway, so its handle is not where the closed door has it (demo 2026-12-19: hinges on
+    the right, and the handle asked for on the left)."""
+    leaf, span = door_leaf(o, record, state) if state != "closed" else None, leaf_span(record, o, pose, state, aspect)
+    if not leaf or not span:
+        return None
+    hinge, other = leaf[0], o["span"][1] if _same(o["span"][0], leaf[0]) else o["span"][0]
+    edge = _turns(pose, hinge, (float(other[0]), float(other[1])))
+    way = _turns(pose, hinge, leaf[1])
+    if not edge or not way:
+        return None
+    return {"edge": "left" if edge == "right" else "right", "way": way, "wide": span[1] - span[0],
+            "edgeOn": span[1] - span[0] < LEAF_EDGE_ON}
+
+
+LEAF_EDGE_ON = 0.04  # of the frame's width: a leaf this narrow is seen along its own plane
+
+
+def _turns(pose: dict[str, Any], start: tuple[float, float], end: tuple[float, float]) -> str | None:
+    """Whether going from ``start`` to ``end`` goes "left" or "right" as this camera sees it, also when an end is behind
+    the camera; None along its own line of sight."""
+    ax, ay = start[0] - pose["x"], start[1] - pose["y"]
+    bx, by = end[0] - start[0], end[1] - start[1]
+    turn = ax * by - ay * bx  # positive: counter-clockwise on the plan
+    rx, ry = _right(pose["yaw"])
+    fx, fy = _forward(pose["yaw"])
+    if abs(turn) < 1e-6 * max(1.0, math.hypot(ax, ay) * math.hypot(bx, by)):
+        return None
+    return "left" if (turn > 0) == (fx * ry - fy * rx < 0) else "right"
+
+
 def _same(p: Any, q: Any) -> bool:
     return abs(float(p[0]) - float(q[0])) < 1e-6 and abs(float(p[1]) - float(q[1])) < 1e-6
 
@@ -2578,10 +2613,20 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
 
     out: list[dict[str, Any]] = []
     for it in seen["items"]:
+        o = _opening_for(record, it["id"]) if it["kind"] == "opening" and it["state"] != "closed" else None
+        if not o or o.get("kind") != "door" or not o.get("hinge") or it["box"]["area"] < 0.02:
+            continue
+        leaf = leaf_seen(record, o, cam, it["state"], plan.get("aspect") or 16 / 9)
+        if it["state"] == "open" and (not leaf or leaf["wide"] < LEAF_SHOWN):
+            continue  # its leaf is out of the picture or no more than an edge in it: there is nothing to answer from
+        if it["state"] == "open":
+            out.append(ask(f"Does the open leaf of the {it['label']} hang from the {leaf['edge']} side of its doorway and "
+                           f"stretch to the {leaf['way']} from there, with the handle at its {leaf['way']}, free end?", "yes",
+                           f"Hang the open leaf of the {it['label']} from the {leaf['edge']} side of its doorway, stretching to the "
+                           f"{leaf['way']}, with the handle at its {leaf['way']}, free end and none near the hinges."))
+            continue
         # seen from beside the door, along its wall: "toward the camera" is no plain answer there
-        o = _opening_for(record, it["id"]) if it["kind"] == "opening" and it["state"] != "closed" and not (
-            plan.get("inDoorway") or plan.get("floor")) else None
-        if o and o.get("kind") == "door" and o.get("hinge") and it["box"]["area"] >= 0.02:
+        if not (plan.get("inDoorway") or plan.get("floor")):
             words = door_words(record, o, cam, seen["cameraRoom"])
             edge = next((e for e in ("left", "right") if f"{HINGED} {e} edge" in words), None)
             if edge:

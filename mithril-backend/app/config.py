@@ -1824,6 +1824,13 @@ class Settings(BaseSettings):
     # in that same picture, at most twice (one image call each, looked at again). A last picture still wrong stops its clip. Off:
     # byte-identical (tests/test_rc4_close_look.py).
     rc4_close_look_enabled: bool = False
+    # One truth per shot (app/core/rc4_shot_agreement.py, rc4_frame_words.py, rc4_unseen_face.py), needs rc3_place_plan_enabled:
+    # who is in the picture, on which side, and a door that stands open when the shot opens follow the approved Direction's
+    # words in every later step; what still differs (and a thing carried through the shots, or clothes, without a Step 3 card)
+    # keeps the Direction from being approved without a written reason. The storyboard's frames show those words, so what is
+    # shown is what is sent. A face the words keep hidden is said, asked hard, and gets no face picture. A keyframe that still
+    # fails a hard question stops the shots chained after it. No model call of its own. Off: byte-identical.
+    rc4_shot_agreement_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,

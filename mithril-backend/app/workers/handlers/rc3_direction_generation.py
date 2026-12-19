@@ -75,6 +75,7 @@ from app.providers.llm import get_llm_provider
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.services import rc3_derived_inputs, rc3_direction_step3, rc3_step3_store
 from app.services import rc3_place_plan as rc3_place_plan_service
+from app.services import rc4_shot_agreement as rc4_shot_agreement_service
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 from app.services.rc4_continuity import allocation as beat_allocation
 from app.services.rc4_continuity import continuity as story_continuity
@@ -1662,6 +1663,8 @@ async def process_rc3_direction(job_id: str) -> dict:
             # contradiction it wrote, or a camera side it needs and nobody chose, joins checkErrors (``FACT:…``); a
             # fact missing at Step 3 is a task there. The approval runs the check again, fresh.
             check_errors = await direction_fact_check(runs, project_id, run_id, job_id, check_errors, update_direction)
+        check_errors = await rc4_shot_agreement_service.after_direction(
+            runs, project_id, run_id, job_id, check_errors, update_direction)
         if settings.rc3_story_reasoning_enabled and not reviewed:
             # Production overhaul (2026-12-18): one Neon review of the whole plan, after 03, its editor and staging have
             # succeeded and the Direction is written. Advice only (critical issues show as review warnings); fail-open.

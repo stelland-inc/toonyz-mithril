@@ -52,6 +52,7 @@ from app.services import (
     rc3_derived_inputs,
     rc3_final_approval_inputs,
     rc3_places,
+    rc4_shot_agreement,
 )
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 
@@ -147,7 +148,7 @@ def _json(approval: dict[str, Any]) -> dict[str, Any]:
 def _refused(refused: ApprovalRefusedError) -> HTTPException:
     if refused.code == "not_found":
         code = status.HTTP_404_NOT_FOUND
-    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE):
+    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE, rc4_shot_agreement.UNCHECKED):
         # S3-007 R-M1: the sheets could not be read; nothing was approved, and trying again may succeed.
         code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
@@ -303,6 +304,12 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         if stale is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail={"code": rc4_step3_staleness.STEP3_CHANGED, "message": stale, "errors": []})
+    try:  # one truth per shot (rc4_shot_agreement_enabled): checked as it is now, before it decides; off, nothing is read
+        await rc4_shot_agreement.before_approval(service, request.project_id, request.run_id, request.direction_id, current, run)
+    except Exception as error:  # noqa: BLE001 - fail closed, as the fact check
+        logger.warning(f"[RC3-APPROVAL] the shots of direction {request.direction_id} could not be checked", exc_info=True)
+        raise _refused(ApprovalRefusedError(rc4_shot_agreement.UNCHECKED, "The shots could not be checked, so the Direction was not "
+                                            "approved. Try again.")) from error
     # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
     fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:

@@ -37,7 +37,9 @@ from app.core import (
     rc3_storyboard,
     rc4_cast_gate,
     rc4_fact_gate,
+    rc4_frame_words,
     rc4_place_names,
+    rc4_shot_agreement,
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
@@ -234,6 +236,8 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             return await fail("invalid_request", "RC3 run, direction or storyboard document not found")
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to draw")
+        if rc4_shot_agreement.enabled(settings):
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, None, rc3_script.entity_names(run.get("storyPack") or {}))
         if settings.rc3_place_plan_enabled:
             # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
             direction_doc = rc3_camera_side.with_stands(direction_doc)
@@ -455,6 +459,10 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             return {"job_id": job_id, "status": "completed", "storyboard_status": reply["status"]}
 
         storyboard = reply["payload"]
+        retold: dict[str, Any] = {}
+        if rc4_shot_agreement.enabled(settings):
+            # The frames carry the approved words themselves, which is what the keyframe is asked for; 05's stay beside them.
+            storyboard, retold = rc4_frame_words.as_approved(storyboard, direction_doc)
         # R0.3: the frame check, then each frame's background binding (an error only with the binding check on).
         check_errors, check_details = rc3_storyboard.full_check(
             storyboard,
@@ -502,6 +510,7 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 "checkErrors": check_errors,
                 "checkDetails": check_details,
                 "storyboardDigest": rc3_storyboard.storyboard_digest(storyboard),
+                **({rc4_frame_words.MARK: rc4_frame_words.DIRECTION, "retold": retold} if retold else {}),
                 # #1027 S4: the direction text each frame read; a later shot edit shows as a note. Only with #1027 on.
                 **(
                     {"shotDirections": rc3_storyboard.shot_directions(direction_doc["direction"])}

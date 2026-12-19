@@ -1238,14 +1238,26 @@ def _cut(state: dict[str, Any], shot: dict[str, Any], shot_index: int, ctx: _Ctx
 
 
 def _cut_time_head(events: list[dict[str, Any]], kind: str | None) -> int:
-    """How many leading events belong to the cut (D8 R1, R8): reblocks, and a change_outfit opening a skip shot."""
+    """How many leading events belong to the cut (D8 R1, R8): reblocks, a change_outfit opening a skip shot, and a door
+    the approved words already have open in the first picture (``rc4_shot_agreement.AT_CUT``, never stored)."""
     n = 0
     for e in events:
-        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS):
+        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS) or e.get("at_cut") is True:
             n += 1
         else:
             break
     return n
+
+
+def _door_seen_at_start(state: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    """The shot's start with a door the approved words have part open in the first picture, which the shot then opens
+    (``rc4_shot_agreement.DOOR_AT_START``, never stored). The walk itself goes on from ``state``, so only the first picture
+    differs."""
+    seen = shot.get("door_at_start")
+    if not isinstance(seen, dict) or not seen:
+        return state
+    doors = {k: {**v, "position": seen[k]} if k in seen else v for k, v in (state.get("openings") or {}).items()}
+    return {**state, "openings": doors}
 
 
 def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -1265,7 +1277,7 @@ def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple
                 state = _apply_reblock(state, e, shot, j, ctx, i, previous_camera)
             else:
                 state = _apply_event(state, e, shot.get("shot_id"), j, ctx, kind)
-        states.append(state)
+        states.append(_door_seen_at_start(state, shot))
         for j in range(head, len(events)):
             state = _apply_event(state, events[j], shot.get("shot_id"), j, ctx, kind)
         previous_camera = shot.get("camera")

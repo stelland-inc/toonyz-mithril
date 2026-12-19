@@ -46,6 +46,7 @@ const OVERRIDABLE = new Set([
   'UNRESOLVED_ISSUES',
   'STATE_REVIEW',
   'STAGING_STALE',
+  'AGREE',
   'SHOT_MULTI_FRAMING',
   SHOT_BUDGET,
   SHOT_TEXT_POLICY,
@@ -93,11 +94,28 @@ const FACT_WORDS: Record<string, CheckWords> = {
   FACT_SOURCE_UNAVAILABLE: { group: 'blockers', title: 'rc4_fact_unchecked_title', why: 'rc4_fact_unchecked_why', action: 'rc4_fact_unchecked_action' },
 };
 
+/**
+ * One truth per shot: `AGREE:<code>:<shot>` where a shot's words and its staged scene still differ, or where something
+ * carried through the shots, or clothes, has no Step 3 card. Approved over with a written reason only.
+ */
+export const AGREE_KIND = 'AGREE';
+const AGREE_WORDS: Record<string, CheckWords> = {
+  PERSON_NOT_THERE: { group: 'staging', title: 'rc4_agree_person_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  DOOR_STATE: { group: 'staging', title: 'rc4_agree_door_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  CAMERA_SIDE: { group: 'staging', title: 'rc4_agree_side_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  ITEM_NO_CARD: { group: 'sheets', title: 'rc4_agree_item_title', why: 'rc4_agree_item_why', action: 'rc4_agree_item_action' },
+  OUTFIT_UNFIT: { group: 'sheets', title: 'rc4_agree_outfit_title', why: 'rc4_agree_outfit_why', action: 'rc4_agree_outfit_action' },
+};
+
 /** The words of a check code: a fact check's by its own code, any other by its kind. */
 function wordsOf(kind: string, rest: string[]): CheckWords {
   if (kind === FACT_KIND) {
     const code = rest[0] ?? '';
     return Object.prototype.hasOwnProperty.call(FACT_WORDS, code) ? FACT_WORDS[code] : OTHER_CHECK;
+  }
+  if (kind === AGREE_KIND) {
+    const code = rest[0] ?? '';
+    return Object.prototype.hasOwnProperty.call(AGREE_WORDS, code) ? AGREE_WORDS[code] : OTHER_CHECK;
   }
   return Object.prototype.hasOwnProperty.call(CHECK_WORDS, kind) ? CHECK_WORDS[kind] : OTHER_CHECK;
 }

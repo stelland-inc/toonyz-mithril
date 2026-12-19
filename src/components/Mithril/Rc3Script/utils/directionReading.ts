@@ -162,6 +162,8 @@ export function approvalRefusalText(t: T, code: string | undefined, count: numbe
       return t('rc4_fact_approve_refused');
     case 'facts_unreadable':
       return t('rc4_fact_unchecked_title');
+    case 'shots_unchecked':
+      return t('rc4_agree_unchecked');
     case 'step3_changed':
       // CC-3: an approved Step 3 character or item changed after this direction was made (the server refuses).
       return t('rc3_direction_approve_step3_changed');

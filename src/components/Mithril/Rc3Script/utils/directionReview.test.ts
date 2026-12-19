@@ -39,6 +39,21 @@ describe('what stands in the way of approval', () => {
   });
 });
 
+describe('one truth per shot', () => {
+  it('has words in both languages for every code of the server, each asking for a written reason', () => {
+    const codes = ['rc4_shot_agreement', 'rc4_card_needed'].flatMap((file) =>
+      [...fs.readFileSync(path.join(process.cwd(), `mithril-backend/app/core/${file}.py`), 'utf8').matchAll(/^([A-Z_]+) = "\1"/gm)].map((m) => m[1])
+    );
+    expect(codes).toHaveLength(5);
+    const items = checkItems(direction({ checkErrors: codes.map((c) => `AGREE:${c}:S01_SH01`) }));
+    expect(items.map((i) => [i.severity, i.shotId])).toEqual(codes.map(() => ['override', 'S01_SH01']));
+    expect(new Set(items.map((i) => i.words.title)).size).toBe(codes.length);
+    for (const item of items)
+      for (const key of [item.words.title, item.words.why, item.words.action] as TranslationKey[])
+        for (const language of ['ko', 'en'] as const) expect(translate(key, language)).not.toMatch(/^rc[34]_|^$/);
+  });
+});
+
 describe('readiness', () => {
   const state = (extra: Partial<Rc3Direction> = {}, rest: Partial<Parameters<typeof readiness>[0]> = {}) =>
     readiness({ direction: direction(extra), approved: false, current: true, warnings: 0, strict: true, ...rest });

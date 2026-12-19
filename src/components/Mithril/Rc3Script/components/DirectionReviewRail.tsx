@@ -31,7 +31,7 @@ import type { Rc3Direction, Rc3DirectionStatus, Rc3Issue, Rc3Run } from "../../s
 import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReading";
 import { STORY_REASONING_CODE_WORDS, STORY_REASONING_STAGE_WORDS, readStoryReasoning } from "../utils/storyReasoning";
 import { SHOT_BUDGET } from "../utils/directionReading";
-import { FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
+import { AGREE_KIND, FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
 import { sceneLabel, shotIdIn, shotLabel, withoutIds } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
 import { DurationAdviceNote } from "./DurationAdviceNote";
@@ -546,6 +546,22 @@ function factDetail(t: (key: TranslationKey) => string, direction: Rc3Direction,
   return found ? <TechnicalDetails label={t("rc4_fact_detail_label")}>{found.message}</TechnicalDetails> : null;
 }
 
+/** Who or what a one-truth finding is about, and in which shots. */
+function agreeDetail(t: (key: TranslationKey) => string, direction: Rc3Direction, item: CheckItem) {
+  const found = (direction.shotAgreement?.open ?? []).filter((f) => `${AGREE_KIND}:${f.code}:${f.shotId}` === item.code);
+  if (found.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-[13px] leading-relaxed text-ink-muted">
+      {found.map((f) => (
+        <li key={`${f.who ?? ""}-${f.what ?? ""}`}>
+          {[f.who, f.what].filter(Boolean).join(": ")}
+          {f.shots && f.shots.length > 1 ? ` ${interpolate(t("rc4_agree_in_shots"), { n: f.shots.length })}` : ""}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What stands in the way, then what to look at by kind. Every row says what, where, why and what to do. */
 export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] }) {
   const { t } = useLanguage();
@@ -553,6 +569,7 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
   const checks = direction.direction
     ? checkItems(direction).map((item) => {
         const row = checkRow(t, item, editable);
+        if (item.kind === AGREE_KIND) return { ...row, body: agreeDetail(t, direction, item) };
         if (item.kind !== FACT_KIND) return row;
         const viewpoint = VIEWPOINT_CHOICE.has(item.code.split(":")[1]) && item.shotId;
         return {

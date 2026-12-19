@@ -11,9 +11,12 @@ from app.core import (
     rc3_camera_side,
     rc3_frame_prompt,
     rc3_prompt_sources,
+    rc3_script,
     rc3_shot_spec,
     rc3_step4_words,
     rc3_world_model,
+    rc4_frame_words,
+    rc4_shot_agreement,
 )
 from app.core import rc4_cast_gate as core
 from app.core import rc4_fact_gate as gate
@@ -59,6 +62,9 @@ async def prompt_sources(runs: Any, project_id: str, run_id: str, direction_doc:
     if not (enabled() and get_settings().rc4_source_approvals_enabled):
         return {}
     try:
+        if rc4_shot_agreement.enabled(get_settings()):
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, rc3_script.entity_names(
+                (await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})) or direction_doc
         if get_settings().rc3_place_plan_enabled:
             direction_doc = rc3_camera_side.with_stands(direction_doc) or direction_doc
         frames = _frames(direction_doc, frames) or {}
@@ -66,7 +72,9 @@ async def prompt_sources(runs: Any, project_id: str, run_id: str, direction_doc:
         places = await _places(runs, project_id, direction_doc, frames, list(frames))
         return {s: rc3_prompt_sources.of_shot(direction_doc, s, package=built, places=places, frame=frame,
                                               spec=_spec(direction_doc, s),
-                                              own=rc3_frame_prompt.own_words(storyboard_doc, frame))
+                                              own=[] if rc4_frame_words.shown(storyboard_doc)
+                                              and rc4_shot_agreement.enabled(get_settings())
+                                              else rc3_frame_prompt.own_words(storyboard_doc, frame))
                 for s, frame in frames.items()}
     except Exception:  # noqa: BLE001 - the page shows no sources; the hold above is what protects a draw
         logger.warning(f"[RC4-CAST-GATE] the sources of run {run_id} could not be listed", exc_info=True)

@@ -32,10 +32,13 @@ _SIDE = rf"(?:(?P<out>{_KO_OUT})|(?P<in>{_KO_IN}))"
 _EN_SIDE = rf"(?:(?P<out>{_EN_OUT})|(?P<in>{_EN_IN}))"
 _MOVES = r"(?!\s*(?:걸어|나오|나와|들어|뛰|달려|다가오|서\s*있|선\s|있는|온\s))"
 # The camera's own field: "복도 쪽에서 …", "복도 쪽 눈높이에 카메라를 …"
-_OWN = [re.compile(rf"{_SIDE}\s*쪽?\s*(?:[가-힣]+\s+)?(?:눈높이|높이|각도|앵글|시점|위치)?(?:에서{_MOVES}|에\s*카메라)"),
+_OWN = [re.compile(rf"{_SIDE}\s*쪽?\s*(?:[가-힣]+\s+)?(?:눈높이|높이|각도|앵글|시점|시선|자리|지점|구석|위치)?(?:에서{_MOVES}|에\s*카메라)"),
+        # over somebody's shoulder, and they are said to be outside (or inside): "문밖 백은호의 오른쪽 어깨 너머로"
+        re.compile(rf"{_SIDE}\s*(?:에\s*선\s*)?[^\s,.。]+의\s+(?:왼쪽\s*|오른쪽\s*)?어깨\s*너머"),
         re.compile(rf"\b(?:from|in|on)\s+(?:the\s+)?(?:[\w']+\s+){{0,3}}?{_EN_SIDE}\b", re.I)]
 # A sentence about the picture: "복도 쪽에서 … 나린을 바라본 화면"
-_VIEW = [re.compile(rf"{_SIDE}\s*쪽?\s*에서[^.。!?]{{0,60}}?(?:바라본|바라보는|내다본|내다보는|들여다본|들여다보는|올려다본|올려다보는|"
+_VIEW = [re.compile(rf"{_SIDE}\s*쪽?\s*(?:(?:낮은\s*)?(?:바닥|눈)\s*높이|바닥)\s*에서\s*(?:바라본|올려다본|내다본|들여다본|바라보는|올려다보는)"),
+         re.compile(rf"{_SIDE}\s*쪽?\s*에서[^.。!?]{{0,60}}?(?:바라본|바라보는|내다본|내다보는|들여다본|들여다보는|올려다본|올려다보는|"
                     r"내려다본|내려다보는|비춘|비추는|잡은|담은)\s*(?:[가-힣]+\s*){0,3}?(?:화면|구도|샷|투샷|쇼트|앵글|클로즈업)"),
          re.compile(rf"\b(?:camera|seen|viewed|filmed|framed)\b[^.!?]{{0,50}}?\b(?:from|in)\s+(?:the\s+)?(?:[\w']+\s+){{0,3}}?{_EN_SIDE}\b",
                     re.I)]
@@ -52,6 +55,16 @@ _COMES_IN = [re.compile(rf"(?:(?P<out>{_KO_OUT})|(?P<in>{_KO_IN}))\s*쪽?에서\
 
 def said_side(shot: dict[str, Any]) -> dict[str, str] | None:
     """``{"side": in | out, "said": the words}`` from one Direction shot, or None when it says nothing or two things."""
+    found = _said(shot)
+    return {"side": found[0][0], "said": found[0][1]} if len({side for side, _ in found}) == 1 else None
+
+
+def said_both(shot: dict[str, Any]) -> bool:
+    """Whether the shot's words put its camera on both sides of a door."""
+    return len({side for side, _ in _said(shot)}) > 1
+
+
+def _said(shot: dict[str, Any]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
 
     def read(text: Any, patterns: list[re.Pattern[str]], other: bool = False) -> None:
@@ -68,8 +81,7 @@ def said_side(shot: dict[str, Any]) -> dict[str, str] | None:
         read(shot.get(field), _VIEW)
         read(shot.get(field), _THROUGH, other=True)
         read(shot.get(field), _COMES_IN, other=True)
-    sides = {side for side, _ in found}
-    return {"side": found[0][0], "said": found[0][1]} if len(sides) == 1 else None
+    return found
 
 
 def _outside(text: Any) -> bool:

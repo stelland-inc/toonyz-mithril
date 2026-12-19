@@ -588,6 +588,24 @@ describe('StoryboardSection', () => {
     expect(screen.getByTestId('frame-SH2').textContent).toContain('IMAGE FAILED');
   });
 
+  it('says a frame was not drawn because the picture before it tells another story', () => {
+    show([storyboard()], [frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'raw english stop',
+                                            errorCode: 'previous_shot_wrong' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-SH2').textContent).toContain(t('rc4_frame_previous_wrong'));
+    expect(screen.getByTestId('frame-SH2').textContent).not.toContain('raw english stop');
+  });
+
+  it('says the words shown are the words sent, only where they are the approved ones', () => {
+    show([storyboard({ frameWords: 'direction' })]);
+    const { unmount } = renderSection();
+    expect(screen.getByTestId('frame-SH1').textContent).toContain(t('rc4_frame_words_sent'));
+    unmount();
+    show([storyboard()]);
+    renderSection();
+    expect(document.body.textContent).not.toContain(t('rc4_frame_words_sent'));
+  });
+
   it('a failed storyboard shows its error and no grid', () => {
     show([storyboard({ status: 'failed', storyboard: null, error: { stage: 'rc3_storyboard', message: 'schema broke' } })]);
     renderSection();

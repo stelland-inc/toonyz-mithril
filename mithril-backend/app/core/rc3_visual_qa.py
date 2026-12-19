@@ -999,6 +999,17 @@ def blocking_findings(
             and not (guard and f.get("likelySource") in UPSTREAM_SOURCES)]
 
 
+def story_broken(check: dict[str, Any] | None) -> str | None:
+    """The question a kept picture fails so plainly that the shots after it would go on from a wrong one: hard, answered
+    (never "unsure"), and critical to the story or one of the planned place's (a door, a landmark, a face kept hidden).
+    None when there is none."""
+    for f in (check or {}).get("findings") or []:
+        if f.get("severity") == HARD and not f.get("unsure") and (
+                f.get("kind") == "place_plan" or impact_of(f) == (STORY, CRITICAL)):
+            return str(f.get("question") or f.get("kind"))
+    return None
+
+
 def correction_block(corrections: list[str]) -> str:
     """What a redraw is told about the draw before it."""
     lines = ["CORRECTION (the previous draw failed the plan check; fix exactly this):"]
