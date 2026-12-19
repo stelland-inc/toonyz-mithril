@@ -438,6 +438,44 @@ describe('RC3 stepper steps', () => {
     expect(goToStage).toHaveBeenCalledWith(41);
   });
 
+  it.each([
+    ['direction', Rc3DirectionStep],
+    ['storyboard', Rc3StoryboardStep],
+    ['video', Rc3VideoStep],
+    ['sheets', Rc3SheetsStep],
+  ])('%s step: scripts still loading or unreadable never ask for a script', (_name, Step) => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runsState: state };
+      wrap(<Step />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_script_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['storyboard', Rc3StoryboardStep],
+    ['video', Rc3VideoStep],
+  ])('%s step: directions still loading or unreadable never ask for a direction', (_name, Step) => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runs: [run], run, runsState: 'ready', directionsState: state };
+      wrap(<Step />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_direction_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('video step: storyboards still loading or unreadable never ask for an approval', () => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runs: [run], run, directions: [direction], direction, storyboardsState: state };
+      wrap(<Rc3VideoStep />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_storyboard_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
   it('storyboard step: run but no approved direction asks for a direction', () => {
     upstream.value = { ...empty, runs: [run], run };
     wrap(<Rc3StoryboardStep />);

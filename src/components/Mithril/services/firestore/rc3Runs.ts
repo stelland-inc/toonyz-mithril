@@ -41,6 +41,7 @@ import type {
   Rc3VideoPlanJob,
 } from './types';
 import { singleClipVoice } from './types';
+import { listenToList, type ListCallback } from './liveList';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -88,15 +89,21 @@ export function sortRc3Runs(runs: Rc3Run[]): Rc3Run[] {
 
 export function subscribeToRc3Runs(
   projectId: string,
-  callback: (runs: Rc3Run[]) => void
+  callback: ListCallback<Rc3Run>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getRunsCollection(projectId), (snapshot) => {
-    callback(
-      sortRc3Runs(
-        snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
-      )
-    );
-  });
+  return listenToList(
+    getRunsCollection(projectId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Runs(
+          snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -268,17 +275,23 @@ export function sortRc3Directions(directions: Rc3Direction[]): Rc3Direction[] {
 export function subscribeToRc3Directions(
   projectId: string,
   runId: string,
-  callback: (directions: Rc3Direction[]) => void
+  callback: ListCallback<Rc3Direction>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getDirectionsCollection(projectId, runId), (snapshot) => {
-    callback(
-      sortRc3Directions(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
-        )
-      )
-    );
-  });
+  return listenToList(
+    getDirectionsCollection(projectId, runId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Directions(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
+          )
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -771,17 +784,23 @@ export function subscribeToRc3Storyboards(
   projectId: string,
   runId: string,
   directionId: string,
-  callback: (storyboards: Rc3Storyboard[]) => void
+  callback: ListCallback<Rc3Storyboard>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getStoryboardsCollection(projectId, runId, directionId), (snapshot) => {
-    callback(
-      sortRc3Storyboards(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
-        )
-      )
-    );
-  });
+  return listenToList(
+    getStoryboardsCollection(projectId, runId, directionId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Storyboards(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
+          )
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /** Frames of one storyboard in shot order (the doc field `order`). */
@@ -790,17 +809,20 @@ export function subscribeToRc3Frames(
   runId: string,
   directionId: string,
   storyboardId: string,
-  callback: (frames: Rc3Frame[]) => void
+  callback: ListCallback<Rc3Frame>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order')),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
         snapshot.docs.map((docSnapshot) =>
           toRc3Frame(docSnapshot.id, docSnapshot.data() as Partial<Rc3Frame>)
-        )
+        ),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1370,11 +1392,12 @@ export function subscribeToRc3VideoPlans(
   runId: string,
   directionId: string,
   storyboardId: string,
-  callback: (plans: Rc3VideoPlan[]) => void
+  callback: ListCallback<Rc3VideoPlan>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     getVideoPlansCollection(projectId, runId, directionId, storyboardId),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
         sortRc3VideoPlans(
           snapshot.docs.map((docSnapshot) =>
@@ -1386,9 +1409,11 @@ export function subscribeToRc3VideoPlans(
               docSnapshot.data() as Partial<Rc3VideoPlan>
             )
           )
-        )
+        ),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1399,17 +1424,18 @@ export function subscribeToRc3Clips(
   directionId: string,
   storyboardId: string,
   planId: string,
-  callback: (clips: Rc3Clip[]) => void
+  callback: ListCallback<Rc3Clip>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order')),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
-        )
+        snapshot.docs.map((docSnapshot) => toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 

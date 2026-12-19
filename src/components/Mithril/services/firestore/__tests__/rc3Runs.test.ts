@@ -250,8 +250,9 @@ describe('sortRc3Runs / subscribeToRc3Runs', () => {
 
   it('maps snapshot docs to runs and returns the unsubscribe', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((_ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((_ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
           { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
@@ -358,9 +359,10 @@ describe('sortRc3Directions / subscribeToRc3Directions', () => {
 
   it('subscribes to the directions subcollection of the run and maps docs', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions' });
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
           { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
@@ -412,9 +414,10 @@ describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
 
   it('subscribes to the storyboards subcollection of the direction', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards' });
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
           { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
@@ -431,12 +434,12 @@ describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
 
   it('subscribes to the frames of one storyboard ordered by order', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({
         path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/frames',
         constraints: [{ orderBy: 'order' }],
       });
-      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      next({ metadata: { fromCache: false }, docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
       return unsubscribe;
     });
     const callback = vi.fn();
@@ -668,9 +671,10 @@ describe('video plans and clips (#983)', () => {
 
   it('subscribes to the plans of a storyboard, newest first', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans' });
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ createdAt: ts(1) }) },
           { id: 'b', data: () => ({ createdAt: ts(2) }) },
@@ -686,12 +690,12 @@ describe('video plans and clips (#983)', () => {
 
   it('subscribes to the clips of one plan ordered by order', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({
         path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/clips',
         constraints: [{ orderBy: 'order' }],
       });
-      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      next({ metadata: { fromCache: false }, docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
       return unsubscribe;
     });
     const callback = vi.fn();

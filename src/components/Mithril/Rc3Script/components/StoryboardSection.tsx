@@ -28,6 +28,8 @@ import {
   subscribeToRc3Storyboards,
   subscribeToRc3VideoPlans,
 } from "../../services/firestore/rc3Runs";
+import type { ReadState } from "../../services/firestore/liveList";
+import { ReadStateBox } from "./ReadStateBox";
 import type {
   Rc3AssetSource,
   Rc3Direction,
@@ -1403,6 +1405,8 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
   const config = useRc3Config();
   const perShotCurrency = Boolean(config?.perShotCurrency);
   const [storyboards, setStoryboards] = useState<Rc3Storyboard[]>([]);
+  // Whether `storyboards` is the answer: before it, an empty list is not "none", and making one could pay twice.
+  const [readState, setReadState] = useState<ReadState>("loading");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -1410,8 +1414,18 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
 
   useEffect(() => {
     setStoryboards([]);
+    setReadState("loading");
     setSelectedId(null);
-    return subscribeToRc3Storyboards(projectId, run.id, direction.id, setStoryboards);
+    return subscribeToRc3Storyboards(
+      projectId,
+      run.id,
+      direction.id,
+      (read, answered) => {
+        setStoryboards(read);
+        if (answered !== false) setReadState("ready");
+      },
+      () => setReadState("error")
+    );
   }, [projectId, run.id, direction.id]);
 
   const handleJobUpdate = useCallback((update: Rc3StoryboardJobUpdate) => {
@@ -1445,7 +1459,10 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
   // #1027 S8: a shot that shows a beat note blocks the storyboard run (the audit put S3 above 30%).
   const beatNoteShots = rc3BeatsChanged(direction, run.script);
   const canRun =
-    !submitting && !storyboards.some((storyboard) => storyboard.status === "running") && beatNoteShots.length === 0;
+    readState === "ready" &&
+    !submitting &&
+    !storyboards.some((storyboard) => storyboard.status === "running") &&
+    beatNoteShots.length === 0;
 
   const handleRun = async (continueWithHeld = false) => {
     setSubmitting(true);
@@ -1529,13 +1546,16 @@ export function StoryboardSection({ projectId, run, direction, approver, nested 
         </p>
       )}
 
+      {(storyboards.length === 0 || readState === "error") && <ReadStateBox state={readState} loadingKey="rc3_storyboard_loading" />}
       {storyboards.length === 0 ? (
-        <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
-          <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
-            <LayoutGrid />
-          </span>
-          <p className="max-w-sm text-sm text-ink-muted">{t("rc3_storyboard_none")}</p>
-        </div>
+        readState === "ready" && (
+          <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
+            <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+              <LayoutGrid />
+            </span>
+            <p className="max-w-sm text-sm text-ink-muted">{t("rc3_storyboard_none")}</p>
+          </div>
+        )
       ) : running ? (
         <div
           role="status"

@@ -163,9 +163,49 @@ afterEach(cleanup);
 describe('DirectionSection', () => {
   it('subscribes to the directions of the run and shows the empty state with a Run button', () => {
     renderSection();
-    expect(mockSubscribe).toHaveBeenCalledWith('p1', 'run-1', expect.any(Function));
+    expect(mockSubscribe).toHaveBeenCalledWith('p1', 'run-1', expect.any(Function), expect.any(Function));
     expect(screen.getByText(t('rc3_direction_none'))).toBeTruthy();
     expect((screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says it is still reading, keeps the paid button off and asks for no sheets until the directions are answered', () => {
+    let read: (d: Rc3Direction[], answered?: boolean) => void = () => {};
+    mockSubscribe.mockImplementation((_p: string, _r: string, cb: typeof read) => {
+      read = cb;
+      return () => {};
+    });
+    renderSection();
+    const button = screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement;
+    const stillReading = () => {
+      expect(screen.getByRole('status').textContent).toBe(t('rc3_direction_loading'));
+      expect(screen.queryByText(t('rc3_direction_none'))).toBeNull();
+      expect(button.disabled).toBe(true);
+    };
+    stillReading();
+    fireEvent.click(button);
+    expect(mockSubmitJob).not.toHaveBeenCalled();
+    act(() => read([], false)); // Firestore's own empty list after 10 s without an answer
+    stillReading();
+
+    act(() => read([], true));
+    expect(screen.getByText(t('rc3_direction_none'))).toBeTruthy();
+    expect(screen.queryByTestId('read-state')).toBeNull();
+    expect(button.disabled).toBe(false);
+
+    act(() => read([direction()], true));
+    expect(screen.queryByText(t('rc3_direction_none'))).toBeNull();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('says the directions cannot be read, with the paid button off', () => {
+    mockSubscribe.mockImplementation((_p: string, _r: string, _cb: unknown, onError: (e: Error) => void) => {
+      onError(new Error('denied'));
+      return () => {};
+    });
+    renderSection();
+    expect(screen.getByRole('alert').textContent).toBe(t('rc3_read_failed'));
+    expect(screen.queryByText(t('rc3_direction_none'))).toBeNull();
+    expect((screen.getByText(t('rc3_direction_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('Run submits a direction job and selects the new one', async () => {
