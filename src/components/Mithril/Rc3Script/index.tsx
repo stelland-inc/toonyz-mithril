@@ -52,6 +52,7 @@ import {
 import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
 import { toWorkGenreId } from "../config/workGenres";
 import { getProjectStylePrompt } from "../Studio/styleConfig";
+import { projectOutputLanguage } from "@/lib/rc3/outputLanguage";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 import { runDisplay } from "./utils/runDisplay";
@@ -102,6 +103,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   } = useMithril();
   const { currentProjectId, currentProject } = useProject();
   const projectStyle = getProjectStylePrompt(currentProject);
+  const outputLanguage = projectOutputLanguage(currentProject);
   const glossary = useRc3Glossary(currentProjectId);
   const { user } = useMithrilAuth();
   // #991: the kill-switch gates every load and subscription, not just the render.
@@ -449,7 +451,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     const response = await submitJob({
       text: sourceText,
       partIndex,
-      brief: buildBrief(form, { genre: toWorkGenreId(pipelineSettings?.genreHint), projectStyle }),
+      brief: buildBrief(form, { genre: toWorkGenreId(pipelineSettings?.genreHint), projectStyle, language: outputLanguage, story: sourceText }),
       llmProvider: provider === "" ? undefined : provider,
       sourceRevision: storySetupStatus?.sourceRevision ?? null,
       // Step 3 M1 H-1: the conversion the applied story names now (`idConverter/data.batchJobId`), a reference the server
@@ -592,7 +594,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           <Field label={t("rc3_script_style")}>
             <Input
               className="h-10 px-3.5 text-small"
-              value={form.style.trim() ? briefStyle(form, projectStyle) : form.style}
+              value={form.style.trim() ? briefStyle(form, projectStyle, outputLanguage) : form.style}
               onChange={(event) => {
                 briefOtherEditedRef.current = true;
                 editBrief({ style: event.target.value });

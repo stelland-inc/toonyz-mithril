@@ -66,6 +66,9 @@ CHANGES: tuple[dict[str, Any], ...] = (
      "result": re.compile(r"앉아\s*있|앉은|\bsitting\b|\bseated\b", re.I),
      "start": "앉기 전의 모습", "does": "앉는다"},
 )
+# The same in English: how it starts, and what they do.
+_EN = {"waking": ("eyes still closed", "opens their eyes"), "falling_asleep": ("eyes still open", "closes their eyes or falls asleep"),
+       "standing_up": ("not standing yet", "stands up"), "sitting_down": ("not seated yet", "sits down")}
 _THERE_AND_BACK = re.compile(r"감았다|떴다\s*감|깜[빡박]|앉았다|일어섰다|일어났다가|\bblink", re.I)  # changed and changed back: nothing sure
 _HALF = re.compile(r"(?:반쯤|엉거주춤|막)\s*$")
 _SENTENCE = re.compile(r"(?<=[.!?。;])\s+|\n+")
@@ -167,13 +170,20 @@ def found(shot: dict[str, Any], names: dict[str, str] | None = None, unsaid: boo
     return out
 
 
-def facts(direction: dict[str, Any], names: dict[str, str] | None = None) -> list[dict[str, Any]]:
+def facts(direction: dict[str, Any], names: dict[str, str] | None = None, english: bool = False) -> list[dict[str, Any]]:
     """``found`` of every shot, as the Direction's editor is told what code measured."""
     by_id = {c["id"]: c for c in CHANGES}
     out = []
     for shot in direction.get("shots") or []:
         for f in found(shot, names, unsaid=True):
             change = by_id[f["change"]]
+            if english:
+                says = f"entry_state already says '{f['said']}'" if f["said"] else "entry_state does not say how they were before it"
+                out.append({"shot_id": shot.get("shot_id"), "code": CODE,
+                            "detail": f"In this shot's acting {(names or {}).get(f['who']) or f['who']} {_EN[change['id']][1]}, but {says}. The "
+                                      f"first picture is the moment right before it happens. Write entry_state as {_EN[change['id']][0]}, "
+                                      "and the change only in acting and exit_state."})
+                continue
             says = f"entry_state에 이미 '{f['said']}'라고 쓰여 있다" if f["said"] else "entry_state가 그 전의 모습을 쓰지 않았다"
             out.append({"shot_id": shot.get("shot_id"), "code": CODE,
                         "detail": f"이 샷의 연기에서 {(names or {}).get(f['who']) or f['who']}이(가) {change['does']}. 그런데 {says}. "

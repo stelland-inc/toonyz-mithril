@@ -154,7 +154,9 @@ export function runFfmpegConcat(
     const filePath = captionFilePaths[i];
     if (!caption || !filePath) return;
     // Portrait canvases are narrower, so wrap earlier to keep the caption inside the frame.
-    const maxChars = options.aspect === '9:16' ? 16 : options.aspect === '1:1' ? 22 : 28;
+    // A Latin letter is about half as wide as a Hangul one, so a wide picture takes the usual 42 (as video_cut.py).
+    const wide = /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7a3\uff00-\uffef]/.test(caption) ? 28 : 42;
+    const maxChars = options.aspect === '9:16' ? 16 : options.aspect === '1:1' ? 22 : wide;
     fs.writeFileSync(filePath, wrapCaptionText(caption, maxChars), 'utf-8');
     captionFileByClipIndex.set(i, filePath);
   });

@@ -53,6 +53,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core import english_text
+
 SCHEMA = "rc4.shot_contract.v1"
 
 MOMENT_CONFLICT = "SC_MOMENT_CONFLICT"
@@ -90,12 +92,15 @@ _CLAUSE = re.compile(r",\s*|\s+but\s+|\s+while\s+|\s+whereas\s+|(?:지만|는데
 _PROGRESSION = re.compile(
     r"\b(?:then|after(?:wards)?|until|till|before|as\s+soon\s+as|begins?\s+to|beginning\s+to|starts?\s+to|starting\s+to|"
     r"slowly|gradually|eventually|finally|over\s+the\s+shot|in\s+the\s+end|by\s+the\s+end|later)\b|"
-    r"\bwak(?:e|es|ing)\b|\bawaken|\bopens?\s+(?:her|his|their)\s+eyes|\bfall(?:s|ing)?\s+asleep|"
+    r"\bwak(?:e|es|ing)\b|\bawaken|\bopens?\s+(?:(?:her|his|their|both|one)\s+)?(?:\w+\s+)?eyes?\b|"
+    r"\beyes\s+(?:\w+ly\s+)?(?:snap|fly|flutter|spring|pop|blink|crack)(?:s|ing)?\s+open\b|"
+    r"\b(?:snap|fling|blink|force|crack)(?:s|ing)?\s+(?:her|his|their|both)\s+(?:\w+\s+)?eyes\s+open\b|"
+    r"\b(?:stirs?|stirring|jolts?|snaps?|jerks?|starts?|comes?)\s+awake\b|\b(?:doz(?:e|es|ing)|nods?|drifts?)\s+off\b|\bfall(?:s|ing)?\s+asleep|"
     r"\bclos(?:e|es|ing)\s+(?:her|his|their)\s+eyes|"
     r"다가|더니|고\s*나서|(?:한|은|난|운)\s*(?:후|뒤|다음)|자마자|이윽고|서서히|천천히|마침내|결국|기\s*시작|그러다|"
     r"이내|잠에서\s*깨|깨어\s*나|눈을\s*(?:번쩍\s*|천천히\s*|서서히\s*)?뜨|잠이\s*들|잠들(?:고|며|어\s*간)|"
     r"Intent:", re.I)
-_NEGATION_EN = re.compile(r"\b(?:not|never|no\s+longer|don't|doesn't|do\s+not|does\s+not|without|instead\s+of|"
+_NEGATION_EN = re.compile(r"n['’]t\b|\b(?:not|never|no\s+longer|don't|doesn't|do\s+not|does\s+not|without|instead\s+of|"
                           r"rather\s+than|neither|nor)\b", re.I)
 _NEGATION_KO = re.compile(r"않|말고|없이|아니|못\s*하")
 
@@ -121,9 +126,13 @@ def _progression(sentence: str) -> bool:
 
 # --- whose state a phrase is -------------------------------------------------------------------------------------------
 
-_CAMERA = re.compile(r"\b(?:camera|lens|viewer|audience|we|frame|shot|view|close-up)\b|카메라|화면|시청자", re.I)
+# "view" alone is how somebody is seen ("stands in three-quarter view, watching"); "the view" is the camera's
+_CAMERA = re.compile(r"\b(?:camera|lens|viewer|audience|we|frame|shot|(?:the|our)\s+view|close-up)\b|카메라|화면|시청자", re.I)
 _KO_OBJECT_PARTICLE = re.compile(r"^(?:을|를|에게|한테|의|와|과|에|께|으로|로|쪽)")
-_EN_OBJECT_BEFORE = re.compile(r"\b(?:at|to|toward|towards|on|with|by|from|of|into|onto|beside|behind|past)\s*$", re.I)
+_EN_OBJECT_BEFORE = re.compile(r"\b(?:at|to|toward|towards|on|with|by|from|of|into|onto|beside|behind|past|over|under|near|around|against|"
+                               r"across|through|above|below|in)\s*(?:\s(?:the|a|an)\s*)?$", re.I)
+# "Eunho's shoulder" is what somebody looks over, as "은호의 어깨" is; "Narin's eyes are fixed on" is Narin looking
+_EN_OWNER = re.compile(r"^['’]s\s+(?!(?:[\w-]+\s+){0,2}?(?:eyes?|eyelids?|gaze|pupils?|face|head|look|stare|expression)\b)", re.I)
 _NOBODY = object()  # a camera's or the viewer's phrase: no person's state
 
 
@@ -142,7 +151,8 @@ def _mentions(sentence: str, names: dict[str, str]) -> list[tuple[int, int, Any]
 def _subject_like(sentence: str, start: int, end: int) -> bool:
     """A mention that can be a subject: in Korean not followed by an object particle, in English not after a
     preposition ("looks at Mina": Mina is what is looked at)."""
-    return not (_KO_OBJECT_PARTICLE.match(sentence[end:]) or _EN_OBJECT_BEFORE.search(sentence[:start]))
+    return not (_KO_OBJECT_PARTICLE.match(sentence[end:]) or _EN_OBJECT_BEFORE.search(sentence[:start])
+                or _EN_OWNER.match(sentence[end:]))
 
 
 _AMBIGUOUS = object()  # a pronoun with two or more people named in its sentence: whose is not guessed
@@ -153,6 +163,10 @@ _CLAUSE_EDGE = re.compile(r"[,;:()]|\b(?:and|but|while|as|who|which|where|wherea
 _EN_SELF = frozenset({"she", "he", "they", "her", "his", "their", "eyes", "eye", "gaze", "still", "now", "also", "then",
                       "is", "are", "was", "were", "with", "just", "both", "only", "already", "lies", "lying", "sits",
                       "sitting", "stands", "standing", "s"})
+# The person themself right before the phrase ("the instant she looks"), or a clause with no subject of its own whose
+# object is theirs ("... and fixes her gaze on"): never another subject.
+_EN_OWN = re.compile(r"\b(?:she|he|they)\s+(?:(?:\w+ly|still|now|only|also|just|is|are|was|were)\s+)*$|"
+                     r"^\s*(?:\w+ly\s+)?[a-z]+(?:s|ing)\s+(?:her|his|their)\s+$", re.I)
 _EN_PRONOUN = re.compile(r"\b(?:she|he|her|his)\b", re.I)
 _KO_SELF = re.compile(r"그녀|그(?=[가는는의를])")
 # A Korean word with a subject particle that names something else ("고양이가", "달빛이"); adverbs in 이 are not one.
@@ -170,13 +184,17 @@ def _clause_start(sentence: str, start: int) -> int:
 def _other_subject(prefix: str, names: dict[str, str]) -> bool:
     """The clause before a phrase has its own subject that is no person of the shot ("A cat watches", "the moonlight
     watching", "고양이가 지켜본다", "rain is outside")."""
+    if _EN_OWN.search(prefix):
+        return False
     bare = re.sub(r"\b(?:on|in|at|by|from|under|beside|near|behind|across|over|into|onto|against|with|of|to|toward|"
                   r"towards|inside|outside)\s+(?:(?:the|a|an|her|his|their|its|this|that)\s+)?[A-Za-z'-]+", " ", prefix,
                   flags=re.I)
-    words = re.findall(r"[A-Za-z']+", bare)
+    # "나린's eyes": the 's of a name written in Korean is no word of its own
+    words = [w for w in re.findall(r"[A-Za-z'’]+", re.sub(r"(?<=[가-힣])['’]s\b", " ", bare)) if w.strip("'’")]
     named = {n.lower() for n in names}
     if any(w.lower() not in _EN_SELF and w.lower() not in named and not w.lower().endswith("ly")
-           and w.lower().rstrip("'s") not in named for w in words):
+           and w.lower().rstrip("'’s") not in named
+           and re.sub(r"['’]s$", "", w.lower()) not in named for w in words):
         return True
     for m in _KO_SUBJECT.finditer(prefix):
         word = m.group(1)
@@ -197,7 +215,7 @@ def _who(sentence: str, start: int, end: int, names: dict[str, str], closed: boo
     - else the nearest subject named before it in the sentence, then the first after it; None when no one is named."""
     found = _mentions(sentence, names)
     if closed:
-        left = [x for x in found if x[1] <= start and re.fullmatch(r"(?:'s)?[\s,]*(?:is\s+|was\s+)?",
+        left = [x for x in found if x[1] <= start and re.fullmatch(r"(?:['’]s)?[\s,]*(?:is\s+|was\s+)?",
                                                                        sentence[x[1]:start])]
         if left:
             return left[-1][2]
@@ -226,14 +244,15 @@ def _who(sentence: str, start: int, end: int, names: dict[str, str], closed: boo
 
 _CLOSED = re.compile(
     r"\basleep\b|\bsleeping\b(?!\s+(?:bag|pill|pills|mask|quarters|area|car))|\bsleeps\b|\bdoz(?:es|ing)\b|"
-    r"\bslumber(?:s|ing)?\b|\beyes\s+(?:are\s+|still\s+|firmly\s+|tightly\s+|squeezed\s+)*(?:closed|shut)\b|"
+    r"\bslumber(?:s|ing)?\b|\b(?:eyes|eyelids)\s+(?:are\s+|still\s+|squeezed\s+|\w+ly\s+)*(?:closed|shut)\b|"
+    r"\b(?:with|has|and)\s+(?:(?:her|his|their|both)\s+)?closed\s+eyes\b|\bin\s+(?:a\s+)?(?:deep|sound)\s+sleep\b|"
     r"\bunconscious\b|\bpassed\s+out\b|"
     r"잠든|잠들어\s*있|자고\s*있|잠자는|졸고\s*있|눈을\s*감(?:은|고|았|아\s*있)|눈이\s*감겨|의식을\s*잃|기절한", re.I)
 _ALERT = re.compile(
     r"\blook(?:s|ing)?\s+(?:up\s+|down\s+|over\s+|straight\s+|directly\s+|intently\s+|back\s+|around\s+)?"
-    r"(?:at|toward|towards|into|around)\b|\bgaz(?:e|es|ing)\s+(?:at|toward|towards|into|on|fixed)\b|"
-    r"\bstar(?:e|es|ing)\s+(?:at|into|toward|towards)\b|\bwatch(?:es|ing)\b|\bglanc(?:e|es|ing)\b|"
-    r"\beyes\s+(?:fixed|locked|darting|searching|scanning|wide|on\s)|\bsearching\b|\bscan(?:s|ning)\s+the\b|"
+    r"(?:at|toward|towards|into|around)\b|\bgaz(?:e|es|ing)\s+(?:up\s+|down\s+|out\s+|back\s+)?(?:at|toward|towards|into|on|fixed)\b|"
+    r"\bstar(?:e|es|ing)\s+(?:up\s+|down\s+|out\s+|back\s+)?(?:at|into|toward|towards)\b|\bstar(?:es|ing)\b|\bwatch(?:es|ing)\b|\bglanc(?:e|es|ing)\b|"
+    r"\beyes\s+(?:(?:are|is|still|remain|stay)\s+)*(?:fixed|locked|darting|searching|scanning|wide|on\s)|\bsearching\b|\bscan(?:s|ning)\s+(?!(?:(?:a|the|her|his)\s+)?(?:code|barcode|card|qr|ticket|badge)\b)\w|"
     r"\balert\b|\bwide[-\s]eyed\b|\bglar(?:e|es|ing)\b|\bpeer(?:s|ing)?\b|\beye\s+contact\b|"
     r"\bread(?:s|ing)\s+(?:the|her|his|a)\b|"
     r"바라(?:보|본|봐)|쳐다(?:보|본|봐)|응시|노려(?:보|본)|살피|살펴|두리번|훑어|지켜(?:보|본)|주시하|경계하|"
@@ -276,13 +295,13 @@ _PERSIST = (
         r"발을\s*(?:\S+\s*)?(?:끼운|넣은|건|댄)\s*채", re.I)),
 )
 _STATE_CLOSED = re.compile(
-    rf"\b(?:closed|shut)\s+(?:front\s+)?{_DOOR}\b|\b{_DOOR}\s+(?:is\s+|was\s+|stands\s+|now\s+|firmly\s+|still\s+)*"
+    rf"\b(?:closed|shut)\s+(?:(?!(?:by|near|at|on|beside|behind|the|a|and|or|but|of|to|in|with|from|against|its|her|his)\b)[\w-]+\s+){{0,2}}?{_DOOR}\b|\b{_DOOR}\s+(?:is\s+|was\s+|stands\s+|now\s+|firmly\s+|still\s+)*"
     r"(?:closed|shut)\b|닫힌\s*(?:문|창|서랍|현관)|(?:문|창문|서랍|현관문?)[이은가는]?\s*(?:꼭\s*|굳게\s*|여전히\s*)?닫혀\s*있",
     re.I)
 _STATE_BLOCKED = re.compile(
     r"\bfoot\s+(?:is\s+|still\s+)*(?:in|wedged\s+in|jammed\s+in|blocking|blocks|between|against|in\s+the\s+gap)\b|"
     rf"\b(?:blocks|blocking|wedges|wedging|jams|jamming)\s+(?:the\s+)?(?:\w+\s+)?(?:{_DOOR}|gap)\b|"
-    rf"\bholds?\s+(?:the\s+)?(?:\w+\s+)?{_DOOR}\s+(?:open|ajar)\b|"
+    rf"\b(?:holds?|holding|props|propping)\s+(?:the\s+)?(?:\w+\s+)?{_DOOR}\s+(?:open|ajar)\b|"
     r"발을?\s*(?:문틈에|문\s*사이에|문에|틈에|문틈으로)\s*(?:\S+\s*)?(?:끼|넣|밀어\s*넣|걸|댄|대고)|"
     r"발(?:이|로)\s*(?:문|문틈)(?:을|에)?\s*(?:\S+\s*)?막|문을\s*(?:\S+\s*)?막(?:고|은|아)", re.I)
 _ACT_CLOSE = re.compile(
@@ -337,12 +356,12 @@ _GLASS = re.compile(r"\bglass\b|\bglazed\b|\bfrosted\b|유리", re.I)
 # --- held and placed, inside and outside -------------------------------------------------------------------------------------
 
 _HELD_EN = re.compile(
-    r"\b(?:holds|holding|clutches|clutching|grips|gripping|cradles|cradling|clasps|clasping)\s+"
-    r"((?i:a|an|the|her|his|their)|[A-Z]\w+'s)\s+((?:[a-z-]+\s+){0,2}?)([a-z-]+)\b"
+    r"\b(?:holds|holding|carries|carrying|clutches|clutching|grips|gripping|cradles|cradling|clasps|clasping)\s+(?:up\s+|out\s+|onto\s+)?"
+    r"((?i:a|an|the|her|his|their)|(?:[A-Z]\w+|[가-힣]+)['’]s)\s+((?:[a-z-]+\s+){0,2}?)([a-z-]+)\b"
     r"(?=\s*(?:[,.;:]|$|\s+(?:in|to|against|close|tight|tightly|with|and|while|as|up|out|near)\b))")
 _HELD_HAND_EN = re.compile(r"\b(?:her|his|their|a|the)\s+([a-z-]+)\s+in\s+(?:her|his|their|one)\s+hands?\b")
 _PLACED_EN = re.compile(
-    r"\b((?i:a|an|the|her|his|their)|[A-Z]\w+'s)\s+((?:[a-z-]+\s+){0,2}?)([a-z-]+)\s+(?:lies|lying|rests|resting|sits|sitting|"
+    r"\b((?i:a|an|the|her|his|their)|(?:[A-Z]\w+|[가-힣]+)['’]s)\s+((?:[a-z-]+\s+){0,2}?)([a-z-]+)\s+(?:lies|lying|rests|resting|sits|sitting|"
     r"is\s+(?:placed|set|left|lying|resting|sitting)|placed|left|lays)\s+(?:face[-\s]down\s+|face[-\s]up\s+)?"
     r"(?:on|upon|atop|beside|next\s+to|on\s+top\s+of)\b")
 _HELD_KO = re.compile(r"([가-힣]{1,8}?)(?:을|를)\s*(?:\S+\s*)?(?:손에\s*)?(?:쥔|쥐고|든\s|들고|잡은|잡고|움켜)")
@@ -723,8 +742,9 @@ def physical_findings(entries: list[dict[str, Any]], shot_id: str, names: dict[s
 
 
 def _noun_key(word: str) -> str:
-    word = word.lower().strip("'s").strip("-")
-    return _CONCEPT_OF.get(word, word[:-1] if word.endswith("s") and len(word) > 3 else word)
+    word = re.sub(r"['’]s?$", "", word.lower()).strip("-")
+    single = word[:-1] if word.endswith("s") and not word.endswith("ss") and len(word) > 3 else word
+    return _CONCEPT_OF.get(word) or _CONCEPT_OF.get(single, single)
 
 
 # "her other phone", "a second cup", "다른 컵", "여분의 열쇠": a thing of the same kind, never the one held
@@ -747,7 +767,7 @@ def _ko_owner(hit: dict[str, Any]) -> str:
 
 def _owner(det: str, hit: dict[str, Any], names: dict[str, str]) -> Any:
     """Whose the object is: the person a possessive names ("Joon's", "준의"), else the one holding or naming it."""
-    word = re.sub(r"(?:'s|의)$", "", det.strip())
+    word = re.sub(r"(?:['’]s|의)$", "", det.strip())
     by_name = {n.lower(): e for n, e in names.items()}
     if word.lower() in by_name:
         return by_name[word.lower()]
@@ -886,7 +906,7 @@ def _targets(entries: list[dict[str, Any]], names: dict[str, str], people: list[
             m = h["match"]
             phrase = next((g for g in m.groups() if g), "") or ""
             head = phrase.split()[-1] if phrase.split() else ""
-            head = re.sub(r"'s$", "", head)
+            head = re.sub(r"['’]s$", "", head)
             who = h["who"] if h["who"] is not None else only
             if who is None or who is _NOBODY or who is _AMBIGUOUS:
                 continue
@@ -1100,7 +1120,8 @@ def _names(inputs: dict[str, Any] | None, spec: dict[str, Any] | None, package: 
             for name in gate._ko_names((entries.get(key) or {}).get("display")):
                 out.setdefault(name, c["entityId"])
     for name, entity in list(out.items()):
-        first = name.split()[0] if " " in name else None
+        # "Elena" for "Elena Cross"; never "The", "Old" or "Convenience" for "Old Woman" or "Convenience Store Clerk"
+        first = None if " " not in name else english_text.first_name(name) if name.isascii() else name.split()[0]
         if first and len(first) > 1:
             out.setdefault(first, entity)
     out.pop("", None)

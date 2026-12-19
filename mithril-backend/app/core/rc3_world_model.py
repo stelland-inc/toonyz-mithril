@@ -3248,14 +3248,28 @@ def _only_window(description: str) -> bool:
     return bool(_WINDOW_KO.search(head) or (_SAYS_WINDOW.search(head) and not _SAYS_DOOR.search(head)))
 
 
-_FROM_BEHIND = re.compile(r"뒷모습|뒤통수|등\s*뒤에서|등을\s*보[이인]|from behind|back (?:of (?:the|his|her) head|to (?:the )?camera)", re.I)
+_FROM_BEHIND = re.compile(r"뒷모습|뒤통수|등\s*뒤에서|등을\s*보[이인]|"
+                          # seen from behind, never what comes "from behind the door"
+                          r"from behind(?!\s+(?:(?:the|a|an|this|that|its)\s+(?!(?:\w+\s+)?(?:man|woman|boy|girl|child|couple|two|pair)\b)"
+                          r"|(?:her|his|their)\s+(?!(?:head|back|shoulders?)\b)[a-z]))|"
+                          r"back of (?:the|his|her|their|[A-Z가-힣][\w-]*['’]s) head|"
+                          r"back (?:is |are )?(?:turned )?to(?:ward|wards)? (?:the )?(?:camera|lens|viewer|us\b)|\b(?:rear|back) view\b", re.I)
+
+
+# "Over Eunho's shoulder, the back of his head in the left foreground": the one in front is seen from behind so that the
+# other one's face shows ("어깨 너머 … 뒷머리가 걸리고"): nobody's back is what the shot is for.
+_OVER_SHOULDER = re.compile(r"\bover\b[^.;]{0,40}?\bshoulders?\b|\bOTS\b", re.I)
+
+
+def _asks_for_a_back(text: str) -> bool:
+    return any(not (m.group(0).lower().startswith("back of") and _OVER_SHOULDER.search(text)) for m in _FROM_BEHIND.finditer(text))
 
 
 def _wants_the_back(direction_doc: dict[str, Any] | None, shot_id: str) -> bool:
     """Whether Direction's own words for the shot's frame ask for someone's back."""
     shots = ((direction_doc or {}).get("direction") or {}).get("shots") or []
     shot = next((s for s in shots if isinstance(s, dict) and s.get("shot_id") == shot_id), {})
-    return any(_FROM_BEHIND.search(str(shot.get(k) or "")) for k in ("composition", "entry_state"))
+    return any(_asks_for_a_back(str(shot.get(k) or "")) for k in ("composition", "entry_state"))
 
 
 def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,

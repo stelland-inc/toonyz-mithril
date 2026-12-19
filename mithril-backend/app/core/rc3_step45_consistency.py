@@ -104,7 +104,7 @@ _DUTCH = re.compile(r"\b(?:dutch(?:[\s-]+(?:angle|tilt))?|canted(?:[\s-]+(?:angl
 
 # Simple English negation just before a phrase ("not a close-up", "no Dutch angle", "rather than a wide shot").
 _NEGATION_BEFORE = re.compile(
-    r"\b(?:not|no|never|without|nor|instead\s+of|rather\s+than|no\s+longer|avoid(?:s|ing)?)\b(?:\s+[\w'-]+){0,2}\s*$",
+    r"(?:\b(?:not|no|never|without|nor|instead\s+of|rather\s+than|no\s+longer|avoid(?:s|ing)?)|n['’]t)\b(?:\s+[\w'-]+){0,2}\s*$",
     re.IGNORECASE)
 # Korean negation just after a phrase ("닫히지 않은", "닫혀 있지 않다", "포옹하지 않는다").
 _KO_NEGATION_AFTER = re.compile(r"^\S{0,4}\s*(?:있지\s*)?(?:않|아니|못)")
@@ -124,8 +124,8 @@ _EN_PRE = re.compile(r"\b(?P<neg>(?:not|never)\s+)?" + _EN_DEGREE + _EN_STATE + 
 # closed", "the door, which is ajar", "the door left ajar".
 _EN_POST = re.compile(
     r"\b" + _EN_DOOR + r"(?P<of>\s+(?:of|to|behind|beside|in)\s+(?:the\s+|a\s+|an\s+)?[\w'-]+(?:\s+[\w'-]+)?)?\s*,?\s*"
-    r"(?P<rel>which\s+|that\s+)?(?P<verb>is|are|was|were|remains?|stays?|stands?|sits?|hangs?|being|left|kept|held"
-    r"|propped)\s+"
+    r"(?P<rel>which\s+|that\s+)?(?P<verb>is|are|was|were|isn['’]t|aren['’]t|wasn['’]t|remains?|stays?|stands?|stood|sits?|hangs?|lies|being|left|kept|held"
+    r"|propped|swung|(?:has|had)\s+(?:been\s+)?(?:left|kept|propped|swung|stood|stayed|remained)|has(?=\s+(?:closed|shut|opened)\b)|(?:still|now|already)(?=\s))\s+"
     r"(?P<neg>(?:not|never)\s+)?(?:(?:still|now|already|left)\s+)?" + _EN_DEGREE + _EN_STATE + r"\b", re.IGNORECASE)
 # "holding/keeps the door ajar", "with the door closed": a held state.
 _EN_HELD = re.compile(r"\b(?:hold|holds|holding|held|keeps?|keeping|kept|props?|propping|propped|with)\s+(?:the\s+)?"
@@ -143,7 +143,7 @@ _EN_FUNCTION = _EN_PREPOSITIONS | frozenset({
 })
 # Any open or closed word in a sentence: a sentence that has both (a change, "was open, now closed", or another
 # thing's state, "the window is open, the door closed") is read as ambiguous.
-_EN_ANY_CLOSED = re.compile(r"\b(?:closed|closes|closing|shut|shuts|shutting|locked|locks|locking)\b", re.IGNORECASE)
+_EN_ANY_CLOSED = re.compile(r"\b(?:closed|closes|closing|shut|shuts|shutting|locked(?![\s-]+(?:off|on|onto|down)\b)|locks|locking)\b", re.IGNORECASE)
 _EN_ANY_OPEN = re.compile(r"\b(?:open|opened|opens|opening|ajar|cracked)\b", re.IGNORECASE)
 _KO_ANY_CLOSED = re.compile(r"(?:^|\s)(?:닫[히혀힌혔힘는았고아]|잠[겨긴겼김그근갔])")
 _KO_ANY_OPEN = re.compile(r"(?:^|\s)(?:열[려린렸림리었고어]|연다|개방)")
@@ -214,8 +214,17 @@ _EN_MATERIAL_STOP = frozenset({
 # Embraces: an entry state that has two people in each other's arms at the shot's start. STAGING has no lasting
 # embrace (``hug`` is an event during a shot), so a start frame never shows one.
 _EN_EMBRACE = re.compile(
-    r"\b(?:embrac(?:e|es|ed|ing)|hug(?:s|ged|ging)?|in\s+(?:his|her|their|each\s+other'?s?)\s+arms"
-    r"|arms\s+(?:wrapped|locked)\s+around)\b", re.IGNORECASE)
+    r"\b(?:embrac(?:e|es|ed|ing)|hug(?:s|ged|ging)?|in\s+(?:his|her|their|both|two|each\s+other['’]?s?|[\w-]+['’]s)\s+arms"
+    r"|arms\s+(?:wrapped|locked|thrown|folded|clasped)\s+around"
+    r"|(?:wrap|throw|put|slip|wind|fling|lock|fold)(?:s|ping|ing|ting)?\s+(?:(?:her|his|their|both|two|an|one)\s+)+?(?:\w+\s+)?arms?\s+"
+    r"(?:tight\s+|tightly\s+)?around"
+    r"|(?:hold|holds|holding|clutch|clutches|clutching|cling\s+to|clings\s+to|clinging\s+to)\s+each\s+other(?!\s*['’]))\b", re.IGNORECASE)
+# "a box in her arms", "with the blanket in his arms": a thing that is carried. A person is named, or said by one of these words.
+_EN_CARRIED = re.compile(r"\b(?:a|an|the|some|her|his|their|its|two|several)\s+((?:[\w'’-]+\s+){1,4})$", re.IGNORECASE)
+_EN_PERSON_WORD = re.compile(
+    r"\b(?:man|woman|boy|girl|child|kid|baby|infant|toddler|son|daughter|brother|sister|mother|father|mom|mum|dad|friend|lover|wife|"
+    r"husband|person|figure|body|grand\w+|twin|teen\w*|lady|guy|stranger|nephew|niece|cousin|girlfriend|boyfriend|"
+    r"couple|pair|two|fiancée?|hero|heroine|prince\w*|king|queen|sleeps|asleep|sleeping|cries|crying|sobs|sobbing)\b", re.IGNORECASE)
 # "hugging her knees", "hugs the wall": a hug of no person.
 _EN_HUG_NOT_PERSON = re.compile(
     r"\s+(?:(?:her|his|their|its|one's)\s+(?:own\s+)?(?:knees?|legs?|pillow|cushion|bag|backpack|blanket|arms|chest"
@@ -373,7 +382,7 @@ def _en_door_states(text: str, doors: list[dict[str, Any]]) -> list[tuple[int, s
     for pattern in (_EN_PRE, _EN_POST, _EN_HELD):
         for m in pattern.finditer(text):
             groups = m.groupdict()
-            negated = bool(groups.get("neg")) or (pattern is not _EN_POST and _negated_before(text, m.start()))
+            negated = bool(groups.get("neg")) or bool(re.search(r"n['’]t$", groups.get("verb") or "")) or (pattern is not _EN_POST and _negated_before(text, m.start()))
             cls = _en_class(groups["st"], groups.get("deg"), negated)
             if cls is None:
                 continue
@@ -694,8 +703,11 @@ def _embrace(text: str, names: frozenset[str] = frozenset()) -> str | None:
     for m in _EN_EMBRACE.finditer(text):
         if _negated_before(text, m.start()):
             continue
-        if m.group(0).lower().startswith("hug") and _EN_HUG_NOT_PERSON.match(text, m.end()):
-            continue  # "hugging her knees"
+        if re.match(r"hug|.*\baround$", m.group(0), re.IGNORECASE | re.DOTALL) and _EN_HUG_NOT_PERSON.match(text, m.end()):
+            continue  # "hugging her knees", "wraps her arms around herself"
+        carried = _EN_CARRIED.search(text[:m.start()]) if re.match(r"in\s+(?!each)", m.group(0), re.IGNORECASE) else None
+        if carried and not _EN_PERSON_WORD.search(carried.group(1)):
+            continue  # "a box in her arms"
         return m.group(0)
     found = [(m, False) for m in _KO_EMBRACE.finditer(text)] + [(m, True) for m in _KO_EMBRACE_OBJECT.finditer(text)]
     for m, needs_person in sorted(found, key=lambda x: x[0].start()):

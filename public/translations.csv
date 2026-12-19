@@ -5141,6 +5141,7 @@ rc3_source_checks_kin_mother,어머니,,mother
 rc3_source_checks_kin_older_brother,형·오빠,,older brother
 rc3_source_checks_kin_older_sister,누나·언니,,older sister
 rc3_source_checks_kin_younger_sibling,동생,,younger sibling
+rc3_source_checks_kin_sibling,형제자매,,sibling
 rc3_source_checks_kin_son,아들,,son
 rc3_source_checks_kin_daughter,딸,,daughter
 rc3_source_checks_kin_grandfather,할아버지,,grandfather

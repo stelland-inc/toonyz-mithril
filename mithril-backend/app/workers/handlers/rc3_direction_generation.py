@@ -513,6 +513,14 @@ async def _staging_enforcement(job_id: str, runs: Any) -> tuple[dict[str, Any], 
     return snapshot, stages
 
 
+async def _writes_english(recorder: CallRecorder) -> bool:
+    """Whether the project writes in English; not readable: False (the call itself then says so)."""
+    try:
+        return await output_language(recorder) == "en"
+    except Exception:  # noqa: BLE001 - only how a note is worded
+        return False
+
+
 async def _editor_pass(
     recorder: CallRecorder,
     *,
@@ -542,6 +550,8 @@ async def _editor_pass(
     facts but never counted (code cannot measure it again).
     """
     seeing = {"watchers": watchers} if watchers else {}
+    if await _writes_english(recorder):  # the facts are told in the language of the rest of the request
+        seeing["english"] = True
     script, brief = run["script"], run.get("brief")
     # One truth per shot: how each shot starts is measured and told too; off, the facts and the request are as before.
     one_truth = rc4_shot_agreement.enabled(settings)
@@ -1439,10 +1449,12 @@ async def process_rc3_direction(job_id: str) -> dict:
             )
             return linked, repairs, errors
 
+        english = await _writes_english(recorder)
+
         def story_facts(drafted: dict[str, Any]) -> list[dict[str, Any]]:
             """G6: the continuity findings of a direction, so the editor can fix them (advice: an error finds none)."""
             try:
-                return rc3_direction_editor.knowledge_facts(continuity_reader.check_direction(drafted))
+                return rc3_direction_editor.knowledge_facts(continuity_reader.check_direction(drafted), english)
             except Exception:  # noqa: BLE001 - advice only; never costs the paid direction
                 logger.warning(f"[RC3-DIRECTION] {job_id}: continuity not checked before the edit", exc_info=True)
                 return []
@@ -1474,7 +1486,7 @@ async def process_rc3_direction(job_id: str) -> dict:
                 narrative_read=narrative_read, update=update_direction,
                 written={"issues": issues, "checkErrors": check_errors,
                          "shotBudget": _shot_budget(direction, run, allocation_record)})
-            if found := story_review.repairable(review, direction):
+            if found := story_review.repairable(review, direction, english):
                 reply, split, repaired = await _editor_pass(
                     recorder, run=run, reply=reply, split=split, checked=checked, package_schema=package_schema,
                     provider_id=provider_id, model=model, api_key=api_key, **seeing, found=found,

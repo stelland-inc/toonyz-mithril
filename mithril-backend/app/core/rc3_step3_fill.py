@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core import english_quotes
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_readiness as readiness
 from app.core import rc3_step3_records as records
@@ -193,7 +194,8 @@ def read_reply(reply: dict[str, Any], people: list[dict[str, Any]], paragraphs: 
                     continue
                 evidence = None
                 if entry.get("basis") == STATED:
-                    evidence, _ = facts.check_quote(entry.get("quote"), entry.get("paragraph"), episode, paragraphs)
+                    said = english_quotes.as_printed(entry.get("quote"), entry.get("paragraph"), paragraphs)
+                    evidence, _ = facts.check_quote(said, entry.get("paragraph"), episode, paragraphs)
                 if evidence and len(evidence["quote"]) <= 400:
                     kept["stated"].append({"field": field, "text": text, "quote": evidence["quote"],
                                            "paragraph": evidence["paragraph"]})

@@ -23,6 +23,7 @@ import re
 from typing import Any
 
 from app.core import (
+    english_text,
     rc3_camera_side,
     rc3_key_shots,
     rc3_step4_words,
@@ -58,11 +59,16 @@ _ENDS = re.compile(r"^\s*(?:[.。,;)]|$)")
 _WITH = re.compile(r"^\s*(?:와|과|랑|하고|,|and|&)\s*")
 _EN_OBJECT = re.compile(r"\b(?:at|to|toward|towards|for|past|from|behind|beside|over|of|facing|watch(?:es|ing)?|see(?:s|ing)?|hug(?:s|ging)?|"
                         r"hold(?:s|ing)?|meet(?:s|ing)?|with|by|near|against|follow(?:s|ing)?)\s+(?:the\s+)?(?:[\w-]+\s+)?$", re.I)
-_ALONE = re.compile(r"단독|싱글\s*(?:샷|숏|쇼트)|원\s*(?:샷|숏|쇼트)|혼자만|\b(?:single|one[- ]shot|solo|alone in (?:the )?frame)\b", re.I)
-_GROUP = re.compile(r"두\s*(?:아이|사람|남녀|소년|소녀|인물)|아이들|\bboth\s+(?:children|people|of them)\b|\b(?:the\s+)?two\s+(?:children|people|kids)\b", re.I)
-_OUT = re.compile(r"(?:화면|프레임|카메라|시야)\s*(?:밖|바깥)|보이지\s*않|빠져\s*있|목소리만|\boff[- ]?screen\b|\bout of (?:frame|shot|view)\b|"
-                  r"\bnot (?:seen|shown|visible)\b", re.I)
-_FRAMED_OUT_PART = re.compile(r"(?:얼굴|머리|눈|다리|발|하반신|상반신|손)[은는이가을를의]?[^.。,]{0,16}?(?:화면|프레임)[^.。,]{0,6}?(?:밖|바깥|위|상단)", re.I)
+_ALONE = re.compile(r"단독|싱글\s*(?:샷|숏|쇼트)|원\s*(?:샷|숏|쇼트)|혼자만|"
+                    r"\b(?:single(?:\s+shot|(?=\s*(?:[.,;]|$|of\b|on\b)))|one[- ]shot|solo|alone in (?:the )?frame)\b", re.I)
+_GROUP = re.compile(r"두\s*(?:아이|사람|남녀|소년|소녀|인물)|아이들|\bboth\s+(?:children|people|of them|kids|figures)\b|"
+                    r"\b(?:the\s+)?two\s+(?:[\w-]+\s+){0,2}?(?:children|people|kids|friends|men|women|boys|girls|figures|of them)\b|"
+                    r"\bthe\s+(?:children|kids|couple|pair)\b", re.I)
+_OUT = re.compile(r"(?:화면|프레임|카메라|시야)\s*(?:밖|바깥)|보이지\s*않|빠져\s*있|목소리만|\boff[- ]?(?:screen|camera)\b|\b(?:out of|outside|beyond) (?:the )?(?:frame|shot|view|picture)\b|"
+                  r"\b(?:not|never) (?:seen|shown|visible)\b|\bonly (?:his|her|their) voice\b|\bcannot be seen\b", re.I)
+_FRAMED_OUT_PART = re.compile(r"(?:얼굴|머리|눈|다리|발|하반신|상반신|손)[은는이가을를의]?[^.。,]{0,16}?(?:화면|프레임)[^.。,]{0,6}?(?:밖|바깥|위|상단)|"
+                              r"\b(?:face|head|eyes|legs?|feet|foot|lower body|upper body|hands?|screen|display)\b[^.,;]{0,30}?\b(?:out of|outside|beyond|above|"
+                              r"cut off|cropped|not (?:seen|shown|visible)|cannot be seen)\b", re.I)
 _SIDE = re.compile(r"(?:(?:화면|프레임)(?:의)?\s*)?(?:(?P<ko_before>전경|중경|후경|배경)(?:의)?\s+)?(?P<ko>왼쪽|왼편|좌측|오른쪽|오른편|우측|중앙|가운데|한가운데)(?P<ko_depth>\s*(?:의\s*)?"
                    r"(?:앞쪽|앞|전경|뒤쪽|뒤|후경|배경|중경|안쪽|바깥))?|"
                    r"\b(?:on|at|in)\s+the\s+(?:(?P<en_depth>foreground|background)\s+)?(?P<en>left|right|cent(?:er|re)|middle)\b", re.I)
@@ -74,7 +80,11 @@ _SIDES = {"왼쪽": "left", "왼편": "left", "좌측": "left", "오른쪽": "ri
           "중앙": "center", "가운데": "center", "한가운데": "center", "left": "left", "right": "right", "center": "center",
           "centre": "center", "middle": "center"}
 _DEPTHS = (("fore", re.compile(r"앞|전경|foreground", re.I)), ("back", re.compile(r"뒤|후경|배경|background", re.I)),
-           ("mid", re.compile(r"중경")))
+           ("mid", re.compile(r"중경|\bmid", re.I)))
+# English: whose figure is named, and not only a shoe or a hand of theirs.
+_FIGURE_EN = re.compile(r"^['’]s\s+(?:[\w-]+\s+){0,4}?(?:face|profile|figure|silhouette|outline|shape|shoulders?|back(?!\s+(?:away|off|up|to|toward))|head|body|eyes|chest|"
+                        r"expression|front|hair|lips|mouth|tears?|smile|gaze|grin)\b", re.I)
+_FIGURE_OF_EN = re.compile(r"\b(?:face|profile|figure|silhouette|outline|shape|shoulders?|back|head|body|eyes|chest)\s+of\s+(?:the\s+)?(?:[\w-]+\s+)?$", re.I)
 _CLAUSE = re.compile(r"(?<=[.!?。,;])\s+|(?<=고)\s+(?=(?:화면|프레임|왼|오른|중앙)|$)|\n+")
 _AJAR = re.compile(r"반쯤|조금|살짝|빼꼼|틈|\bajar\b|\bhalf[- ]open\b|\bslightly\b|\bcracked\b", re.I)
 
@@ -99,6 +109,9 @@ def people_of(direction_doc: dict[str, Any] | None, shot_id: str, said_names: di
     return out
 
 
+_QUALIFIED = re.compile(r"(?:young|little|old|older|adult|present-day|어린|현재의?|과거의?)\s+", re.I)
+
+
 def _bare(name: str) -> str:
     return re.sub(r"^(?:young|little|old|older|the)\s+", "", name.strip(), flags=re.I).lower()
 
@@ -109,7 +122,17 @@ def _spellings(name: str) -> list[str]:
     out = [name, *([words[-1]] if len(words) > 1 and len(words[-1]) > 1 and re.search(r"[가-힣]", name) else [])]
     if re.fullmatch(r"[가-힣]{3}", name):
         out.append(name[1:])
+    if first := english_text.first_name(name):  # "Elena" and "Cross" for "Elena Cross"
+        out += [first, words[-1]]
     return out
+
+
+def _called(name: str) -> str | None:
+    """What an English story calls somebody who has no name: "the boy" for "Dream Boy" or "Boy in the dream"."""
+    if not english_text.is_english(name):
+        return None
+    words = re.split(r"\s+(?:in|of|from|with|at|on|who)\s", name)[0].split()
+    return words[-1].lower() if words and words[-1].lower() in english_text.ROLES else None
 
 
 def mentions(text: str, people: dict[str, dict[str, Any]]) -> list[tuple[int, int, str]]:
@@ -117,12 +140,17 @@ def mentions(text: str, people: dict[str, dict[str, Any]]) -> list[tuple[int, in
     found: list[tuple[int, int, str]] = []
     taken = [False] * len(text)
     names = sorted(((s, key) for key, p in people.items() for n in p["names"] for s in _spellings(n)), key=lambda x: -len(x[0]))
-    for spelling, key in names:
-        body = re.escape(spelling) if re.search(r"[가-힣]", spelling) else rf"(?<![A-Za-z]){re.escape(spelling)}(?![A-Za-z])"
+    called = {key: {c for n in p["names"] if (c := _called(n))} for key, p in people.items()}
+    roles = [(word, key) for key, words in called.items() for word in words
+             if not any(word in other for k, other in called.items() if k != key)]
+    bodies = [(re.escape(s) if re.search(r"[가-힣]", s) else rf"(?<![A-Za-z]){re.escape(s)}(?![A-Za-z])", key) for s, key in names]
+    bodies += [(rf"(?<=\bthe ){re.escape(word)}(?![A-Za-z])", key) for word, key in roles]
+    for body, key in bodies:
         for m in re.finditer(body, text, re.I):
             if any(taken[m.start():m.end()]):
                 continue
-            who = _which(text, m.start(), key, people)
+            own = _QUALIFIED.match(m.group(0))  # "Young Mina": the name itself says which of the two it is
+            who = _which(text, m.start() + (own.end() if own else 0), key, people)
             taken[m.start():m.end()] = [True] * (m.end() - m.start())
             if who:
                 found.append((m.start(), m.end(), who))
@@ -175,6 +203,9 @@ def placed(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str,
     The first thing said of somebody counts; a side goes with the next person it can mean, else with the one before it."""
     out: dict[str, dict[str, str]] = {}
     for field in ("composition", "entry_state"):
+        if english_text.is_english(str(shot.get(field) or "")):
+            _placed_english(str(shot[field]), people, out)
+            continue
         for clause in _clauses(shot.get(field)):
             if _left_out(clause):
                 continue
@@ -200,6 +231,25 @@ def placed(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str,
     return out
 
 
+def _placed_english(text: str, people: dict[str, dict[str, Any]], out: dict[str, dict[str, str]]) -> None:
+    """The same from English sentences, where a side stands before whom it places or after them."""
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        names = [(s, e, k) for s, e, k in mentions(sentence, people) if not _left_out(_around(sentence, s))
+                 and (not re.match(r"['’]s\s", sentence[e:]) or _FIGURE_EN.match(sentence[e:]))]  # a hand of hers is not where she is
+        groups = [(m.start(), m.end(), "") for m in _GROUP.finditer(sentence)]
+        for who, side, depth in english_text.on_a_side(sentence, sorted([*names, *groups])):
+            if who:
+                _say(out, who, side, depth)
+            else:
+                for k in people:
+                    out.setdefault(k, {"screen": side, "depth": depth, "group": "yes"})
+
+
+def _around(sentence: str, at: int) -> str:
+    """The part of a sentence between commas that holds ``at``."""
+    return sentence[sentence.rfind(",", 0, at) + 1:(sentence.find(",", at) + 1 or len(sentence) + 1) - 1]
+
+
 def _of_the_picture(clause: str, m: re.Match[str]) -> bool:
     """Whether a side is a side of the picture, and not of something in it."""
     if m.group("en"):
@@ -215,7 +265,11 @@ def _of_the_picture(clause: str, m: re.Match[str]) -> bool:
 def _is_placed(clause: str, start: int, end: int, names: list[tuple[int, int, str]]) -> bool:
     """Whether the sentence is about the person named at ``start``, describes their figure, or puts them somewhere."""
     rest = clause[end:]
-    if not re.search(r"[가-힣]", clause[start:end]):
+    if not re.search(r"[가-힣]", clause[start:end]) or english_text.is_english(clause):
+        if re.match(r"['’]s\s", rest):
+            return bool(_FIGURE_EN.match(rest))
+        if _FIGURE_OF_EN.search(clause[:start]):
+            return True
         if _EN_OBJECT.search(clause[:start]):
             return False
         return True

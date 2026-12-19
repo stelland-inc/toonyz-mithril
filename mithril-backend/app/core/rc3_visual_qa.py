@@ -707,9 +707,11 @@ def reply_errors(reply: Any, structured: bool = False) -> list[str]:
 
 # Audit P2.3 (VIS-19): garment families the card and the model's three garments are compared on.
 _GARMENTS = {
-    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "셔츠", "블라우스", "티셔츠",
+    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "sweatshirt", "tshirt", "pullover",
+            "shirts", "셔츠", "블라우스", "티셔츠",
             "니트", "스웨터", "후드"),
-    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "재킷", "자켓", "코트", "점퍼",
+    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "overcoat", "raincoat", "trenchcoat",
+              "재킷", "자켓", "코트", "점퍼",
               "가디건", "카디건"),
     "dress": ("dress", "gown", "원피스", "드레스"),
     "skirt": ("skirt", "치마", "스커트"),

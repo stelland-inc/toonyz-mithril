@@ -22,6 +22,7 @@ import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
+from app.core import speech_language
 
 REACTION_DELAY = 0.15
 BREATH_AT = 0.4
@@ -62,6 +63,18 @@ def interjection(kind: str, language: str | None) -> str:
     """The text a vocal cue is voiced from: ``[tag] interjection`` in the character's language."""
     tag, words = VOCALS[kind]
     return f"[{tag}] {words.get(language or 'ko') or words['ko']}"
+
+
+def spoken_in_english(script: dict[str, Any] | None) -> frozenset[str]:
+    """Who speaks only English lines in this script. A voice's profile starts as Korean whatever the novel's language, so a
+    character of an English novel gasped in Korean; whoever has one Korean line keeps the profile's language."""
+    said: dict[str, list[str | None]] = {}
+    for scene in (script or {}).get("scenes") or []:
+        for beat in scene.get("beats") or []:
+            if beat.get("kind") == "dialogue" and beat.get("actor_refs"):
+                said.setdefault(str(beat["actor_refs"][0]), []).append(speech_language.segment_language(str(beat.get("text") or "")))
+    known = {who: {lang for lang in langs if lang} for who, langs in said.items()}
+    return frozenset(who for who, langs in known.items() if langs == {"en"})
 
 
 def _side(shot: dict[str, Any], entity_id: str) -> float:

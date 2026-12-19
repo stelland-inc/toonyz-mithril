@@ -51,6 +51,7 @@ const KIN: Record<string, TranslationKey> = {
   older_brother: "rc3_source_checks_kin_older_brother",
   older_sister: "rc3_source_checks_kin_older_sister",
   younger_sibling: "rc3_source_checks_kin_younger_sibling",
+  sibling: "rc3_source_checks_kin_sibling",
   son: "rc3_source_checks_kin_son",
   daughter: "rc3_source_checks_kin_daughter",
   grandfather: "rc3_source_checks_kin_grandfather",

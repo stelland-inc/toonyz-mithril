@@ -343,7 +343,11 @@ _EXEMPT = re.compile(
     r"(감정|분위기|표정|조명|색|빛|음악|톤|상황|기분|태도|말투)[^.。!?]{0,14}?전환\w*|"
     r"(대화|시선|대사|말|눈길|고개)[^.。!?]{0,10}?번갈아|번갈아\s*(가며\s*)?(바라보|쳐다보|말하|말한|가리키|향하|향한|오가)\w*|"
     r"다음\s*(컷|샷)\s*(을|를)?\s*(예고|암시|준비)\w*|"
-    r"(클로즈\s*업|와이드|미디엄|풀\s*샷|롱\s*샷)[^.。!?]{0,14}?(않고|않는|아닌|아니라)",
+    r"(클로즈\s*업|와이드|미디엄|풀\s*샷|롱\s*샷)[^.。!?]{0,14}?(않고|않는|아닌|아니라)|"
+    # English: a smile or a hand "shows", something is done "to show" it, somebody looks at two people in turn
+    r"\bto\s+show\b|\b(?:face|teeth|dimples?|smile|eyes|tears?|hands?|back|skin|light)\s+shows?\b|"
+    r"\b(?:looks?|glances?|speaks?|talks?|nods?)\b[^.!?]{0,30}?\bin\s+turn\b|"
+    r"\b(?:not|never|instead\s+of|rather\s+than)\s+(?:an?\s+)?(?:[a-z-]+\s+)?(?:close[- ]?up|(?:wide|full|medium|long)\s+shot)",
     re.IGNORECASE,
 )
 # Words that say the picture changes inside one shot: a cut, an alternation, a montage, a split screen, an inserted
@@ -382,7 +386,10 @@ _THEN_SHOWS = re.compile(
 _SEQUENCE = re.compile(
     rf"(보여\s*준|보여준|비춘|클로즈\s*업\s*한|클로즈업한|담은|끝난|끝나면|끝나자)\s*(뒤|후|다음)[^.。!?]{{0,40}}?({_PRESENT})|"
     r"먼저[^.。!?]{0,40}?(보여주고|비추고|담고|보여준\s*(뒤|후|다음))|"
-    r"(차례로|차례차례|하나씩|순서대로)\s*(보여|비추|비춘|담)",
+    r"(차례로|차례차례|하나씩|순서대로)\s*(보여|비추|비춘|담)|"
+    r"\bfirst\s+(?:shows?|frames?|we\s+see|holds?\s+on)\b[^.!?]{0,70}?\b(?:then|next|afterwards?)\b|"
+    r"\bafter\s+(?:showing|framing|holding\s+on|a\s+close[- ]?up\s+of)\b[^.!?]{0,70}?\b(?:shows?|frames?|close[- ]?up|(?:is|are)\s+(?:shown|seen))\b|"
+    r"\b(?:shows?|frames?|showing|framing|shown|seen|see)\b[^.!?]{0,60}?\b(?:one\s+after\s+(?:the\s+other|another)|one\s+by\s+one|in\s+turn|in\s+succession)\b",
     re.IGNORECASE,
 )
 # Shot sizes, longest first so "익스트림 클로즈업" is one size, not also "클로즈업". A two-shot counts as a framing of
@@ -398,12 +405,14 @@ _SIZE_WORDS: tuple[tuple[str, str], ...] = (
     ("wide", r"와이드\s*(샷|으로)|롱\s*샷|wide\s+shot|long\s+shot"),
 )
 _SIZE_RE = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _SIZE_WORDS), re.IGNORECASE)
-_STATIC = re.compile(r"정적|고정|움직임\s*없|움직이지\s*않|\bstatic\b|\blocked\b|\bfixed\b", re.IGNORECASE)
+_STATIC = re.compile(r"정적|고정|움직임\s*없|움직이지\s*않|\bstatic\b|\blocked\b|\bfixed\b|"
+                     r"\bstationary\b|\bmotionless\b|\b(?:does\s+not|doesn['’]t|never)\s+move\b|\bno\s+(?:camera\s+)?movement\b|\bstays\s+still\b", re.IGNORECASE)
 # One continuous camera move: a size change during it is still one shot.
 _CONTINUOUS = re.compile(
     r"푸시\s*인|푸쉬\s*인|줌\s*(인|아웃)|틸트|패닝|팬\s*(한다|하며|해|하여)|트래킹|따라가|따라\s*간|따라\s*움직|"
     r"돌리\s*(인|아웃)|다가가|다가간|다가오|물러나|물러난|빠져\s*나|"
-    r"\bpush(es)?[- ]?in\b|\bzoom|\btilt|\bpan(s|ning)?\b|\btrack(s|ing)?\b|\bdolly\b|\bfollow",
+    r"\bpush(es)?[- ]?in\b|\bzoom|\btilt|\bpan(s|ning)?\b|\btrack(s|ing)?\b|\bdolly\b|\bfollow|"
+    r"\b(?:moves?|moving|pulls?|pulling|closes?|closing|drifts?|creeps?|glides?|eases?)\s+(?:\w+\s+){0,2}?(?:in|back|closer|out|forward|away)\b|\borbit|\bcrane",
     re.IGNORECASE,
 )
 
@@ -461,7 +470,10 @@ SHOT_TEXT_FIELDS = ("purpose", "entry_state", "exit_state", "camera_movement", "
 _NO_TEXT = re.compile(
     r"(자막|텍스트|글자|글씨|문구|캡션|레터링|말풍선|타이틀|제목)[^.。!?]{0,24}?"
     r"(없이|없는|없다|없음|않는다|않고|않으며|않도록|금지|빼고|제외|말\s*것|말고)|"
-    r"\b(no|without)\s+(on[- ]?screen\s+)?(text|captions?|subtitles?|lettering|titles?)\b",
+    r"\b(no|without)\s+(?:(?:any|visible|other|added|extra|printed)\s+)*(on[- ]?screen\s+)?(text|captions?|subtitles?|lettering|letters|titles?)\b"
+    r"(?:\s*(?:,|or|and|nor)\s*(?:on[- ]?screen\s+)?(?:text|captions?|subtitles?|lettering|letters|titles?|title\s+cards?|speech\s+bubbles?)\b)*|"
+    r"\b(?:do\s+not|don['’]t|never|avoid)\s+(?:show|use|add|using|adding|showing|put)\s+(?:any\s+)?(?:on[- ]?screen\s+)?(?:text|captions?|subtitles?|lettering|titles?)\b|"
+    r"\b(?:text|captions?|subtitles?|lettering|titles?)\b[^.!?]{0,20}?\b(?:not|never)\b[^.!?]{0,12}?\b(?:used|shown|added|allowed|appear)\b",
     re.IGNORECASE,
 )
 _APPEARS = r"(나타|떠오|뜨|뜬|띄|표시|박히|새겨|흐르|흐른|쓰여|써진)"
@@ -477,16 +489,29 @@ _OVERLAY = re.compile(
     rf"(글자|글씨|문장|문구|내레이션|나레이션|해설)[^.。!?]{{0,14}}?화면[^.。!?]{{0,10}}?{_APPEARS}|"
     r"(흰|하얀|붉은|검은|금빛|금색)\s*(글씨|글자)|"
     r"\bon[- ]?screen\s+(text|captions?|titles?)\b|\bsubtitles?\b|\bcaptions?\b|\blettering\b|\btitle\s+cards?\b|"
-    r"\bspeech\s+bubbles?\b|\btext\s+(appears|overlay|on\s+screen)\b",
+    r"\bspeech\s+bubbles?\b|\btext\s+(appears|overlay|on\s+screen)\b|"
+    # words laid over the picture, not on the screen of a phone
+    r"\b(?:letters?|words?|sentences?|phrases?|titles?|text|logo|sound[- ]effects?)\b[^.!?]{0,50}?\b(?:on|across|over|in|at|onto)\s+(?:the\s+)?"
+    r"(?:(?:top|bottom|cent(?:er|re)|middle|lower\s+third|corner)\s+(?:of\s+)?(?:the\s+)?)?(?:screen|frame|picture)\b(?!\s+of\s+(?:his|her|their|the|a)\b)|"
+    r"\b(?:white|red|black|gold(?:en)?|bold)\s+(?:letters|lettering|text|words)\s+(?:appear|fade|pop|float|fill|flash)",
     re.IGNORECASE,
 )
 # A quoted text that appears on the screen itself ("화면 중앙에 “…”가 나타난다"), not on a device in the story.
 _SCREEN_QUOTE = re.compile(
+    r"[“‘\"][^”’\"]+[”’\"][^.!?]{0,24}?\b(?:appears?|fades?\s+in|pops?\s+up|floats?|is\s+(?:shown|displayed|superimposed))\b[^.!?]{0,14}?"
+    r"\b(?:on|across|over|in|at)\s+(?:the\s+)?(?:(?:top|bottom|cent(?:er|re)|middle)\s+of\s+(?:the\s+)?)?(?:screen|frame|picture)\b|"
     rf"화면\s*(중앙|하단|상단|아래|위|가운데|전체|한가운데)?(에|으로|위로|위에)?\s*[“‘\"'「『][^”’\"'」』]+[”’\"'」』][^.。!?]{{0,14}}?{_APPEARS}"
 )
-_QUOTED = re.compile(r"“([^”]+)”|‘([^’]+)’|\"([^\"]+)\"|'([^']+)'|「([^」]+)」|『([^』]+)』")
+_QUOTED = re.compile(r"“([^”]+)”|‘((?:[^’]|(?<=[A-Za-z])’(?=[A-Za-z]))+)’|\"([^\"]+)\"|"
+                     r"(?<![A-Za-z])'((?:[^']|(?<=[A-Za-z])'(?=[A-Za-z]))+)'(?![A-Za-z])|"
+                     r"「([^」]+)」|『([^』]+)』")
 # A quoted text written on something in the picture: "'…'라고 적힌 간판".
-_WRITTEN_AFTER = re.compile(r"^\s*(이?라고|이?라는)?.{0,6}?(적힌|적혀|쓰인|쓰여|새겨|새긴|메시지|문자|간판|팻말|글귀)")
+_WRITTEN_AFTER = re.compile(r"^\s*(이?라고|이?라는)?.{0,6}?(적힌|적혀|쓰인|쓰여|새겨|새긴|메시지|문자|간판|팻말|글귀)"
+                            r"|^\s*(?:is\s+|are\s+)?(?:written|printed|engraved|carved|painted|scrawled)\b", re.IGNORECASE)
+# English says it before the words: "a sign that reads 'No Entry'".
+_WRITTEN_BEFORE = re.compile(
+    r"\b(?:reads?|reading|labell?ed|marked|bearing|(?:written|printed|engraved|carved|painted|scrawled)(?:\s+with)?|with\s+the\s+words?|"
+    r"(?:sign|notice|poster|note|card|letter|label|message|screen|plaque|banner)\s+(?:that\s+)?(?:says|saying))\s*[:,]?\s*$", re.IGNORECASE)
 _DROP = re.compile(r"[\s\W_]+", re.UNICODE)
 
 
@@ -529,7 +554,7 @@ def text_policy_break(shot: dict[str, Any], policy: dict[str, Any], script_text:
     for raw in _shot_texts(shot):
         text = _NO_TEXT.sub(" ", raw)
         quoted = [(m, next(g for g in m.groups() if g is not None)) for m in _QUOTED.finditer(text)]
-        written = [words for m, words in quoted if _WRITTEN_AFTER.match(text[m.end():])]
+        written = [words for m, words in quoted if _WRITTEN_AFTER.match(text[m.end():]) or _WRITTEN_BEFORE.search(text[:m.start()])]
         for words in written:
             if _norm(words) not in scene_text and _norm(words) not in script_text:
                 return True
@@ -579,7 +604,7 @@ _FINAL = ".!?。…)」』”’\"'~"
 # A final word that cannot end a description: a genitive or object particle, a connective. Only read when the text
 # has no final punctuation, so "살의." or "음향 효과." never count.
 _DANGLING = re.compile(r"(의|를|에서|에게|으로|와|며|하고|면서|및|그리고|또는|거나|지만|는데|하여|해서)$"
-                       r"|\b(and|or|of|the|a|an|to|with|for)$", re.IGNORECASE)
+                       r"|\b(and|or|of|the|a|an|to|with|for|but|while|because|than|from|into|their|is|are)$", re.IGNORECASE)
 _PAIRS = (("“", "”"), ("(", ")"), ("「", "」"), ("『", "』"), ("[", "]"))
 
 

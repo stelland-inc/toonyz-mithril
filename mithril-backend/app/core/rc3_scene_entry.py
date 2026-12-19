@@ -22,16 +22,17 @@ _STAGED = {"standing": _UPRIGHT, "walking": _UPRIGHT, "running": _UPRIGHT, "sitt
            "kneeling": _KNEELING, "lying": _LYING, "fallen": _LYING}
 _SAID = (
     (_UPRIGHT, re.compile(r"(?<![가-힣])(?:서\s*있|서서|선\s*채|멈춰\s*서|일어서|일어선|걷고|걸어|걷는|달려|달리|뛰어)"
-                          r"|\b(?:stands?|standing|walks?|walking|runs?|running)\b", re.IGNORECASE)),
-    (_SITTING, re.compile(r"(?<![가-힣])(?:주저)?앉(?:아|은|고|았)|\b(?:sits?|sitting|seated)\b", re.IGNORECASE)),
-    (_KNEELING, re.compile(r"무릎(?:을)?\s*꿇|\b(?:kneels?|kneeling)\b", re.IGNORECASE)),
-    (_LYING, re.compile(r"(?<![가-힣])(?:누워|누운|누웠|엎드려|엎드린|쓰러져|쓰러진)|\b(?:lies|lying)\b", re.IGNORECASE)),
+                          r"|\b(?:stands?|standing|stood|walks?|walking|runs?|running|on\s+(?:his|her|their)\s+feet)\b", re.IGNORECASE)),
+    (_SITTING, re.compile(r"(?<![가-힣])(?:주저)?앉(?:아|은|고|았)|\b(?:sits?|sitting|sat|seated|perched)\b", re.IGNORECASE)),
+    (_KNEELING, re.compile(r"무릎(?:을)?\s*꿇|\b(?:kneels?|kneeling|knelt|on\s+(?:his|her|their|one|both)\s+knees?)\b", re.IGNORECASE)),
+    (_LYING, re.compile(r"(?<![가-힣])(?:누워|누운|누웠|엎드려|엎드린|쓰러져|쓰러진)|\b(?:lies|lying|lay|sprawled|collapsed|curled\s+up)\b", re.IGNORECASE)),
 )
 # An object in hand: "<thing>을 (words) 들고 / 쥔 채", never a raised head or a fist.
 _HOLDS = re.compile(r"(?P<thing>[가-힣]+)[을를]\s+(?:[가-힣]+\s+){0,2}?(?:움켜)?(?:들고|든\s*채|들어\s*쥔|쥐고|쥔\s*채)"
-                    r"|\b(?:holding|clutching)\s+(?:an?|the|his|her|their)\s+(?:[a-z-]+\s+)?(?P<word>[a-z-]+)", re.IGNORECASE)
+                    r"|\b(?:holding|holds|clutching|clutches|gripping|grips|carrying|carries)\s+(?:onto\s+)?(?:an?|the|his|her|their)\s+"
+                    r"(?:[a-z-]+\s+){0,2}?(?P<word>[a-z-]+)(?=\s*(?:$|\b(?:in|with|at|by|to|and|against|under|over|on|while|as|from|tightly|up|close)\b))", re.IGNORECASE)
 _NO_THING = re.compile(r"(?:고개|머리|얼굴|턱|눈|시선|손|손목|팔|어깨|주먹|몸|발|숨)$|^(?:hands?|breath|heads?|gaze|arms?|wrists?)$", re.IGNORECASE)
-_EMPTY = re.compile(r"빈손|\bempty[\s-]handed\b", re.IGNORECASE)
+_EMPTY = re.compile(r"빈손|\bempty[\s-]handed\b|\b(?:hands?\s+(?:is|are)\s+empty|empty\s+hands?|nothing\s+in\s+(?:his|her|their)\s+hands?)\b", re.IGNORECASE)
 _CLAUSE = re.compile(r"[.,;!?\n]+")
 
 

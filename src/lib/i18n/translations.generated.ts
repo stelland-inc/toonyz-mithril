@@ -5125,6 +5125,7 @@ export const TRANSLATIONS = {
   rc3_source_checks_kin_older_brother: { ko: "형·오빠", en: "older brother" },
   rc3_source_checks_kin_older_sister: { ko: "누나·언니", en: "older sister" },
   rc3_source_checks_kin_younger_sibling: { ko: "동생", en: "younger sibling" },
+  rc3_source_checks_kin_sibling: { ko: "형제자매", en: "sibling" },
   rc3_source_checks_kin_son: { ko: "아들", en: "son" },
   rc3_source_checks_kin_daughter: { ko: "딸", en: "daughter" },
   rc3_source_checks_kin_grandfather: { ko: "할아버지", en: "grandfather" },

@@ -44,27 +44,27 @@ TENSION = {1: ("Calm", "at rest, no tension"), 2: ("Light", "light, little tensi
 
 _SOUND, _MOOD = "sound", "mood"
 _WORDS: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple((kind, style, re.compile(words, re.I)) for kind, style, words in (
-    (_SOUND, "soft strings", r"현악|바이올린|첼로|\bstrings?\b|\bviolins?\b|\bcellos?\b"),
+    (_SOUND, "soft strings", r"현악|바이올린|첼로|\bstrings?\b(?! of\b)|\bviolins?\b|\bcellos?\b"),
     (_SOUND, "solo piano", r"피아노|\bpiano\b"),
     (_SOUND, "music box", r"오르골|\bmusic box\b"),
-    (_SOUND, "percussion", r"타악|드럼|북소리|\bpercussion\b|\bdrums?\b"),
-    (_SOUND, "very low sustained drone", r"저음|\bdrone\b|\blow (?:rumble|hum|bass)\b"),
-    (_SOUND, "almost silent, very few notes", r"정적에 가까|고요|적막|\bnear[- ]silen\w*|\bhushed\b"),
-    (_MOOD, "dreamy", r"몽환|꿈결|아련|\bdream(?:y|like)\b|\bethereal\b"),
-    (_MOOD, "gentle", r"잔잔|평온|평화로|\bgentle\b|\bpeaceful\b|\bserene\b"),
-    (_MOOD, "warm", r"따스|따뜻|포근|\bwarm(?:th)?\b"),
-    (_MOOD, "lively and light-footed", r"경쾌|발랄|활기|\blively\b|\bupbeat\b|\bbouncy\b"),
-    (_MOOD, "busy everyday rhythm", r"분주|\bbustling\b|\bbusy\b"),
-    (_MOOD, "urgent", r"다급|급박|긴박|\burgent\b|\bfrantic\b"),
-    (_MOOD, "tense", r"긴장|팽팽|\btens(?:e|ion)\b|\bsuspense\w*"),
-    (_MOOD, "cold and uneasy", r"서늘|싸늘|오싹|스산|섬뜩|\bchilling\b|\beerie\b|\buneasy\b"),
-    (_MOOD, "ominous", r"불길|공포|두려|\bominous\b|\bdread\b|\bterror\b|\bfear(?:ful)?\b"),
-    (_MOOD, "mysterious", r"신비|수수께끼|\bmyster(?:y|ious)\b"),
-    (_MOOD, "fluttering, romantic", r"설렘|설레|로맨틱|\bromantic\b"),
-    (_MOOD, "sorrowful", r"슬픔|슬프|슬픈|애잔|쓸쓸|애틋|\bsad(?:ness)?\b|\bmournful\b|\bmelanchol\w*|\bsorrow\w*"),
-    (_MOOD, "comic and playful", r"코믹|익살|우스꽝|\bcomic(?:al)?\b|\bplayful\b|\bwhimsical\b"),
-    (_MOOD, "grand and uplifting", r"웅장|장엄|벅찬|벅차|\btriumphant\b|\bmajestic\b|\bepic\b"),
-    (_MOOD, "spine-tingling", r"전율|\bthrill\w*"),
+    (_SOUND, "percussion", r"타악|드럼|북소리|\bpercussion\b|\bdrum(?:s|beats?)?\b(?! (?:on|against|his|her|their|the)\b)"),
+    (_SOUND, "very low sustained drone", r"저음|\bdrone\b|\blow(?:-pitched)? (?:rumble|hum|bass|notes?|tones?)\b|\b(?:sub-?)?bass\b"),
+    (_SOUND, "almost silent, very few notes", r"정적에 가까|고요|적막|\b(?:near(?:ly)?|almost|close to)[- ](?:(?:total|complete) )?silen\w*|\bhush(?:ed)?\b|\bstillness\b"),
+    (_MOOD, "dreamy", r"몽환|꿈결|아련|\bdream(?:y|-?like)\b|\bethereal\b|\bwistful\b"),
+    (_MOOD, "gentle", r"잔잔|평온|평화로|\bgentl[ey]\b|\bpeaceful\b|\bserene\b|\btranquil\b|\bcalm\b(?= (?:\w+ )?(?:music|melody|piano|strings|tune|score|theme|mood|atmosphere|air|rhythm)\b)"),
+    (_MOOD, "warm", r"따스|따뜻|포근|\bwarm(?:th|ly)?\b"),
+    (_MOOD, "lively and light-footed", r"경쾌|발랄|활기|\blively\b|\bupbeat\b|\bbouncy\b|\bcheerful(?:ly)?\b|\blight-?hearted(?:ly)?\b|\bbrisk(?:ly)?\b"),
+    (_MOOD, "busy everyday rhythm", r"분주|\bbustl(?:e|ing)\b|\bbusy\b"),
+    (_MOOD, "urgent", r"다급|급박|긴박|\burgent(?:ly)?\b|\burgency\b|\bfrantic(?:ally)?\b|\bhurried(?:ly)?\b"),
+    (_MOOD, "tense", r"긴장|팽팽|\btens(?:e|ion|ely)\b|\bsuspense\w*|\btaut\b"),
+    (_MOOD, "cold and uneasy", r"서늘|싸늘|오싹|스산|섬뜩|\bchill(?:y|ing)\b|\beerie\b|\buneas[ey]\b|\bunsettling\b|\bcreepy\b"),
+    (_MOOD, "ominous", r"불길|공포|두려|\bominous\b|\bdread\b|\bterror\b|\bfear(?:ful)?\b|\bforeboding\b|\bsinister\b|\bhorror\b"),
+    (_MOOD, "mysterious", r"신비|수수께끼|\bmyster(?:y|ious)\b|\bmystical\b|\benigmatic\b"),
+    (_MOOD, "fluttering, romantic", r"설렘|설레|로맨틱|\bromantic\b|\bheart[- ]?flutter\w*|\bflutter(?:ing)? (?:of )?(?:(?:a|the|her|his) )?(?:heart|excitement|anticipation|love)\b"),
+    (_MOOD, "sorrowful", r"슬픔|슬프|슬픈|애잔|쓸쓸|애틋|\bsad(?:ness)?\b|\bmournful\b|\bmelanchol\w*|\bsorrow\w*|\blonely\b|\bloneliness\b|\bplaintive\b|\bpoignant\b"),
+    (_MOOD, "comic and playful", r"코믹|익살|우스꽝|\bcomic(?:al)?\b|\bcomedic\b|\bplayful(?:ly)?\b|\bwhimsical\b"),
+    (_MOOD, "grand and uplifting", r"웅장|장엄|벅찬|벅차|\btriumphant\b|\bmajestic\b|\bepic\b|\bgrand\b(?! piano)|\bsoaring\b|\buplifting\b"),
+    (_MOOD, "spine-tingling", r"전율|\bthrill\w*|\bspine-?(?:tingling|chilling)\b|\bgoose ?bumps\b|\bshivers? down\b"),
 ))
 
 # Words that only sound like a stop ("without a break").
@@ -72,22 +72,27 @@ _UNBROKEN = re.compile(r"끊김\s*없이|끊임\s*없이|쉴\s*새\s*없이|\bno
 # What a note says goes away: only what it says after that is still heard.
 _ENDS = re.compile(
     r"(?:끊|멈추|멈춘|멈췄|멎|사라지|사라진|사라져|빠져|빠진|빠지|잦아들|잦아든|풀리|풀린|가라앉|걷히|없이|없는|없다|없어)[가-힣]*|"
-    r"\b(?:stops?|stopped|cuts? (?:out|off)|drops? (?:out|away)|fades? (?:out|away)|dies|falls silent|is gone|without|no longer)\b", re.I)
+    r"\b(?:stops?|stopped|cuts? (?:out|off)|drops? (?:out|away)|fades? (?:out|away)|dies|falls silent|is gone|is cut(?: off| short)?|goes (?:silent|quiet)|"
+    r"ceases?|vanish(?:es)?|disappears?|subsides?|recedes?|halts?|dissolves?|(?<=tension )(?:eases|lifts|breaks|loosens|melts|releases))\b", re.I)
+# English says what is not heard before it names it: "soft piano without percussion", "no strings", "is no longer tense".
+_NOT_HEARD = re.compile(r"\b(?:without|with no|no more|no|not|nor|neither|never)\b(?! (?:longer|only)\b)[^.!?,;]*", re.I)
+_NO_LONGER = re.compile(r"[^.!?,;]*\bno longer\b[^.!?,;]*", re.I)
 _CLAUSE = re.compile(r"[.!?,;]|(?<=[고며]) |(?<=다가) |(?<=뒤) |(?<=직후) |(?<=가운데) |\b(?:and|then|while|as|but)\b")
 # The music itself, or all sound, stops (a voice, a footstep or an alarm that stops says nothing of the music).
 _MUSIC = (r"배경\s*(?:음악?|소리)|음악|선율|멜로디|반주|배경의\s*[가-힣]*\s*리듬|리듬|모든\s*(?:소리|소음|음향)|"
-          r"\b(?:music|score|underscore|melody|rhythm|background sound|all (?:the )?(?:sound|noise)|every(?:thing| sound))\b")
+          r"\b(?:music|score|underscore|melody|rhythm|background (?:sounds?|noises?)|all (?:the |other )?(?:sounds?|noises?)|every(?:thing| (?:other )?sound))\b")
 # Only its particle and words for how it stops may stand between the two: in "only music, and no lines" or "the music
 # plays as the footsteps stop" something else ends.
 _HOW = (r"(?:이|가|은|는|도|을|를)?\s*(?:(?:뚝|툭|갑자기|돌연|완전히|모두|전부|점점|서서히|천천히|일제히|일순간|일순|순간|순식간에|한순간에|단번에|잠시)\s*)*"
-        r"(?:(?:is|has|suddenly|abruptly|completely|slowly|gradually|all|then)\s+)*")
+        r"(?:(?:is|has|suddenly|abruptly|completely|entirely|slowly|gradually|momentarily|briefly|instantly|all|then|also)\s+)*")
 _STOPS = re.compile(
     rf"(?:{_MUSIC}){_HOW}(?:끊|멈추|멈춘|멈췄|멎|사라|빠져|빠진|빠지|없이|없는|없다|\bstops?\b|\bstopped\b|\bcuts? (?:out|off)\b|"
-    r"\bdrops? (?:out|away)\b|\bfalls silent\b|\bis gone\b)[가-힣]*|"
-    r"완전한\s*(?:정적|침묵)|무음|\b(?:no music|without (?:any )?music|(?:complete|dead|total) silence)\b", re.I)
+    r"\bdrops? (?:out|away)\b|\bfalls? silent\b|\b(?:is )?gone\b|\bgo(?:es)? (?:silent|quiet)\b|\bfalls? away\b|\bceases?\b|\bhalts?\b|"
+    r"\bvanish(?:es)?\b|\bdisappears?\b|\bis cut(?: off| short| out)?\b)[가-힣]*|"
+    r"완전한\s*(?:정적|침묵)|무음|\b(?:no (?:background )?music|without (?:any )?(?:background )?music|(?:complete|dead|total|utter|absolute) silence)\b", re.I)
 # ... and not the music alone.
-_ALL_SOUND = re.compile(r"배경\s*(?:음(?!악)|소리)|모든\s*(?:소리|소음|음향)|정적|침묵|무음|\bsilen\w*|\bbackground sound\b|\b(?:all|every)", re.I)
-_STARTS = re.compile(rf"(?:{_MUSIC})[^.!?,]{{0,20}}?(?:시작|깔|흐르|흐른|들어오|이어|\bbegins?\b|\bstarts?\b|\bplays?\b|\benters?\b|\breturns?\b)", re.I)
+_ALL_SOUND = re.compile(r"배경\s*(?:음(?!악)|소리)|모든\s*(?:소리|소음|음향)|정적|침묵|무음|\bsilence\b|\bbackground (?:sound|noise)|\b(?:all|every)", re.I)
+_STARTS = re.compile(rf"(?:{_MUSIC})[^.!?,]{{0,20}}?(?:시작|깔|흐르|흐른|들어오|이어|\bbegins?\b|\bstarts?\b|\bplays?\b|\benters?\b|\breturns?\b|\bcomes? (?:back )?in\b|\bresumes?\b|\bfades? in\b)", re.I)
 
 
 def _clean(value: Any) -> str:
@@ -97,7 +102,7 @@ def _clean(value: Any) -> str:
 def _heard(note: str) -> str:
     """The note without what it says goes away."""
     kept = []
-    for clause in _CLAUSE.split(_UNBROKEN.sub(" ", note)):
+    for clause in _CLAUSE.split(_NOT_HEARD.sub(" ", _NO_LONGER.sub(" ", _UNBROKEN.sub(" ", note)))):
         ends = list(_ENDS.finditer(clause or ""))
         kept.append(clause[ends[-1].end():] if ends else clause or "")
     return " . ".join(kept)

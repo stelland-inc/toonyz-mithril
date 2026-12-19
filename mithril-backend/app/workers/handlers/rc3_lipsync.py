@@ -30,9 +30,9 @@ import asyncio
 import json
 import logging
 import os
-from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import get_settings
@@ -449,10 +449,10 @@ def layer_plan(
 
 
 async def voice_vocal(
-    project_id: str, entity_id: str, kind: str, *, on_tts: OnTts | None = None
+    project_id: str, entity_id: str, kind: str, *, on_tts: OnTts | None = None, english: bool = False
 ) -> bytes:
     """Audio V7: a short non-verbal sound (``[gasps] 헉!``) in the character's own voice and
-    language; cached like any line."""
+    language; cached like any line. ``english``: every line they speak is English (``spoken_in_english``)."""
     from app.core import rc3_vocal_plan
 
     settings = get_settings()
@@ -461,7 +461,7 @@ async def voice_vocal(
     if not voice_id:
         raise ValueError(f"no voice for {entity_id}")
     voice_id, profile = await choose_voice(project_id, entity_id, gender, voice_id)
-    text = rc3_vocal_plan.interjection(kind, (profile or {}).get("primaryLanguage"))
+    text = rc3_vocal_plan.interjection(kind, "en" if english else (profile or {}).get("primaryLanguage"))
     cache_hash = dialogue_mux.lipsync_cache_hash(text, voice_id, ELEVENLABS_V3_MODEL_ID, "vocal")
     audio = await dialogue_mux.get_tts_v3_cache(project_id, cache_hash)
     if audio is None:

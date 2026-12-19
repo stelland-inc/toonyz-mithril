@@ -11,6 +11,7 @@ import { cn } from '@/ui';
 import type { Rc3FinalApproval } from '../../services/firestore/types';
 import type { FinalApprovalChange } from '../utils/finalApproval';
 import type { FinalApprovalMadeFrom } from '../utils/finalApprovalMadeFrom';
+import { pageDateTime } from '../utils/pageDate';
 import type { Rc3PartApprovalState } from '../hooks/useRc3FinalApproval';
 
 const CHANGE_KEYS: Record<string, TranslationKey> = {
@@ -62,7 +63,7 @@ function downloadHref(videoKey: string) {
 
 function approvedAtText(approval: Rc3FinalApproval): string {
   const at = approval.approvedAt;
-  return at && typeof at.toDate === 'function' ? at.toDate().toLocaleString() : '';
+  return at && typeof at.toDate === 'function' ? pageDateTime(at.toDate()) : '';
 }
 
 /** The final approval of the picked story part, the parts line, and the legacy line (#1105 D15). */

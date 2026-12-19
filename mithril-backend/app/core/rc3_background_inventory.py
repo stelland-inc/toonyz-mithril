@@ -21,6 +21,11 @@ from app.core import rc3_environments as env
 SHINGLE = 8
 SAME_TEXT = 0.8
 _OWNER = re.compile(r"^([가-힣A-Za-z]{1,8})(?:의|'s)\s")
+# An English owner may be long, have two names or a title, and be written with either apostrophe ("Alexander’s room",
+# "Elena Cross's flat", "the old woman's house").
+_EN_OWNER = re.compile(r"^(?:the\s+)?([A-Za-z가-힣][A-Za-z가-힣.-]*(?:\s[A-Za-z][A-Za-z.-]*){0,2})(?:['’]s|(?<=s)['’])\s", re.I)
+# Little words two English descriptions always share; a Korean description has none of its own.
+_LITTLE = frozenset("the and with from for into onto over under near that this its his her their are was were has have".split())
 
 
 # --- helpers ---------------------------------------------------------------------------------
@@ -40,12 +45,13 @@ def jaccard(a: set[str], b: set[str]) -> float:
 
 
 def _words(text: Any) -> set[str]:
-    return {w for w in re.findall(r"[a-z]{3,}|[가-힣]{2,}", str(text or "").lower())}
+    return {w for w in re.findall(r"[a-z]{3,}|[가-힣]{2,}", str(text or "").lower()) if w not in _LITTLE}
 
 
 def owner(name: Any) -> str | None:
     """The possessive owner of a place name ("나린의 자취방" → "나린"), or None."""
-    match = _OWNER.match(str(name or "").strip())
+    said = str(name or "").strip()
+    match = _OWNER.match(said) or _EN_OWNER.match(said)
     return match.group(1) if match else None
 
 
@@ -207,7 +213,7 @@ def completeness(members: list[dict[str, Any]], graph_info: dict[str, Any] | Non
     Anything not present is ``unknown``; nothing is inferred beyond the stored data."""
     elements = [e for m in members for e in ((m.get("record") or {}).get("elements") or [])]
     categories = [env.classify(f"{e.get('element')} {e.get('identity') or ''}") for e in elements]
-    doors = sum(1 for e in elements if re.search(r"door|(?<![가-힣])문(?![가-힣])|현관", str(e.get("element") or "").lower()))
+    doors = sum(1 for e in elements if re.search(r"(?<!in)(?<!out)door(?![- ]?(?:mat|bell|stop|knob|plate))|\b(?:gate|entrance|entryway)s?\b|(?<![가-힣])문(?![가-힣])|현관", str(e.get("element") or "").lower()))
     windows = sum(1 for e in elements if re.search(r"window|창문|(?<![가-힣])창(?![가-힣])", str(e.get("element") or "").lower()))
     walls = {e.get("wall") for e in elements if e.get("wall")}
     images = [i for m in members for i in m["images"]]

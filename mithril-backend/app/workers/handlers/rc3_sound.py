@@ -240,8 +240,10 @@ async def lay_vocals(
     trims_in: list[float] | None = None,
     rates: list[float] | None = None,
     own_voices: frozenset[str] = frozenset(),
+    english: frozenset[str] = frozenset(),
 ) -> tuple[list[video_cut.SoundLayer], dict[str, Any]]:
-    """Audio V7: each vocal cue the plan lays on this cut, voiced in its character's voice.
+    """Audio V7: each vocal cue the plan lays on this cut, voiced in its character's voice. ``english``: who speaks
+    English only (``rc3_vocal_plan.spoken_in_english``).
 
     A cue that cannot be voiced is reported and left out; the rest still play.
     """
@@ -260,7 +262,8 @@ async def lay_vocals(
     report: dict[str, Any] = {"cues": len(laid), "laid": [], "errors": []}
     for index, cue in enumerate(laid):
         try:
-            data = await rc3_lipsync.voice_vocal(project_id, cue["entity_id"], cue["kind"], on_tts=book)
+            data = await rc3_lipsync.voice_vocal(project_id, cue["entity_id"], cue["kind"], on_tts=book,
+                                                  **({"english": True} if cue["entity_id"] in english else {}))
         except Exception as exc:
             report["errors"].append({"entityId": cue["entity_id"], "kind": cue["kind"], "error": str(exc)[:200]})
             continue

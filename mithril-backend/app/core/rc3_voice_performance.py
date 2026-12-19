@@ -55,7 +55,9 @@ EXPRESSIVENESS = {"robust": 1.0, "natural": 0.5, "creative": 0.0}
 DEFAULT_EXPRESSIVENESS = "natural"
 INTENSE = 4
 
-_SENTENCE = re.compile(r"(?<=[.!?…~。！？])\s+")
+# "Mr. Harlan" is no sentence end.
+_SENTENCE = re.compile(
+    r"(?<=[.!?…~。！？])(?<!\bMr\.)(?<!\bMrs\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bSt\.)(?<!\bJr\.)(?<!\bSr\.)(?<!\bProf\.)(?<!\bCapt\.)(?<!\bvs\.)\s+")
 
 
 @dataclass
@@ -114,7 +116,8 @@ def condition_tags(condition: str | None) -> list[str]:
     text = (condition or "").lower()
     out = []
     for words, tag in CONDITION_TAGS:
-        if any(w in text for w in words) and tag not in out:
+        # "ill" and "pain" as words of their own: somebody "standing still" in a "painted" corridor is not hoarse or hurt.
+        if any(re.search(rf"\b{w}(?:ful|s|ness)?\b" if w in ("ill", "pain") else re.escape(w), text) for w in words) and tag not in out:
             out.append(tag)
     return out[:2]
 

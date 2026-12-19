@@ -533,18 +533,27 @@ def _ko_garments(text: str) -> list[tuple[int, int, str]]:
     return out
 
 
-_EN_WEAR = re.compile(r"\b(?:wears|wearing|wore|worn|dressed\s+in|clad\s+in)\b", re.I)
+_EN_WEAR = re.compile(r"\b(?:wears|wearing|wore|worn|dressed\s+in|clad\s+in|clothed\s+in|(?:has|have|having)\s+on)\b", re.I)
 # "in a long red dress": "in" names a garment only when the garment is the noun phrase right after it (at most four
 # words between), never "in a small room near the coat rack".
 _EN_IN = re.compile(r"\bin\s+(?:a|an|her|his|their)\s+(?:[\w'-]+[\s,]+){0,4}$", re.I)
+# "in white pajamas", "in uniform": a garment that takes no article, with at most two words of its own before it.
+_EN_IN_BARE = re.compile(r"\bin\s+(?:(?!(?:the|this|that|these|those|front|her|his|their|its|and|or|of|on|at|by|with|to)\b)[\w-]+\s+){0,2}$", re.I)
+_EN_NO_ARTICLE = re.compile(r"(?:pajamas|pyjamas|sleepwear|nightwear|jeans|denims?|trousers|pants|slacks|uniform|hanbok)$", re.I)
+# "picks up Narin's coat", "takes off her coat": a garment handled, as Korean "코트를 집어 든다" is; it is not said to be worn.
+_EN_HANDLES = re.compile(r"\b(?:(?:pick|lift|gather)(?:s|ed|ing)?\s+up|(?:take|took|takes|taking|pull|pulls|pulled|pulling|slip|slips|slipping|strip|"
+                         r"strips|peel|peels|shrug|shrugs)\s+off|remov(?:e|es|ed|ing)|fold(?:s|ed|ing)?|hang(?:s|ing)?(?:\s+up)?|hung(?:\s+up)?|"
+                         r"fetch(?:es|ed|ing)?|toss(?:es|ed|ing)?|drop(?:s|ped|ping)?|carr(?:y|ies|ied|ying)|put(?:s|ting)?\s+away|"
+                         r"brings?|hand(?:s|ed|ing)\s+(?:over|back)|shed(?:s|ding)?|undo(?:es|ing)?|iron(?:s|ed|ing)?|wash(?:es|ed|ing)?)"
+                         r"\s+$", re.I)
 # A garment word used as a modifier of another thing is no garment ("coat rack", "suit bag", "dress code").
 _EN_NOT_WORN = re.compile(r"^[\s-]*(?:racks?|hangers?|hooks?|stands?|closets?|bags?|cases?|shops?|stores?|pockets?)\b",
                           re.I)
-_EN_NEGATION = re.compile(r"\b(?:no|not|without|never|instead\s+of|rather\s+than)\s+(?:[\w'-]+\s+){0,3}$", re.I)
+_EN_NEGATION = re.compile(r"(?:\b(?:no|not|without|never|instead\s+of|rather\s+than)|n['’]t)\s+(?:[\w'-]+\s+){0,3}$", re.I)
 # An approved outfit may name what is not worn ("코트 없이 흰 셔츠", "재킷은 벗은", "no tie"): never an approved garment.
 _KO_NOT_WORN = re.compile(r"^(?:은|는|이|가|을|를|도)?\s*(?:없이|없는|없음|대신|아닌|아니라|말고|벗[은고어]|빼고|제외|"
                           r"(?:입|걸치)지\s*않)")
-_EN_OUTFIT_NOT = re.compile(r"\b(?:no|not|(?<!never\s)without|never(?!\s+without)|instead\s+of|rather\s+than)\s+"
+_EN_OUTFIT_NOT = re.compile(r"(?:\b(?:no|not|(?<!never\s)without|never(?!\s+without)|instead\s+of|rather\s+than)|n['’]t)\s+"
                             r"(?:(?!(?:but|and|with|only|just)\b)[\w'-]+\s+){0,3}$", re.I)
 _EN_GENDER = {"man": "male", "boy": "male", "gentleman": "male", "guy": "male", "he": "male", "his": "male",
               "him": "male", "woman": "female", "girl": "female", "lady": "female", "she": "female", "her": "female"}
@@ -694,7 +703,10 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
                 continue  # another person stands between ("Narin looks at the woman in a red dress")
             possessive = _EN_POSSESSIVE.match(between) and (
                 between.startswith(("'s", "’s")) or clause[start:end].lower() in ("his", "her"))
-            if possessive or _EN_WEAR.search(between) or _EN_IN.search(between):
+            if possessive and _EN_HANDLES.search(clause[:start]):
+                continue
+            if possessive or _EN_WEAR.search(between) or _EN_IN.search(between) or (
+                    _EN_NO_ARTICLE.search(m.group(0)) and _EN_IN_BARE.search(between)):
                 out.append((entity, m.lastgroup or "", m.group(0)))
         for start, end, entity in refs:
             out += [(entity, family, clause[start:end + 1 + 20].split("\n")[0]) for family in _ko_possessed(clause, end)]

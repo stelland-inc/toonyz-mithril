@@ -15,8 +15,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core import english_text, rc3_step4_words, rc4_shot_agreement
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_step4_words, rc4_shot_agreement
 from app.core import rc3_world_model as wm
 
 _FACE = r"(?:얼굴|이목구비|생김새|\bface\b|\bfacial features\b)"
@@ -24,16 +24,16 @@ _EYES = r"(?:눈가|눈매|눈동자|두\s*눈|\beyes\b)"
 _HID = (r"(?:묻혀|묻힌|묻히|가려|가린|가리(?!키|켜|킨)|보이지\s*않|안\s*보이|알아볼\s*수\s*없|분간할\s*수\s*없|드러나지\s*않|드러내지\s*않|"
         r"식별(?:되지|할\s*수\s*없)|(?:그림자|어둠|그늘)에\s*(?:잠|덮|묻)|감춰|감추|감춘|"
         r"\b(?:hidden|obscured|lost in|lost to|cannot be (?:seen|recogni[sz]ed|made out)|can't be (?:seen|made out)|unseen|not (?:visible|seen|shown|recogni[sz]able)|"
-        r"never (?:seen|shown|visible)|unrecogni[sz]able|in (?:deep )?shadow|washed out|swallowed)\b)")
+        r"never (?:seen|shown|visible)|cannot be read|too dark to (?:see|make out|read)|lost against|buried in (?:the )?(?:[\w-]+ )?(?:\w*light|shadows?|dark(?:ness)?|fog|mist|smoke|glare|gloom)|unrecogni[sz]able|in (?:deep )?shadow|washed out|swallowed)\b)")
 # Hidden by something in the scene: it stays hidden from one shot of the scene to the next.
 _COVERED = re.compile(
     rf"{_FACE}.{{0,40}}?{_HID}|(?:역광|그림자|어둠|안개|빛)[^.]{{0,24}}?{_FACE}.{{0,12}}?(?:가려|가린|가리(?!키|켜|킨)|묻|덮|숨)|"
-    rf"얼굴\s*없는|얼굴을\s*(?:가린|숨긴)|\bfaceless\b|\b(?:backlight(?:ing)?|shadows?|light|darkness|fog)\b.{{0,30}}?\b(?:hides?|covers?|conceals?|obscures?)\b.{{0,16}}?\bface\b|"
+    rf"얼굴\s*없는|얼굴을\s*(?:가린|숨긴)|\bfaceless\b|\b(?:backlight(?:ing)?|shadows?|light|darkness|fog|smoke|mist|hood|hat|brim|hair|scarf|umbrella)\b.{{0,30}}?\b(?:hides?|covers?|conceals?|obscures?)\b.{{0,16}}?\bface\b|"
     rf"{_EYES}.{{0,24}}?{_HID}|"
     # only an outline against the light: no face can be read in it
     rf"(?:얼굴|이목구비)(?:이|은|의)?\s*[^.,과와]{{0,14}}?(?:윤곽만|실루엣(?:으로|처럼|만))|역광[^.,]{{0,16}}?(?:실루엣|윤곽만|(?:에|으로)\s*가려)|실루엣만|"
     rf"역광.{{0,60}}?얼굴에\s*(?:짙은\s*)?그림자가?\s*(?:진|드리)|"
-    rf"\bbacklit (?:silhouette|outline)\b|\bsilhouetted\b|\bonly (?:a|an|his|her|their) (?:dark )?(?:silhouette|outline)\b|\bin silhouette\b", re.I)
+    rf"\bbacklit (?:silhouette|outline)\b|\bsilhouetted\b|\bonly (?:a|an|his|her|their) (?:dark )?(?:silhouette|outline)\b|\bin silhouette\b|\bbacklight\b[^.;]{{0,60}}?\b(?:silhouette|outline)\b", re.I)
 _OUTLINE = re.compile(r"실루엣|윤곽|silhouette|outline", re.I)
 _PARTLY = re.compile(_FACE + r"\s*(?:의\s*)?(?:절반|반쪽|반|한쪽|일부)(?![가-힣]{3})|반쯤|\b(?:half|part|one side) of\b|\b(?:half|partly|partially)\b",
                      re.I)  # the rest of it can be read
@@ -43,15 +43,18 @@ _BY_HAND = re.compile(r"(?:손|팔|손바닥|소매|이불|베개|책)(?:으로|
                       r"(?:hands?|arms?|palms?|sleeves?|blanket|pillow|book)\b", re.I)  # only while they hold it there
 # The part that stays in the open: "only the mouth is clear".
 _MOUTH = re.compile(r"(?:입가|입술|입매|입꼬리|미소|볼우물|\b(?:mouth|lips|smile)\b)[^.。!?;,]{0,20}?(?:또렷|선명|보이(?!지)|보인|드러|\b(?:clear|visible|seen|shown)\b)", re.I)
+# English says no before the word: "his face is not hidden", "nothing covers her face", "no longer lost in shadow".
+_NOT_HID = re.compile(r"\b(?:not|never|no longer|nothing|without|isn['’]t|aren['’]t)\s+(?:\w+\s+){0,2}?(?:hidden|obscured|lost|hides?|covers?|conceals?|obscures?|unseen|"
+                      r"swallowed|washed|in (?:deep )?shadow)\b", re.I)
 # Left out by the frame's edge or by a turned back: only this picture.
 _OUT_OF_FRAME = re.compile(
     _FACE + r"[^.。!?;]{0,16}?(?:화면|프레임)\s*(?:의\s*)?(?:상단|위쪽|위|아래|하단|바깥|밖)?\s*(?:밖|바깥|너머|위로\s*잘|에서\s*잘)|"
     r"\bface\b[^.;]{0,20}?\b(?:out of (?:the )?frame|outside the frame|above the frame|cut off|cropped out)\b|"
-    r"(?:뒷모습|뒤통수|등)만\s*(?:보|나오|담|잡)|\bonly (?:seen )?from behind\b|\bonly (?:his|her|their) back\b", re.I)
+    r"(?:뒷모습|뒤통수|등)만\s*(?:보|나오|담|잡)|\bonly (?:(?:seen|shown|visible) )?from behind\b|\bfrom behind only\b|\bonly (?:his|her|their) back\b", re.I)
 _SHOWN = re.compile(
     _FACE + r"[^.。!?;]{0,30}?(?:선명|또렷|뚜렷|분명(?:히|하게)|정면으로|드러난|드러나(?!지)|보인다|보이(?:고|며|도록)|잡힌|비친|"
-    r"\b(?:clearly|fully|plainly) (?:visible|seen|shown)\b|\bis (?:visible|revealed|seen)\b|\bturns into the light\b)", re.I)
-_NOT = re.compile(r"(?:지\s*않|없이|아니)")
+    r"\b(?:clearly|fully|plainly) (?:visible|seen|shown)\b|\b(?:is|are) (?:visible|revealed|seen|clear|sharp|in (?:sharp )?focus)\b|\bshows\b|\bturns into the light\b)", re.I)
+_NOT = re.compile(r"(?:지\s*않|없이|아니)|\b(?:not|never|no longer|without)\b|n['’]t\b", re.I)
 _ALWAYS = re.compile(r"늘|항상|언제나|한\s*번도|끝내|절대|끝까지|\b(?:always|never)\b", re.I)
 
 
@@ -112,6 +115,10 @@ def _of_whom(clause: str, at: int, end: int, people: dict[str, dict[str, Any]], 
     if actor in people:
         return actor
     earlier = rc4_shot_agreement.mentions(before, people)
+    unnamed = [m for m in _SOMEBODY.finditer(before) if re.search(r"\b(?:the|a|an)\s(?:\w+\s)?$", before[:m.start()], re.I)
+               and (not earlier or m.start() >= earlier[-1][1])] if english_text.is_english(before) else []
+    if unnamed and not others:  # "... behind the stranger, so his eyes are lost": him, not who was named before him
+        return who((unnamed[-1].start(), unnamed[-1].end(), None))
     if earlier and not others:
         return earlier[-1][2]
     if len({k for _s, _e, k in named}) == 1:
@@ -144,7 +151,7 @@ def said(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str, d
         for i, clause in enumerate(clauses):
             for how, pattern in (("covered", _COVERED), ("frame", _OUT_OF_FRAME), ("shown", _SHOWN)):
                 m = pattern.search(clause)
-                if not m or (how == "shown" and _NOT.search(m.group(0))):
+                if not m or (how == "shown" and _NOT.search(m.group(0))) or (how == "covered" and _NOT_HID.search(clause)):
                     continue
                 if how == "covered" and (_WORN.search(clause) or (_BY_HAND.search(clause[:m.end()]) and actor)):
                     break

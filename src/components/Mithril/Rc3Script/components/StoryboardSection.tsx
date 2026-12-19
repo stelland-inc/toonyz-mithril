@@ -83,6 +83,7 @@ import {
 } from "../hooks/useRc3StoryboardOrchestrator";
 import { rc3CallUrl } from "../utils/brief";
 import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from "../utils/direction";
+import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
@@ -141,7 +142,7 @@ const REASON_WARNINGS = ["STAGING_NOT_SENT", "BACKGROUND_PEOPLE_CHECK_FAILED", "
 
 function approvedAtLabel(frame: Rc3Frame): string {
   const at = frame.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 interface FrameCardProps {

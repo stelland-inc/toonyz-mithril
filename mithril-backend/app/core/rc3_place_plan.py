@@ -24,6 +24,7 @@ import json
 import re
 from typing import Any
 
+from app.core import english_quotes
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_world_model as wm
 
@@ -224,7 +225,8 @@ def reply_errors(reply: Any) -> list[str]:
 def _basis(entry: dict[str, Any], paragraphs: list[dict[str, str]], episode: str) -> dict[str, str]:
     """``basis``, ``quote`` and ``paragraph`` of an entry: stated only with a quote that is in the story."""
     if entry.get("basis") == STATED:
-        evidence, _ = facts.check_quote(entry.get("quote"), entry.get("paragraph"), episode, paragraphs)
+        said = english_quotes.as_printed(entry.get("quote"), entry.get("paragraph"), paragraphs)
+        evidence, _ = facts.check_quote(said, entry.get("paragraph"), episode, paragraphs)
         if evidence and len(evidence["quote"]) <= 400:
             return {"basis": STATED, "quote": evidence["quote"], "paragraph": evidence["paragraph"]}
     return {"basis": GUESS, "quote": "", "paragraph": ""}
@@ -812,8 +814,9 @@ def _zones(plan: dict[str, Any], rooms: dict[str, dict[str, Any]], spans: dict[s
 
 
 _AGE_HEIGHTS = ((2, 0.85), (4, 1.02), (6, 1.15), (8, 1.28), (10, 1.38), (12, 1.5), (14, 1.6))  # by age, boys and girls alike
-_SHORT = re.compile(r"\b(?:petite|short|tiny|small)\b(?! hair)|작은 키|아담|왜소", re.I)
-_TALL = re.compile(r"\b(?:tall|towering)\b|큰 키|키가? 큰|훤칠", re.I)
+_BODY_PART = r"(?![- ](?:(?!(?:with|and|but|who)\b)\w+[- ]){0,3}?(?:hair|haired|bob|beard|neck|eyes?|eyed|nose|mouth|ears?|hands?|handed|feet|fingers?|face|faced|legs?|legged|arms?|waist|waisted|head|chin|scars?|moles?|shoulders?|sleeves?))"  # "short black hair"
+_SHORT = re.compile(rf"\b(?:petite|short|tiny|small)\b{_BODY_PART}|작은 키|아담|왜소", re.I)
+_TALL = re.compile(r"(?<!not )\b(?:tall|towering)\b|큰 키|키가? 큰|훤칠", re.I)
 
 
 def height_from_words(build: Any, age: Any, gender: Any) -> float | None:
@@ -826,7 +829,7 @@ def height_from_words(build: Any, age: Any, gender: Any) -> float | None:
     short, tall = bool(_SHORT.search(build)), bool(_TALL.search(build))
     if short == tall:
         return None
-    usual = 1.62 if re.search(r"\bfemale\b|여", str(gender or ""), re.I) else 1.75 if re.search(r"\bmale\b|남", str(gender or ""), re.I) else 1.7
+    usual = 1.62 if re.search(r"\b(?:female|woman|girl)\b|여", str(gender or ""), re.I) else 1.75 if re.search(r"\b(?:male|man|boy)\b|남", str(gender or ""), re.I) else 1.7
     return round(usual + (-0.06 if short else 0.08), 2)
 
 

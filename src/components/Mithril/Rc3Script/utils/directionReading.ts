@@ -106,7 +106,7 @@ export function editorProblemLabel(t: T, problem: string): string {
 
 /** The editor's sentence without the beat and shot ids it sometimes quotes ("… (S02_B04, S02_B05)"). */
 export function withoutIds(text: string): string {
-  return text.replace(/\s*\((?:S\d+_(?:B|SH)\d+[a-z]?(?:\s*[,·와과및&~-]\s*)?)+\)/gi, '').trim();
+  return text.replace(/\s*\((?:S\d+_(?:B|SH)\d+[a-z]?(?:\s*(?:[,·와과및&~-]|,?\s*\b(?:and|or|to)\b)\s*)?)+\)/gi, '').trim();
 }
 
 /** The reading's take for one shot, or null. */

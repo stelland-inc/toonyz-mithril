@@ -27,7 +27,7 @@ STANDS = "directionStands"  # on the loaded Direction, never stored: {shot_id: {
 _KO_OUT = r"(?:(?:원룸|건물|아파트|집|방|현관문?|문)\s*)?(?:바깥\s*)?(?:복도|바깥|(?<!창)(?<!창문 )밖)"
 _KO_IN = r"(?:(?:원룸|집|방|현관문?|문|실내)\s*(?:안쪽|안|내부)|실내)"
 _EN_OUT = r"(?:corridor|hallway|landing|outside)"
-_EN_IN = r"(?:inside|interior|room|apartment|flat|house)"
+_EN_IN = r"(?:inside|interior|room|apartment|flat|house|studio|entrance|entryway)"
 _SIDE = rf"(?:(?P<out>{_KO_OUT})|(?P<in>{_KO_IN}))"
 _EN_SIDE = rf"(?:(?P<out>{_EN_OUT})|(?P<in>{_EN_IN}))"
 _MOVES = r"(?!\s*(?:걸어|나오|나와|들어|뛰|달려|다가오|서\s*있|선\s|있는|온\s))"
@@ -35,7 +35,10 @@ _MOVES = r"(?!\s*(?:걸어|나오|나와|들어|뛰|달려|다가오|서\s*있|�
 _OWN = [re.compile(rf"{_SIDE}\s*쪽?\s*(?:[가-힣]+\s+)?(?:눈높이|높이|각도|앵글|시점|시선|자리|지점|구석|위치)?(?:에서{_MOVES}|에\s*카메라)"),
         # over somebody's shoulder, and they are said to be outside (or inside): "문밖 백은호의 오른쪽 어깨 너머로"
         re.compile(rf"{_SIDE}\s*(?:에\s*선\s*)?[^\s,.。]+의\s+(?:왼쪽\s*|오른쪽\s*)?어깨\s*너머"),
-        re.compile(rf"\b(?:from|in|on)\s+(?:the\s+)?(?:[\w']+\s+){{0,3}}?{_EN_SIDE}\b", re.I)]
+        re.compile(rf"\b(?:from|in|on)\s+(?:the\s+)?(?:[\w']+\s+){{0,3}}?{_EN_SIDE}\b", re.I),
+        re.compile(r"\bover\b[^.!?;]{0,24}?\bshoulder\b(?:\s+of)?[^.!?;]{0,30}?[\s,]+(?:who\s+(?:is|stands|waits)\s+)?(?:standing\s+|waiting\s+)?"
+                   r"(?:(?P<out>outside|(?:out )?in the (?:corridor|hallway|landing))|(?P<in>inside))\b", re.I),
+        re.compile(r"\bcamera\b[^.!?;]{0,40}?\b(?:(?P<out>outside)|(?P<in>inside))\s+the\b", re.I)]
 # A sentence about the picture: "복도 쪽에서 … 나린을 바라본 화면"
 _VIEW = [re.compile(rf"{_SIDE}\s*쪽?\s*(?:(?:낮은\s*)?(?:바닥|눈)\s*높이|바닥)\s*에서\s*(?:바라본|올려다본|내다본|들여다본|바라보는|올려다보는)"),
          re.compile(rf"{_SIDE}\s*쪽?\s*에서[^.。!?]{{0,60}}?(?:바라본|바라보는|내다본|내다보는|들여다본|들여다보는|올려다본|올려다보는|"
@@ -45,7 +48,10 @@ _VIEW = [re.compile(rf"{_SIDE}\s*쪽?\s*(?:(?:낮은\s*)?(?:바닥|눈)\s*높이
 # What is seen through the gap is on the other side of it: "좁은 문틈 너머 복도에 서 있는 백은호", "문 틈 너머로 안쪽의 나린"
 _THROUGH = [re.compile(rf"(?:문\s*틈|문짝|문)\s*(?:사이\s*)?너머(?:로|의|에)?\s*(?:(?P<out>{_KO_OUT})|(?P<in>{_KO_IN}|안쪽))"),
             re.compile(rf"\bthrough the (?:[\w']+\s+){{0,3}}?(?:gap|doorway|door)\b[^.!?]{{0,12}}?\b(?:into|at|to) the (?:[\w']+\s+){{0,3}}?{_EN_SIDE}\b",
-                       re.I)]
+                       re.I),
+            # "beyond the half-open door, Jun stands in the corridor"; "through the gap, Mina inside"
+            re.compile(r"\b(?:beyond|through) the (?:[\w'-]+\s+){0,4}?(?:gap|doorway|door)\b[^.!?;]{0,90}?\b(?:(?:in|on|from) the (?:[\w']+\s+){0,2}?"
+                       r"(?:(?P<out>corridor|hallway|landing)|(?P<in>room|apartment|flat|studio|entrance|entryway))|(?:(?P<out2>outside)|(?P<in2>inside)))\b", re.I)]
 
 # What comes into the picture from one side of the door is filmed from the other: "오른쪽 복도에서 쑥 들어와 문틈을 막아서는 검은 구두"
 _COMES_IN = [re.compile(rf"(?:(?P<out>{_KO_OUT})|(?P<in>{_KO_IN}))\s*쪽?에서\s*(?:쑥|불쑥|재빨리|갑자기)\s*(?:들어와|들어오|밀고\s*들어|튀어나)"),
@@ -72,7 +78,7 @@ def _said(shot: dict[str, Any]) -> list[tuple[str, str]]:
             for pattern in patterns:
                 m = pattern.search(sentence)
                 if m:
-                    side = OUT if m.group("out") else IN
+                    side = OUT if any(v for k, v in m.groupdict().items() if k.startswith("out")) else IN
                     found.append(((IN if side == OUT else OUT) if other else side, sentence.strip()))
                     break
 

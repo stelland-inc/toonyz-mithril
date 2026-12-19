@@ -62,6 +62,7 @@ _RANGE = re.compile(
     r"(?<!\d)(\d{1,3})(?:\s*(?:s|sec|seconds|초))?\s*(?:–|—|-|~|to|에서)\s*(\d{1,3})\s*(?:s\b|sec|seconds|초)",
     re.IGNORECASE,
 )
+_BETWEEN = re.compile(r"\bbetween\s+(\d{1,3})(?:\s*(?:s|sec|seconds))?\s+and\s+(\d{1,3})\s*(?:s\b|sec)", re.IGNORECASE)
 _DURATION_CODE = re.compile(r"DURATION|LENGTH|RUNTIME|TIME", re.IGNORECASE)
 
 
@@ -136,7 +137,7 @@ def model_range(issues: Any) -> dict[str, Any] | None:
         message = str(issue.get("message") or "")
         if not (_DURATION_CODE.search(code) or re.search(r"초|second", message, re.IGNORECASE)):
             continue
-        for match in _RANGE.finditer(message):
+        for match in (*_RANGE.finditer(message), *_BETWEEN.finditer(message)):
             low, high = int(match.group(1)), int(match.group(2))
             if 0 < low <= high:
                 return {"lowSec": low, "highSec": high, "code": code}

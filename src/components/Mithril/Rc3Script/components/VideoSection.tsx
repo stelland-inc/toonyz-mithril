@@ -86,6 +86,7 @@ import {
 } from "../utils/video";
 import { rc3VoiceChange, type Rc3VoiceChange } from "../utils/voiceVersion";
 import { formatUsd, makeAgainEstimate, planClipsEstimate, revoiceEstimate, sumEstimates } from "../utils/clipCost";
+import { pageDateTime } from "../utils/pageDate";
 import { PlanCostLimit } from "./PlanCostLimit";
 import { useRc3VoiceProfiles } from "../hooks/useRc3VoiceProfiles";
 import type { Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
@@ -216,7 +217,7 @@ function spentUsd(clips: Rc3Clip[]): number {
 function formatDrawnAt(value: string | null): string {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : pageDateTime(date);
 }
 
 /**

@@ -89,8 +89,8 @@ _REORIENTS = frozenset({"establishing", "time_skip", "scene_change", "dream_exit
 _RANK = {"left": 0, "center": 1, "right": 2}
 _NEAR = {"fore": 0, "mid": 1, "back": 2}
 # A facing in words settles a view only when it says exactly that, and nothing else ("camera left" does not).
-_AWAY = re.compile(r"(?:with\s+)?(?:(?:his|her|their|the)\s+)?back\s+to\s+(?:the\s+)?(?:camera|lens|viewer)"
-                   r"|(?:turned\s+)?away\s+from\s+(?:the\s+)?(?:camera|lens|viewer)|카메라를\s*등(?:지고|진\s*채|짐)?", re.IGNORECASE)
+_AWAY = re.compile(r"(?:with\s+)?(?:(?:his|her|their|the)\s+)?back\s+(?:turned\s+)?to\s+(?:the\s+)?(?:camera|lens|viewer)"
+                   r"|(?:(?:turned|facing|looking)\s+)?(?:directly\s+)?away\s+from\s+(?:the\s+)?(?:camera|lens|viewer)|카메라를\s*등(?:지고|진\s*채|짐)?", re.IGNORECASE)
 _TO_CAMERA = re.compile(r"(?:(?:straight\s+)?(?:to|toward|towards|at|into|facing)\s+)?(?:the\s+)?(?:camera|lens|viewer)"
                         r"|카메라(?:를\s*(?:봄|향함|바라봄)|\s*(?:쪽|정면))?", re.IGNORECASE)
 # The people a shot needs to be seen acting.

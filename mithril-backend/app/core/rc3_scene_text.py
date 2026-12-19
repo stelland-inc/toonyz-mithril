@@ -34,6 +34,42 @@ _SPAN = re.compile(
     )
 )
 
+# English, where the verb comes before the words as often as after ("The sign reads 'No Entry'", "a note that says “Back
+# soon”", "with the words “Closed” painted on the glass", "'R.I.P.' is carved into the stone"). "Says" and "reads" are
+# also what a person does, so they count only with a written thing as their subject. A straight single quote is an
+# apostrophe inside a word ("didn't", "the boys' room" opens nothing). Nothing here matches a Korean sentence.
+_Q_EN = (r"(?:(?<!\w)'(?=\S)(?P<{0}1>(?:[^'\n]|(?<=\w)'(?=\w)){{1,200}}?)(?<=\S)'(?!\w)|\"(?P<{0}2>[^\"\n]{{1,200}}?)\"|"
+         r"(?<!\w)‘(?P<{0}3>(?:[^‘’\n]|(?<=\w)’(?=\w)){{1,200}}?)’(?!\w)|“(?P<{0}4>[^“”\n]{{1,200}}?)”)")
+_THING_EN = (r"(?:signs?|signboards?|signposts?|notes?|notices?|letters?|postcards?|cards?|posters?|banners?|placards?|plaques?|"
+             r"labels?|stickers?|tags?|nameplates?|name\s+tags?|headlines?|captions?|inscriptions?|screens?|displays?|monitors?|"
+             r"billboards?|(?<!voice\s)messages?|texts?|emails?|e-mails?|notifications?|memos?|tickets?|receipts?|envelopes?|"
+             r"covers?|pages?|scrolls?|graffiti|lettering|writing|handwriting|words?|diary|notebook|document|contract|certificate|"
+             r"calendar|whiteboard|blackboard|chalkboard|tombstone|gravestone|headstone|engraving|subject\s+line|text\s+message)")
+_WROTE_EN = (r"(?:written|handwritten|carved|engraved|etched|inscribed|printed|scrawled|scribbled|painted|stamped|stitched|"
+             r"embroidered|embossed|stencil(?:l)?ed|spray-painted|typed|chalked)")
+_SOFT_EN = r"(?:(?:\w+ly|still|just|only|now|once|also|freshly|boldly)\s+){0,2}"
+_ASIDE_EN = (r"(?:\s+(?:on|in|at|above|below|beside|by|from|over|under|to|of|across|near|behind|inside|outside|into|onto)\s+"
+             r"(?:(?:the|a|an|her|his|their|its|this|that)\s+)?[\w'’-]+(?:\s+(?!and\b|but\b|then\b|who\b)[\w'’-]+){0,2}?)?")
+_SPAN_EN = tuple(re.compile(p, re.I) for p in (
+    # the written thing says it
+    rf"(?<!\w)(?P<thing>{_THING_EN}){_ASIDE_EN}\s*,?\s+(?:(?:that|which)\s+)?{_SOFT_EN}"
+    r"(?P<verb>reads?|reading|says?|saying|spells?|spelling(?:\s+out)?|shows?|showing|displays?|displaying|bears?|bearing)\s*[,:]?\s*"
+    r"(?:(?:the|a)\s+(?:words?|letters|name|title|message|inscription|line|text)\s*[,:]?\s*)?" + _Q_EN.format("a"),
+    # it carries the words
+    rf"(?<!\w)(?:{_THING_EN}|\w+)\s+(?:with|bearing|bears|carrying)\s+the\s+(?:words?|letters|inscription|message|line)\s*[,:]?\s*"
+    + _Q_EN.format("b") + r"(?=\s+(?:on|" + _WROTE_EN + r")\b)",
+    # the words, then how they are written
+    _Q_EN.format("c") + r"\s*,?\s*(?:(?:is|are|was|were|has\s+been|have\s+been|had\s+been|appears?|stands?)\s+)?" + _SOFT_EN
+    + _WROTE_EN + r"\b",
+    # how they are written, then the words
+    rf"\b{_WROTE_EN}\b{_ASIDE_EN}\s*(?:,\s*|:\s*|\s(?:is|are|with)\s+)?\s*(?:the\s+(?:words?|letters|name|message)\s*[,:]?\s*)?"
+    + _Q_EN.format("d"),
+))
+# "The man on the screen says": the thing only says where the speaker is.
+_PLACE_OF_SPEAKER = re.compile(r"\b(?:on|in|from|behind|at|near|by|with|holding|beside|under|to|over|reading|through|of)\s+"
+                               r"(?:(?:the|a|an|her|his|their|its|this|that)\s+)?(?:[\w'’-]+\s+){0,2}$", re.I)
+_SAID_ALOUD = re.compile(r"^(?:say|read$|reads$|show|display|bear)", re.I)
+
 CARD_SIZE = (1024, 768)
 PAPER = (245, 240, 226)
 INK = (35, 32, 30)
@@ -57,11 +93,27 @@ def _lines(script: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
     found: list[tuple[dict[str, Any], str]] = []
     for beat in contracts.beats(script) if script else []:
         text = beat.get("text") or ""
-        for m in _SPAN.finditer(text):
-            quoted = next((g for g in m.groups() if g), "").strip()
-            if quoted:
-                found.append((beat, quoted))
+        spans = [(m.start(k), m.group(k)) for m in _SPAN.finditer(text) for k in range(1, len(_QUOTES) + 1) if m.group(k)]
+        known = {at for at, _said in spans}
+        spans += [(at, said) for at, said in _written_en(text) if at not in known]
+        found += [(beat, said.strip()) for _at, said in sorted(spans) if said.strip()]
     return found
+
+
+def _written_en(text: str) -> list[tuple[int, str]]:
+    """``[(position, words)]`` of each written line an English sentence quotes, each once."""
+    out: dict[int, str] = {}
+    for pattern in _SPAN_EN:
+        at = 0
+        while m := pattern.search(text, at):
+            at = m.start() + 1  # a match that is refused may hide the next one
+            groups = m.groupdict()
+            key = next(k for k, v in groups.items() if v and k[-1].isdigit())
+            if groups.get("thing") and _SAID_ALOUD.match(groups["verb"]) and _PLACE_OF_SPEAKER.search(text[:m.start("thing")]):
+                continue
+            if not any(a <= m.start(key) < a + len(said) for a, said in out.items()):
+                out[m.start(key)] = groups[key]
+    return list(out.items())
 
 
 def item_for(

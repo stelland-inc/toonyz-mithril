@@ -22,9 +22,9 @@ ITEM_NO_CARD = "ITEM_NO_CARD"
 OUTFIT_UNFIT = "OUTFIT_UNFIT"
 WORN_SHOTS = 2  # worn in this many pictures: they must agree
 _STOP = frozenset("a an the of in on with and her his their small large big long short old new worn held kept s".split())
-_BED = re.compile(r"침대|이불|베개|매트리스|잠든|잠들|자고\s*있|누워\s*자|\b(?:bed|blanket|duvet|pillow|mattress|futon|asleep|sleeping|sleeps)\b|요\s*위", re.I)
-_NIGHT = re.compile(r"잠옷|파자마|나이트가운|실내복|속옷|슬립|환자복|\b(?:pajamas?|pyjamas?|nightgown|nightdress|nightshirt|nightie|sleepwear|loungewear|"
-                    r"sleep shirt|sleeping clothes|bathrobe|underwear|hospital gown)\b", re.I)
+_BED = re.compile(r"침대|이불|베개|매트리스|잠든|잠들|자고\s*있|누워\s*자|(?<!flower )(?<!truck )(?<!river )(?<!garden )\bbed\b|\b(?:blankets?|duvet|quilt|comforter|pillows?|mattress|futon|bunk|cot|sleeping bag|asleep|sleep|sleeping|sleeps|slept|dozing|dozes)\b|요\s*위", re.I)
+_NIGHT = re.compile(r"잠옷|파자마|나이트가운|실내복|속옷|슬립|환자복|\b(?:pajamas?|pyjamas?|nightgown|nightdress|nightshirt|nightie|sleepwear|nightwear|loungewear|lounge wear|night ?clothes|pjs|"
+                    r"sleep shirt|sleep set|sleep(?:ing)? clothes|house ?clothes|bathrobe|underwear|(?:hospital|patient) gown)\b", re.I)
 
 
 def _words(text: Any) -> set[str]:
@@ -35,7 +35,7 @@ def _described(description: str, prop_id: str, worn: str, card: str) -> bool:
     """Whether the person's outfit or own card names the thing: by the noun its description ends its first phrase with
     ("small crossbody bag", "Narin's school bag worn on her shoulder")."""
     said = f"{worn}\n{card}".lower()
-    phrase = re.split(r"\b(?:worn|held|kept|with|in|on|of|from|that|which|and)\b|[,;(]", re.sub(r"^\S+'s\s+", "", description.strip()), maxsplit=1, flags=re.I)[0]
+    phrase = re.split(r"\b(?:worn|held|kept|with|in|on|of|from|that|which|and)\b|[,;(]", re.sub(r"^\S+['\u2019]s\s+", "", description.strip()), maxsplit=1, flags=re.I)[0]
     noun = (re.findall(r"[A-Za-z]+|[가-힣]+", phrase) or [""])[-1].lower()
     tail = (re.findall(r"[a-z]+", prop_id.lower()) or [""])[-1]
     return any(len(n) > 2 and re.search(rf"\b{re.escape(n)}(?:e?s)?\b", said) for n in {noun, tail})

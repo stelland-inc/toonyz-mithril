@@ -29,8 +29,9 @@ _MORE_THAN_A_FACE = re.compile(
     r"leaning|bending|edging|shrinking|flinch|freez\w*|frozen|shak\w+|nods?|gasp\w*|breath\w*|exhale|sob\w*|laughter|half-laugh|wiping|\w*blink\w*|"
     r"looking|gaze|glances?|stare|stillness|following|watching|fidgeting|unable)\b", re.I)
 _A_FACE = re.compile(r"미간|눈썹|눈|입술|입을|입가|표정|얼굴|미소|웃|울|시선|목소리|말투|기세|볼|턱|"
-                     r"\b(?:brows?|eyes?|eyebrows?|mouth|lips?|face|expression|smil\w*|frown\w*|scowl\w*|glar\w*|grin\w*|laugh\w*|cr(?:y|ies|ying)|"
-                     r"tears?|gaze|voice|tone|jaw|cheeks?)\b", re.I)
+                     r"\b(?:brows?|eyes?|eyebrows?|mouth|lips?|face|expression|smil\w*|frown\w*|scowl\w*|glar\w*|grin\w*|laugh\w*|cr(?:y|ies|ying|ied)|"
+                     r"tears?|gaz\w+|voice|tone|jaw|cheeks?|eyelids?|eyelashes|chin|star(?:es?|ed|ing)|glanc\w+|smirk\w*|sneer\w*|"
+                     r"giggl\w*|chuckl\w*|sob(?:s|bed|bing)?|weep(?:s|ing)?|wept|tearful\w*|pout\w*|grimac\w*|\w+-eyed|\w+-faced)\b", re.I)
 _ASKED = re.compile(r"(?P<head>(?:.*\b)?does (?P<who>.+?) show )(?P<cues>.+)\?", re.I)
 
 

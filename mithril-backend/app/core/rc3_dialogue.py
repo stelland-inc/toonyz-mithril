@@ -203,7 +203,7 @@ MODE_LAYERS = "layers"     # no mouth moves; every line is laid in order
 MODE_NONE = "none"
 LAYERED = "layered"        # the skip reason of a job whose lines are all laid
 VOICEOVER = "voiceover"
-_CUT_OFF = re.compile(r"(?:[\u2014\u2013\u2015-]|\.{2,}|\u2026)\s*[\"'\u300d\u300f)]*\s*$")
+_CUT_OFF = re.compile(r"(?:[\u2014\u2013\u2015-]|\.{2,}|\u2026)\s*[\"'\u201d\u2019\u300d\u300f)]*\s*$")
 
 
 def spoken_text(text: str, keep_pauses: bool) -> str:

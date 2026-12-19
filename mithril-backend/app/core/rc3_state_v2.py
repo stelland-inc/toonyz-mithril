@@ -5256,7 +5256,8 @@ def _paragraphs_naming(entity: Any, paragraphs: list[dict[str, Any]] | None,
     only where a reference was verified), one of its glossary names at the start of a word."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(str(entity))}(?![A-Za-z0-9_])")
     forms = [str(f) for f in (names or {}).get(str(entity)) or () if f]
-    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) for f in forms) + ")") if forms else None
+    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) + ("(?![A-Za-z])" if f[-1].isascii() and f[-1].isalpha() else "") for f in forms)
+                         + ")") if forms else None  # "Ann" is not named by "Annette"; a Korean name takes particles
 
     def names_it(text: str) -> bool:
         return bool(pattern.search(text)) or (by_name is not None and bool(by_name.search(text)))

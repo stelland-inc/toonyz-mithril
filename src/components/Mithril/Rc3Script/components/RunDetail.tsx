@@ -48,6 +48,7 @@ import { scenesOf } from "../utils/screenplay";
 import { IssueList } from "./DirectionReviewRail";
 import { LeftOutConsent, LeftOutPanel } from "./LeftOutPanel";
 import { leftOut } from "../utils/leftOut";
+import { pageDateTime } from "../utils/pageDate";
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
   rc3_story_understanding: "rc3_script_call_story",
@@ -57,7 +58,7 @@ const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
 
 function approvedAtLabel(run: Rc3Run): string {
   const at = run.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 interface RunDetailProps {

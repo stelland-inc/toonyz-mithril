@@ -27,7 +27,7 @@
   "look": {
     "identity": {
       "ko": ["머리카락", "머리칼", "머릿결", "머리색", "머리 색", "머리 색깔", "헤어스타일", "단발", "장발", "대머리", "숏컷", "쇼트커트", "포니테일", "양갈래", "곱슬머리", "꽁지머리", "올림머리", "땋은 머리", "앞머리", "은발", "흑발", "금발", "백발", "갈발", "백금발", "눈동자", "눈매", "눈빛", "오드아이", "외꺼풀", "속눈썹", "얼굴형", "흉터", "칼자국", "상처 자국", "상처투성이", "화상 자국", "눈물점", "수염", "콧수염", "턱수염", "구레나룻", "주근깨", "문신", "피어싱"],
-      "en": ["hairstyle", "hairdo", "ponytail", "ponytails", "pigtail", "pigtails", "braids", "bangs", "blonde", "blond", "brunette", "redhead", "bald", "eyelashes", "scar", "scars", "scarred", "birthmark", "freckles", "freckled", "glasses", "eyeglasses", "sunglasses", "spectacles", "bespectacled", "eyepatch", "eye patch", "beard", "bearded", "mustache", "moustache", "goatee", "stubble", "sideburns", "tattoo", "tattoos", "tattooed", "piercings"],
+      "en": ["hairstyle", "hairdo", "ponytail", "ponytails", "pigtail", "pigtails", "braids", "bangs", "blonde", "blond", "brunette", "redhead", "bald", "eyelashes", "scar", "scars", "scarred", "birthmark", "freckles", "freckled", "glasses", "eyeglasses", "sunglasses", "spectacles", "bespectacled", "eyepatch", "eye patch", "beard", "bearded", "mustache", "moustache", "goatee", "stubble", "sideburns", "tattoo", "tattoos", "tattooed", "piercings", "pixie cut", "beauty mark", "beauty marks", "beauty spot", "monolid", "monolids", "heterochromia", "hair tied", "hair in a bun", "hair worn", "hair pulled", "hair falls", "hair falling", "hair reaches", "hair down to", "hair parted"],
       "enForms": {
         "s": ["hairstyle", "hairdo", "braid", "birthmark", "eyepatch", "beard", "mustache", "moustache", "goatee"],
         "ed": ["pigtail"]
@@ -51,6 +51,10 @@
         { "en": "haired", "beforeSets": ["hairWordsEn"] },
         { "en": "eyes", "beforeSets": ["eyeWordsEn"] },
         { "en": "eyed", "beforeSets": ["eyeWordsEn"] },
+        { "en": "bob", "before": ["short", "long", "black", "brown", "blonde", "blond", "red", "silver", "gray", "grey", "sleek", "straight", "layered", "chin-length"] },
+        { "en": "fringe", "before": ["straight", "thick", "long", "short", "blunt", "wispy", "a", "her", "his"], "notAfter": ["of", "benefits", "element", "group"] },
+        { "en": "eyes", "before": ["clear", "almond-shaped", "monolid", "double-lidded", "sleepy", "gentle", "droopy", "upturned"] },
+        { "en": "lashes", "before": ["long", "thick", "dark", "curled"] },
         { "en": "mole", "afterWords": ["on", "above", "below", "under", "near", "beside"] },
         { "en": "wound", "before": ["old", "long", "deep", "faded"] },
         { "en": "wounds", "before": ["old", "long", "deep", "faded"] }
@@ -58,7 +62,7 @@
     },
     "outfit": {
       "ko": ["원피스", "드레스", "치마", "청바지", "반바지", "면바지", "블라우스", "점퍼", "패딩", "교복", "정장", "한복", "후디", "후드티", "스웨터", "니트", "가디건", "카디건", "조끼", "도포", "갑옷", "망토", "로브", "운동복", "잠옷", "츄리닝", "트레이닝복", "환자복", "병원복", "수술복", "복장", "제복", "군복", "앞치마", "마스크", "운동화", "하이힐", "부츠", "신발", "목도리", "스카프", "넥타이", "리본", "머리띠", "두건", "목걸이", "귀걸이", "팔찌"],
-      "en": ["dress", "dresses", "skirt", "shirt", "t-shirt", "tshirt", "blouse", "jacket", "uniform", "suit", "hoodie", "hood", "hooded", "sweater", "cardigan", "vest", "cloak", "robe", "robes", "armor", "armour", "outfit", "clothes", "clothing", "hat", "cap", "beanie", "boots", "shoes", "sneakers", "jeans", "trousers", "pants", "shorts", "mask", "masked", "scarf", "gloves", "necktie", "apron", "kimono", "hanbok", "necklace", "earrings", "bracelet", "high heels"],
+      "en": ["dress", "dresses", "skirt", "shirt", "t-shirt", "tshirt", "blouse", "jacket", "uniform", "suit", "hoodie", "hood", "hooded", "sweater", "cardigan", "vest", "cloak", "robe", "robes", "armor", "armour", "outfit", "clothes", "clothing", "hat", "cap", "beanie", "boots", "shoes", "sneakers", "jeans", "trousers", "pants", "shorts", "mask", "masked", "scarf", "gloves", "necktie", "apron", "kimono", "hanbok", "necklace", "earrings", "bracelet", "high heels", "pajamas", "pyjamas", "nightgown", "tracksuit", "tracksuits", "sweatshirt", "sweatpants", "leggings", "blazer", "overalls", "hospital gown", "headband", "turtleneck", "parka", "loafers", "sandals", "slippers", "earring"],
       "enForms": {
         "s": ["skirt", "shirt", "t-shirt", "tshirt", "blouse", "jacket", "uniform", "hoodie", "hood", "sweater", "cardigan", "vest", "cloak", "hat", "cap", "beanie", "mask", "necktie", "apron", "kimono", "hanbok", "necklace", "bracelet", "coat", "cape"],
         "ed": ["dress", "cloak", "uniform"]
@@ -85,13 +89,15 @@
         { "ko": "후드", "notAfter": ["득"] },
         { "ko": "차림", "notAfter": ["표"] },
         { "en": "coat", "notAfter": ["of arms"] },
-        { "en": "cape", "notAfter": ["town", "of"] }
+        { "en": "cape", "notAfter": ["town", "of"] },
+        { "en": "tie", "before": ["black", "red", "blue", "navy", "striped", "loosened", "silk", "bow"] },
+        { "en": "ring", "before": ["gold", "silver", "wedding", "engagement", "signet"], "notAfter": ["binder", "road"] }
       ]
     },
     "build": {
       "ko": ["장신", "체격", "체형", "체구", "몸집", "몸매", "덩치", "풍채", "근육", "근육질", "마른", "마르고", "깡마른", "비만", "거구", "다부진", "가녀린", "가냘픈"],
       "stems": ["날씬", "슬림", "뚱뚱", "왜소", "건장", "호리호리", "늘씬", "땅딸막"],
-      "en": ["tall", "slim", "slender", "thin", "skinny", "lanky", "muscular", "petite", "stocky", "broad-shouldered", "chubby", "plump", "burly", "heavyset", "athletic", "well-built"],
+      "en": ["tall", "slim", "slender", "thin", "skinny", "lanky", "muscular", "petite", "stocky", "broad-shouldered", "chubby", "plump", "burly", "heavyset", "athletic", "well-built", "sturdy", "stout", "overweight", "obese", "wiry", "short stature", "small stature"],
       "entries": [
         { "ko": "키", "beforeSets": ["heights"] },
         { "ko": "키", "afterParticles": ["가", "는", "도"], "afterWords": ["크", "큰", "작", "커", "훤칠", "껑충", "장대"] },
@@ -100,6 +106,7 @@
         { "ko": "어깨", "afterParticles": ["가", "는", "도"], "afterWords": ["넓", "좁", "벌어", "떡", "딱", "단단", "처진", "처져"] },
         { "ko": "통통", "stem": true, "notAfter": ["튀"] },
         { "en": "build", "beforeSets": ["buildWordsEn"] },
+        { "en": "shoulders", "before": ["broad", "narrow", "wide"] },
         { "pattern": "(?<![0-9.])[12]\\.[0-9]{1,2}\\s*(?:m|미터)(?![A-Za-z])", "probe": "키 1.8m의 거구" },
         { "pattern": "(?<![0-9])1[0-9]{2}\\s*(?:cm|센티|센치)", "probe": "180cm의 장신" }
       ]
@@ -126,6 +133,9 @@
         { "ko": "코", "beforeSets": ["noseShapes"], "end": true },
         { "ko": "코", "afterParticles": ["가", "는", "도"], "afterWords": ["높", "오똑", "오뚝", "낮", "크", "큰", "작", "뾰족", "납작", "휜"] },
         { "ko": "얼굴", "afterParticles": ["이", "은", "도"], "afterWords": ["하얗", "하얀", "창백", "갸름", "동그", "둥근", "작", "각진", "앳된", "잘생", "예쁘", "곱상", "까무잡잡", "희", "검", "까맣"] },
+        { "en": "face", "before": ["oval", "round", "square", "heart-shaped", "angular", "gaunt", "slim"], "notAfter": ["of"] },
+        { "en": "jaw", "before": ["square", "strong", "angular", "sharp"] },
+        { "en": "nose", "before": ["high", "straight", "aquiline", "hooked", "flat", "pointed", "button", "small", "big", "upturned"] },
         { "ko": "미인", "notAfter": ["계"] },
         { "ko": "주름", "stem": true, "endings": ["진", "살"], "notAfter": ["잡"] }
       ]
