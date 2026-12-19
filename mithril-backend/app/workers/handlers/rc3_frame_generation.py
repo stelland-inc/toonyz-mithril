@@ -48,6 +48,7 @@ from app.core import (
     rc3_visual_qa,
     rc3_step3_approvers,
     rc3_world_model,
+    rc4_background,
     rc4_clip_story,
     rc4_fact_gate,
     rc4_place_names,
@@ -931,6 +932,17 @@ async def process_rc3_frame(job_id: str) -> dict:
                 labels.append(seen_before["label"])
                 roles.append(seen_before["role"])
 
+        # The picture of the same place that the check compares this one's background with, thing by thing.
+        earlier_view: tuple[str, bytes] | None = None
+        if settings.rc4_clip_joins_enabled and world and world["ok"] and world.get("planRecord"):
+            near = (((neighbours_sent or {}).get("record") or {}).get("before") or {}).get("shotId")
+            if seen_before:
+                earlier_view = (seen_before["record"]["shotId"], seen_before["image"])
+            elif near and neighbours_sent:
+                earlier_view = (near, neighbours_sent["images"][0])
+            elif previous_shot:
+                earlier_view = (previous_shot["shotId"], images[-1])
+
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
         staging = (
@@ -1474,13 +1486,18 @@ async def process_rc3_frame(job_id: str) -> dict:
             outcome["auto_redrawn"] = fact_redrawn
         if not fact_redrawn and settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
             await progress.mark(job, "checking", write_frame)
+            background = rc3_world_model_service.background_questions(
+                direction_doc, world["planRecord"], world["plan"], earlier_view[0] if earlier_view else None,
+                aspect_ratio) if world and world["ok"] and world.get("planRecord") else []
             outcome["auto_redrawn"] = await _check_frame(
                 job, ids, acting_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
                 handoff_facts=carry,
-                **({"world_questions": world["questions"]} if world and world["ok"] else {}),
+                **({"world_questions": [*world["questions"], *background]} if world and world["ok"] else {}),
+                **({"earlier_view": earlier_view[1]} if earlier_view and any(
+                    rc4_background.EARLIER in q["question"] for q in background) else {}),
                 **({"unseen": [*rc3_world_model.out_of_frame(world["planRecord"], world["plan"]), *not_held],
                     "words": rc3_step4_words.shot_of(direction_doc, shot_id)}
                    if world and world["ok"] and world.get("planRecord") else
@@ -1707,6 +1724,7 @@ async def _check_frame(
     world_questions: list[dict[str, Any]] | None = None,
     unseen: list[str] | None = None,
     words: dict[str, Any] | None = None,
+    earlier_view: bytes | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
@@ -1755,6 +1773,8 @@ async def _check_frame(
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:
             sheets.append((background_label, background[1]))
+        if earlier_view:
+            sheets.append((rc4_background.EARLIER, earlier_view))
         # CC-4 slice 3: the cast context of the record questions, before the check is called (None: switch off).
         qa_cast = await rc3_visual_qa_check.record_cast(get_rc3_run_service, project_id, run_id, record_read, items)
         result = await rc3_visual_qa_check.run_check(

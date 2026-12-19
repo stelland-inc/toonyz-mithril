@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_step4_words, rc3_world_guide
+from app.core import rc3_step4_words, rc3_world_guide, rc4_background
 from app.core import rc3_world_model as wm
 
 logger = logging.getLogger(__name__)
@@ -110,7 +110,34 @@ def _in_order(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: st
         earlier = wm.chain_previous(direction, view)
         plan = wm.same_view(plan, first(view, first(earlier) if earlier else None), lambda camera: _plan_shot(
             record, direction_doc, shot_id, aspect, handoff, previous, camera))
+    if plan.get("ok") and _details_on(record):
+        # All that really shows through each doorway, for the request's words and the check (``rc4_background``).
+        plan = {**plan, "gaps": rc4_background.gaps(record, plan, aspect)}
+        plan["questions"] = wm.asked(record, plan)
     return plan, previous, before
+
+
+def _details_on(record: dict[str, Any]) -> bool:
+    from app.config import get_settings  # noqa: PLC0415
+
+    return bool(get_settings().rc4_clip_joins_enabled) and wm.planned(record)
+
+
+def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], plan: dict[str, Any], earlier: str | None,
+                         aspect_ratio: Any) -> list[dict[str, Any]]:
+    """What the check asks about the background thing by thing (``rc4_background.questions``): ``earlier`` is the shot whose
+    picture goes to the check beside this one, or None. [] with ``rc4_clip_joins_enabled`` off. Never raises."""
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    if not _details_on(record):
+        return []
+    try:
+        then = plan_only(direction_doc, earlier, record, rc3_handoff_carry.facts_for_shot(
+            direction_doc, earlier, first_frame=True), aspect_ratio) if earlier else {}
+        return rc4_background.questions(record, plan, then.get("plan"))
+    except Exception:  # noqa: BLE001 - the picture is drawn and paid for; the check only asks less
+        logger.warning("[RC3-WORLD] the background could not be asked about", exc_info=True)
+        return []
 
 
 def pitch_limit(inputs: dict[str, Any]) -> float | None:

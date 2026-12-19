@@ -1210,6 +1210,7 @@ def spent_usd(clips: list[dict[str, Any]]) -> float:
     total = 0.0
     for clip in clips:
         total += clip.get("costUsd") or 0
+        total += (clip.get("endPicture") or {}).get("spentUsd") or 0  # the last pictures drawn for it, redos included
         total += sum(h.get("costUsd") or 0 for h in clip.get("history") or [])
     return total
 

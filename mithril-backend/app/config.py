@@ -1814,6 +1814,11 @@ class Settings(BaseSettings):
     # escalation model, and left out when that does not see it (one more call for a clip with a finding). Off:
     # byte-identical (tests/test_rc4_clip_story.py).
     rc4_story_in_clips_enabled: bool = False
+    # ... and where somebody comes in during a shot, or a door is stopped in it, the picture the approved ending describes is
+    # drawn first (app/core/rc4_end_picture.py: one image call and one Gemini 4 Neon check, at most two of each), and sent as
+    # the clip's last frame. One that does not show the ending stops the clip before it is rendered. Needs the switch above
+    # and rc3_first_frame_mode_enabled. Off: byte-identical (tests/test_rc4_end_picture.py).
+    rc4_end_picture_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,

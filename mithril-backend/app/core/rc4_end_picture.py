@@ -1,0 +1,99 @@
+"""The last picture of a clip, for a clip whose ending words alone do not bring about (Step 6 story audit, 2026-12-19;
+``rc4_end_picture_enabled``, with ``rc4_story_in_clips_enabled`` and first-frame mode).
+
+The video model is sent the picture a clip opens on and told the rest. Told twice, in the approved words, that a door never
+shuts because a shoe comes into its gap from outside, it shut the door and put the shoe in front of it. So where somebody
+comes in during the shot, or somebody stops a door, the picture the approved ending describes is drawn first, as a change of
+the clip's own first picture, is checked, and goes along as the clip's last frame.
+
+Pure: no I/O, no settings, no model call. Nothing here reads a story: only a shot's approved words, its staging and its place.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from app.core import rc3_step4_words, rc4_clip_story
+
+VERSION = "rc4.endpicture.v1"
+WRONG = "END_PICTURE_WRONG"
+NOT_DRAWN = "END_PICTURE_NOT_DRAWN"
+DRAWS = 2  # the first draw and one more, told what was wrong with it
+LAST_FRAME_LINE = ("The second picture given is the clip's last frame: end exactly on it. What happens between the two pictures "
+                   "comes from the STORY, once and in its order, and passes through nothing that contradicts either picture.")
+HELD = ("This shot ends on something that words alone did not bring about in a clip, so its last picture was drawn first, and it "
+        "does not show the approved ending ({why}). No clip was rendered. Make the clip again to draw that picture anew.")
+FAILED = "The last picture of this clip could not be drawn ({why}). No clip was rendered; make the clip again."
+
+
+def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]]) -> bool:
+    """Whether this clip gets a last picture: its approved words say how it ends, and somebody comes in during it or a door
+    is stopped."""
+    ending = str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip()
+    return bool(ending) and bool(found["people"] or rc4_clip_story.stopped_doors(direction_doc, shot_id))
+
+
+def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
+           found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]], doors: list[str],
+           look: str | None, wrong: list[str] | None = None) -> str:
+    """The request that changes the clip's first picture into its last one. ``wrong``: what the draw before got wrong."""
+    shot, clean = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_clip_story._clean
+    out = ["The attached picture to edit is the FIRST picture of one film shot. Draw the LAST picture of the same shot, a few "
+           "seconds later.",
+           "KEEP exactly as in the first picture: the camera, the framing and the lens; every wall, the floor, the light; every door's "
+           "frame, the edge it hangs on and the side it opens to; every thing in the room, its place, shape and colour; the drawing style."]
+    if clean(shot.get("camera_movement")):
+        out.append(f"CAMERA, as approved (where it moves, it has made that move by now, and nothing else about it changes): “{clean(shot['camera_movement'])}”")
+    same = [f"{said[w]} is {names[w]}" for w in names if said.get(w) and said[w] != names[w]]
+    out.append("WHAT HAS HAPPENED BY NOW, in the approved words:" + (f" (Names: {'; '.join(same)}.)" if same else ""))
+    out += [f"- {names.get(str(a.get('actor_ref'))) or 'Someone'}: “{clean(a['instruction'])}”" for a in shot.get("acting") or []
+            if isinstance(a, dict) and clean(a.get("instruction"))]
+    out.append(f"THE PICTURE TO DRAW is this last moment, held still: “{clean(shot.get('exit_state'))}”")
+    if clean(shot.get("composition")):
+        out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
+    out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
+    out += [line for line in doors]
+    if look:
+        out.append(f"{look}\nOnly the part of a person that this framing holds is drawn.")
+    if wrong:
+        out.append("THE LAST TRY WAS WRONG. Put this right: " + "; ".join(wrong) + ".")
+    out.append("Nothing else has changed. One single picture: no second panel, no arrow, no lettering.")
+    return "\n".join(out)
+
+
+def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
+              beyond: dict[str, dict[str, str]], doors: list[str]) -> list[dict[str, Any]]:
+    """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back."""
+    def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
+        return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
+
+    the, clean = rc4_clip_story._the, rc4_clip_story._clean
+    ending = clean(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state"))
+    out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?", "yes",
+               "show the approved last moment"),
+           ask("end_place", f"Compare it with the image “{rc4_clip_story.FIRST_PICTURE}”. Is it the same place from the same camera: the same "
+               "walls, floor, light and things, and each door in the same frame, hanging on the same edge? (A door may stand more or less open.)",
+               "yes", "keep the place and the camera of the first picture")]
+    for p in found["people"]:
+        if p["id"] in beyond:
+            door = the(beyond[p["id"]]["door"])
+            out.append(ask("end_side", f"Does {p['name']}, or the part of them that shows, reach in from the other side of {door}, through its "
+                           "opening, rather than stand on the camera's side in front of it?", "yes",
+                           f"{p['name']} reaches in from beyond {door}, through its opening, never in front of it"))
+    for line in doors:
+        if rc4_clip_story.NEVER_SHUT in line:
+            door = the(line.split(":")[0])
+            out.append(ask("end_shut", f"Is {door} fully shut in its frame, with no gap?", "no", f"{door} is not shut: what stops it keeps a gap open"))
+    return [{"id": f"q{i + 1}", **q} for i, q in enumerate(out)]
+
+
+def digest(first_picture: str, text: str, references: list[str]) -> str:
+    """What a drawn last picture was made from: a later render uses it again only while this is the same."""
+    return hashlib.sha256(json.dumps([VERSION, first_picture, text, references], ensure_ascii=False).encode()).hexdigest()
+
+
+def usable(record: dict[str, Any] | None, made_from: str) -> bool:
+    """Whether a clip's earlier last picture can be sent again: made from the same things, and found right."""
+    return bool(record and record.get("imageUrl") and record.get("madeFrom") == made_from and not record.get("wrong"))

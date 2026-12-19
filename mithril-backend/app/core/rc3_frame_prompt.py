@@ -20,7 +20,7 @@ import math
 import re
 from typing import Any
 
-from app.core import rc3_shot_spec, rc3_step4_words
+from app.core import rc3_shot_spec, rc3_step4_words, rc4_background
 from app.core import rc3_world_model as wm
 
 VERSION = "frame-prompt-v2"  # v2: what happens is said in the approved Direction's own words
@@ -468,10 +468,13 @@ def behind_doors(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str]
     if wm.in_doorway(record, plan):
         return {}
     rooms, cam = wm._rooms(record), plan["camera"]["room"]
-    return {far: f"on the far side of the {it['label']}, in {wm._the(str((rooms.get(far) or {}).get('label') or far))}, "
-                 "seen through its opening"
-            for it in plan["view"]["items"] if it["kind"] == "opening" and it["state"] != "closed" and cam in it["rooms"]
-            for far in it["rooms"] if far != cam}
+    out = {far: f"on the far side of the {it['label']}, in {wm._the(str((rooms.get(far) or {}).get('label') or far))}, "
+                "seen through its opening"
+           for it in plan["view"]["items"] if it["kind"] == "opening" and it["state"] != "closed" and cam in it["rooms"]
+           for far in it["rooms"] if far != cam}
+    # so near the door that its frame is out of the picture: whoever stands beyond it is beyond it all the same
+    return {**{gap["room"]: f"on the far side of the {gap['label']}, in {wm._the(gap['roomLabel'])}, seen through its opening"
+               for gap in plan.get("gaps") or []}, **out}
 
 
 def in_pictures(record: dict[str, Any], ids: set[str]) -> set[str]:
@@ -507,7 +510,10 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
     entered = wm.in_doorway(record, plan)
     room = rooms.get(entered or cam["room"]) or {}
     name = wm._the(str(room.get("label") or cam["room"]))
-    made = "" if room.get("roomId") in whole else str(room.get("finishes") or "").strip().rstrip(".")
+    # Where two rooms show, both are told their own walls and floor: told of the far one only, the picture gave the wall on
+    # this side of the door the paper of the room beyond (paid test 2026-12-19, shot 4-2).
+    two = bool(plan.get("gaps")) and not entered
+    made = "" if room.get("roomId") in whole and not two else str(room.get("finishes") or "").strip().rstrip(".")
     outdoor = room.get("kind") == "outdoor"
     out = [f"{wm._cap(name)}{f' ({made})' if made else ''}."]
     objects = {o["objectId"]: o for o in record.get("objects") or []}
@@ -546,7 +552,12 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                 elif it["state"] == "open" and o.get("swingInto"):
                     line += ", swung " + ("toward" if o["swingInto"] == cam["room"] else "away from") + " the camera"
             out.append(line + ".")
-    for b in beyond:
+    told = None if entered else plan.get("gaps")  # all that really shows through each doorway (``rc4_background``)
+    if told is not None:
+        out.extend(rc4_background.lines(record, plan, pictured, named, lambda o: _door_look(record, o)))
+        doors = doors or bool(told)
+        shown = {t["label"] for gap in told for t in rc4_background.told(gap, named)}
+    for b in beyond if told is None else []:
         far = rooms.get(b.get("room")) or next((r for r in rooms.values() if r.get("label") == b["roomLabel"]), {})
         made = "" if far.get("roomId") in whole else str(far.get("finishes") or "").strip().rstrip(".")
         # An ajar door's leaf hides all but the strip at its free edge.
@@ -558,6 +569,8 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                    f"{f' ({made})' if made else ''}: {things or 'bare walls and floor'}.")
     hidden = [h for b in beyond if b.get("room") in whole for h in b["hidden"]]
     gone = list(dict.fromkeys([*hidden, *((plan.get("behind") or []) if cam["room"] in whole else [])]))
+    if told is not None:
+        gone = [g for g in gone if g not in shown]
     if gone:
         out.append(f"- In the room's picture but out of sight from here, so not drawn: {', '.join(gone)}.")
     for room_id in plan["references"]["missing"]:
@@ -565,6 +578,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
         out.append(f"- {wm._cap(wm._the(str(there.get('label') or room_id)))} has no picture: keep it plain.")
     out.extend(f"- The {label} is closed; nothing beyond it shows." for label in wm.closed_beyond(record, plan))
     out.append("- Nothing else stands there: no building, sign or object of your own." if outdoor else
+               rc4_background.closing(doors) if told else
                f"- Other walls are plain: no {'other ' if doors else ''}door, window or furniture.")
     return out
 

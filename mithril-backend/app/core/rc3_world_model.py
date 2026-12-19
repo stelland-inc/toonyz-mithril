@@ -2421,11 +2421,10 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     plan["scale"] = scale_lines(record, placed, seen, shot.get("props") or [])
     plan["guideColours"] = {placed[e]["name"]: GUIDE_COLOURS[i % len(GUIDE_COLOURS)]
                             for i, e in enumerate(sorted(placed)) if e in seen_people}
-    plan["questions"] = qa_questions(record, plan)
+    plan["questions"] = asked(record, plan)
     if in_doorway(record, plan):  # the doorway is beside and behind the camera: not told as a size, not asked about
         labels = [str(o.get("label") or o["openingId"]) for o in record.get("openings") or []]
         plan["scale"] = [x for x in plan["scale"] if not any(n in x for n in labels)]
-        plan["questions"] = [q for q in plan["questions"] if not any(n in q["question"] for n in labels)]
     # The layout guide only where layout fills the frame: a close-up's guide is mostly one figure and a wall. A planned
     # place's close shot of someone seen through a doorway needs it too: which room is behind them is the whole point.
     # Through a door that is only ajar, only when its leaf and the wall beside its gap both show: from too near, the sketch
@@ -2460,6 +2459,15 @@ def same_view(plan: dict[str, Any], seen_before: dict[str, Any] | None, plan_aga
             a <= b for a, b in zip(short(back), short(plan), strict=True)):
         plan, turned = back, away(back)
     return {**plan, "sameViewAs": {"shotId": seen_before.get("shotId"), "turned": round(turned, 1)}} if turned < SAME_WAY_DEG else plan
+
+
+def asked(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """``qa_questions`` without those about a doorway the camera stands in."""
+    questions = qa_questions(record, plan)
+    if in_doorway(record, plan):
+        labels = [str(o.get("label") or o["openingId"]) for o in record.get("openings") or []]
+        questions = [q for q in questions if not any(n in q["question"] for n in labels)]
+    return questions
 
 
 def _leaf_and_gap(record: dict[str, Any], pose: dict[str, Any], plan: dict[str, Any], aspect: float) -> bool:
@@ -2593,6 +2601,8 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
     near = [o for o in record.get("openings") or [] if not entered and o.get("kind") == "door" and cam.get("room") in (o.get("rooms") or [])
             and (plan.get("doors") or {}).get(o["openingId"], "closed") != "closed"]
     names += [n for n in dict.fromkeys(str(o.get("label") or o["openingId"]) for o in near) if n not in names]
+    # A window that really shows in a doorway's gap is no extra one, however little of it is in view (``rc4_background``).
+    names += [n for n in dict.fromkeys(t["label"] for gap in plan.get("gaps") or [] for t in gap["things"] if t["id"] in windows) if n not in names]
     out.append(ask(f"Is there any door or window in the picture other than the {', the '.join(names)}?" if names
                    else "Is there any door or window in the picture?", "no",
                    f"Draw no door or window other than the {', the '.join(names)}." if names

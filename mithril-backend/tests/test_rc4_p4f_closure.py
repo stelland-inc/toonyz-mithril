@@ -39,6 +39,7 @@ from app.core import (
     rc3_vocal_state,
     rc3_world_model,
     rc4_clip_story,
+    rc4_end_picture,
     story_abilities,
     story_checks,
 )
@@ -84,6 +85,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
     C + "rc4_clip_story.py::_the_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
     C + "rc4_clip_story.py::doors_move": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::stopped_doors": (V2, "sg", "walk, dispatched: who stops a door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::beyond_a_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
+    C + "rc4_clip_story.py::place_stays": (V2, "sg", "walk, dispatched: which doors stand open in the shot"),
+    C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
     C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
     C + "rc3_sound_plan.py::_foley": (V2, "via:plan_from_graphs", "cued from the timed events only (F.d-2)"),
     C + "rc3_sound_plan.py::sound_plan": (V2, "via:plan_from_graphs", "the plan the cut lays (F.d-2)"),
@@ -108,6 +113,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc3_world_model.py::_in_order": (CONSUMER, None, "facts_for_shot and shot_inputs, for plan_only and "
                                                                     "prepare (2026-12-19)"),
     "app/services/rc3_world_model.py::comes_back_to": (CONSUMER, None, "facts_for_shot and shot_inputs (2026-12-19)"),
+    "app/services/rc3_world_model.py::background_questions": (CONSUMER, None, "facts_for_shot and shot_inputs (2026-12-19)"),
     "app/services/rc3_world_model.py::plan_only": (CONSUMER, None, "facts_for_shot and shot_inputs, as prepare "
                                                     "plans (review H4: no references made)"),
     "app/services/rc3_world_model.py::prepare": (CONSUMER, None, "facts_for_shot and shot_inputs (world model); a "
@@ -631,6 +637,13 @@ EXERCISERS = {
     C + "rc4_clip_story.py::_the_door":
         lambda e: [rc4_clip_story._the_door({"openings": []}, _told(e), sid, "x", 1) for sid in e.shots],
     C + "rc4_clip_story.py::doors_move": lambda e: [rc4_clip_story.doors_move(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::stopped_doors": lambda e: [rc4_clip_story.stopped_doors(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::beyond_a_door": lambda e: [rc4_clip_story.beyond_a_door(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::place_stays":
+        lambda e: [rc4_clip_story.place_stays(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_end_picture.py::needed":
+        lambda e: [rc4_end_picture.needed({**_told(e), "direction": {**e.direction, "shots": [
+            {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
     C + "rc4_clip_story.py::staging":
         lambda e: [rc4_clip_story.staging("STAGING:", _told(e), sid, {"people": [], "items": []}) for sid in e.shots],
     C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
@@ -674,6 +687,10 @@ EXPECTED = {
     C + "rc4_clip_story.py::later": {"walk"},
     C + "rc4_clip_story.py::staging": {"walk"},
     C + "rc4_clip_story.py::doors_move": {"walk"},
+    C + "rc4_clip_story.py::stopped_doors": {"walk"},
+    C + "rc4_clip_story.py::beyond_a_door": {"walk"},
+    C + "rc4_clip_story.py::place_stays": {"walk"},
+    C + "rc4_end_picture.py::needed": {"walk"},
     C + "rc4_clip_story.py::_the_door": {"walk"},
     C + "rc3_vocal_plan.py::vocal_cues": {"audio_events"},
     C + "rc3_vocal_plan.py::space": {"walk"},
