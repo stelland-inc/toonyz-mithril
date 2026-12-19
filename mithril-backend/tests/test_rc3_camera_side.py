@@ -20,6 +20,9 @@ from tests.test_rc3_place_plan import shot, world
     ({"composition": "좁은 문틈 너머 복도에 서 있는 백은호의 클로즈업."}, cs.IN),  # he is out there, so the camera is inside
     ({"entry_state": "The camera looks from the corridor at Narin."}, cs.OUT),
     ({"composition": "Seen through the gap of the door into the room."}, cs.OUT),
+    # what comes in from the corridor is filmed from inside
+    ({"composition": "오른쪽 복도에서 쑥 들어와 문틈을 막아서는 검은 구두."}, cs.IN),
+    ({"entry_state": "복도 창문에서 들어오는 차분한 빛 아래 은호가 서 있다."}, None),
     # a person's side is not the camera's
     ({"entry_state": "현관문 안쪽에서 문밖을 바라보는 나린이 놀란다."}, None),
     ({"camera_movement": "복도에서 걸어오는 은호를 따라간다."}, None),

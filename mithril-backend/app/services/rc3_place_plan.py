@@ -177,9 +177,19 @@ def open_places(read: dict[str, Any], known: list[dict[str, Any]], only: list[st
     return [p for p in read["places"] if p["id"] in wanted][:core.MOST_PLACES]
 
 
-async def cast_of(project_id: str) -> dict[str, dict[str, Any]]:
-    """Each person's height as their Step 3 card says it, by script ID: ``{id: {height, name}}``. Nobody's is guessed;
-    {} when the cards cannot be read."""
+async def with_cast(project_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    """The record with the people's heights as their cards say them now; whose card gives no number, about how tall its words
+    make them (``guess``: for the sketch and the camera only)."""
+    now = await cast_of(project_id, words=True)
+    kept = [c for c in record.get("cast") or [] if c.get("entityId") not in now or (
+        now[c["entityId"]].get("guess") and not c.get("guess"))]
+    known = {c["entityId"] for c in kept}
+    return {**record, "cast": [*kept, *({"entityId": k, **v} for k, v in sorted(now.items()) if k not in known)]} if now else record
+
+
+async def cast_of(project_id: str, words: bool = False) -> dict[str, dict[str, Any]]:
+    """Each person's height as their Step 3 card says it, by script ID: ``{id: {height, name}}``; {} when the cards cannot be
+    read. Nobody's is guessed, unless ``words``: then from the card's words, marked ``guess``."""
     from app.core import rc3_step3_records
     from app.services.firestore import get_db
     from app.services.rc3_step3_store import Rc3Step3Store
@@ -189,6 +199,14 @@ async def cast_of(project_id: str) -> dict[str, dict[str, Any]]:
         if not isinstance(fact, dict):
             return None
         return rc3_step3_records.height_metres((fact.get("override") or {}).get("text") or fact.get("text"))
+
+    def said(holders: list[Any], field: str) -> str:
+        for holder in holders:
+            fact = (holder or {}).get(field)
+            text = ((fact.get("override") or {}).get("text") or fact.get("text")) if isinstance(fact, dict) else None
+            if text:
+                return str(text.get("en") or text.get("ko") or "") if isinstance(text, dict) else str(text)
+        return ""
 
     out: dict[str, dict[str, Any]] = {}
     try:
@@ -201,6 +219,11 @@ async def cast_of(project_id: str) -> dict[str, dict[str, Any]]:
                 height = metres(states.get(entry.get("stateKey"))) or metres(record.get("shared"))
                 if height:
                     out[entry["id"]] = {"height": height, "name": name.get("en") or name.get("ko")}
+                elif words:
+                    holders = [states.get(entry.get("stateKey")), record.get("shared")]
+                    about = core.height_from_words(*(said(holders, f) for f in ("build", "apparentAge", "gender")))
+                    if about:
+                        out[entry["id"]] = {"height": about, "guess": True}
     except Exception:  # noqa: BLE001 - a place without heights is still a place
         logger.warning("[PLACE-PLAN] %s: the cards' heights could not be read", project_id, exc_info=True)
     return out

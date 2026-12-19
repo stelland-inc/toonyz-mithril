@@ -90,7 +90,7 @@ def test_who_is_turned_where_is_told_for_this_camera() -> None:
     camera = {"x": 0.0, "y": -2.0, "yaw": 0.0}
     assert fp.turned(person, (5.0, 0.0), camera) == "in profile, facing the right of the frame"
     assert fp.turned(person, (0.0, 5.0), camera) == "seen from behind"
-    assert "face still clearly visible" in fp.turned(person, (0.5, 5.0), camera, True)
+    assert "face clearly visible" in fp.turned(person, (0.5, 5.0), camera, True)
     assert fp.turned(person, None, camera) is None
 
 

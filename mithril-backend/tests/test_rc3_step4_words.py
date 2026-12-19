@@ -149,6 +149,110 @@ def test_a_hand_the_framing_names_is_not_cut_away():
     assert "no chest, hands or legs" not in hands and "In hand: a phone." in hands
 
 
+# --- where the camera and the people stand, as the words say it (owner, 2026-12-19: the limits of the 14 prompts) -------
+
+
+@pytest.mark.parametrize("entry,composition,says", [
+    ("현관 문턱에 멍하니 서 있는 나린 앞으로 은호가 다가온다.", "", {"doorway": True}),
+    ("나린이 현관문을 밀어 열며 한 발자국을 내딛는 순간.", "", {"doorway": True}),
+    ("She stands in the doorway.", "", {"doorway": True}),
+    ("현관 바닥과 문턱을 바닥 높이에서 비춘 근접 화면.", "왼쪽에서 닫혀 오는 문짝 하단.", {"floor": True, "leafFrom": "left"}),
+    ("A floor-level view.", "The door is closing in from the right.", {"floor": True, "leafFrom": "right"}),
+    ("나린이 문턱을 바라본다.", "문턱에서 마주 선 두 사람.", {}),  # the framing tells the whole shot, not where it starts
+    ("나린이 바닥에 앉아 있다.", "눈높이 미디엄 샷.", {}),
+])
+def test_the_words_say_where_the_camera_and_the_people_stand(entry, composition, says):
+    assert sw.camera_hints({"entry_state": entry, "composition": composition}) == says
+
+
+def test_both_faces_are_asked_for_only_when_said():
+    assert sw.both_faces({"composition": "두 사람의 키 차이와 얼굴 표정이 동시에 잘 보이게 구성한다."})
+    assert sw.both_faces({"focus": "Both faces are in sharp focus."})
+    assert not sw.both_faces({"composition": "나린의 얼굴에 초점을 맞춘다."}) and not sw.both_faces(None)
+
+
+def test_two_walls_named_are_the_sides_of_the_picture():
+    found = names("오른쪽 벽의 침대 앞에 나린이 있다. 왼쪽 벽의 복도 창문이 배경에 보인다.")
+    assert (found["bed"]["side"], found["hallwin"]["side"]) == ("right", "left")
+
+
+def test_light_through_a_window_does_not_need_the_window():
+    assert names("동쪽 창문에서 들어온 아침 햇살이 밝다.")["east"]["first"] is False
+    assert names("뒤편으로 동쪽 창문이 보인다.")["east"]["first"] is True
+
+
+def _pair(**over):
+    from tests.test_rc3_place_plan import world
+
+    record, _ = world()
+    door = next(o for o in record["openings"] if o["kind"] == "door")
+    people = [{"entityId": "CN", "name": "Narin", "zone": "entry", "posture": "standing"},
+              {"entityId": "CE", "name": "Eunho", "zone": "corridor_by_front", "posture": "standing"}]
+    return record, door, {"shotId": "S", "camera": {"size": "MS", "angle": "eye", "toward": door["openingId"]},
+                          "doors": {door["openingId"]: "open"}, "doorZones": {}, "people": people,
+                          "inFrame": [{"entity_id": "CN", "screen": "left", "depth": "mid"},
+                                      {"entity_id": "CE", "screen": "right", "depth": "mid"}], **over}
+
+
+def test_whoever_steps_over_the_threshold_stands_in_the_open_doorway():
+    record, door, inputs = _pair()
+    plain, stepped = wm.shot_plan(record, inputs), wm.shot_plan(record, {**inputs, "doorway": True})
+    middle = [sum(p[k] for p in door["span"]) / 2 for k in (0, 1)]
+
+    def off(plan):
+        me = plan["placed"]["CN"]
+        return ((me["x"] - middle[0]) ** 2 + (me["y"] - middle[1]) ** 2) ** 0.5
+
+    assert off(plain) > 0.5 and off(stepped) == pytest.approx(wm.DOORWAY_STEP, abs=0.01)
+    assert stepped["inDoorway"]["entityId"] == "CN" and "inDoorway" not in plain
+    line = " ".join(wm.people_lines(record, stepped))
+    assert "Narin stands in the open doorway of the" in line and "Eunho right in front" in line
+    assert not any("hinged on its" in q["question"] for q in stepped["questions"])  # seen along the wall: no plain answer
+    closed = wm.shot_plan(record, {**inputs, "doorway": True, "doors": {door["openingId"]: "closed"}})
+    assert "inDoorway" not in closed  # nobody stands in a door that is shut
+
+
+def test_a_floor_level_camera_is_on_the_floor_and_sees_the_leaf_come_from_the_side_said():
+    record, door, inputs = _pair()
+    inputs = {**inputs, "camera": {**inputs["camera"], "size": "ECU", "angle": "low"}, "doors": {door["openingId"]: "ajar"},
+              "inFrame": inputs["inFrame"][1:], "floor": True}
+    rooms = {}
+    for side in ("left", "right"):
+        plan = wm.shot_plan(record, {**inputs, "leafFrom": side})
+        assert plan["camera"]["z"] == wm.FLOOR_Z and plan["guide"] is True
+        words = wm.door_words(record, door, wm.pose_of(plan["camera"]), plan["camera"]["room"])
+        assert f"{wm.HINGED} {side} edge" in words
+        rooms[side] = plan["camera"]["room"]
+    assert rooms["left"] != rooms["right"]
+
+
+def test_the_floor_camera_is_told_in_words_too():
+    record = _record()
+    plan = {**_plan(record), "floor": True}
+    made = _compile(words=WORDS, record=record, plan=plan, angle="CAMERA ANGLE: a high angle, looking down about 9°.")["text"]
+    assert "The camera is at floor height" in made and "high angle" not in made
+
+
+def test_a_wider_lens_shows_what_the_words_name_and_never_loses_the_person():
+    from tests.test_rc3_place_plan import HOME, world
+
+    record, _ = world()
+    inputs = {"shotId": "S", "camera": {"size": "MLS", "angle": "eye", "toward": "CN"}, "doors": {"op_1": "closed"},
+              "inFrame": [{"entity_id": "CN", "screen": "center", "depth": "mid"}], "doorZones": {},
+              "people": [{"entityId": "CN", "name": "Narin", "zone": "entry", "posture": "standing"}]}
+    every = {o["objectId"]: {"side": None, "first": True} for o in record["objects"] if o["room"] == HOME}
+    plain, wide = wm.shot_plan(record, inputs), wm.shot_plan(record, {**inputs, "named": every})
+    count = [len({it["id"] for it in p["view"]["items"]} & set(every)) for p in (plain, wide)]
+    assert count[1] > count[0] and "CN" in {it["id"] for it in wide["view"]["items"]}
+    assert wide["camera"]["hfov"] <= wm.MAX_HFOV
+
+
+def test_a_look_is_said_once_and_loses_no_fact():
+    assert fp._look_words("hair colour dark brown; eyes large, round brown eyes; face soft oval face; skin pale; build tall; "
+                          "age about 21 years old; hairstyle neat straight hair", "MLS") == \
+        "dark brown hair; neat straight hair; large, round brown eyes; soft oval face; skin pale; tall; about 21 years old"
+
+
 # --- the camera, the check and the gate ------------------------------------------------------------------------------
 
 
@@ -189,3 +293,84 @@ def test_the_gate_checks_whom_the_request_shows(monkeypatch):
     assert gate_service._frames(DOC, frames)["A"]["asset_ids"] == ["CHAR:MINA", "CHAR:JOON", "BG:FLAT"]
     monkeypatch.setattr(settings, "rc3_place_plan_enabled", False)
     assert gate_service._frames(DOC, frames) is frames
+
+
+# --- how tall people are in the sketch -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("build,age,gender,about", [
+    ("petite height with a slim build", "about 21 years old", "female", 1.56),
+    ("tall with broad shoulders", "about 21 years old", "male", 1.83),
+    ("small, slight frame of a young girl", "about 8 years old", "female", 1.28),
+    ("slim build", "about 30 years old", "male", None),  # nothing said of the height
+    ("", "", "", None),
+    ("큰 키와 넓은 어깨", "약 21세", "남성", 1.83),
+])
+def test_about_how_tall_the_cards_words_make_someone(build, age, gender, about):
+    from app.core import rc3_place_plan
+
+    assert rc3_place_plan.height_from_words(build, age, gender) == about
+
+
+def test_a_height_from_words_moves_the_sketch_and_is_never_told():
+    record, _, inputs = _pair()
+    record = {**record, "cast": [{"entityId": "CN", "height": 1.56, "guess": True}, {"entityId": "CE", "height": 1.83, "guess": True}]}
+    plan = wm.shot_plan(record, inputs)
+    assert (plan["placed"]["CN"]["top"], plan["placed"]["CE"]["top"]) == (1.56, 1.83)
+    told = " ".join([*plan["scale"], *(f"{q['question']} {q['correction']}" for q in plan["questions"])])
+    assert "1.56" not in told and "1.83" not in told
+    known = wm.shot_plan({**record, "cast": [{k: v for k, v in c.items() if k != "guess"} for c in record["cast"]]}, inputs)
+    assert "clearly taller" in " ".join(q["question"] for q in known["questions"])
+
+
+@pytest.mark.asyncio
+async def test_every_reader_of_a_place_gets_its_people(monkeypatch):
+    """A card with a height in centimetres used to break the plan: the people came as a dict where a list is read."""
+    from app.services import rc3_place_plan as places
+
+    record, _, inputs = _pair()
+    record = {**record, "cast": [{"entityId": "CN", "height": 1.5, "name": "Narin"}]}
+
+    async def now(project_id, words=False):
+        return {"CN": {"height": 1.7, "guess": True}, "CE": {"height": 1.85, "name": "Eunho"}}
+
+    class Runs:
+        async def get_world_record(self, project_id, place):
+            return record
+
+    monkeypatch.setattr(places, "cast_of", now)
+    monkeypatch.setattr(get_settings(), "rc3_place_plan_enabled", True)
+    found = await world_service.record_for(Runs(), "p", ["BG:HOME"])
+    assert wm.validate(found) == [] and wm.shot_plan(found, inputs)["ok"]
+    assert {c["entityId"]: c["height"] for c in found["cast"]} == {"CN": 1.5, "CE": 1.85}  # a known height is not guessed over
+
+
+def test_no_camera_stands_inside_the_furniture():
+    record, _, inputs = _pair()
+    for size in ("CU", "MS", "MLS"):
+        for angle in ("low", "eye", "high"):
+            for who in ("CN", "CE"):
+                plan = wm.shot_plan(record, {**inputs, "camera": {"size": size, "angle": angle, "toward": who}})
+                cam = plan["camera"]
+                assert wm.in_a_thing(record, (cam["x"], cam["y"], cam["z"])) is None, (size, angle, who)
+    bed = next(o for o in record["objects"] if o["objectId"] == "bed")
+    x, y = (bed["box"][0] + bed["box"][2]) / 2, (bed["box"][1] + bed["box"][3]) / 2
+    assert wm.in_a_thing(record, (x, y, 0.3)) == "bed" and wm.in_a_thing(record, (x, y, 1.6)) is None  # over it is fine
+
+
+def test_a_low_camera_on_two_people_keeps_both_faces():
+    record, _, inputs = _pair()
+    plan = wm.shot_plan(record, {**inputs, "camera": {"size": "CU", "angle": "low", "toward": "CE"}})
+    faces = {k: wm.project(plan["camera"], (p["x"], p["y"], p["top"] * wm.EYE_FRACTION), 16 / 9) for k, p in plan["placed"].items()}
+    assert set(faces) == {"CN", "CE"} and all(f and 0.06 < f[1] < 0.94 for f in faces.values()), faces
+    assert plan["camera"]["pitch"] > 0  # still from below
+
+
+def test_a_low_camera_beside_a_counter_is_lifted_over_it():
+    record, _, inputs = _pair()
+    inputs = {**inputs, "camera": {"size": "CU", "angle": "low", "toward": "CE"}}
+    cam = wm.shot_plan(record, inputs)["camera"]
+    box = [cam["x"] - 0.1, cam["y"] - 0.1, cam["x"] + 0.1, cam["y"] + 0.1]
+    counter = {"objectId": "counter", "label": "Counter", "room": cam["room"], "box": box, "z": [0.0, 0.85], "category": "furniture"}
+    moved = wm.shot_plan({**record, "objects": [*record["objects"], counter]}, inputs)["camera"]
+    assert wm.in_a_thing({"objects": [counter]}, (moved["x"], moved["y"], moved["z"])) is None and moved["pitch"] > 0

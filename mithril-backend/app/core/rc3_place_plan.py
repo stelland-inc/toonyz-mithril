@@ -811,6 +811,25 @@ def _zones(plan: dict[str, Any], rooms: dict[str, dict[str, Any]], spans: dict[s
     return zones
 
 
+_AGE_HEIGHTS = ((2, 0.85), (4, 1.02), (6, 1.15), (8, 1.28), (10, 1.38), (12, 1.5), (14, 1.6))  # by age, boys and girls alike
+_SHORT = re.compile(r"\b(?:petite|short|tiny|small)\b(?! hair)|작은 키|아담|왜소", re.I)
+_TALL = re.compile(r"\b(?:tall|towering)\b|큰 키|키가? 큰|훤칠", re.I)
+
+
+def height_from_words(build: Any, age: Any, gender: Any) -> float | None:
+    """About how tall someone is, from what their approved card says in words ("petite", "tall", "about 8 years old"), or
+    None when it says nothing of it. Only for the sketch and the camera, where somebody has to be some height: an 8 year
+    old and a petite woman stood there as tall as a tall man. Never told as a number, never a fact (``guess``)."""
+    build, years = str(build or ""), re.search(r"\d{1,3}", str(age or ""))
+    if years and int(years.group(0)) < 16:
+        return next((h for upto, h in _AGE_HEIGHTS if int(years.group(0)) <= upto), 1.65)
+    short, tall = bool(_SHORT.search(build)), bool(_TALL.search(build))
+    if short == tall:
+        return None
+    usual = 1.62 if re.search(r"\bfemale\b|여", str(gender or ""), re.I) else 1.75 if re.search(r"\bmale\b|남", str(gender or ""), re.I) else 1.7
+    return round(usual + (-0.06 if short else 0.08), 2)
+
+
 def to_world(plan: dict[str, Any], *, cast: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], list[str]]:
     """``(record, notes)``: one group's plan as the record every shot of its places reads. ``cast``: ``{script ID:
     {height, name}}``, only people whose height is known. ``notes``: what had to give way (``smaller:<room>``,

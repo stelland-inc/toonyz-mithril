@@ -44,6 +44,11 @@ _THROUGH = [re.compile(rf"(?:문\s*틈|문짝|문)\s*(?:사이\s*)?너머(?:로|
             re.compile(rf"\bthrough the (?:[\w']+\s+){{0,3}}?(?:gap|doorway|door)\b[^.!?]{{0,12}}?\b(?:into|at|to) the (?:[\w']+\s+){{0,3}}?{_EN_SIDE}\b",
                        re.I)]
 
+# What comes into the picture from one side of the door is filmed from the other: "오른쪽 복도에서 쑥 들어와 문틈을 막아서는 검은 구두"
+_COMES_IN = [re.compile(rf"(?:(?P<out>{_KO_OUT})|(?P<in>{_KO_IN}))\s*쪽?에서\s*(?:쑥|불쑥|재빨리|갑자기)\s*(?:들어와|들어오|밀고\s*들어|튀어나)"),
+             re.compile(rf"\b(?:comes?|slides?|pushes|thrusts?|shoots?) in(?:to the (?:gap|frame|picture))? from (?:the\s+)?(?:[\w']+\s+){{0,2}}?{_EN_SIDE}\b",
+                        re.I)]
+
 
 def said_side(shot: dict[str, Any]) -> dict[str, str] | None:
     """``{"side": in | out, "said": the words}`` from one Direction shot, or None when it says nothing or two things."""
@@ -62,6 +67,7 @@ def said_side(shot: dict[str, Any]) -> dict[str, str] | None:
     for field in ("entry_state", "composition"):
         read(shot.get(field), _VIEW)
         read(shot.get(field), _THROUGH, other=True)
+        read(shot.get(field), _COMES_IN, other=True)
     sides = {side for side, _ in found}
     return {"side": found[0][0], "said": found[0][1]} if len(sides) == 1 else None
 

@@ -39,8 +39,18 @@ async def record_for(runs: Any, project_id: str, asset_ids: list[Any]) -> dict[s
             continue
         record = await runs.get_world_record(project_id, str(asset_id))
         if record and (_plan_on() or not wm.planned(record)):
-            return record
+            return await with_cast(project_id, record)
     return None
+
+
+async def with_cast(project_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    """A planned place with how tall its people are: every reader (the drawing, the storyboard's words, the gate) then
+    solves the same camera."""
+    if not wm.planned(record):
+        return record
+    from app.services import rc3_place_plan  # noqa: PLC0415 - it reads the cards
+
+    return await rc3_place_plan.with_cast(project_id, record)
 
 
 def _plan_on() -> bool:
@@ -57,7 +67,7 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
     if wm.planned(record):  # owner, 2026-12-19: the picture the approved Direction's own words describe
         shot = rc3_step4_words.shot_of(direction_doc, shot_id)
         inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
-                  "named": rc3_step4_words.named(shot, record)}
+                  "named": rc3_step4_words.named(shot, record), **rc3_step4_words.camera_hints(shot)}
     limit = pitch_limit(inputs)
     plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}))
     if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot):
@@ -147,12 +157,6 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         if record.get("status") != "approved":
             return {"ok": False, "trace": {"ok": False, "reason": wm.NOT_APPROVED,
                                            "record": wm._record_id(record)}}
-        if wm.planned(record):
-            from app.services import (
-                rc3_place_plan,  # noqa: PLC0415 - the people's heights as their cards say them now
-            )
-
-            record = {**record, "cast": {**(record.get("cast") or {}), **await rc3_place_plan.cast_of(project_id)}}
         aspect = _aspect(aspect_ratio)
         from app.core import (
             rc3_handoff_carry,  # noqa: PLC0415 - the stamped reads, as the handler's

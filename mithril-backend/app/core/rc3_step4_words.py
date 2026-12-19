@@ -24,6 +24,16 @@ _EYES_SHUT = re.compile(r"눈을\s*(?:꼭\s*|지그시\s*)?감|\beyes?\s+(?:are\
 _HAND = re.compile(r"손|\b(?:hands?|fingers?|fists?)\b", re.I)
 _OPENS = re.compile(r"문(?:을|짝을|이|짝이)?\s*(?:[가-힣]+\s+){0,3}?(?:밀어|당겨|벌컥|활짝|살짝)?\s*열(?:며|고|면서|어|린|려|리[는며고])|열린\s*(?:현관)?문|"
                     r"\b(?:open(?:s|ing)|pushes|pulls)\b[^.]{0,30}\bdoor\b|\bdoor\b[^.]{0,20}\b(?:is |stands |swings )?open\b", re.I)
+_DOORWAY = re.compile(r"문턱(?:에|에서)\s*(?:[가-힣]+\s+){0,2}?(?:서\s*있|서\s*서|선\s|멈춰)|(?:문턱|현관문)[^.。]{0,60}?발(?:자국|걸음|짝)?을?\s*(?:내딛|내디디)|"
+                      r"\b(?:stand(?:s|ing)?|stop(?:s|ped)?) (?:\w+ )?(?:on|at|in) the (?:threshold|doorway)\b|"
+                      r"\bstep(?:s|ping)? (?:out )?(?:over|across|through|onto) the (?:threshold|doorway)\b", re.I)
+_FLOOR = re.compile(r"(?:바닥|지면)\s*(?:높이|레벨|시점)|\b(?:floor|ground)[- ](?:level|height)\b|\bat the height of the floor\b", re.I)
+_LEAF_FROM = re.compile(r"(?:화면\s*)?(왼쪽|오른쪽)(?:에서)\s*(?:서서히\s*|빠르게\s*)?(?:닫혀|열려)\s*(?:오는|드는|들어오는)\s*(?:현관\s*)?문|"
+                        r"\bdoor\b[^.]{0,40}\b(?:clos|swing)ing (?:in )?from the (left|right)\b", re.I)
+_LIT = re.compile(r"^(?:으로|에서|로)?\s*(?:들어온|들어오는|비쳐|비치는|쏟아지는|스며드는)")  # "the light coming from the window": not the window
+_WALL = re.compile(r"(왼쪽|오른쪽)\s*벽(?:의|에|면의|면에)")
+_BOTH_FACES = re.compile(r"두\s*사람의\s*(?:[^.。]{0,20}?)?(?:얼굴|표정)[^.。]{0,40}?(?:보이|담|잡|선명|초점)|"
+                         r"\bboth (?:of their )?(?:faces|expressions)\b[^.]{0,40}\b(?:visible|clear|sharp|seen|focus)", re.I)
 _SHUT = re.compile(r"닫(?:힌|혀\s*있)|\b(?:closed|shut)\b", re.I)
 
 
@@ -85,6 +95,8 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
     names = _names(record)
     parts = [(p, field == "entry_state") for field in FIRST
              for p in re.split(r"(?<=[.!?。,;])\s+|\n+", str((shot or {}).get(field) or ""))]
+    # "the mirror on the right wall ... the wardrobe on the left wall": both said, so it is the picture that is described
+    walls = len({w.group(1) for w in _WALL.finditer(str((shot or {}).get("entry_state") or ""))}) == 2
     for part, first in parts:
         rest = part
         for pattern, key in names:
@@ -98,7 +110,9 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
             if sides and not re.match(r"[^\s]*\s*(?:틈\s*)?너머", part[m.end():]):  # "beyond the door": not where the door is
                 word = (sides[-1].group(1) or sides[-1].group(2) or "").lower()
                 side = {"왼쪽": "left", "오른쪽": "right"}.get(word, word)
-            known = out.setdefault(key, {"side": None, "first": first})
+            if not side and walls and (wall := list(_WALL.finditer(part[:m.start()]))):
+                side = {"왼쪽": "left", "오른쪽": "right"}[wall[-1].group(1)]
+            known = out.setdefault(key, {"side": None, "first": first and not _LIT.match(part[m.end():])})
             known["side"] = known["side"] or side
     return out
 
@@ -112,6 +126,23 @@ def doors(shot: dict[str, Any] | None, record: dict[str, Any], staged: dict[str,
     if len(staged) == 1 and closed and len(only) == 1 and _OPENS.search(entry) and not _SHUT.search(entry):
         return {closed[0]: "open"}
     return staged
+
+
+def camera_hints(shot: dict[str, Any] | None) -> dict[str, Any]:
+    """What the words say of where the camera and the people stand that no staging field holds, for the solver: ``doorway``
+    (someone stands in, or steps over, the threshold in the first picture), ``floor`` (the camera is at floor height) and
+    ``leafFrom`` (the side of the picture the door's leaf comes from). Only what is said."""
+    entry = str((shot or {}).get("entry_state") or "")
+    words = _text(shot or {})
+    leaf = _LEAF_FROM.search(words)
+    return {**({"doorway": True} if _DOORWAY.search(entry) else {}), **({"floor": True} if _FLOOR.search(words) else {}),
+            **({"leafFrom": {"왼쪽": "left", "오른쪽": "right"}.get(leaf.group(1) or leaf.group(2), (leaf.group(2) or "").lower())}
+               if leaf else {})}
+
+
+def both_faces(shot: dict[str, Any] | None) -> bool:
+    """Whether the words want both people's faces seen: no line may then turn one of them away from the camera."""
+    return bool(_BOTH_FACES.search(_text(shot or {}, (*FIRST, "focus"))))
 
 
 # --- people and what they hold --------------------------------------------------------------------------------------
@@ -171,8 +202,7 @@ def lines(shot: dict[str, Any], left_out: list[str]) -> list[str]:
     out = [f"“{quoted('entry_state')}”"]
     framed = " ".join(x for x in (quoted("composition"), quoted("focus")) if x)
     if framed:
-        out.append("How it is framed and what is in focus. Whatever moves or changes in these words comes later in the shot "
-                   f"and is not in this picture yet: “{framed}”")
+        out.append(f"Framing and focus; whatever moves or changes here comes later and is not in this picture yet: “{framed}”")
     if left_out:
         out.append(f"Named there, but out of this camera's view, so leave it out: {', '.join(left_out)}.")
     return out

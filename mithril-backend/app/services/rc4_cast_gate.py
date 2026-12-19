@@ -17,6 +17,7 @@ from app.core import (
 )
 from app.core import rc4_cast_gate as core
 from app.core import rc4_fact_gate as gate
+from app.services import rc3_world_model as world_service
 from app.services import rc4_fact_gate as gate_service
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ async def _places(runs: Any, project_id: str, direction_doc: dict[str, Any], fra
     out: dict[str, dict[str, Any] | None] = {}
     for asset_id in ids if get_settings().rc3_place_plan_enabled else []:
         record = await runs.get_world_record(project_id, asset_id)
-        out[asset_id] = record if record and rc3_world_model.planned(record) else None
+        out[asset_id] = await world_service.with_cast(project_id, record) if record and rc3_world_model.planned(record) else None
     return out
 
 
