@@ -199,7 +199,7 @@ _PLAN_REFUSALS = {
     place_plan.NO_PLACES: "The script names no place yet",
     place_plan.NO_PLAN: "This place is not worked out yet",
     "no_place": "There is no such place", "not_found": "It is not there any more", "no_name": "Give it a name",
-    "does_not_fit": "It does not fit in this place",
+    "does_not_fit": "It does not fit in this place", "not_drawn": "Draw its pictures first",
 }
 
 
@@ -323,6 +323,29 @@ async def post_place_plan(request: PlacePlanRequest, user: AuthenticatedUser) ->
     return {"outcome": "started", "id": run["id"], "places": [p["id"] for p in places]}
 
 
+class PlaceApproveRequest(BaseModel):
+    project_id: str
+    place: str = Field(pattern=_PLACE_ID)
+
+
+def _group_view(stored: dict[str, Any]) -> dict[str, Any]:
+    return {"group": core_plan.script_places(stored["plan"]), "version": stored["version"],
+            "places": core_plan.summary(stored),
+            "toDraw": [{"room": p["room"], "view": p["view"]} for p in place_plan.pictures_open(stored)]}
+
+
+@router.post("/plan/approve")
+async def post_place_approval(request: PlaceApproveRequest, user: AuthenticatedUser) -> dict:
+    """The person approves a place's card as it stands. Free; a later change or a new picture asks again."""
+    _plan_enabled()
+    await require_project_decider(request.project_id, user)
+    try:
+        stored = await place_plan.approve(request.project_id, user.uid, request.place)
+    except (place_plan.PlanRefused, core_plan.ChangeRefused) as err:
+        raise _plan_refused(err.code) from err
+    return _group_view(stored)
+
+
 @router.patch("/plan")
 async def patch_place_plan(request: PlaceChangeRequest, user: AuthenticatedUser) -> dict:
     """Add, change or remove one thing (or one doorway) of a place. Free."""
@@ -333,9 +356,7 @@ async def patch_place_plan(request: PlaceChangeRequest, user: AuthenticatedUser)
         stored = await place_plan.change(request.project_id, user.uid, request.place, request.op, request.target, values)
     except (place_plan.PlanRefused, core_plan.ChangeRefused) as err:
         raise _plan_refused(err.code) from err
-    return {"group": core_plan.script_places(stored["plan"]), "version": stored["version"],
-            "places": core_plan.summary(stored),
-            "toDraw": [{"room": p["room"], "view": p["view"]} for p in place_plan.pictures_open(stored)]}
+    return _group_view(stored)
 
 
 @router.post("/plan/pictures")

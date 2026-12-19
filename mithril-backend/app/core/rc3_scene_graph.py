@@ -614,14 +614,15 @@ def first_frame_cast(state: dict[str, Any], shot: dict[str, Any]) -> list[dict[s
     (camera ``ECU`` or ``CU``) facing one of them, only that one (intent
     rc3-keyframe-strays-from-the-plan): QA Q2's SH011, an extreme close-up of the visitor's eye
     through the door crack, listed Narin in the foreground as well, and was drawn as a medium shot
-    of both with the door wide open.
+    of both with the door wide open. Not where the approved Direction's own words call it a two-shot
+    (``camera.both``, put on by ``with_stands``): a close two-shot was drawn of one of them.
     """
     in_frame = [i for i in shot.get("in_frame") or []
                 if i.get("entity_id") in state["characters"] and state["characters"][i.get("entity_id")]["present"]
                 and not state["characters"][i.get("entity_id")].get("unseenBehind")]
     camera = shot.get("camera") or {}
     toward = camera.get("toward")
-    if camera.get("size") in _CLOSE_UP and any(i.get("entity_id") == toward for i in in_frame):
+    if camera.get("size") in _CLOSE_UP and not camera.get("both") and any(i.get("entity_id") == toward for i in in_frame):
         in_frame = [i for i in in_frame if i.get("entity_id") == toward]
     return in_frame
 
@@ -1235,7 +1236,8 @@ def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> d
 
 def _as_decided(graph: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, Any]:
     """The graph with what the owner decided over staging's own words: the camera's stand and the places' names."""
-    return with_place_names(with_stands(graph, viewpoint_stands(direction_doc)), (direction_doc or {}).get(PLACE_NAMES))
+    decided = with_stands(graph, viewpoint_stands(direction_doc), (direction_doc or {}).get("directionTwoShots"))
+    return with_place_names(decided, (direction_doc or {}).get(PLACE_NAMES))
 
 
 PLACE_NAMES = "placeZoneNames"
@@ -1276,23 +1278,30 @@ def viewpoint_stands(direction_doc: dict[str, Any] | None) -> dict[str, str]:
     """Slice 3: where the owner said the camera stands, by shot (``viewpoints[shot] = {stand}``). Only the viewpoint
     route writes them, and only with ``rc4_fact_gate_enabled``; a Direction without any reads exactly as before. This
     module reads no settings (the derivation's closure, ``test_rc3_derived``): a stand chosen while the switch was on
-    stays the owner's decision if it is turned off later (a recorded limitation, L3-11)."""
-    raw = (direction_doc or {}).get("viewpoints")
-    if not isinstance(raw, dict) or not raw:
-        return {}
-    return {k: v["stand"] for k, v in raw.items()
-            if isinstance(v, dict) and isinstance(v.get("stand"), str) and v["stand"]}
+    stays the owner's decision if it is turned off later (a recorded limitation, L3-11). Under them, the side the approved
+    Direction's own words give (``directionStands``, put on the loaded document by ``rc3_camera_side.with_stands``, never
+    stored)."""
+    out: dict[str, str] = {}
+    for key in ("directionStands", "viewpoints"):
+        raw = (direction_doc or {}).get(key)
+        out.update({k: v["stand"] for k, v in raw.items()
+                    if isinstance(v, dict) and isinstance(v.get("stand"), str) and v["stand"]}
+                   if isinstance(raw, dict) else {})
+    return out
 
 
-def with_stands(graph: dict[str, Any], stands: dict[str, str]) -> dict[str, Any]:
+def with_stands(graph: dict[str, Any], stands: dict[str, str], both: list[str] | None = None) -> dict[str, Any]:
     """Slice 3: ``graph`` with each listed shot's ``camera.stand`` set (a copy along the changed path only; the stored
     graph is never changed). Every reader of the graph (the hand-off's camera, STAGING's through lines, the 05/06 shot
-    facts, the solver's camera zone) then reads the one stand. No stand: the graph itself."""
+    facts, the solver's camera zone) then reads the one stand. ``both``: the close shots the Direction's words call a
+    two-shot (``rc3_camera_side.with_stands``), marked ``camera.both`` for ``first_frame_cast``. Neither: the graph itself."""
     shots = _scene(graph).get("shots") or []
-    if not stands or not any(s.get("shot_id") in stands for s in shots):
+    added = [{**({"stand": stands[s["shot_id"]]} if s.get("shot_id") in stands else {}),
+              **({"both": True} if s.get("shot_id") in (both or []) else {})} for s in shots]
+    if not any(added):
         return graph
-    new_shots = [({**s, "camera": {**(s.get("camera") or {}), "stand": stands[s["shot_id"]]}}
-                  if s.get("shot_id") in stands else s) for s in shots]
+    new_shots = [{**s, "camera": {**(s.get("camera") or {}), **more}} if more else s
+                 for s, more in zip(shots, added, strict=True)]
     return {**graph, "scene": {**_scene(graph), "shots": new_shots}}
 
 

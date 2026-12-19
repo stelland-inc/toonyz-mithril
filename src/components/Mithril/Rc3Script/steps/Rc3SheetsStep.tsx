@@ -31,7 +31,7 @@ import { RoomRecordPage } from '../components/roomRecords/RoomRecordPage';
 import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
 import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
-import { onFixReveal } from '@/lib/nav/fixTarget';
+import { onFixReveal, requestFix } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
@@ -396,6 +396,13 @@ export default function Rc3SheetsStep() {
       .map((id) => characters.find((other) => other.id === id))
       .filter((other): other is Rc3SheetRow => Boolean(other))
       .map(nameOf);
+  // Owner, 2026-12-19: a storyboard is drawn only from what a person approved, so a drawn object or place still says so.
+  const itemOf = (row: Rc3SheetRow) => (row.kind === 'item' ? recordList?.items?.find((item) => item.readable && item.ids.includes(row.id)) : undefined);
+  const toApprove = (row: Rc3SheetRow) =>
+    row.kind === 'item'
+      ? Boolean(itemOf(row)?.waiting.length)
+      : placePlanOn && row.kind === 'background' && ['waiting', 'not_drawn'].includes(plannedPlace(placePlan, row.id)?.approval ?? '');
+  const waitingRows = ordered.filter(toApprove);
   const statusText = (row: Rc3SheetRow) => {
     const status = sheets.states[rowKey(row)]?.status;
     if (status === 'generating') return t('rc3_sheets_drawing');
@@ -406,6 +413,7 @@ export default function Rc3SheetsStep() {
       return left > 0 ? interpolate(t('rc3_card_left'), { n: left }) : t('rc3_card_to_approve');
     }
     if (!row.docId) return t('rc3_sheets_no_entry');
+    if (toApprove(row)) return t('rc3_card_to_approve');
     return row.imageRef ? t('rc3_sheets_drawn') : t('rc3_sheets_not_drawn');
   };
   const toneOf = (row: Rc3SheetRow): StatusTone => {
@@ -413,6 +421,7 @@ export default function Rc3SheetsStep() {
     if (status === 'generating') return 'running';
     if (status === 'failed') return 'failed';
     if (!row.docId) return 'neutral';
+    if (toApprove(row)) return 'blocked';
     return row.imageRef ? 'ready' : 'blocked';
   };
   /** A card's entry in the list beside the cards. M1-8 only nests these under a person; the entry itself is unchanged. */
@@ -492,6 +501,12 @@ export default function Rc3SheetsStep() {
                 />
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
+              {waitingRows.length > 0 && (
+                // Owner, 2026-12-19: the storyboard waits for these; the button opens the next one.
+                <UiButton size="sm" variant="secondary" data-testid="sheets-to-approve" onClick={() => requestFix({ stage: 41, id: `sheet:${waitingRows[0].id}` })}>
+                  {interpolate(t('rc3_sheets_to_approve'), { n: waitingRows.length })}
+                </UiButton>
+              )}
               {sheets.error && <span className="text-sm text-status-failed">{jobFailureText(sheets.error, language)}</span>}
               {/* Only offered while some entries still need a sheet slot; otherwise there is nothing to prepare. */}
               {(missingEntries || sheets.creating) && (
@@ -519,7 +534,7 @@ export default function Rc3SheetsStep() {
                 return {
                   id: kind,
                   label: t(titleKey),
-                  done: rows.length > 0 && ready === rows.length,
+                  done: rows.length > 0 && ready === rows.length && !rows.some(toApprove),
                   count: rows.length === 0 ? undefined : ready === rows.length ? rows.length : `${ready}/${rows.length}`,
                 };
               }),
@@ -860,6 +875,33 @@ export default function Rc3SheetsStep() {
                           </Button>}
                         </div>
                       </header>
+                      {(() => {
+                        const item = itemOf(row);
+                        if (!item) return null;
+                        const waits = item.waiting.length > 0;
+                        const here = step3Records.failure?.target === item.recordKey;
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-3" data-testid={`item-approval-${row.id}`}>
+                            <p className="min-w-0 flex-1 text-small text-ink-muted">
+                              {t(!waits ? 'rc3_item_approved_hint' : row.imageRef ? 'rc3_item_approve_hint' : 'rc3_item_approve_after')}
+                            </p>
+                            {!waits ? (
+                              <StatusPill tone="ready">{t('rc3_pplan_approved')}</StatusPill>
+                            ) : row.imageRef && recordList?.available.approve ? (
+                              <Button
+                                size="sm"
+                                className="gap-2"
+                                disabled={generating || step3Records.busy !== null}
+                                onClick={() => void step3Records.approve(item, item.waiting)}
+                              >
+                                {step3Records.busy === item.recordKey && <Loader2 className="h-4 w-4 animate-spin" />}
+                                {t('rc3_item_approve')}
+                              </Button>
+                            ) : null}
+                            {here && <p role="alert" className="basis-full text-xs text-status-failed">{t('rc3_pplan_fail')}</p>}
+                          </div>
+                        );
+                      })()}
                       {row.imageRef && up.direction && (() => {
                         // #1027 S16: what a redraw would send back to be drawn or rendered again.
                         const impact = rc3RedrawImpact(row.docId, up.direction.assetSources, up.frames, clips);

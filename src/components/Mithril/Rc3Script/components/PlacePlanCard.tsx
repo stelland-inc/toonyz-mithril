@@ -27,6 +27,7 @@ const FAILURE_KEYS: Record<PlaceFailure, TranslationKey> = {
   noPlaces: 'rc3_pplan_fail_places',
   doesNotFit: 'rc3_pplan_fail_fit',
   noName: 'rc3_pplan_fail_name',
+  notDrawn: 'rc3_pplan_fail_not_drawn',
   countChanged: 'rc3_pplan_fail_count',
   notAllowed: 'rc3_pplan_fail_allowed',
   busy: 'rc3_pplan_fail_busy',
@@ -316,6 +317,22 @@ export function PlacePlanCard({ place, plan, before }: { place: string; plan: Us
               cost: usd(rooms.reduce((n, r) => n + r.pictures.length, 0) * view.pictureUsd),
             })}
           </Button>
+        </div>
+      )}
+      {room?.approval && !drawingHere && (
+        // Owner, 2026-12-19: the storyboard is drawn only from what a person approved; a change here asks again.
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4" data-testid={`place-approval-${place}`}>
+          <p className="min-w-0 flex-1 text-small text-ink-muted">
+            {t(room.approval === 'approved' ? 'rc3_pplan_approved_hint' : room.approval === 'waiting' ? 'rc3_pplan_approve_hint' : 'rc3_pplan_approve_after')}
+          </p>
+          {room.approval === 'approved' ? (
+            <StatusPill tone="ready">{t('rc3_pplan_approved')}</StatusPill>
+          ) : room.approval === 'waiting' ? (
+            <Button size="sm" loading={plan.sending === place} disabled={plan.working || plan.drawing || plan.sending !== null} onClick={() => void plan.approve(place)}>
+              <Check aria-hidden />
+              {t('rc3_pplan_approve')}
+            </Button>
+          ) : null}
         </div>
       )}
       {(failure || failed || drawFailed) && (

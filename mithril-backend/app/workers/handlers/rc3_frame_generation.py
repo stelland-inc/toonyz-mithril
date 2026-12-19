@@ -25,6 +25,7 @@ from app.core import (
     provider_text,
     rc3_approved_room_text,
     rc3_background_binding,
+    rc3_camera_side,
     rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
@@ -38,6 +39,7 @@ from app.core import (
     rc3_scene_graph,
     rc3_sheet_cards,
     rc3_shot_spec,
+    rc3_step4_words,
     rc3_staging_status,
     rc3_state_refs,
     rc3_step5_request_fixes,
@@ -179,6 +181,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         )
         if frame is None:
             return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
+        if settings.rc3_place_plan_enabled:
+            # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
+            direction_doc = rc3_camera_side.with_stands(direction_doc)
+            # Everybody and everything the approved Direction puts in the shot, whatever the storyboard's text left out.
+            frame = rc3_step4_words.as_directed(direction_doc, frame)
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
@@ -225,7 +232,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             people = (await rc4_cast_gate_service.shots(runs, project_id, run_id, direction_doc, sources,
                                                         {shot_id: frame}, [shot_id]))[shot_id]
             held = people["status"] == rc4_fact_gate.HELD
-            await write_frame({"factGate": people if held else None})
+            made_from = await rc4_cast_gate_service.prompt_sources(runs, project_id, run_id, direction_doc, storyboard_doc,
+                                                                  {shot_id: frame})
+            await write_frame({"factGate": people if held else None,
+                               **({"promptSources": made_from[shot_id]} if shot_id in made_from else {})})
             if held:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(people))
         if fact_gate_on:
@@ -404,6 +414,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # N-5: a failed partner read draws the one-person close-up; never silently.
             logger.warning(f"[RC3-FRAME] {job_id}: the close-up partner read failed, drawn without one: "
                            f"{carry['partnersError']}")
+        not_held: list[str] = []
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
         # CD-106 F-7: a held Step 3 item's sheet (with the hand-off facts: a stamped graph's shot only, since a v1 spec
@@ -413,6 +424,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
             # are reconciled with it before anything is paid for.
             shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
+            if settings.rc3_place_plan_enabled:  # an object in a hand only where the Direction has it
+                not_held = [str(p.get("description") or "") for p in rc3_step4_words.unnamed_items(direction_doc, shot_id, shot_spec)]
+                shot_spec = rc3_step4_words.directed_spec(direction_doc, shot_id, shot_spec)
             links = rc3_handoff_carry.item_links(shot_spec, sources) if carry else {}
             linked = set(links.values())  # by asset ID (fix pass R-8)
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
@@ -1141,6 +1155,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                     look=look_text, staging=staging_core,
                     performance=performance_text, angle=angle, looks_at=world.get("looksAt") or {},
                     feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
+                    words=rc3_step4_words.shot_of(direction_doc, shot_id),
                     guide_sent=guide_sent, constraints=constraints, moment=moment,
                     more=[lasting, ability_text,
                           written,
@@ -1425,6 +1440,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"no_expression": no_expression} if no_expression else {}),
                 handoff_facts=carry,
                 **({"world_questions": world["questions"]} if world and world["ok"] else {}),
+                **({"unseen": [*rc3_world_model.out_of_frame(world["planRecord"], world["plan"]), *not_held],
+                    "words": rc3_step4_words.shot_of(direction_doc, shot_id)}
+                   if world and world["ok"] and world.get("planRecord") else {}),
             )
         if drift_on and not outcome["auto_redrawn"]:
             # CC-10: the shadow identity drift score of the picture kept. Record only: it never fails, holds or redraws.
@@ -1645,6 +1663,8 @@ async def _check_frame(
     no_expression: set[str] | None = None,
     handoff_facts: dict[str, Any] | None = None,
     world_questions: list[dict[str, Any]] | None = None,
+    unseen: list[str] | None = None,
+    words: dict[str, Any] | None = None,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
@@ -1684,8 +1704,8 @@ async def _check_frame(
             **({"record_looks": record_looks} if record_looks else {}),
         )
         items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
-        if world_questions:
-            items = rc3_world_model_service.qa_items(items, world_questions)  # world model: layout and size, soft
+        if world_questions or unseen:
+            items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
         if not items:
             await write_frame({"visualQa": None})
             return False

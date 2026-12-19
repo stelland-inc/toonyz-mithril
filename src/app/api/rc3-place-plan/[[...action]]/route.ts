@@ -7,7 +7,8 @@ import * as Sentry from "@sentry/nextjs";
 
 /**
  * The place plan (owner decision 2026-12-19): what is in each place and what its doors open onto. A thin relay to the
- * backend's `/rc3-places/plan`: GET reads it, POST works the places out (paid), PATCH corrects one thing (free), and POST
+ * backend's `/rc3-places/plan`: GET reads it, POST works the places out (paid), PATCH corrects one thing (free), POST
+ * `/approve` says yes to one place as its card shows it (free), and POST
  * `/pictures` draws the pictures the person said yes to (paid). Who asks is the session's, never the body's.
  */
 
@@ -30,6 +31,7 @@ const BODIES: Record<string, (b: Body) => Body> = {
     target: b.target ?? null,
     values: b.values ?? null,
   }),
+  "POST approve": (b) => ({ project_id: b.projectId, place: b.place }),
   "POST pictures": (b) => ({
     project_id: b.projectId,
     place: b.place,

@@ -125,6 +125,8 @@ export interface Step3RecordList {
   /** Which version of each person this episode uses: `{recordKey: {stateKey: [script ID]}}`. Absent: an older server. */
   uses?: Record<string, Record<string, string[]>>;
   fill?: Step3Fill | null;
+  /** The project's objects with the script IDs each stands for. Absent: this server asks no approval for an object. */
+  items?: Array<Step3PageRecord & { ids: string[] }>;
   /** The cards that came from an earlier episode, by record. */
   carried?: Record<string, { title?: string | null; episodeNumber?: number | null }>;
 }

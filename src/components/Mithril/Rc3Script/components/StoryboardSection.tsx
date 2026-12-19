@@ -84,6 +84,7 @@ import { beatTextById, laterShotsInScene, sceneNeighbours, sheetImageUrl } from 
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
+import { PromptSources, type Rc3PromptSource } from "./PromptSources";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
 import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
@@ -132,6 +133,8 @@ function approvedAtLabel(frame: Rc3Frame): string {
 }
 
 interface FrameCardProps {
+  /** Where each part of the shot's next picture comes from (Step 3, Step 4), and what still waits for a yes. */
+  sources?: Rc3PromptSource[];
   storyboardFrame: Rc3StoryboardFrame;
   frame: Rc3Frame | undefined;
   storyboard: Rc3Storyboard;
@@ -199,6 +202,7 @@ const isFrameBusy = (frame: Rc3Frame | undefined, lostJobId?: string): boolean =
   !(lostJobId && frame?.jobId === lostJobId);
 
 function FrameCard({
+  sources,
   storyboardFrame,
   frame,
   storyboard,
@@ -388,6 +392,8 @@ function FrameCard({
             </p>
           )}
         </div>
+
+        <PromptSources sources={sources} shotId={shotId} />
 
         {/* The redraws, then the decision */}
         <div className="space-y-2.5">
@@ -1258,6 +1264,7 @@ function StoryboardDetail({ projectId, run, direction, storyboard, approver, nes
                   canRecompile={Boolean(config?.renderContract)}
                   heldBy={heldBy(storyboardFrame.shot_id)}
                   onHold={onHold(storyboardFrame.shot_id)}
+                  sources={keyframes.readiness?.shots.find((shot) => shot.shotId === storyboardFrame.shot_id)?.sources}
                   onApprove={handleApprove}
                   shotReasons={reasonsApi.of(frameOf(storyboardFrame.shot_id))}
                   approveStartsPlan={startsPlanFor(storyboardFrame.shot_id)}

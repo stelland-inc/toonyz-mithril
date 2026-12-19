@@ -12,7 +12,8 @@ The rules are ``app/core/rc3_place_plan.py``'s. What runs here:
   other so each takes its look from the one before. Started only by the person, who said yes to their count and cost.
 - ``change``: one correction by the person. Free: the layout is worked out again from the plan, no call is made.
 
-Nobody's approval is claimed: the record says ``approval: {"by": "auto"}``.
+Nobody's approval is claimed: the record says ``approval: {"by": "auto"}`` until a person approves a place's card
+(``approve``), and that approval holds only for what the card showed.
 """
 
 from __future__ import annotations
@@ -299,7 +300,9 @@ async def run_plan(client: Any, project_id: str, run_id: str, uid: str) -> dict[
         for record in _records(plan, cast, digests):
             keys = [core.PLACE + p for p in core.script_places(record["plan"])]
             stored = await _runs().change_world_records(
-                project_id, keys, lambda now, mine=record: {**mine, "pictures": core.carry_pictures(now, mine)},
+                project_id, keys, lambda now, mine=record: {**mine, "pictures": core.carry_pictures(now, mine),
+                                                              # counts again only where nothing of the place changed
+                                                              "approval": (now or {}).get("approval") or mine["approval"]},
                 {"id": uid, "by": f"model:{FIXED_ROUTES[core.TASK][1]}"})
             if stored is None:
                 logger.warning("[PLACE-PLAN] %s: %s keeps the layout a person measured", project_id, keys)
@@ -361,6 +364,22 @@ async def change(project_id: str, uid: str, place: str, op: str, target: str | N
         return {**record, **kept, "plan": plan, "notes": notes, "pictures": core.carry_pictures(now, record)}
 
     stored = await _runs().change_world_records(project_id, _keys(group), changed, {"id": uid, "by": "person"})
+    if stored is None:
+        raise PlanRefused(NO_PLAN)
+    return stored
+
+
+async def approve(project_id: str, uid: str, place: str) -> dict[str, Any]:
+    """The person says yes to one place's card as it stands: what is in it and its pictures. Free."""
+    group = await _group(project_id, place)
+    if place not in core.script_places(group["plan"]):
+        raise core.ChangeRefused("no_place")
+    at = datetime.now(UTC).isoformat()
+
+    def stamped(now: dict[str, Any] | None) -> dict[str, Any] | None:
+        return core.approved(now, place, uid, at) if now and core.room_by(now.get("plan") or {}, place) else None
+
+    stored = await _runs().change_world_records(project_id, _keys(group), stamped, {"id": uid, "by": "person"})
     if stored is None:
         raise PlanRefused(NO_PLAN)
     return stored

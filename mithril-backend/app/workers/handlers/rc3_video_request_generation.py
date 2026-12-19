@@ -27,6 +27,7 @@ from typing import Any
 from app.config import get_settings
 from app.core import (
     lipsync_warp,
+    rc3_camera_side,
     rc3_dialogue,
     rc3_dialogue_record,
     rc3_door_hands_off,
@@ -58,13 +59,13 @@ from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_record_voice as rc4_record_voice_service
 from app.services import rc4_video_plan_look as rc4_video_plan_look_service
-from app.services.rc4_continuity import step6 as beat_step6
 from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
     live_asset_sources,
 )
 from app.services.lipsync_media import FfmpegMedia
+from app.services.rc4_continuity import step6 as beat_step6
 from app.services.s3 import download_image
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers.rc3_calls import (
@@ -241,6 +242,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             return await fail("invalid_request", "RC3 run, direction, storyboard or plan document not found")
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to film")
+        if settings.rc3_place_plan_enabled:
+            direction_doc = rc3_camera_side.with_stands(direction_doc)  # as the keyframes were drawn
 
         # The submit route checked this; the PD may have redrawn a frame since it was queued.
         frames = await runs.list_frames(project_id, run_id, direction_id, storyboard_id)

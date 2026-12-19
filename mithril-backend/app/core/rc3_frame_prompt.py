@@ -20,11 +20,11 @@ import math
 import re
 from typing import Any
 
-from app.core import rc3_shot_spec
+from app.core import rc3_shot_spec, rc3_step4_words
 from app.core import rc3_world_model as wm
 
-VERSION = "frame-prompt-v1"
-MOST_WORDS = 480  # a request longer than this is said to be long (``conflicts``)
+VERSION = "frame-prompt-v2"  # v2: what happens is said in the approved Direction's own words
+MOST_WORDS = 480  # a request longer than this, the Direction's own words apart, is said to be long (``conflicts``)
 CLOSE = ("ECU", "CU", "MCU", "MS")  # sizes that cut the legs off
 FACE_ONLY = ("ECU", "CU")
 
@@ -197,6 +197,29 @@ def _staged(staging: str | None) -> dict[str, Any]:
     return out
 
 
+_WINDOW = re.compile(
+    r"\s*,?\s*(?:(?:streaming|filtering|pouring|coming|falling|shining|spilling|entering)\s+)?(?:(?:in|down)\s+)?(through|from)\s+"
+    r"((?:the\s+)?(?:[\w'-]+\s+){0,3}?windows?(?:\s+and\s+(?:the\s+)?(?:[\w'-]+\s+){0,3}?windows?)*)"
+    r"(?:\s+(?:of|in|inside)\s+the\s+[^,;]*?(?=\s+and\s|,|;|$))?", re.I)
+
+
+def light_in_frame(light: str, record: dict[str, Any], plan: dict[str, Any]) -> str:
+    """The light without a window this picture does not show: "morning sunlight streaming through the east window" had a
+    window drawn where the camera sees none. The light itself stays."""
+    seen = {it["id"] for it in plan["view"]["items"]}
+    things = [*((o["openingId"], o) for o in record.get("openings") or []), *((o["objectId"], o) for o in record.get("objects") or [])]
+    shown = [f"{o.get('label')} {key}".lower().replace("_", " ") for key, o in things if key in seen]  # a window is either
+
+    def kept(m: re.Match[str]) -> str:
+        names = [n for n in re.split(r"\s+and\s+", m.group(2))
+                 if any(re.sub(r"^the\s+|s$", "", n.strip().lower()) in s for s in shown)]
+        if len(names) == len(re.split(r"\s+and\s+", m.group(2))):
+            return m.group(0)
+        return f" {m.group(1)} {' and '.join(names)}" if names else ""
+
+    return re.sub(r"\s+,", ",", _WINDOW.sub(kept, light)).strip(" ,")
+
+
 def _acting(performance: str | None) -> dict[str, str]:
     """``{name: cues and gaze}`` from the PERFORMANCE block: no intent (a still shows no "over the shot") and no "not"."""
     out = {}
@@ -223,7 +246,11 @@ def _gaze(acting: str, plan: dict[str, Any], spec: dict[str, Any], way: str | No
 
 
 def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, staging: str | None,
-              performance: str | None, looks_at: dict[str, tuple[float, float]], feelings: dict[str, str]) -> list[str]:
+              performance: str | None, looks_at: dict[str, tuple[float, float]], feelings: dict[str, str],
+              words: dict[str, Any] | None = None, beyond_door: dict[str, str] | None = None) -> list[str]:
+    """``words``: the Direction's shot, when its own words are sent: what they say of touch and shut eyes is not said
+    otherwise here."""
+    held_close, asleep = rc3_step4_words.touching(words), rc3_step4_words.eyes_shut(words)
     size = str((spec.get("framing") or {}).get("size") or "").upper()
     looks, staged, acting, detail = _looks(look), _staged(staging), _acting(performance), on_a_detail(spec)
     out = []
@@ -238,7 +265,7 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         outfit = outfit_seen(str(label or wears), "" if detail else size)
         if outfit:
             says.append(f"Wearing {outfit}.")
-        if size not in FACE_ONLY:
+        if size not in FACE_ONLY or (not detail and rc3_step4_words.hands_shown(words)):
             held = [str(p["description"]).strip().rstrip(".") for p in spec.get("props") or []
                     if p.get("heldBy") == entity and p.get("description")]
             worn = re.search(r"wearing .*?(?=, holding |\.?$)", next(
@@ -247,15 +274,19 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             hands = [p for p in held if p not in carried]
             if hands:
                 says.append(f"In hand: {', '.join(hands)}.")
-            if carried:
+            if carried and size not in FACE_ONLY:
                 says.append(f"Also on {name}, visible in this frame: {', '.join(carried)}.")
         placed = (plan.get("placed") or {}).get(entity)
         way = None if detail or not placed or placed.get("lying") else turned(
             placed, looks_at.get(entity), plan["camera"], size in CLOSE[:3])
+        if way and c.get("faceHidden"):  # "never shown" and "clearly visible" stood in one request (S01_SH02)
+            way = re.sub(r", the face (?:still )?clearly visible$", "", way)
         pose = ", ".join(x for x in (staged["people"].get(name, ""), way) if x)
-        if pose:
+        if words and placed and (beyond_door or {}).get(placed.get("room")) and len(spec.get("visibleCast") or []) == 1:
+            pose += f"{', ' if pose else ''}{beyond_door[placed['room']]}"  # a face in the room behind the gap
+        if pose and not (held_close and len(spec.get("visibleCast") or []) > 1):
             says.append(f"{wm._cap(pose)}.")
-        if acting.get(name) and not detail:
+        if acting.get(name) and not detail and not (asleep and len(spec.get("visibleCast") or []) == 1):
             feeling = feelings.get(str(entity) or "")
             says.append(f"Expression{f' ({feeling})' if feeling else ''}: {_gaze(acting[name], plan, spec, way)}.")
         out.append(" ".join(says))
@@ -413,7 +444,19 @@ def _door_look(record: dict[str, Any], o: dict[str, Any]) -> str:
     return f"{drawn} door and frame" if drawn else str(o.get("look") or "").rstrip(".")
 
 
-def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str], whole: set[str]) -> list[str]:
+def behind_doors(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str]:
+    """``{room: words}`` for who stands in a room this camera sees through a door that shows in the frame."""
+    if wm.in_doorway(record, plan):
+        return {}
+    rooms, cam = wm._rooms(record), plan["camera"]["room"]
+    return {far: f"on the far side of the {it['label']}, in {wm._the(str((rooms.get(far) or {}).get('label') or far))}, "
+                 "seen through its opening"
+            for it in plan["view"]["items"] if it["kind"] == "opening" and it["state"] != "closed" and cam in it["rooms"]
+            for far in it["rooms"] if far != cam}
+
+
+def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str], whole: set[str],
+                named: set[str] | None = None) -> list[str]:
     """What is in the frame and where. ``pictured``: the things whose own picture goes with this request (it shows how
     they look, so no words say it again); ``whole``: the rooms whose picture does."""
     rooms, cam, seen = wm._rooms(record), plan["camera"], plan["view"]
@@ -463,7 +506,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
         # An ajar door's leaf hides all but the strip at its free edge.
         free = gaps.get(b["openingId"])
         things = "; ".join(wm._seen_words({**t, "look": None} if t["id"] in pictured else t) for t in b["seen"]
-                           if not free or t["where"] == free)
+                           if not free or t["where"] == free or t["id"] in (named or ()))
         out.append(f"- Through the {b['label']}, and only there, {'a narrow strip' if free else 'part'} of {wm._the(b['roomLabel'])} shows"
                    f"{f' ({made})' if made else ''}: {things or 'bare walls and floor'}.")
     hidden = [h for b in beyond if b.get("room") in whole or b["seen"] for h in b["hidden"]]
@@ -503,8 +546,11 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   staging: str | None, performance: str | None, angle: str | None, looks_at: dict[str, tuple[float, float]],
                   feelings: dict[str, str], references: list[dict[str, Any]], guide_sent: bool, constraints: str | None = None,
                   moment: str | None = None, more: list[str | None] | None = None, no_lettering: bool = True,
-                  own: list[str] | None = None) -> dict[str, Any]:
-    """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``."""
+                  own: list[str] | None = None, words: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
+    ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
+    storyboard model's retelling of them is not sent."""
+    words = words if rc3_step4_words.has_words(words) else None
     for sentence in own or []:
         prose = prose.replace(sentence, " ")
     f = spec.get("framing") or {}
@@ -518,6 +564,10 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         shot += " Only the part of the person that the action below names is in the frame; no face."
     elif cast and wm.SIZE_CUT.get(size):
         cut = wm.SIZE_CUT[size]
+        if size in FACE_ONLY and rc3_step4_words.hands_shown(words):  # "only the tip of the hand holding the phone"
+            cut = re.sub(r", with no chest, hands or legs in it$", "", cut)
+        if size in FACE_ONLY and len(cast) > 1:  # a two-shot: one face cannot fill the frame beside the other
+            cut = cut.replace("the face fills most of the frame height", "both faces are large in the frame")
         shot += f" {wm._cap(cut)}."
     shot += f" Only {' and '.join(str(c['name']) for c in cast)} {'is' if len(cast) == 1 else 'are'} in the picture." \
         if cast else " Nobody is in the picture."
@@ -532,16 +582,23 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     # "…:L_FLAT:X_HALL:back" is the hall's and not the flat's)
     whole = {str(p["room"]) for p in record.get("pictures") or [] if any(a.endswith(f":{p['pictureId']}") for a in ids)} \
         | {a[3:] for a in ids if a.startswith("BG:")}
-    who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings)
-    place = place_lines(record, plan, pictured, whole)
+    who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
+                    words=words, beyond_door=behind_doors(record, plan))
+    place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None)
     staged = _staged(staging)
+    staged["light"] = light_in_frame(staged["light"], record, plan)
     held = [x for x in staged["held"] if any(str(c["name"]) in x for c in cast) and not wm.in_doorway(record, plan)
             and any(it["kind"] == "opening" for it in plan["view"]["items"])]
-    apart = wm.people_lines(record, plan) if len(cast) > 1 else []
+    apart = wm.people_lines(record, plan) if len(cast) > 1 and not rc3_step4_words.touching(words) else []
     sizes = [x for x in plan.get("scale") or [] if len(cast) > 1 and not x.startswith("The ")]
-    text, removed = screened(prose, spec=spec, record=record, plan=plan,
-                             said="\n".join([shot, *who, *place, *held, *staged["other"], staged["also"], staged["light"]]),
-                             acting=bool(performance) or detail)
+    if words:
+        told = rc3_step4_words.lines(words, unseen_names(words, record, plan))
+        text, removed, staged["other"], staged["also"] = "", [{"text": prose.strip(), "why": "direction"}], [], ""
+    else:
+        told = []
+        text, removed = screened(prose, spec=spec, record=record, plan=plan,
+                                 said="\n".join([shot, *who, *place, *held, *staged["other"], staged["also"], staged["light"]]),
+                                 acting=bool(performance) or detail)
     rules = ["The pictures show how each person, thing and room looks; where things stand and how big they are comes from this "
              "text" + (" and the layout guide." if guide_sent else ".")]
     if no_lettering:
@@ -549,6 +606,8 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     blocks = [
         moment, constraints, shot,
         "\n".join(["WHO (keep exactly):", *who, *(f"- {x}" for x in [*apart, *sizes])]) if who else None,
+        "\n".join(["WHAT HAPPENS (the approved direction, word for word; it wins over any line here about pose, hands, touch or "
+                   "expression):", *told, *held]) if told else
         "\n".join(x for x in (f"WHAT HAPPENS: {text}" if text else "", *held, *staged["other"],
                               f"Also there: {staged['also']}." if staged["also"] else "") if x) or None,
         "\n".join(["PLACE: " + place[0], *place[1:]]),
@@ -558,6 +617,16 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         " ".join(rules)]
     request = "\n\n".join(b.strip() for b in blocks if b and b.strip())
     return {"text": request, "removed": removed, "words": word_count(request), "version": VERSION}
+
+
+def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """The things of the approved place the Direction's words name and this camera does not see."""
+    seen = {it["id"] for it in plan["view"]["items"]}
+    entered = wm.in_doorway(record, plan)
+    things = [*((o["objectId"], o) for o in record.get("objects") or []), *((o["openingId"], o) for o in record.get("openings") or [])]
+    wanted = rc3_step4_words.named(words, record)
+    return [wm._the(str(o.get("label") or key)) for key, o in things
+            if key in wanted and key not in seen and not (entered and o.get("openingId"))]
 
 
 def for_cut(references: list[dict[str, Any]], spec: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -608,7 +677,8 @@ def conflicts(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[str, A
             out.append({"code": DOOR_PICTURE, "hold": True, "door": it["label"]})
     parts = dict(re.findall(r"(?ms)^(WHO|WHAT HAPPENS)[^:\n]*:(.*?)(?=\n\n|\Z)", text))
     happens = parts.get("WHAT HAPPENS", "")
-    if not any((openings.get(it["id"]) or {}).get("kind") == "door" for it in shown) and _DOOR.search(happens):
+    if "word for word" not in text and not any(
+            (openings.get(it["id"]) or {}).get("kind") == "door" for it in shown) and _DOOR.search(happens):
         out.append({"code": "door_not_in_frame", "hold": False})
     if str((spec.get("framing") or {}).get("size") or "").upper() in CLOSE and not on_a_detail(spec) and any(
             _LEGS.search(x) for x in re.findall(r"Wearing ([^.]*)\.", parts.get("WHO", ""))):
@@ -616,8 +686,9 @@ def conflicts(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[str, A
     wanted = str((spec.get("framing") or {}).get("angle") or "")
     if angle and wanted in ("low", "high") and f"a {wanted} angle" not in angle:
         out.append({"code": "camera_angle", "hold": False, "wanted": wanted})
-    if word_count(text) > MOST_WORDS:
-        out.append({"code": "long", "hold": False, "words": word_count(text)})
+    long = word_count(re.sub(r"“[^”]*”", " ", text))
+    if long > MOST_WORDS:
+        out.append({"code": "long", "hold": False, "words": long})
     return out
 
 

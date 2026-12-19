@@ -381,6 +381,35 @@ def test_a_changed_list_puts_the_pictures_out_of_date(at):
     assert not any(p.get("lookOnly") for p in stored(at)["pictures"])
 
 
+def approve(place=HOME):
+    return run(route.post_place_approval(route.PlaceApproveRequest(project_id=PROJECT, place=place), USER))
+
+
+def test_a_person_approves_a_place_as_its_card_shows_it(at):
+    start()
+    work(at)
+    with pytest.raises(HTTPException) as early:
+        approve()
+    assert early.value.detail["code"] == "not_drawn" and shown()["groups"][0]["places"][0]["approval"] == "not_drawn"
+    draw()
+    work(at)
+    assert shown()["groups"][0]["places"][0]["approval"] == "waiting"
+    page = approve()
+    assert page["places"][0]["approval"] == "approved" and "approval" not in page["places"][1]  # the corridor has no card
+    assert stored(at)["approval"]["places"][HOME]["by"] == "u1"
+    with pytest.raises(HTTPException) as unknown:
+        approve("L_NOWHERE")
+    assert unknown.value.status_code == 404
+    # worked out again with the same result, it still stands; any change asks again
+    start(places=[HOME])
+    work(at)
+    assert shown()["groups"][0]["places"][0]["approval"] == "approved"
+    assert patch(op="remove", target="desk")["places"][0]["approval"] == "not_drawn"
+    draw()
+    work(at)
+    assert shown()["groups"][0]["places"][0]["approval"] == "waiting"
+
+
 def blank():
     out = io.BytesIO()
     Image.new("RGB", (64, 36), "white").save(out, format="PNG")

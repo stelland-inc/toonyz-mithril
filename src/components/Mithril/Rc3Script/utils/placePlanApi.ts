@@ -53,6 +53,8 @@ export interface PlaceSummary extends PlaceSource {
   things: PlaceThing[];
   opensOnto: PlaceOpening[];
   pictures: PlacePicture[];
+  /** The person's yes to this place as it stands; any change or new picture asks again. Absent: a space with no card. */
+  approval?: 'approved' | 'waiting' | 'not_drawn';
 }
 
 export interface PlaceGroup {
@@ -132,6 +134,11 @@ export function makePlacePlan(projectId: string, runId: string | null, estimateU
 /** Free: one correction. The layout is worked out again at once. */
 export function changePlace(projectId: string, change: PlaceChange): Promise<PlaceGroup> {
   return call<PlaceGroup>('', send('PATCH', { projectId, ...change }));
+}
+
+/** Free: the person approves one place as its card shows it. */
+export function approvePlace(projectId: string, place: string): Promise<PlaceGroup> {
+  return call<PlaceGroup>('/approve', send('POST', { projectId, place }));
 }
 
 /** Paid: the pictures these rooms lack, never more than `count`. */

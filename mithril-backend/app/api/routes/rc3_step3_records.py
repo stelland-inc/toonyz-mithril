@@ -108,6 +108,7 @@ _VERSION_KINDS = (records.OUTFIT, records.CONDITION, records.TRANSFORMATION)
 _LOOK_FIELDS = frozenset({*records.APPEARANCE, *records.APPEARANCE_LISTS})
 # Where a record's documents of persons live (the planner's ``record_path`` for a key that is not a prop's).
 CHARACTERS = "rc3Characters"
+ITEMS, LINKS = "rc3Items", "rc3Links"  # an object's record, and what script IDs it stands for
 MOST_RECORDS = 200  # a page lists at most this many records; more is said, never cut silently
 # The reasons the server writes when the page gives none (M1-3: every decision of the log says why).
 APPROVE_REASON = "approved on the character page"
@@ -236,6 +237,19 @@ async def record_keys(root: str) -> tuple[list[str], bool]:
     return sorted(keys), more
 
 
+async def items_of(root: str) -> list[dict[str, Any]]:
+    """The project's objects as the page shows and approves them: each record with the script IDs its link stands for."""
+    client, out = get_client(), []
+    async for ref in client.collection(f"{root}/{ITEMS}").list_documents():
+        if len(out) >= MOST_RECORDS:
+            break
+        made = page_record(ref.id, await read_for_page(root, ref.id))
+        link = ((await client.document(f"{root}/{LINKS}/{ref.id}").get()).to_dict() or {}).get("doc") or {}
+        if made is not None:
+            out.append({**made, "ids": [i["id"] for i in link.get("ids") or [] if isinstance(i, dict) and i.get("id")]})
+    return sorted(out, key=lambda r: r["recordKey"])
+
+
 def available(start: bool = False, change: bool = True) -> dict[str, bool]:
     """What the routes carry out. ``change``: whether this person may change the cards (``change_allowed``); one who may
     not is offered no decision either, so the page never asks them for what they cannot do. Approve and answer need a usable session reference key on the server (SA-D7): without
@@ -297,6 +311,7 @@ async def list_records(project_id: str, user: AuthenticatedUser, run_id: str | N
     return {"records": shown, "more": more, "questions": questions, "uses": uses,
             "fill": fill_service.for_page(await fill_service.read_fill(client, project_id), shown),
             "carried": await carry_service.note(client, project_id),
+            **({"items": await items_of(root)} if get_settings().rc4_source_approvals_enabled else {}),
             "available": available(start=writes and scope_open, change=writes)}
 
 

@@ -47,6 +47,7 @@ from app.core import (
     rc3_audio_qa,
     rc3_background_binding,
     rc3_binding,
+    rc3_camera_side,
     rc3_dialogue,
     rc3_door_hands_off,
     rc3_env_config,
@@ -954,6 +955,9 @@ async def _generate_in(
     plan_doc = await runs.get_video_plan(*ids, plan_id)
     if not direction_doc or not storyboard_doc or not plan_doc or not plan_doc.get("plan"):
         raise ClipStopped("invalid_request", "RC3 direction, storyboard or plan document not found", chain=False)
+    if settings.rc3_place_plan_enabled:
+        # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
+        direction_doc = rc3_camera_side.with_stands(direction_doc)
     if settings.rc4_fact_gate_enabled:
         # The approved place records' own names for staging's zones, as the keyframe was sent them (never stored).
         direction_doc = rc4_place_names.named(

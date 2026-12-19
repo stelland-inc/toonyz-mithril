@@ -20,6 +20,7 @@ from app.api.deps import CurrentUser
 from app.api.video_key_access import has_project_access
 from app.config import get_settings
 from app.core import (
+    rc3_camera_side,
     rc3_door_hands_off,
     rc3_env_config,
     rc3_handoff_carry,
@@ -233,6 +234,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
             return await fail("invalid_request", "RC3 run, direction or storyboard document not found")
         if not direction_doc.get("direction") or not run.get("script"):
             return await fail("invalid_request", "The direction has no shots to draw")
+        if settings.rc3_place_plan_enabled:
+            # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
+            direction_doc = rc3_camera_side.with_stands(direction_doc)
 
         model_info = run.get("model") or {}
         provider_id = model_info.get("provider")

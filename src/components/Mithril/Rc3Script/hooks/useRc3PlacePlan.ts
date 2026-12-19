@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PAID_CANCELLED_CODE } from '@/lib/paid/paidGuard';
 import {
   PlacePlanError,
+  approvePlace,
   changePlace,
   drawPlacePictures,
   makePlacePlan,
@@ -23,7 +24,7 @@ import {
 export const PLACE_PLAN_POLL_MS = 4000;
 
 /** A failed action, in a form the card words itself. */
-export type PlaceFailure = 'alreadyRunning' | 'nothingOpen' | 'noStory' | 'noPlaces' | 'doesNotFit' | 'noName' | 'countChanged' | 'notAllowed' | 'busy' | 'failed';
+export type PlaceFailure = 'alreadyRunning' | 'nothingOpen' | 'noStory' | 'noPlaces' | 'doesNotFit' | 'noName' | 'notDrawn' | 'countChanged' | 'notAllowed' | 'busy' | 'failed';
 
 const FAILURES: Record<string, PlaceFailure> = {
   already_running: 'alreadyRunning',
@@ -32,6 +33,7 @@ const FAILURES: Record<string, PlaceFailure> = {
   no_places: 'noPlaces',
   does_not_fit: 'doesNotFit',
   no_name: 'noName',
+  not_drawn: 'notDrawn',
   count_changed: 'countChanged',
   busy: 'busy',
 };
@@ -55,6 +57,8 @@ export interface UseRc3PlacePlan {
   make: (places?: string[]) => Promise<boolean>;
   change: (change: PlaceChange) => Promise<boolean>;
   draw: (place: string, rooms: string[], count: number) => Promise<boolean>;
+  /** Free: yes to the place as its card shows it. */
+  approve: (place: string) => Promise<boolean>;
 }
 
 /** `style`: the art style chosen for the project, in the words every other sheet is drawn with. */
@@ -115,7 +119,7 @@ export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runI
         const why = placeFailureOf(error);
         if (live.current === started && why) setFailure({ place, why });
         // What is there may have changed meanwhile: the card shows it as it is now.
-        if (live.current === started && (why === 'alreadyRunning' || why === 'countChanged' || why === 'nothingOpen')) setAgain((n) => n + 1);
+        if (live.current === started && (why === 'alreadyRunning' || why === 'countChanged' || why === 'notDrawn' || why === 'nothingOpen')) setAgain((n) => n + 1);
         return false;
       } finally {
         if (live.current === started) setSending(null);
@@ -138,6 +142,10 @@ export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runI
     (what: PlaceChange) => act(what.place, async () => (projectId ? changePlace(projectId, what) : null)),
     [act, projectId]
   );
+  const approve = useCallback(
+    (place: string) => act(place, async () => (projectId ? approvePlace(projectId, place) : null)),
+    [act, projectId]
+  );
   const draw = useCallback(
     (place: string, rooms: string[], count: number) =>
       act(place, async () => {
@@ -147,5 +155,5 @@ export function useRc3PlacePlan(projectId: string | null, enabled: boolean, runI
     [act, projectId, pictureUsd, style]
   );
 
-  return { view, failure, sending, working, drawing, make, change, draw };
+  return { view, failure, sending, working, drawing, make, change, draw, approve };
 }

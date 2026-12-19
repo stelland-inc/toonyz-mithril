@@ -638,3 +638,33 @@ describe('CC-12: the age switch (ageVariants) asks the identity list for the pag
     expect(last[3]).toBe(runId);
   });
 });
+
+// Owner, 2026-12-19: a storyboard is drawn only from what a person approved, objects included.
+describe('an object waits for its approval', () => {
+  it('says so in the list and at the top, and one press approves it', async () => {
+    let approved = false;
+    const item = () => ({ recordKey: 'itm_1', readable: true, changeable: true, content: null, approvedVersion: approved ? 1 : null, pendingVersion: approved ? null : 1, decisions: 2, waiting: approved ? [] : ['record'], approvedParts: [], ids: ['I_BAG'] });
+    const rows = [{ ...row('item', 'I_BAG', 'Small bag'), imageRef: 'https://cdn/i.png' }];
+    const sent: unknown[] = [];
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const address = String(url);
+      if (address.endsWith('/approve')) {
+        approved = true;
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      return new Response(
+        JSON.stringify(address.includes('rc3-step3-records') ? { records: [], items: [item()], more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } } : {}),
+        { status: 200 }
+      );
+    });
+    show(serverConfig(false, true), rows);
+    const bar = await screen.findByTestId('item-approval-I_BAG');
+    expect(screen.getByTestId('sheets-to-approve').textContent).toContain('1');
+    fireEvent.click(within(bar).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('sheets-to-approve')).toBeNull());
+    expect(sent).toMatchObject([{ projectId: 'proj1', recordKey: 'itm_1', named: ['record'], version: 1 }]);
+    expect(within(screen.getByTestId('item-approval-I_BAG')).queryByRole('button')).toBeNull();
+  });
+});

@@ -117,3 +117,15 @@ describe('textHeldAtStep5 (Slice 4)', () => {
     expect(textHeldAtStep5(null)).toBe(false);
   });
 });
+
+describe('what one press on a Step 3 card settles', () => {
+  it('opens that card from the task', () => {
+    const asked = vi.fn();
+    window.addEventListener('mithril:fix-request', (e) => asked((e as CustomEvent).detail), { once: true });
+    show(GATE);
+    const buttons = screen.getAllByRole('button', { name: t('rc3_src_approve') });
+    expect(buttons).toHaveLength(1); // only the place that waits for a yes
+    fireEvent.click(buttons[0]);
+    expect(asked).toHaveBeenCalledWith({ stage: 41, id: 'sheet:L_HALL' });
+  });
+});

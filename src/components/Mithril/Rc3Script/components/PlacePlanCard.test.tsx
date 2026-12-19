@@ -87,6 +87,21 @@ describe('PlacePlanCard', () => {
     expect(bodyOf(calls('POST')[0])).toMatchObject({ place: 'L1', rooms: ['L1', 'X_HALL'], count: 4, estimateUsd: 0.4, projectStyle: 'flat webtoon' });
   });
 
+  it('approves the place as it stands, once its pictures are there', async () => {
+    const at = (approval: PlaceSummary['approval']) => ({ group: ['L1'], version: 2, places: [{ ...STUDIO, approval }, HALL], toDraw: [] });
+    fetchMock.mockResolvedValue(answer(view({ groups: [at('not_drawn')] })));
+    show();
+    expect(await screen.findByText(t('rc3_pplan_approve_after'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_pplan_approve'))).toBeNull();
+    cleanup();
+    fetchMock.mockImplementation(async (_url, init) => answer(init?.method === 'POST' ? at('approved') : view({ groups: [at('waiting')] })));
+    show();
+    fireEvent.click(await screen.findByText(t('rc3_pplan_approve')));
+    expect(await screen.findByText(t('rc3_pplan_approved'))).toBeTruthy();
+    expect(String(calls('POST')[0][0])).toMatch(/\/approve$/);
+    expect(bodyOf(calls('POST')[0])).toEqual({ projectId: 'p1', place: 'L1' });
+  });
+
   it('asks for nothing and shows nothing while off, or for a place it does not know', async () => {
     show({ on: false });
     expect(fetchMock).not.toHaveBeenCalled();

@@ -141,7 +141,9 @@ async def refuse_held(runs: Any, project_id: str, run_id: str, direction_id: str
         return
     storyboard = await runs.get_storyboard(project_id, run_id, direction_id, storyboard_id) or {}
     stored = ((storyboard.get("factGate") or {}).get("shots") or {}).get(shot_id) or {}
-    if stored.get("status") != gate.HELD or not storyboard.get("storyboard"):
+    # A place or an object can stop being approved after the storyboard was written: asked again for every draw.
+    asks = cast_gate_service.enabled() and get_settings().rc4_source_approvals_enabled
+    if not storyboard.get("storyboard") or (stored.get("status") != gate.HELD and not asks):
         return
     direction = await runs.get_direction(project_id, run_id, direction_id) or {}
     record = (await fact_shots(runs, project_id, run_id, direction, storyboard, {shot_id})).get(shot_id)
@@ -310,6 +312,8 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
     open_ids = {s for s in shot_ids if s not in busy and not (frames.get(s) or {}).get("imageKey")}
     facts = (await fact_shots(runs, project_id, run_id, direction, storyboard, open_ids)
              if open_ids and (get_settings().rc4_fact_gate_enabled or cast_gate_service.enabled()) else {})
+    made_from = await cast_gate_service.prompt_sources(runs, project_id, run_id, direction, storyboard,
+                                                       {f["shot_id"]: f for f in boards if f.get("shot_id") in order})
     shots = []
     for shot_id in shot_ids:
         reasons: list[dict[str, Any]] = []
@@ -324,7 +328,8 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
         # The frame still says it is being drawn, for a job that is gone: the page must not wait for it.
         lost = state != DRAWING and frame.get("status") in JobQueueService.LIVE_FRAME and frame.get("jobId")
         shots.append({"shotId": shot_id, "order": order[shot_id], "state": state, "reasons": reasons,
-                      **({"lostJobId": frame["jobId"]} if lost else {})})
+                      **({"lostJobId": frame["jobId"]} if lost else {}),
+                      **({"sources": made_from[shot_id]["items"]} if shot_id in made_from else {})})
     return {"direction": direction.get("direction"), "shot_ids": shot_ids, "frames": frames, "facts": facts,
             "reached": reached, "readiness": _summary(storyboard, shots)}
 

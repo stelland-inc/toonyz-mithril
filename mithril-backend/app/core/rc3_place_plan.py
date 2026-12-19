@@ -907,6 +907,52 @@ def layout_digest(record: dict[str, Any]) -> str:
     return digest([bare(record.get("rooms")), bare(record.get("openings")), bare(record.get("objects"))])
 
 
+# --- the person's approval -------------------------------------------------------------------------------------------
+
+
+def card_rooms(record: dict[str, Any], place: str) -> list[str]:
+    """The rooms a place's card shows: itself, and the spaces behind its doors that the script never names."""
+    worked_out = {r["roomId"] for r in record.get("rooms") or [] if r.get("workedOut")}
+    behind = {k for o in record.get("openings") or [] if place in o["rooms"] for k in o["rooms"]} & worked_out
+    return [place, *sorted(behind - {place})]
+
+
+def approval_digest(record: dict[str, Any], place: str) -> str | None:
+    """What a person approves on a place's card: what is in its rooms, their doorways and the pictures. None while one of
+    the pictures is missing or drawn from an older list: there is nothing whole to say yes to."""
+    rooms, now = set(card_rooms(record, place)), layout_digest(record)
+    pictures = {p.get("pictureId"): p for p in record.get("pictures") or []}
+    shown = []
+    for room in sorted(rooms):
+        for view in (IN, BACK):
+            pic = pictures.get(f"{room}:{view}") or {}
+            if not pic.get("imageRef") or pic.get("layoutDigest") != now:
+                return None
+            shown.append([room, view, pic["imageRef"]])
+
+    def bare(entries: Any) -> list[dict[str, Any]]:
+        return [{k: v for k, v in e.items() if k not in ("source", "labelKo")} for e in entries]
+
+    return digest([bare(r for r in record["rooms"] if r["roomId"] in rooms),
+                   bare(o for o in record["openings"] if rooms & set(o["rooms"])),
+                   bare(o for o in record["objects"] if o["room"] in rooms), shown])
+
+
+def approval_of(record: dict[str, Any], place: str) -> dict[str, Any] | None:
+    """The person's approval of a place as it stands now, or None: anything changed since, and it no longer counts."""
+    given = ((record.get("approval") or {}).get("places") or {}).get(place)
+    return given if isinstance(given, dict) and given.get("digest") and given["digest"] == approval_digest(record, place) else None
+
+
+def approved(record: dict[str, Any], place: str, by: str, at: str) -> dict[str, Any]:
+    """``record`` with ``place`` approved by a person, as it stands. ``ChangeRefused`` while its pictures are not ready."""
+    stamp = approval_digest(record, place)
+    if stamp is None:
+        raise ChangeRefused("not_drawn")
+    kept = (record.get("approval") or {}).get("places") or {}
+    return {**record, "approval": {"by": "person", "places": {**kept, place: {"by": by, "at": at, "digest": stamp}}}}
+
+
 # --- as it is stored -----------------------------------------------------------------------------------------------
 
 _OUTSIDE = ("schema", "placeKey", "version", "status", "madeBy", "approval", "updatedBy")
@@ -1141,6 +1187,7 @@ def summary(record: dict[str, Any]) -> list[dict[str, Any]]:
     """What the page shows of a record: each room with what is in it by wall and what its doors open onto."""
     rooms = {r["roomId"]: r for r in record["rooms"]}
     now = layout_digest(record)
+    mine = set(script_places(record["plan"])) if record.get("plan") else set()
     pictures = {p["pictureId"]: p for p in record.get("pictures") or []}
 
     def label(entry: dict[str, Any]) -> dict[str, str]:
@@ -1163,7 +1210,9 @@ def summary(record: dict[str, Any]) -> list[dict[str, Any]]:
                            "toLabel": label(rooms[next(k for k in o["rooms"] if k != key)]),
                            "opens": None if o["kind"] != "door" else "in" if o["swingInto"] == key else "out",
                            **o["source"]} for o in record["openings"] if key in o["rooms"]],
-            "pictures": shown})
+            "pictures": shown,
+            **({"approval": "approved" if approval_of(record, key) else "waiting" if approval_digest(record, key) else "not_drawn"}
+               if key in mine else {})})
     return out
 
 

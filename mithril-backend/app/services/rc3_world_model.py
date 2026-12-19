@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_world_guide
+from app.core import rc3_step4_words, rc3_world_guide
 from app.core import rc3_world_model as wm
 
 logger = logging.getLogger(__name__)
@@ -53,8 +54,15 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
     inputs = wm.shot_inputs(direction_doc, shot_id, handoff)
     if inputs is None:
         return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
+    if wm.planned(record):  # owner, 2026-12-19: the picture the approved Direction's own words describe
+        shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+        inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
+                  "named": rc3_step4_words.named(shot, record)}
     limit = pitch_limit(inputs)
-    return wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}))
+    plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}))
+    if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot):
+        plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
+    return plan
 
 
 def pitch_limit(inputs: dict[str, Any]) -> float | None:
@@ -316,8 +324,16 @@ def _scaled_box(box: list[int], measured: Any, actual: tuple[int, int]) -> tuple
     return (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx), int(box[3] * sy))
 
 
-def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
-    """The keyframe checklist with the world's soft layout and size questions after it, renumbered."""
+def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]] | None,
+             unseen: list[str] | None = None, words: dict[str, Any] | None = None) -> list[dict[str, Any]] | None:
+    """The keyframe checklist with the world's soft layout and size questions after it, renumbered. ``unseen``: what the
+    planned camera does not see (``wm.out_of_frame``); a door, or who holds it, that is not in the frame is not asked about.
+    ``words``: the Direction's shot (``rc3_step4_words``), whose own words win where the questions were made of staging."""
+    if rc3_step4_words.touching(words):
+        questions = [q for q in questions or [] if " m apart" not in str(q.get("question"))]
+    if items and unseen:
+        hidden = re.compile(r"\b(?:" + "|".join(re.escape(x) for x in unseen) + r")\b", re.I)
+        items = [it for it in items if it.get("kind") not in ("opening", "holding") or not hidden.search(str(it.get("question")))]
     if not questions:
         return items
     from app.core import rc3_visual_qa as vq  # noqa: PLC0415

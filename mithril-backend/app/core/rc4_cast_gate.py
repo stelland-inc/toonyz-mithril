@@ -20,13 +20,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core import rc3_step3_gate, rc4_picture_pins
+from app.core import rc3_handoff_carry, rc3_step3_gate, rc4_picture_pins
+from app.core import rc3_place_plan as place_plan
 from app.core import rc3_step3_package as package_module
 from app.core import rc4_fact_gate as gate
 from app.core import rc4_sheet_version as sheet_version
 
 SCHEMA = "rc4.cast_gate.v1"
-PERSON = "CHAR:"
+PERSON, PLACE, ITEM = "CHAR:", "BG:", "ITEM:"
 # A project that does not use the Step 3 cards has nothing to hold its people to.
 NOT_USED = frozenset({package_module.OFF, package_module.NOT_OPTED_IN})
 # A pin that names another picture or card than the draw's. No pin is no hold: the approved card and the version checks
@@ -106,6 +107,50 @@ def check_cast(direction_doc: dict[str, Any], shot_id: str, *, package: dict[str
         found += gate.outfit_conflicts(direction_doc, shot_id, frame, {"visibleCast": dressed}, package)
     result = {"schema": SCHEMA, "shotId": shot_id, "status": gate.PASS, "findings": [], "tasks": [], "versions": {}}
     return gate.with_findings(result, found)
+
+
+def objects(direction_doc: dict[str, Any], shot_id: str, package: dict[str, Any] | None, frame: dict[str, Any] | None = None,
+            spec: dict[str, Any] | None = None) -> list[str]:
+    """The ``ITEM:`` assets a shot's request shows: the shot's own, and what the staged scene puts in it (a phone in a hand
+    is sent as a picture in every shot it is carried through, listed there or not)."""
+    ids = (frame or gate._shot(direction_doc, shot_id)).get("asset_ids") or []
+    staged = [str(p["entityId"]) for p in (spec or {}).get("props") or [] if isinstance(p, dict) and p.get("entityId")]
+    return list(dict.fromkeys([*(a for a in ids if isinstance(a, str) and a.startswith(ITEM)),
+                               *(ITEM + i for i in staged if gate._lookup(package, i)),
+                               *rc3_handoff_carry.item_links(spec, direction_doc.get("assetSources")).values()]))
+
+
+def object_name(direction_doc: dict[str, Any], package: dict[str, Any] | None, asset_id: str) -> str:
+    """Its card's name, or, while there is no approved card, the Direction's own words for it. Never an ID where either says."""
+    script_id = asset_id[len(ITEM):]
+    name = _name(package or {}, script_id)
+    asset = next((a for a in direction_doc.get("assets") or [] if isinstance(a, dict) and a.get("asset_id") == asset_id), {})
+    return name if name != script_id else str(asset.get("description") or script_id)
+
+
+def check_sources(direction_doc: dict[str, Any], shot_id: str, *, package: dict[str, Any] | None,
+                  places: dict[str, dict[str, Any] | None], frame: dict[str, Any] | None = None,
+                  spec: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The places and the objects of a shot that the person has not approved in Step 3 (owner, 2026-12-19). ``places``: each
+    ``BG:`` asset's place record. What has no card or no plan to approve does not hold: there would be no way out."""
+    ids = [a for a in dict.fromkeys((frame or gate._shot(direction_doc, shot_id)).get("asset_ids") or []) if isinstance(a, str)]
+    found = []
+    for asset_id in ids:
+        record = places.get(asset_id)
+        if record is not None and place_plan.approval_of(record, asset_id[len(PLACE):]) is None:
+            room = next((r for r in record.get("rooms") or [] if r.get("roomId") == asset_id[len(PLACE):]), {})
+            name = str(room.get("label") or asset_id[len(PLACE):])
+            found.append(gate._finding(gate.PLACE_NOT_APPROVED, "step3", asset_id,
+                                       f"{name} is in {shot_id}, but this place is not approved as it is now. Approve it in "
+                                       "Step 3 (Characters & Places).", name=name))
+    for asset_id in objects(direction_doc, shot_id, package, frame, spec):
+        item = gate._lookup(package, asset_id[len(ITEM):])
+        if item and item.get("recordKey") and item.get("approved") is not True:
+            name = object_name(direction_doc, package, asset_id)
+            found.append(gate._finding(gate.PROP_NOT_APPROVED, "step3", asset_id,
+                                       f"{name} is in {shot_id}, but it is not approved. Approve it in Step 3 (Characters & "
+                                       "Places).", name=name))
+    return found
 
 
 def episode(results: dict[str, dict[str, Any]]) -> dict[str, Any]:

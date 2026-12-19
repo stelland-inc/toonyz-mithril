@@ -1555,6 +1555,11 @@ class Settings(BaseSettings):
     # nothing is read or written (tests/test_rc4_cast_gate.py).
     rc4_cast_gate_enabled: bool = False
 
+    # Owner, 2026-12-19 (the storyboard is made from what was approved in Step 3 and Step 4): with the people's check above
+    # on, a shot is held too while a place or an object in it waits for the person's approval in Step 3. A place counts as
+    # approved only as its card showed it; an object without a Step 3 card does not hold. Off: neither is asked for.
+    rc4_source_approvals_enabled: bool = False
+
     # Direction and storyboard audit G5 (2026-12-19): 05 is sent ``shot_intent``, one line per shot from the reading
     # Direction already wrote (is this a moment that must land, its effect, the scene's tension, why this camera, what
     # not to show yet), with its block (app/prompts/rc4_shot_intent.py). No new call. Off, or a direction with no

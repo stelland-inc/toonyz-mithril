@@ -763,7 +763,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                  in_frame: list[dict[str, Any]], doors: dict[str, str], aspect: float, *,
                  camera_room: str | None = None, previous: dict[str, Any] | None = None,
                  max_down: float | None = None, looks: dict[str, tuple[float, float]] | None = None,
-                 max_up: float | None = None, whole: bool = False) -> dict[str, Any]:
+                 max_up: float | None = None, whole: bool = False, through: bool = False,
+                 roomy: bool = False, named: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The camera pose that best keeps what staging says: the shot size at the subject (``camera.toward``), each
     person in frame on the named screen side and in the named depth order, nobody behind a wall, the camera inside a
     room (``camera_room`` when staging puts it on one side of a door), and near the previous shot's side of the action.
@@ -775,6 +776,14 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     ``max_up`` (None: unchanged): the same for looking up; where it would be steeper, the camera is raised.
 
     ``whole`` (False: unchanged): a camera that sees only part of someone past a wall or a door's leaf costs more.
+
+    ``through`` (False: unchanged): looks for a place to see someone through an ajar door's gap, so in steps half as wide
+    and with the subject a little off the middle too, where the door's leaf can show beside them.
+
+    ``roomy`` (False: unchanged): also tries wider lenses and stands farther back, for a close shot of two people whose size leaves one of them out.
+
+    ``named`` (``rc3_step4_words.named``; None or empty: unchanged): the things of the place the Direction's words put in the
+    picture, and the side of it they are on.
 
     ``looks`` (``looks_at``; None or empty: unchanged): where each person looks, so the camera stands where their face
     shows, across the doorway when that is where they look."""
@@ -811,17 +820,18 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     d0 = (visible_h / 2) / math.tan(math.radians(base_vfov) / 2)
     rooms = _rooms(record)
     best: tuple[float, dict[str, Any]] | None = None
-    for step in range(72):
-        yaw_from = step * 5.0  # direction from the target to the camera
+    turns = (*AIM_TURNS, 0.1, -0.1) if through else AIM_TURNS
+    for step in range(144 if through else 72):
+        yaw_from = step * (2.5 if through else 5.0)  # direction from the target to the camera
         out = _forward(yaw_from)
-        for scale in DISTANCE_SCALES:
+        for scale in (*DISTANCE_SCALES, *FARTHER) if roomy else DISTANCE_SCALES:
             d = max(MIN_DISTANCE, d0 * scale)
             cx, cy = target["x"] + out[0] * d, target["y"] + out[1] * d
             room = room_of(record, (cx, cy))
             if room is None or _dist_to_edges((cx, cy), rooms[room]["polygon"]) < WALL_MARGIN:
                 continue
             vfov = math.degrees(2 * math.atan((visible_h / 2) / d))
-            hfov = min(MAX_HFOV, max(MIN_HFOV, _hfov_for(vfov, aspect)))
+            lens = min(MAX_HFOV, max(MIN_HFOV, _hfov_for(vfov, aspect)))
             # a planned place: tilted at the one it looks at, not at the middle between them and someone farther off
             flat = d if whole else math.hypot(aim[0] - cx, aim[1] - cy) or d
             cz = z
@@ -831,7 +841,9 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 cz = aim_z - flat * math.tan(math.radians(max_up))
             pitch = math.degrees(math.atan2(aim_z - cz, flat))
             wedged = whole and _in_the_wedge(record, {"x": cx, "y": cy}, doors)
-            for turn in AIM_TURNS:  # the subject centred, or a fifth of the lens to either side (composition)
+            # the subject centred, or a fifth of the lens to either side (composition)
+            for turn, wider in ((t, w) for w in (WIDER if roomy else (1.0,)) for t in turns):
+                hfov = min(MAX_HFOV, lens * wider)
                 yaw = (_yaw_to((cx, cy), aim) + turn * hfov) % 360.0
                 pose = {"x": cx, "y": cy, "z": cz, "yaw": yaw, "hfov": hfov, "pitch": pitch}
                 score, notes = _score(record, pose, placed, in_frame, doors, aspect, target, camera_room, room,
@@ -839,11 +851,17 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 if looks:
                     turned, more = _turned_away(pose, placed, in_frame, looks)
                     score, notes = score + turned, notes + more
+                if named:
+                    score += _unnamed_cost(record, pose, named, doors, aspect)
                 if whole:
                     cut, more = _cut_off(record, pose, placed, in_frame, doors)
                     score, notes = score + cut, notes + more
                     if wedged:
                         score, notes = score + 8.0, [*notes, "door_leaf"]
+                    if through and _leafless(record, pose, placed, in_frame, doors, room, aspect):
+                        score += 0.5
+                if roomy:
+                    score += 0.6 * math.log(wider) + _crowds(pose, placed, in_frame, target, aspect)
                 key = score + 0.05 * abs(turn) * 5 + 0.001 * step
                 if best is None or key < best[0]:
                     best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes,
@@ -852,6 +870,59 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
         return {"solved": False, "reason": "WORLD_NO_CAMERA_ROOM"}
     pose = best[1]
     return {"solved": True, **{k: (round(v, 3) if isinstance(v, float) else v) for k, v in pose.items()}}
+
+
+NAMED_UNSEEN = 0.45  # what it costs a camera not to show a thing the Direction's words name; less than half cutting someone off
+NAMED_LATER = 0.15  # ... one only the composition names, which tells the whole shot and not its first picture
+NAMED_SIDE = 0.9  # and to show it on the other side of the picture than they say
+
+
+def _unnamed_cost(record: dict[str, Any], pose: dict[str, Any], named: dict[str, dict[str, Any]], doors: dict[str, str],
+                  aspect: float) -> float:
+    """The picture's background is the one the Direction wrote: a stone wall and a tree behind two children, a front door
+    on the left. The nearest camera that also shows those wins among the ones that show the people as staged."""
+    cost = 0.0
+    for obj in [*(record.get("objects") or []), *(record.get("openings") or [])]:
+        key = obj.get("objectId") or obj.get("openingId")
+        if key not in named:
+            continue
+        gone = NAMED_UNSEEN if named[key]["first"] else NAMED_LATER
+        points = _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")) if obj.get("objectId") \
+            else _opening_points(obj, float(obj.get("height") or 2.0))
+        box = screen_box(pose, points, aspect)
+        if not box or min(box["u1"], 1.0) - max(box["u0"], 0.0) < min(0.04, 0.4 * (box["u1"] - box["u0"])):
+            cost += gone
+        elif obj.get("objectId") and not _sees(record, pose, _object_targets(obj), doors):
+            cost += gone
+        elif named[key]["side"] and (box["uc"] < 0.5) != (named[key]["side"] == "left"):
+            cost += NAMED_SIDE
+    return cost
+
+
+WIDER = (1.0, 1.25, 1.5, 1.8)  # how much wider than the shot size a lens may be to keep both people in (``roomy``)
+FARTHER = (2.4, 2.8, 3.2)  # and how much farther back it may stand, over the shoulder of the nearer one
+
+
+def _crowds(pose: dict[str, Any], placed: dict[str, dict[str, Any]], in_frame: list[dict[str, Any]],
+            target: dict[str, Any], aspect: float) -> float:
+    """What it costs when the nearer of two people fills the frame or stands in front of the one it looks at."""
+    at = project(pose, (target["x"], target["y"], target["top"] * 0.6), aspect)
+    rx, ry = _right(pose["yaw"])
+    cost = 0.0
+    for f in in_frame:
+        person = placed.get(str(f.get("entity_id") or f.get("entityId")))
+        if person is None or person is target:
+            continue
+        ends = [project(pose, (person["x"] + rx * k, person["y"] + ry * k, person["top"] * 0.6), aspect)
+                for k in (-SHOULDER, SHOULDER)]
+        if not all(ends) or at is None:
+            cost += 4.0
+            continue
+        left, right = ends[0][0], ends[1][0]
+        cost += (3.0 if left < at[0] < right else 0.0) + 4.0 * max(0.0, min(right, 1.0) - max(left, 0.0) - 0.5)
+        # a sliver of a back at the edge shows no face
+        cost += 2.0 if min(right, 1.0) - max(left, 0.0) < 0.15 else 0.0
+    return cost
 
 
 def _opening_subject(record: dict[str, Any], staging_id: str) -> dict[str, Any] | None:
@@ -985,6 +1056,57 @@ def _in_the_wedge(record: dict[str, Any], pose: dict[str, Any], doors: dict[str,
         if from_leaf > -WALL_MARGIN and from_wall < 0 and dx * a[0] + dy * a[1] > 0:
             return True
     return False
+
+
+def leaf_span(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], state: str,
+              aspect: float = 16 / 9) -> tuple[float, float] | None:
+    """How much of the frame's width (0 to 1) an ajar or open door's leaf covers, or None when it is outside the frame."""
+    leaf = door_leaf(o, record, state) if o.get("kind") == "door" else None
+    if not leaf:
+        return None
+    (ax, ay), (bx, by) = leaf
+    seen = [p[0] for t in range(21) if (p := project(
+        pose, (ax + (bx - ax) * t / 20, ay + (by - ay) * t / 20, pose["z"]), aspect)) and 0 <= p[0] <= 1]
+    return (min(seen), max(seen)) if len(seen) > 1 else None
+
+
+LEAF_SHOWN = 0.12  # of the frame's width: a door that is only ajar reads as one when at least this much of its leaf shows
+
+
+def _leafless(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[str, Any]],
+              in_frame: list[dict[str, Any]], doors: dict[str, str], room: str, aspect: float) -> bool:
+    """A camera that sees someone through an ajar door and not its leaf: the door was not read as a door at all."""
+    for f in in_frame:
+        person = placed.get(str(f.get("entity_id") or f.get("entityId")))
+        for o in record.get("openings") or []:
+            if person and person["room"] != room and set(o["rooms"]) == {room, person["room"]} \
+                    and doors.get(o["openingId"]) == "ajar":
+                span = leaf_span(record, o, pose, "ajar", aspect)
+                return not span or span[1] - span[0] < LEAF_SHOWN
+    return False
+
+
+def _other_side(record: dict[str, Any], placed: dict[str, dict[str, Any]], shot: dict[str, Any],
+                in_frame: list[dict[str, Any]], doors: dict[str, str]) -> str | None:
+    """The room of the one a person alone in frame looks at across a doorway that is not closed, when staging names no side
+    for the camera: theirs is the side to see that face from. From her own side of the door Narin was angry at nobody, in an
+    empty room (S04_SH04, drawn 2026-12-19)."""
+    if shot.get("fromBehind") or len(in_frame) != 1:
+        return None
+    entity = str(in_frame[0].get("entity_id") or in_frame[0].get("entityId"))
+    me = placed.get(entity)
+    tight = str((shot.get("camera") or {}).get("size") or "").upper() in ("ECU", "CU")
+    gaze = next((str(p.get("gaze") or "") for p in shot.get("people") or [] if str(p.get("entityId")) == entity), "")
+    them = placed.get(gaze)
+    if not me or not them or me.get("lying") or them["room"] == me["room"]:
+        return None
+    states = {doors.get(o["openingId"]) for o in record.get("openings") or []
+              if o.get("kind") == "door" and set(o["rooms"]) == {me["room"], them["room"]}}
+    if "open" in states or ("ajar" in states and not tight):
+        return them["room"]
+    # A face that fills the frame, past a door that is only ajar: the leaf would cover half of it. From her own side of it,
+    # beside the gap she looks at (S05_SH02: the Direction's words are "inside the front door").
+    return me["room"] if "ajar" in states else None
 
 
 def _cut_off(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[str, Any]],
@@ -1284,11 +1406,15 @@ def in_doorway(record: dict[str, Any], plan: dict[str, Any]) -> str | None:
     """The far room, when a planned place's camera looks into it from so near an open doorway that the room fills the
     frame: of the door and the near room hardly anything shows, and naming them had them drawn (S04_SH02 of the
     2026-12-19 paid test: door, corridor and room side by side, the room's things on the wrong side). None otherwise,
-    and at a door that is only ajar, whose leaf is what such a shot is about."""
+    and at a door that is only ajar while its leaf shows: such a shot is about that leaf."""
     far, cam = across(record, plan), plan["camera"]
-    if not far or any(state != "open" for o, state in (plan.get("doors") or {}).items()
-                      if {far, cam["room"]} <= set((_opening_for(record, o) or {}).get("rooms") or [])):
+    if not far:
         return None
+    for key, state in (plan.get("doors") or {}).items():
+        o = _opening_for(record, key) or {}
+        if {far, cam["room"]} <= set(o.get("rooms") or []) and state != "open" and (
+                state != "ajar" or leaf_span(record, o, pose_of(cam), state, plan.get("aspect") or 16 / 9)):
+            return None
     here, rays, hits = (cam["x"], cam["y"]), 21, 0
     for i in range(rays):
         out = _forward(cam["yaw"] + (i / (rays - 1) - 0.5) * cam["hfov"])
@@ -1942,7 +2068,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     zones it joins, for a door no record ID names), ``cameraZone`` (a staging zone the camera stands in, when staging
     says), ``props`` (hand-prop IDs held or in view), ``shotId``. ``previous``: the previous shot's plan in the chain.
     Returns ``{ok: False, reason}`` when the record cannot place the shot (the request then stays as it was).
-    ``max_down`` (Slice 5, S5-2): the steepest downward pitch the camera may take (``solve_camera``); None: no limit."""
+    ``max_down`` (Slice 5, S5-2): the steepest downward pitch the camera may take (``solve_camera``); None: no limit.
+    ``shot["named"]``: the things the Direction's words put in the picture (``rc3_step4_words.named``)."""
     problems = validate(record)
     if problems:
         return {"ok": False, "reason": NO_RECORD, "problems": problems}
@@ -1977,14 +2104,27 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     prev_axis = None
     if previous and previous.get("ok"):
         prev_axis = {"room": previous["camera"]["room"], "axis": previous.get("axis"), "side": previous.get("side")}
+    side_room = _other_side(record, placed, shot, in_frame, doors) if planned(record) and not camera_room else None
+
+    side = camera_room or side_room
+    through = planned(record) and "ajar" in doors.values() and any(
+        (who := placed.get(str(f.get("entity_id") or f.get("entityId")))) and side and who["room"] != side for f in in_frame)
+    roomy = False
+
     def solve(people: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        return solve_camera(record, people, staged_camera, in_frame, doors, aspect, camera_room=camera_room,
+        return solve_camera(record, people, staged_camera, in_frame, doors, aspect, camera_room=camera_room or side_room,
                             previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}),
                             looks=looks_at(record, people, shot), max_up=PLANNED_UP if planned(record) else None,
-                            whole=planned(record))
+                            whole=planned(record), through=through, roomy=roomy, named=shot.get("named"))
 
     camera = solve(placed)
-
+    if side_room and (not camera.get("solved") or _cannot_see(camera)):
+        side_room, through = None, False  # nothing to see from there: wherever the camera sees them
+        camera = solve(placed)
+    if planned(record) and camera_room and len(in_frame) > 1 and any(
+            str(n).endswith(":out") for n in camera.get("notes") or []):
+        roomy = True
+        camera = solve(placed)
 
     def misses(found: dict[str, Any], people: dict[str, dict[str, Any]]) -> float:
         """How far a solved camera is from what staging says: its score, whoever it shows wrongly or not at all, and
@@ -2143,6 +2283,14 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                                 "correction": f"The {it['label']} is about {h:.2f} m tall; {tallest['name']} about "
                                               f"{tallest['height']:.2f} m."})
     return out
+
+
+def out_of_frame(record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """The names of the doorways, windows and people this camera does not see: the check asks nothing about them."""
+    seen = {it["id"] for it in plan["view"]["items"]}
+    things = [*((o["openingId"], o) for o in record.get("openings") or []), *((o["objectId"], o) for o in record.get("objects") or [])]
+    return [str(o["label"]) for key, o in things if key not in seen and o.get("label")] \
+        + [str(p["name"]) for k, p in plan["placed"].items() if k not in seen and p.get("name")]
 
 
 PLAN_CHECK = "place_plan"  # the one kind of layout check that may ask for the automatic redraw (``rc3_visual_qa_redraw_kinds``)
@@ -2342,7 +2490,8 @@ def shot_inputs(direction_doc: dict[str, Any] | None, shot_id: str,
             continue  # a window between two zones is not their doorway
         door_zones[oid] = {"between": between, "labels": [labels.get(z) for z in between]}
     props = sorted(pid for pid, p in (state.get("props") or {}).items() if (p or {}).get("holder"))
-    camera_zone = ((handoff or {}).get("camera") or {}).get("zone")
+    stand = (shot.get("camera") or {}).get("stand")
+    camera_zone = ((handoff or {}).get("camera") or {}).get("zone") or (stand if stand in labels else None)
     # Someone a door the shot opens still hides at its first frame is no subject of it; a camera toward them looks at
     # that door (``rc3_state_v2._unseen_at_start``).
     unseen = {e: c["unseenBehind"] for e, c in (state.get("characters") or {}).items() if c.get("unseenBehind")}
