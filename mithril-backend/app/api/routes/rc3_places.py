@@ -23,9 +23,9 @@ from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_place_plan as core_plan
 from app.core import rc3_places, rc3_video, rc3_zone_views
+from app.services import picture_price, rc3_step3_fill
 from app.services import rc3_place_plan as place_plan
 from app.services import rc3_places as places
-from app.services import rc3_step3_fill
 from app.services.firestore import get_rc3_run_service
 from app.services.rc3_identity_assets import ledger_job
 
@@ -272,7 +272,7 @@ async def _plan_view(project_id: str, run_id: str | None) -> dict[str, Any]:
                     "toDraw": [{"room": p["room"], "view": p["view"]} for p in place_plan.pictures_open(r)]}
                    for r in known],
         "planUsd": credit_limit.estimate_usd(core_plan.STAGE),
-        "pictureUsd": credit_limit.estimate_usd(place_plan.PICTURE_STAGE),
+        "pictureUsd": picture_price.place_picture_usd(),
     }
 
 
@@ -374,7 +374,8 @@ async def post_place_pictures(request: PlacePicturesRequest, user: Authenticated
         raise _plan_refused(place_plan.NOTHING_OPEN)
     if len(todo) > request.count:
         raise _refused("count_changed", "There are more pictures to draw than you said yes to", status.HTTP_409_CONFLICT)
-    await enforce_spend(user.uid, place_plan.PICTURE_STAGE, {"count": len(todo)})
+    await enforce_spend(user.uid, place_plan.PICTURE_STAGE,
+                        {"count": len(todo), "openai": picture_price.openai_draws(picture_price.PLACE)})
     run = await _start(request.project_id, place_plan.PICTURES, user.uid, place=request.place, only=request.rooms,
                        style=(request.project_style or "").strip() or None, count=len(todo), places=sorted({p["room"] for p in todo}))
     logger.info(f"[PLACE-PLAN] {request.project_id}: {len(todo)} pictures, started by {user.uid}")

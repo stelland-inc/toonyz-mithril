@@ -18,6 +18,16 @@ FRAME_MODEL = GEMINI_IMAGE_PRO_MODEL
 # the real price on sandbox was 0.1687 (2026-11-23, #1053); the old flat 0.039 was the 2.5 Flash
 # Image price, about 4x too low.
 FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
+# One picture OpenAI draws (``image_draw_provider``), its check included. Measured 2026-12-19 on the first two keyframes
+# of gpt-image-2.6-sunburst at 1376x768, high: $0.060 a drawing, $0.064 and $0.089 with the check. Rounded up, so a
+# refusal is never wrong on the low side; re-tune from the ledger's ``keyframe_image`` rows.
+OPENAI_FRAME_USD = 0.10
+
+
+def picture_usd(openai: bool = False) -> float:
+    """The estimate of one picture, by who draws it (the caller reads the route: ``picture_price``)."""
+    return OPENAI_FRAME_USD if openai else FRAME_USD
+
 
 # p90 actual USD per job from scripts/audit_rc3_job_cost.py on sandbox, 2026-11-23
 # (rows summed by job_id). Re-tune here; nothing else holds these numbers.
@@ -105,14 +115,14 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     """Pre-flight estimate for one submit.
 
     ``ctx`` carries ``count`` (frames, default 1), or ``duration_sec`` and ``dialogue_chars`` (clip), or
-    ``narrative_plan`` (Step 2 with ``rc4_narrative_plan_enabled``: one more call). A storyboard is
+    ``openai`` (a picture OpenAI draws), or ``narrative_plan`` (Step 2 with ``rc4_narrative_plan_enabled``: one more call). A storyboard is
     its text alone: it never draws a keyframe; they are started, and estimated, on their own.
     """
     ctx = ctx or {}
     # #1057 stage 7 follow-up: rc4's paid calls made inside a request (no job doc). An image draw
     # (Bible view, state sheet, ability effect, background view) is one Pro image, a frame's price.
     if job_type == "rc3_image_draw":
-        return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+        return picture_usd(bool(ctx.get("openai"))) * max(int(ctx.get("count", 1)), 1)
     # Voice Design is booked at a flat per-call setting; the route passes it in.
     if job_type == "rc3_voice_design":
         return max(float(ctx.get("usd", 0.0)), 0.0)
@@ -121,7 +131,7 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         chars = int(ctx.get("dialogue_chars", 0))
         return get_tts_cost(chars) if chars > 0 else 0.0
     if job_type == "rc3_frame":
-        return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+        return picture_usd(bool(ctx.get("openai"))) * max(int(ctx.get("count", 1)), 1)
     if job_type == "rc3_clip":
         return clip_estimate_usd(
             float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
