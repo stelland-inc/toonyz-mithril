@@ -1,0 +1,176 @@
+"""Where people stand when a zone is one point of a wide place and the Direction's words say more (shots 1-2, 1-4 and 3-5 of
+2026-12-20): by the thing the words name, in the foreground, at the side of a doorway's close-up."""
+
+from __future__ import annotations
+
+import copy
+import math
+
+import pytest
+
+from app.core import rc3_frame_prompt as fp
+from app.core import rc3_world_model as wm
+from app.core import rc4_background
+
+MEADOW = {
+    "schema": wm.SCHEMA, "placeKey": "BG:M", "version": 1, "status": "approved", "units": "m", "madeBy": wm.PLANNED,
+    "rooms": [{"roomId": "meadow", "label": "meadow", "height": 8.0, "polygon": [[0, 0], [16, 0], [16, 16], [0, 16]]}],
+    "openings": [],
+    "objects": [
+        {"objectId": "tree", "label": "Old Oak Tree", "labelKo": "늙은 참나무", "room": "meadow", "box": [4.0, 12.0, 7.0, 15.0], "z": [0, 6.0], "landmark": True},
+        {"objectId": "bench", "label": "Bench", "labelKo": "벤치", "room": "meadow", "box": [0.5, 9.5, 1.0, 11.0], "z": [0, 0.8], "landmark": True}],
+    "zones": [{"zoneId": "z_mid", "label": "middle", "room": "meadow", "at": [8.0, 6.0], "match": ["middle"]},
+              {"zoneId": "z_edge", "label": "edge", "room": "meadow", "at": [1.0, 8.5], "match": ["edge"]}],
+    "cast": [{"entityId": "C_A", "name": "Ana", "height": 1.6}, {"entityId": "C_B", "name": "Ben", "height": 1.3},
+             {"entityId": "C_G", "name": "Gia", "height": 1.3}],
+    "props": [], "pictures": []}
+ANA = {"entityId": "C_A", "name": "Ana", "zone": "z_edge", "posture": "standing"}
+BEN = {"entityId": "C_B", "name": "Ben", "zone": "z_mid", "posture": "standing"}
+GIA = {"entityId": "C_G", "name": "Gia", "zone": "z_mid", "posture": "standing"}
+
+
+def f(who, screen, depth="mid"):
+    return {"entity_id": who, "screen": screen, "depth": depth}
+
+
+def plan(in_frame, people, camera=None, previous=None, record=MEADOW, **extra):
+    shot = {"shotId": "SH", "camera": camera or {"size": "MS", "angle": "eye", "toward": in_frame[0]["entity_id"]},
+            "inFrame": in_frame, "people": people, "doors": {}, **extra}
+    made = wm.shot_plan(copy.deepcopy(record), shot, previous=previous)
+    assert made["ok"], made
+    return made
+
+
+def box(made, key):
+    return next((i["box"] for i in made["view"]["items"] if i["id"] == key), None)
+
+
+def test_the_record_is_sound():
+    assert wm.validate(MEADOW) == []
+
+
+# --- by the thing the words name -------------------------------------------------------------------------------------
+
+TWO = [f("C_A", "left"), f("C_B", "right", "back")]
+NAMED = {"tree": {"side": "right", "first": True}}
+
+
+def test_somebody_in_front_of_the_tree_stands_there_when_nothing_else_shows_both():
+    made = plan(TWO, [ANA, BEN], named=NAMED, stands={"C_B": "tree"})
+    x, y = made["placed"]["C_B"]["x"], made["placed"]["C_B"]["y"]
+    x0, y0, x1, y1 = MEADOW["objects"][0]["box"]
+    assert math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) < 1.0
+    assert box(made, "C_A")["uc"] < 0.5 < box(made, "C_B")["uc"] and box(made, "tree")["uc"] > 0.45
+
+
+def test_without_words_about_it_everybody_stays_at_their_zone():
+    made = plan(TWO, [ANA, BEN], named=NAMED)
+    assert (made["placed"]["C_B"]["x"], made["placed"]["C_B"]["y"]) == (8.0, 6.0)
+
+
+def test_a_shot_that_already_fits_moves_nobody():
+    alone = plan([f("C_B", "center")], [ANA, BEN], stands={"C_B": "tree"})
+    assert (alone["placed"]["C_B"]["x"], alone["placed"]["C_B"]["y"]) == (8.0, 6.0)
+
+
+@pytest.mark.parametrize("change", ["near", "lying", "elsewhere", "unframed", "unknown"])
+def test_who_is_not_moved_to_the_thing(change):
+    placed, _ = wm.place_people(MEADOW, [ANA, BEN])
+    in_frame, stands = TWO, {"C_B": "tree"}
+    if change == "near":
+        placed["C_B"].update(x=5.5, y=11.0)
+    elif change == "lying":
+        placed["C_B"]["lying"] = True
+    elif change == "elsewhere":
+        placed["C_B"]["room"] = "house"
+    elif change == "unframed":
+        in_frame = TWO[:1]
+    else:
+        stands = {"C_B": "pond"}
+    assert wm.by_the_words(MEADOW, placed, in_frame, {}, stands) == []
+
+
+# --- in the foreground -----------------------------------------------------------------------------------------------
+
+THREE = [f("C_G", "center"), f("C_B", "right"), f("C_A", "left", "fore")]
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_who_watches_from_the_foreground_is_near_the_camera_at_that_side(side):
+    other = "right" if side == "left" else "left"
+    before = plan([f("C_G", "left"), f("C_B", "right")], [ANA, BEN, GIA], camera={"size": "MS", "angle": "eye", "toward": "C_G"})
+    made = plan([f("C_G", "center"), f("C_B", other), f("C_A", side, "fore")], [ANA, BEN, GIA],
+                camera={"size": "MLS", "angle": "eye", "toward": "C_G"}, previous=before)
+    ana = box(made, "C_A")
+    assert (ana["uc"] < 0.35) if side == "left" else (ana["uc"] > 0.65)
+    assert ana["depth"] < min(box(made, "C_G")["depth"], box(made, "C_B")["depth"])
+    assert wm._hidden_behind(made["view"], THREE) < 0.5
+
+
+def test_the_others_stay_where_the_shot_before_had_them():
+    before = plan([f("C_G", "left"), f("C_B", "right")], [ANA, BEN, GIA], camera={"size": "MS", "angle": "eye", "toward": "C_G"})
+    made = plan(THREE, [ANA, BEN, GIA], camera={"size": "MLS", "angle": "eye", "toward": "C_G"}, previous=before)
+    assert not {"C_B", "C_G"} & set(wm.moved_since(made["placed"], before, MEADOW))
+
+
+def test_who_counts_as_far_in_the_foreground():
+    placed, _ = wm.place_people(MEADOW, [ANA, BEN, GIA])
+    assert wm.far_in_the_foreground(placed, THREE) == "C_A"
+    assert wm.far_in_the_foreground(placed, [*THREE[:2], f("C_A", "left")]) is None  # not in the foreground
+    assert wm.far_in_the_foreground(placed, [*THREE[:2], f("C_A", "center", "fore")]) is None  # at no side
+    assert wm.far_in_the_foreground(placed, THREE[2:]) is None  # nobody else
+    near = {**placed, "C_A": {**placed["C_A"], "x": 6.0, "y": 6.0}}
+    assert wm.far_in_the_foreground(near, THREE) is None
+    assert wm.far_in_the_foreground({**placed, "C_A": {**placed["C_A"], "lying": True}}, THREE) is None
+
+
+def test_the_sketch_shows_only_who_is_in_the_picture():
+    made = plan([f("C_B", "center")], [ANA, BEN, GIA])
+    assert {i["id"] for i in made["view"]["items"] if i["kind"] == "person"} <= {"C_B"}
+
+
+# --- a close-up of a doorway's floor ---------------------------------------------------------------------------------
+
+FLAT = {
+    "schema": wm.SCHEMA, "placeKey": "BG:F", "version": 1, "status": "approved", "units": "m", "madeBy": wm.PLANNED,
+    "rooms": [{"roomId": "flat", "label": "flat", "height": 2.4, "polygon": [[0, 0], [3.6, 0], [3.6, 4.6], [0, 4.6]]},
+              {"roomId": "hall", "label": "corridor", "height": 2.4, "polygon": [[0, -1.6], [5, -1.6], [5, -0.12], [0, -0.12]]}],
+    "openings": [{"openingId": "door", "kind": "door", "label": "Front Door", "rooms": ["flat", "hall"], "span": [[2.2, 0.0], [3.1, 0.0]],
+                  "height": 2.05, "leverHeight": 1.0, "hinge": [3.1, 0.0], "swingInto": "hall", "stagingIds": ["door"]}],
+    "objects": [{"objectId": "window", "label": "Corridor Window", "room": "hall", "box": [1.8, -1.6, 3.6, -1.45], "z": [0.9, 1.9], "landmark": True}],
+    "zones": [{"zoneId": "z_in", "label": "entry", "room": "flat", "at": [2.65, 0.9], "match": ["entry"]},
+              {"zoneId": "z_out", "label": "outside", "room": "hall", "at": [2.65, -0.8], "match": ["outside"]}],
+    "cast": [{"entityId": "C_A", "name": "Ana", "height": 1.6}, {"entityId": "C_B", "name": "Ben", "height": 1.85}], "props": [], "pictures": []}
+INSIDE = [{**ANA, "zone": "z_in"}, {**BEN, "zone": "z_out"}]
+
+
+def threshold(side="left"):
+    return plan([f("C_A", side)], INSIDE, record=FLAT, camera={"size": "CU", "angle": "low", "toward": "door", "detail": True},
+                floor=True, doors={"door": "open"})
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_the_feet_are_at_their_side_and_the_doorway_is_in_the_middle(side):
+    made = threshold(side)
+    cam, ana = made["camera"], made["placed"]["C_A"]
+    assert math.hypot(cam["x"] - ana["x"], cam["y"] - ana["y"]) > 0.35  # the camera does not lie under her
+    at = wm.project(wm.pose_of(cam), (2.65, 0.0, 0.2), 16 / 9)
+    assert 0.2 <= at[0] <= 0.8
+    feet = wm.project(wm.pose_of(cam), (ana["x"], ana["y"], 0.05), 16 / 9)
+    assert (feet[0] < 0.4) if side == "left" else (feet[0] > 0.6)
+
+
+def test_who_comes_in_later_hides_nothing_behind_the_doorway():
+    made = plan([f("C_A", "left")], INSIDE, record=FLAT, camera={"size": "MS", "angle": "eye", "toward": "door"}, doors={"door": "open"})
+    gaps = rc4_background.gaps(FLAT, made)
+    assert all("Ben" not in t["behind"] for gap in gaps for t in gap["things"])
+
+
+def test_what_shows_through_the_doorway_is_not_called_out_of_view():
+    words = {"entry_state": "Ana faces the corridor window.", "composition": ""}
+    made = plan([f("C_A", "left")], INSIDE, record=FLAT, camera={"size": "MS", "angle": "eye", "toward": "door"}, doors={"door": "open"})
+    made = {**made, "gaps": rc4_background.gaps(FLAT, made)}
+    told = {t["id"] for gap in made["gaps"] for t in rc4_background.told(gap, {"window"})}
+    left = fp.unseen_names(words, FLAT, made)
+    seen = {i["id"] for i in made["view"]["items"]}
+    assert ("window" in told | seen) == (not any("Corridor Window" in n for n in left))

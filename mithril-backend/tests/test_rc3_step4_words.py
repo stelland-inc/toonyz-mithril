@@ -374,3 +374,14 @@ def test_a_low_camera_beside_a_counter_is_lifted_over_it():
     counter = {"objectId": "counter", "label": "Counter", "room": cam["room"], "box": box, "z": [0.0, 0.85], "category": "furniture"}
     moved = wm.shot_plan({**record, "objects": [*record["objects"], counter]}, inputs)["camera"]
     assert wm.in_a_thing({"objects": [counter]}, (moved["x"], moved["y"], moved["z"])) is None and moved["pitch"] > 0
+
+
+# --- a side said right before the thing (2026-12-20) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("words,side", [
+    ("오른쪽 침대 옆에 미나가 서 있다.", "right"), ("오른편 침대 앞 역광 속에서 실루엣이 흔들린다.", "right"),
+    ("왼편 침대가 어둡게 잠긴다.", "left"), ("오른쪽 벽의 침대가 보인다.", None), ("침대가 보인다.", None),
+])
+def test_a_side_right_before_the_thing_is_its_side(words, side):
+    assert names(composition=words)["bed"]["side"] == side

@@ -106,8 +106,11 @@ def as_drawn(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def on_a_detail(spec: dict[str, Any] | None) -> bool:
-    """An extreme close-up of something that is no person in frame (a shoe in a door): no face, so no expression."""
+    """An extreme close-up of something that is no person in frame (a shoe in a door): no face, so no expression. A close-up
+    too, where the approved words have it on such a thing and name no face (``rc4_shot_agreement.DETAIL``)."""
     f = (spec or {}).get("framing") or {}
+    if f.get("detail") is True:
+        return True
     toward = str(f.get("toward") or "")
     cast = (spec or {}).get("visibleCast") or []
     return str(f.get("size") or "").upper() == "ECU" and bool(toward) and not any(
@@ -342,8 +345,10 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
                 says.append(f"Also on {name}: {', '.join(carried)}.")
         placed = (plan.get("placed") or {}).get(entity)
         way = None if detail or not placed or placed.get("lying") else turned(
-            placed, looks_at.get(entity), plan["camera"], size in CLOSE[:3] or rc3_step4_words.both_faces(words))
-        if way and c.get("faceHidden"):  # "never shown" and "clearly visible" stood in one request (S01_SH02)
+            placed, looks_at.get(entity), plan["camera"], size in CLOSE[:3] or bool(c.get("faceShown")) or rc3_step4_words.both_faces(words))
+        if c.get("fromBehind") and not detail:  # the words have the camera behind them (``rc4_unseen_face.from_behind``)
+            way = "seen from behind: the back of the head and the shoulders toward the camera, no part of the face in sight"
+        elif way and c.get("faceHidden"):  # "never shown" and "clearly visible" stood in one request (S01_SH02)
             way = re.sub(r", face clearly visible$", "", way)
         posed = staged["people"].get(name, "")
         for said_already in state.split("; "):  # said above
@@ -355,7 +360,7 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             says.append(f"{wm._cap(pose)}.")
         if sleeping:
             says.append("Eyes closed in this picture: they open later, if at all.")
-        elif acting.get(name) and not detail and not (asleep and alone):
+        elif acting.get(name) and not detail and not c.get("fromBehind") and not (asleep and alone):
             feeling = feelings.get(str(entity) or "")
             if acting[name].partition("; looking at ")[0] == feeling:  # the feeling is what is said: once
                 feeling = ""
@@ -748,7 +753,9 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))
     held = [x for x in staged["held"] if any(str(c["name"]) in x for c in cast) and not wm.in_doorway(record, plan)
             and any(it["kind"] == "opening" for it in plan["view"]["items"])]
-    apart = [_apart(x) for x in wm.people_lines(record, plan)] if len(cast) > 1 and not rc3_step4_words.touching(words) else []
+    shown = {c.get("entityId") for c in cast}  # how far apart two people stand says something only where both are in the picture
+    both = {**plan, "placed": {k: p for k, p in (plan.get("placed") or {}).items() if k in shown}}
+    apart = [_apart(x) for x in wm.people_lines(record, both)] if len(cast) > 1 and not rc3_step4_words.touching(words) else []
     sizes = [x for x in plan.get("scale") or [] if len(cast) > 1 and not x.startswith("The ")]
     if words:
         told = rc3_step4_words.lines(words, unseen_names(words, record, plan))
@@ -788,6 +795,9 @@ def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dic
     """The things of the approved place the Direction's words name and this camera does not see."""
     seen = {it["id"] for it in plan["view"]["items"]}
     entered = wm.in_doorway(record, plan)
+    if words and wm.planned(record):  # what the place lines have showing through a doorway is in the picture as well
+        told = set(rc3_step4_words.named(words, record))
+        seen |= {t["id"] for gap in plan.get("gaps") or [] for t in rc4_background.told(gap, told)}
     things = [*((o["objectId"], o) for o in record.get("objects") or []), *((o["openingId"], o) for o in record.get("openings") or [])]
     # what the focus names counts too: "the desk beside the bed, shown as the camera draws back" was drawn at once (shot 2-1)
     wanted = {**rc3_step4_words.named({"entry_state": (words or {}).get("focus")}, record), **rc3_step4_words.named(words, record)}

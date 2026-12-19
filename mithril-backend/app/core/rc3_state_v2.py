@@ -4559,6 +4559,7 @@ def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
         "shotId": shot_id,
         "framing": {
             "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
+            **({"detail": True} if camera.get("detail") is True else {}),  # ``rc4_shot_agreement.DETAIL``, never stored
             "toward": (_door_name(unseen_behind, sg._openings(scene), _reader["geo"]) or "the door") if unseen_behind
             else (characters.get(toward) or {}).get("name") or toward,
         },

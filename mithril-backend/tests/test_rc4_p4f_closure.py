@@ -290,10 +290,12 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_cast_gate.py::prompt_sources": (CONSUMER, None, "_spec, per shot (which objects a picture is made of)"),
     **{C + f"rc4_shot_agreement.py::{n}": (AGREEMENT, None, why) for n, why in {
         "agreed": "walk, dispatched: who is there and how the door stands when each shot opens",
-        "findings": "walk, dispatched", "_door_at": "walk, dispatched: the scene walked again with the door opened",
+        "findings": "walk, dispatched", "_in_a_hand": "walk, dispatched: what is ever in a hand",
+        "_door_at": "walk, dispatched: the scene walked again with the door opened",
         "_frame_of": "in_frame, and the walked state it is given", "_opened": "the event that opens the door",
         "_with_door": "that event, marked as done when the shot opens", "people_of": "names_for_shot, dispatched",
         "loaded": "agreed", "summary": "agreed and findings"}.items()},
+    C + "rc4_shot_agreement.py::_renamed": (AGREEMENT, None, "NAMES_ONLY: the names of things, in both entries"),
     C + "rc4_card_needed.py::findings": (AGREEMENT, None, "walk, dispatched: who holds and wears what, who lies down"),
     C + "rc4_unseen_face.py::hidden": (AGREEMENT, None, "names_for_shot, dispatched, and people_of"),
     "app/services/rc4_shot_agreement.py::check": (CONSUMER, None, "the core's summary"),
@@ -587,7 +589,9 @@ def test_the_agreement_reads_state_through_the_dispatched_functions_only(found):
     keys = [k for k, (c, _how, _why) in CLASSIFICATION.items() if c == AGREEMENT]
     assert keys
     for key in keys:
-        assert not found[key].sg & V1_ONLY and "entry" not in found[key].raw, key
+        # NAMES_ONLY: it writes a thing's name in staging's entry and in the verified one alike, and reads no state
+        names_only = CLASSIFICATION[key][2].startswith("NAMES_ONLY") and found[key].sg == {"_scene"} and key.endswith("::_renamed")
+        assert not found[key].sg & V1_ONLY and (names_only or "entry" not in found[key].raw), key
         assert found[key].sg & DISPATCHED <= {"walk", "names_for_shot"}, key
 
 

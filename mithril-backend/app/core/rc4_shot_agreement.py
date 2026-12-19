@@ -45,6 +45,8 @@ CODES = (PERSON_NOT_THERE, DOOR_STATE, CAMERA_SIDE, START_STATE, rc4_card_needed
 AT_CUT = "at_cut"  # on a staged event: it has happened when the shot's first picture is taken (``rc3_state_v2``)
 DOOR_AT_START = "door_at_start"  # on a staged shot: {door: "ajar"}, part open in the first picture, then opened by the shot
 LAID_AT_START = "laid_at_start"  # on a staged shot: [thing], beside its holder in the first picture and in their hand after it
+SAID_NAMES = "saidNames"  # on the loaded Direction: {entity ID: the name its words use}
+DETAIL = "detail"  # on a staged camera: the words have this close-up on a thing or a part of somebody, with no face in it
 
 _YOUNG = re.compile(r"\b(?:young|little|child(?:hood)?|kid|preteen|teen|boy|girl|baby|toddler)\b|어린|꼬마|어릴|아기", re.I)
 _YOUNG_BEFORE = re.compile(r"(?:어린|꼬마|어릴\s*적|어린\s*시절(?:의)?|소녀|소년|과거(?:의)?|\b(?:young|little|child|the\s+child))\s*$", re.I)
@@ -60,7 +62,7 @@ _THEN_A_SIDE = re.compile(r"^\s*(?:와|과|,)\s*(?:화면(?:의)?\s*)?(?:왼쪽|
 _ENDS = re.compile(r"^\s*(?:[.。,;)]|$)")
 _WITH = re.compile(r"^\s*(?:와|과|랑|하고|,|and|&)\s*")
 _EN_OBJECT = re.compile(r"\b(?:at|to|toward|towards|for|past|from|behind|beside|over|of|facing|watch(?:es|ing)?|see(?:s|ing)?|hug(?:s|ging)?|"
-                        r"hold(?:s|ing)?|meet(?:s|ing)?|with|by|near|against|follow(?:s|ing)?)\s+(?:the\s+)?(?:[\w-]+\s+)?$", re.I)
+                        r"hold(?:s|ing)?|meet(?:s|ing)?|with|by|near|against|follow(?:s|ing)?)\s+(?:the\s+)?(?:(?!(?:and|while|as|then|but)\b)[\w-]+\s+)?$", re.I)
 _ALONE = re.compile(r"단독|싱글\s*(?:샷|숏|쇼트)|원\s*(?:샷|숏|쇼트)|혼자만|"
                     r"\b(?:single(?:\s+shot|(?=\s*(?:[.,;]|$|of\b|on\b)))|one[- ]shot|solo|alone in (?:the )?frame)\b", re.I)
 _GROUP = re.compile(r"두\s*(?:아이|사람|남녀|소년|소녀|인물)|아이들|\bboth\s+(?:children|people|of them|kids|figures)\b|"
@@ -318,6 +320,67 @@ def shown(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> tuple[set[
     return first | (framed & acts), anywhere | (acts & set(people)), group
 
 
+# Beside which thing of the place somebody stands: "낮은 나무 울타리 옆에 나린이 서서", "Jun waits in front of the old tree".
+_BY_KO = re.compile(r"^\s*(?:바로\s*)?(?:앞|옆|곁|밑|아래)(?:쪽)?(?:에|에서|의)?(?=\s)")
+_STANDS_KO = re.compile(r"^[^.。]{0,24}?(?:서\s*있|서서|섰|선\s|서\s|앉|기대|멈|기다|$)")
+_PUT_THERE_KO = re.compile(r"놓|걸린|걸려|있던\s|있는\s(?:[가-힣]+(?:을|를)\s)|(?:을|를)\s")
+_BY_EN = r"(?:in front of|beside|next to|by|near|under|beneath|against|before)\s+(?:the|a|an|his|her|their)\s+(?:[\w'’-]+\s+){0,3}?$"
+_BY_AFTER_EN = re.compile(r"^(?:['’]s\s+(?:silhouette|figure|outline|shape))?(?:\s+(?!and\b|who\b|looks?\b|runs?\b|walks?\b|points?\b|sees?\b)[\w'’-]+){0,6}?\s+" + _BY_EN, re.I)
+_BY_FIRST_EN = re.compile(r"(?:^|[.;]\s+|\band\s+|,\s+)" + _BY_EN, re.I)
+
+
+def stands_by(shot: dict[str, Any] | None, record: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """``{entity ID: the ID of the thing they stand by}`` when the shot opens, as its first words, then its composition, say
+    it. Things of the place only, never a door (its sides are staging's); the first thing said of somebody counts."""
+    doors = {str(o.get("openingId")) for o in record.get("openings") or []}
+    names = [(p, k) for p, k in rc3_step4_words._names(record) if k not in doors]
+    out: dict[str, str] = {}
+    for field in ("entry_state", "composition"):
+        for clause in re.split(r"(?<=[.!?。;])\s+|\n+" if english_text.is_english(str((shot or {}).get(field) or "")) else r"(?<=[.!?。;,])\s+|\n+",
+                               str((shot or {}).get(field) or "")):
+            english, rest = english_text.is_english(clause), clause
+            who = [x for x in mentions(clause, people) if _is_placed(clause, x[0], x[1], mentions(clause, people))]
+            for pattern, key in names:
+                m = re.search(pattern, rest, re.I)
+                if not m:
+                    continue
+                rest = rest[:m.start()] + " " * (m.end() - m.start()) + rest[m.end():]
+                found = _by_english(clause, m, who) if english else _by_korean(clause, m, who) or _whose_place(clause, m, mentions(clause, people))
+                if found:
+                    out.setdefault(found, key)
+    return out
+
+
+def _by_korean(clause: str, m: re.Match[str], who: list[tuple[int, int, str]]) -> str | None:
+    by = _BY_KO.match(clause[m.end():])
+    if not by:
+        return None
+    end = m.end() + by.end()
+    after = next((x for x in who if x[0] >= end), None)
+    if after:  # "느티나무 앞 역광 속에서 남자아이의 실루엣이"
+        return None if _PUT_THERE_KO.search(clause[end:after[0]]) or after[0] - end > 30 else after[2]
+    before = next((x for x in reversed(who) if x[1] <= m.start()), None)  # "미나가 신발장 옆에 서 있다"
+    if before and not re.search(r"[가-힣](?:고|며|면서|자)\s|(?:을|를)\s", clause[before[1]:m.start()]) and _STANDS_KO.match(clause[end:]):
+        return before[2]
+    return None
+
+
+def _whose_place(clause: str, m: re.Match[str], named: list[tuple[int, int, str]]) -> str | None:
+    """"책상 앞의 준호를 바라본다", "책상 앞에 선 준호에게": where they stand, whatever the sentence does with them."""
+    by = re.match(r"\s*(?:바로\s*)?(?:앞|옆|곁|밑|아래)(?:의|에\s*(?:선|앉은|서\s*있는|앉아\s*있는|기대어?\s*선))\s+", clause[m.end():])
+    return next((k for s, _e, k in named if by and s == m.end() + by.end()), None)
+
+
+def _by_english(clause: str, m: re.Match[str], who: list[tuple[int, int, str]]) -> str | None:
+    before = next((x for x in reversed(who) if x[1] <= m.start()), None)
+    if before and _BY_AFTER_EN.match(clause[before[1]:m.start()]):
+        return before[2]
+    after = next((x for x in who if x[0] >= m.end()), None)
+    if after and _BY_FIRST_EN.search(clause[:m.start()]) and re.match(r"^(?:,)?\s+(?:(?:stands?|waits?|sits?|is)\s+)?(?:the\s+)?(?:[\w-]+\s+)?$", clause[m.end():after[0]]):
+        return after[2]
+    return None
+
+
 # --- one shot ------------------------------------------------------------------------------------------------------------
 
 
@@ -452,6 +515,94 @@ def _with_door(staged: dict[str, Any], index: int, position: str) -> dict[str, A
     return {**staged, "events": [{**e, AT_CUT: True} if i == index else e for i, e in enumerate(staged["events"])]}
 
 
+# Where a thing was kept, at the end of its name in English and before it in Korean: "Narin's smartphone kept in her pocket".
+_KEPT_EN = re.compile(
+    r"[\s,]+(?:(?:kept|tucked|stored|stowed|stashed|stuffed|slipped|carried|hidden|held|placed|left|lying|resting|sitting)\s+(?:\w+\s+)?"
+    r"(?:in|inside|into|on|under|beneath|beside|by|near|next to|between|at)\b[^,;()]*|"
+    r"(?:in|inside)\s+(?:his|her|their|the|a)\s+(?:[\w'’-]+\s+){0,3}(?:pocket|bag|backpack|purse|handbag|drawer|hand)s?)\s*\.?$", re.I)
+_KEPT_KO = re.compile(
+    r"^(?:[^\s,]+\s+){0,3}?[^\s,]+에\s+(?:넣어\s*(?:둔|놓은)|넣은|들어\s*있는|놓아\s*둔|놓인|놓여\s*있는|꽂아\s*둔|꽂힌|숨겨\s*둔|숨긴|보관(?:한|된|하는)|둔)\s+|"
+    r"^(?:[^\s,]+\s+){0,2}?(?:[^\s,]*(?:주머니|호주머니|가방|배낭|서랍|손))\s*(?:속|안)(?:의|에\s*있는)?\s+")
+
+
+def plain_name(description: Any) -> str:
+    """A thing's name without where it was kept: the phone "kept in her pocket" is in her hand now, and the request asked for
+    both. What somebody wears keeps its words ("worn on her shoulder")."""
+    text = str(description or "").strip()
+    bare = _KEPT_EN.sub("", _KEPT_KO.sub("", text)).strip(" ,")
+    return bare if len(bare) > 1 else text
+
+
+def _in_a_hand(graphs: dict[str, Any]) -> set[str]:
+    """The things somebody has in a hand at some moment of some scene: where they were kept is not their name."""
+    out: set[str] = set()
+    for entry in graphs.values():
+        graph = (entry or {}).get("graph") if isinstance(entry, dict) else None
+        if not graph or entry.get("error"):
+            continue
+        try:
+            states = sg.walk(graph)[0]  # the last one is how the scene ends
+        except Exception:  # noqa: BLE001 - that scene is left as it is
+            continue
+        out |= {pid for state in states for pid, p in ((state or {}).get("props") or {}).items()
+                if p.get("holder") and (p.get("carry") or "hand") == "hand"}
+    return out
+
+
+def _renamed(graph: dict[str, Any], held: set[str]) -> dict[str, Any]:
+    """The graph with ``plain_name`` for the things in ``held``, in staging's entry and in the verified one its readers walk
+    from; the graph itself when no name says where its thing was kept."""
+    def props(entry: Any) -> Any:
+        mine = entry.get("props") if isinstance(entry, dict) else None
+        if not isinstance(mine, dict):
+            return entry
+        new = {k: {**p, "description": plain_name(p["description"])} if k in held and isinstance(p, dict) and p.get("description")
+               and plain_name(p["description"]) != p["description"] else p for k, p in mine.items()}
+        return {**entry, "props": new} if new != mine else entry
+
+    def listed(entry: Any) -> Any:
+        mine = entry.get("props") if isinstance(entry, dict) else None
+        if not isinstance(mine, list):
+            return props(entry)
+        new = [{**p, "description": plain_name(p["description"])} if isinstance(p, dict) and p.get("prop_id") in held and p.get("description")
+               else p for p in mine]
+        return {**entry, "props": new} if new != mine else entry
+
+    out = graph
+    scene = sg._scene(graph)
+    for key in ("entry_state", "entry"):
+        if isinstance(scene.get(key), dict) and (new := listed(scene[key])) is not scene[key]:
+            scene = {**scene, key: new}
+    if scene is not sg._scene(graph):
+        out = {**out, "scene": scene}
+    for key, stamp in graph.items():
+        reader = stamp.get("reader") if isinstance(stamp, dict) else None
+        if isinstance(reader, dict) and (new := props(reader.get("entry"))) is not reader.get("entry"):
+            out = {**out, key: {**stamp, "reader": {**reader, "entry": new}}}
+    return out
+
+
+# A close-up of something that is nobody's face: the words name a part of somebody, or of a thing, and no face at all.
+_A_FACE = re.compile(r"얼굴|표정|눈(?:빛|매|가|동자|썹|꺼풀|물|을|이|은|망울|길)|시선|응시|미간|이마|입(?:술|가|꼬리|을|이|매)|미소|뺨|볼(?:이|을|에|우물)|옆모습|앞모습|뒷모습|모습|상체|상반신|전신|바스트|"
+                     r"\b(?:faces?|eyes?|eyebrows?|brows?|gaz\w+|star(?:e|es|ing)|looks?|looking|expression\w*|lips?|mouth|smil\w+|frown\w*|cheeks?|forehead|tears?|portrait|"
+                     r"profile|head|bust|upper body|torso|shoulders?)\b", re.I)
+_A_PART = re.compile(r"발(?:이|을|등|끝|목|뒤꿈치|자국|로|과|은|에)|신발(?!장)|운동화|구두|부츠|슬리퍼|손(?:이|을|가락|끝|목|잡이|바닥|등|과|은|에|으로)|바닥|문턱|문틈|하단|밑단|소매|화면만|"
+                     r"\b(?:shoes?|boots?|sneakers?|heels?|foot|feet|toes?|hands?|fingers?|fingertips?|wrists?|sleeves?|hem|floor|threshold|handle|doorknob|knob|gap|keyhole|insert(?: shot)?)\b", re.I)
+
+
+def on_a_detail(shot: dict[str, Any], staged: dict[str, Any], state: dict[str, Any]) -> bool:
+    """Whether the words have a close-up of a thing or of a part of somebody (shoes at a threshold, a hand on a handle): the
+    camera looks at nobody, the words name such a part, and no face is named anywhere in the shot's first picture or acting.
+    The size alone asked for a face that "fills most of the frame" in a picture of a door's lower edge."""
+    camera = staged.get("camera") or {}
+    toward = camera.get("toward")
+    if str(camera.get("size") or "").upper() not in ("CU", "ECU") or not toward or toward in (state.get("characters") or {}):
+        return False
+    words = "\n".join([*(str(shot.get(f) or "") for f in ("entry_state", "composition", "focus")),
+                       *(str(a.get("instruction") or "") for a in shot.get("acting") or [] if isinstance(a, dict))])
+    return bool(_A_PART.search(words)) and not _A_FACE.search(words)
+
+
 def _door_at(graph: dict[str, Any], shots: list[dict[str, Any]], index: int, door: str) -> str | None:
     """Where the walk of these shots has the door at the start of one of them (None: they cannot be walked)."""
     try:
@@ -461,18 +612,29 @@ def _door_at(graph: dict[str, Any], shots: list[dict[str, Any]], index: int, doo
     return str((state.get("openings") or {}).get(door) or "")
 
 
+def _is_agreed(direction_doc: dict[str, Any]) -> bool:
+    """Whether ``agreed`` made this copy. The record stored on a checked Direction (``summary``, with its schema) is not that:
+    read as if it were, every Direction checked since would have been drawn as staged, against its own words."""
+    made = direction_doc.get("shotAgreement")
+    return isinstance(made, dict) and "schema" not in made
+
+
 def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | None = None) -> dict[str, Any] | None:
     """The loaded Direction whose scene graphs say what its words say (a copy along the changed path; never stored), with
     ``shotAgreement``: ``{shot_id: [what was changed]}``. The document itself when they agree already, and for a Direction
     whose staging is not its own (``graph_is_current``)."""
-    if not isinstance(direction_doc, dict) or "shotAgreement" in direction_doc or not sg.graph_is_current(direction_doc):
+    if not isinstance(direction_doc, dict) or _is_agreed(direction_doc) or not sg.graph_is_current(direction_doc):
         return direction_doc
     record: dict[str, list[dict[str, Any]]] = {}
     graphs = dict(direction_doc.get("sceneGraphs") or {})
+    held, renamed = _in_a_hand(graphs), False
     for key, entry in graphs.items():
         graph = (entry or {}).get("graph")
         if not graph or entry.get("error"):
             continue
+        if (named := _renamed(graph, held)) is not graph:
+            graphs[key] = entry = {**entry, "graph": named}
+            graph, renamed = named, True
         shots = list(sg._scene(graph).get("shots") or [])
         try:
             states = sg.walk(graph)[0]
@@ -497,18 +659,23 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
                 # the words lay down what staging has in a hand: the picture, its check and the clip's first frame then agree
                 new = _with_laid(new, laid)
                 changes = [*changes, *({"what": "laid_down", "item": pid, "from": who} for pid, who in laid)]
+            if on_a_detail(shot, staged, state):
+                new = {**new, "camera": {**(staged.get("camera") or {}), DETAIL: True}}
+                changes = [*changes, {"what": "on_a_detail"}]
             if changes:
                 record[shot_id], touched = changes, True
             new_shots.append(new)
         if touched:
             graphs[key] = {**entry, "graph": {**graph, "scene": {**sg._scene(graph), "shots": new_shots}}}
-    return {**direction_doc, "sceneGraphs": graphs, "shotAgreement": record} if record else direction_doc
+    return {**direction_doc, "sceneGraphs": graphs, "shotAgreement": record} if record or renamed else direction_doc
 
 
 def loaded(direction_doc: dict[str, Any] | None, storyboard_doc: dict[str, Any] | None,
            said_names: dict[str, str] | None) -> dict[str, Any] | None:
-    """The Direction every step after Step 4 reads: a person's edits of the shown words, then ``agreed``."""
-    return agreed(rc4_frame_words.with_edits(direction_doc, storyboard_doc), said_names)
+    """The Direction every step after Step 4 reads: a person's edits of the shown words, then ``agreed``, with the names the
+    words use (``SAID_NAMES``, for the place plan's camera; never stored)."""
+    made = agreed(rc4_frame_words.with_edits(direction_doc, storyboard_doc), said_names)
+    return {**made, SAID_NAMES: said_names} if isinstance(made, dict) and said_names else made
 
 
 def enabled(settings: Any) -> bool:

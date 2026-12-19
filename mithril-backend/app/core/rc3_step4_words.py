@@ -114,6 +114,12 @@ def _names(record: dict[str, Any]) -> list[tuple[str, str]]:
 _SCREEN = re.compile(r"(?:화면|프레임)(?:의)?\s*(왼쪽|오른쪽)|\b(?:on|at) the (left|right)(?: side)? of the (?:frame|screen|picture)\b", re.I)
 
 
+# A side said right before the thing: "오른쪽 느티나무 앞", "오른편의 낡은 벤치". Not the left of somebody ("나린의 왼쪽 침대").
+_BESIDE_KO = re.compile(r"(?<![가-힣]의 )(?<![가-힣])(왼쪽|왼편|좌측|오른쪽|오른편|우측)(?:의|에|에는|에\s*있는)?\s+(?!벽|손|발|팔|어깨|다리|무릎|뺨|볼|귀|눈)"
+                        r"(?:[가-힣]+(?:은|는|인|한|된|진|린|른|큰|운|의)\s+)?$")
+_KO_SIDES = {"왼쪽": "left", "왼편": "left", "좌측": "left", "오른쪽": "right", "오른편": "right", "우측": "right"}
+
+
 def _wall_side(m: re.Match[str]) -> str:
     return {"왼쪽": "left", "오른쪽": "right"}.get(m.group(1) or "", (m.group(2) or "").lower())
 
@@ -138,9 +144,13 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
             rest = rest[:m.start()] + " " * (m.end() - m.start()) + rest[m.end():]
             sides = [x for x in _SCREEN.finditer(part) if x.start() < m.start()]
             side = None
-            if sides and not re.match(r"[^\s]*\s*(?:틈\s*)?너머", part[m.end():]):  # "beyond the door": not where the door is
-                word = (sides[-1].group(1) or sides[-1].group(2) or "").lower()
-                side = {"왼쪽": "left", "오른쪽": "right"}.get(word, word)
+            beside = _BESIDE_KO.search(part[:m.start()])
+            if (sides or beside) and not re.match(r"[^\s]*\s*(?:틈\s*)?너머", part[m.end():]):  # "beyond the door": not where the door is
+                if beside and (not sides or beside.start() >= sides[-1].end()):  # the nearer of two sides is the thing's
+                    side = _KO_SIDES[beside.group(1)]
+                else:
+                    word = (sides[-1].group(1) or sides[-1].group(2) or "").lower()
+                    side = {"왼쪽": "left", "오른쪽": "right"}.get(word, word)
             if not side and walls and (wall := list(_WALL.finditer(part[:m.start()]))):
                 side = _wall_side(wall[-1])
             known = out.setdefault(key, {"side": None, "first": first and not _LIT.match(part[m.end():])})

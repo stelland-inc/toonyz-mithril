@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_step4_words, rc3_world_guide, rc4_background
+from app.core import rc3_step4_words, rc3_world_guide, rc4_background, rc4_shot_agreement
 from app.core import rc3_world_model as wm
 from app.core.rc3_handoff_carry import SIDE
 
@@ -70,6 +70,8 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
         shot = rc3_step4_words.shot_of(direction_doc, shot_id)
         inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
                   "named": rc3_step4_words.named(shot, record), **rc3_step4_words.camera_hints(shot)}
+        if names := direction_doc.get(rc4_shot_agreement.SAID_NAMES):
+            inputs["stands"] = rc4_shot_agreement.stands_by(shot, record, rc4_shot_agreement.people_of(direction_doc, shot_id, names))
     limit = pitch_limit(inputs)
     plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
                         **({"back_to": back_to} if back_to else {}))

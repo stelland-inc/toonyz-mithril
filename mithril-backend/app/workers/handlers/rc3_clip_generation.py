@@ -1077,7 +1077,7 @@ async def _generate_in(
     if rc4_shot_agreement.enabled(settings):
         shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
         direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
-        unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names)
+        unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names, whole=True)
     if settings.rc3_place_plan_enabled:
         # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
         direction_doc = rc3_camera_side.with_stands(direction_doc)

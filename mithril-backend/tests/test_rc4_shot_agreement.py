@@ -536,3 +536,237 @@ def test_other_words_for_the_same_thing_are_known():
     names = ["나린의 핸드폰", "a smartphone, ringing"]
     assert ag.laid_down("베개 옆에 휴대폰이 놓여 있다.", names) and ag.laid_down("Her phone buzzes on the nightstand.", names)
     assert not ag.laid_down("베개 옆에 편지가 놓여 있다.", names) and not ag.laid_down("휴대폰이 놓여 있다.", [])
+
+
+# --- a request that said two things (five shots of 2026-12-20) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("field,words,who", [
+    # over somebody's shoulder, where the camera's own place is told
+    ("composition", "준호의 어깨 너머 미디엄 클로즈업. 미나가 문을 바라본다.", JUN),
+    ("camera_movement", "문밖 준호의 왼쪽 어깨 너머 약간 높은 위치에 카메라를 고정한다.", JUN),
+    ("camera_movement", "준호의 오른쪽 어깨 너머로 미나를 잡았다가 천천히 다가간다.", JUN),
+    ("composition", "Medium close-up over Jun's shoulder, with Mina facing us.", JUN),
+    ("composition", "Over Jun's left shoulder, Mina stands in the doorway.", JUN),
+    ("camera_movement", "The camera holds over the shoulder of Jun.", JUN),
+    ("camera_movement", "Locked off, shooting past the door over Jun's right shoulder.", JUN),
+    # their back is in the picture
+    ("composition", "화면 왼쪽 앞에 준호의 어깨와 뒷머리가 걸리고, 중앙에 미나의 얼굴이 놓인다.", JUN),
+    ("entry_state", "복도 끝으로 멀어지는 준호의 뒷모습이 보인다.", JUN),
+    ("entry_state", "미나가 카메라를 등지고 창밖을 보고 있다.", MINA),
+    ("entry_state", "카메라를 등진 미나가 창가에 서 있다.", MINA),
+    ("focus", "미나의 눈동자에 초점을 맞추고, 전경의 준호 어깨와 뒷머리는 부드럽게 흐린다.", JUN),
+    ("camera_movement", "미나의 등 뒤에서 천천히 따라간다.", MINA),
+    ("composition", "The back of Jun's head fills the left foreground; Mina's face is in the centre.", JUN),
+    ("composition", "Jun's broad back is in the left foreground, out of focus.", JUN),
+    ("entry_state", "Mina stands at the window with her back to the camera.", MINA),
+    ("composition", "Wide shot of Mina from behind as she faces the sea.", MINA),
+    ("entry_state", "Jun, seen from behind, waits at the door.", JUN),
+    ("camera_movement", "The camera follows Mina from behind.", MINA),
+    # ... and nobody is, where the words only look or sound like it
+    ("composition", "준호가 앞으로 다가와 미나를 끌어안자 준호의 어깨 너머로 미나의 굳은 얼굴이 드러난다.", None),
+    ("camera_movement", "미나의 얼굴에서 시작해 뒤로 이동하며 준호의 어깨 너머로 옮겨 간다.", None),
+    ("entry_state", "미나가 준호의 뒷모습을 바라보고 있다.", None),
+    ("entry_state", "미나가 준호의 어깨 너머로 문을 바라본다.", None),
+    ("entry_state", "준호가 미나의 뒷머리를 쓰다듬는다.", None),
+    ("composition", "화면 앞쪽에서 미나가 준호의 등을 힘껏 밀어낸다.", None),
+    ("entry_state", "햇살을 등지고 미나가 서 있다.", None),
+    ("entry_state", "창문을 등진 준호가 웃고 있다.", None),
+    ("composition", "준호의 어깨와 뒷머리가 화면 앞에 걸리고, 거울에 준호의 얼굴이 또렷하게 비친다.", None),
+    ("entry_state", "Mina looks over Jun's shoulder at the door.", None),
+    ("entry_state", "Jun hugs Mina from behind.", None),
+    ("entry_state", "Mina strokes the back of Jun's head.", None),
+    ("entry_state", "Mina steps back from Jun's back door.", None),
+    ("composition", "Mina and Jun face each other, and then the camera moves over Jun's shoulder.", None),
+    ("composition", "Over Jun's shoulder we see the door; Jun's face is turned to us.", None),
+    ("entry_state", "Mina's back aches as she sits down.", None),
+])
+def test_whom_the_first_picture_sees_from_behind(field, words, who):
+    said = {"entry_state": "", **{field: words}}
+    doc = two({**told("SH1", entry="미나와 준호가 서 있다."), **said}, BOTH)
+    people = ag.people_of(doc, "SH1", KO)
+    assert list(rc4_unseen_face.from_behind(doc["direction"]["shots"][0], people)) == ([who] if who else [])
+
+
+def test_somebody_seen_from_behind_gets_no_face_in_the_request_and_the_check_asks():
+    doc = two(told("SH1", entry="미나가 문 앞에 서 있다.", composition="준호의 어깨 너머 미디엄 클로즈업. 화면 왼쪽에 준호의 뒷머리가 걸린다."), BOTH)
+    found = rc4_unseen_face.hidden(doc, "SH1", KO)
+    assert found[JUN]["behind"] and MINA not in found
+    assert "SEEN FROM BEHIND" in rc4_unseen_face.block(found) and "MUST STAY UNSEEN" not in rc4_unseen_face.block(found)
+    spec = {"visibleCast": [{"entityId": MINA}, {"entityId": JUN}]}
+    turned = rc4_unseen_face.turned_away(spec, found)["visibleCast"]
+    assert turned == [{"entityId": MINA}, {"entityId": JUN, "fromBehind": True, "faceHidden": True}]
+    assert rc4_unseen_face.turned_away(spec, {}) is spec
+    asked = rc4_unseen_face.questions(found, {MINA, JUN})
+    assert len(asked) == 1 and "from behind" in asked[0]["correction"]
+    both = rc4_unseen_face.block({**found, MINA: {"name": "Mina", "words": "역광"}})
+    assert "MUST STAY UNSEEN" in both and "SEEN FROM BEHIND" in both
+
+
+@pytest.mark.parametrize("acted", ["준호가 몸을 돌려 환하게 웃는다.", "Jun turns around.", "준호의 얼굴이 굳는다."])
+def test_in_a_clip_somebody_who_turns_round_has_a_face_again(acted):
+    doc = two(told("SH1", entry="미나가 서 있다.", composition="준호의 어깨 너머 미디엄 샷.", acting=[(JUN, acted)]), BOTH)
+    assert JUN in rc4_unseen_face.hidden(doc, "SH1", KO)
+    assert JUN not in rc4_unseen_face.hidden(doc, "SH1", KO, whole=True)
+
+
+def test_from_behind_is_this_picture_s_only():
+    doc = two(told("SH1", entry="미나가 서 있다.", composition="준호의 어깨 너머 미디엄 샷."), BOTH)
+    assert JUN not in rc4_unseen_face.hidden(doc, "SH2", KO)
+
+
+@pytest.mark.parametrize("said,name", [
+    ("Mina's phone kept in her pocket", "Mina's phone"),
+    ("a brass key tucked inside his coat", "a brass key"),
+    ("Mina's letter, hidden under the pillow", "Mina's letter"),
+    ("a phone in her bag", "a phone"),
+    ("the old lantern lying on the floor", "the old lantern"),
+    ("미나의 주머니에 넣어 둔 휴대폰", "휴대폰"),
+    ("베개 옆에 놓인 미나의 휴대폰", "미나의 휴대폰"),
+    ("가방 속 편지", "편지"),
+    ("Mina's school bag worn on her shoulder", "Mina's school bag worn on her shoulder"),
+    ("a lantern with a light inside it", "a lantern with a light inside it"),
+    ("a letter in blue ink", "a letter in blue ink"),
+    ("a photo of a man in a hat", "a photo of a man in a hat"),
+    ("a left glove", "a left glove"),
+    ("손잡이가 달린 랜턴", "손잡이가 달린 랜턴"),
+    ("손전등", "손전등"),
+])
+def test_a_thing_is_not_called_by_where_it_was_kept(said, name):
+    assert ag.plain_name(said) == name
+
+
+def kept(events=()):
+    phone = {"prop_id": "I_PHONE", "description": "Mina's phone kept in her pocket", "holder": MINA, "carry": "pocket", "zone": None,
+             "contained_in": None, "condition": ""}
+    bag = {**phone, "prop_id": "P_BAG", "description": "Mina's bag worn on her shoulder", "carry": "worn"}
+    g = graph("S1", [named(MINA)], [shot("SH1", list(events), in_frame=BOTH[:1]), shot("SH2", [], in_frame=BOTH[:1])], props=[phone, bag])
+    return document([told("SH1", entry="미나가 서 있다."), told("SH2", entry="미나가 휴대폰을 들고 있다.")], {"S1": g})
+
+
+def test_once_taken_out_a_thing_is_not_kept_in_the_pocket_any_more():
+    doc = kept([ev("pick_up", MINA, target="I_PHONE", carry="hand")])
+    before = copy.deepcopy(doc)
+    made = ag.agreed(doc, KO)
+    props = sg.walk(made["sceneGraphs"]["S1"]["graph"])[0][1]["props"]
+    assert props["I_PHONE"]["carry"] == "hand" and props["I_PHONE"]["description"] == "Mina's phone"
+    assert props["P_BAG"]["description"] == "Mina's bag worn on her shoulder"
+    assert doc == before  # what is stored never changes
+    spec = rc3_state_v2.shot_spec_v2(made, "SH2")
+    assert {p["description"] for p in spec["props"]} == {"Mina's phone", "Mina's bag worn on her shoulder"}
+
+
+def test_a_thing_that_stays_in_the_pocket_keeps_its_words():
+    doc = kept()
+    assert ag.agreed(doc, KO) is doc
+
+
+def test_a_scene_with_findings_of_its_own_is_read_as_well():
+    """The walk's findings were taken for one more state: every clip of such a scene failed (the switch matrix, 2026-12-20)."""
+    from tests.contracts.switch_matrix import episode
+
+    doc = episode.direction_doc()
+    graphs = [e["graph"] for e in doc["sceneGraphs"].values()]
+    assert any(sg.walk(g)[1] for g in graphs)
+    assert ag.agreed(doc, KO)["sceneGraphs"].keys() == doc["sceneGraphs"].keys()
+
+
+def closeup(size="CU", toward="obj_door", **words):
+    g = graph("S1", [named(MINA)], [shot("SH1", [], in_frame=BOTH[:1]), shot("SH2", [], in_frame=BOTH[:1])],
+              openings=[{"opening_id": "obj_door", "state": "open"}])
+    first = g["scene"]["shots"][0] if "scene" in g else g["shots"][0]
+    first["camera"] = {**(first.get("camera") or {}), "size": size, "toward": toward}
+    return document([told("SH1", **words), told("SH2", entry="미나가 서 있다.")], {"S1": g})
+
+
+@pytest.mark.parametrize("extra,words,detail", [
+    ({}, {"entry": "바닥 높이에서 본 문 하단과 문턱. 미나의 운동화가 뒤로 물러난다."}, True),
+    ({}, {"entry": "Floor-level view of the threshold; Mina's sneakers slide back."}, True),
+    ({}, {"entry": "Mina's hand rests on the door handle."}, True),
+    ({}, {"entry": "미나의 손이 문손잡이를 쥔다.", "acting": [(MINA, "손가락에 힘을 준다.")]}, True),
+    ({}, {"entry": "미나의 손이 문손잡이를 쥔다.", "focus": "긴장한 미나의 눈빛"}, False),
+    ({}, {"entry": "Mina grips the handle, her eyes wide."}, False),
+    ({}, {"entry": "미나가 문 앞에 서 있다."}, False),  # nothing says what the close-up is of
+    ({"toward": MINA}, {"entry": "미나의 손이 문손잡이를 쥔다."}, False),
+    ({"size": "MCU"}, {"entry": "미나의 손이 문손잡이를 쥔다."}, False),
+])
+def test_a_close_up_of_a_part_or_a_thing_asks_for_no_face(extra, words, detail):
+    from app.core import rc3_frame_prompt
+
+    doc = ag.agreed(closeup(**extra, **words), KO)
+    spec = rc3_state_v2.shot_spec_v2(doc, "SH1")
+    assert spec["framing"].get("detail", False) is detail and rc3_frame_prompt.on_a_detail(spec) is detail
+
+
+def test_the_check_stored_on_a_direction_does_not_switch_the_agreement_off():
+    doc = two(told("SH1", entry="미나와 준호가 서 있다.", composition="화면 오른쪽에 미나가 서고, 왼쪽에 준호가 선다."), BOTH)
+    fresh = ag.agreed(doc, KO)
+    stored = {**doc, "shotAgreement": ag.summary(doc, KO)}
+    assert framed(ag.agreed(stored, KO)) == framed(fresh) == {MINA: ("right", "mid"), JUN: ("left", "mid")}
+    assert ag.agreed(fresh, KO) is fresh  # made once
+
+
+# --- where the words have somebody stand -----------------------------------------------------------------------------
+
+PLACE = {"objects": [{"objectId": "tree", "label": "Old Oak Tree", "labelKo": "늙은 참나무"},
+                     {"objectId": "fence", "label": "Low Wooden Fence", "labelKo": "낮은 나무 울타리"},
+                     {"objectId": "desk", "label": "Desk", "labelKo": "책상"}],
+         "openings": [{"openingId": "gate", "kind": "door", "label": "Front Door", "labelKo": "현관문"}]}
+
+
+@pytest.mark.parametrize("words,stands", [
+    ("낮은 나무 울타리 옆에 미나가 서 있다.", {MINA: "fence"}),
+    ("미나가 낮은 나무 울타리 옆에 서 있다.", {MINA: "fence"}),
+    ("참나무 앞 역광 속에서 준호의 실루엣이 흔들린다.", {JUN: "tree"}),
+    ("미나가 책상 앞에 앉아 있고, 참나무 아래 준호가 기대어 있다.", {MINA: "desk", JUN: "tree"}),
+    ("책상 옆에 놓인 랜턴을 미나가 바라본다.", {}),
+    ("미나가 책상 앞의 준호를 바라본다.", {JUN: "desk"}),
+    ("미나가 책상을 바라본다.", {}),
+    ("현관문 앞에 미나가 서 있다.", {}),  # a door has two sides: staging says which
+    ("Mina stands beside the low wooden fence.", {MINA: "fence"}),
+    ("In front of the old oak tree, Jun waits.", {JUN: "tree"}),
+    ("Jun's silhouette shimmers in front of the old oak tree.", {JUN: "tree"}),
+    ("Mina sits at her desk.", {}),
+    ("Mina looks at the lantern beside the desk.", {}),
+    ("Mina runs past and Jun leans against the old oak tree.", {JUN: "tree"}),
+    ("Mina stands by the front door.", {}),
+])
+def test_beside_what_the_words_have_somebody_stand(words, stands):
+    people = ag.people_of(two(told("SH1", entry="미나와 준호가 서 있다."), BOTH), "SH1", KO)
+    assert ag.stands_by({"entry_state": words}, PLACE, people) == stands
+    assert ag.stands_by({"entry_state": "", "composition": words}, PLACE, people) == stands
+
+
+def test_the_first_words_win_over_the_framing():
+    people = ag.people_of(two(told("SH1", entry="미나와 준호가 서 있다."), BOTH), "SH1", KO)
+    assert ag.stands_by({"entry_state": "미나가 책상 옆에 서 있다.", "composition": "참나무 앞에 미나가 서 있다."}, PLACE, people) == {MINA: "desk"}
+    assert ag.stands_by(None, PLACE, people) == {}
+
+
+def test_the_loaded_direction_carries_the_names_its_words_use_and_stores_nothing():
+    doc = two(told("SH1", entry="미나와 준호가 서 있다."), BOTH)
+    before = copy.deepcopy(doc)
+    assert ag.loaded(doc, None, KO)[ag.SAID_NAMES] == KO and doc == before
+    assert ag.SAID_NAMES not in (ag.loaded(doc, None, {}) or {})
+
+
+@pytest.mark.parametrize("words,who", [
+    ("미나의 얼굴에 초점을 맞춘다.", {MINA}),
+    ("휴대폰을 든 미나의 얼굴과 팔을 또렷이 담는다.", {MINA}),
+    ("Focus on Mina's eyes.", {MINA}),
+    ("Jun and the door behind Mina stay sharp.", set()),
+    ("미나의 어깨 너머로 준호의 얼굴이 보인다.", {JUN}),
+    ("미나의 손에 초점을 맞춘다.", set()),
+])
+def test_whose_face_the_words_show(words, who):
+    people = ag.people_of(two(told("SH1", entry="미나와 준호가 서 있다."), BOTH), "SH1", KO)
+    assert rc4_unseen_face.face_named({"focus": words}, people) == who
+
+
+def test_whose_face_the_words_show_is_never_turned_away():
+    from app.core import rc3_frame_prompt as fp
+
+    spec = {"visibleCast": [{"entityId": MINA}, {"entityId": JUN}]}
+    made = rc4_unseen_face.turned_away(spec, {JUN: {"words": "역광", "name": "준호"}}, {MINA, JUN})["visibleCast"]
+    assert made == [{"entityId": MINA, "faceShown": True}, {"entityId": JUN}]  # a face that must stay unseen stays so
+    assert "faceShown" in open(fp.__file__, encoding="utf-8").read()

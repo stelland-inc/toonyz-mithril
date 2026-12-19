@@ -36,8 +36,11 @@ def test_a_wall_hides_and_a_person_in_front_hides_and_both_are_said(monkeypatch)
     cam, (x, y) = plan["camera"], wm._centre(window)
     in_the_way = {**plan["placed"]["NURSE"], "top": 2.4,  # somebody tall, halfway between the camera and the window
                   "x": (cam["x"] + x) / 2, "y": (cam["y"] + y) / 2}
-    hidden = rc4_background.shown(record, {**plan, "placed": {"X": in_the_way}}, window)
+    hidden = rc4_background.shown(record, {**plan, "placed": {"NURSE": in_the_way}}, window)
     assert hidden["behind"] == ["Ida"] and hidden["clear"] < rc4_background.shown(record, {**plan, "placed": {}}, window)["clear"]
+    # somebody who stands there and is not in this picture yet hides nothing of it
+    later = {**plan, "placed": {"LATER": in_the_way}}
+    assert rc4_background.shown(record, later, window)["behind"] == []
     everything = [rc4_background.shown(record, plan, o) for o in record["objects"]]
     alone = {**plan, "placed": {}}
     without = [rc4_background.shown(record, alone, o) for o in record["objects"]]

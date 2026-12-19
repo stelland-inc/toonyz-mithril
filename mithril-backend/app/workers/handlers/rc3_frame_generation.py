@@ -192,12 +192,15 @@ async def process_rc3_frame(job_id: str) -> dict:
         if frame is None:
             return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
         unseen_faces: dict[str, dict[str, str]] = {}
+        faces_named: set[str] = set()
         if rc4_shot_agreement.enabled(settings):
             # One truth per shot: the words on the storyboard page, and staging where it differs from them. The run is read
             # without a fallback, as below: without its names nothing could be followed, and a wrong picture is paid for.
             shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
             direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
             unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names)
+            faces_named = rc4_unseen_face.face_named(rc3_step4_words.shot_of(direction_doc, shot_id),
+                                                     rc4_shot_agreement.people_of(direction_doc, shot_id, shot_names))
         if settings.rc3_place_plan_enabled:
             # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
             direction_doc = rc3_camera_side.with_stands(direction_doc)
@@ -457,7 +460,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             if settings.rc3_place_plan_enabled:  # an object in a hand only where the Direction has it
                 not_held = [str(p.get("description") or "") for p in rc3_step4_words.unnamed_items(direction_doc, shot_id, shot_spec)]
                 shot_spec = rc3_step4_words.directed_spec(direction_doc, shot_id, shot_spec)
-            shot_spec = rc4_clip_story.without_later(shot_spec, comes_later)
+            shot_spec = rc4_clip_story.without_later(rc4_unseen_face.turned_away(shot_spec, unseen_faces, faces_named), comes_later)
             not_held += [i["name"] for i in comes_later["items"]]
             links = rc3_handoff_carry.item_links(shot_spec, sources) if carry else {}
             linked = set(links.values())  # by asset ID (fix pass R-8)

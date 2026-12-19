@@ -62,7 +62,9 @@ def shown(record: dict[str, Any], plan: dict[str, Any], obj: dict[str, Any], asp
     hides a part of it, ``cut``: a wall or a door's leaf does. ``through``: only what shows through this opening."""
     pose, doors = wm.pose_of(plan["camera"]), plan.get("doors") or {}
     aspect = float(aspect or plan.get("aspect") or 16 / 9)
-    people = [p for p in (plan.get("placed") or {}).values() if not p.get("lying")]
+    # only whoever this picture shows can stand in front of it: somebody who comes in later hides nothing yet
+    drawn = {str(it["id"]) for it in (plan.get("view") or {}).get("items") or [] if it.get("kind") == "person"}
+    people = [p for e, p in (plan.get("placed") or {}).items() if not p.get("lying") and (e in drawn or "view" not in plan)]
     a, b, c, d = _corners(obj)
     z = [float(v) for v in obj.get("z") or [0.0, 1.0]]
     heights = [z[0] + (z[-1] - z[0]) * k / (HEIGHTS - 1) for k in range(HEIGHTS)]
