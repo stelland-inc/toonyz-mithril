@@ -114,6 +114,10 @@ export function looksTechnical(text: string): boolean {
     /\b[A-Z][A-Za-z]*Error\b/.test(text) ||
     // An exception's class name first ("InvalidArgument: 400 …").
     /^[A-Z][a-z]+[A-Z][A-Za-z]*: /.test(text) ||
+    // The same with nothing to say: one word and "None", or only "None" ("Unknown: None", "Cancelled: None").
+    /^(?:[A-Z][A-Za-z]*: ?)?(?:None)?$/.test(text.trim()) ||
+    // A service's own status name in front ("Unavailable: 503 connection reset", "Aborted: too much contention").
+    /^(?:Aborted|Cancelled|Canceled|Conflict|Forbidden|Internal|Unauthenticated|Unauthorized|Unavailable|Unknown): /.test(text) ||
     /^[a-z]+(_[a-z]+)+$/.test(text.trim())
   );
 }
