@@ -87,6 +87,16 @@ def for_a_detail(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | N
     return _numbered(out) if items else items
 
 
+def with_effect_marks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist of a planned place's picture with the comic's drawn effects asked about too (owner, 2026-12-20: never in
+    a picture a clip opens on; the request says so, ``rc3_frame_prompt.NO_EFFECT_MARKS``). Last, so no other question moves."""
+    return [*items, {"id": f"q{len(items) + 1}", **_item(
+        "effects", HARD, "Is any comic effect mark drawn in: shake or vibration lines beside a thing, speed, impact or focus lines, or a "
+        "symbol for a feeling or a sound (an anger mark, a floating sweat drop, music notes)? Light, rays, smoke, water, tears, sparks and "
+        "power that are part of the scene are not such marks.", "no",
+        "redraw without the drawn effect marks; the thing itself stays as it is")}]
+
+
 def _people(count: int) -> str:
     return "1 person" if count == 1 else f"{count} people"
 
@@ -1062,8 +1072,8 @@ KIND_IMPACT: dict[str, tuple[str, str]] = {
     "lasting_place": (STORY, MAJOR), "ability": (STORY, MAJOR), "mouth": (STORY, MAJOR), "edge": (STORY, MAJOR),
     "story": (STORY, MAJOR), "record_outfit": (STORY, MAJOR), "record_marks": (STORY, MAJOR),
     "record_face_hidden": (STORY, MAJOR),
-    # the picture itself: lettering drawn in, a clip that cuts
-    "text": (PICTURE, MAJOR), "cut": (PICTURE, MAJOR),
+    # the picture itself: lettering or a comic's effect marks drawn in, a clip that cuts
+    "text": (PICTURE, MAJOR), "cut": (PICTURE, MAJOR), "effects": (PICTURE, MAJOR),
 }
 # A kind no table knows is a story problem of unknown weight: major, never minor (a wrong picture is never "fine").
 UNKNOWN_IMPACT = (STORY, MAJOR)

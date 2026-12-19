@@ -145,6 +145,13 @@ def turned(person: dict[str, Any], at: tuple[float, float] | None, camera: dict[
     return f"seen three-quarters from behind, facing the {side} of the frame" if angle < 155 else "seen from behind"
 
 
+# Owner, 2026-12-20: a comic draws a ringing phone with shake lines beside it; a clip opens on this picture, so the drawn
+# lines stood still in the film. The clip's movement and sound tell it. What is really there (light, smoke, power) is drawn.
+NO_EFFECT_MARKS = ("This is a frame of a film, not a comic page: what shakes, rings or moves is drawn as it is, with no shake, speed, "
+                   "impact or focus lines around it, and no symbol for a feeling or a sound. Light, smoke, water or power that is "
+                   "really in the scene is drawn.")
+
+
 def _looks(look: str | None) -> dict[str, tuple[str, str]]:
     """``{name: (look, outfit)}`` from the LOOK block."""
     out: dict[str, tuple[str, str]] = {}

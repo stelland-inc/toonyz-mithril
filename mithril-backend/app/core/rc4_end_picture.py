@@ -15,7 +15,7 @@ import hashlib
 import json
 from typing import Any
 
-from app.core import rc3_step4_words, rc4_clip_story, rc4_close_look, rc4_object_look
+from app.core import rc3_frame_prompt, rc3_step4_words, rc4_clip_story, rc4_close_look, rc4_object_look
 
 VERSION = "rc4.endpicture.v1"
 WRONG = "END_PICTURE_WRONG"
@@ -74,7 +74,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
         out.append(f"{look}\nOnly the part of a person that this framing holds is drawn.")
     if wrong:
         out.append("THE LAST TRY WAS WRONG. Put this right: " + "; ".join(wrong) + ".")
-    out.append("Nothing else has changed. One single picture: no second panel, no arrow, no lettering.")
+    out.append("Nothing else has changed. One single picture: no second panel, no arrow, no lettering. " + rc3_frame_prompt.NO_EFFECT_MARKS)
     return "\n".join(out)
 
 

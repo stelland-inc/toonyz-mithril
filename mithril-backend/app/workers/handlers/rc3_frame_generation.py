@@ -1278,6 +1278,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 sent_prompt = f"{moment}\n\n{sent_prompt}"
         if not_yet := rc4_clip_story.left_for_later(comes_later):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{not_yet}"
+        if settings.rc3_place_plan_enabled:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_frame_prompt.NO_EFFECT_MARKS}"
         if settings.rc4_close_look_enabled and (cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id)):
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc4_close_look.HANDS}"
         # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
@@ -1850,6 +1852,8 @@ async def _check_frame(
         if not items:
             await write_frame({"visualQa": None})
             return False
+        if settings.rc3_place_plan_enabled:
+            items = rc3_visual_qa.with_effect_marks(items)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:

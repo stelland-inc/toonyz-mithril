@@ -68,6 +68,7 @@ const CATEGORY_OF: Record<string, Rc3QualityCategory> = {
   mouth: "storytelling",
   timing: "storytelling",
   text: "visual",
+  effects: "visual",
   // fact check (rc4_visual_facts)
   fact_hair_colour: "character",
   fact_hair_length: "character",

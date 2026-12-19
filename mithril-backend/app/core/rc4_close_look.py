@@ -124,7 +124,7 @@ def mend_prompt(found: list[dict[str, Any]], must: list[str]) -> str:
         "the camera, the framing, the people, their faces, hair and clothes, the place, the light, the colours and the drawing style.",
         "PUT THIS RIGHT:", *(f"- {p['fix']}" for p in found),
         *(f"It must be so: {m}." for m in must), rc4_clip_story.SOLID,
-        "One single picture: no second panel, no arrow, no lettering that was not there."])
+        "One single picture: no second panel, no arrow, no shake or speed lines, no lettering that was not there."])
 
 
 def with_findings(checked: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any]:
