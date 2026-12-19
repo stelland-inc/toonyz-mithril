@@ -276,6 +276,21 @@ def test_nobodys_back_fills_the_frame_the_other_is_the_subject_of(sides, size):
     assert wm._crowds(wm.pose_of(made["camera"]), made["placed"], pair, made["placed"]["C_A"], 16 / 9) < wm.BURIED
 
 
+@pytest.mark.parametrize(("notes", "steps_back"), [([], True), (["C_B:screen"], False), (["C_A:out"], False), (["C_B:blocked"], False)])
+def test_a_step_back_never_puts_anybody_off_their_side(monkeypatch, notes, steps_back):
+    """Shot 3-2, 2026-12-20: more room in the frame was bought with Eunho left of the middle, where the words have him right."""
+    solved, crowds = wm.solve_camera, wm._crowds
+
+    def solve(*a, roomy=False, **k):
+        made = solved(*a, **k)
+        return {**made, "hfov": 71.0, "notes": notes, "roomyOne": True} if roomy else {**made, "notes": []}
+
+    monkeypatch.setattr(wm, "solve_camera", solve)
+    monkeypatch.setattr(wm, "_crowds", lambda pose, *a: crowds(pose, *a) * 0 + (0.0 if pose.get("roomyOne") else 4.0))
+    made = plan([f("C_A", "left"), f("C_B", "right")], INSIDE, record=FLAT, doors={"door": "open"})
+    assert (made["camera"]["hfov"] == 71.0) is steps_back
+
+
 # --- a foot in the gap of a half open door (shot 3-9, 2026-12-20) --------------------------------------------------------
 
 
@@ -328,6 +343,8 @@ def test_the_request_says_half_open_and_not_a_narrow_gap():
     assert fp.half_open(text, FLAT) == text
     made = _foot_in_the_door(record, {"door": "C_B"})
     line = next(x for x in fp.place_lines(record, made, set(), set()) if x.startswith("- Front Door"))
+    assert ("swung toward the camera into the corridor" if made["camera"]["room"] == "hall" else "swung away from the camera into the corridor") in line
+    assert ("taller than the hinge edge" in line) is (made["camera"]["room"] == "hall") and ("none of it comes into this room" in line) is (made["camera"]["room"] != "hall")
     assert "half open" in line and "never flat in its frame" in line and ("nearer to" if made["camera"]["room"] == "hall" else "farther from") + " the camera" in line and "narrow" not in line
 
 
@@ -458,7 +475,7 @@ def test_the_request_and_the_check_say_small_and_well_behind():
         "area": .03, "u0": .4, "u1": .6, "uc": .5, "v0": .5, "v1": .65, "depth": box(made, "C_B")["depth"] * 4 + 3}}
     made["view"]["items"] = [x for x in made["view"]["items"] if x["id"] == "C_B"] + [bench]
     line = next(x for x in fp.place_lines(MEADOW, made, set(), set()) if x.startswith("- Bench"))
-    assert "small, about" in line and "m from the camera and well behind Ben" in line
+    assert "small, about" in line and "m from the camera and well behind Ben, about 20% of the picture's width" in line
     assert any("small and well behind Ben" in c["question"] for c in wm.plan_checks(MEADOW, made) if "Bench" in c["question"])
 
 
@@ -477,3 +494,50 @@ def test_nobody_is_taller_than_the_door_they_stand_at():
 
 def test_the_sketch_of_two_in_each_others_arms_says_so():
     assert wm.guide_label({"Ana": "blue"}, True).startswith(wm.guide_label({"Ana": "blue"})) and "hold each other" in wm.guide_label({"Ana": "blue"}, True)
+
+
+# --- what stands behind somebody, and a neighbour framed otherwise (shots 1-3 and 1-4, 2026-12-20) -----------------------
+
+
+def _bench_behind(x=8.0, **extra):
+    """Ben close to the camera in the middle of the meadow, and the bench straight behind him, or ``x`` along."""
+    usual = plan([f("C_B", "center")], [ANA, BEN], camera={"size": "MCU", "angle": "eye", "toward": "C_B"})
+    cam, ben = usual["camera"], usual["placed"]["C_B"]
+    long = math.hypot(ben["x"] - cam["x"], ben["y"] - cam["y"])
+    ux, uy = (ben["x"] - cam["x"]) / long, (ben["y"] - cam["y"]) / long
+    bx, by = ben["x"] + ux * 3 + uy * (x - 8.0), ben["y"] + uy * 3 - ux * (x - 8.0)
+    bench = {**MEADOW["objects"][1], "box": [bx - .15, by - .15, bx + .15, by + .15], "z": [0.2, 0.7]}
+    record = {**MEADOW, "objects": [MEADOW["objects"][0], bench]}
+    return record, plan([f("C_B", "center")], [ANA, BEN], camera={"size": "MCU", "angle": "eye", "toward": "C_B"}, record=record, **extra)
+
+
+def test_what_is_wholly_behind_somebody_is_not_drawn_and_never_brought_out():
+    record, made = _bench_behind()
+    assert made["hiddenBy"]["bench"][0] == "Ben" and made["hiddenBy"]["bench"][1] >= wm.COVERED
+    assert "- Bench: behind Ben from here, so not drawn." in fp.place_lines(record, made, set(), set())
+    assert "bench" not in {c["id"] for c in made["references"]["crops"]}
+    asked = [c for c in wm.plan_checks(record, made) if "Bench" in c["question"]]
+    assert all(c["expect"] == "no" and "out in the open" in c["question"] for c in asked)
+
+
+def test_what_stands_beside_somebody_or_is_named_by_the_direction_is_shown():
+    assert "bench" not in (_bench_behind(x=9.6)[1].get("hiddenBy") or {})
+    record, made = _bench_behind(named={"bench": {"side": "center", "first": True}})
+    assert "bench" not in (made.get("hiddenBy") or {}) and not any("so not drawn" in x and x.startswith("- Bench:") for x in fp.place_lines(record, made, set(), set()))
+
+
+def test_a_half_covered_thing_keeps_its_place_and_is_said_to_be_partly_hidden():
+    for x in (7.5, 8.5):
+        record, made = _bench_behind(x=x)
+        who, much = made["partlyBehind"]["bench"]
+        assert who == "Ben" and wm.PARTLY <= much < wm.COVERED and "hiddenBy" not in made
+        line = next(v for v in fp.place_lines(record, made, set(), set()) if v.startswith("- Bench"))
+        made["view"]["items"] = [{**i, "box": {**i["box"], "area": .03}} if i["id"] == "bench" else i for i in made["view"]["items"]]
+        assert any("right beside or partly behind Ben" in c["question"] and c["expect"] == "yes" for c in wm.plan_checks(record, made))
+        assert "partly hidden by Ben" in line and line.startswith(f"- Bench, {fp._spot(box(made, 'bench'))}")
+
+
+def test_a_measured_place_hides_nothing_this_way():
+    record, made = _bench_behind()
+    it = next(i for i in made["view"]["items"] if i["id"] == "bench")
+    assert wm.behind_somebody(record, made, it) and wm.behind_somebody({**record, "madeBy": None}, made, it) is None

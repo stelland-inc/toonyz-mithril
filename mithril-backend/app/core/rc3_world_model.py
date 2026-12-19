@@ -3022,7 +3022,9 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         if crowded >= BURIED:
             roomy = True
             again = solve(placed)
-            if again.get("solved") and _crowds(again, placed, in_frame, subject, aspect) < crowded:
+            # ... and never at the cost of where the words have somebody (shot 3-2: it had Eunho left of the middle, not right)
+            lost = {n for n in again.get("notes") or [] if str(n).endswith((":screen", ":out", ":blocked", ":behind"))} - set(camera.get("notes") or [])
+            if again.get("solved") and not lost and _crowds(again, placed, in_frame, subject, aspect) < crowded:
                 camera = again
             else:
                 roomy = False
@@ -3168,6 +3170,13 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         refs["crops"] = face_crops(record, plan)
     plan["guideColours"] = {placed[e]["name"]: GUIDE_COLOURS[i % len(GUIDE_COLOURS)]
                             for i, e in enumerate(sorted(placed)) if e in seen_people}
+    # what stands behind somebody here, but never what the Direction's framing names: that it wants shown
+    behind_them = {it["id"]: by for it in seen["items"] if it["kind"] == "object" and (by := behind_somebody(record, plan, it))}
+    if partly := {k: by for k, by in behind_them.items() if by[1] < COVERED}:
+        plan["partlyBehind"] = partly
+    if hidden := {k: by for k, by in behind_them.items() if by[1] >= COVERED and k not in (shot.get("named") or {})}:
+        plan["hiddenBy"] = hidden
+        plan["references"]["crops"] = [c for c in refs["crops"] if c["id"] not in hidden]
     plan["questions"] = asked(record, plan)
     if in_doorway(record, plan):  # the doorway is beside and behind the camera: not told as a size, not asked about
         labels = [str(o.get("label") or o["openingId"]) for o in record.get("openings") or []]
@@ -3402,6 +3411,37 @@ def far_behind(plan: dict[str, Any], it: dict[str, Any]) -> str | None:
     return " and ".join(names) or "the people"
 
 
+COVERED = 0.75  # of a thing: more than this behind somebody, and the little that would show is left out with the rest
+PARTLY = 0.2  # less than this, and they only touch
+
+
+def behind_somebody(record: dict[str, Any], plan: dict[str, Any], it: dict[str, Any]) -> tuple[str, float] | None:
+    """``(whom, how much of it)`` when a thing of the place stands behind one person of this picture. Told only which side it
+    is on, the drawing brought the bench out from behind her to show it (shot 1-3, 2026-12-20)."""
+    if not planned(record):
+        return None
+    cam, aspect, b = plan["camera"], plan.get("aspect") or 16 / 9, it["box"]
+    u0, u1, v0, v1 = max(0.0, b["u0"]), min(1.0, b["u1"]), max(0.0, b["v0"]), min(1.0, b["v1"])
+    if u1 <= u0 or v1 <= v0 or b["u1"] - b["u0"] > 0.35:  # what fills the picture's back shows at both sides of them
+        return None
+    spots = [(u0 + (u1 - u0) * (i + 0.5) / 12, v0 + (v1 - v0) * (j + 0.5) / 8) for i in range(12) for j in range(8)]
+    best: tuple[str, float] | None = None
+    for s in plan["view"]["items"]:
+        p = plan["placed"].get(s["id"]) if s["kind"] == "person" else None
+        if not p or p["lying"] or s["box"]["depth"] > b["depth"] - 0.4:
+            continue
+        at = [project(pose_of(cam), (p["x"], p["y"], p["top"] - p["height"] * down), aspect) for down in (HEAD / 2, HEAD * 1.3)]
+        if not all(at):
+            continue
+        metre = 1 / (2 * at[1][2] * math.tan(math.radians(cam["hfov"]) / 2))  # of the picture's width
+        (hu, hv), (bu, bv) = (a[:2] for a in at)
+        head, body = 0.08 * p["height"] * metre, 0.12 * p["height"] * metre  # the sketch's own figure, with hair
+        hits = sum(math.hypot(u - hu, (v - hv) / aspect) <= head or (abs(u - bu) <= body and v >= bv) for u, v in spots) / len(spots)
+        if hits >= PARTLY and (best is None or hits > best[1]):
+            best = (str(p.get("name") or s.get("label") or "somebody"), round(hits, 2))
+    return best
+
+
 def beside_a_door(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
     """``[{who, label, height, others}]``: whoever stands within 2 m of a door of this picture that is taller than they are,
     the tallest first. Their own height may be a guess; that nobody here is taller than the door is the plan's."""
@@ -3465,14 +3505,21 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
     big = sorted((it for it in seen["items"] if it["kind"] == "object" and it["id"] in marks
                   and it["room"] == seen["cameraRoom"] and it["box"]["area"] >= 0.02), key=lambda it: -it["box"]["area"])
     for it in big[:most]:
+        if hidden := (plan.get("hiddenBy") or {}).get(it["id"]):
+            out.append(ask(f"Does the {it['label']} stand out in the open, clear of {hidden[0]}?", "no",
+                           f"The {it['label']} is behind {hidden[0]} from here: never show it out in the open beside them."))
+            continue
         side = _screen_word(it["box"]["uc"])
         where = f"on the {side} of the frame" if side != "center" else "near the middle of the frame"
+        if partly := (plan.get("partlyBehind") or {}).get(it["id"]):
+            # half covered, what shows is on one side of them: which side of them, and not of the frame, is nobody's mistake
+            where = f"right beside or partly behind {partly[0]}"
         if far := far_behind(plan, it):
             where += f", small and well behind {far}"
         out.append(ask(f"Is the {it['label']} visible {where}?", "yes", f"Show the {it['label']} {where}."))
     out += [ask(f"Judged by the {door['label']} (about {door['height']:.1f} m high) and by {'the others' if door['others'] else 'the room'}, is "
                 f"{door['who']} drawn as an impossibly big person, one who would stand taller than that doorway?", "no",
-                f"Draw {door['who']} at a natural size: shorter than the {door['label']}.") for door in beside_a_door(record, plan)[:1]]
+                f"Draw {door['who']} at a natural size: shorter than the {door['label']}.") | {"unsure_ok": True} for door in beside_a_door(record, plan)[:1]]
     for how in lying_seen(record, plan):
         if how["wall"]:
             other = "right" if how["wall"] == "left" else "left"
@@ -3502,7 +3549,8 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
     names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening" or it["id"] in windows))
     # A door that stands open in the camera's room may show at the edge of a frame that holds no more than someone's face
     # and shoulders, above all when they hold it: never a second door.
-    near = [o for o in record.get("openings") or [] if not entered and o.get("kind") == "door" and cam.get("room") in (o.get("rooms") or [])
+    # So may the frame of the doorway the camera stands in, beside who stands there (shot 3-3, 2026-12-20).
+    near = [o for o in record.get("openings") or [] if o.get("kind") == "door" and cam.get("room") in (o.get("rooms") or [])
             and (plan.get("doors") or {}).get(o["openingId"], "closed") != "closed"]
     names += [n for n in dict.fromkeys(str(o.get("label") or o["openingId"]) for o in near) if n not in names]
     # A window that really shows in a doorway's gap is no extra one, however little of it is in view (``rc4_background``).

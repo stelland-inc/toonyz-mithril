@@ -879,6 +879,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         def _as_planned(doc: dict[str, Any], other_shot: str) -> bool:
             return rc3_world_model_service.drawn_as_planned(direction_doc, world["planRecord"], doc, other_shot, aspect_ratio)
 
+        otherwise: dict[str, dict[str, Any]] = {}  # drawn as planned but framed otherwise: only for the check of the background
+
+        def _goes_along(doc: dict[str, Any], other_shot: str) -> bool:
+            if not _as_planned(doc, other_shot):
+                return False
+            if rc3_world_model_service.framed_alike(world["plan"], doc):
+                return True
+            otherwise[other_shot] = doc
+            return False
+
         neighbours_sent: dict[str, Any] | None = None
         if neighbour_redraw:
             # R-2: a redraw is sent its scene neighbours for continuity (the end of the previous shot's clip or its
@@ -886,9 +896,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             # R0.4 (D9): with reference integrity on, the style anchor counts against the limit too.
             # Slice 4 (review H2): with the contract the style anchor counts too, so the request never passes the maximum
             limit = budget if integrity else provider_max - (anchors if contract_on else 0)
-            accept = _as_planned if placed_now else None
+            accept = _goes_along if placed_now else None
             if fact_gate_on:
-                accept = (lambda doc, other: _continuity_ok(doc, other) and _as_planned(doc, other)) if placed_now else _continuity_ok
+                accept = (lambda doc, other: _continuity_ok(doc, other) and _goes_along(doc, other)) if placed_now else _continuity_ok
             neighbours_sent = await rc3_neighbours.gather(
                 runs, ids[:4], direction_doc, storyboard_doc, shot_id,
                 download=download_image, room=max(0, limit - len(images)),
@@ -931,8 +941,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                     f"the previous shot {before}", shot_id,
                     "its picture did not pass the fact check, or its facts changed since"))
                 prior = None
-            if placed_now and prior and prior.get("status") == "done" and not _as_planned(prior, before):
-                prior = None  # taken from where that shot's camera no longer stands: its layout is not this place's
+            if placed_now and prior and prior.get("status") == "done" and not _goes_along(prior, before):
+                prior = None  # taken from another camera than that shot's, or framed otherwise: its layout is not this picture's
             if (
                 prior and prior.get("status") == "done" and prior.get("imageUrl") and room_left
                 and (not settings.rc3_shot_spec_enabled or _anchorable(prior))
@@ -978,6 +988,11 @@ async def process_rc3_frame(job_id: str) -> dict:
                 earlier_view = (near, neighbours_sent["images"][0])
             elif previous_shot:
                 earlier_view = (previous_shot["shotId"], images[-1])
+            elif otherwise and (before_now := rc3_storyboard.scene_neighbours(direction_doc.get("direction"), shot_id)[0]) in otherwise:
+                try:
+                    earlier_view = (before_now, await download_image(otherwise[before_now]["imageUrl"]))
+                except Exception:
+                    logger.warning(f"[RC3-FRAME] {job_id} the shot before could not be read for the check", exc_info=True)
 
         object_looks: list[dict[str, Any]] = []
         if settings.rc4_clip_joins_enabled and shot_spec:

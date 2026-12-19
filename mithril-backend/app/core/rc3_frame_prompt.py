@@ -580,10 +580,17 @@ def _leaf_behind(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any]
         math.hypot(p["x"] - cam["x"], p["y"] - cam["y"]) for p in people)
 
 
-def _half_leaf(o: dict[str, Any], room: str, edge: str, free: str) -> str:
-    """A half open door as this camera sees it: turned on its hinges, and never flat in its frame with a gap beside it."""
-    way = "nearer to" if o.get("swingInto") == room else "farther from"
-    return (f". It stands half open: from the hinges at the {edge} side of the doorway its leaf is turned about halfway, its free end, with the "
+def _half_leaf(record: dict[str, Any], o: dict[str, Any], room: str, edge: str, free: str) -> str:
+    """A half open door as this camera sees it: turned on its hinges, and never flat in its frame with a gap beside it. Which
+    way it swung is said first and as it looks: told only of its free end, it was drawn into the wrong room (3-9, 2026-12-20)."""
+    here = o.get("swingInto") == room
+    way = "nearer to" if here else "farther from"
+    into = next((wm._the(str(r["label"])) for r in record.get("rooms") or [] if r["roomId"] == o.get("swingInto") and r.get("label")), "the next room")
+    looks = (f"swung toward the camera into {into}, its whole leaf on this side of the wall and in front of the doorway's frame: the free "
+             "edge is drawn taller than the hinge edge" if here else
+             f"swung away from the camera into {into}, its whole leaf beyond the wall and behind the doorway's frame, which covers its hinge edge; "
+             "none of it comes into this room. The free edge is drawn shorter than the hinge edge: the leaf's top slants down and its bottom up toward it")
+    return (f". It stands half open, {looks}. From the hinges at the {edge} side of the doorway its leaf is turned about halfway, its free end, with the "
             f"handle, {way} the camera than its hinges, so it shows foreshortened and never flat in its frame; the way through is at the {free}")
 
 
@@ -700,8 +707,17 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                 continue
             look = str((objects.get(it["id"]) or {}).get("look") or "").rstrip(".")
             front = wm.front_words(record, objects.get(it["id"]) or {}, wm.pose_of(cam)) if it["box"]["area"] >= FRONT_AREA else ""
+            if hidden := (plan.get("hiddenBy") or {}).get(it["id"]):
+                out.append(f"- {it['label']}: behind {hidden[0]} from here, so not drawn.")
+                continue
             far = wm.far_behind(plan, it) if wm.planned(record) else None
-            far = f", small, about {max(1, round(it['box']['depth'])):.0f} m from the camera and well behind {far}" if far else ""
+            # its size in numbers: from one and the same camera "small" was a fifth of the picture and then a fifteenth (1-1, 1-4)
+            wide = it["box"]["u1"] - it["box"]["u0"]
+            far = (f", small, about {max(1, round(it['box']['depth'])):.0f} m from the camera and well behind {far}"
+                   + (f", about {max(5, round(wide * 20) * 5)}% of the picture's width" if 0 <= it["box"]["u0"] and it["box"]["u1"] <= 1 else "")) if far else ""
+            # no more than this: "only its left part shows, at her outline" had it drawn big and cut by the picture's edge
+            partly = (plan.get("partlyBehind") or {}).get(it["id"])
+            far += f", partly hidden by {partly[0]}" if partly else ""
             out.append(f"- {it['label']}, {_spot(it['box'])}{far}" + (f": {look}" if look and it["id"] not in pictured else "")
                        + (f". {wm._cap(front)}" if front else "") + ".")
         elif not entered:
@@ -724,7 +740,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                     gaps[it["id"]] = free
                 line += (". It stands open and its leaf is outside the picture: only the empty doorway shows" if it["state"] == "open" else
                          f". Hinges on the {edge}, handle on the {free}" if it["state"] != "ajar" else
-                         _half_leaf(o, seen["cameraRoom"], edge, free) if o.get("ajarAngle") else
+                         _half_leaf(record, o, seen["cameraRoom"], edge, free) if o.get("ajarAngle") else
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
             out.append(line + ".")

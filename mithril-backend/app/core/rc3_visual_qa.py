@@ -87,6 +87,40 @@ def for_a_detail(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | N
     return _numbered(out) if items else items
 
 
+HAIR_IN_VIEW_ONLY = " (judge only the hair that is in view: from behind no fringe shows)"
+IF_SEEN = " (unsure if what tells it is not in view)"
+_SOMEBODY = re.compile(r"^(?:Is|Does) (.+?)(?:'s | (?:wearing|on the|visible|holding|show|in |inside |looking|facing))")
+
+
+def for_what_shows(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The checklist of a planned place's picture asked only of what its frame shows (2026-12-20: every waist-up picture of the
+    demo was a "fail" for shoes, a fringe or a door outside it, and nobody could see the two that were wrong). Where the approved
+    record says somebody's outfit, the words once read off their sheet do not ask about it again (sneakers were "strap shoes").
+    And who must not be there is told from somebody here with the same name in theirs ("Narin", "Young Narin")."""
+    told = [str(it.get("question") or "") for it in items or []]
+    names = {m.group(1) for q in told if (m := _SOMEBODY.match(q))}
+    dressed = {q[3:].split(" wearing this: ")[0] for it, q in zip(items or [], told, strict=True) if it.get("kind") == "record_outfit" and " wearing this: " in q}
+    out = []
+    for it, question in zip(items or [], told, strict=True):
+        it, kind = {k: v for k, v in it.items() if k != "id"}, it.get("kind")
+        add = ""
+        if kind == "identity" and " wearing the costume from " in question and question[3:].split(" wearing the costume from ")[0] in dressed:
+            continue
+        if kind in ("outfit", "record_outfit") or (kind == "identity" and "wearing the costume" in question):
+            add = IN_VIEW_ONLY
+        elif kind == "record_hair" or (kind == "identity" and "'s hair " in question):
+            add = HAIR_IN_VIEW_ONLY
+        elif kind in ("opening", "side"):
+            add, it["unsure_ok"] = IF_SEEN, True
+        elif kind == "absent" and (like := sorted(n for n in names if n != (who := question[3:].removesuffix(" visible?")) and re.search(
+                rf"\b{re.escape(who)}\b", n))):
+            add = f" ({' and '.join(like)} {'is' if len(like) == 1 else 'are'} somebody else and may be there)"
+        if add and add not in question and "(unsure if" not in question:
+            it["question"] = question[:-1] + add + "?" if question.endswith("?") else question + add
+        out.append(it)
+    return _numbered(out) if items else items
+
+
 def with_effect_marks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The checklist of a planned place's picture with the comic's drawn effects asked about too (owner, 2026-12-20: never in
     a picture a clip opens on; the request says so, ``rc3_frame_prompt.NO_EFFECT_MARKS``). Last, so no other question moves."""

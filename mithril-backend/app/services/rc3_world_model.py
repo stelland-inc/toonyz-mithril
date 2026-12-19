@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import logging
+import math
 import re
 from collections import OrderedDict
 from typing import Any
@@ -243,6 +244,21 @@ def drawn_as_planned(direction_doc: dict[str, Any], record: dict[str, Any] | Non
             and abs((now["yaw"] - was["yaw"] + 180) % 360 - 180) <= TURNED_CAMERA)
 
 
+SAME_FRAMING, SAME_TURN = 1.3, 20.0  # how much wider or tighter, and how many degrees: still about the same picture
+
+
+def framed_alike(plan: dict[str, Any] | None, frame: dict[str, Any] | None) -> bool:
+    """Whether a neighbouring picture may go with a request that has its own layout sketch: only when it was taken about as
+    wide and the same way. Shot 1-4 was sent the close-up before it, and came out as that close-up, with the bench where
+    that one had it, and not as its own wider sketch (2026-12-20). What the neighbour says stays in the text."""
+    now, was = (plan or {}).get("camera") or {}, ((frame or {}).get("worldModel") or {}).get("camera") or {}
+    if not (plan or {}).get("guide") or any(not c.get(k) for c in (now, was) for k in ("distance", "hfov")) or was.get("yaw") is None:
+        return True
+    wide = [c["distance"] * math.tan(math.radians(c["hfov"]) / 2) for c in (now, was)]
+    return (now.get("room") == was.get("room") and max(wide) <= SAME_FRAMING * min(wide)
+            and abs((now["yaw"] - was["yaw"] + 180) % 360 - 180) <= SAME_TURN)
+
+
 async def camera_facts(runs: Any, project_id: str, direction_doc: dict[str, Any], script: dict[str, Any] | None,
                        facts: list[dict[str, Any]], aspect_ratio: Any) -> list[dict[str, Any]]:
     """The shots' facts with ``camera_place`` (``rc3_world_model.camera_words``) at each planned place, so the frame's
@@ -372,7 +388,7 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         # of doors (S03_SH06, 2026-12-20)
         have = plan["references"]["crops"]
         plan["references"]["crops"] = have + [c for c in wm.choose_references(record, plan["camera"], plan["view"], aspect, 3)["crops"]
-                                              if c["id"] not in {h["id"] for h in have}][:1]
+                                              if c["id"] not in {h["id"] for h in have} | set(plan.get("hiddenBy") or {})][:1]
     if beyond:
         pic = pictures[beyond["pictureId"]]
         ref = pinned(pic)
@@ -547,5 +563,6 @@ def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]]
             it.get("kind") == "place" and str(it.get("question")).startswith("Compare the place with the image")) and not (
             it.get("kind") == "identity" and any(str(it.get("question")).startswith(f"Is {who}'s hair the same colour")
                                                  for who in asked))]
+        items = vq.for_what_shows(items)
     base = [{k: v for k, v in it.items() if k != "id"} for it in items]
     return vq._numbered(base + [dict(q) for q in questions])
