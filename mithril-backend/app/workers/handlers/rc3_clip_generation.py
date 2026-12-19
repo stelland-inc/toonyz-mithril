@@ -855,6 +855,8 @@ async def _check_clip(
         )
         if not items:
             return None
+        if settings.rc4_story_in_clips_enabled:
+            items = rc4_clip_story.asked_as_approved(items, direction_doc, shot_id)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         wanted = rc3_visual_qa_check.character_references(request.get("references") or [], names)
         images = [await download_image(r["imageRef"]) for r in wanted]

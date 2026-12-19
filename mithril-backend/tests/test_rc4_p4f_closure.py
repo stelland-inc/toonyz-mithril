@@ -80,6 +80,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::_unnamed": (V2, "calls", "what _props_held gives; a scene that cannot be walked gives nothing"),
     C + "rc4_clip_story.py::facts_as_approved": (V2, "sg", "names_for_shot, dispatched, and what later and _unnamed give, on facts the v2 reader made"),
     C + "rc4_clip_story.py::later": (V2, "calls", "what _props_held gives, and in_frame"),
+    C + "rc4_clip_story.py::asked_as_approved": (V2, "calls", "what _unnamed gives"),
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
     C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
     C + "rc3_sound_plan.py::_foley": (V2, "via:plan_from_graphs", "cued from the timed events only (F.d-2)"),
@@ -618,6 +619,8 @@ EXERCISERS = {
     C + "rc4_clip_story.py::_props_held": lambda e: [rc4_clip_story._props_held(e.doc, sid) for sid in e.shots],
     C + "rc4_clip_story.py::_unnamed": lambda e: [rc4_clip_story._unnamed(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::later": lambda e: [rc4_clip_story.later(_told(e), sid, {HOST: "Host"}, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::asked_as_approved":
+        lambda e: [rc4_clip_story.asked_as_approved([{"kind": "holding", "question": "?"}], _told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::facts_as_approved":
         lambda e: [rc4_clip_story.facts_as_approved([{"shot_id": sid, "start_frame": {}}], _told(e), {HOST: "Host"}) for sid in e.shots],
     C + "rc4_clip_story.py::staging":
@@ -658,6 +661,7 @@ EXPECTED = {
     C + "rc3_visual_qa.py::cast_names": {"names_for_shot"},
     C + "rc4_clip_story.py::_props_held": {"walk"},
     C + "rc4_clip_story.py::_unnamed": {"walk"},
+    C + "rc4_clip_story.py::asked_as_approved": {"walk"},
     C + "rc4_clip_story.py::facts_as_approved": {"walk"},
     C + "rc4_clip_story.py::later": {"walk"},
     C + "rc4_clip_story.py::staging": {"walk"},

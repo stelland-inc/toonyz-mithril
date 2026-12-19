@@ -343,6 +343,13 @@ def _unnamed(direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[st
     return rc3_step4_words.unnamed_items(direction_doc, shot_id, spec)
 
 
+def asked_as_approved(items: list[dict[str, Any]], direction_doc: dict[str, Any] | None, shot_id: str) -> list[dict[str, Any]]:
+    """The check's questions about a made clip, without whether somebody holds what the approved words do not know of."""
+    gone = {p["description"] for p in _unnamed(direction_doc, shot_id) if p["description"]}
+    return [i for i in items if i.get("kind") != "holding" or not any(
+        re.search(rf"holding {re.escape(g)}(?= \(|\?)", str(i.get("question"))) for g in gone)]
+
+
 def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
           english: dict[str, str] | None, before: str | None = None) -> str | None:
     """The shot's approved words as the clip's story, or None where the Direction has none. ``before``: part 2's line."""

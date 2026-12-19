@@ -258,6 +258,15 @@ def test_the_facts_06_gets_follow_the_approved_words():
     assert cs.facts_as_approved([same], doc(held, holding="old torch"), KO) == [same]
 
 
+def test_the_check_does_not_ask_for_what_the_words_do_not_know():
+    asked = [{"kind": k, "question": q} for k, q in (
+        ("holding", "At the end of the clip, is Mira holding old torch?"), ("holding", "Is Mira holding old torches?"),
+        ("cast", "Is Mira visible in the clip?"))]
+    assert cs.asked_as_approved(asked, doc(shot(), holding="old torch"), "SH1") == asked[1:]
+    taken = doc(shot(acting=TAKES_OUT, asset_ids=["ITEM:X1"]), holding="old torch")  # at the end it is in her hand
+    assert cs.asked_as_approved(asked, taken, "SH1") == asked
+
+
 # --- the clip ----------------------------------------------------------------------------------------------------------
 
 
