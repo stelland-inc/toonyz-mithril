@@ -251,6 +251,7 @@ def _acting(performance: str | None) -> dict[str, str]:
 
 
 NEW_HAIR = "hair now: "
+ACTED = "The face is acted as these approved words say, natural and no stronger (what is done or said in them comes later): "
 
 
 def now_is(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
@@ -291,9 +292,10 @@ def _gaze(acting: str, plan: dict[str, Any], spec: dict[str, Any], way: str | No
 def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, staging: str | None,
               performance: str | None, looks_at: dict[str, tuple[float, float]], feelings: dict[str, str],
               words: dict[str, Any] | None = None, beyond_door: dict[str, str] | None = None,
-              now: dict[str, str] | None = None) -> list[str]:
+              now: dict[str, str] | None = None, acted: dict[str, str] | None = None) -> list[str]:
     """``words``: the Direction's shot, when its own words are sent: what they say of touch and shut eyes is not said
-    otherwise here. ``now``: ``now_is``."""
+    otherwise here. ``now``: ``now_is``. ``acted``: the approved words a face is acted by
+    (``rc4_approved_acting.opening_words``), beside what it feels."""
     held_close, asleep = rc3_step4_words.touching(words), rc3_step4_words.eyes_shut(words)
     size = str((spec.get("framing") or {}).get("size") or "").upper()
     looks, staged, acting, detail = _looks(look), _staged(staging), _acting(performance), on_a_detail(spec)
@@ -340,7 +342,11 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             says.append(f"{wm._cap(pose)}.")
         if acting.get(name) and not detail and not (asleep and len(spec.get("visibleCast") or []) == 1):
             feeling = feelings.get(str(entity) or "")
+            if acting[name].partition("; looking at ")[0] == feeling:  # the feeling is what is said: once
+                feeling = ""
             says.append(f"Expression{f' ({feeling})' if feeling else ''}: {_gaze(acting[name], plan, spec, way)}.")
+            if (acted or {}).get(str(entity)):
+                says.append(f"{ACTED}“{acted[str(entity)]}”")
         out.append(" ".join(says))
     return out
 
@@ -641,11 +647,12 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
                   feelings: dict[str, str], references: list[dict[str, Any]], guide_sent: bool, constraints: str | None = None,
                   moment: str | None = None, more: list[str | None] | None = None, no_lettering: bool = True,
                   own: list[str] | None = None, words: dict[str, Any] | None = None, nobody_yet: bool = False,
-                  now: dict[str, str] | None = None) -> dict[str, Any]:
+                  now: dict[str, str] | None = None, acted: dict[str, str] | None = None) -> dict[str, Any]:
     """``{text, removed, words}``: the whole request of one keyframe of a planned place. ``own``: ``own_words``.
     ``words``: the approved Direction's shot (``rc3_step4_words``). What happens is then said in its words, and the
     storyboard model's retelling of them is not sent. ``nobody_yet``: the only person of the shot comes in later
-    (``rc4_clip_story.later``), so no part of them is in the frame. ``now``: ``now_is``."""
+    (``rc4_clip_story.later``), so no part of them is in the frame. ``now``: ``now_is``.
+    ``acted``: ``who_lines``."""
     words = words if rc3_step4_words.has_words(words) else None
     for sentence in own or []:
         prose = prose.replace(sentence, " ")
@@ -685,7 +692,7 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         | {a[3:] for a in ids if a.startswith("BG:")}
     pictured |= in_pictures(record, ids)
     who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
-                    words=words, beyond_door=behind_doors(record, plan), now=now)
+                    words=words, beyond_door=behind_doors(record, plan), now=now, acted=acted)
     place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None)
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))

@@ -511,8 +511,10 @@ SWITCHES: tuple[S, ...] = (
       "picture leaves out what only comes in during the shot, and a clip whose picture is ahead of them is stopped",
       # It adds a block to the 06 request, which each of these changes elsewhere. The episode's shots have no opening words,
       # so its clip submits are unchanged: tests/test_rc4_clip_story.py. The check of a clip that speaks is not asked for
-      # closed mouths (2026-12-19).
-      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+      # closed mouths, and the checks of a picture and of a clip hold a face against the approved acting (2026-12-19).
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
                  "rc4_fact_sync_enabled", "rc4_on_screen_length_enabled", "rc4_picture_pins_enabled",
                  "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_shot_contract_enabled",
                  "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),

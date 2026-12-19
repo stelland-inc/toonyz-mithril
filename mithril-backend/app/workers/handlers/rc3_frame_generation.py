@@ -1000,9 +1000,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"face_hidden": no_expression} if no_expression else {}),
             )
             if performance and settings.rc4_story_in_clips_enabled:
-                called = rc3_scene_graph.names_for_shot(direction_doc, shot_id)
-                performance = rc4_approved_acting.as_approved(performance, direction_doc, shot_id, {
-                    called[e]: said for e, said in rc3_frame_prompt.feelings_of(acting_doc, shot_id).items() if e in called})
+                performance = rc4_approved_acting.as_approved(performance, acting_doc, shot_id, first=True)
             if performance:
                 performance_text = performance
                 staging = f"{staging}\n\n{performance}"
@@ -1236,6 +1234,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                     feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
                     words=rc3_step4_words.shot_of(direction_doc, shot_id), nobody_yet=bool(comes_later["people"]),
                     now=now,
+                    acted=(rc4_approved_acting.opening_words(direction_doc, shot_id)
+                           if performance_text and settings.rc4_story_in_clips_enabled else None),
                     guide_sent=guide_sent, constraints=constraints, moment=moment,
                     more=[lasting, ability_text,
                           written,

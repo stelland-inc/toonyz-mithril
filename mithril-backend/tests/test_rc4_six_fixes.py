@@ -10,6 +10,7 @@ import pytest
 
 from app.core import rc3_duration, rc4_approved_acting, rc4_object_look
 from app.core import rc3_frame_prompt as fp
+from app.core import rc3_scene_graph as sg
 from app.core import rc3_visual_qa as vq
 from app.core import rc4_clip_story as cs
 from app.core import rc4_end_picture as ep
@@ -17,13 +18,14 @@ from app.prompts.rc3_performance_lexicon import NUANCES, describe
 from app.services import rc3_neighbours as nb
 from app.workers.handlers import rc3_clip_generation as clip_handler
 from app.workers.handlers import rc3_frame_generation as frame_handler
+from app.workers.handlers import rc4_end_picture as end_handler
 from tests import test_rc3_clip_handler as clip_tests
 from tests import test_rc3_neighbour_redraw as redraw
 from tests.test_rc3_duration import _glance_doc, say, script
 from tests.test_rc3_frame_handler import env  # noqa: F401 - a fixture
 from tests.test_rc3_frame_prompt import _compile
 from tests.test_rc4_clip_story import EN, KO, TAKES_OUT, _clip_env, doc, shot
-from tests.test_rc4_end_picture import make, studio  # noqa: F401 - a fixture
+from tests.test_rc4_end_picture import make, png, studio  # noqa: F401 - a fixture
 
 LAMP = "an old flashlight"
 
@@ -80,21 +82,53 @@ STOCK = ("PERFORMANCE (keep exactly):\n"
          "Doyun: jaw set, hand to the chest; looking at Mira. Not a smile.")
 
 
-def test_for_written_acting_the_stock_list_speaks_of_the_face_only():
-    said = rc4_approved_acting.as_approved(STOCK, doc(shot(acting=ASKS)), "SH1").split("\n")
-    assert said[1] == ("Mira: nose wrinkled, upper lip raised, then eyes wide (hears a step behind her, then a voice); looking at Doyun. "
-                       "Intent: ask him why.")
+FEELS = [{"entity_id": "P1", "start_nuance": "social.disgust", "nuance": "cognition.realisation", "end_nuance": "anger.cold",
+          "nuance_path": [{"at": "0", "nuance": "social.disgust"}, {"at": "0.5", "nuance": "cognition.realisation"}]}]
+
+
+def feeling(d, performances=FEELS):
+    scene_of(d)["shots"][0]["performances"] = copy.deepcopy(performances)
+    return d
+
+
+def test_for_written_acting_the_feeling_is_named_and_no_stock_face_is_sent():
+    d = feeling(doc(shot(acting=ASKS)))
+    said = rc4_approved_acting.as_approved(STOCK, d, "SH1").split("\n")
+    assert said[1] == "Mira: disgust, then realisation, then cold anger; looking at Doyun. Intent: ask him why."
     assert said[2] == STOCK.split("\n")[2]  # nobody wrote his acting: as it was
     assert said[3] == rc4_approved_acting.BODY
+    first = rc4_approved_acting.as_approved(STOCK, d, "SH1", first=True).split("\n")
+    assert first[1] == "Mira: disgust; looking at Doyun. Intent: ask him why."
     for unwritten in (doc(shot()), None):
         assert rc4_approved_acting.as_approved(STOCK, unwritten, "SH1") == STOCK
-    assert rc4_approved_acting.as_approved(None, doc(shot(acting=ASKS)), "SH1") is None
+    assert rc4_approved_acting.as_approved(None, d, "SH1") is None
 
 
-def test_where_nothing_of_the_face_is_left_the_feeling_is_said_in_a_word():
-    d, block = doc(shot(acting=ASKS)), "PERFORMANCE (keep exactly):\nMira: hands shaking, body rigid; looking at Doyun."
-    assert "Mira: dread; looking at Doyun." in rc4_approved_acting.as_approved(block, d, "SH1", {"Mira": "dread"})
-    assert "Mira: looking at Doyun." in rc4_approved_acting.as_approved(block, d, "SH1")
+def test_where_no_feeling_is_known_the_stock_list_speaks_of_the_face_only_and_a_hidden_face_stays_hidden():
+    d = doc(shot(acting=ASKS))
+    assert rc4_approved_acting.as_approved(STOCK, d, "SH1").split("\n")[1] == (
+        "Mira: nose wrinkled, upper lip raised, eyes wide; looking at Doyun. Intent: ask him why.")
+    hidden = f"PERFORMANCE (keep exactly):\nMira: {sg.HIDDEN_FACE_CUE}; looking at Doyun."
+    assert rc4_approved_acting.as_approved(hidden, feeling(d), "SH1") == hidden
+
+
+@pytest.mark.parametrize("acting,holding,words", [
+    ([("P1", "B1", "미간을 좁히고 따져 묻는다."), ("P1", "B2", "소리친다.")], None, {"P1": "미간을 좁히고 따져 묻는다."}),
+    ([("P1", "B1", "She narrows her eyes.")], None, {"P1": "She narrows her eyes."}),
+    ([("P1", "B1", "문을 당긴다.")], None, {}),  # nothing of a face
+    ([("P1", "B1", "눈을 부릅뜨며 주머니에서 손전등을 꺼내 든다.")], LAMP, {}),  # it would be in the picture too soon
+    ([], None, {})])
+def test_a_face_in_the_opening_picture_is_acted_by_the_first_approved_words(acting, holding, words):
+    d = doc(shot(acting=acting), holding=holding) if holding else doc(shot(acting=acting))
+    assert rc4_approved_acting.opening_words(d, "SH1") == words
+
+
+def test_the_keyframe_names_the_feeling_once_and_quotes_the_words():
+    performance = "PERFORMANCE (keep exactly):\nNarin: disgust; looking at down."
+    made = _compile(performance=performance, feelings={"C_NARIN": "disgust"}, acted={"C_NARIN": "미간을 좁힌다."})["text"]
+    assert "Expression: disgust; looking down." in made and f"{fp.ACTED}“미간을 좁힌다.”" in made
+    plain = _compile(performance=performance, feelings={"C_NARIN": "disgust"})["text"]
+    assert fp.ACTED not in plain
 
 
 def test_no_expression_of_the_list_moves_a_hand_or_a_body():
@@ -103,18 +137,18 @@ def test_no_expression_of_the_list_moves_a_hand_or_a_body():
         assert not any(w in face for w in ("hand", "arm", "shoulder", "body", "head", "step", "blink", "breath", "nod")), (nuance, face)
 
 
-@pytest.mark.parametrize("question,left", [
-    ("Does Mira show jaw set, hand raised to keep away?", "Does Mira show jaw set?"),
-    ("By the end of the clip, does Mira show jaw set, body rigid?", "By the end of the clip, does Mira show jaw set?"),
-    ("Does Mira show body rigid, hands up?", None),
-    ("Does Doyun show body rigid, hands up?", "Does Doyun show body rigid, hands up?")])
-def test_the_check_asks_what_the_picture_was_asked_for(question, left):
-    cues = question.split(" show ")[1].rstrip("?")
-    item = {"kind": "expression", "question": question, "correction": f"redraw ({cues})"}
-    got = rc4_approved_acting.questions([item], doc(shot(acting=ASKS)), "SH1")
-    assert [i["question"] for i in got] == ([left] if left else [])
-    if left:
-        assert got[0]["correction"] == f"redraw ({left.split(' show ')[1].rstrip('?')})"
+def test_the_check_holds_the_face_against_the_approved_words():
+    acting = [("P1", "B1", "미간을 좁힌다."), ("P1", "B2", "표정을 차갑게 굳힌다.")]
+    items = [{"kind": "expression", "question": "Does Mira show nose wrinkled, hand raised?",
+              "correction": "redraw; Mira should read as social.disgust (nose wrinkled, hand raised)"},
+             {"kind": "expression", "question": "By the end of the clip, does Mira show jaw set?",
+              "correction": "strengthen the contrast cues for anger.cold and regenerate"},
+             {"kind": "expression", "question": "Does Doyun show body rigid, hands up?", "correction": "redraw"}]
+    first, last, his = rc4_approved_acting.questions(items, doc(shot(acting=acting)), "SH1")
+    assert "Does Mira's face fit" in first["question"] and "“미간을 좁힌다.” (disgust)" in first["question"]
+    assert last["question"].startswith("By the end of the clip, does Mira's face fit") and "“표정을 차갑게 굳힌다.” (cold anger)" in last["question"]
+    assert all("goes clearly beyond these words" in i["question"] and "no stronger" in i["correction"] for i in (first, last))
+    assert "wrinkled" not in str(first) and his == items[2]
 
 
 # --- 5. long enough to be seen --------------------------------------------------------------------------------------------
@@ -210,7 +244,7 @@ async def test_the_last_picture_is_held_against_the_look_of_the_thing(studio):  
     sheet = {"name": LAMP, "imageRef": "r", "label": rc4_object_look.only_the_look(LAMP), "asked": rc4_object_look.label(LAMP)}
     await make(sheets=[sheet])
     assert studio.requests[0].reference_labels == [sheet["label"]]
-    assert [name for name, _ in studio.checks[0]["sheets"]] == [cs.FIRST_PICTURE, sheet["asked"]]
+    assert [name for name, _ in studio.checks[0]["sheets"]][:2] == [cs.FIRST_PICTURE, sheet["asked"]]
 
 
 @pytest.mark.asyncio
@@ -271,3 +305,40 @@ def test_the_checklist_itself_is_as_it_was():
     before = copy.deepcopy(vq.keyframe_checklist(d, "SH1"))
     rc4_approved_acting.questions(before, d, "SH1")
     assert vq.keyframe_checklist(d, "SH1") == before
+
+
+# --- after the paid clips of 2026-12-19: one thing from its first moment, a door that turns back, things that only touch ----
+
+
+def test_a_thing_taken_out_is_one_thing_from_the_first_moment_it_shows():
+    d = doc(shot(acting=TAKES_OUT), holding=LAMP)
+    found = cs.later(d, "SH1", KO, EN)
+    assert "An old flashlight, which comes into view during the clip, is the very thing of that last frame" in ep.last_frame_line(found)
+    assert ep.last_frame_line({"people": [], "items": []}) == f"{ep.LAST_FRAME_LINE} {cs.SOLID}"
+    asked = {q["kind"]: q for q in cs.what_must_happen(d, "SH1", found, {}, [])}
+    assert "an old flashlight" in asked["one_thing"]["question"] and asked["one_thing"]["expect"] == "yes"
+
+
+def test_a_door_is_followed_through_the_clip_and_nothing_of_its_way_is_said_of_a_still():
+    way = f"Iron Door {cs.ONE_WAY}: it only closes."
+    doors = [f"Iron Door: {cs.NEVER_SHUT}: a gap is open.", way]
+    d, nothing = doc(shot(exit_state="문이 멈춘다.")), {"people": [], "items": []}
+    kinds = {q["kind"]: q for q in cs.what_must_happen(d, "SH1", nothing, {}, doors)}
+    assert kinds["door_turns_back"]["expect"] == "no" and "Follow the Iron Door through" in kinds["door_turns_back"]["question"]
+    text = ep.prompt(d, "SH1", names=EN, said=KO, found=nothing, beyond={}, doors=doors, look=None)
+    assert way not in text and doors[0] in text and cs.SOLID in text and "whole flat board" not in text  # nobody stops it
+
+
+def test_what_stops_a_door_stands_whole_in_its_gap(monkeypatch):
+    monkeypatch.setattr(cs, "stopped_doors", lambda *a: ["o1"])
+    d, nothing = doc(shot(exit_state="문이 멈춘다.")), {"people": [], "items": []}
+    text = ep.prompt(d, "SH1", names=EN, said=KO, found=nothing, beyond={}, doors=[f"Iron Door: {cs.NEVER_SHUT}: a gap."], look=None)
+    assert "What stops the Iron Door stands whole in the gap" in text
+    touch = ep.questions(d, "SH1", nothing, {}, [])[-1]
+    assert (touch["kind"], touch["expect"]) == ("end_touch", "yes") and "only touch" in touch["question"]
+
+
+def test_the_check_sees_the_picture_enlarged_too():
+    parts = end_handler.close_ups(png("red"))
+    assert [name for name, _ in parts] == [ep.CLOSE_UP.format(n=n) for n in (1, 2, 3, 4)]
+    assert end_handler.close_ups(b"no picture") == []

@@ -3,9 +3,12 @@ and at most one more of each when the check sees something wrong. Nothing here r
 
 from __future__ import annotations
 
+import io
 import logging
 from datetime import UTC, datetime
 from typing import Any
+
+from PIL import Image
 
 from app.config import get_settings
 from app.core import rc3_visual_qa, rc4_clip_story
@@ -29,6 +32,23 @@ from app.workers.handlers.rc3_calls import (
 logger = logging.getLogger(__name__)
 
 TASK = "keyframe_image"  # the same model and price as the picture it changes
+
+
+def close_ups(image: bytes) -> list[tuple[str, bytes]]:
+    """The picture in four enlarged parts that overlap: a shoe that ran into the edge of a door was passed at its whole size
+    (paid test, 2026-12-19). [] for bytes that are no picture: the check then sees the whole only."""
+    try:
+        whole = Image.open(io.BytesIO(image)).convert("RGB")
+    except Exception:  # noqa: BLE001 - the check goes on without them
+        logger.warning("[RC4-END] the enlarged parts could not be made", exc_info=True)
+        return []
+    (w, h), out = whole.size, []
+    for n, (x, y) in enumerate(((0, 0), (0.4, 0), (0, 0.4), (0.4, 0.4)), 1):
+        part = whole.crop((round(w * x), round(h * y), round(w * (x + 0.6)), round(h * (y + 0.6)))).resize((w, h), Image.Resampling.LANCZOS)
+        into = io.BytesIO()
+        part.save(into, "JPEG", quality=92)  # four more PNGs would come near the size a check may send
+        out.append((core.CLOSE_UP.format(n=n), into.getvalue()))
+    return out
 
 
 async def make(job: Any, *, project_id: str, run_id: str, prefix: str, aspect: str, first_url: str, first_key: str,
@@ -74,7 +94,7 @@ async def make(job: Any, *, project_id: str, run_id: str, prefix: str, aspect: s
             lambda data=image, name=key: upload_image(data, name, "image/png"), job_id=job.id, what="the clip's last picture")
         checked = await rc3_visual_qa_check.run_check(
             job=job, media="image", items=questions, target=(image, rc3_visual_qa.image_mime(image)),
-            sheets=[(rc4_clip_story.FIRST_PICTURE, first), *objects], s3_prefix=f"rc3/{project_id}/{run_id}/qa",
+            sheets=[(rc4_clip_story.FIRST_PICTURE, first), *objects, *close_ups(image)], s3_prefix=f"rc3/{project_id}/{run_id}/qa",
             file_name=f"end_{getattr(job, 'rc3_shot_id', '')}_{job.id}_{attempt}.json", critical=True)
         wrong = [str(f.get("correction")) for f in checked.get("findings") or [] if not f.get("unsure")]
         tries.append({"imageKey": key, "imageUrl": url, "costUsd": call["costUsd"], "checkCostUsd": checked.get("costUsd"),

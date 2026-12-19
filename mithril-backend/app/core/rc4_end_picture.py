@@ -23,6 +23,9 @@ NOT_DRAWN = "END_PICTURE_NOT_DRAWN"
 DRAWS = 2  # the first draw and one more, told what was wrong with it
 LAST_FRAME_LINE = ("The second picture given is the clip's last frame: end exactly on it. What happens between the two pictures "
                    "comes from the STORY, once and in its order, and passes through nothing that contradicts either picture.")
+ONE_THING = ("{names}, which comes into view during the clip, is the very thing of that last frame from the first moment any of it shows: "
+             "its back, its edges and its front have the same colours and material. No other one is seen before it.")
+CLOSE_UP = "enlarged part {n} of 4 of the checked picture"  # what the check sees beside it, to look at where things touch
 HELD = ("This shot ends on something that words alone did not bring about in a clip, so its last picture was drawn first, and it "
         "does not show the approved ending ({why}). No clip was rendered. Make the clip again to draw that picture anew.")
 FAILED = "The last picture of this clip could not be drawn ({why}). No clip was rendered; make the clip again."
@@ -33,6 +36,14 @@ def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, 
     out during it (the picture it opens on cannot say how that looks), or a door is stopped."""
     ending = str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip()
     return bool(ending) and bool(found["people"] or found["items"] or rc4_clip_story.stopped_doors(direction_doc, shot_id))
+
+
+def last_frame_line(found: dict[str, list[dict[str, str]]]) -> str:
+    """What the clip is told of its last picture, and that what it shows for the first time was that thing all along: the video
+    model knew a phone from its last frame only, and took another out of the bag (paid test, 2026-12-19)."""
+    names = [rc4_clip_story._the(i["name"]) for i in found["items"]]
+    said = " and ".join(names)
+    return " ".join([LAST_FRAME_LINE, *([ONE_THING.format(names=said[:1].upper() + said[1:])] if names else []), rc4_clip_story.SOLID])
 
 
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
@@ -55,9 +66,14 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
     if clean(shot.get("composition")):
         out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
     out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
-    out += [line for line in doors]
+    out += [line for line in doors if rc4_clip_story.ONE_WAY not in line]  # how it moves is nothing a picture shows
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
+    stopped = [_door_name(line) for line in doors if rc4_clip_story.NEVER_SHUT in line] if rc4_clip_story.stopped_doors(
+        direction_doc, shot_id) else []
+    out += [f"What stops {door} stands whole in the gap between the door's free edge and the frame. The door is one whole flat board down to "
+            "its corner, and its edge rests against the side of what stops it, as the words above say." for door in stopped]
+    out.append(rc4_clip_story.SOLID)
     if look:
         out.append(f"{look}\nOnly the part of a person that this framing holds is drawn.")
     if wrong:
@@ -94,7 +110,16 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
         if rc4_clip_story.NEVER_SHUT in line:
             door = the(line.split(":")[0])
             out.append(ask("end_shut", f"Is {door} fully shut in its frame, with no gap?", "no", f"{door} is not shut: what stops it keeps a gap open"))
+    out.append(ask("end_touch", "Look closely, also at the enlarged parts, at every spot where two solid things meet (a door and what stops it, a hand "
+                   "and what it holds, a foot and the floor). Do they only touch, each with its whole outline? (Answer no when one cuts into, "
+                   "melts into or passes through the other, or when an edge, a corner or a piece of one is missing there. "
+                   "A hand in a bag, a key in its lock, or what the moment above puts into something is right.)", "yes",
+                   "where two solid things meet they only touch: each keeps its whole outline, and nothing is cut away or passes into the other"))
     return [{"id": f"q{i + 1}", **q} for i, q in enumerate(out)]
+
+
+def _door_name(line: str) -> str:
+    return rc4_clip_story._the(line.split(":")[0])
 
 
 def digest(first_picture: str, text: str, references: list[str]) -> str:

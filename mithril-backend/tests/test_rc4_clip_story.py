@@ -314,14 +314,16 @@ def _does(verb, **more):
     ((1.0, 0.0), "ward", INSIDE, "right", "toward the camera"), ((1.0, 0.0), "hall", INSIDE, "right", "away from the camera"),
     ((1.0, 0.0), "hall", OUTSIDE, "left", "toward the camera")])
 def test_a_door_that_moves_hangs_where_its_place_says_seen_from_this_camera(hinge, into, camera, edge, side):
-    (line,) = _moves(shot(entry="She waits."), event=_does("close"), record=_place(hinge=hinge, into=into), camera=camera)
+    line, way = _moves(shot(entry="She waits."), event=_does("close"), record=_place(hinge=hinge, into=into), camera=camera)
     assert f"hangs on its {edge} edge" in line and f"opens {side}" in line and "never swings through the frame" in line
     assert "never fully shut" not in line  # it is closed in this shot
+    assert cs.ONE_WAY in way and "it only closes" in way
 
 
 @pytest.mark.parametrize("look,label", [("sliding glass door", "Ward Door"), ("흰 미닫이", "Ward Door"), ("", "Elevator Door")])
 def test_a_door_that_slides_is_told_of_no_hinge(look, label):
-    assert _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE) == []
+    (way,) = _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE)
+    assert "hangs" not in way and cs.ONE_WAY in way
 
 
 def test_a_door_at_rest_is_not_spoken_of():
@@ -339,8 +341,28 @@ def test_a_door_still_closing_as_the_next_shot_opens_is_never_shut_in_this_one(n
 
 
 def test_a_door_seen_closing_that_staging_leaves_ajar_is_never_shut():
-    (line,) = _moves(shot(entry="철문이 빠르게 닫혀 오고 있다."), door="ajar")
+    line, way = _moves(shot(entry="철문이 빠르게 닫혀 오고 있다."), door="ajar")
+    assert "it only closes" in way
     assert line.endswith("it is never fully shut in this clip: a gap is open from the first picture to the last.")
+
+
+@pytest.mark.parametrize("acting,event,way", [
+    ([("P1", "B1", "문을 밀어 연다.")], _does("open"), "opens"),
+    ([("P1", "B1", "She pulls the door.")], _does("close"), "closes"),
+    ([("P1", "B1", "문을 활짝 열고 밖을 살핀 뒤 다시 닫는다.")], _does("close"), None),  # it has to do both
+    ([("P1", "B1", "Opens the door, looks out and shuts it.")], _does("close"), None),
+])
+def test_a_door_is_told_to_move_one_way_unless_the_words_move_it_both(acting, event, way):
+    lines = _moves(shot(entry="She waits.", acting=acting), event=event, door="ajar" if event["verb"] == "close" else "closed")
+    said = [x for x in lines if cs.ONE_WAY in x]
+    assert [f"it only {way}" in x for x in said] == ([True] if way else [])
+
+
+def test_a_door_that_lets_somebody_through_is_not_told_to_move_one_way():
+    state = {"characters": {"P1": {"zone": "Z1", "present": True}}}
+    assert not cs._passes(state, copy.deepcopy(state))
+    assert cs._passes(state, {"characters": {"P1": {"zone": "Z2", "present": True}}})
+    assert cs._passes(state, {"characters": {"P1": {"zone": "Z1", "present": False}}})
 
 
 
@@ -389,7 +411,8 @@ async def test_the_clip_is_told_how_the_door_of_its_place_moves(monkeypatch, ver
     await clip_handler.process_rc3_clip("clip-SH2")
     sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
     assert ("hangs on its left edge, as the first picture shows it, and opens toward the camera" in sent) is edge
-    assert len(state.runs.clips["SH2"]["story"]["doors"]) == int(edge)  # the place was changed since the picture: not said
+    assert len(state.runs.clips["SH2"]["story"]["doors"]) == 1 + int(edge)  # the place was changed since the picture: its edge is not said
+    assert f"{cs.ONE_WAY}: from how far open" in sent
 
 
 @pytest.mark.asyncio

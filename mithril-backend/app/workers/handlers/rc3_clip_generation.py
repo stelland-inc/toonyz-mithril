@@ -1789,7 +1789,7 @@ async def _generate_in(
             raise ClipStopped(rc4_end_picture.WRONG, rc4_end_picture.HELD.format(why="; ".join(end_picture["wrong"])),
                               fields={"endPicture": end_picture})
         sent_prompt = sent_prompt.replace(rc3_binding.FIRST_FRAME_LINE,
-                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.LAST_FRAME_LINE}", 1)
+                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.last_frame_line(comes_later)}", 1)
 
     submit = VideoSubmitRequest(
         prompt=sent_prompt,

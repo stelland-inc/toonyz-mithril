@@ -71,6 +71,12 @@ _SHUTTING = re.compile(
     r"\bclosing (?:[\w-]+ )?door\b", re.I)
 _DOOR_LINE = re.compile(r"^(?P<door>.+?) is (?P<value>open|closed|ajar)\b.*? at the start.*$")
 NEVER_SHUT = "it is never fully shut in this clip"
+SOLID = ("Solid things only touch, they never pass into each other: each keeps its whole outline to its last corner, and where one is in "
+         "front of another it covers it along one clean edge. (Only what the approved words put into something, through an opening "
+         "or by force, goes into it.)")
+ONE_WAY = "moves once and one way only"
+_SHUTS = re.compile(r"닫(?:는|아|고|으|힌|혀|히)|\b(?:clos(?:e|es|ing)|shuts?|shutting)\b", re.I)
+_HOW_OPEN = {"closed": 0, "ajar": 1, "open": 2}
 MOMENTS_LABEL = "moments of the checked clip itself, in order, left to right and top to bottom"
 FIRST_PICTURE = "first picture of the clip"  # the label the check sees it under
 _THROUGH = re.compile(r"^Through the [^:]+: ")
@@ -164,15 +170,26 @@ def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
         if (said.get(who) and _COMES_IN.search(does.get(who, "")) and not _named(opening, names)
                 and not _SOMEBODY.search(opening)):
             out["people"].append({"id": who, "name": english.get(who) or said[who]})
-    described = {str(a.get("asset_id"))[len(rc3_step4_words.ITEM):]: str(a.get("description") or "")
-                 for a in (direction_doc or {}).get("assets") or []
-                 if isinstance(a, dict) and str(a.get("asset_id") or "").startswith(rc3_step4_words.ITEM)}
+    described = _described(direction_doc)
     for prop in held:
         names = [n for n in (described.get(prop["id"]), prop["description"]) if n]
         taken = any(_taken_out(part, names) for part in does.get(prop["holder"], "").split("\n"))
         if prop["description"] and taken and not _says(opening, names):
             out["items"].append({"id": prop["id"], "name": prop["description"]})
     return out
+
+
+def _described(direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """``{item ID: its name in the story's own language}``."""
+    return {str(a.get("asset_id"))[len(rc3_step4_words.ITEM):]: str(a.get("description") or "")
+            for a in (direction_doc or {}).get("assets") or []
+            if isinstance(a, dict) and str(a.get("asset_id") or "").startswith(rc3_step4_words.ITEM)}
+
+
+def names_of_items(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str]:
+    """What the things in somebody's hand in this shot are called, in the story's words and in staging's."""
+    described = _described(direction_doc)
+    return [n for p in _props_held(direction_doc, shot_id) for n in (described.get(p["id"]), p["description"]) if n]
 
 
 def taken_out_in(direction_doc: dict[str, Any] | None, shot_id: str, prop_id: str) -> bool:
@@ -341,7 +358,9 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
     "swings shut", and opened it again to the wrong side (paid test, 2026-12-19). From staging: whether the door is ever
     shut in this clip. From the approved place (``record``) and the camera its picture was planned with (``camera``): the
     edge it hangs on and the side it opens to. ``after``: the shot that goes straight on from this one
-    (``rc4_clip_joins.going_on``). [] for a shot no door moves in: a door at rest is not spoken of."""
+    (``rc4_clip_joins.going_on``). And, as a line of its own, that it only closes or only opens: a door with a short way to go
+    swung to and fro for the rest of the time; not said where it has to do both or lets somebody through.
+    [] for a shot no door moves in: a door at rest is not spoken of."""
     graph = sg._current_graph_with(direction_doc, shot_id)
     if graph is None:
         return []
@@ -356,6 +375,8 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
     still = len(start) == 1 and after and _SHUTTING.search(str(
         rc3_step4_words.shot_of(direction_doc, after).get("entry_state") or ""))
     described = {str(o.get("opening_id")): o for o in (scene.get("geography") or {}).get("openings") or []}
+    acting = "\n".join(str(a.get("instruction") or "") for a in words.get("acting") or [] if isinstance(a, dict))
+    both_ways = bool(rc3_step4_words._OPENS.search(acting) and _SHUTS.search(acting)) or _passes(states[index], states[index + 1])
     out = []
     for key, was in start.items():
         now = end.get(key, was)
@@ -376,7 +397,17 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
             parts.append(f"{NEVER_SHUT}: a gap is open from the first picture to the last")
         if parts:
             out.append(f"{name[:1].upper()}{name[1:]}: {'; '.join(parts)}.")
+        way = "closes" if shutting or _HOW_OPEN.get(now, 0) < _HOW_OPEN.get(was, 0) else "opens" if now != was else None
+        if way and not both_ways:
+            out.append(f"{name[:1].upper()}{name[1:]} {ONE_WAY}: from how far open the first picture shows it, it only {way}, evenly, and then "
+                       "it rests. It never turns back and never swings to and fro; the light on it stays as it is.")
     return out
+
+
+def _passes(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Whether somebody is somewhere else, or has come or gone, when the shot ends: a door may have let them through."""
+    people = [{k: (c.get("zone"), c.get("present")) for k, c in (s.get("characters") or {}).items()} for s in (before, after)]
+    return people[0] != people[1]
 
 
 # --- who is on the other side of a door -------------------------------------------------------------------------------
@@ -446,7 +477,8 @@ def comes_through(name: str, side: dict[str, str]) -> str:
     """Where somebody comes from who is on the other side of a door when the shot opens."""
     there = f" ({side['there']})" if side["there"] else ""
     return (f"{name} is beyond {_the(side['door'])}{there} and comes from there, only through its opening: the part of them that "
-            "shows first shows in the opening and reaches from the far side toward the camera. Nobody stands or steps in front of "
+            "shows first shows in the opening and reaches from the far side toward the camera (a foot or a hand pushed through points "
+            "toward the camera's side, not along the door). Nobody stands or steps in front of "
             f"{_the(side['door'])} on the camera's side.")
 
 
@@ -504,8 +536,9 @@ def stopped_doors(direction_doc: dict[str, Any] | None, shot_id: str) -> list[st
 def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
                      beyond: dict[str, dict[str, str]], doors: list[str], place: bool = False) -> list[dict[str, Any]]:
     """The check's questions about whether the clip did what the approved words say, beside those staging gives: a door that
-    must not shut, from where somebody comes, how the clip ends, and whether the place stayed (``place``: the clip's first
-    picture goes to the check under ``FIRST_PICTURE``). Each asks for the whole clip, from its first moment to its last."""
+    must not shut or turn back, a thing taken out that must stay one thing, things that meet and must only touch, from where
+    somebody comes, how the clip ends, and whether the place stayed (``place``: the clip's first picture goes to the check
+    under ``FIRST_PICTURE``). Each asks for the whole clip, from its first moment to its last."""
     def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
         return {"kind": kind, "severity": "soft", "question": question, "expect": expect, "correction": correction,
                 "dimension": "story", "impact": "critical"}
@@ -516,6 +549,20 @@ def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: 
             name = _the(line.split(":")[0])
             out.append(ask("door_shut", f"Look at {name} in every moment of the clip, above all in the middle. Is there any moment when it is "
                            "fully shut in its frame, with no gap left?", "no", f"never shut {name} in this clip"))
+        if ONE_WAY in line:
+            name = _the(line.split(f" {ONE_WAY}")[0])
+            out.append(ask("door_turns_back", f"Follow {name} through the moments in their order. Does it ever turn back (open wider and then close, "
+                           "or close and then open wider), or swing out through its frame to the other side?", "no",
+                           f"{name} moves once and one way only, and stays on its own side of its frame"))
+    for item in found["items"]:
+        out.append(ask("one_thing", f"Follow {_the(item['name'])} from the first moment any of it shows, even half hidden in a hand, to the last. Does "
+                       "each side of it (its front, its back, its edges) keep the same colour and shape throughout, with no different one seen first?", "yes",
+                       f"{_the(item['name'])} is one and the same thing from the first moment it shows"))
+    if doors or found["items"]:
+        out.append(ask("only_touch", "Look closely at every spot where two solid things meet in the clip (a door and what is in its gap, a hand and what "
+                       "it holds). Is there any moment when one cuts into, melts into or passes through the other, "
+                       "though the approved words do not say so? (A hand in a bag or a key in its lock is right.)", "no",
+                       "where two solid things meet they only touch, and each keeps its whole outline"))
     for p in found["people"]:
         side = beyond.get(p["id"])
         if side:
