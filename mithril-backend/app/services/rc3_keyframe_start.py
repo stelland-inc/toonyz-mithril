@@ -28,8 +28,8 @@ from typing import Any
 from app.config import get_settings
 from app.core import rc3_shot_spec, rc3_storyboard, rc3_world_model
 from app.core import rc4_fact_gate as gate
-from app.core.credit_limit import FRAME_USD
 from app.models.job import Rc3FrameJobSubmitRequest
+from app.services import picture_price
 from app.services import rc4_cast_gate as cast_gate_service
 from app.services import rc4_fact_gate as gate_service
 from app.services.firestore import (
@@ -336,15 +336,15 @@ async def _load(queue: Any, runs: Any, ids: tuple[str, str, str, str]) -> dict[s
 
 def _summary(storyboard: dict[str, Any], shots: list[dict[str, Any]]) -> dict[str, Any]:
     counts = {state: sum(1 for s in shots if s["state"] == state) for state in (READY, HELD, DRAWN, DRAWING)}
-    redraws = max_auto_redraws()
+    redraws, frame_usd = max_auto_redraws(), picture_price.frame_usd()
     return {
         "storyboardDigest": storyboard.get("storyboardDigest"),
         "shots": shots,
         "counts": counts,
-        "frameUsd": FRAME_USD,
-        "estimateUsd": round(FRAME_USD * counts[READY], 4),
+        "frameUsd": frame_usd,
+        "estimateUsd": round(frame_usd * counts[READY], 4),
         "maxAutoRedraws": redraws,
-        "autoRedrawsUsd": round(FRAME_USD * counts[READY] * redraws, 4),
+        "autoRedrawsUsd": round(frame_usd * counts[READY] * redraws, 4),
     }
 
 

@@ -1350,7 +1350,7 @@ async def test_asking_for_one_shot_checks_again_only_what_the_storyboard_held(wo
 @pytest.mark.asyncio
 async def test_the_price_is_shown_to_the_hundredth_of_a_cent_with_what_redraws_could_add(world):
     world.monkeypatch.setattr(keyframes, "max_auto_redraws", lambda: 2)
-    world.monkeypatch.setattr(keyframes, "FRAME_USD", 0.123456)
+    world.monkeypatch.setattr(keyframes.picture_price, "frame_usd", lambda: 0.123456)
     found = keyframes._summary({"storyboardDigest": "d"}, [{"state": "ready"}, {"state": "ready"}, {"state": "held"}])
     assert (found["estimateUsd"], found["maxAutoRedraws"], found["autoRedrawsUsd"]) == (0.2469, 2, 0.4938)
 
