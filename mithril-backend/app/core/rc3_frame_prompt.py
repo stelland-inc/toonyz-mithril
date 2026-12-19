@@ -613,6 +613,7 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
             out.append(line + ".")
+    out.extend(f"- {wm.lying_line(how)}" for how in ([] if entered else wm.lying_seen(record, plan)))
     told = None if entered else plan.get("gaps")  # all that really shows through each doorway (``rc4_background``)
     if told is not None:
         out.extend(rc4_background.lines(record, plan, pictured, named, lambda o: _door_look(record, o)))

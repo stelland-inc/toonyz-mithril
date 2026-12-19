@@ -3,7 +3,7 @@
  "outputs": {
   "clip S02_SH01 gate=True contract=False": "2a8c90a48fae020c34611029138ae1978c4a03da399cfa6487e723b6fcc19d16",
   "keyframe S02_SH01 gate=False contract=True": "84c238997d302206c54ebed783085c990c4bebbb0fc05968bc3bf6f67c41ddbc",
-  "keyframe S02_SH01 gate=True contract=False": "15fbf976dc31734dca1db87b97533266617cea174f1a5a227883151c1b65f49a",
+  "keyframe S02_SH01 gate=True contract=False": "0cca33dc1d3f758fd0d3877f5afa99a9d6540e6c09cfd9d2d610490b0287ba71",
   "keyframe S02_SH02 gate=True contract=False": "82032e815f4c4a1af4fed8947bf7437013b30b8d29de9a83bab89f79ece83b03"
  }
 }

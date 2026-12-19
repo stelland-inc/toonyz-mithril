@@ -394,6 +394,9 @@ def place_people(record: dict[str, Any], people: list[dict[str, Any]]) -> tuple[
             z = person["_zone"]
             lying = str(person.get("posture") or "") == "lying" and z.get("lying")
             at = list(z.get("lying") if lying else z["at"])
+            if lying and planned(record):  # where the face and the chest are: a shot of them is no shot of the bed's middle
+                how = lies(record, {"x": at[0], "y": at[1], "room": z["room"], "lying": True})
+                at = [how["head"][i] - how["way"][i] * LYING_CHEST for i in (0, 1)] if how else at
             if len(group) > 1 and not lying:
                 axis = z.get("spread") or [1.0, 0.0]
                 offset = (i - (len(group) - 1) / 2) * SHARED_SPACING
@@ -411,6 +414,7 @@ def place_people(record: dict[str, Any], people: list[dict[str, Any]]) -> tuple[
     return placed, unplaced
 
 
+LYING_CHEST = 0.4  # metres from the head of the bed to between the face and the chest of someone lying in it
 SHARED_SPACING = 0.55  # metres between two people sharing a zone
 TALKING_SPACING = 0.9  # ... and as far apart as people stand to talk, when a wider shot cannot tell them apart
 BODY = 0.25  # metres: half a person's width, with the room to stand
@@ -743,21 +747,79 @@ def _centre(obj: dict[str, Any]) -> tuple[float, float]:
 
 
 def screen_box(pose: dict[str, Any], points: list[tuple[float, float, float]],
-               aspect: float) -> dict[str, float] | None:
+               aspect: float, person: bool = False) -> dict[str, float] | None:
     """The screen box of ``points`` (clipped to the frame), with ``area`` (share of the frame) and ``depth``; None when
-    nothing of it is in front of the camera and inside the frame."""
+    nothing of it is in front of the camera and inside the frame. ``person``: only roughly a box, so its corners say where
+    they are."""
     projected = [p for p in (project(pose, pt, aspect) for pt in points) if p is not None]
     if not projected:
         return None
     us = [p[0] for p in projected]
     vs = [p[1] for p in projected]
     u0, u1, v0, v1 = min(us), max(us), min(vs), max(vs)
-    if u1 < 0 or u0 > 1 or v1 < 0 or v0 > 1:
+    if len(projected) == len(points) and (u1 < 0 or u0 > 1 or v1 < 0 or v0 > 1):
         return None
     cu0, cu1, cv0, cv1 = max(u0, 0.0), min(u1, 1.0), max(v0, 0.0), min(v1, 1.0)
+    if len(projected) < len(points) or u0 < 0 or u1 > 1 or v0 < 0 or v1 > 1:
+        # partly outside the frame: what is really inside it, cut at its edges. The box round the corners alone may cover the
+        # frame with nothing of the thing in it: a window behind a camera that looks steeply down was "in the middle"
+        # (demo 2026-12-19, shot 2-1), so the room was asked for as seen from two sides at once.
+        inside = _inside_frame(pose, points, aspect)
+        if not inside:
+            return None
+        if not person:
+            cu0, cu1, cv0, cv1 = (min(p[0] for p in inside), max(p[0] for p in inside), min(p[1] for p in inside),
+                                  max(p[1] for p in inside))
     return {"u0": round(u0, 4), "u1": round(u1, 4), "v0": round(v0, 4), "v1": round(v1, 4),
             "area": round(max(0.0, cu1 - cu0) * max(0.0, cv1 - cv0), 4),
             "depth": round(min(p[2] for p in projected), 3), "uc": round((cu0 + cu1) / 2, 4)}
+
+
+def _faces(at: list[Any], points: list[tuple[float, float, float]]) -> list[list[Any]]:
+    """The faces of the solid ``points`` are the corners of (a footprint at two heights, or an upright panel), each as its
+    corners in order, taken from ``at``."""
+    low, high = range(0, len(points), 2), range(1, len(points), 2)
+    if len(points) == 4:
+        return [[at[0], at[1], at[3], at[2]]]
+    cx, cy = sum(points[i][0] for i in low) / len(low), sum(points[i][1] for i in low) / len(low)
+    ring = sorted(range(len(low)), key=lambda k: math.atan2(points[low[k]][1] - cy, points[low[k]][0] - cx))
+    walls = [[at[low[a]], at[low[b]], at[high[b]], at[high[a]]] for a, b in zip(ring, [*ring[1:], ring[0]], strict=True)]
+    return [[at[low[k]] for k in ring], [at[high[k]] for k in ring], *walls]
+
+
+def _inside_frame(pose: dict[str, Any], points: list[tuple[float, float, float]], aspect: float) -> list[tuple[float, float]]:
+    """Where the solid with these corners shows in the frame: the screen points of its outline cut at the frame's edges;
+    empty when none of it is in the picture."""
+    fx, fy = _forward(pose["yaw"])
+    rx, ry = _right(pose["yaw"])
+    pitch = math.radians(pose.get("pitch") or 0.0)
+    cos, sin = math.cos(pitch), math.sin(pitch)
+    tan_h = math.tan(math.radians(pose["hfov"]) / 2)
+    tan_v = math.tan(math.radians(_vfov(pose["hfov"], aspect)) / 2)
+    at = []  # (across, up, depth), the first two in halves of the frame at depth 1
+    for x, y, z in points:
+        dx, dy, dz = x - pose["x"], y - pose["y"], z - pose["z"]
+        level = dx * fx + dy * fy
+        at.append(((dx * rx + dy * ry) / tan_h, (dz * cos - level * sin) / tan_v, level * cos + dz * sin))
+    edges = ((0.0, 0.0, 1.0, -0.05), (1.0, 0.0, 1.0, 0.0), (-1.0, 0.0, 1.0, 0.0), (0.0, 1.0, 1.0, 0.0), (0.0, -1.0, 1.0, 0.0))
+    out: list[tuple[float, float]] = []
+    if any(all(a * p[0] + b * p[1] + c * p[2] + d < 0 for p in at) for a, b, c, d in edges):
+        return out  # all of it on the far side of one edge
+    for shape in _faces(at, points):
+        for a, b, c, d in edges:
+            kept = []
+            for p, q in zip(shape, [*shape[1:], *shape[:1]], strict=True):
+                here, there = (a * k[0] + b * k[1] + c * k[2] + d for k in (p, q))
+                if here >= 0:
+                    kept.append(p)
+                if (here >= 0) != (there >= 0):
+                    t = here / (here - there)
+                    kept.append(tuple(m + (n - m) * t for m, n in zip(p, q, strict=True)))
+            shape = kept
+            if not shape:
+                break
+        out.extend((0.5 + p[0] / (2 * p[2]), 0.5 - p[1] / (2 * p[2])) for p in shape)
+    return out
 
 
 def _sees(record: dict[str, Any], pose: dict[str, Any], targets: list[tuple[float, float]],
@@ -805,7 +867,7 @@ def view(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[st
     for entity_id, person in placed.items():
         pts = [(person["x"] + dx, person["y"] + dy, h) for dx in (-0.22, 0.22) for dy in (-0.22, 0.22)
                for h in (0.0, person["top"])]
-        box = screen_box(pose, pts, aspect)
+        box = screen_box(pose, pts, aspect, person=True)
         if box and _sees(record, pose, [(person["x"], person["y"])], doors):
             items.append({"kind": "person", "id": entity_id, "label": person["name"], "room": person["room"],
                           "box": box})
@@ -926,6 +988,7 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     dense = through or len(lenses) > 1  # half the steps, and a subject a little off the middle too
     turns = (*AIM_TURNS, 0.1, -0.1) if dense else AIM_TURNS
     faces = [s for s in subjects if not s["lying"]] if whole and not floor else []
+    lying = {s["entityId"]: lies(record, s) for s in subjects if s["lying"]} if whole else {}
     heights = [z]
     if len(faces) > 1 and angle == "low":
         # two faces at once: a camera as low as usual has the nearer one's head over the top of the picture
@@ -975,6 +1038,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                     if wedged:
                         score, notes = score + 8.0, [*notes, "door_leaf"]
                     score += _faceless(pose, faces, target, aspect)
+                    if lying:
+                        score += _upside_down(pose, in_frame, lying, stand > aim_z + 0.5)
                     if buried:
                         score, notes = score + 8.0, [*notes, "in_furniture"]
                     if through and _leafless(record, pose, placed, in_frame, doors, room, aspect):
@@ -995,6 +1060,93 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
         return {"solved": False, "reason": "WORLD_NO_CAMERA_ROOM"}
     pose = best[1]
     return {"solved": True, **{k: (round(v, 3) if isinstance(v, float) else v) for k, v in pose.items()}}
+
+
+# --- someone lying down ------------------------------------------------------------------------------------------------
+
+
+def _outline(obj: dict[str, Any]) -> list[tuple[float, float]]:
+    if obj.get("corners"):
+        return [(float(c[0]), float(c[1])) for c in obj["corners"]]
+    x0, y0, x1, y1 = obj["box"]
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def lying_on(record: dict[str, Any], person: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The bed, sofa or mat a person lying down lies on, or None (the bare floor, or a record that does not hold it)."""
+    if not person or not person.get("lying"):
+        return None
+    return next((o for o in record.get("objects") or [] if o.get("room") == person["room"] and not o.get("doorOf")
+                 and 0.0 < float((o.get("z") or [0.0, 1.0])[1]) <= 1.2
+                 and point_in_polygon((person["x"], person["y"]), _outline(o))), None)
+
+
+def lies(record: dict[str, Any], person: dict[str, Any] | None) -> dict[str, Any] | None:
+    """How someone lying down lies: ``{"on": the thing, "way": the direction from the feet to the head, "head", "feet":
+    points}``. The pillow is at the end of the bed nearer a wall; with both as near, at the one farther from the room's door.
+    None when nothing longer than wide is under them: nobody then says which way they lie."""
+    thing = lying_on(record, person)
+    if thing is None:
+        return None
+    c = _outline(thing)
+    sides = [((c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2), ((c[2][0] + c[3][0]) / 2, (c[2][1] + c[3][1]) / 2),
+             ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2), ((c[3][0] + c[0][0]) / 2, (c[3][1] + c[0][1]) / 2)] if len(c) == 4 else []
+    if not sides:
+        return None
+    a, b = sides[:2] if math.dist(*sides[:2]) >= math.dist(*sides[2:]) else sides[2:]
+    if math.dist(a, b) < 1.2 * (math.dist(*sides[2:]) if (a, b) == tuple(sides[:2]) else math.dist(*sides[:2])):
+        return None
+    polygon = _rooms(record)[person["room"]]["polygon"]
+    near = {end: _dist_to_edges(end, polygon) for end in (a, b)}
+    if abs(near[a] - near[b]) > 0.1:
+        head = min(near, key=near.get)
+    else:
+        doors = [((o["span"][0][0] + o["span"][1][0]) / 2, (o["span"][0][1] + o["span"][1][1]) / 2)
+                 for o in record.get("openings") or [] if o.get("kind") == "door" and person["room"] in o["rooms"]]
+        head = max(near, key=lambda end: (min((math.dist(end, d) for d in doors), default=0.0), end))
+    feet = b if head == a else a
+    length = math.dist(head, feet)
+    return {"on": thing, "way": ((head[0] - feet[0]) / length, (head[1] - feet[1]) / length), "head": head, "feet": feet}
+
+
+def wall_beside(record: dict[str, Any], person: dict[str, Any] | None, pose: dict[str, Any]) -> str | None:
+    """The side (left or right, as this camera sees it) on which the bed someone lies on has a wall along it, where the
+    other side is open to the room; None when neither or both have one, and for a camera across the bed."""
+    how = lies(record, person)
+    if how is None:
+        return None
+    wx, wy = how["way"]
+    fx, fy = _forward(pose["yaw"])
+    along = wx * fx + wy * fy
+    if abs(along) < 0.5:
+        return None
+    outline, polygon = _outline(how["on"]), _rooms(record)[person["room"]]["polygon"]
+    mid = ((how["head"][0] + how["feet"][0]) / 2, (how["head"][1] + how["feet"][1]) / 2)
+    half = max(abs((x - mid[0]) * wy - (y - mid[1]) * wx) for x, y in outline)
+    rx, ry = wy, -wx  # to the right of somebody looking from the feet to the head
+    if along < 0:
+        rx, ry = -rx, -ry
+    free = {side: point_in_polygon((mid[0] + k * rx * (half + 0.3), mid[1] + k * ry * (half + 0.3)), polygon)
+            for side, k in (("right", 1), ("left", -1))}
+    return None if free["left"] == free["right"] else "right" if free["left"] else "left"
+
+
+HEAD_DOWN = 2.5  # what it costs a camera to look from the head of the bed to its foot: the face upside down
+ACROSS = 1.0  # ... and, looking down on them, from the side: the face and the room then lie on their side
+
+
+def _upside_down(pose: dict[str, Any], in_frame: list[dict[str, Any]],
+                 lying: dict[str, dict[str, Any] | None], down: bool) -> float:
+    """Somebody lying down is seen from the foot of the bed or from beside it, as a person would look at them: from behind
+    their head the face is upside down and the whole room the other way round (demo 2026-12-19, shot 2-1)."""
+    fx, fy = _forward(pose["yaw"])
+    cost = 0.0
+    for f in in_frame:
+        how = lying.get(str(f.get("entity_id") or f.get("entityId")))
+        if how:
+            along = how["way"][0] * fx + how["way"][1] * fy
+            cost += HEAD_DOWN * max(0.0, -along) + (ACROSS * (1.0 - abs(along)) if down else 0.0)
+    return cost
 
 
 SAME_WAY = 1.5  # what a camera that comes back to the same people costs when it looks SAME_WAY_DEG or more another way
@@ -1065,7 +1217,8 @@ def _unnamed_cost(record: dict[str, Any], pose: dict[str, Any], named: dict[str,
         points = _box_points(obj["box"], obj.get("z") or [0.0, 1.0], obj.get("corners")) if obj.get("objectId") \
             else _opening_points(obj, float(obj.get("height") or 2.0))
         box = screen_box(pose, points, aspect)
-        if not box or min(box["u1"], 1.0) - max(box["u0"], 0.0) < min(0.04, 0.4 * (box["u1"] - box["u0"])):
+        if not box or min(box["u1"], 1.0) - max(box["u0"], 0.0) < min(0.04, 0.4 * (box["u1"] - box["u0"])) or (
+                box["area"] < 0.01 and (box["v0"] < 0 or box["v1"] > 1)):  # no more than its sill along the top edge
             cost += gone
         elif obj.get("objectId") and not _sees(record, pose, _object_targets(obj), doors):
             cost += gone
@@ -1587,6 +1740,93 @@ def leaf_seen(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], s
             "edgeOn": span[1] - span[0] < LEAF_EDGE_ON}
 
 
+def leaf_face(record: dict[str, Any], o: dict[str, Any], pose: dict[str, Any], state: str) -> str | None:
+    """The room whose side of a door this camera sees: the one the side turns to when the door is closed. An open leaf that
+    swung into the far room shows, from here, the side that room sees closed, with its own handle and its own colour."""
+    leaf, closed = door_leaf(o, record, state), door_leaf(o, record, "closed")
+    if not leaf or not closed:
+        return None
+
+    def side(line: tuple[Any, Any], at: tuple[float, float]) -> float:
+        (ax, ay), (bx, by) = line
+        return (bx - ax) * (at[1] - ay) - (by - ay) * (at[0] - ax)
+
+    here = side(leaf, (pose["x"], pose["y"]))
+    (ax, ay), (bx, by) = closed
+    mid, length = ((ax + bx) / 2, (ay + by) / 2), math.hypot(bx - ax, by - ay) or 1.0
+    rooms = _rooms(record)
+    for room in o.get("rooms") or []:
+        for k in (0.3, -0.3):
+            at = (mid[0] - k * (by - ay) / length, mid[1] + k * (bx - ax) / length)
+            if room in rooms and point_in_polygon(at, rooms[room]["polygon"]) and here and (side(closed, at) > 0) == (here > 0):
+                return str(room)
+    return None
+
+
+def turned_leaves(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str]:
+    """``{opening ID: room}`` of the doors in view that stand open so that this camera sees the side the OTHER room sees when
+    they are closed. A picture of the camera's own room shows such a door's wrong side: its handle was copied to the hinges
+    (demo 2026-12-19, shot 3-1)."""
+    out: dict[str, str] = {}
+    if not planned(record) or in_doorway(record, plan):
+        return out
+    pose, aspect = pose_of(plan["camera"]), plan.get("aspect") or 16 / 9
+    for it in plan["view"]["items"]:
+        o = _opening_for(record, it["id"]) if it["kind"] == "opening" and it["state"] != "closed" else None
+        leaf = leaf_seen(record, o, pose, it["state"], aspect) if o and o.get("kind") == "door" else None
+        if not leaf or leaf["edgeOn"]:
+            continue
+        face = leaf_face(record, o, pose, it["state"])
+        if face and face != plan["camera"]["room"]:
+            out[it["id"]] = face
+    return out
+
+
+DOOR_MARGIN = 0.06  # of a picture's width, kept clear on each side of a door that is cut out of it
+STRIP = 0.4  # a picture cut to less of its width than this no longer shows what a room looks like
+
+
+def without_doors(record: dict[str, Any], picture: dict[str, Any], doors: Any, aspect: float) -> tuple[float, float] | None:
+    """The widest part of a stored picture's width with none of ``doors`` in it: ``(0.0, 1.0)`` when it shows none; None when
+    what is left is too little to show the room."""
+    pose = {**picture["pose"], "pitch": picture["pose"].get("pitch", 0.0)}
+    if pose.get("back"):
+        from app.core import rc3_posed_view
+
+        record, pose = rc3_posed_view.drawn_from(record, picture["room"], pose)
+    taken = []
+    for o in record.get("openings") or []:
+        box = screen_box(pose, _opening_points(o, float(o.get("height") or 2.0)), aspect) if o["openingId"] in doors else None
+        if box:
+            taken.append((max(0.0, box["u0"] - DOOR_MARGIN), min(1.0, box["u1"] + DOOR_MARGIN)))
+    if not taken:
+        return 0.0, 1.0
+    free, at = [], 0.0
+    for u0, u1 in sorted(taken):
+        free.append((at, u0))
+        at = max(at, u1)
+    free.append((at, 1.0))
+    best = max(free, key=lambda x: x[1] - x[0])
+    return best if best[1] - best[0] >= STRIP else None
+
+
+def face_crops(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cuts of ``plan``'s references with each turned door's own side: taken from a picture of the room that side turns
+    to, marked ``face``; one that only a picture of the wrong side shows is left out (the words say what it is like)."""
+    turned = turned_leaves(record, plan)
+    if not turned:
+        return plan["references"]["crops"]
+    out = [c for c in plan["references"]["crops"] if c["id"] not in turned]
+    labels = {it["id"]: it["label"] for it in plan["view"]["items"]}
+    faces = []
+    for door, room in turned.items():
+        pic = next((p for p in record.get("pictures") or [] if p.get("room") == room and door in (p.get("crops") or {})), None)
+        if pic:
+            faces.append({"pictureId": pic["pictureId"], "id": door, "label": labels[door], "box": list(pic["crops"][door]),
+                          "face": room})
+    return [*faces, *out]
+
+
 LEAF_EDGE_ON = 0.04  # of the frame's width: a leaf this narrow is seen along its own plane
 
 
@@ -1822,6 +2062,11 @@ def builder_record(record: dict[str, Any]) -> bool:
 def _the(label: str) -> str:
     """'the <label>', or the label alone where it names its owner ("Mina's front door") or a proper name."""
     return label if "'s " in label or label[:1].isupper() else f"the {label}"
+
+
+def _thing(label: str) -> str:
+    """``_the`` for a thing of the place, whose label is no name: "the Single Bed", and "Mina's Bed" as it is."""
+    return label if "'s " in label else f"the {label}"
 
 
 def _cap(words: str) -> str:
@@ -2396,7 +2641,10 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
             placed, camera = moved, again
     if not camera.get("solved"):
         return {"ok": False, "reason": camera.get("reason"), "placed": placed}
-    if shot.get("named") and not roomy and _unnamed_cost(record, camera, shot["named"], doors, aspect) >= NAMED_UNSEEN:
+    # From above somebody in bed there is little but the bed: what the composition names behind them is worth a wider lens too
+    missed = NAMED_LATER if any(placed[str(f.get("entity_id") or f.get("entityId"))]["lying"] for f in in_frame
+                                if str(f.get("entity_id") or f.get("entityId")) in placed) else NAMED_UNSEEN
+    if shot.get("named") and not roomy and _unnamed_cost(record, camera, shot["named"], doors, aspect) >= missed:
         # Something the first picture's words name is not in it: a lens a little wider, where that shows more of them
         size = str(staged_camera.get("size") or "MS").upper()
         lenses, usual, best = NAMED_LENSES.get(size, NAMED_LENS), placed, camera["score"]
@@ -2454,6 +2702,10 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
         **({"unnamed": round(_unnamed_cost(record, camera, shot["named"], doors, aspect), 3)} if shot.get("named") else {}),
     }
     plan["scale"] = scale_lines(record, placed, seen, shot.get("props") or [])
+    turned = turned_leaves(record, plan)
+    if turned:
+        plan["turnedDoors"] = turned
+        refs["crops"] = face_crops(record, plan)
     plan["guideColours"] = {placed[e]["name"]: GUIDE_COLOURS[i % len(GUIDE_COLOURS)]
                             for i, e in enumerate(sorted(placed)) if e in seen_people}
     plan["questions"] = asked(record, plan)
@@ -2467,8 +2719,45 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     plan["guide"] = str((shot.get("camera") or {}).get("size") or "MS").upper() in GUIDE_SIZES or bool(
         planned(record) and toward and not toward.get("opening") and toward["room"] != camera["room"]
         and ("ajar" not in (plan.get("doors") or {}).values() or _leaf_and_gap(record, pose, plan, aspect))) or bool(
-        shot.get("floor") and toward and toward.get("opening"))
+        shot.get("floor") and toward and toward.get("opening")) or bool(
+        # somebody in bed, from above: which way the bed lies and which wall it stands against is the whole layout
+        lying_seen(record, plan) and str((shot.get("camera") or {}).get("size") or "").upper() not in ("ECU", "CU"))
     return plan
+
+
+def lying_seen(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """How each person lying down in this frame lies, as this camera sees it: ``{"entityId", "name", "id", "label": the bed,
+    "end": where in the depth of the picture the head is ("far", "near", "left", "right"), "wall": the side of the bed
+    that stands along a wall, or None}``. Only a planned place, and only where the plan knows which way they lie."""
+    if not planned(record):
+        return []
+    pose, out = pose_of(plan["camera"]), []
+    fx, fy = _forward(pose["yaw"])
+    rx, ry = _right(pose["yaw"])
+    shown = {it["id"] for it in plan["view"]["items"]}
+    for key, person in sorted((plan.get("placed") or {}).items()):
+        how = lies(record, person) if key in shown and person.get("lying") else None
+        if not how or how["on"]["objectId"] not in shown:
+            continue
+        along = how["way"][0] * fx + how["way"][1] * fy
+        across_ = how["way"][0] * rx + how["way"][1] * ry
+        end = ("far" if along > 0 else "near") if abs(along) >= 0.5 else "right" if across_ > 0 else "left"
+        out.append({"entityId": key, "name": person["name"], "id": how["on"]["objectId"], "label": how["on"].get("label") or "bed",
+                    "end": end, "wall": wall_beside(record, person, pose)})
+    return out
+
+
+def lying_line(how: dict[str, Any]) -> str:
+    """``lying_seen`` in the request's words."""
+    bed = _thing(how["label"])
+    where = {"far": f"{how['name']}'s head is at the far end of {bed} and the feet toward the camera, the face upright in the picture",
+             "near": f"{how['name']}'s head is at the near end of {bed}", "left": f"{how['name']}'s head is at the left end of {bed}",
+             "right": f"{how['name']}'s head is at the right end of {bed}"}[how["end"]]
+    if how["wall"]:
+        other = "right" if how["wall"] == "left" else "left"
+        where += (f"; a wall runs along the {how['wall']} side of {bed}, which stands against it, and the open floor is on its "
+                  f"{other}")
+    return f"{where}."
 
 
 def same_view(plan: dict[str, Any], seen_before: dict[str, Any] | None, plan_again: Any) -> dict[str, Any]:
@@ -2639,6 +2928,16 @@ def plan_checks(record: dict[str, Any], plan: dict[str, Any], most: int = 2) -> 
         side = _screen_word(it["box"]["uc"])
         where = f"on the {side} of the frame" if side != "center" else "near the middle of the frame"
         out.append(ask(f"Is the {it['label']} visible {where}?", "yes", f"Show the {it['label']} {where}."))
+    for how in lying_seen(record, plan):
+        if how["wall"]:
+            other = "right" if how["wall"] == "left" else "left"
+            out.append(ask(f"Does {_thing(how['label'])} stand with its {how['wall']} side along a wall, and is its {other} side open to "
+                           "the room?", "yes", f"Stand {_thing(how['label'])} with its {how['wall']} side along the wall and the open "
+                                               f"floor on its {other}."))
+        if how["end"] == "far":
+            out.append(ask(f"Is {how['name']}'s head at the far end of {_thing(how['label'])}, with the face upright in the picture and "
+                           "not upside down?", "yes", f"Draw {how['name']} with the head at the far end of {_thing(how['label'])} and the "
+                                                      "face upright, seen from the foot of it."))
     windows = {o["objectId"] for o in record.get("objects") or [] if o.get("category") == "window"}
     names = list(dict.fromkeys(it["label"] for it in seen["items"] if it["kind"] == "opening" or it["id"] in windows))
     # A door that stands open in the camera's room may show at the edge of a frame that holds no more than someone's face

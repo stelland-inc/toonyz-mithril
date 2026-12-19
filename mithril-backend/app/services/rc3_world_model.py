@@ -13,6 +13,7 @@ from typing import Any
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_step4_words, rc3_world_guide, rc4_background
 from app.core import rc3_world_model as wm
+from app.core.rc3_handoff_carry import SIDE
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +311,8 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
                         "world": "beyond"})
     if sources is not None and not entered:
         out += _own_looks(record, plan, references, sources)
+    if plan.get("turnedDoors"):
+        out = [await _no_wrong_side(record, plan, ref, download, aspect, inline) for ref in out]
     images: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:
         if entered and pictures[crop["pictureId"]].get("room") != entered:
@@ -328,7 +331,8 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         key = f"{INLINE}{place}/{crop['pictureId']}/{crop['id']}.png"
         inline[key] = buf.getvalue()
         out.append({"assetId": f"{WORLD_ASSET}{place}:{crop['id']}", "role": "background", "imageRef": key,
-                    "name": f"how the {crop['label']} looks, cut from the approved room picture: only its look, never "
+                    "name": _face_label(record, plan, crop) if crop.get("face") else
+                            f"how the {crop['label']} looks, cut from the approved room picture: only its look, never "
                             "its place in this frame", "world": "crop"})
     if guide and plan.get("guide"):
         key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
@@ -339,6 +343,38 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         # first when the model takes no more; otherwise last, as before.
         out.insert(0 if across else 1, entry) if guide_early or across else out.append(entry)
     return out, inline
+
+
+def _face_label(record: dict[str, Any], plan: dict[str, Any], crop: dict[str, Any]) -> str:
+    """What the cut of an open door's own side is called: the side the camera sees, and where its handle is."""
+    state = (plan.get("doors") or {}).get(crop["id"], "open")
+    leaf = wm.leaf_seen(record, wm._opening_for(record, crop["id"]), wm.pose_of(plan["camera"]), state, plan.get("aspect") or 16 / 9)
+    return (f"the side of the open {crop['label']} that faces the camera in this frame, shown closed: its colour, panels and handle"
+            + (f", the handle at the leaf's {leaf['way']}, free end here" if leaf else "") + "; never its place in this frame")
+
+
+async def _no_wrong_side(record: dict[str, Any], plan: dict[str, Any], ref: dict[str, Any], download: Any, aspect: float,
+                         inline: dict[str, bytes]) -> dict[str, Any]:
+    """A picture of the camera's room shows a door that stands open here closed, from its other side. One that only gives the
+    room's look is sent without the door; any other, and one with too little left, says not to copy the door from it."""
+    from PIL import Image  # noqa: PLC0415
+
+    turned = plan["turnedDoors"]
+    pic = next((p for p in record.get("pictures") or [] if p.get("imageRef") == ref.get("imageRef") and p.get("room") not in turned.values()
+                and (p.get("pose") or {}).get("yaw") is not None), None)
+    part = wm.without_doors(record, pic, turned, aspect) if pic else (0.0, 1.0)
+    if part == (0.0, 1.0):
+        return ref
+    if part and ref.get("world") == "look":
+        image = Image.open(io.BytesIO(await download(ref["imageRef"]))).convert("RGB")
+        buf = io.BytesIO()
+        image.crop((int(part[0] * image.width), 0, int(part[1] * image.width), image.height)).save(buf, format="PNG")
+        key = f"{INLINE}{record.get('placeKey')}/{pic['pictureId']}/look.png"
+        inline[key] = buf.getvalue()
+        return {**ref, "imageRef": key}
+    names = " and ".join(wm._the(str((wm._opening_for(record, d) or {}).get("label") or d)) for d in turned)
+    return {**ref, "name": f"{ref['name']}. In it {names} is closed and shows its other side: copy nothing of that door, nor where its "
+                           "handle is, from this picture"}
 
 
 def _own_looks(record: dict[str, Any], plan: dict[str, Any], references: list[dict[str, Any]],
@@ -376,11 +412,44 @@ def _scaled_box(box: list[int], measured: Any, actual: tuple[int, int]) -> tuple
     return (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx), int(box[3] * sy))
 
 
+def _answerable(items: list[dict[str, Any]] | None, words: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Two questions that called a right picture wrong (demo 2026-12-19): whether someone is NOT in the picture, beside someone
+    who bears the same name (the same person at another age is "visible" to whoever is asked); and which side of the door
+    someone is on whom the approved words put on its threshold."""
+    if not items:
+        return items
+    seen = [m.group(1) for it in items if it.get("kind") == "cast" and (m := _VISIBLE.match(str(it.get("question"))))]
+    over = bool(rc3_step4_words.camera_hints(words).get("doorway"))
+    out = []
+    for it in items:
+        m = _VISIBLE.match(str(it.get("question"))) if it.get("kind") == "absent" else None
+        alike = [n for n in seen if m and n != m.group(1) and _same_name(n, m.group(1))]
+        if alike:
+            it = {**it, "question": f"Apart from {' and '.join(alike)}, is there another person in the picture who is {m.group(1)}?",
+                  "correction": f"redraw without {m.group(1)}, keeping {' and '.join(alike)}"}
+        if over and it.get("kind") == SIDE and _THRESHOLD.search(str(it.get("question"))):
+            continue
+        out.append(it)
+    return out
+
+
+_VISIBLE = re.compile(r"^Is (.+) visible\?$")
+_THRESHOLD = re.compile(r"\b(?:threshold|doorway|doorstep|sill)\b|문턱|문지방|문간", re.I)
+
+
+def _same_name(one: str, other: str) -> bool:
+    """Whether one name holds the other whole: "Young Narin" and "Narin", "어린 나린" and "나린"; never "Ann" in "Annette"."""
+    a, b = one.lower().split(), other.lower().split()
+    short, long = sorted((a, b), key=len)
+    return any(long[i:i + len(short)] == short for i in range(len(long) - len(short) + 1))
+
+
 def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]] | None,
              unseen: list[str] | None = None, words: dict[str, Any] | None = None) -> list[dict[str, Any]] | None:
     """The keyframe checklist with the world's soft layout and size questions after it, renumbered. ``unseen``: what the
     planned camera does not see (``wm.out_of_frame``); a door, or who holds it, that is not in the frame is not asked about.
     ``words``: the Direction's shot (``rc3_step4_words``), whose own words win where the questions were made of staging."""
+    items = _answerable(items, words) if words else items
     if rc3_step4_words.touching(words):
         questions = [q for q in questions or [] if " m apart" not in str(q.get("question"))]
     if items and unseen:
