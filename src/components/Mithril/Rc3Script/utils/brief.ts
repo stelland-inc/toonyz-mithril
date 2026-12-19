@@ -14,6 +14,8 @@ export interface Rc3BriefForm {
   productionConditions: string;
   /** Audio V6: this run may use narration (voice-over); optional, off by default. */
   allowVoiceover?: boolean;
+  /** What this project's stories were already asked before a script (`storyQuestions.ts`); never sent to the writer. */
+  storyAnswers?: string[];
 }
 
 /**
@@ -227,6 +229,8 @@ export function savedBriefOf(form: Rc3BriefForm): Rc3SavedBrief {
     style: form.style,
     productionConditions: form.productionConditions,
     allowVoiceover: Boolean(form.allowVoiceover),
+    // Left out when there is none: the store takes no `undefined`.
+    ...(form.storyAnswers?.length ? { storyAnswers: form.storyAnswers } : {}),
   };
 }
 
@@ -255,6 +259,7 @@ export function readSavedBrief(value: unknown): Partial<Rc3SavedBrief> | null {
   if (typeof raw.style === 'string') saved.style = raw.style;
   if (typeof raw.productionConditions === 'string') saved.productionConditions = raw.productionConditions;
   if (typeof raw.allowVoiceover === 'boolean') saved.allowVoiceover = raw.allowVoiceover;
+  if (Array.isArray(raw.storyAnswers)) saved.storyAnswers = raw.storyAnswers.filter((a): a is string => typeof a === 'string');
   return Object.keys(saved).length > 0 ? saved : null;
 }
 

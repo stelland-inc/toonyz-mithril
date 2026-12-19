@@ -2826,6 +2826,29 @@ rc3_script_conditions,작성 지침,,Notes for the writer,,,,,,
 rc3_script_conditions_hint,"꼭 들어갈 사건, 숨길 내용, 넣으면 안 되는 내용을 평범한 문장으로 적어 주세요.",,"In plain sentences: what must happen, what stays secret, and what must not be added.",,,,,,
 rc3_script_allow_voiceover,"내레이션 허용",,"Allow narration"
 rc3_script_allow_voiceover_hint,화면 밖에서 들리는 내레이션 대사를 쓸 수 있습니다.,,The script may use a narrator speaking over the picture.,,,,,,
+rc3_ask_title,대본을 쓰기 전에 정해 주세요,,"Before the script is written, please choose"
+rc3_ask_answer_first,아래 질문에 답하면 대본을 쓸 수 있어요. 아직 비용은 들지 않았어요.,,Answer below and the script can be written. Nothing has been charged yet.
+rc3_ask_narration,이 이야기는 인물의 속마음으로 많은 것을 말해요. 속마음을 내레이션으로 들려줄까요?,,Much of this story is told in a person's own thoughts. Should the video let viewers hear them as narration?
+rc3_ask_narration_lost,"내레이션이 없으면 속마음은 들리지 않아요. 그 안의 유머와 이유, 설명이 영상에서 빠질 수 있어요.",,"Without narration the thoughts are not heard, and the humour, reasons and explanations in them can be lost."
+rc3_ask_narration_yes,내레이션 허용,,Allow narration
+rc3_ask_narration_no,내레이션 없이 쓰기,,Go on without it
+rc3_ask_length_speech,이 이야기의 대사만 모두 말해도 약 {sec}초가 걸려요. 지금 길이는 {target}초예요.,,Saying every spoken line of this story takes about {sec} seconds on its own. The video is set to {target} seconds.
+rc3_ask_length_script,이 이야기에는 약 {low}~{high}초가 필요해요. 지금 길이는 {target}초예요.,,This story needs about {low}–{high} seconds. The video is set to {target} seconds.
+rc3_ask_length_lost,지금 길이로 쓰면 이야기의 일부가 빠져요.,,"At the length set now, parts of the story will be left out."
+rc3_ask_length_yes,{sec}초로 바꾸기,,Use {sec} seconds
+rc3_ask_length_no,{sec}초 그대로,,Keep {sec} seconds
+rc3_left_out_title,영상에서 빠지는 이야기,,What the video leaves out
+rc3_left_out_hint,승인하기 전에 읽어 주세요. 꼭 있어야 하는 내용이 있으면 내레이션을 허용하거나 길이를 늘린 뒤 대본을 다시 써 주세요.,,"Read this before you approve. If something here must stay, allow narration or choose a longer video, then write the script again."
+rc3_left_out_opening,이야기의 시작 부분,,The opening of the story
+rc3_left_out_middle,이야기의 중간 부분,,A part in the middle
+rc3_left_out_ending,이야기의 끝부분,,The end of the story
+rc3_left_out_reason,빠진 이유: {reason},,Why it was left out: {reason}
+rc3_left_out_lines,아무도 말하지 않는 대사 ({n}),,Lines nobody says ({n})
+rc3_left_out_thoughts,들리지 않는 속마음 ({n}),,Thoughts nobody hears ({n})
+rc3_left_out_more,외 {n}개,,and {n} more
+rc3_left_out_unsettled,대본에서 해결하지 못한 점,,What the script could not settle
+rc3_left_out_consent,위의 내용이 빠져도 괜찮아요.,,"I have read what is left out, and that is fine."
+rc3_left_out_consent_needed,승인하기 전에 빠지는 내용을 확인하고 체크해 주세요.,,Please read what is left out and tick the box before you approve.
 rc3_script_provider,AI 모델 선택,,Choose AI model,,,,,,
 rc3_script_provider_default,기본값,,Default,,,,,,
 rc3_script_provider_default_model,기본값 ({model}),,Default ({model}),,,,,,
@@ -6963,3 +6986,18 @@ rc3_viewer_no_timeline,"이 영상은 샷의 시간이 기록되기 전에 만�
 rc3_viewer_too_long,"영상이 너무 길어서 한 번에 볼 수 없습니다.",,"This video is too long to be watched in one go.",,,,,,
 rc3_viewer_no_story,"승인된 이야기를 읽을 수 없어서 비교할 수 없습니다.",,"The approved story cannot be read, so there is nothing to compare with.",,,,,,
 rc3_viewer_scene,"씬 {n}",,"Scene {n}",,,,,,
+rc4_agree_person_title,연출의 글에는 있는 인물이 장면 배치에는 없습니다,,The shot's words show someone the staged scene does not have there
+rc4_agree_door_title,연출의 글과 장면 배치에서 문의 상태가 다릅니다,,The door is open in the words and closed in the staged scene (or the other way round)
+rc4_agree_side_title,카메라가 문의 어느 쪽에 있는지 글에서 엇갈립니다,,The words put the camera on both sides of the door
+rc4_agree_why,글과 배치가 다르면 그림이 둘 중 하나를 어기게 됩니다.,,"When the two differ, the picture can only follow one of them."
+rc4_agree_again_action,"연출을 다시 만들거나, 이대로 두는 이유를 적고 승인하세요.",,"Make the direction again, or write why it may stay and approve."
+rc4_agree_item_title,여러 그림에 나오는 소지품에 카드가 없습니다,,Something carried through several pictures has no card
+rc4_agree_item_why,모양이 정해지지 않은 물건은 그림마다 다르게 그려집니다.,,A thing nobody has described looks different in every picture.
+rc4_agree_item_action,"3단계에서 그 인물의 옷차림(들고 있는 것)에 적거나 물건 카드를 만든 뒤 다시 승인하세요. 달라도 괜찮다면 이유를 적으세요.",,"In Step 3, add it to what the person wears and carries, or make its item card, then approve again. If it may differ, write why."
+rc4_agree_outfit_title,자는 장면에서 외출할 때와 같은 옷을 입고 있습니다,,Someone is in bed in the clothes they wear outside
+rc4_agree_outfit_why,승인된 옷차림이 하나뿐이라 침대에서도 외출복과 신발을 신은 채로 그려집니다.,,"Only one outfit is approved, so they are drawn in bed in their day clothes and shoes."
+rc4_agree_outfit_action,"3단계에서 잠잘 때의 옷차림을 추가한 뒤 연출을 다시 만드세요. 그대로가 맞다면 이유를 적으세요.",,"In Step 3, add what they wear in bed, then make the direction again. If the same clothes are right, write why."
+rc4_agree_in_shots,(샷 {n}개),,({n} shots)
+rc4_agree_unchecked,샷을 확인하지 못해 승인하지 않았습니다. 다시 시도하세요.,,"The shots could not be checked, so nothing was approved. Try again."
+rc4_frame_words_sent,아래는 승인된 연출의 글입니다. 그림은 이 글 그대로 요청됩니다.,,These are the approved direction's own words. The picture is asked for in exactly these words.
+rc4_frame_previous_wrong,"바로 앞 샷의 그림이 이야기와 달라 여기서 멈췄습니다. 비용은 들지 않았습니다. 앞 그림을 고치거나 다시 그린 뒤 남은 그림을 시작하세요.",,"Stopped here because the picture before it does not match the story. Nothing was charged. Correct or redraw that picture, then start the ones that are left."

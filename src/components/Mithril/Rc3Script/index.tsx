@@ -57,6 +57,9 @@ import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 import { runDisplay } from "./utils/runDisplay";
 import { briefOfRun, briefVersions, nextBriefLog, readBriefLog } from "./utils/briefHistory";
 import { ScriptSettings } from "./components/ScriptSettings";
+import { StoryQuestions } from "./components/StoryQuestions";
+import { answerQuestion, openQuestions, type StoryQuestion } from "./utils/storyQuestions";
+import { fetchDurationAdvice, type DurationAdviceView } from "./utils/durationAdvice";
 import { useAutosave } from "../IdConverter/useAutosave";
 import { SaveStatus } from "../IdConverter/StorySetupParts";
 import { formatModelName } from "./utils/modelName";
@@ -385,7 +388,61 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   const lengthMissing = lengthDraft !== null;
   const canRun = runsState === "ready" && !submitting && sourceText.trim().length > 0 && !lengthMissing;
 
+  // Asked before anything is paid for (19 Dec 2026): a story told in thoughts with narration off, and a length the story
+  // does not fit in. Shown at once before the part's first script; after it, only when another one is asked for.
+  const writtenRunId =
+    partRuns.find((run) => run.status === "ready" && run.script && runSourceMatch(run, storySourceState) === "current")?.id ?? null;
+  const [advice, setAdvice] = useState<{ runId: string; view: DurationAdviceView } | null>(null);
+  useEffect(() => {
+    if (!currentProjectId || !writtenRunId) return;
+    let live = true;
+    // A failed read leaves the story's own lines to count from.
+    fetchDurationAdvice({ projectId: currentProjectId, runId: writtenRunId })
+      .then((view) => live && setAdvice({ runId: writtenRunId, view }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [currentProjectId, writtenRunId]);
+  const questions = useMemo(
+    () =>
+      openQuestions({
+        text: sourceText,
+        form,
+        narrationAvailable: isRc3VoiceoverEnabled(),
+        advice: advice && advice.runId === writtenRunId ? advice.view : null,
+      }),
+    [sourceText, form, advice, writtenRunId]
+  );
+  // The part whose script was asked for while a question was open.
+  const [askedPart, setAskedPart] = useState<number | null>(null);
+  const questionsRef = useRef<HTMLDivElement>(null);
+  const asked = askedPart === partIndex;
+  useEffect(() => {
+    if (asked) questionsRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [asked]);
+  const answerStory = (question: StoryQuestion, accept: boolean) => {
+    const next = answerQuestion(form, sourceText, question, accept);
+    if (question.kind === "length") briefEditsRef.current.length = true;
+    else briefOtherEditedRef.current = true;
+    const changed = savedBriefDiffers(savedBriefOf(form), savedBriefOf(next));
+    editBrief(next);
+    // A changed setting saves by itself on the Script step; an answer that changes none is saved here.
+    if (!nested && changed) return;
+    setPipelineSettings({ rc3Brief: savedBriefOf(next) }).catch((err) => console.error("Failed to save the answer:", err));
+  };
+  const questionsPanel =
+    questions.length > 0 && !lengthMissing && (asked || (runsState === "ready" && partRuns.length === 0)) ? (
+      <StoryQuestions ref={questionsRef} questions={questions} onAnswer={answerStory} asked={asked} />
+    ) : null;
+
   const handleRun = async () => {
+    if (questions.length > 0) {
+      setAskedPart(partIndex);
+      questionsRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      return;
+    }
+    setAskedPart(null);
     setSubmitting(true);
     setSubmitError(null);
     rememberPart();
@@ -753,6 +810,7 @@ isRc3VoiceoverEnabled() ? (
               </div>
             }
           />
+          {questionsPanel}
           {noSource}
         </div>
         {selectedRun && runsState === "error" && readNotice}
@@ -768,6 +826,7 @@ isRc3VoiceoverEnabled() ? (
             nested={nested}
             approver={user ? { id: user.id, name: user.displayName || user.email } : null}
             sourceMatch={selectedRunMatch ?? undefined}
+            sourceText={selectedRunMatch === "current" ? sourceText : null}
             outdatedReason={selectedRunReason ?? undefined}
             layout="workspace"
             banner={outdatedNotice}
@@ -799,6 +858,7 @@ isRc3VoiceoverEnabled() ? (
         </div>
 
         <div className="min-w-0 space-y-4">
+          {questionsPanel}
           {outdatedNotice}
           {selectedRun && runsState === "error" && readNotice}
           {selectedRun ? (
@@ -812,6 +872,7 @@ isRc3VoiceoverEnabled() ? (
               nested={nested}
               approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               sourceMatch={selectedRunMatch ?? undefined}
+              sourceText={selectedRunMatch === "current" ? sourceText : null}
               outdatedReason={selectedRunReason ?? undefined}
               focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
               onFocusDone={clearFocusBeat}
