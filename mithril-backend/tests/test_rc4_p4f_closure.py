@@ -126,6 +126,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_approved_look.py::looks_for_shot": (CONSUMER, None, "C-06: names_for_shot, dispatched, for the "
                                                                           "characters of the shot's scene; a stamped "
                                                                           "failure uses no approved look (build_failed)"),
+    "app/services/rc4_approved_look.py::outfit_changes": (CONSUMER, None, "C-06's looks_for_shot, with the place plan; a "
+                                                                          "stamped failure finds no look, so nothing changes"),
     W + "rc3_visual_qa_check.py::record_looks": (CONSUMER, None, "D-04: C-06's looks_for_shot, for the record questions "
                                                                  "of a check; a stamped failure asks none "
                                                                  "(build_failed), the check goes on"),
@@ -188,6 +190,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
     C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),
+    C + "rc3_frame_prompt.py::as_drawn": (ACTING, None, "performances' start expression (2026-12-19)"),
+    C + "rc3_frame_prompt.py::feelings_of": (ACTING, None, "performances' expression names (2026-12-19)"),
     C + "rc3_sound_plan.py::_music": (ACTING, None, "performance arcs"),
     C + "rc3_vocal_plan.py::_side": (ACTING, None, "pan from in_frame"),
     C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),

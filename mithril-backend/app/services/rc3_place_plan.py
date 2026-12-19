@@ -456,6 +456,7 @@ async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dic
     fresh[entry["pictureId"]] = best["image"]
     return {"pictureId": entry["pictureId"], "room": entry["room"], "view": entry["view"], "imageRef": best["url"],
             "prompt": made["prompt"], "pose": made["pose"], "size": list(size), "crops": core.crops_of(record, made["plan"], size),
+            "doors": posed.doors_drawn(record, made["plan"], best["image"], core.crops_of(record, made["plan"], size)),
             "match": best["match"], "layoutDigest": core.layout_digest(record), "costUsd": round(cost, 4),
             # A picture that missed the camera twice still shows how the room looks, not where things are.
             **({"lookOnly": True, "missed": True, "crops": {}} if best["match"] < posed.FOLLOWS else {})}
@@ -478,18 +479,22 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
         todo = [p for p in core.picture_order(group) if p["pictureId"] in wanted][:claimed["count"]]
         backgrounds = {str(b.get("matchedLocationId")): b for b in await _runs().list_backgrounds(project_id)}
         # the style every other sheet of the project is drawn in (the page knows it), else the approved style profile
+        heights = {c["entityId"]: {"height": c["height"], "name": c.get("name")} for c in group.get("cast") or []}
         style, fresh = claimed.get("style") or await _style(project_id), {}
         for entry in todo:
             picture = await draw_one(project_id, uid, group, entry, style=style, backgrounds=backgrounds, fresh=fresh,
                                      api_key=api_key)
 
+            last = entry is todo[-1]
             words = picture.pop("prompt")  # for the place's own picture below; the record stays small
 
             def added(now: dict[str, Any] | None, mine: dict[str, Any] = picture) -> dict[str, Any] | None:
                 if now is None:
                     return None
-                return {**now, "pictures": core.carry_pictures(
+                drawn = {**now, "pictures": core.carry_pictures(
                     {"pictures": core.with_picture(now.get("pictures") or [], mine)}, now)}
+                # only once the last one is drawn: the next picture is asked for with the same plan as the first
+                return core.as_pictured(drawn, cast=heights) if last else drawn
 
             await _runs().change_world_records(project_id, _keys(group), added, {"id": uid, "by": "pictures"})
             own = backgrounds.get(entry["room"])

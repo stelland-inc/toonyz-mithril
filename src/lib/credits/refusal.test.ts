@@ -109,3 +109,15 @@ describe('actionFailureText (handoff §4.3)', () => {
     expect(actionFailureText('This clip is already being made.', 'ko')).toBe('This clip is already being made.');
   });
 });
+
+describe('heldFrameText', () => {
+  it('says in the page\'s words why a keyframe was held before it was paid for, and nothing for any other failure', async () => {
+    const { heldFrameText, jobFailureText } = await import('./refusal');
+    const held = 'FRAME_HELD_BEHIND_DOOR: Narin is behind the closed Studio Front Door in this shot.';
+    expect(heldFrameText(held, 'en')).toMatch(/door is closed in this shot/);
+    expect(heldFrameText(held, 'ko')).toMatch(/비용도 들지 않았어요/);
+    expect(jobFailureText('FRAME_HELD_DOOR_PICTURE: x', 'en')).toMatch(/opens on one side/);
+    expect(heldFrameText('RuntimeError: x', 'en')).toBeNull();
+    expect(heldFrameText(null, 'en')).toBeNull();
+  });
+});

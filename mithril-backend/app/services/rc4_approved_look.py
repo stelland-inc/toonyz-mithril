@@ -29,7 +29,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_identity, rc3_scene_graph
+from app.core import rc3_frame_prompt, rc3_identity, rc3_scene_graph
 from app.core import rc4_approved_look as looks_core
 from app.services import rc4_identity_records, rc4_render_pins
 
@@ -59,6 +59,21 @@ async def looks_for_shot(runs: Any, project_id: str, run_id: str, direction_doc:
         # CC-5: each look is said in two lines, identity and what it wears (``rc4_approved_look.body``); off, as before.
         found = {entity: looks_core.classed(look) for entity, look in found.items()}
     return found, looks_core.record(job_id=job_id, sources=sources, fallback=fallback)
+
+
+async def outfit_changes(runs: Any, project_id: str, run_id: str, direction_doc: Any, shot_id: str,
+                         visible: list[dict[str, Any]], *, job_id: str) -> set[str]:
+    """The people in frame whose picture does not show their outfit: staging dressed them in another one. With the place
+    plan on, an outfit said in the words of their approved card is the one their picture wears ("she got dressed" had
+    hidden Narin's picture, and her jeans were drawn brown). Otherwise, as before."""
+    changed = {c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"}
+    if not changed or not get_settings().rc3_place_plan_enabled:
+        return changed
+    looks, _ = await looks_for_shot(runs, project_id, run_id, direction_doc, shot_id, job_id=job_id)
+    same = {c["entityId"] for c in visible if c["entityId"] in changed and c["entityId"] in looks
+            and rc3_frame_prompt.outfit_shown((c.get("outfit") or {}).get("label"),
+                                              looks_core.worn(looks[c["entityId"]]))}
+    return changed - same
 
 
 def block(looks: dict[str, dict[str, Any]], with_looks: Callable[[], str | None],

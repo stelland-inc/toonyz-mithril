@@ -85,7 +85,7 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { VideoSection } from "./VideoSection";
 import { ReviewContinue } from "./ReviewContinue";
 import { IssueList, TechnicalDetails } from "./DirectionReviewRail";
-import { actionFailureText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
+import { actionFailureText, heldFrameText, jobFailureText, saidNotNow } from "@/lib/credits/refusal";
 
 const STATUS_KEYS: Record<Rc3StoryboardStatus, TranslationKey> = {
   running: "rc3_storyboard_status_running",
@@ -231,7 +231,7 @@ function FrameCard({
   onAcceptFacts,
   sceneFrames = [],
 }: FrameCardProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [approving, setApproving] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -347,7 +347,7 @@ function FrameCard({
                 <span className="text-status-failed">
                   {frame.factGate?.status === "hold"
                     ? t("rc3_fact_frame_held")
-                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
+                    : frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : heldFrameText(frame.error, language) ?? frame.error}
                 </span>
               ) : (
                 statusText
@@ -356,7 +356,7 @@ function FrameCard({
           )}
           {frame?.imageUrl && status === "failed" && frame.error && frame.factGate?.status !== "hold" && (
             <div className="text-sm text-status-failed">
-              {frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : frame.error}
+              {frame.errorCode === STEP3_CHANGED ? t("rc3_job_refused_step3_changed") : heldFrameText(frame.error, language) ?? frame.error}
             </div>
           )}
           {/* Fact authority (review M6): what a held keyframe waits for, in plain words; the codes in the fold. */}

@@ -124,10 +124,24 @@ export function looksTechnical(text: string): boolean {
  */
 export function jobFailureText(error: unknown, language: Language = readStoredLanguage()): string {
   const text = typeof error === 'string' ? error.trim() : '';
+  const held = heldFrameText(text, language);
+  if (held) return held;
   if (!text || text === 'failed' || text === 'blocked') return translate('error_job_failed_generic', language);
   if (/quota|rate.?limit|\b429\b|too many requests|resource.?exhausted/i.test(text)) return translate('error_provider_quota', language);
   if (/timed? ?out|timeout|deadline exceeded/i.test(text)) return translate('error_provider_timeout', language);
   return looksTechnical(text) ? translate('error_job_failed_generic', language) : text;
+}
+
+/** A keyframe held before it was paid for, because no picture could show what it asks (the server's `rc3_frame_prompt`). */
+const HELD_FRAMES: Record<string, TranslationKey> = {
+  FRAME_HELD_BEHIND_DOOR: 'rc3_frame_held_behind_door',
+  FRAME_HELD_DOOR_PICTURE: 'rc3_frame_held_door_picture',
+};
+
+/** What the person can do about a held keyframe, in the page's words; null for any other failure. */
+export function heldFrameText(error: unknown, language: Language = readStoredLanguage()): string | null {
+  const key = typeof error === 'string' ? HELD_FRAMES[error.split(':', 1)[0].trim()] : undefined;
+  return key ? translate(key, language) : null;
 }
 
 /** The text of a "Not now" in the confirmation: the person's own choice, so a page shows no error for it. */

@@ -174,7 +174,9 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         }
         return {"ok": True, "plan": plan, "refs": refs, "bytes": inline, "text": wm.world_block(record, plan),
                 "previousLabel": wm.previous_label(plan, previous), "questions": plan["questions"], "trace": trace,
-                **({"planned": True, "planRecord": record} if wm.planned(record) else {})}
+                **({"planned": True, "planRecord": record,
+                    "looksAt": wm.looks_at(record, plan["placed"], wm.shot_inputs(direction_doc, shot_id, handoff) or {})}
+                   if wm.planned(record) else {})}
     except sg.StampedGraphError:
         raise  # a stamped state that cannot be read fails the frame, as every stamped read does (P4-C-2)
     except Exception as exc:  # noqa: BLE001 - fail-open: the request stays as it was

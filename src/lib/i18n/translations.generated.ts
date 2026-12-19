@@ -6113,6 +6113,8 @@ export const TRANSLATIONS = {
   rc4_pack_err_no_world: { ko: "그 방의 측정된 배치를 찾을 수 없어요.", en: "No measured layout of that room was found." },
   rc4_pack_err_nothing: { ko: "이 배치의 모든 항목이 이미 정해져 있어요.", en: "Every entry of this layout is decided already." },
   rc4_pack_err_picture: { ko: "측정된 사진 하나의 주소를 알 수 없어요.", en: "One measured picture has no address." },
+  rc3_frame_held_behind_door: { ko: "이 샷에서는 문이 닫혀 있어서 문 뒤에 있는 사람을 그릴 수 없어요. 연출 단계에서 문이 열린 상태로 시작하거나 문 한쪽만 보여 주도록 바꿔 주세요. 아무것도 그리지 않았고 비용도 들지 않았어요.", en: "The door is closed in this shot, so the person behind it cannot be drawn. In Direction, let the shot start with the door open or show only one side of it. Nothing was drawn or charged." },
+  rc3_frame_held_door_picture: { ko: "문이 열리는 방향이 장소 배치와 장소 그림에서 서로 달라요. 장소 그림을 다시 그리거나 배치에서 문 방향을 바꿔 주세요. 아무것도 그리지 않았고 비용도 들지 않았어요.", en: "The door opens on one side in the place plan and on the other side in its picture. Draw the place's picture again or turn the door in the plan. Nothing was drawn or charged." },
   rc3_fact_frame_held: { ko: "사실 확인에서 멈췄어요. 아무것도 그리지 않았고 비용도 들지 않았어요.", en: "Held by the fact check: nothing was drawn and nothing was charged." },
   rc4_pack_start_title: { ko: "이 장소의 배치 시작하기", en: "Start this place's layout" },
   rc4_pack_start_join: { ko: "배치 기준", en: "Layout" },

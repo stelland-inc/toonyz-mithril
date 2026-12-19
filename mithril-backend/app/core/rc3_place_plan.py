@@ -1047,6 +1047,37 @@ def with_picture(pictures: list[dict[str, Any]], picture: dict[str, Any]) -> lis
     return [*(p for p in pictures if p["pictureId"] != picture["pictureId"]), picture]
 
 
+def hinges_to_turn(record: dict[str, Any]) -> list[str]:
+    """The doors every picture that shows them draws with the handle where the plan has the hinges. Nobody decided that
+    side (the script does not say, the plan guessed) while the pictures are what the person sees and approves, so the
+    plan follows them. A side the person set stays; pictures that differ from each other are for the person to settle."""
+    said: dict[str, set[bool]] = {}
+    for pic in record.get("pictures") or []:
+        for door, seen in (pic.get("doors") or {}).items():
+            if "agrees" in seen and not pic.get("missed") and not pic.get("lookOnly"):
+                said.setdefault(door, set()).add(bool(seen["agrees"]))
+    mine = {o["id"] for o in (record.get("plan") or {}).get("openings") or [] if o.get("basis") == USER}
+    return sorted(door for door, agrees in said.items() if agrees == {False} and door not in mine)
+
+
+def as_pictured(record: dict[str, Any], *, cast: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The record with those doors turned, its pictures still its own: nothing in them moved but the plan's side."""
+    doors = hinges_to_turn(record)
+    if not doors or not record.get("plan"):
+        return record
+    plan = copy.deepcopy(record["plan"])
+    for o in plan["openings"]:
+        if o["id"] in doors:
+            o["hinge"] = "left" if o["hinge"] == "right" else "right"
+    turned, notes = to_world(plan, cast=cast)
+    before, now = layout_digest(record), layout_digest(turned)
+    pictures = [{**p, **({"layoutDigest": now} if p.get("layoutDigest") == before else {}),
+                 **({"doors": {d: {**seen, **({"agrees": not seen["agrees"]} if d in doors and "agrees" in seen else {})}
+                               for d, seen in p["doors"].items()}} if p.get("doors") else {})}
+                for p in record.get("pictures") or []]
+    return {**record, **turned, "plan": plan, "notes": notes, "pictures": pictures}
+
+
 def carry_pictures(old: dict[str, Any] | None, record: dict[str, Any]) -> list[dict[str, Any]]:
     """The pictures of an earlier version, for the new one. Drawn from another layout, a picture still says how the room
     looks (walls, floor, light) and nothing about where things are (``lookOnly``, no crops)."""

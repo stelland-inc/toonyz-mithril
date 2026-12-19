@@ -374,6 +374,11 @@ def body(look: dict[str, Any], costume: bool = True) -> str:
     return "; ".join(out + _wearing(parts))
 
 
+def worn(look: dict[str, Any]) -> str:
+    """The outfit an approved look says, in its own words; "" when it says none."""
+    return str((look.get("parts") or {}).get("outfit") or "")
+
+
 def _wearing(parts: dict[str, Any]) -> list[str]:
     """The costume clauses of a look's parts, in the card line's order: the outfit, the other accessories, each carried
     accessory, then a carried thing staging gave (PV12-F1)."""

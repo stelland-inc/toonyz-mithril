@@ -198,6 +198,13 @@ def guide(record: dict[str, Any], view_plan: dict[str, Any]) -> bytes:
     return rc3_world_guide.render(view_plan.get("stage") or record, view_plan, GUIDE_SIZE)
 
 
+def _handle(record: dict[str, Any], opening_id: str, view_plan: dict[str, Any]) -> str:
+    """The side a planned door's handle and hinges are on, which nothing in the draft shows."""
+    o = next((o for o in (view_plan.get("stage") or record).get("openings") or [] if o["openingId"] == opening_id), None)
+    side = handle_words(record, o, view_plan["camera"]) if o and wm.planned(record) else None
+    return f"; its handle is on the {side.upper()}, its hinges on the {'left' if side == 'right' else 'right'}" if side else ""
+
+
 def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str], list[str]]:
     """``(in view left to right, not in view)``: the camera's room's fixed things, each door once. One that the draft
     shows as a speck is in neither: the words never deny what image 1 shows."""
@@ -212,7 +219,7 @@ def _things(record: dict[str, Any], view_plan: dict[str, Any]) -> tuple[list[str
             look = next((str(o.get("look") or "") for o in record.get("openings") or [] if o["openingId"] == it["id"]), "")
             made = f"; {look}" if look else ""
             inside.append(f"{it['label']} (a doorway, {state}{made})" if _is_arch(record, it["id"]) else
-                          f"{it['label']} (a door, {state}{made})")
+                          f"{it['label']} (a door, {state}{made}{_handle(record, it['id'], view_plan)})")
         elif not it.get("doorOf"):
             obj = next(o for o in record["objects"] if o["objectId"] == it["id"])
             words = [wm.object_words(record, obj) if obj.get("size") else "", str(obj.get("look") or "")]
@@ -279,6 +286,89 @@ def follows(guide_png: bytes, picture: bytes) -> float:
         along = np.abs(px[y, x] * nx + py[y, x] * ny)
         best = np.maximum(best, np.where(along > 0.9 * np.maximum(drawn[y, x], 1e-6), along, 0.0))
     return round(float((best > 12).mean()), 2)
+
+
+HANDLE_HEIGHT = (0.8, 1.25)  # metres above the floor: where a door's handle or keypad is
+HANDLE_CLEAR = 1.6  # the side with the handle has at least this many times the detail of the other
+
+
+def handle_side(picture: bytes, box: list[int], height: float) -> str | None:
+    """Which side of a closed door its handle is on in a drawn picture (``box``: the doorway; ``height`` in metres), or None
+    when neither side clearly has one. A door's leaf is flat but for its handle. Pure pixels, no model."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(io.BytesIO(picture)) as image:
+        a = np.asarray(image.convert("L"), dtype=float)
+    x0, y0, x1, y1 = box
+    wide, tall = x1 - x0, y1 - y0
+    if wide < 30 or tall < 60:
+        return None
+    rows = a[int(y1 - tall * HANDLE_HEIGHT[1] / height):int(y1 - tall * HANDLE_HEIGHT[0] / height)]
+
+    def detail(low: float, high: float) -> float:
+        part = rows[:, int(x0 + wide * low):int(x0 + wide * high)]
+        # across the rows only: the frame and the leaf's edge are upright lines and change nothing from row to row
+        return float(np.abs(np.diff(part, axis=0)).mean()) if part.size and part.shape[0] > 2 else 0.0
+
+    left, right = detail(0.06, 0.38), detail(0.62, 0.94)
+    if max(left, right) < 0.5:
+        return None
+    return "left" if left > right * HANDLE_CLEAR else "right" if right > left * HANDLE_CLEAR else None
+
+
+def door_colour(picture: bytes, box: list[int]) -> str:
+    """The colour a door is drawn in, in plain words ("light warm grey"): the middle of its leaf, above the handle."""
+    import colorsys
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    x0, y0, x1, y1 = box
+    wide, tall = x1 - x0, y1 - y0
+    with Image.open(io.BytesIO(picture)) as image:
+        a = np.asarray(image.convert("RGB").crop((int(x0 + wide * 0.3), int(y0 + tall * 0.2), int(x0 + wide * 0.7),
+                                                  int(y0 + tall * 0.5))), dtype=float)
+    r, g, b = (float(v) for v in np.median(a.reshape(-1, 3), axis=0) / 255)
+    hue, light, full = colorsys.rgb_to_hls(r, g, b)
+    chroma = max(r, g, b) - min(r, g, b)
+    depth = "dark" if light < 0.35 else "mid" if light < 0.6 else "light"
+    if chroma < 0.16:
+        tone = "warm " if r - b > 0.025 else "cool " if b - r > 0.025 else ""
+        return "white" if light > 0.93 else "black" if light < 0.12 else f"{depth} {tone}grey"
+    names = ((15, "red"), (40, "brown" if light < 0.55 else "beige"), (70, "yellow"), (165, "green"), (255, "blue"),
+             (290, "purple"), (345, "pink"), (361, "red"))
+    return f"{depth} {next(n for top, n in names if hue * 360 < top)}"
+
+
+def doors_drawn(record: dict[str, Any], view_plan: dict[str, Any], picture: bytes, boxes: dict[str, list[int]]
+                ) -> dict[str, dict[str, Any]]:
+    """``{door: {handle, agrees, colour}}`` for each closed door wholly in a drawn picture: the side its handle is on (when
+    it can be told), its colour, and whether the handle is away from the plan's hinges. Two pictures of one door had it
+    open on the side the plan has its hinges, so a shot's words said left and its picture said right (S04_SH04 of the
+    2026-12-19 paid test)."""
+    out: dict[str, dict[str, Any]] = {}
+    stage = view_plan.get("stage") or record
+    for it in view_plan["view"]["items"]:
+        o = next((o for o in stage.get("openings") or [] if o["openingId"] == it["id"]), None) if it["kind"] == "opening" else None
+        b = it.get("box") or {}
+        if not o or o.get("kind") != "door" or not o.get("hinge") or it["state"] != "closed" or it["id"] not in boxes \
+                or b["u0"] < 0 or b["u1"] > 1:
+            continue
+        side = handle_side(picture, boxes[it["id"]], float(o.get("height") or 2.1))
+        hinge = handle_words(stage, o, view_plan["camera"])
+        out[it["id"]] = {"colour": door_colour(picture, boxes[it["id"]]),
+                         **({"handle": side, "agrees": side == hinge} if side and hinge else {})}
+    return out
+
+
+def handle_words(record: dict[str, Any], o: dict[str, Any], camera: dict[str, Any]) -> str | None:
+    """The side of a door its handle is on as this camera sees it: across from its hinges."""
+    said = wm.door_words(record, o, wm.pose_of(camera), camera.get("room"))
+    return "right" if f"{wm.HINGED} left edge" in said else "left" if f"{wm.HINGED} right edge" in said else None
 
 
 def prompt(record: dict[str, Any], view_plan: dict[str, Any], *, style: str = "", finishes: str = "",

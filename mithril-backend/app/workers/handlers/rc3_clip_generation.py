@@ -51,6 +51,7 @@ from app.core import (
     rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
+    rc3_frame_prompt,
     rc3_handoff_carry,
     rc3_identity,
     rc3_language,
@@ -1167,7 +1168,9 @@ async def _generate_in(
         no_expression = rc3_identity.face_hidden_ids(records)
     performance = (
         rc3_scene_graph.performance_for_shot(
-            direction_doc, shot_id, {}, **({"face_hidden": no_expression} if no_expression else {}))
+            # the expression the keyframe, this clip's first frame, was drawn with
+            rc3_frame_prompt.as_drawn(direction_doc) if settings.rc3_place_plan_enabled else direction_doc,
+            shot_id, {}, **({"face_hidden": no_expression} if no_expression else {}))
         if staging and settings.rc3_performance_enabled
         else None
     )
@@ -1203,7 +1206,8 @@ async def _generate_in(
             runs, job, project_id, request["references"],
             names=rc3_scene_graph.names_for_shot(direction_doc, shot_id),
             face_hidden=face_hidden,
-            outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+            outfit_changed=await rc4_approved_look.outfit_changes(
+                runs, project_id, run_id, direction_doc, shot_id, visible, job_id=job.id),
             clip=True,
             limit=rc3_video.REFERENCE_LIMIT,
             **({"pins": crop_pins, "state_sheets": rc4_fact_gate.state_sheet_pictures(fact_gate_approved)}

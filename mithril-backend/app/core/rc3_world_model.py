@@ -830,6 +830,7 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
             elif max_up is not None and aim_z - z > flat * math.tan(math.radians(max_up)):
                 cz = aim_z - flat * math.tan(math.radians(max_up))
             pitch = math.degrees(math.atan2(aim_z - cz, flat))
+            wedged = whole and _in_the_wedge(record, {"x": cx, "y": cy}, doors)
             for turn in AIM_TURNS:  # the subject centred, or a fifth of the lens to either side (composition)
                 yaw = (_yaw_to((cx, cy), aim) + turn * hfov) % 360.0
                 pose = {"x": cx, "y": cy, "z": cz, "yaw": yaw, "hfov": hfov, "pitch": pitch}
@@ -841,6 +842,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                 if whole:
                     cut, more = _cut_off(record, pose, placed, in_frame, doors)
                     score, notes = score + cut, notes + more
+                    if wedged:
+                        score, notes = score + 8.0, [*notes, "door_leaf"]
                 key = score + 0.05 * abs(turn) * 5 + 0.001 * step
                 if best is None or key < best[0]:
                     best = (key, {**pose, "room": room, "distance": round(d, 3), "notes": notes,
@@ -961,6 +964,27 @@ def _turned_away(pose: dict[str, Any], placed: dict[str, dict[str, Any]], in_fra
 
 
 SHOULDER = 0.28  # half a person's width with some air, m: a camera that sees only their middle cuts them
+
+
+def _in_the_wedge(record: dict[str, Any], pose: dict[str, Any], doors: dict[str, str]) -> bool:
+    """Whether the camera stands between the leaf of a door that is only ajar and that door's wall, or inside the leaf:
+    nobody fits there, and it saw the whole doorway as if the leaf were gone (S04_SH04, once its hinge was right)."""
+    for o in record.get("openings") or []:
+        if doors.get(o["openingId"]) != "ajar" or not (leaf := door_leaf(o, record, "ajar")):
+            continue
+        (hx, hy), tip = leaf
+        free = next(p for p in o["span"] if not _close(tuple(p), tuple(o["hinge"])))
+        dx, dy = pose["x"] - hx, pose["y"] - hy
+        if math.hypot(dx, dy) > math.hypot(tip[0] - hx, tip[1] - hy) + WALL_MARGIN:
+            continue
+        a, b = (tip[0] - hx, tip[1] - hy), (free[0] - hx, free[1] - hy)
+        turn = a[0] * b[1] - a[1] * b[0]  # which way round from the leaf to the wall
+        wide = math.hypot(*a)
+        from_leaf = (a[0] * dy - a[1] * dx) / wide * (1 if turn > 0 else -1)
+        from_wall = (b[0] * dy - b[1] * dx) / wide * (1 if turn > 0 else -1)
+        if from_leaf > -WALL_MARGIN and from_wall < 0 and dx * a[0] + dy * a[1] > 0:
+            return True
+    return False
 
 
 def _cut_off(record: dict[str, Any], pose: dict[str, Any], placed: dict[str, dict[str, Any]],

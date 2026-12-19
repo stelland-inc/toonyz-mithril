@@ -15,6 +15,7 @@ on the frame doc. Booking is fail-open and record-only.
 import asyncio
 import copy
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -27,6 +28,7 @@ from app.core import (
     rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
+    rc3_frame_prompt,
     rc3_handoff_carry,
     rc3_identity,
     rc3_language,
@@ -385,8 +387,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         # S2-A (rc3_step5_request_fixes_enabled, with CD-109 on): A1 here; A2 and A3 in the stamped readers, through the
         # context ``process_rc3_frame`` sets around these steps.
         fixes = cd109 and settings.rc3_step5_request_fixes_enabled
+        # One expression per shot: with the place plan on, the picture's and its check's (``rc3_frame_prompt.as_drawn``).
+        acting_doc = rc3_frame_prompt.as_drawn(direction_doc) if settings.rc3_place_plan_enabled else direction_doc
         carry = (rc3_handoff_carry.facts_for_shot(
-            direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
+            acting_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
             partners=True,  # CD-106 F-4b: a close-up's partners too (R-11)
             # CD-109: the threshold, the doors, the first frame's outfits and (G) its PERFORMANCE block.
             **({"consistency": True, "performance": settings.rc3_performance_enabled, "face_hidden": no_expression}
@@ -489,7 +493,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 runs, job, project_id, references,
                 names=shot_names,
                 face_hidden=face_hidden,
-                outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+                outfit_changed=await rc4_approved_look.outfit_changes(
+                    runs, project_id, run_id, direction_doc, shot_id, visible, job_id=job_id),
                 hidden_needs_crops=cd109,
                 **({"pins": crop_pins, "state_sheets": rc4_fact_gate.state_sheet_pictures(fact_gate_approved)}
                    if crop_pins is not None else {}),
@@ -556,6 +561,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 carry, aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled)
         if world is not None and world["ok"]:
             references = [r for r in references if r.get("role") != "background"] + world["refs"]
+            if world.get("planned"):
+                references = rc3_frame_prompt.for_cut(references, shot_spec)
         # The place plan's own fallback ($0): a shot that looks across a door, or stands beyond it, which the layout could
         # not place, is sent the next place's picture and words. Off, or not known which place: nothing.
         next_place: dict[str, Any] | None = None
@@ -901,7 +908,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # CD-109 G: at the first frame, the start's gaze and the intent as the whole shot's.
             performance = (carry or {}).get("performance") if cd109 else None
             performance = performance or rc3_scene_graph.performance_for_shot(
-                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
+                acting_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
                 **({"face_hidden": no_expression} if no_expression else {}),
             )
             if performance:
@@ -1122,6 +1129,32 @@ async def process_rc3_frame(job_id: str) -> dict:
                     rc3_world_model.size_line(shot_spec), rc3_world_model.worn_line(shot_spec)) if x) or framing
                 labels = rc3_world_model.item_labels(references, labels, shot_spec, rc3_handoff_carry.item_links(
                     shot_spec, direction_doc.get("assetSources") or {}))
+            if plan_on and shot_spec and world.get("planRecord"):
+                # Owner, 2026-12-19: every fact once, from one source, the most important first (``rc3_frame_prompt``).
+                cam = (world.get("plan") or {}).get("camera") or {}
+                angle = rc4_visual_facts.angle_line(cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))
+                # what is written on a paper or a sign, one sentence per card ("no other writing on it")
+                written = (request_parts.get("sentPrompt") or "")[len(request_parts["prompt"]):].strip()
+                compiled = rc3_frame_prompt.compile_frame(
+                    spec=shot_spec, record=world["planRecord"], plan=world["plan"],
+                    prose=request_parts["prompt"], own=rc3_frame_prompt.own_words(storyboard_doc, frame),
+                    look=look_text, staging=staging_core,
+                    performance=performance_text, angle=angle, looks_at=world.get("looksAt") or {},
+                    feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
+                    guide_sent=guide_sent, constraints=constraints, moment=moment,
+                    more=[lasting, ability_text,
+                          written,
+                          rc3_visual_qa.correction_block(corrections) if corrections else None],
+                    no_lettering=settings.rc3_no_lettering_enabled and not written)
+                sent_prompt, framing, moment = compiled["text"], None, None
+                labels = [re.sub(r"\bWORLD\b", "the text", label) for label in labels]
+                found = rc3_frame_prompt.conflicts(
+                    spec=shot_spec, record=world["planRecord"], plan=world["plan"], text=sent_prompt, angle=angle)
+                await write_frame({"promptCheck": {"version": compiled["version"], "words": compiled["words"],
+                                                   "removed": compiled["removed"], "conflicts": found}})
+                held = rc3_frame_prompt.hold_message(found)
+                if held:
+                    return await fail("invalid_request", held)
             if framing:
                 # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
                 sent_prompt = f"{framing}\n\n{sent_prompt}"
@@ -1386,7 +1419,7 @@ async def process_rc3_frame(job_id: str) -> dict:
         if not fact_redrawn and settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
             await progress.mark(job, "checking", write_frame)
             outcome["auto_redrawn"] = await _check_frame(
-                job, ids, direction_doc, image_bytes, references, images, write_frame,
+                job, ids, acting_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
