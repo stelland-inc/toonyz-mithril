@@ -310,6 +310,10 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             said = "; ".join(p for p in said.split("; ") if not re.match(r"hair", p.strip()))
         if c.get("faceHidden"):  # what this picture may not show is not described
             said = "; ".join(p for p in said.split("; ") if not re.match(r"(?:eyes?|face|eyebrows?|lips?|nose)\b", p.strip(), re.I))
+        alone = len(spec.get("visibleCast") or []) == 1
+        sleeping = alone and not detail and not c.get("faceHidden") and rc4_start_state.starts_asleep(words)
+        if sleeping:  # the shape and the colour of eyes nobody sees would ask for them open
+            said = "; ".join(p for p in said.split("; ") if not re.match(r"(?:eyes?|eye colou?r|iris(?:es)?)\b", p.strip(), re.I))
         if said and not detail:
             says.append(f"Look: {_look_words(said, size)}.")
         if state := "; ".join(x for x in state.split("; ") if not (detail and x.startswith(NEW_HAIR))):
@@ -342,8 +346,7 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             pose += f"{', ' if pose else ''}{beyond_door[placed['room']]}"  # a face in the room behind the gap
         if pose and not (held_close and len(spec.get("visibleCast") or []) > 1):
             says.append(f"{wm._cap(pose)}.")
-        alone = len(spec.get("visibleCast") or []) == 1
-        if alone and not detail and not c.get("faceHidden") and rc4_start_state.starts_asleep(words):
+        if sleeping:
             says.append("Eyes closed in this picture: they open later, if at all.")
         elif acting.get(name) and not detail and not (asleep and alone):
             feeling = feelings.get(str(entity) or "")

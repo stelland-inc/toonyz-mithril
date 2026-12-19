@@ -312,9 +312,9 @@ def test_a_first_picture_with_closed_eyes_is_asked_for_and_checked_as_that():
     assert not rc4_start_state.starts_asleep(None)
 
 
-def _lines(words, **more):
+def _lines(words, look=None, **more):
     spec = {"framing": {"size": "MS"}, "visibleCast": [{"name": "Moa", "entityId": "MOA", "side": "center", **more}], "props": []}
-    return "\n".join(rc3_frame_prompt.who_lines(spec, {}, look=None, staging=None, performance="Moa: brows raised, eyes wide",
+    return "\n".join(rc3_frame_prompt.who_lines(spec, {}, look=look, staging=None, performance="Moa: brows raised, eyes wide",
                                                 looks_at={}, feelings={}, words=words))
 
 
@@ -323,6 +323,15 @@ def test_the_picture_of_somebody_about_to_wake_asks_for_closed_eyes_and_not_for_
     assert "Eyes closed in this picture" in asleep and "eyes wide" not in asleep
     assert "Eyes closed" not in awake and "eyes wide" in awake
     assert "Eyes closed" not in _lines(_wakes("모아가 눈을 감고 누워 있다.", "눈을 뜬다."), faceHidden=True)
+
+
+@pytest.mark.parametrize("entry, act", [("모아가 눈을 감고 누워 있다.", "감고 있던 눈을 번쩍 뜬다."),
+                                       ("Moa lies on the bed, her eyes closed.", "Her eyes snap open.")])
+def test_the_shape_and_colour_of_closed_eyes_are_not_asked_for(entry, act):
+    look = "Moa: hair brown; eyes large, round with warm brown irises; eyebrows thin; face oval"
+    asleep, awake = _lines(_wakes(entry, act), look), _lines(_wakes("모아가 서 있다.", "놀란다."), look)
+    assert "irises" not in asleep and all(x in asleep for x in ("hair brown", "eyebrows thin", "oval"))
+    assert "irises" in awake
 
 
 def test_the_check_of_that_picture_asks_for_closed_eyes_and_the_clip_s_end_does_not(monkeypatch):
