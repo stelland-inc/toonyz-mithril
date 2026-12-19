@@ -577,6 +577,15 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-contract-removed-SH2')).toBeNull();
   });
 
+  it('says a failed drawing in plain words, never the server\'s own line', () => {
+    show([storyboard()], [frame('SH1', 0, { status: 'failed',
+      error: 'RuntimeError: Quota exceeded. Please check your API usage. (prompt length 844)' })]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH1');
+    expect(card.textContent).not.toContain('RuntimeError');
+    expect(card.textContent?.split(translate('error_provider_quota', 'ko'))).toHaveLength(2); // once
+  });
+
   it('renders each shot with image, beat text, start state, instruction, sheets and missing sheets', () => {
     show([storyboard()], [frame('SH1', 0, { missing: ['P7', 'L9'] }), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED' })]);
     renderSection();
