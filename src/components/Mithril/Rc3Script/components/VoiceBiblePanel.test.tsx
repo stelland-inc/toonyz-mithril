@@ -112,6 +112,14 @@ describe('VoiceBiblePanel (audio V1)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(t('rc3_voice_bible_shared_voice'));
   });
 
+  it('explains that a child needs a designed voice before approval', async () => {
+    show();
+    mockCall.mockRejectedValueOnce(new VoiceBibleError("Every ready-made voice is an adult's", 'child_needs_designed_voice'));
+    fireEvent.click(screen.getByTestId('voice-approve-name:Narin'));
+    await waitFor(() => expect(mockCall).toHaveBeenCalledWith('approve', { projectId: 'p1', docId: 'd-narin' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(t('rc3_voice_bible_child_voice'));
+  });
+
   it('saves traits with the primary language and lists the history newest first', async () => {
     show();
     fireEvent.change(screen.getByTestId('voice-trait-name:Narin-pitch'), { target: { value: 'mid-high' } });

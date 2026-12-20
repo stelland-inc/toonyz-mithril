@@ -1872,6 +1872,9 @@ class Settings(BaseSettings):
     # model cut inside, when that part holds every line (or, with none, is most of the clip and its opening). A trim the
     # person set is never changed. Off: byte-identical (tests/test_rc4_inner_cut_trim.py).
     rc4_inner_cut_trim_enabled: bool = False
+    # Owner review 2026-12-20: a young child or a pre-teen is never approved with a ready-made voice (all are adults');
+    # the Voice Bible asks for a voice designed for that age first. Off: approved as before.
+    rc4_child_voice_enabled: bool = False
 
 
 @lru_cache

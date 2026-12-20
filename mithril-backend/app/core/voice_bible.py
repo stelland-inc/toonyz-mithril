@@ -79,6 +79,10 @@ AGE_WORDS = {
 # VS-2: the glossary's life stages, youngest first. VS-9: the stages a pool (adult) voice may not fit.
 AGE_ORDER = ("young_child", "pre_teen", "teenager", "young_adult", "middle_aged", "elderly")
 YOUNG_STAGES = frozenset({"young_child", "pre_teen", "teenager"})
+# Owner review 2026-12-20 (rc4_child_voice_enabled): the ages no ready-made voice fits. Every ready-made voice is an adult's,
+# so a child approved with one spoke as a grown man (little 백은호, shot 1-1). Teenagers keep the VS-9 mark only.
+CHILD_STAGES = frozenset({"young_child", "pre_teen"})
+CHILD_AGE_WORDS = frozenset({"young child", "pre-teen"})  # traits.vocalAge of a profile with no stage
 
 
 class Refused(Exception):  # noqa: N818 - named like Rc3ReviewRefused
@@ -373,11 +377,32 @@ def conflict(profile: dict[str, Any], others: list[dict[str, Any]]) -> dict[str,
     return None
 
 
-def approve(profile: dict[str, Any], others: list[dict[str, Any]], *, by: str, at: str) -> dict[str, Any]:
+def is_child(profile: dict[str, Any]) -> bool:
+    """A young child or a pre-teen: by the profile's life stage, else by the age its traits say."""
+    stage = profile.get("stage")
+    if stage:
+        return stage in CHILD_STAGES
+    return str((profile.get("traits") or {}).get("vocalAge") or "").strip().lower() in CHILD_AGE_WORDS
+
+
+def needs_designed_voice(profile: dict[str, Any]) -> bool:
+    """A child whose voice is a ready-made (adult) one: it must get a voice designed for its age before approval."""
+    return is_child(profile) and (profile.get("voice") or {}).get("origin") == ORIGIN_PREMADE
+
+
+def approve(
+    profile: dict[str, Any], others: list[dict[str, Any]], *, by: str, at: str, child_voice: bool = False
+) -> dict[str, Any]:
+    """``child_voice`` (``rc4_child_voice_enabled``): a child is never approved with a ready-made adult voice."""
     if not (profile.get("voice") or {}).get("providerVoiceId"):
         raise Refused("no_voice", "The profile has no voice")
     if profile.get("status") == APPROVED:
         raise Refused("already_approved", "The profile is already approved")
+    if child_voice and needs_designed_voice(profile):
+        raise Refused(
+            "child_needs_designed_voice",
+            "Every ready-made voice is an adult's. Design a voice for this child's age, then approve it",
+        )
     clash = conflict(profile, others)
     if clash:
         raise Refused(
@@ -430,8 +455,9 @@ def with_traits(
     return out
 
 
-def design_description(profile: dict[str, Any]) -> str:
-    """The Voice Design prompt: the PD's description when written, else one built from traits.
+def design_description(profile: dict[str, Any], *, child_voice: bool = False) -> str:
+    """The Voice Design prompt: the PD's description when written, else one built from traits. ``child_voice``
+    (``rc4_child_voice_enabled``): a child's built description says it is a child's voice, never an adult's.
 
     The provider takes 20-1,000 characters; anything outside that is refused, not cut.
     """
@@ -455,6 +481,8 @@ def design_description(profile: dict[str, Any]) -> str:
         for key in ("style", "distinguishing"):
             if traits.get(key):
                 text += f" {str(traits[key]).rstrip('.')}."
+        if child_voice and is_child(profile):
+            text += " A real child's voice, high and light, never an adult's."
         primary = (profile.get("languages") or {}).get("primary")
         if primary == "ko":
             text += " Speaks Korean natively."

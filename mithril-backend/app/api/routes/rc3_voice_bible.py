@@ -37,6 +37,7 @@ _STATUS = {
     "same_voice": status.HTTP_409_CONFLICT,
     "already_approved": status.HTTP_409_CONFLICT,
     "shared_voice": status.HTTP_409_CONFLICT,
+    "child_needs_designed_voice": status.HTTP_409_CONFLICT,
     "unknown_preview": status.HTTP_409_CONFLICT,
     "no_series": status.HTTP_409_CONFLICT,
     "nothing_to_sync": status.HTTP_409_CONFLICT,
@@ -262,7 +263,8 @@ async def approve_profile(request: ProfileRequest, user: AuthenticatedUser) -> d
     await require_project_and_series_access(request.project_id, user)  # Phase 0 P0-4f (SR-18), P0-4g (SR-26)
     _, others = await _profile(request.project_id, request.doc_id)
     by, at = _editor(request, user), rc3_voices.now_iso()
-    profile = await _change(request.project_id, request.doc_id, lambda p: voice_bible.approve(p, others, by=by, at=at))
+    profile = await _change(request.project_id, request.doc_id, lambda p: voice_bible.approve(
+        p, others, by=by, at=at, child_voice=get_settings().rc4_child_voice_enabled))
     logger.info(f"[RC3-VOICES] {profile.get('characterKey')} v{profile.get('version')} approved by {user.uid}")
     return _summary(profile)
 
@@ -296,7 +298,7 @@ async def design_voice(request: DesignRequest, user: AuthenticatedUser) -> dict[
         raise _error(status.HTTP_400_BAD_REQUEST, "no_key", "No ElevenLabs API key")
     profile, _ = await _profile(request.project_id, request.doc_id)
     try:
-        description = voice_bible.design_description(profile)
+        description = voice_bible.design_description(profile, child_voice=settings.rc4_child_voice_enabled)
     except voice_bible.Refused as refused:
         raise _refused(refused)
     # #1057 stage 7 follow-up: refused when the balance cannot cover the call (#1053 gate).
@@ -362,7 +364,7 @@ async def pick_design(request: PickRequest, user: AuthenticatedUser) -> dict[str
     try:
         voice_id = await voice_design.create_voice(
             f"Mithril {profile.get('displayName') or profile.get('characterKey')}"[:100],
-            (profile.get("design") or {}).get("description") or voice_bible.design_description(profile),
+            (profile.get("design") or {}).get("description") or voice_bible.design_description(profile, child_voice=settings.rc4_child_voice_enabled),
             request.generated_voice_id,
             settings.elevenlabs_api_key,
             labels={"source": "mithril-voice-bible"},

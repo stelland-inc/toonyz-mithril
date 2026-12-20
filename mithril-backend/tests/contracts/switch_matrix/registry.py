@@ -581,6 +581,8 @@ SWITCHES: tuple[S, ...] = (
       "ends inside the clip"),
     S("rc4_inner_cut_trim_enabled", "C", "Owner review 2026-12-20: the final cut keeps the one uncut part of a clip the video "
       "model cut inside, when that part holds every line"),
+    S("rc4_child_voice_enabled", "C", "Owner review 2026-12-20: a young child or a pre-teen is never approved with a "
+      "ready-made (adult) voice; the Voice Bible asks for a voice designed for that age, and says so in the design"),
 )
 
 
@@ -777,4 +779,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_mouth_voice_enabled",
     # The same review: read only by the final cut's worker. Off and on: tests/test_rc4_inner_cut_trim.py.
     "rc4_inner_cut_trim_enabled",
+    # The same review: read only by the Voice Bible's approve and design routes. Off and on: tests/test_rc3_voice_bible.py.
+    "rc4_child_voice_enabled",
 })

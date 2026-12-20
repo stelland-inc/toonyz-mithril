@@ -53,6 +53,7 @@ export function useVoiceBibleActions(projectId: string) {
   const explain = (err: unknown): string => {
     if (err instanceof VoiceBibleError && err.code === "shared_voice") return t("rc3_voice_bible_shared_voice");
     if (err instanceof VoiceBibleError && err.code === "description_length") return t("rc3_voice_bible_describe_more");
+    if (err instanceof VoiceBibleError && err.code === "child_needs_designed_voice") return t("rc3_voice_bible_child_voice");
     return interpolate(t("rc3_voice_bible_failed"), { error: err instanceof Error ? err.message : String(err) });
   };
 
