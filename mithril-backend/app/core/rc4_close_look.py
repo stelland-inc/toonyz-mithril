@@ -19,7 +19,7 @@ HANDS = ("HANDS: a hand that shows is a whole natural hand, a thumb and four fin
 NAMED = "a hand these approved words name is that very hand, left or right, of that person: “{words}”"
 NAMED_LATER = "this comes later in the shot; where the picture already shows it, it is with the hand these approved words name: “{words}”"
 EDGE = ("the free edge of {door} runs straight and unbroken down to its bottom corner, the corner itself shows whole, and what stops {door} "
-        "stands wholly beside that edge, in the gap, with no part of it over the door")
+        "stands wholly beside that edge, in the gap, with no part of it over the door, and touches that edge: no room is left between them")
 _AS = {
     "hand": "Draw this hand anew as a whole natural hand in the same place doing the same thing: a thumb and four slim fingers of natural length, "
             "each with its joints; where it grips something, the fingers go round it and lie flat on the near side, each ending in a tip with its nail.",
