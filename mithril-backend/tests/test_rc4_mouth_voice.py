@@ -92,11 +92,15 @@ def test_the_line_starts_where_its_mouth_says_it_not_at_the_renders_first_sound(
 
 def test_a_line_that_would_run_past_the_clip_is_moved_earlier_then_sped_up():
     # 3-6: a 1.62 s line laid at 3.3 s in a 4 s clip lost its end.
-    assert mv.fit(3.3, 1.62, 4.0) == (2.23, 1.0)
+    assert mv.fit(3.3, 1.62, 4.0) == (round(3.85 - 1.62 / 1.35, 3), mv.FIT_SPEEDUP_MAX)  # sped up, then earlier
+    assert mv.fit(2.64, 2.02, 4.0) == (round(3.85 - 2.02 / 1.35, 3), mv.FIT_SPEEDUP_MAX)  # 3-1: 0.29 s early, not 1 s
+    assert mv.fit(2.5, 1.6, 4.0) == (2.5, round(1.6 / 1.35, 4))  # a little faster keeps it on the mouth
     assert mv.fit(1.0, 2.0, 4.0) == (1.0, 1.0)  # it fits: nothing moves
-    assert mv.fit(0.5, 4.5, 4.0) == (0.0, round(4.5 / 3.85, 4))
+    assert mv.fit(0.5, 4.5, 4.0) == (0.5, round(4.5 / 3.35, 4))
+    assert mv.fit(0.5, 5.0, 4.0) == (round(3.85 - 5.0 / 1.35, 3), mv.FIT_SPEEDUP_MAX)
     assert mv.fit(0.5, 9.0, 4.0) == (0.0, mv.FIT_SPEEDUP_MAX)
     assert mv.fit(2.0, 0.0, 4.0) == (2.0, 1.0)
+    assert mv.fit(3.9, 1.0, 4.0) == (round(3.85 - 1.0 / 1.35, 3), mv.FIT_SPEEDUP_MAX)  # heard after the clip's tail
 
 
 # --- two speakers in the picture --------------------------------------------------------------------------------------
@@ -208,13 +212,14 @@ async def _wrong_line(*a):
 async def test_an_unwarped_line_is_laid_on_its_mouth_and_inside_the_clip(lip, monkeypatch):  # noqa: F811
     heard = _w(("어?", 0.5, 0.6), ("도와줘!", 2.6, 3.4))
     monkeypatch.setattr(lipsync_dialogue, "check_render", _wrong_line)
-    for on, clip_sec, delay in ((False, 8, 0.5), (True, 8, 2.6), (True, 3, 1.85)):
+    # Too long to end in a 3 s clip from 2.6 s: sped up first (1.35x), then only as much earlier as it must.
+    for on, clip_sec, delay, tempo in ((False, 8, 0.5, 1.0), (True, 8, 2.6, 1.0), (True, 3, round(2.85 - 1.0 / 1.35, 3), 1.35)):
         monkeypatch.setattr(handler.settings, "rc4_mouth_voice_enabled", on)
         revoice_env(lip, monkeypatch, done_clip(durationSec=clip_sec))
         _old_report(monkeypatch, heard)
         await handler.process_rc3_clip("clip-SH1")
         assert lip.fakes.mux_calls[-1]["delay_sec"] == delay
-        assert lip.fakes.mux_calls[-1].get("tempo", 1.0) == 1.0
+        assert lip.fakes.mux_calls[-1].get("tempo", 1.0) == tempo
         assert lip.runs.clips["SH1"]["dialogueTiming"][0]["startSec"] == pytest.approx(delay)
     # A take longer than the clip is played faster, and its times say so.
     lip.fakes.prepare_result = type(PREPARED)(**{**PREPARED.__dict__, "line": LineAudio(

@@ -79,15 +79,15 @@ def line_onset(text: str, seed_words: list[dict]) -> float | None:
 
 
 def fit(onset: float, line_sec: float, clip_sec: float) -> tuple[float, float]:
-    """``(onset, tempo)`` that keep a laid line inside the clip: moved earlier first, then sped up (at most 1.35x).
-    A line still too long after that ends at the clip's end (the mux trims it); nothing is moved when it fits."""
+    """``(onset, tempo)`` that keep a laid line inside the clip and as near the mouth as it can be: sped up first (at
+    most 1.35x, the warp's own limit), then moved earlier only as far as it still must. Moving it first had the voice
+    start a second before the mouth (shot 3-1, 2026-12-20). A line still too long after both starts at 0 and ends at the
+    clip's end (the mux trims it); nothing is moved when it fits."""
     room = max(0.0, clip_sec - CLIP_TAIL_S)
     if line_sec <= 0 or onset + line_sec <= room:
         return round(onset, 3), 1.0
-    if line_sec <= room:
-        return round(room - line_sec, 3), 1.0
-    tempo = min(FIT_SPEEDUP_MAX, line_sec / room) if room > 0 else FIT_SPEEDUP_MAX
-    return 0.0, round(tempo, 4)
+    tempo = min(FIT_SPEEDUP_MAX, line_sec / (room - onset)) if room > onset else FIT_SPEEDUP_MAX
+    return round(max(0.0, room - line_sec / tempo), 3), round(tempo, 4)
 
 
 def chained(lines: list[dict[str, Any]]) -> bool:
