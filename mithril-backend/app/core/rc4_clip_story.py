@@ -544,6 +544,10 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
 HANGS = re.compile(r": it hangs on its \w+ edge\b.*? and opens (toward|away from) the camera\b")
 ONE_LEAF = ("it is a hinged door, not a sliding one: one flat leaf as wide as its opening, which only turns on its hinges and never slides along "
             "its frame, folds or splits in two")
+# The door is solid in a clip as in a picture: a hand reached through it for the inside handle (3-9), and it swung through
+# a leg (3-5, 2026-12-20). Said of every door that moves.
+SOLID_DOOR = ("it is solid: a hand, arm, foot or anything else that meets it stops at its surface and never passes into or through "
+              "it; whoever moves it holds it only on their own side, by the handle or the face turned to them")
 
 
 def slants(line: str) -> str | None:
@@ -599,21 +603,23 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
         if not name or (o or {}).get("kind", "door") != "door":
             continue
         parts = []
+        way = "closes" if shutting or _HOW_OPEN.get(now, 0) < _HOW_OPEN.get(was, 0) else "opens" if now != was else None
         if o and camera and not _SLIDES.search(f"{name} {o.get('label') or ''} {o.get('labelKo') or ''} {o.get('look') or ''}"):
             edge = rc3_world_model.hinge_edge(o, rc3_world_model.pose_of(camera))
             side = o.get("swingInto") and ("toward the camera" if o["swingInto"] == camera.get("room") else "away from the camera")
             if edge and side:
                 parts.append(f"it hangs on its {edge} edge, as the first picture shows it, and opens {side}; it turns only there and "
                              "only on that side, and its frame stops it: it never swings through the frame to the other side; " + ONE_LEAF)
-                if way_shut := _closed_by(o, record, acting):
+                if way_shut := _closed_by(o, record, acting, closes=way == "closes"):
                     parts[-1] += way_shut
                 if (told := rc3_step4_words.leaf_side(words)) and told != edge:
                     parts[-1] += f"; where the words have it come from the {told}, this is the side"
         if (was != "closed" or shutting) and (now != "closed" or still):
             parts.append(f"{NEVER_SHUT}: a gap is open from the first picture to the last")
+        if way or key in held:
+            parts.append(SOLID_DOOR)
         if parts:
             out.append(f"{name[:1].upper()}{name[1:]}: {'; '.join(parts)}.")
-        way = "closes" if shutting or _HOW_OPEN.get(now, 0) < _HOW_OPEN.get(was, 0) else "opens" if now != was else None
         if way and not both_ways:
             out.append(f"{name[:1].upper()}{name[1:]} {ONE_WAY}: from how far open the first picture shows it, it only {way}, evenly, and then "
                        "it rests. It never turns back and never swings to and fro; the light on it stays as it is.")
@@ -873,10 +879,11 @@ def with_story_check(checked: dict[str, Any] | None, found: dict[str, Any]) -> d
 _SHUT_BY_PUSH = re.compile(r"밀어\s*(?:서\s*)?닫|\bpush(?:es|ing)?\b[^.]{0,40}\b(?:clos|shut)", re.I)
 
 
-def _closed_by(o: dict[str, Any], record: dict[str, Any], acting: str) -> str:
-    """How a door that is pushed shut in the words moves in the approved place: a door that opens into the corridor is pulled shut
-    from the room, whoever does it (shot 3-5, 2026-12-20)."""
-    if not _SHUT_BY_PUSH.search(acting):
+def _closed_by(o: dict[str, Any], record: dict[str, Any], acting: str, *, closes: bool = False) -> str:
+    """How a door that is pushed shut in the words, or (``closes``) that closes in this shot, moves in the approved place: a
+    door that opens into the corridor is pulled shut from the room, whoever does it (shot 3-5, 2026-12-20). Shot 3-9 closed
+    its door "from outside" with no push in the words, was told nothing, and a hand went through the door for the handle."""
+    if not closes and not _SHUT_BY_PUSH.search(acting):
         return ""
     rooms = {r["roomId"]: rc3_world_model._thing(r["label"]) for r in record.get("rooms") or [] if r.get("label")}
     far = o.get("swingInto")

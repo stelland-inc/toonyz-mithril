@@ -62,9 +62,13 @@ async def plan(project_id: str, plan_job: dict[str, Any], direction_doc: dict[st
     settings = get_settings()
     found, lines = rc3_lipsync.find_line(plan_job, direction_doc, script)
     speakers = [line.get("speaker") for line in spoken]
-    if lays_layers() and lines and not _layable(lines):
+    from app.core import rc4_mouth_voice
+
+    # Owner review 2026-12-20: every mouth in the picture is voiced, chained into one warped line (``chain_mouths``).
+    chain = bool(rc4_mouth_voice.enabled(settings) and lines and rc4_mouth_voice.chained(lines["lines"]))
+    if lays_layers() and lines and not _layable(lines) and not chain:
         return await _unvoiced(project_id, plan_doc, spoken, core.unavailable(core.LAYERED_LINES, speakers))
-    if lays_layers() and lines and lines["layers"]:
+    if (lays_layers() or chain) and lines and lines["layers"]:
         voiced = dict.fromkeys(line["speaker"] for line in lines["lines"])
         marks = [await _speaker_mark(project_id, speaker, plan_doc, voice_identity) for speaker in voiced]
         missing = next((m for m in marks if m["status"] == core.UNAVAILABLE), None)
@@ -218,3 +222,48 @@ async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_
     except Exception as exc:  # noqa: BLE001 - the voice is laid; the bed is a refinement
         logger.warning("[RC3-CLIP] the render's own track could not be laid under the new voice", exc_info=True)
         return voiced_path, core.bed(mark, core.BED_NONE, error=f"{type(exc).__name__}: {exc}")
+
+
+async def chain_mouths(prepared: Any, lines: dict[str, Any] | None, project_id: str, direction_doc: dict[str, Any],
+                       plan_job: dict[str, Any], tmpdir: str, media: Any, *, on_tts: Any = None, on_stt: Any = None,
+                       acknowledged: dict[str, Any] | None = None) -> Any:
+    """Owner review 2026-12-20 (``rc4_mouth_voice``): a shot whose lines are all said by mouths in the picture, by two
+    speakers or more, gets one line chained from every speaker's approved take, in order, for the warp to lay on the
+    mouths. ``(chained prepared, [{speaker, voiceId}])``, or ``None`` (nothing changed) when the switch is off, the shot
+    is not such a shot, or a take has no word times. A take that cannot be voiced raises, as the laid lines' voicing does.
+    """
+    import dataclasses
+
+    from app.core import rc4_mouth_voice
+    from app.workers.handlers.lipsync_dialogue import LineAudio
+
+    if not rc4_mouth_voice.enabled(get_settings()) or not isinstance(prepared, rc3_lipsync.Prepared) or not lines:
+        return None
+    every = lines["lines"]
+    if not rc4_mouth_voice.chained(every) or not prepared.line.words or set(lines["main"]) != set(range(len(lines["main"]))):
+        return None
+    rest = every[len(lines["main"]):]
+    voiced = [await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=on_tts, on_stt=on_stt,
+                                            acknowledged=acknowledged) for line in rest]
+    if any(not v.get("words") for v in voiced):
+        return None
+    paths: list[str] = []
+    takes: list[tuple[float, list[dict]]] = []
+    for i, (audio, words) in enumerate([(prepared.line.audio, prepared.line.words),
+                                        *((v["audio"], v["words"]) for v in voiced)]):
+        path = os.path.join(tmpdir, f"chain_take_{i}.mp3")
+        with open(path, "wb") as f:
+            f.write(audio)
+        paths.append(path)
+        takes.append((await media.video_duration(path), words))
+    offsets, words = rc4_mouth_voice.chain(takes)
+    out = os.path.join(tmpdir, "chain_line.wav")
+    await media.run_ffmpeg(rc4_mouth_voice.chain_args(paths, offsets, out), "rc4 chain mouths")
+    with open(out, "rb") as f:
+        audio = f.read()
+    beats = [*prepared.beats, *({"id": line["lineId"], "text": line["text"]} for line in rest)]
+    voices = [{"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+              *({"speaker": line["speaker"], "voiceId": v["voiceId"]} for line, v in zip(rest, voiced, strict=True))]
+    chained = dataclasses.replace(prepared, text=" ".join(b["text"] for b in beats), beats=beats,
+                                  line=LineAudio(audio=audio, words=words), extras=[])
+    return chained, voices

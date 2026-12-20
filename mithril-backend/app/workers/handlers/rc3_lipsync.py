@@ -1213,6 +1213,7 @@ def params_for(prepared: Prepared, tmpdir: str, label: str) -> LipsyncParams:
         cer_max=settings.lipsync_word_cer_max,
         verify_sample_rate=settings.lipsync_verify_sample_rate,
         render_on_mismatch=settings.rc3_audio_fixes_enabled,
+        relaxed=bool(settings.rc4_mouth_voice_enabled),
     )
 
 
@@ -1224,11 +1225,13 @@ async def plain_mux(
     media: Media,
     take: LineAudio | None,
     delay_sec: float = 0.0,
+    tempo: float = 1.0,
 ) -> bool:
     """The line's eleven_v3 take laid over the clip, with no new synthesis. Falls back to the clip with
     its audio stripped.
 
-    Audio V0: ``delay_sec`` lays the line where the render starts speaking.
+    Audio V0: ``delay_sec`` lays the line where the render starts speaking. ``tempo`` > 1 plays it faster so it ends
+    inside the clip (owner review 2026-12-20, ``rc4_mouth_voice.fit``).
     Owner decision R1 (2026-11-18): the take is the only line laid; with none, nothing is synthesized
     (no ``eleven_multilingual_v2`` read) and the clip ships without its line.
 
@@ -1240,6 +1243,12 @@ async def plain_mux(
         line_path = plain_line_path(tmpdir)
         with open(line_path, "wb") as f:
             f.write(take.audio)
+        if tempo > 1.0 + 1e-6:
+            from app.core import rc4_mouth_voice
+
+            faster = os.path.join(tmpdir, "plain_line_fit.wav")
+            await media.run_ffmpeg(rc4_mouth_voice.tempo_args(line_path, tempo, faster), "rc3 plain fit")
+            line_path = faster
         await dialogue_mux.mux_cached_audio(raw_path, line_path, out_path, "rc3 plain", delay_sec)
         return True
     except Exception:

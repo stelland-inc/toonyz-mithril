@@ -205,6 +205,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/core/rc4_unseen_face.py::in_a_clip": (CONSUMER, None, "hidden, for a whole clip (2026-12-20)"),
     W + "rc3_clip_generation.py::_needs_no_sheet": (CONSUMER, None, "who is in frame, for the clip's mode (2026-12-20)"),
     W + "rc3_lipsync.py::_laid_sec": (CONSUMER, None, "voice_layer's line delivery (2026-12-20)"),
+    W + "rc4_voice_after.py::chain_mouths": (CONSUMER, None, "voice_layer's line delivery for every mouth (2026-12-20)"),
     W + "rc3_clip_generation.py::_check_join": (CONSUMER, None, "names_for_shot for the join questions (2026-12-19); a "
                                                                "failure is recorded and leaves the finished clip"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "

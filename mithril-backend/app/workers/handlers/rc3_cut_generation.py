@@ -289,6 +289,7 @@ async def process_rc3_cut(job_id: str) -> dict:
             await check_cancelled()
             await asyncio.gather(*(fetch(key) for key in keys))
         local_files: dict[str, tuple[str, float, bool]] = {}
+        inner_trims: list[dict[str, Any]] = []
         for item in requested:
             await check_cancelled()
             key = item["video_key"]
@@ -300,9 +301,17 @@ async def process_rc3_cut(job_id: str) -> dict:
                 if duration <= 0:
                     raise CutFailedError("invalid_request", f"The video for shot {item['shot_id']} has no length")
                 local_files[key] = (local, duration, has_audio)
+            if get_settings().rc4_inner_cut_trim_enabled:
+                # Owner review 2026-12-20: a cut the video model made inside the clip never reaches the film.
+                trim = _inner_cut_trim(item, clips_by_shot.get(item["shot_id"]), local_files[key][1])
+                if trim:
+                    item = {**item, "trim_in": trim[0], "trim_out": trim[1]}
+                    inner_trims.append({"shotId": item["shot_id"], "trimIn": trim[0], "trimOut": trim[1]})
             cut_clips.append(_to_cut_clip(item, *local_files[key]))
 
         join_fields: dict[str, Any] = {}  # Steps 6-7 audit: how the clips meet, for the cut's doc
+        if inner_trims:
+            join_fields["innerCutTrims"] = inner_trims
         audio_joins = get_settings().rc4_cut_audio_joins_enabled
         if audio_joins:
             # Every voice at one level, before a J or L cut lays part of one clip's sound over another.
@@ -745,6 +754,19 @@ def _dialogue_timing(item: dict[str, Any], clip: dict[str, Any] | None) -> list[
 def _line_spans(item: dict[str, Any], clip: dict[str, Any] | None) -> list[tuple[float, float]]:
     return [(float(t["startSec"]), float(t["endSec"])) for t in _dialogue_timing(item, clip)
             if t.get("startSec") is not None and t.get("endSec") is not None]
+
+
+def _inner_cut_trim(item: dict[str, Any], clip: dict[str, Any] | None, duration: float) -> tuple[float, float] | None:
+    """Owner review 2026-12-20: the part of the current draw to keep when the video model cut inside it
+    (``clip_checks.keep_span``). Never for a trim the person set, nor for a draw from the history (its checks are not
+    stored)."""
+    clip = clip or {}
+    if item.get("trim_in") is not None or item.get("trim_out") is not None:
+        return None
+    if item.get("video_key") and item["video_key"] != clip.get("videoKey"):
+        return None
+    cuts = (clip.get("clipChecks") or {}).get("cuts") or []
+    return clip_checks.keep_span([float(c) for c in cuts], duration, _line_spans(item, clip)) if cuts else None
 
 
 def _speaks(item: dict[str, Any], clip: dict[str, Any] | None) -> bool:

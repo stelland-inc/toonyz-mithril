@@ -324,8 +324,8 @@ def test_a_door_that_moves_hangs_where_its_place_says_seen_from_this_camera(hing
 
 @pytest.mark.parametrize("look,label", [("sliding glass door", "Ward Door"), ("흰 미닫이", "Ward Door"), ("", "Elevator Door")])
 def test_a_door_that_slides_is_told_of_no_hinge(look, label):
-    (way,) = _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE)
-    assert "hangs" not in way and cs.ONE_WAY in way
+    solid, way = _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE)
+    assert "hangs" not in solid + way and cs.ONE_WAY in way and solid.endswith(f": {cs.SOLID_DOOR}.")
 
 
 def test_a_door_at_rest_is_not_spoken_of():
@@ -345,7 +345,7 @@ def test_a_door_still_closing_as_the_next_shot_opens_is_never_shut_in_this_one(n
 def test_a_door_seen_closing_that_staging_leaves_ajar_is_never_shut():
     line, way = _moves(shot(entry="철문이 빠르게 닫혀 오고 있다."), door="ajar")
     assert "it only closes" in way
-    assert line.endswith("it is never fully shut in this clip: a gap is open from the first picture to the last.")
+    assert line.endswith(f"it is never fully shut in this clip: a gap is open from the first picture to the last; {cs.SOLID_DOOR}.")
 
 
 @pytest.mark.parametrize("acting,event,way", [
@@ -358,6 +358,27 @@ def test_a_door_is_told_to_move_one_way_unless_the_words_move_it_both(acting, ev
     lines = _moves(shot(entry="She waits.", acting=acting), event=event, door="ajar" if event["verb"] == "close" else "closed")
     said = [x for x in lines if cs.ONE_WAY in x]
     assert [f"it only {way}" in x for x in said] == ([True] if way else [])
+
+
+def test_every_door_that_moves_or_is_stopped_is_solid_and_held_on_its_own_side():
+    # Owner review 2026-12-20: a hand reached through a closing door for the inside handle (3-9) and a door swung through a
+    # leg (3-5). Said of a door that moves, and only of it.
+    line, way = _moves(shot(entry="She waits."), event=_does("close"), record=_place(), camera=INSIDE)
+    assert cs.SOLID_DOOR in line and "holds it only on their own side" in cs.SOLID_DOOR and cs.SOLID_DOOR not in way
+    # The door closes with no push in the words (3-9: "closes the door from outside"): each side is told how it closes.
+    assert "it is closed by pulling it from the hall, and by pushing it from the ward" in line
+    opening, _ = _moves(shot(entry="She waits."), event=_does("open"), door="closed", record=_place(), camera=INSIDE)
+    assert "is closed by" not in opening and cs.SOLID_DOOR in opening
+    assert _moves(shot(entry="She waits."), record=_place(), camera=INSIDE) == []
+
+
+def test_a_door_that_closes_is_told_which_way_it_is_closed_from_each_side_even_without_a_push():
+    record = {"rooms": [{"roomId": "R1", "label": "studio"}, {"roomId": "R2", "label": "corridor"}]}
+    door = {"swingInto": "R2", "rooms": ["R1", "R2"]}
+    told = "; it is closed by pulling it from the studio, and by pushing it from the corridor"
+    assert cs._closed_by(door, record, "He takes the outside handle and closes the door.", closes=True) == told
+    assert cs._closed_by(door, record, "He takes the outside handle and closes the door.") == ""
+    assert cs._closed_by(door, record, "현관문을 힘껏 밀어 닫는다.") == told
 
 
 def test_a_door_that_lets_somebody_through_is_not_told_to_move_one_way():
@@ -413,7 +434,8 @@ async def test_the_clip_is_told_how_the_door_of_its_place_moves(monkeypatch, ver
     await clip_handler.process_rc3_clip("clip-SH2")
     sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
     assert ("hangs on its left edge, as the first picture shows it, and opens toward the camera" in sent) is edge
-    assert len(state.runs.clips["SH2"]["story"]["doors"]) == 1 + int(edge)  # the place was changed since the picture: its edge is not said
+    # A moving door is always said to be solid (its own line, with the edge when the place is the picture's) and to move one way.
+    assert len(state.runs.clips["SH2"]["story"]["doors"]) == 2 and cs.SOLID_DOOR in sent
     assert f"{cs.ONE_WAY}: from how far open" in sent
 
 

@@ -85,7 +85,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
-from app.core import rc4_first_frame_voice, rc4_record_names, rc4_record_voice
+from app.core import rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -2920,6 +2920,16 @@ async def _revoice_in(
             "The line's voice could not be prepared, so the clip was left as it was and no other voice model "
             "was used. Try again.",
         )
+    # Owner review 2026-12-20 (rc4_mouth_voice): two speakers or more in the picture are chained into one line in their
+    # approved voices, so no mouth keeps the video model's voice. Off, or another shot: None.
+    mouth_voice = rc4_mouth_voice.enabled(settings)
+    mouth_voices: list[dict] | None = None
+    chained = mouth_voice and await rc4_voice_after.chain_mouths(
+        prepared, rc3_lipsync.find_line(plan_job, direction_doc, run_doc.get("script") or {})[1], project_id,
+        direction_doc, plan_job, tmpdir, media, on_tts=book_tts, on_stt=book_stt,
+        acknowledged=(plan_doc.get("voiceAcknowledged") or {}) if settings.rc3_voice_identity_enabled else None)
+    if chained:
+        prepared, mouth_voices = chained
     layers = rc4_voice_after.layers_of(prepared)
     if not isinstance(prepared, rc3_lipsync.Prepared) and not layers:
         why = getattr(prepared, "reason", None) or "no line"
@@ -2943,7 +2953,9 @@ async def _revoice_in(
     result = LipsyncResult(status="fallback", video_path=None, raw_video_path=raw_path, report=report)
     fallback_kind: str | None = None
     fallback_timing: list[dict] = []
-    if main and previous.get("lipsyncStatus") == "applied":
+    # Owner review 2026-12-20: with rc4_mouth_voice a render that talked is matched too, not only one that matched before.
+    talked = mouth_voice and previous.get("lipsyncFallback") == "talking" and not silent_raw
+    if main and (previous.get("lipsyncStatus") == "applied" or talked):
         ref_path = Path(tmpdir) / f"{shot_id}_ref_v3.mp3"
         ref_path.write_bytes(prepared.line.audio)
         reasons = await check_render(
@@ -2970,12 +2982,25 @@ async def _revoice_in(
         ship_path = os.path.join(tmpdir, "plain.mp4")
         # Owner decision R1: the new eleven_v3 take is laid in every mode, never a v2 read.
         take = prepared.line
+        tempo = 1.0
+        if mouth_voice:
+            # Owner review 2026-12-20: where the mouth says this line (not the render's first sound), and inside the clip.
+            heard = _heard_words(report) or _heard_words(old_report)
+            found = None if closed else rc4_mouth_voice.line_onset(prepared.text, heard)
+            onset = onset if found is None else found
+            onset, tempo = rc4_mouth_voice.fit(onset, await _take_sec(take, tmpdir, media),
+                                               float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path))
         voiced = await rc3_lipsync.plain_mux(
             raw_path=raw_path, out_path=ship_path, tmpdir=tmpdir, media=media, take=take, delay_sec=onset,
+            **({"tempo": tempo} if mouth_voice else {}),
         )
         if not voiced:
             raise ClipStopped("revoice_failed", "The new line could not be laid over the render")
-        if take.words:
+        if take.words and tempo > 1.0 + 1e-6:
+            fast = rc3_lipsync.LineAudio(audio=take.audio, words=[
+                {**w, "start": w["start"] / tempo, "end": w["end"] / tempo} for w in take.words])
+            fallback_timing = rc3_lipsync.take_timing(fast, prepared.beats, onset)
+        elif take.words:
             fallback_timing = rc3_lipsync.take_timing(take, prepared.beats, onset)
         else:
             timer = _line_aligner(prepared, book_stt) if aligned else _transcriber(prepared, book_stt)
@@ -3049,6 +3074,7 @@ async def _revoice_in(
         "lipsyncReportKey": report_key,
         "lipsyncVoice": {"speaker": main.speaker, "voiceId": main.voice_id, "profile": main.voice_profile}
         if main else None,
+        **({"lipsyncVoices": mouth_voices} if mouth_voices else {}),
         "lipsyncDelivery": main.delivery if main else None,
         "lipsyncLanguage": main.language if main else None,
         **({"dialogueLayers": laid["dialogueLayers"]} if layers else {}),
@@ -3072,6 +3098,28 @@ async def _revoice_in(
     if settings.rc3_audio_qa_enabled:
         fields["audioQa"] = await _audio_qa(video, tmpdir, fields, report)
     return fields
+
+
+def _heard_words(report: dict[str, Any] | None) -> list[dict]:
+    """What the render said, word by word, from a lip-sync report's last attempt that heard it (speech-to-text words
+    first: the aligned words are forced onto the line's own text)."""
+    for attempt in reversed((report or {}).get("attempts") or []):
+        words = attempt.get("seed_stt_words") or attempt.get("seed_words") or []
+        if words:
+            return words
+    return []
+
+
+async def _take_sec(take: Any, tmpdir: str, media: Any) -> float:
+    """How long a take plays: measured, else its last word's end, else 0 (nothing is moved)."""
+    try:
+        path = os.path.join(tmpdir, "take_len.mp3")
+        with open(path, "wb") as f:
+            f.write(take.audio)
+        return float(await media.video_duration(path))
+    except Exception:  # noqa: BLE001 - the fit is a refinement; the line is laid either way
+        words = getattr(take, "words", None) or []
+        return float(words[-1]["end"]) if words else 0.0
 
 
 def _aligner(on_stt: Any) -> Any:

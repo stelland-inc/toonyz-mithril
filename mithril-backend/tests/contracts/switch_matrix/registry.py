@@ -576,6 +576,11 @@ SWITCHES: tuple[S, ...] = (
       interacts=(*_DRAWN_WITH_THE_PLAN, "rc4_shot_agreement_enabled")),
     S("rc4_first_viewer_enabled", "C", "Step 6 story audit: on a person's press a finished cut is watched by a viewer who "
       "is told nothing of the story, and what they understood is compared with the approved one; it only informs"),
+    S("rc4_mouth_voice_enabled", "C", "Owner review 2026-12-20: every mouth in the picture speaks with its approved voice on "
+      "its own mouth's timing: two speakers are voiced together, a near warp is kept, a laid line starts at its mouth and "
+      "ends inside the clip"),
+    S("rc4_inner_cut_trim_enabled", "C", "Owner review 2026-12-20: the final cut keeps the one uncut part of a clip the video "
+      "model cut inside, when that part holds every line"),
 )
 
 
@@ -767,4 +772,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
     # Off and on: tests/test_rc4_first_viewer.py.
     "rc4_first_viewer_enabled",
+    # Owner review 2026-12-20: read only by the re-voice job and the lip-sync check of a rendered clip, which the matrix
+    # does not drive. Off and on: tests/test_rc4_mouth_voice.py.
+    "rc4_mouth_voice_enabled",
+    # The same review: read only by the final cut's worker. Off and on: tests/test_rc4_inner_cut_trim.py.
+    "rc4_inner_cut_trim_enabled",
 })

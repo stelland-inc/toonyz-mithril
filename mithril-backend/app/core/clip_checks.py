@@ -120,3 +120,39 @@ def summarize(
         "openingSimilarity": similarity,
         "flags": flags,
     }
+
+
+# Owner review 2026-12-20: the video model cuts inside a long clip to a view nobody planned (3-4 ended on a wide shot with
+# a door the floor plan does not have; 3-8 opened on a second framing). The final cut keeps one uncut part of such a
+# clip when that part holds everything the clip must show.
+CUT_MARGIN_SEC = 0.05  # one frame or so kept off each side of a cut
+KEEP_MIN_SEC = 1.0  # a part shorter than this is no shot
+KEEP_SILENT_SHARE = 2 / 3  # a clip without lines keeps its opening part only when it is most of the clip
+
+
+def keep_span(cuts: list[float], duration: float, lines: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """``(trim_in, trim_out)`` of the one uncut part of a clip to keep, or ``None`` (no cut, or no part that holds the
+    clip: the clip is left whole and stays flagged for a redo).
+
+    With lines, the part is the one every line is said in: a line across a cut keeps nothing. Without lines, the part
+    is the opening (it is the approved first frame and the join from the clip before) when it is most of the clip.
+    """
+    inner = sorted(c for c in cuts if 0.0 < c < duration)
+    if not inner or duration <= 0:
+        return None
+    edges = [0.0, *inner, duration]
+    parts = [(edges[i], edges[i + 1]) for i in range(len(edges) - 1)]
+    if lines:
+        holding = [p for p in parts if all(p[0] <= a and b <= p[1] for a, b in lines)]
+        if not holding:
+            return None
+        start, end = holding[0]
+    else:
+        start, end = parts[0]
+        if end - start < KEEP_SILENT_SHARE * duration:
+            return None
+    trim_in = 0.0 if start <= 0.0 else start + CUT_MARGIN_SEC
+    trim_out = duration if end >= duration else end - CUT_MARGIN_SEC
+    if trim_out - trim_in < KEEP_MIN_SEC:
+        return None
+    return round(trim_in, 3), round(trim_out, 3)

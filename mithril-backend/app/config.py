@@ -1862,6 +1862,16 @@ class Settings(BaseSettings):
     # breaks. Only on a person's yes to the cost; nothing is made again. Off: the route answers 404 and a cut does not store
     # its timeline (tests/test_rc4_first_viewer.py).
     rc4_first_viewer_enabled: bool = False
+    # Owner review 2026-12-20 (app/core/rc4_mouth_voice.py): every mouth in the picture speaks with its approved voice, on
+    # its own mouth's timing. A re-voice chains the takes of a shot whose lines are all said by visible mouths (two
+    # speakers kept the video model's voices before), a warp past the strict check is still laid within 0.5x-2.0x and
+    # 120 ms early / 200 ms late (it was laid unwarped), and an unwarped line starts where its mouth says it and ends
+    # inside the clip. Off: byte-identical (tests/test_rc4_mouth_voice.py).
+    rc4_mouth_voice_enabled: bool = False
+    # Owner review 2026-12-20 (app/core/clip_checks.py ``keep_span``): the final cut keeps one uncut part of a clip the video
+    # model cut inside, when that part holds every line (or, with none, is most of the clip and its opening). A trim the
+    # person set is never changed. Off: byte-identical (tests/test_rc4_inner_cut_trim.py).
+    rc4_inner_cut_trim_enabled: bool = False
 
 
 @lru_cache
