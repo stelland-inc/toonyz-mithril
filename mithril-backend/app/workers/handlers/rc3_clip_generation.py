@@ -1876,7 +1876,9 @@ async def _generate_in(
                 questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown, hands,
                                                         close=settings.rc4_close_look_enabled),
                 before=previous.get("endPicture"), must=[*rc4_end_picture.must_be(direction_doc, shot_id, door_lines),
-                                                         *rc4_close_look.hands_named(direction_doc, shot_id, last=True)])
+                                                         *rc4_close_look.hands_named(direction_doc, shot_id, last=True)],
+                # Owner review of 3-4 2026-12-20: an edit keeps the framing, so a camera that moves closer is cut closer.
+                moves_closer=rc4_end_picture.closer(direction_doc, shot_id) if settings.rc4_end_picture_closer_enabled else None)
         except Exception as exc:
             logger.exception(f"[RC3-CLIP] {job.id}: no last picture")
             raise ClipStopped(rc4_end_picture.NOT_DRAWN, rc4_end_picture.FAILED.format(

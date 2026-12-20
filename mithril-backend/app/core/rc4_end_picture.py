@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 from app.core import rc3_frame_prompt, rc3_step4_words, rc4_clip_story, rc4_close_look, rc4_object_look
@@ -47,6 +48,53 @@ REACHING = ("The hand and forearm that have come in from the edge of the picture
 LONG_SEC = 10.0
 ROOM_HOLDS = ("The place of the last frame is the place of the first: every wall, window, door and piece of furniture between them "
               "is the same and stays where it is, also while the camera moves.")
+
+
+# Owner review of clip 3-4 2026-12-20 (``rc4_end_picture_closer_enabled``): an edit of the first picture keeps its framing,
+# so where the approved camera moves closer, the check of the last picture found the move missing every time and stopped the
+# clip (four draws, $0.32, no clip), while the room in it was right. Such a last picture is drawn as framed, and then cut
+# closer around what the camera moves to, as the end of that move frames it.
+CLOSER = re.compile(r"다가(?:가|간|갑|갔|온|와|오)|줌\s*인|좁혀|\bpush(?:es|ing)?\s+in\b|\bdolly(?:ing|ies)?\s+in\b|\bzoom(?:s|ing)?\s+in\b"
+                    r"|\b(?:moves?|moving|comes?|coming|creeps?|creeping|drifts?|drifting|pushes|pushing)\s+(?:slowly\s+|gently\s+)?(?:in\s+)?closer\b"
+                    r"|\bcloses?\s+in\b", re.I)
+AWAY = re.compile(r"물러|멀어|줌\s*아웃|빠진다|빠지며|\bpull(?:s|ing)?\s+(?:back|out)\b|\bdolly(?:ing|ies)?\s+(?:out|back)\b"
+                  r"|\bzoom(?:s|ing)?\s+out\b|\bmoves?\s+(?:back|away)\b", re.I)
+GENTLE = re.compile(r"아주\s*천천히|살짝|조금|약간|미세|\bslightly\b|\ba little\b|\bvery slowly\b|\bbarely\b|\bsubtly\b", re.I)
+ZOOM, GENTLE_ZOOM = 1.5, 1.25  # how much closer the end of the move is: the picture's width over the cut's width
+ROOM_AROUND = 1.25  # what the camera moves to fills at most 1 / this of the cut, so it is never cut off
+LEAST_ZOOM = 1.1  # closer than this is no move a viewer sees: the picture is not cut
+HEADROOM = 0.42  # where in the cut, from its top, the middle of what the camera moves to comes to be
+
+
+def closer(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
+    """The approved camera words of a shot whose camera moves closer, or None (no such move, or the words also move it away)."""
+    words = rc4_clip_story._clean(rc3_step4_words.shot_of(direction_doc, shot_id).get("camera_movement"))
+    return words if words and CLOSER.search(words) and not AWAY.search(words) else None
+
+
+def zoom(words: str) -> float:
+    """How much closer the camera ends: a little where the words say it moves only a little or very slowly."""
+    return GENTLE_ZOOM if GENTLE.search(words or "") else ZOOM
+
+
+def cut(box: list[int] | None, width: int, height: int, by: float) -> tuple[int, int, int, int] | None:
+    """The part of a ``width`` x ``height`` picture the camera ends on, ``(left, top, right, bottom)`` in pixels, with the
+    picture's own shape: ``by`` times closer, around ``box`` (``[ymin, xmin, ymax, xmax]``, 0 to 1000; None: the middle, as a
+    camera that moves straight ahead), never so close that what is in ``box`` is cut off, and inside the picture. None when
+    that is too little to be a move."""
+    cx, cy, fit, aimed = width / 2, height / 2, by, False
+    if box:
+        y0, x0, y1, x1 = box
+        bw, bh = (x1 - x0) / 1000 * width, (y1 - y0) / 1000 * height
+        if bw > 0 and bh > 0:
+            cx, cy, aimed = (x0 + x1) / 2000 * width, (y0 + y1) / 2000 * height, True
+            fit = min(by, width / (bw * ROOM_AROUND), height / (bh * ROOM_AROUND))
+    if fit < LEAST_ZOOM:
+        return None
+    w, h = width / fit, height / fit
+    left = min(max(cx - w / 2, 0.0), width - w)
+    top = min(max(cy - h * (HEADROOM if aimed else 0.5), 0.0), height - h)
+    return round(left), round(top), round(left + w), round(top + h)
 
 
 def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],

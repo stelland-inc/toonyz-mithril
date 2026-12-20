@@ -1901,6 +1901,11 @@ class Settings(BaseSettings):
     # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:
     # byte-identical.
     rc4_end_picture_long_enabled: bool = False
+    # Owner review of clip 3-4 2026-12-20 (app/core/rc4_end_picture.py, closer): an edit of the first picture keeps its
+    # framing, so where the approved camera moves closer (다가간다, push in) the last picture was refused for the missing
+    # move every time. Each drawn last picture is then cut closer around what the camera moves to (one small call finds it)
+    # before it is checked. Needs rc4_end_picture_enabled. Off: byte-identical.
+    rc4_end_picture_closer_enabled: bool = False
     # Owner review of clip 1-2 2026-12-20 (app/core/rc4_clip_review_words.py, backlight): where the approved words name a
     # backlight (역광), the clip is told it is glare around the person that hides their face, and that only that glare
     # swells and fades; the whole picture's brightness never flickers. Off: byte-identical.

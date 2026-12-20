@@ -105,6 +105,7 @@ from app.prompts.rc4_narrative_analysis import (
 )
 from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.prompts.rc4_close_look import ACTIVE_RC4_CLOSE_LOOK_FIND_PROMPT, ACTIVE_RC4_CLOSE_LOOK_PROMPT
+from app.prompts.rc4_end_picture import ACTIVE_RC4_END_PICTURE_AIM_PROMPT
 from app.prompts.rc4_first_viewer import (
     ACTIVE_RC4_FIRST_VIEWER_COMPARE_PROMPT,
     ACTIVE_RC4_FIRST_VIEWER_WATCH_PROMPT,
@@ -229,6 +230,8 @@ _BASE_TEMPLATES: list[PromptTemplate] = [
     # The same audit: the hands and the spots where things meet, looked at enlarged (rc4_close_look_enabled, off).
     ACTIVE_RC4_CLOSE_LOOK_FIND_PROMPT,
     ACTIVE_RC4_CLOSE_LOOK_PROMPT,
+    # Owner review of clip 3-4 2026-12-20: what a camera that moves closer ends on (rc4_end_picture_closer_enabled, off).
+    ACTIVE_RC4_END_PICTURE_AIM_PROMPT,
     ACTIVE_RC3_DIRECTION_PROMPT,
     ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
     ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,
