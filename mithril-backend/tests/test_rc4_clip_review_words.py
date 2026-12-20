@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import pytest
 
+from app.core import rc3_world_model as wm
 from app.core import rc4_clip_review_words as rw
 from app.core import rc4_clip_story
-from app.core import rc3_world_model as wm
 from app.workers.handlers import rc3_clip_generation as handler
 from tests import test_rc3_clip_handler as clip_tests
 from tests import test_rc4_clip_story as story_tests
