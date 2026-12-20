@@ -943,7 +943,7 @@ def test_the_duck_expression_ramps_down_before_each_line_and_back_after():
 def test_the_bed_record():
     mark = {"status": core.NEEDED, "videoKey": "a.mp4"}
     assert core.bed(mark, core.BED_DUCKED, [(1.0, 2.0)]) == {
-        **mark, "bed": {"kind": "ducked", "gain": core.DUCK_GAIN, "fadeSec": core.DUCK_FADE_SEC, "windows": [[1.0, 2.0]]}}
+        **mark, "bed": {"kind": "ducked", "gain": core.DUCK_GAIN, "fadeSec": core.DUCK_FADE_SEC, "windows": [{"startSec": 1.0, "endSec": 2.0}]}}
     assert core.bed(mark, core.BED_NONE, error="x" * 400) == {**mark, "bed": {"kind": "none", "error": "x" * 300}}
     assert core.bed(mark, core.BED_NONE) == {**mark, "bed": {"kind": "none"}}
     assert (core.BED_DUCKED, core.BED_NONE, core.DUCK_GAIN, core.DUCK_FADE_SEC) == ("ducked", "none", 0.05, 0.15)
@@ -1018,11 +1018,11 @@ async def test_lay_bed(tmp_path):
                          {"videoKey": "raw.mp4", "dialogueTiming": own}]}
     _, out_mark = await rc4_voice_after.lay_bed(again, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path),
                                                 BedMedia(), new)
-    assert out_mark["bed"]["windows"] == [[0.5, 1.6]]
+    assert out_mark["bed"]["windows"] == [{"startSec": 0.5, "endSec": 1.6}]
     # No timing anywhere: the whole clip is ducked.
     _, out_mark = await rc4_voice_after.lay_bed({**previous, "dialogueTiming": None}, "raw.mp4", "/r/raw.mp4",
                                                 "/r/v.mp4", str(tmp_path), BedMedia(), [])
-    assert out_mark["bed"]["windows"] == [[0.0, 5.0]]
+    assert out_mark["bed"]["windows"] == [{"startSec": 0.0, "endSec": 5.0}]
     # A render with no soundtrack, or a mix that fails: the voiced clip ships as it is, and the mark says so.
     media = BedMedia(audio=False)
     assert await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new) == (
@@ -1112,7 +1112,7 @@ async def test_lay_bed_without_the_render_s_own_timing_or_its_length(tmp_path):
 
     media = Probe(4.2)
     _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new)
-    assert out["bed"]["windows"] == [[0.0, 4.2]] and ("length", "/r/raw.mp4") in media.calls
+    assert out["bed"]["windows"] == [{"startSec": 0.0, "endSec": 4.2}] and ("length", "/r/raw.mp4") in media.calls
     media = Probe(0.0)
     assert await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new) == (
         "/r/v.mp4", core.bed(mark, core.BED_NONE, error="the render's length is unknown"))
@@ -1217,12 +1217,12 @@ async def test_lay_bed_reads_the_render_s_own_timing_from_its_own_draw_and_its_s
                             {"videoKey": "other.mp4", "dialogueTiming": [{"startSec": 5.0, "endSec": 5.5}]}]}
     media = Probe()
     _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), media, new)
-    assert out["bed"]["windows"] == [[0.7, 1.0], [3.0, 3.5]]
+    assert out["bed"]["windows"] == [{"startSec": 0.7, "endSec": 1.0}, {"startSec": 3.0, "endSec": 3.5}]
     assert not any(c[0] == "length" for c in media.calls)
     # Its own draw is not in history at all: its timing is unknown, so the whole clip (stored length) is ducked.
     previous = {**previous, "history": [{"videoKey": "other.mp4", "dialogueTiming": [{"startSec": 5.0, "endSec": 5.5}]}]}
     _, out = await rc4_voice_after.lay_bed(previous, "raw.mp4", "/r/raw.mp4", "/r/v.mp4", str(tmp_path), Probe(), new)
-    assert out["bed"]["windows"] == [[0.0, 6.0]]
+    assert out["bed"]["windows"] == [{"startSec": 0.0, "endSec": 6.0}]
 
 
 # --- owner 2026-12-16: "voice checked" — a clip that needs a listen blocks the cut until its owner marks it ------------
@@ -1518,3 +1518,9 @@ def test_the_voice_check_route_is_where_the_page_posts_and_its_name_is_bounded()
     route.Rc3ClipVoiceCheckRequest(**{**request.model_dump(), "approver_name": "x" * 200})
     with pytest.raises(ValidationError):
         route.Rc3ClipVoiceCheckRequest(**{**request.model_dump(), "approver_name": "x" * 201})
+
+
+def test_the_mark_of_a_laid_voice_can_be_stored():
+    """2026-12-20: a list of lists is refused by Firestore, so every re-voice under a ducked track failed after it was made."""
+    windows = core.bed({}, core.BED_DUCKED, [(0.5, 1.0), (2.0, 3.0)])["bed"]["windows"]
+    assert windows == [{"startSec": 0.5, "endSec": 1.0}, {"startSec": 2.0, "endSec": 3.0}]

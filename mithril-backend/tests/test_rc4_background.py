@@ -128,3 +128,46 @@ def test_a_wide_room_beyond_a_door_is_not_closed_by_a_wall_beside_the_gap():
     assert "at the left" in said and "or the right" not in said and "6 m" in said
     assert rc4_background.goes_on({"wide": 0.3, "walls": {"right": walls["right"]}}) == ""
     assert rc4_background.goes_on({"wide": 0.01, "walls": walls}) == ""
+
+
+# --- which face of a thing a doorway lets show (shot 3-1, 2026-12-20) -----------------------------------------------------
+
+
+def flat(thing_wall="E", box=(3.0, 0.9, 3.6, 2.5), depth=4.6):
+    """A room behind a door in its south wall at x 2.2 to 3.1, with one tall fitting; the camera stands in the hall before it."""
+    size = {"w": 1.6, "d": 0.6, "h": 2.2}
+    return {"schema": "rc4.world.v1", "madeBy": wm.PLANNED, "rooms": [
+        {"roomId": WARD, "label": "ward", "polygon": [[0, 0], [3.6, 0], [3.6, depth], [0, depth]], "kind": "indoor"}],
+        "objects": [{"objectId": "cupboards", "label": "cupboards", "category": "furniture", "room": WARD, "box": list(box), "size": size,
+                     "wall": thing_wall, "base": 0.0}]}
+
+
+OPENING = {"openingId": "ward", "span": [[2.2, 0.0], [3.1, 0.0]]}
+
+
+def looking(x, y, yaw):
+    return {"camera": {"x": x, "y": y, "z": 1.5, "yaw": yaw, "pitch": 0.0, "hfov": 60.0}, "aspect": 16 / 9}
+
+
+def test_a_fitting_whose_front_the_doorway_hides_shows_only_its_plain_end():
+    record = flat()
+    (thing,) = record["objects"]
+    said = rc4_background.front_through(record, looking(1.0, -1.3, 55.0), thing, OPENING)
+    assert said and "only its plain end shows" in said and "to the left" in said
+    # nearer the doorway some of its front is looked at through it, so nothing is taken from it
+    assert rc4_background.front_through(record, looking(2.3, -1.5, 19.0), {**thing, "box": [3.0, 0.2, 3.6, 2.5]}, OPENING) is None
+    # a low thing, or one that stands free, has no front to speak of
+    assert rc4_background.front_through(record, looking(1.0, -1.3, 55.0), {**thing, "wall": None}, OPENING) is None
+
+
+def test_a_near_wall_behind_the_doorway_is_said_to_end_the_look_and_the_check_refuses_a_deep_room(monkeypatch):
+    record = place()
+    plan = planned(monkeypatch, record, SHOTS, "A")
+    gap = {"label": "ward door", "room": WARD, "roomLabel": "the ward", "inView": True, "wide": 0.3, "people": [], "deep": 1.6, "things": [],
+           "walls": {"left": ("right", 3.4), "right": ("right", 3.0)}, "state": "open", "openingId": "ward"}
+    assert "about 1.6 m" in rc4_background.goes_on(gap) and "is wide" not in rc4_background.goes_on(gap)
+    assert not rc4_background.shallow({**gap, "deep": 4.0}) and not rc4_background.shallow({**gap, "deep": None})
+    deep = [q for q in rc4_background.questions(record, {**plan, "gaps": [gap]}) if "go on deep behind it" in q["question"]]
+    assert len(deep) == 1 and deep[0]["expect"] == "no" and deep[0]["severity"] == "hard"
+    for silent in ({**gap, "deep": 4.0}, {**gap, "people": ["Ida"]}, {**gap, "inView": False}, {**gap, "wide": 0.02}):
+        assert not [q for q in rc4_background.questions(record, {**plan, "gaps": [silent]}) if "go on deep" in q["question"]]

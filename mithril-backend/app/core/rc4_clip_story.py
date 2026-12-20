@@ -235,6 +235,11 @@ def eyes_of(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str,
     return out
 
 
+def reaching_in(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str] | None) -> list[dict[str, Any]]:
+    """Whoever is the clip's camera and reaches a dressed arm into it during the clip."""
+    return [e for e in eyes_of(direction_doc, shot_id, names) if e["hand"] and e["wears"]]
+
+
 def only_faces_seen(performance: str, direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str] | None) -> str:
     """PERFORMANCE without whoever is the clip's camera: told of their shock and their gaze, the clip goes looking for a face."""
     unseen = tuple(f"{e['name']}: " for e in eyes_of(direction_doc, shot_id, names))

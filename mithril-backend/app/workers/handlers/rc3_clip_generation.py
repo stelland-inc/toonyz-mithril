@@ -1090,7 +1090,7 @@ async def _generate_in(
     if rc4_shot_agreement.enabled(settings):
         shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
         direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
-        unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names, whole=True)
+        unseen_faces = rc4_unseen_face.in_a_clip(direction_doc, shot_id, shot_names)
     if settings.rc3_place_plan_enabled:
         # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
         direction_doc = rc3_camera_side.with_stands(direction_doc)
@@ -1333,6 +1333,7 @@ async def _generate_in(
         close_up = rc4_clip_story.stays_on_a_detail(direction_doc, shot_id, rc3_shot_spec.build(direction_doc, shot_id))
         if close_up:
             clip_look = rc4_clip_story.look_on_a_detail(clip_look, direction_doc, shot_id)
+        clip_look = rc4_unseen_face.look_without_faces(clip_look, {f["name"] for f in unseen_faces.values()})
     if settings.rc3_mouth_rules_enabled:
         # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
         rc3_scene_graph.names_for_shot(direction_doc, shot_id)
@@ -1686,6 +1687,10 @@ async def _generate_in(
     if clip_look:
         # C-06: the approved look lines, as the keyframe's LOOK block words them.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{clip_look}"
+    unseen = rc4_unseen_face.clip_block({w: f for w, f in unseen_faces.items() if w in (
+        rc3_scene_graph.in_frame_of(direction_doc, shot_id) or [])}) if story and not close_up else None
+    if unseen:
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{unseen}"
     if clip_contract is not None and clip_contract.get("ok"):
         # Slice 4 (S4-4): the keyframe's WORLD and SCALE word for word (same layout, designs, sizes, doors, camera), and
         # that the set holds for the whole clip.
@@ -1793,7 +1798,8 @@ async def _generate_in(
     sent_prompt = provider_text.clean(sent_prompt, names)
 
     end_picture: dict[str, Any] | None = None
-    if settings.rc4_end_picture_enabled and story and first_frame and rc4_end_picture.needed(direction_doc, shot_id, comes_later):
+    hands = rc4_clip_story.reaching_in(direction_doc, shot_id, staged_names) if settings.rc4_end_picture_enabled and story else []
+    if settings.rc4_end_picture_enabled and story and first_frame and rc4_end_picture.needed(direction_doc, shot_id, comes_later, hands):
         # Step 6 story audit: an ending that words alone do not bring about is drawn first and sent as the last frame. Drawn
         # and checked before the render is paid for; one that does not show the approved ending stops the clip here.
         coming = {p["id"] for p in comes_later["people"]}
@@ -1808,8 +1814,9 @@ async def _generate_in(
                     rc3_binding.CHARACTER_PREFIX) in coming] + things,
                 text=lambda wrong: provider_text.clean(rc4_end_picture.prompt(
                     direction_doc, shot_id, names=staged_names, said=said_names, found=comes_later, beyond=beyond,
-                    doors=door_lines, look=clip_look, wrong=wrong, objects=shown), names),
-                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown),
+                    doors=door_lines, look="\n".join(x for x in (clip_look, unseen) if x) or None, wrong=wrong, objects=shown,
+                    hands=hands), names),
+                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown, hands),
                 before=previous.get("endPicture"), must=[*rc4_end_picture.must_be(direction_doc, shot_id, door_lines),
                                                          *rc4_close_look.hands_named(direction_doc, shot_id, last=True)])
         except Exception as exc:
@@ -2864,6 +2871,11 @@ async def _revoice_in(
             )
 
     run_doc = await runs.get_run(project_id, run_id) or {}
+    if rc4_shot_agreement.enabled(settings):
+        # As the plan and the render read it. Read as staged, somebody only heard was taken for a mouth in the picture, and
+        # their line was not voiced (shot 1-4, 2026-12-20).
+        direction_doc = rc4_shot_agreement.loaded(
+            direction_doc, await runs.get_storyboard(*ids), rc3_script.entity_names(run_doc.get("storyPack") or {}))
     prepared = await rc3_lipsync.prepare(
         project_id=project_id,
         plan_doc=plan_doc,

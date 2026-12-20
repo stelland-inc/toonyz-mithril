@@ -32,11 +32,18 @@ HELD = ("This shot ends on something that words alone did not bring about in a c
 FAILED = "The last picture of this clip could not be drawn ({why}). No clip was rendered; make the clip again."
 
 
-def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]]) -> bool:
+# Whose eyes the camera is reaches into the picture: told the sleeve in words only, the clip drew a bare arm (shot 1-4, 2026-12-20).
+REACHING = ("The hand and forearm that have come in from the edge of the picture are {name}'s, who sees this from where the camera is: "
+            "no other part of {name} shows. What {name} wears covers that arm as far as it covers an arm, in its own colour: {wears}.")
+
+
+def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
+           hands: list[dict[str, Any]] | None = None) -> bool:
     """Whether this clip gets a last picture: its approved words say how it ends, and somebody comes in or something is taken
-    out during it (the picture it opens on cannot say how that looks), or a door is stopped."""
+    out during it (the picture it opens on cannot say how that looks), a door is stopped, or a dressed arm reaches in from
+    where the camera is (``hands``: ``rc4_clip_story.reaching_in``)."""
     ending = str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip()
-    return bool(ending) and bool(found["people"] or found["items"] or rc4_clip_story.stopped_doors(direction_doc, shot_id))
+    return bool(ending) and bool(found["people"] or found["items"] or hands or rc4_clip_story.stopped_doors(direction_doc, shot_id))
 
 
 def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = False) -> str:
@@ -49,7 +56,8 @@ def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = Fals
 
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
            found: dict[str, list[dict[str, str]]], beyond: dict[str, dict[str, str]], doors: list[str],
-           look: str | None, wrong: list[str] | None = None, objects: list[str] | None = None) -> str:
+           look: str | None, wrong: list[str] | None = None, objects: list[str] | None = None,
+           hands: list[dict[str, Any]] | None = None) -> str:
     """The request that changes the clip's first picture into its last one. ``wrong``: what the draw before got wrong.
     ``objects``: what is taken out during the shot and has a picture of its own here."""
     shot, clean = rc3_step4_words.shot_of(direction_doc, shot_id), rc4_clip_story._clean
@@ -68,6 +76,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
         out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
     out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
     out += [line for line in doors if rc4_clip_story.ONE_WAY not in line]  # how it moves is nothing a picture shows
+    out += [REACHING.format(name=h["name"], wears=h["wears"]) for h in hands or []]
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
     out += [f"It must be so, whatever else is drawn: {m}." for m in must_be(direction_doc, shot_id, doors)]
@@ -86,17 +95,20 @@ def must_be(direction_doc: dict[str, Any] | None, shot_id: str, doors: list[str]
 
 
 def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
-              beyond: dict[str, dict[str, str]], doors: list[str], objects: list[str] | None = None) -> list[dict[str, Any]]:
+              beyond: dict[str, dict[str, str]], doors: list[str], objects: list[str] | None = None,
+              hands: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back."""
     def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
         return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
 
     the, clean = rc4_clip_story._the, rc4_clip_story._clean
-    ending = clean(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state"))
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    ending, moves = clean(shot.get("exit_state")), clean(shot.get("camera_movement"))
     out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?", "yes",
                "show the approved last moment"),
            ask("end_place", f"Compare it with the image “{rc4_clip_story.FIRST_PICTURE}”. Is it the same place from the same camera: the same "
-               "walls, floor, light and things, and each door in the same frame, hanging on the same edge? (A door may stand more or less open.)",
+               "walls, floor, light and things, and each door in the same frame, hanging on the same edge? (A door may stand more or less open.)"
+               + (f" The camera has made its approved move by now, and what that changes of the view is right: “{moves}”" if moves else ""),
                "yes", "keep the place and the camera of the first picture")]
     for p in found["people"]:
         if p["id"] in beyond:
@@ -104,6 +116,10 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
             out.append(ask("end_side", f"Does {p['name']}, or the part of them that shows, reach in from the other side of {door}, through its "
                            "opening, rather than stand on the camera's side in front of it?", "yes",
                            f"{p['name']} reaches in from beyond {door}, through its opening, never in front of it"))
+    for h in hands or []:
+        out.append(ask("end_sleeve", f"Look at the arm that reaches in from the edge of the checked picture. Does it wear what {h['name']} wears, in "
+                       f"the same colour, as far down the arm as those clothes go ({h['wears']})? (Yes too where they leave that part of the "
+                       "arm bare, or where only a hand shows.)", "yes", f"the arm that reaches in wears what {h['name']} wears: {h['wears']}"))
     for name in objects or []:
         label = rc4_object_look.label(name)
         out.append(ask("end_object", f"Look at {the(name)} in the checked picture and at the image “{label}”. Is it the same thing, with the same "

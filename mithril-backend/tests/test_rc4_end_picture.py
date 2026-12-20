@@ -296,3 +296,17 @@ async def test_off_the_clip_is_sent_its_first_picture_only(monkeypatch):
     request = clip_tests.FakeSeedance.instances[-1].submits[0][0]
     assert request.image_end_url is None and ep.LAST_FRAME_LINE not in request.prompt
     assert "endPicture" not in state.runs.clips["SH2"]
+
+
+def test_a_dressed_arm_that_reaches_in_is_drawn_first_in_its_sleeve():
+    """2026-12-20, shot 1-4: told of the sleeve in words only, the clip drew a bare arm."""
+    nobody = {"people": [], "items": []}
+    d = doc(shot(exit_state=ENDS, camera_movement="앞으로 빠르게 다가간다."))
+    hands = [{"id": "P9", "name": "Mina", "hand": True, "wears": "a red wool coat"}]
+    assert ep.needed(d, "SH1", nobody, hands) and not ep.needed(d, "SH1", nobody, [])
+    text = ep.prompt(d, "SH1", names=EN, said=KO, found=nobody, beyond={}, doors=[], look=None, hands=hands)
+    assert "are Mina's" in text and "a red wool coat" in text
+    asked = ep.questions(d, "SH1", nobody, {}, [], None, hands)
+    assert [q["kind"] for q in asked] == ["end_ending", "end_place", "end_sleeve"] and "a red wool coat" in asked[-1]["question"]
+    assert "앞으로 빠르게 다가간다." in asked[1]["question"]
+    assert "approved move" not in ep.questions(doc(shot(exit_state=ENDS, camera_movement="")), "SH1", nobody, {}, [])[1]["question"]

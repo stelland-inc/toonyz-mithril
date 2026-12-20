@@ -26,6 +26,7 @@ SHOWN = 0.03  # of the frame's width: less of a thing than this is not said to s
 ASKED = 0.06  # ... and from this much on, a picture without it is a wrong picture
 ASKED_SHARE = 0.2  # of the thing itself
 ASKED_MOST = 3
+SHALLOW = 2.5  # metres behind a doorway: a wall nearer than this on both sides, and no deep room shows through it
 CUT = 0.15  # of the thing: this much behind a leaf or a wall, and it is said to be cut off
 HEAD, SHOULDERS, HEAD_HIGH = 0.12, 0.24, 0.28  # metres: how wide a person hides what is behind them, and how high a head is
 EARLIER = "earlier picture of this place"  # the label the check sees the earlier picture under
@@ -99,6 +100,26 @@ def shown(record: dict[str, Any], plan: dict[str, Any], obj: dict[str, Any], asp
             "behind": [who for who, n in behind.items() if who and n >= 0.1 * seen], "cut": hidden >= CUT * (seen + hidden)}
 
 
+def front_through(record: dict[str, Any], plan: dict[str, Any], obj: dict[str, Any], opening: dict[str, Any]) -> str | None:
+    """What ``wm.front_words`` gets wrong of a thing seen through a doorway: its front looks toward the camera, but the doorway
+    lets only its end show. A kitchen was drawn with all its doors and drawers along a room that went on behind it, where the
+    plan has its bare end against the near wall (shot 3-1, 2026-12-20). None where some of the front does show, or it has none."""
+    out = wm.front_way(record, obj)
+    if out is None or (wm.front_seen(record, obj, wm.pose_of(plan["camera"])) or {}).get("way") == "away":
+        return None
+    pose, (x0, y0, x1, y1) = wm.pose_of(plan["camera"]), obj["box"]
+    eye, (a, b) = (pose["x"], pose["y"]), (tuple(p) for p in opening["span"])
+    face = [(x0 if out[0] < 0 else x1, y0 + (y1 - y0) * k / 20) if out[0] else (x0 + (x1 - x0) * k / 20, y0 if out[1] < 0 else y1)
+            for k in range(1, 20)]
+    for x, y in face:
+        p = wm.project(pose, (x, y, pose["z"]), float(plan.get("aspect") or 16 / 9))
+        if (x - eye[0]) * out[0] + (y - eye[1]) * out[1] < 0 and p and 0 <= p[0] <= 1 and wm._cross_point(eye, (x, y), a, b):
+            return None
+    rx, ry = wm._right(pose["yaw"])
+    return (f"only its plain end shows, with no door, drawer or handle on it: its front ({wm.FRONT}) faces to the "
+            f"{'right' if out[0] * rx + out[1] * ry > 0 else 'left'}, along the wall, and does not show through the opening")
+
+
 def _wall_at(record: dict[str, Any], pose: dict[str, Any], far: dict[str, Any], across: tuple[float, float]) -> tuple[str, float] | None:
     """``(which wall of the room beyond ends the camera's look past ``across``, how far away)``: "far", "left" or "right"
     as this camera looks."""
@@ -168,13 +189,17 @@ def gaps(record: dict[str, Any], plan: dict[str, Any], aspect: float | None = No
             wall, edge = wm.wall_side(record, obj, pose)
             things.append({"id": obj["objectId"], "label": str(obj.get("label") or obj["objectId"]), "look": obj.get("look"),
                            "wall": wall, "edgeOn": edge, "where": "left" if at < 1 / 3 else "right" if at > 2 / 3 else "middle",
-                           "front": wm.front_words(record, obj, pose), "way": (wm.front_seen(record, obj, pose) or {}).get("way"), **how})
+                           "front": wm.front_words(record, obj, pose), "way": (wm.front_seen(record, obj, pose) or {}).get("way"), **how,
+                           **({"front": end, "way": None, "endOnly": True} if (end := front_through(record, {**plan, "aspect": aspect}, obj, o)) else {})})
         people = [it["label"] for it in items.values() if it["kind"] == "person" and it.get("room") == far]
+        walls = {k: w for k, at in (("left", at_lo), ("right", at_hi)) if (w := _wall_at(record, pose, rooms.get(far) or {}, at))}
         out.append({"openingId": o["openingId"], "label": str(o.get("label") or o["openingId"]), "state": state, "room": far,
                     "roomLabel": str((rooms.get(far) or {}).get("label") or far), "inView": o["openingId"] in items,
                     "leaf": wm.leaf_span(record, o, pose, state, aspect) if o.get("kind") == "door" else None,
                     "people": people, "wide": hi - lo,
-                    "walls": {k: w for k, at in (("left", at_lo), ("right", at_hi)) if (w := _wall_at(record, pose, rooms.get(far) or {}, at))},
+                    "walls": walls,
+                    "deep": max((w[1] - math.hypot(at[0] - pose["x"], at[1] - pose["y"]) for k, at in (("left", at_lo), ("right", at_hi))
+                                 if (w := walls.get(k))), default=None) if len(walls) == 2 else None,
                     "things": sorted(things, key=lambda t: t["u0"])})
     return out
 
@@ -218,11 +243,20 @@ def _words(thing: dict[str, Any], pictured: bool) -> str:
     return words
 
 
+def shallow(gap: dict[str, Any]) -> bool:
+    """Whether a near wall ends the look through this doorway on both its sides."""
+    return gap.get("deep") is not None and gap["deep"] < SHALLOW
+
+
 def goes_on(gap: dict[str, Any]) -> str:
     """How far the room beyond a doorway goes on, at each side of what shows of it: a wall of its own was drawn right beside
     the wardrobe, and the room was a narrow passage (shot 3-6, 2026-12-20). "" where its side walls do show."""
     if gap.get("wide", 0.0) < ASKED:
         return ""
+    if shallow(gap):
+        return (f" This look through the opening is a short one: it ends on a wall of that room no more than about {max(gap['deep'], 0.5):.1f} m "
+                "behind the opening, which fills all of it behind what is named. No deeper part of the room shows: no far end, no "
+                "corner farther off, no floor running away into the distance.")
     open_sides = [(side, wall[1]) for side, wall in (gap.get("walls") or {}).items() if wall[0] == "far"]
     if not open_sides:
         return ""
@@ -296,6 +330,17 @@ def questions(record: dict[str, Any], plan: dict[str, Any], earlier: dict[str, A
             "part, with the same shape and colours? (The camera may stand a little elsewhere. Answer yes when the earlier image "
             "does not show it.)", f"Show the {t['label']} in the background, the same as in the earlier picture of this place.", t["sure"]))
     beyond = {t["id"]: gap for gap in plan.get("gaps") or [] for t in gap["things"]}
+    for gap in plan.get("gaps") or []:
+        if not gap["inView"] or gap.get("wide", 0.0) < ASKED or gap["people"] or not shallow(gap):
+            continue
+        end = next((t for t in gap["things"] if t.get("endOnly") and now.get(t["id"], {}).get("sure")), None)
+        there = wm._the(gap["roomLabel"])
+        out.append({"kind": wm.PLAN_CHECK, "severity": "hard", "expect": "no",
+                    "question": f"Look only at what shows through the {gap['label']}. Does {there} go on deep behind it there: a floor running back, "
+                                "or a far corner several metres away" + (f", or the whole front of the {end['label']}, with its doors or drawers" if end else "")
+                                + "? (Answer no when a near wall ends the look, or when too little of it shows to tell.)",
+                    "correction": f"Through the {gap['label']} a wall of {there} stands near, about {max(gap['deep'], 0.5):.1f} m behind the opening, and no deeper "
+                                  "part of the room shows" + (f"; of the {end['label']} only its plain end shows" if end else "") + "."})
     for t in [t for t in widest if t["sure"] and t.get("way") in ("left", "right")][:1]:
         thing = wm._thing(t["label"])
         out.append(ask(f"Does the front of {thing} (its {wm.FRONT}) face the {t['way']} of the picture, and not the camera? Answer yes too "

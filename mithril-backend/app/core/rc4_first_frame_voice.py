@@ -296,7 +296,7 @@ def bed(mark: dict[str, Any], kind: str, windows: list[tuple[float, float]] | No
     and the voice replaced the whole track; ``error`` says why)."""
     record: dict[str, Any] = {"kind": kind}
     if kind == BED_DUCKED:
-        record.update({"gain": gain, "fadeSec": DUCK_FADE_SEC, "windows": [list(w) for w in windows or []]})
+        record.update({"gain": gain, "fadeSec": DUCK_FADE_SEC, "windows": [{"startSec": a, "endSec": b} for a, b in windows or []]})
     if error:
         record["error"] = error[:300]
     return {**mark, "bed": record}

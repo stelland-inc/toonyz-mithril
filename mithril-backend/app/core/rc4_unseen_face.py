@@ -370,6 +370,36 @@ def block(found: dict[str, dict[str, str]]) -> str | None:
         + " The shape of the head, the hair and the clothes tell who it is." for f in found.values())])
 
 
+def in_a_clip(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None) -> dict[str, dict[str, str]]:
+    """``hidden`` for a whole clip: nobody whose face the shot's acting or its ending brings into sight."""
+    found = hidden(direction_doc, shot_id, said_names, whole=True)
+    if not found:
+        return found
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    later = said({"entry_state": shot.get("exit_state"), "acting": shot.get("acting")}, rc4_shot_agreement.people_of(direction_doc, shot_id, said_names))
+    return {who: f for who, f in found.items() if (later.get(who) or {}).get("how") != "shown"}
+
+
+def clip_block(found: dict[str, dict[str, str]]) -> str | None:
+    """``block`` for a clip: the light over a hidden face moved and his eyes looked out of it (shot 1-4, 2026-12-20)."""
+    text = block(found)
+    return text and text.replace(" anywhere in this picture, however near they are", " at any moment of this clip, also while they move, turn, "
+                                 "fade or come nearer: what hides it in the first picture hides it until the last").replace(
+        "In this picture the camera is", "In this whole clip the camera is")
+
+
+_FACE_LOOK = re.compile(r"\s*(?:eyes?|eye colou?r|iris(?:es)?|face|eyebrows?|lips?|mouth|nose)\b", re.I)
+
+
+def look_without_faces(look: str | None, names: set[str]) -> str | None:
+    """The clip's LOOK block without the faces of those whose face stays unseen: told of "eyes like black pearls", it shows them."""
+    if not look or not names:
+        return look
+    return "\n".join(
+        f"{who}: {'; '.join(p for p in said.split('; ') if not _FACE_LOOK.match(p))}" if sep and who in names else line
+        for line in look.split("\n") for who, sep, said in [line.partition(": ")])
+
+
 def questions(found: dict[str, dict[str, str]], visible: set[str]) -> list[dict[str, Any]]:
     """What the check asks of each of them who is in the picture. Hard: the story stands on it."""
     return [{"kind": wm.PLAN_CHECK, "severity": "hard", "dimension": "story", "impact": "critical",

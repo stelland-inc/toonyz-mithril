@@ -343,6 +343,25 @@ def test_light_hides_a_face_through_the_scene_until_the_words_show_it_and_the_fr
     assert [list(rc4_unseen_face.hidden(once, s, KO)) for s in "AB"] == [[JUN], []]
 
 
+def test_a_hidden_face_stays_hidden_through_the_clip_unless_its_own_words_show_it():
+    """2026-12-20, shot 1-4: the clip was told of the boy's eyes, and in it the light moved off his face."""
+    still = faces(told("A", entry="준호의 얼굴은 역광에 묻혀 있다.", exit_state="준호가 멀어진다."))
+    assert list(rc4_unseen_face.in_a_clip(still, "A", KO)) == [JUN]
+    comes = faces(told("A", entry="Jun's face is lost in the light.", exit_state="Jun's face is clearly visible."))
+    assert rc4_unseen_face.in_a_clip(comes, "A", KO) == {} and list(rc4_unseen_face.hidden(comes, "A", KO)) == [JUN]
+    said = rc4_unseen_face.clip_block(rc4_unseen_face.in_a_clip(still, "A", KO))
+    assert "at any moment of this clip" in said and "this picture, however" not in said
+    assert rc4_unseen_face.clip_block({}) is None
+
+
+def test_the_look_of_whom_the_clip_hides_tells_no_face():
+    look = ("LOOK (keep exactly):\nJun: male; hair colour black; eyes large, with brown irises; face slender; age about 9 years old; hairstyle "
+            "short\nwearing a white shirt.\nMina: female; eyes green")
+    told_now = rc4_unseen_face.look_without_faces(look, {"Jun"})
+    assert "Jun: male; hair colour black; age about 9 years old; hairstyle short\nwearing a white shirt.\nMina: female; eyes green" in told_now
+    assert rc4_unseen_face.look_without_faces(look, set()) == look and rc4_unseen_face.look_without_faces(None, {"Jun"}) is None
+
+
 def test_an_outline_in_the_distance_is_hidden_only_there():
     doc = faces(told("A", entry="연기 속으로 실루엣만 남긴 준호가 멀어진다."), told("B", entry="준호가 돌아선다."))
     assert [list(rc4_unseen_face.hidden(doc, s, KO)) for s in "AB"] == [[JUN], []]
