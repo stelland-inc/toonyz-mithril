@@ -44,6 +44,15 @@ QUIET = ("In every moment without words, everyone in the picture stays alive, as
          "The sound is never dead silence: the place's quiet room tone, and soft breathing when someone is close, go on to "
          "the last frame.")
 HELD_SHARE = 0.5  # the share of the clip a stopped door swings for, before the foot or hand is in its gap
+# Owner review of clip 1-2 (2026-12-20, ``rc4_backlight_words_enabled``): the approved words have the backlight surge dark
+# twice over the boy, whose face is buried in it; the owner reads that as the light covering him. The video model darkened
+# and brightened the whole picture instead: a flicker.
+BACKLIGHT = ("BACKLIGHT (역광), as the approved words have it: bright light behind a person, shining toward the camera. It shows "
+             "only as glare and haze around that person, which hides their face in brightness. Where the words say it surges, "
+             "wavers or darkens, only that glare around them swells and fades again. The brightness of the whole picture stays "
+             "the same from the first frame to the last: no flicker, no darkening of the picture or of its edges, and no change "
+             "of the light anywhere else.")
+_BACKLIGHT = re.compile(r"역광|\bback\s*-?\s*l(?:ight|it)", re.I)
 _PUSH_SHUT = re.compile(r"밀어\s*(?:서\s*)?닫|\bpush(?:es|ing)?\b[^.]{0,40}\b(?:clos|shut)", re.I)
 
 
@@ -171,3 +180,12 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, 
     lines += camera_in_doorway(record, camera, doors) + pull_lines(direction_doc, shot_id, record, doors)
     lines += held_lines(direction_doc, shot_id, doors, clip_sec)
     return "\n".join([HEAD, *lines])
+
+
+def backlight(direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
+    """``BACKLIGHT`` for a shot whose approved words (its framing, camera, opening, ending, focus or acting) name a
+    backlight; None for any other."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    said = [shot.get(k) for k in ("composition", "camera_movement", "entry_state", "exit_state", "focus")]
+    said += [a.get("instruction") for a in shot.get("acting") or [] if isinstance(a, dict)]
+    return BACKLIGHT if any(isinstance(x, str) and _BACKLIGHT.search(x) for x in said) else None

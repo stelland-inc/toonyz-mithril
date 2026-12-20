@@ -1843,6 +1843,10 @@ async def _generate_in(
         # 3-7: three seconds after the line looked like a still picture in dead silence.
         sent_prompt = (f"{rc4_clip_review_words.TAKE}\n\n{sent_prompt.strip()}\n"
                        f"{rc4_clip_review_words.QUIET}")
+    glare = rc4_clip_review_words.backlight(direction_doc, shot_id) if settings.rc4_backlight_words_enabled else None
+    if glare:
+        # Owner review of 1-2 2026-12-20: a backlight that surges is glare around the person, never a flicker of the picture.
+        sent_prompt = f"{sent_prompt.rstrip()}\n{glare}"
     # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
     sent_prompt = provider_text.clean(sent_prompt, names)

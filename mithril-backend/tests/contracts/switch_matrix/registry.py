@@ -604,6 +604,8 @@ SWITCHES: tuple[S, ...] = (
       "is also told the PLACE list that picture was drawn from, and that all of it stays while the camera moves"),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
       "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
+    S("rc4_backlight_words_enabled", "C", "Owner review of clip 1-2 2026-12-20: where the approved words name a backlight, the "
+      "clip is told it is glare around the person, and that the picture's brightness never flickers"),
 )
 
 
@@ -817,4 +819,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Owner review of clips 3-3, 3-4, 3-8 2026-12-20: acts only with rc4_end_picture_enabled, which the episode does not
     # reach (above). Off and on: tests/test_rc4_end_picture_long.py.
     "rc4_end_picture_long_enabled",
+    # Owner review of clip 1-2 2026-12-20: the driven episode's shots name no backlight. Off and on:
+    # tests/test_rc4_backlight_words.py.
+    "rc4_backlight_words_enabled",
 })
