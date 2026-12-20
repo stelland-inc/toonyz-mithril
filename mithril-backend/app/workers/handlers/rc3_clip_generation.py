@@ -1736,6 +1736,11 @@ async def _generate_in(
         else f"{rc4_clip_story.STAYS} {rc4_clip_story.BUT_THE_STORY}" if first_frame and story else None)
     if place_text:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{place_text}"
+    drawn_place = rc4_clip_story.place_drawn(frame.get("sentPrompt")) if (
+        settings.rc4_clip_place_drawn_enabled and place_text and first_frame) else None
+    if drawn_place:
+        # Owner review of 3-3 and 3-4 2026-12-20: the room the first picture was drawn from, so a moving camera keeps it.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{drawn_place}"
     doors_text = rc4_clip_review_words.block(direction_doc, shot_id, **place_now,
                                              clip_sec=float(request.get("durationSec") or 0.0) or None) if (
         settings.rc4_clip_review_words_enabled and place_now) else None

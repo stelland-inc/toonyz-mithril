@@ -1891,6 +1891,11 @@ class Settings(BaseSettings):
     # holds what is done in it before its line, or between its lines (Narin opens the door and walks into Eunho, then
     # speaks): the 4 s clip ran out in the middle of her line. Off: a dialogue shot is timed from its speech alone.
     rc4_action_time_enabled: bool = False
+    # Owner review of clips 3-3 and 3-4 2026-12-20 ("the camera may move, but the room has to stay the same";
+    # app/core/rc4_clip_story.py, place_drawn): a clip that starts from its first picture is also told, word for word,
+    # the PLACE list that picture was drawn from (what stands where), and that all of it stays while the camera moves.
+    # Off: byte-identical.
+    rc4_clip_place_drawn_enabled: bool = False
 
 
 @lru_cache

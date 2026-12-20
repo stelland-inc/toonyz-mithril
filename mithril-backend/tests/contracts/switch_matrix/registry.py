@@ -600,6 +600,8 @@ SWITCHES: tuple[S, ...] = (
     S("rc4_action_time_enabled", "C", "Owner review of clip 3-1 2026-12-20: a dialogue shot's planned length also holds "
       "what is done in it before its line (2 s per action beat), so the line is not cut off by the clip's end",
       needs=("rc3_duration_planner_enabled",)),
+    S("rc4_clip_place_drawn_enabled", "C", "Owner review of clips 3-3, 3-4 2026-12-20: a clip that starts from its first picture "
+      "is also told the PLACE list that picture was drawn from, and that all of it stays while the camera moves"),
 )
 
 
@@ -807,4 +809,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Owner review of clip 3-1 2026-12-20: read by the 06 plan, but the driven episode has no shot with an action before
     # its line, so the plan it records is the same. Off and on: tests/test_rc3_duration.py.
     "rc4_action_time_enabled",
+    # Owner review of clips 3-3 and 3-4 2026-12-20: the driven episode's first pictures carry no request of their own
+    # with a PLACE list, so its clips are told the same. Off and on: tests/test_rc4_clip_place_drawn.py.
+    "rc4_clip_place_drawn_enabled",
 })

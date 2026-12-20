@@ -749,6 +749,31 @@ def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict
     return "\n".join(out)
 
 
+# Owner review of clips 3-3 and 3-4 (2026-12-20): "the camera may move, but the room has to stay the same". The first picture
+# was drawn from a list of what stands where (the kitchenette in the middle and low, the window at the far left, other walls
+# plain); the clip was told only what the walls are made of. As the camera moved in or back, the model made the room up
+# again: in 3-3 the sink and the window turned into a plain wall, in 3-4 a tall glass door came in on the right.
+DRAWN_FROM = ("THE PLACE AS THE FIRST PICTURE SHOWS IT (the words the first picture was drawn from): every wall, window, door "
+              "and piece of furniture named here stays in the same spot, with the same look, for the whole clip. The camera "
+              "may move: when it comes closer, they stay behind and beside the people where they were, partly hidden; when it "
+              "moves back or turns, they are still there, the same, and come back into view in their places. Nothing named "
+              "here vanishes or turns into a plain wall, and no door, window, glass panel or furniture the first picture "
+              "and these words do not have comes into view.")
+_PLACE_HEAD = "PLACE: "
+
+
+def place_drawn(picture_request: str | None) -> str | None:
+    """The PLACE paragraph of the first picture's own request (``rc3_frame_prompt``), word for word, under ``DRAWN_FROM``;
+    None where that request has none."""
+    text = str(picture_request or "")
+    at = 0 if text.startswith(_PLACE_HEAD) else text.find("\n\n" + _PLACE_HEAD) + 2
+    if at == 1:  # not found
+        return None
+    end = text.find("\n\n", at)
+    block = text[at:end if end >= 0 else len(text)].strip()
+    return f"{DRAWN_FROM}\n{block[len(_PLACE_HEAD):]}" if len(block) > len(_PLACE_HEAD) else None
+
+
 def stopped_doors(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str]:
     """The doors somebody stops during this shot."""
     return sorted(who_stops(direction_doc, shot_id))
