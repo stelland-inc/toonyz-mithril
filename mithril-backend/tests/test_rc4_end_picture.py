@@ -310,3 +310,15 @@ def test_a_dressed_arm_that_reaches_in_is_drawn_first_in_its_sleeve():
     assert [q["kind"] for q in asked] == ["end_ending", "end_place", "end_sleeve"] and "a red wool coat" in asked[-1]["question"]
     assert "앞으로 빠르게 다가간다." in asked[1]["question"]
     assert "approved move" not in ep.questions(doc(shot(exit_state=ENDS, camera_movement="")), "SH1", nobody, {}, [])[1]["question"]
+
+
+def test_the_two_looks_at_a_stopped_door_ask_for_the_same_thing(monkeypatch):
+    """2026-12-20, shot 3-5: the one refused a shoe over the door, the other a shoe beside it, so no picture could pass."""
+    monkeypatch.setattr(cs, "stopped_doors", lambda doc, shot_id: ["door"])
+    d = doc(shot(acting=HAND, exit_state=ENDS))
+    found, door = cs.later(d, "SH1", KO, EN), f"Iron Door: it hangs on its left edge; {cs.NEVER_SHUT}: a gap is open."
+    (must,) = ep.must_be(d, "SH1", [door])
+    asked = ep.questions(d, "SH1", found, {}, [door])[0]
+    assert asked["kind"] == "end_ending" and must in asked["question"] and "is a yes" in asked["question"]
+    assert f"{must}. {ep.MEETS}." in ep.prompt(d, "SH1", names=EN, said=KO, found=found, beyond={}, doors=[door], look=None)
+    assert ep.MEETS not in ep.questions(d, "SH1", found, {}, [])[0]["question"]

@@ -27,6 +27,9 @@ ONE_THING = ("{names}, which comes into view during the clip, is the very thing 
              "its back, its edges and its front have the same colours and material. No other one is seen before it.")
 # Told only that it is stopped, the door shut to a hand's width first and stood wide again at the end (shot 3-5, 2026-12-20).
 NO_FURTHER = "The door that is stopped closes just as far as the second picture shows it, no further at any moment, and stays so."
+# The words had the door's lower edge strike the top of the shoe, the close look wanted the shoe beside the edge: the one check
+# refused what the other asked for, so eight draws in two runs were all refused (shot 3-5, 2026-12-20).
+MEETS = "However the approved words put their meeting (over, under, on top of, at the lower edge), it is drawn like this and no other way"
 HELD = ("This shot ends on something that words alone did not bring about in a clip, so its last picture was drawn first, and it "
         "does not show the approved ending ({why}). No clip was rendered. Make the clip again to draw that picture anew.")
 FAILED = "The last picture of this clip could not be drawn ({why}). No clip was rendered; make the clip again."
@@ -79,7 +82,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
     out += [REACHING.format(name=h["name"], wears=h["wears"]) for h in hands or []]
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
-    out += [f"It must be so, whatever else is drawn: {m}." for m in must_be(direction_doc, shot_id, doors)]
+    out += [f"It must be so, whatever else is drawn: {m}. {MEETS}." for m in must_be(direction_doc, shot_id, doors)]
     out.append(rc4_clip_story.SOLID)
     if look:
         out.append(f"{look}\nOnly the part of a person that this framing holds is drawn.")
@@ -104,7 +107,9 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
     the, clean = rc4_clip_story._the, rc4_clip_story._clean
     shot = rc3_step4_words.shot_of(direction_doc, shot_id)
     ending, moves = clean(shot.get("exit_state")), clean(shot.get("camera_movement"))
-    out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?", "yes",
+    meets = "".join(f" {MEETS}: {m}. A picture with that is a yes, also when only the tip of it touches or the gap is wide."
+                    for m in must_be(direction_doc, shot_id, doors))
+    out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?{meets}", "yes",
                "show the approved last moment"),
            ask("end_place", f"Compare it with the image “{rc4_clip_story.FIRST_PICTURE}”. Is it the same place from the same camera: the same "
                "walls, floor, light and things, and each door in the same frame, hanging on the same edge? (A door may stand more or less open.)"
