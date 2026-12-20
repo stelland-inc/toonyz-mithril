@@ -322,3 +322,16 @@ def test_the_two_looks_at_a_stopped_door_ask_for_the_same_thing(monkeypatch):
     assert asked["kind"] == "end_ending" and must in asked["question"] and "is a yes" in asked["question"]
     assert f"{must}. {ep.MEETS}." in ep.prompt(d, "SH1", names=EN, said=KO, found=found, beyond={}, doors=[door], look=None)
     assert ep.MEETS not in ep.questions(d, "SH1", found, {}, [])[0]["question"]
+
+
+def test_who_stops_a_door_from_beyond_pushes_straight_through_the_gap_also_when_seen_from_the_start(monkeypatch):
+    """2026-12-20, shot 3-5: only who came into view later was told, so his shoe lay along the door and over its corner."""
+    monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
+    side = {"P2": {"door": "iron door", "there": "stairwell", "here": "kitchen"}}
+    (line,) = cs.stops_from_beyond({}, "SH1", side, EN)
+    assert "Doyun stops the iron door from beyond it" in line and "straight toward the camera" in line and "never points sideways" in line
+    assert cs.stops_from_beyond({}, "SH1", {}, EN) == []  # on the camera's side, or not known: nothing is said
+    assert cs.stops_from_beyond({}, "SH1", side, {}) == []
+    found = {"people": [], "items": []}
+    assert line in ep.prompt(doc(shot(exit_state=ENDS)), "SH1", names=EN, said=KO, found=found, beyond=side, doors=[line], look=None)
+    assert [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", found, side, [line])] == ["only_touch", "ending"]

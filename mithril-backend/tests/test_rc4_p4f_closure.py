@@ -99,7 +99,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
     C + "rc4_clip_story.py::_the_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
     C + "rc4_clip_story.py::doors_move": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot"),
-    C + "rc4_clip_story.py::stopped_doors": (V2, "sg", "walk, dispatched: who stops a door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::who_stops": (V2, "sg", "walk, dispatched: who stops a door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::stopped_doors": (V2, "calls", "what who_stops gives"),
+    C + "rc4_clip_story.py::stops_from_beyond": (V2, "calls", "what who_stops gives"),
     C + "rc4_clip_story.py::beyond_a_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
     C + "rc4_clip_story.py::place_stays": (V2, "sg", "walk, dispatched: which doors stand open in the shot"),
     C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
@@ -711,6 +713,8 @@ EXERCISERS = {
     C + "rc4_clip_story.py::_the_door":
         lambda e: [rc4_clip_story._the_door({"openings": []}, _told(e), sid, "x", 1) for sid in e.shots],
     C + "rc4_clip_story.py::doors_move": lambda e: [rc4_clip_story.doors_move(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::who_stops": lambda e: [rc4_clip_story.who_stops(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::stops_from_beyond": lambda e: [rc4_clip_story.stops_from_beyond(_told(e), sid, {}, {}) for sid in e.shots],
     C + "rc4_clip_story.py::stopped_doors": lambda e: [rc4_clip_story.stopped_doors(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::beyond_a_door": lambda e: [rc4_clip_story.beyond_a_door(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::place_stays":
@@ -786,6 +790,8 @@ EXPECTED = {
     C + "rc4_clip_story.py::staging": {"walk"},
     C + "rc4_clip_story.py::doors_move": {"walk"},
     C + "rc4_clip_story.py::stopped_doors": {"walk"},
+    C + "rc4_clip_story.py::who_stops": {"walk"},
+    C + "rc4_clip_story.py::stops_from_beyond": {"walk"},
     C + "rc4_clip_story.py::beyond_a_door": {"walk"},
     C + "rc4_clip_story.py::place_stays": {"walk"},
     C + "rc4_end_picture.py::needed": {"walk"},

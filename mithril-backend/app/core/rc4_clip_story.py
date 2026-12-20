@@ -687,15 +687,34 @@ def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict
 
 
 def stopped_doors(direction_doc: dict[str, Any] | None, shot_id: str) -> list[str]:
-    """The doors somebody stops during this shot (staging's ``blockedBy`` at its end and not at its start)."""
+    """The doors somebody stops during this shot."""
+    return sorted(who_stops(direction_doc, shot_id))
+
+
+def who_stops(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, str]:
+    """``{door: who stops it}`` of this shot (staging's ``blockedBy`` at its end and not at its start)."""
     graph = sg._current_graph_with(direction_doc, shot_id)
     if graph is None:
-        return []
+        return {}
     shots = sg._scene(graph).get("shots") or []
     index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
     states = sg.walk(graph)[0]
-    held = [{k for k, v in (states[i].get("openingsV2") or {}).items() if (v or {}).get("blockedBy")} for i in (index, index + 1)]
-    return sorted(held[1] - held[0])
+    held = [{k: str(v["blockedBy"]) for k, v in (states[i].get("openingsV2") or {}).items() if (v or {}).get("blockedBy")} for i in (index, index + 1)]
+    return {k: who for k, who in held[1].items() if k not in held[0]}
+
+
+# Only who came into view during the shot was told which way his foot points. Who was seen from the start pushed it along the door:
+# its tip then lay over the door's corner or under it in eleven of twelve last pictures (shot 3-5, 2026-12-20).
+STOPS = ("{name} stops {door} from beyond it. The foot or hand that does it goes through the gap straight toward the camera, across the "
+         "threshold: its tip is the part nearest to the camera, the heel or wrist is behind it on the far side. It never points sideways along "
+         "{door}. The free edge of {door} presses against the side of it, and nothing of it is in front of {door} or under it.")
+
+
+def stops_from_beyond(direction_doc: dict[str, Any] | None, shot_id: str, beyond: dict[str, dict[str, str]],
+                      names: dict[str, str] | None) -> list[str]:
+    """How somebody on the other side of a door stops it, for the clip and for its last picture."""
+    return [STOPS.format(name=(names or {})[who], door=_the(beyond[who]["door"]))
+            for who in dict.fromkeys(who_stops(direction_doc, shot_id).values()) if who in beyond and (names or {}).get(who)]
 
 
 def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],

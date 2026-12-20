@@ -1666,6 +1666,7 @@ async def _generate_in(
             beyond = rc4_clip_story.beyond_a_door(
                 direction_doc, shot_id, **place_now, stand=((carry or {}).get("camera") or {}).get("zone"))
             staging = rc4_clip_story.on_their_side(staging, comes_later, beyond, staged_names) or staging
+            door_lines += rc4_clip_story.stops_from_beyond(direction_doc, shot_id, beyond, staged_names)
             staging = "\n".join([staging, *door_lines])
     if staging and performance and not (story and (close_up or _only_a_part(direction_doc, shot_id, frame))):
         # (A shot of no more than a shoe is told nothing of a gaze or a jaw: told of one, the camera goes looking for it.)
