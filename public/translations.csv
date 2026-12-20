@@ -3948,6 +3948,7 @@ rc3_video_last_frame,마지막 장면,,Last frame,,,,,,
 rc3_video_check_cut,"클립 안에서 화면이 끊깁니다: {times}초",,"The clip cuts inside at {times} s"
 rc3_video_check_fade,"검은 화면이 들어 있습니다: {times}초",,"Black frames at {times} s"
 rc3_video_check_opening,"첫 장면이 승인한 프레임과 다릅니다(유사도 {value})",,"The clip does not open on the approved frame (similarity {value})"
+rc4_video_check_light,"빛이 잠깐 깜빡입니다({times}초): 다시 만들어 보세요",,"The light flickers for a moment ({times} s): make this clip again"
 rc3_video_check_ok,"자동 점검 통과(첫 프레임 유사도 {value})",,"Checks passed (opening similarity {value})"
 rc3_visual_qa_ok,"그림 점검: {asked}개 중 {passed}개 통과, 판단 불가 {unsure}개",,"Picture check: {passed} of {asked} passed, {unsure} unsure",,,,,,
 rc3_visual_qa_issues,그림 점검: 다른 점 {n}건 (알림만),,Picture check: {n} differences (note only),,,,,,

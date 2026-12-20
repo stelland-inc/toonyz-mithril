@@ -762,6 +762,35 @@ describe('VideoSection', () => {
     );
   });
 
+  it('says when the light flickers, and nothing of the light when it was steady or not measured (1-2, 2026-12-20)', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          clipChecks: {
+            cuts: [],
+            blackSegments: [],
+            openingSimilarity: 0.9,
+            lightJumps: [[0.38, 0.58, 0.27], [0.75, 1, 0.26]],
+            flags: ['LIGHT_JUMP'],
+          },
+        }),
+        clip('SH2', { clipChecks: { cuts: [], blackSegments: [], openingSimilarity: 0.9, lightJumps: [], flags: [] } }),
+      ]
+    );
+    renderSection();
+    const items = [...screen.getByTestId('clip-checks-SH1').querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toEqual([interpolate(t('rc4_video_check_light'), { times: '0.38–0.58, 0.75–1' })]);
+    const ok = interpolate(t('rc3_video_check_ok'), { value: '0.90' });
+    expect(screen.getByTestId('clip-checks-SH2').textContent).toBe(ok);
+
+    // A flag without its times (an older record) says nothing it cannot back.
+    cleanup();
+    show([plan()], [clip('SH1', { clipChecks: { cuts: [], blackSegments: [], openingSimilarity: 0.9, flags: ['LIGHT_JUMP'] } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-checks-SH1').textContent).toBe(ok);
+  });
+
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
     show([plan()], [clip('SH1', { status: 'generating' })]);
     renderSection();

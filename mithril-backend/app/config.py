@@ -1879,6 +1879,14 @@ class Settings(BaseSettings):
     # look and size, that it is the only door, that it swings once, that whoever pushes it shut from the side it is pulled
     # shut from pulls it, and that only the speaker's lips move. Off: byte-identical (tests/test_rc4_clip_review_words.py).
     rc4_clip_review_words_enabled: bool = False
+    # Owner review of clip 1-2 2026-12-20 (app/core/clip_checks.py, light_jumps): the free clip checks also measure the
+    # picture's brightness and flag a flicker (the light leaves its level and comes back within a moment). Warn-only.
+    # Off: the checks are as before.
+    rc4_light_check_enabled: bool = False
+    # Owner review 2026-12-20 ("suara double", app/core/rc4_own_voice.py): under a re-voiced line the render's own track
+    # is turned down from a little before the first word heard to a little after the last, and wherever it holds a voice
+    # the word times missed (a gasp, a hum). Off: the bed is laid as before.
+    rc4_own_voice_duck_enabled: bool = False
 
 
 @lru_cache

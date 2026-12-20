@@ -3584,6 +3584,8 @@ export interface Rc3ClipChecks {
   blackSegments: number[][];
   /** SSIM of the clip's first frame against the approved frame (0-1), or null when not measured. */
   openingSimilarity: number | null;
+  /** [start, end, share] of each sudden flicker of the light (rc4_light_check_enabled); absent when not measured. */
+  lightJumps?: number[][];
   flags: string[];
 }
 

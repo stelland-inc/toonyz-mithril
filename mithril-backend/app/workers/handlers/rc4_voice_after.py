@@ -21,7 +21,7 @@ import os
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, rc3_dialogue, rc4_record_voice
+from app.core import dialogue_mux, rc3_dialogue, rc4_own_voice, rc4_record_voice
 from app.core import rc3_native_audio as native_core
 from app.core import rc4_first_frame_voice as core
 from app.services import rc4_record_voice as record_voice_service
@@ -206,11 +206,17 @@ async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render has no soundtrack")
         duration = float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path)
         gain = core.DUCK_GAIN
+        # Owner review 2026-12-20 ("suara double"): where the render's own track holds a voice, word times or not.
+        voiced = await _own_voice(raw_path, tmpdir, media) if get_settings().rc4_own_voice_duck_enabled else []
         if mark.get("ownSpeech") == [] and timing:
-            # The render was asked for no speech and made none: its track is room sound only, so it steps back a little.
-            windows, gain = core.duck_windows(timing, duration=duration), core.QUIET_GAIN
+            # The render was asked for no speech and made none: its track is room sound only, so it steps back a little
+            # (unless a voice was found in it after all: then it is turned down in full).
+            windows = core.duck_windows(timing, duration=duration)
+            gain = core.DUCK_GAIN if voiced else core.QUIET_GAIN
         else:
             windows = core.bed_windows(timing, mark.get("ownSpeech") or _own_timing(previous, raw_key), duration)
+        if get_settings().rc4_own_voice_duck_enabled and windows:
+            windows = rc4_own_voice.merge([*rc4_own_voice.padded(windows, duration), *voiced])
         if not windows:  # review M-1: never a bed at full level under the voice
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render's length is unknown")
         voice = await media.audio_stream(voiced_path) or {}
@@ -222,6 +228,18 @@ async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_
     except Exception as exc:  # noqa: BLE001 - the voice is laid; the bed is a refinement
         logger.warning("[RC3-CLIP] the render's own track could not be laid under the new voice", exc_info=True)
         return voiced_path, core.bed(mark, core.BED_NONE, error=f"{type(exc).__name__}: {exc}")
+
+
+async def _own_voice(raw_path: str, tmpdir: str, media: Any) -> list[tuple[float, float]]:
+    """Where the render's own track holds a voice (``rc4_own_voice.voiced_spans``); ``[]`` when it cannot be read."""
+    pcm = os.path.join(tmpdir, "own_voice.pcm")
+    try:
+        await media.run_ffmpeg(rc4_own_voice.pcm_args(raw_path, pcm), "rc4 own voice")
+        with open(pcm, "rb") as f:
+            return rc4_own_voice.voiced_spans(rc4_own_voice.samples_of(f.read()))
+    except Exception:  # noqa: BLE001 - the padded windows still apply
+        logger.warning("[RC3-CLIP] the render's own voice could not be found in its track", exc_info=True)
+        return []
 
 
 async def chain_mouths(prepared: Any, lines: dict[str, Any] | None, project_id: str, direction_doc: dict[str, Any],

@@ -593,6 +593,10 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
                  "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
                  "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_light_check_enabled", "C", "Owner review of clip 1-2 2026-12-20: the free clip checks also measure the picture's "
+      "brightness and flag a sudden flicker of the light (warn-only)"),
+    S("rc4_own_voice_duck_enabled", "C", "Owner review 2026-12-20 (\"suara double\"): under a re-voiced line the render's own "
+      "track is turned down a little before and after the words heard, and wherever it holds a voice"),
 )
 
 
@@ -791,4 +795,10 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_inner_cut_trim_enabled",
     # The same review: read only by the Voice Bible's approve and design routes. Off and on: tests/test_rc3_voice_bible.py.
     "rc4_child_voice_enabled",
+    # Owner review of clip 1-2 2026-12-20: read only by the free checks on a finished clip, which send no request. Off and
+    # on: tests/test_rc3_clip_checks.py.
+    "rc4_light_check_enabled",
+    # The same review: read only by the bed under a re-voiced line, which the matrix does not drive. Off and on:
+    # tests/test_rc4_own_voice.py.
+    "rc4_own_voice_duck_enabled",
 })

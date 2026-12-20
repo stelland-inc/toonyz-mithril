@@ -3940,6 +3940,7 @@ export const TRANSLATIONS = {
   rc3_video_check_cut: { ko: "클립 안에서 화면이 끊깁니다: {times}초", en: "The clip cuts inside at {times} s" },
   rc3_video_check_fade: { ko: "검은 화면이 들어 있습니다: {times}초", en: "Black frames at {times} s" },
   rc3_video_check_opening: { ko: "첫 장면이 승인한 프레임과 다릅니다(유사도 {value})", en: "The clip does not open on the approved frame (similarity {value})" },
+  rc4_video_check_light: { ko: "빛이 잠깐 깜빡입니다({times}초): 다시 만들어 보세요", en: "The light flickers for a moment ({times} s): make this clip again" },
   rc3_video_check_ok: { ko: "자동 점검 통과(첫 프레임 유사도 {value})", en: "Checks passed (opening similarity {value})" },
   rc3_visual_qa_ok: { ko: "그림 점검: {asked}개 중 {passed}개 통과, 판단 불가 {unsure}개", en: "Picture check: {passed} of {asked} passed, {unsure} unsure" },
   rc3_visual_qa_issues: { ko: "그림 점검: 다른 점 {n}건 (알림만)", en: "Picture check: {n} differences (note only)" },

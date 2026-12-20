@@ -586,6 +586,9 @@ async def _clip_checks(
             f.write(video)
         cuts = clip_checks.parse_cuts(await _ffmpeg_log(clip_checks.scene_args(path)), duration)
         black = clip_checks.parse_black(await _ffmpeg_log(clip_checks.black_args(path)))
+        # Owner review of 1-2 (2026-12-20): the light went a third darker for half a second and came back.
+        jumps = clip_checks.light_jumps(clip_checks.parse_light(await _ffmpeg_log(clip_checks.light_args(path)))) if (
+            settings.rc4_light_check_enabled) else None
         similarity = None
         if frame_url:
             async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
@@ -597,7 +600,7 @@ async def _clip_checks(
             similarity = clip_checks.parse_similarity(
                 await _ffmpeg_log(clip_checks.similarity_args(path, image))
             )
-        return clip_checks.summarize(cuts, black, similarity)
+        return clip_checks.summarize(cuts, black, similarity, jumps)
     except Exception:
         logger.warning("[RC3-CLIP] clip checks failed; the clip ships unchecked", exc_info=True)
         return None
@@ -1832,7 +1835,9 @@ async def _generate_in(
             sent_prompt = f"{sent_prompt.rstrip()}\n{rc4_clip_review_words.LIPS}"  # a listener's lips moved (owner, 2026-12-20)
     if settings.rc4_clip_review_words_enabled:
         # Owner review 2026-12-20 (3-3, 3-4): the clip cut to another angle and drew a place in no approved picture there.
-        sent_prompt = f"{rc4_clip_review_words.TAKE}\n\n{sent_prompt.lstrip()}"
+        # 3-7: three seconds after the line looked like a still picture in dead silence.
+        sent_prompt = (f"{rc4_clip_review_words.TAKE}\n\n{sent_prompt.strip()}\n"
+                       f"{rc4_clip_review_words.QUIET}")
     # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
     sent_prompt = provider_text.clean(sent_prompt, names)
@@ -3011,6 +3016,14 @@ async def _revoice_in(
                 take.words, prepared.beats, _heard_words(report) or _heard_words(old_report),
                 float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
                 await _take_sec(take, tmpdir, media))
+        elif settings.rc4_clip_review_words_enabled and not closed and take.words:
+            # Owner review 2026-12-20 (3-1): the render said the line around an added "어?" and cut its end off, faster
+            # than the take; the take is stretched word by word onto the mouth instead of laid whole beside it.
+            on = await _line_on_mouth(take, prepared.text, _heard_words(report) or _heard_words(old_report),
+                                      float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
+                                      tmpdir, media)
+            if on is not None:
+                take, onset, tempo = on, 0.0, 1.0
         if laid_lines:
             take_path = os.path.join(tmpdir, "sync_take.mp3")
             with open(take_path, "wb") as f:
@@ -3138,6 +3151,27 @@ def _heard_words(report: dict[str, Any] | None) -> list[dict]:
         if words:
             return words
     return []
+
+
+async def _line_on_mouth(take: Any, text: str, heard: list[dict], clip_sec: float, tmpdir: str,
+                         media: Any) -> Any | None:
+    """The take stretched word by word onto the heard words that say its line (``rc4_voice_sync.on_mouth``), as a WAV
+    take with the words' new times; ``None`` (the take is laid as before) when it cannot be."""
+    segments = rc4_voice_sync.on_mouth(take.words, text, heard)
+    if not segments or clip_sec <= 0:
+        return None
+    take_path = os.path.join(tmpdir, "mouth_take.mp3")
+    out_path = os.path.join(tmpdir, "mouth_line.wav")
+    try:
+        with open(take_path, "wb") as f:
+            f.write(take.audio)
+        await media.run_ffmpeg(lipsync_warp.build_warp_args(take_path, out_path, segments, clip_sec), "rc4 line on mouth")
+        with open(out_path, "rb") as f:
+            audio = f.read()
+    except Exception:
+        logger.warning("[RC3-CLIP] the line could not be stretched onto the mouth; it is laid as before", exc_info=True)
+        return None
+    return rc3_lipsync.LineAudio(audio=audio, words=rc4_voice_sync.warped_words(take.words, segments))
 
 
 async def _take_sec(take: Any, tmpdir: str, media: Any) -> float:

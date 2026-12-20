@@ -11,7 +11,8 @@ Their first paid remake (2026-12-20) showed three more: the video model cut to a
 could not be seen from the first picture, and in that new angle drew a door, a wall and clothes that are in no approved
 picture (3-3, 3-4); and the door of 3-5 shut, opened again and only then met Eunho's shoe, because nothing said when the
 shoe comes. ``TAKE`` opens the text with the one camera, and ``held_lines`` give a door somebody stops its timing in
-seconds: the foot or hand is in the gap before the door gets there.
+seconds: the foot or hand is in the gap before the door gets there. And 3-7 held three seconds after its line that looked
+like a still picture in dead silence: ``QUIET`` closes the text with people who stay alive and a room that is never silent.
 
 With the switch on, the clip text says every door of the shot by its look and its size in metres and against people,
 how it hangs and swings as the camera sees it, that it is the only door where it is, and that a door that moves does
@@ -38,6 +39,10 @@ TAKE = ("ONE UNBROKEN TAKE: the whole clip is filmed by the camera of the first 
         "to another angle, to a closer or wider view, or to the other side of the place. Whatever the words say is seen at the "
         "end is seen from this same camera, which moves only as the approved camera words say, in one smooth, unbroken move; "
         "where they say nothing of a move, it stays where it is and the people's own movement brings the ending into view.")
+QUIET = ("In every moment without words, everyone in the picture stays alive, as people do while they wait or listen: "
+         "they breathe, blink and shift their weight a little, and nothing else happens beyond what the words above say. "
+         "The sound is never dead silence: the place's quiet room tone, and soft breathing when someone is close, go on to "
+         "the last frame.")
 HELD_SHARE = 0.5  # the share of the clip a stopped door swings for, before the foot or hand is in its gap
 _PUSH_SHUT = re.compile(r"밀어\s*(?:서\s*)?닫|\bpush(?:es|ing)?\b[^.]{0,40}\b(?:clos|shut)", re.I)
 

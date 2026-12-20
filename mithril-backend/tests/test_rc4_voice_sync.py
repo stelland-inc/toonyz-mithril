@@ -192,3 +192,109 @@ async def test_a_chained_shot_whose_render_was_refused_lays_each_line_on_its_mou
     else:
         assert lip.fakes.mux_calls[-1]["delay_sec"] == 0.5
         assert timing["B3"] == pytest.approx(0.5 + 1.1)  # the second voice 1.4 s before its mouth
+
+
+# --- 3-1: the line said around an added sound and cut off at the end, stretched word by word onto the mouth -------------
+
+LINE_31 = "아니, 왜 남의 집 문 앞에 서 있-"
+# The take of 3-1 and what the render said (its real word times, 2026-12-20).
+TAKE_31 = _w(("아니,", 0.14, 0.42), ("왜", 0.84, 0.96), ("남의", 1.14, 1.32), ("집", 1.36, 1.44), ("문", 1.58, 1.64),
+             ("앞에", 1.78, 1.9), ("서", 1.98, 2.06), ("있-", 2.12, 2.16))
+HEARD_31 = _w(("어?", 0.54, 0.58), ("아니,", 2.64, 2.8), ("왜", 2.92, 3.02), ("남의", 3.24, 3.34), ("집", 3.4, 3.46),
+              ("문", 3.6, 3.66), ("앞에서", 3.78, 4.0))
+
+
+def test_the_line_is_found_past_a_sound_before_it_and_a_cut_off_end():
+    assert vs.line_run(LINE_31, HEARD_31) == (1, 6)
+    assert vs.line_run("Wait, what did you say?", _w(("Huh?", 0.2, 0.4), ("Wait,", 1.0, 1.2), ("what", 1.3, 1.4),
+                                                     ("did", 1.45, 1.5), ("you", 1.55, 1.6), ("say?", 1.7, 1.9))) == (1, 5)
+    assert vs.line_run(LINE_31, _w(("전혀", 0.1, 0.3), ("다른", 0.4, 0.6), ("말", 0.7, 0.8))) is None
+    assert vs.line_run("", HEARD_31) is None and vs.line_run(LINE_31, []) is None
+
+
+def test_each_take_word_lands_on_the_mouth_that_said_it():
+    segments = vs.on_mouth(TAKE_31, LINE_31, HEARD_31)
+    assert [s["text"] for s in segments] == ["아니,", "왜", "남의", "집", "문", "앞에 서 있-"]  # run together, and cut off
+    laid = vs.warped_words(TAKE_31, segments)
+    mouth = {w["text"]: w["start"] for w in HEARD_31}
+    for word in ("아니,", "왜", "남의", "집", "문"):
+        got = next(w["start"] for w in laid if w["text"] == word)
+        assert abs(got - mouth[word]) <= 0.1, (word, got)
+    assert next(w["start"] for w in laid if w["text"] == "앞에") == pytest.approx(3.78, abs=0.1)
+    assert [w["text"] for w in laid] == [w["text"] for w in TAKE_31]
+    assert all(vs.TEMPO_MIN <= s["tempo"] <= vs.TEMPO_MAX for s in segments)
+    # Each word is heard inside its piece once the piece is stretched.
+    for w in laid[:-1]:
+        piece = next(s for s in segments if s["seed_start"] - 1e-6 <= w["start"] <= s["seed_end"] + 1e-6)
+        assert w["end"] <= piece["seed_end"] + 1e-6, (w, piece)
+
+
+def test_a_stammer_the_line_does_not_have_is_left_out():
+    """3-6: the render said "무, 무슨 짓이에요?!" for "무슨 짓이에요?!": "무슨" goes on the mouth that says "무슨"."""
+    take = _w(("무슨", 0.2, 0.5), ("짓이에요?!", 0.6, 1.2))
+    heard = _w(("무,", 2.9, 2.98), ("무슨", 3.12, 3.32), ("짓이에요?!", 3.48, 3.8))
+    segments = vs.on_mouth(take, "무슨 짓이에요?!", heard)
+    assert len(segments) == 2 and segments[1]["seed_start"] > 3.3
+    assert segments[0]["seed_start"] >= 2.9 and segments[0]["seed_end"] <= 3.44
+
+
+def test_a_line_not_heard_or_stretched_too_far_is_laid_as_before():
+    assert vs.on_mouth(TAKE_31, LINE_31, _w(("전혀", 0.1, 0.3), ("다른", 0.4, 0.6))) is None
+    assert vs.on_mouth(TAKE_31, LINE_31, []) is None and vs.on_mouth([], LINE_31, HEARD_31) is None
+    assert vs.on_mouth([{"text": "아니,", "start": None, "end": 0.4}, *TAKE_31[1:]], LINE_31, HEARD_31) is None
+    assert vs.on_mouth(TAKE_31, LINE_31, [{**HEARD_31[1], "start": None}, *HEARD_31[2:]]) is None
+    # The whole line squeezed into a tenth of its length: no warp, the take is laid as before.
+    squeezed = _w(*[(w["text"], 3.0 + i * 0.02, 3.0 + i * 0.02 + 0.01) for i, w in enumerate(HEARD_31[1:])])
+    assert vs.on_mouth(TAKE_31, LINE_31, squeezed) is None
+
+
+def test_letters_are_paired_by_the_cheapest_alignment():
+    assert vs._letters_paired(list("앞에서있"), list("앞에서")) == [0, 1, 2, None]
+    assert vs._letters_paired(list("abc"), list("xabc")) == [1, 2, 3]
+    assert vs._letters_paired(list("abc"), list("abd")) == [0, 1, 2]
+
+
+class _WarpMedia:
+    def __init__(self):
+        self.calls = []
+
+    async def run_ffmpeg(self, args, label):
+        self.calls.append((label, args))
+        with open(args[-1], "wb") as f:
+            f.write(b"WARPED")
+
+    async def video_duration(self, path):
+        return 4.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_refused_single_line_is_re_voiced_onto_its_mouth_only_with_the_switch(lip, monkeypatch, on):  # noqa: F811
+    prepared = type(PREPARED)(**{**PREPARED.__dict__, "text": LINE_31, "line": LineAudio(audio=b"v3", words=TAKE_31),
+                                 "beats": [{"id": "B2", "text": LINE_31}]})
+
+    async def wrong_line(*a):
+        return [warp.WRONG_LINE]
+
+    async def download_json(key):
+        return {"attempts": [{"seed_words": HEARD_31}]}
+
+    media = _WarpMedia()
+    monkeypatch.setattr(lipsync_dialogue, "check_render", wrong_line)
+    monkeypatch.setattr(handler.settings, "rc4_mouth_voice_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_clip_review_words_enabled", on)
+    revoice_env(lip, monkeypatch, done_clip(durationSec=4, lipsyncStatus="fallback", lipsyncFallback="talking"))
+    lip.fakes.prepare_result = prepared
+    monkeypatch.setattr(handler, "download_json_object", download_json)
+    monkeypatch.setattr(handler, "FfmpegMedia", lambda: media)
+    await handler.process_rc3_clip("clip-SH1")
+    call = lip.fakes.mux_calls[-1]
+    warps = [args for label, args in media.calls if label == "rc4 line on mouth"]
+    timing = lip.runs.clips["SH1"]["dialogueTiming"]
+    if on:
+        assert len(warps) == 1 and call["take"].audio == b"WARPED" and call["delay_sec"] == 0.0
+        assert call.get("tempo", 1.0) == 1.0
+        assert timing[0]["startSec"] == pytest.approx(2.64, abs=0.1)  # where the mouth says it
+    else:
+        assert warps == [] and call["take"].audio == b"v3"
+        assert timing[0]["startSec"] < 2.4  # moved earlier and sped up to fit, beside the mouth

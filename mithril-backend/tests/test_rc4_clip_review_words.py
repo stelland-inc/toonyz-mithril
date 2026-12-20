@@ -215,3 +215,6 @@ async def test_the_clip_text_opens_with_the_one_take_only_with_the_switch(monkey
     sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
     assert sent.startswith(rw.TAKE) is on
     assert sent.count("ONE UNBROKEN TAKE") == (1 if on else 0)
+    # 3-7: three seconds after the line looked like a still picture in dead silence.
+    assert sent.rstrip().endswith(rw.QUIET) is on
+    assert sent.count("never dead silence") == (1 if on else 0)
