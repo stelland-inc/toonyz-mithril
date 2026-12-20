@@ -19,6 +19,7 @@ from app.core import (
     rc3_step4_words,
     rc3_world_guide,
     rc4_background,
+    rc4_door_in_picture,
     rc4_shot_agreement,
     rc4_unseen_face,
 )
@@ -119,7 +120,19 @@ def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: s
                         **({"back_to": back_to} if back_to else {}))
     if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot) and not plan.get("together"):
         plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
+    if plan.get("ok") and wm.planned(record) and _door_in_picture_on():
+        # P3, 2026-12-20: a door the shot is about is in its first picture, so the video model never draws one of its own
+        plan = rc4_door_in_picture.keep_in_view(record, direction_doc, shot_id, plan, lambda ids: _solved(
+            record, {**inputs, "outOfDoorway": ids, "named": {**(inputs.get("named") or {}), **{
+                i: {"side": None, "first": True} for i in ids}}}, aspect, previous,
+            **({"max_down": limit} if limit is not None else {}), **({"back_to": back_to} if back_to else {})))
     return plan
+
+
+def _door_in_picture_on() -> bool:
+    from app.config import get_settings  # noqa: PLC0415
+
+    return get_settings().rc4_door_in_picture_enabled
 
 
 def comes_back_to(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any] | None = None) -> str | None:

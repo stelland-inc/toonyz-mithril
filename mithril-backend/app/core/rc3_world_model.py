@@ -1180,7 +1180,7 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                  max_up: float | None = None, whole: bool = False, through: bool = False,
                  roomy: bool = False, named: dict[str, dict[str, Any]] | None = None,
                  lenses: tuple[float, ...] = (1.0,), floor: bool = False, detail: bool = False,
-                 back_to: dict[str, Any] | None = None) -> dict[str, Any]:
+                 back_to: dict[str, Any] | None = None, out_of: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The camera pose that best keeps what staging says: the shot size at the subject (``camera.toward``), each
     person in frame on the named screen side and in the named depth order, nobody behind a wall, the camera inside a
     room (``camera_room`` when staging puts it on one side of a door), and near the previous shot's side of the action.
@@ -1211,7 +1211,11 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
     that looks another way costs more.
 
     ``looks`` (``looks_at``; None or empty: unchanged): where each person looks, so the camera stands where their face
-    shows, across the doorway when that is where they look."""
+    shows, across the doorway when that is where they look.
+
+    ``out_of`` (None or empty: unchanged): doorways the shot is about (``rc4_door_in_picture``): a camera standing in one and
+    looking through it costs more, for from there the picture has no door in it."""
+    from app.core import rc4_door_in_picture  # noqa: PLC0415 - it reads this module
     size = str(camera.get("size") or "MS").upper()
     angle = str(camera.get("angle") or "eye").lower()
     visible_h = SHOT_HEIGHT.get(size, SHOT_HEIGHT["MS"])
@@ -1318,6 +1322,8 @@ def solve_camera(record: dict[str, Any], placed: dict[str, dict[str, Any]], came
                         score, notes = score + 8.0, [*notes, "in_furniture"]
                     if through and _leafless(record, pose, placed, in_frame, doors, room, aspect):
                         score += 0.5
+                if out_of and rc4_door_in_picture.looks_through(out_of, cx, cy, yaw):
+                    score, notes = score + rc4_door_in_picture.IN_DOORWAY, [*notes, "in_doorway"]
                 if wider > 1.0:
                     score += 0.6 * math.log(wider)
                 if floor and target.get("opening"):
@@ -3027,6 +3033,7 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
     through = planned(record) and "ajar" in doors.values() and any(
         (who := placed.get(str(f.get("entity_id") or f.get("entityId")))) and side and who["room"] != side for f in in_frame)
     roomy = False
+    out_of = [o for o in record.get("openings") or [] if o["openingId"] in (shot.get("outOfDoorway") or [])]
 
     def solve(people: dict[str, dict[str, Any]], lenses: tuple[float, ...] = (1.0,),
               shown: list[dict[str, Any]] | None = None, as_before: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -3035,7 +3042,8 @@ def shot_plan(record: dict[str, Any], shot: dict[str, Any], aspect: float = 16 /
                             previous=prev_axis, **({"max_down": max_down} if max_down is not None else {}),
                             looks=looks_at(record, people, shot), max_up=PLANNED_UP if planned(record) else None,
                             whole=planned(record), through=through, roomy=roomy, named=shot.get("named"), lenses=lenses,
-                            floor=bool(shot.get("floor")), detail=bool(staged_camera.get("detail")), **({"back_to": same_way} if same_way else {}))
+                            floor=bool(shot.get("floor")), detail=bool(staged_camera.get("detail")), **({"back_to": same_way} if same_way else {}),
+                            **({"out_of": out_of} if out_of else {}))
 
     camera = solve(placed)
     if side_room and (not camera.get("solved") or _cannot_see(camera)):
@@ -3404,6 +3412,10 @@ def qa_questions(record: dict[str, Any], plan: dict[str, Any]) -> list[dict[str,
                                                        f"apart{where}, neither deep inside a room."})
     if planned(record):
         out += plan_checks(record, plan)
+    if plan.get("doorSeen") or plan.get("doorHand"):
+        from app.core import rc4_door_in_picture  # noqa: PLC0415 - it reads this module
+
+        out += rc4_door_in_picture.check(plan)
     people = [p for p in plan["placed"].values() if not p["lying"] and not (p["height"] != STANDARD_HEIGHT and p.get("heightKnown") is False)]
     shown = {it["id"] for it in seen["items"] if it["kind"] == "person"}
     people = sorted((p for p in people if p["entityId"] in shown), key=lambda p: -p["height"])

@@ -42,6 +42,7 @@ from app.core import (
     rc3_world_model,
     rc4_approved_acting,
     rc4_clip_story,
+    rc4_door_in_picture,
     rc4_end_picture,
     rc4_object_look,
     story_abilities,
@@ -66,6 +67,8 @@ PLANNING = "planning (Step 4 blocking)"
 # door. A scene that cannot be walked is left exactly as it is, so the reader after it fails closed as before.
 AGREEMENT = "the loaded scene (one truth per shot)"
 C, W = "app/core/", "app/workers/handlers/"
+_PLANNED = {"madeBy": "place_plan", "rooms": [], "openings": []}  # a planned place with no door: only the walk is read
+_SEEN = {"ok": True, "view": {"items": []}, "placed": {}, "camera": {}}
 
 # Every discovered function: (class, how it reaches v2 state, why). ``how`` for a v2 reader: "self" (the stamp check and
 # sg._v2 in the function), "via:<function>" (in that function of the same module), "sg" (only the dispatched functions),
@@ -106,6 +109,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::beyond_a_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
     C + "rc4_clip_story.py::place_stays": (V2, "sg", "walk, dispatched: which doors stand open in the shot"),
     C + "rc4_clip_story.py::door_facts": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot (2026-12-20)"),
+    C + "rc4_door_in_picture.py::taking_part": (V2, "calls", "what door_facts gives (2026-12-20)"),
+    C + "rc4_door_in_picture.py::keep_in_view": (V2, "calls", "what taking_part gives"),
+    C + "rc4_door_in_picture.py::door_hand": (V2, "calls", "what door_facts gives"),
     C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
     C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
     C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
@@ -726,6 +732,12 @@ EXERCISERS = {
         lambda e: [rc4_clip_story.place_stays(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
     C + "rc4_clip_story.py::door_facts":
         lambda e: [rc4_clip_story.door_facts(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_door_in_picture.py::taking_part":
+        lambda e: [rc4_door_in_picture.taking_part(_told(e), sid, _PLANNED, _SEEN) for sid in e.shots],
+    C + "rc4_door_in_picture.py::keep_in_view":
+        lambda e: [rc4_door_in_picture.keep_in_view(_PLANNED, _told(e), sid, _SEEN, lambda ids: _SEEN) for sid in e.shots],
+    C + "rc4_door_in_picture.py::door_hand":
+        lambda e: [rc4_door_in_picture.door_hand(_PLANNED, _told(e), sid, _SEEN, []) for sid in e.shots],
     C + "rc4_end_picture.py::needed":
         lambda e: [rc4_end_picture.needed({**_told(e), "direction": {**e.direction, "shots": [
             {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
@@ -803,6 +815,9 @@ EXPECTED = {
     C + "rc4_clip_story.py::beyond_a_door": {"walk"},
     C + "rc4_clip_story.py::place_stays": {"walk"},
     C + "rc4_clip_story.py::door_facts": {"walk"},
+    C + "rc4_door_in_picture.py::taking_part": {"walk"},
+    C + "rc4_door_in_picture.py::keep_in_view": {"walk"},
+    C + "rc4_door_in_picture.py::door_hand": {"walk"},
     C + "rc4_end_picture.py::needed": {"walk"},
     C + "rc4_clip_story.py::taken_out_in": {"walk"},
     C + "rc3_frame_prompt.py::now_is": {"walk"},

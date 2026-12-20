@@ -748,6 +748,10 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                          _half_leaf(record, o, seen["cameraRoom"], edge, free) if o.get("ajarAngle") else
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
+            if (hand := plan.get("doorHand") or {}).get("id") == it["id"]:
+                from app.core import rc4_door_in_picture  # noqa: PLC0415 - it reads the world model
+
+                line += f". {rc4_door_in_picture.hand_words(hand)}"
             out.append(line + ".")
     out.extend(f"- The {d['label']} is about {d['height']:.1f} m high, taller than everybody here: {d['who']}, standing in it, would not reach its top."
                for d in wm.beside_a_door(record, plan)[:1])

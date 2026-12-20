@@ -585,6 +585,8 @@ SWITCHES: tuple[S, ...] = (
       "ready-made (adult) voice; the Voice Bible asks for a voice designed for that age, and says so in the design"),
     S("rc4_compact_prompt_enabled", "C", "Seedance research 2026-12-20: a first-frame clip is sent a short, single-language "
       "text built from the same approved facts, with the size and look of the place's doors; the long text is kept beside it"),
+    S("rc4_door_in_picture_enabled", "C", "Seedance research P3 2026-12-20: a door that moves, is held or has somebody on each "
+      "side of it is in the shot's first picture; a camera in its doorway is planned again, and the check asks for it"),
 )
 
 
@@ -785,4 +787,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_child_voice_enabled",
     # Seedance research 2026-12-20: read only by the clip worker. Off and on: tests/test_rc4_clip_story.py.
     "rc4_compact_prompt_enabled",
+    # Seedance research P3 2026-12-20: read only where a planned place's shot is planned, which the matrix does not drive.
+    # Off and on: tests/test_rc4_door_in_picture.py.
+    "rc4_door_in_picture_enabled",
 })
