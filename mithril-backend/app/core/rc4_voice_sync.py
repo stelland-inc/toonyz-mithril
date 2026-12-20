@@ -149,6 +149,25 @@ def _letters_paired(a: list[str], b: list[str]) -> list[int | None]:
     return out
 
 
+def once(text: str, words: list[dict]) -> list[dict]:
+    """The take's words without the runs (up to ``RUN_WORDS`` words, ``RUN_LETTERS`` letters or more) it says more often
+    than ``text`` has them: every copy past those the line has is left out, the first ones kept."""
+    want = warp._norm(text)
+    keep = list(words)
+    for n in range(RUN_WORDS, 0, -1):
+        i = 0
+        while i + n <= len(keep):
+            run = "".join(warp._norm(str(w.get("text") or "")) for w in keep[i:i + n])
+            if len(run) >= RUN_LETTERS:
+                before = sum(1 for j in range(i - n + 1) if "".join(warp._norm(str(w.get("text") or ""))
+                                                                    for w in keep[j:j + n]) == run)  # not overlapping
+                if before >= max(1, want.count(run)):
+                    del keep[i:i + n]
+                    continue
+            i += 1
+    return keep
+
+
 def _span(words: list[dict]) -> dict:
     return {"text": " ".join(str(w.get("text") or "") for w in words), "start": float(words[0]["start"]),
             "end": float(words[-1]["end"])}
@@ -156,12 +175,15 @@ def _span(words: list[dict]) -> dict:
 
 def on_mouth(take_words: list[dict], text: str, heard: list[dict]) -> list[dict] | None:
     """The warp's pieces (``lipsync_warp.seamless_segments``) that lay the take's words on the heard words that say the
-    line: each take word goes with the heard word its first letter is aligned with (a heard word nobody's letter reaches
-    joins the one before it; a take word whose letters the render never said goes with the word before it). ``None``
+    line: each take word goes with the heard words its letters are aligned with, from the one its first letter is in (a
+    heard word no letter reaches, like the "응." and "허!" the render of 3-3 added, is in no piece). A take word whose letters the render never said goes with the word before it when it ends
+    the line (a cut-off end) and is left out when it does not (a word the take said twice, or one the render skipped).
+    Lines of several speakers chained into one take are laid the same way, each word on its own mouth. ``None``
     when the render is not heard saying the line, a word has no time, or a piece would be stretched past
     ``TEMPO_MIN``-``TEMPO_MAX``."""
     found = line_run(text, heard)
-    words = [w for w in take_words or [] if warp._norm(str(w.get("text") or ""))]
+    every = [w for w in take_words or [] if warp._norm(str(w.get("text") or ""))]
+    words = once(text, every)
     if found is None or not words or any(w.get("start") is None or w.get("end") is None for w in words):
         return None
     said = [w for w in heard[found[0]:found[1] + 1] if warp._norm(str(w.get("text") or ""))]
@@ -170,32 +192,56 @@ def on_mouth(take_words: list[dict], text: str, heard: list[dict]) -> list[dict]
     letters_a = [(k, ch) for k, w in enumerate(words) for ch in warp._norm(str(w["text"]))]
     letters_b = [(k, ch) for k, w in enumerate(said) for ch in warp._norm(str(w["text"]))]
     paired = _letters_paired([ch for _, ch in letters_a], [ch for _, ch in letters_b])
-    owner: list[int | None] = [None] * len(words)
+    owner: list[int | None] = [None] * len(words)  # the heard word the take word's first said letter is in
+    reach: list[int] = [-1] * len(words)  # the last heard word any of its letters is in
     for (k, _), j in zip(letters_a, paired, strict=True):
-        if owner[k] is None and j is not None:
-            owner[k] = letters_b[j][0]
-    groups: list[tuple[list[dict], int]] = []  # (take words, first heard word index)
+        if j is not None:
+            owner[k] = letters_b[j][0] if owner[k] is None else owner[k]
+            reach[k] = max(reach[k], letters_b[j][0])
+    paired_at = [k for k, at in enumerate(owner) if at is not None]
+    if not paired_at:
+        return None
+    groups: list[list[Any]] = []  # [take words, first heard word index, last heard word index]
     for k, w in enumerate(words):
         at = owner[k]
-        if groups and (at is None or at <= groups[-1][1]):
-            groups[-1][0].append(w)  # cut off, or said in the same heard word
+        if at is None and k < paired_at[-1]:
+            continue  # said by the take only, or skipped by the render: left out of every piece
+        if groups and (at is None or at <= groups[-1][2]):
+            groups[-1][0].append(w)  # cut off at the end, or said in the same heard word
         else:
-            groups.append(([w], 0 if at is None else at))
-    starts = [g[1] for g in groups]
+            first = 0 if at is None else at
+            groups.append([[w], first, first])
+        groups[-1][2] = max(groups[-1][2], reach[k])
     ref = [_span(g[0]) for g in groups]
-    seed = [_span(said[a:b]) for a, b in zip(starts, [*starts[1:], len(said)], strict=True)]
+    # A piece is laid over the heard words its own words' letters were said in: a sound the render added between them
+    # ("응.", "허!" in 3-3) is in no piece, so no word is stretched over it.
+    seed = [_span(said[g[1]:g[2] + 1]) for g in groups]
     segments = warp.seamless_segments(ref, seed)
+    # A piece never reaches into a word left out (its lead or tail would play the end or start of it).
+    played = [w for g in groups for w in g[0]]
+    left_out = [w for w in every if not any(w is p for p in played)]
+    for seg, core in zip(segments, ref, strict=True):
+        for w in left_out:
+            if float(w["end"]) <= core["start"] + 1e-9:
+                seg["ref_start"] = round(max(seg["ref_start"], float(w["end"])), 3)
+            elif float(w["start"]) >= core["end"] - 1e-9:
+                seg["ref_end"] = round(min(seg["ref_end"], float(w["start"])), 3)
+        length = seg["seed_end"] - seg["seed_start"]
+        seg["tempo"] = round((seg["ref_end"] - seg["ref_start"]) / length, 4) if length > 0 else 1.0
     if any(not TEMPO_MIN <= float(s["tempo"]) <= TEMPO_MAX for s in segments):
         return None
     return segments
 
 
 def warped_words(take_words: list[dict], segments: list[dict]) -> list[dict]:
-    """The take's words at the times they are heard once ``segments`` are laid by the warp."""
+    """The take's words at the times they are heard once ``segments`` are laid by the warp; a word no piece plays (one
+    ``on_mouth`` left out) is not heard, so it has no time."""
     out = []
     for w in take_words:
         start = float(w.get("start") or 0.0)
-        seg = next((s for s in segments if s["ref_start"] - 1e-9 <= start < s["ref_end"] + 1e-9), segments[-1])
+        seg = next((s for s in segments if s["ref_start"] - 1e-9 <= start < s["ref_end"] - 1e-9), None)
+        if seg is None:
+            continue
         tempo = float(seg["tempo"]) or 1.0
 
         def at(t: float, seg: dict = seg, tempo: float = tempo) -> float:

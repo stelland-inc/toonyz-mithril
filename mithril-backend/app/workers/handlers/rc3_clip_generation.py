@@ -3009,21 +3009,22 @@ async def _revoice_in(
             onset, tempo = rc4_mouth_voice.fit(onset, await _take_sec(take, tmpdir, media),
                                                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path))
         laid_lines = None
-        if settings.rc4_clip_review_words_enabled and mouth_voices and not closed and take.words:
-            # Owner review 2026-12-20 (3-3): each speaker's line where that speaker's mouth says it, not the chained take
-            # in one piece (the second voice came 2.5 s before its mouth).
-            laid_lines = rc4_voice_sync.pieces(
-                take.words, prepared.beats, _heard_words(report) or _heard_words(old_report),
-                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
-                await _take_sec(take, tmpdir, media))
-        elif settings.rc4_clip_review_words_enabled and not closed and take.words:
-            # Owner review 2026-12-20 (3-1): the render said the line around an added "어?" and cut its end off, faster
-            # than the take; the take is stretched word by word onto the mouth instead of laid whole beside it.
+        on = None
+        if settings.rc4_clip_review_words_enabled and not closed and take.words:
+            # Owner review 2026-12-20 (3-1, 3-3): the take stretched word by word onto the mouths that said it, one
+            # speaker or several, leaving out words only the take said (3-3's take said "지금 뭐라고?" twice).
             on = await _line_on_mouth(take, prepared.text, _heard_words(report) or _heard_words(old_report),
                                       float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
                                       tmpdir, media)
             if on is not None:
                 take, onset, tempo = on, 0.0, 1.0
+        if on is None and settings.rc4_clip_review_words_enabled and mouth_voices and not closed and take.words:
+            # 3-3 before that: each speaker's line where that speaker's mouth says it, not the chained take in one piece
+            # (the second voice came 2.5 s before its mouth).
+            laid_lines = rc4_voice_sync.pieces(
+                take.words, prepared.beats, _heard_words(report) or _heard_words(old_report),
+                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
+                await _take_sec(take, tmpdir, media))
         if laid_lines:
             take_path = os.path.join(tmpdir, "sync_take.mp3")
             with open(take_path, "wb") as f:

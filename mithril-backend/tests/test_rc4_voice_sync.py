@@ -150,8 +150,11 @@ async def test_a_take_is_made_again_at_most_twice_and_never_without_a_delivery(m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("on", [True, False])
-async def test_a_chained_shot_whose_render_was_refused_lays_each_line_on_its_mouth(lip, monkeypatch, on):  # noqa: F811
+@pytest.mark.parametrize(("on", "squeezed"), [(True, False), (True, True), (False, False)])
+async def test_a_chained_shot_whose_render_was_refused_lays_each_line_on_its_mouth(lip, monkeypatch, on,  # noqa: F811
+                                                                                    squeezed):
+    """Word by word onto the mouths first; where that cannot be (a word said far faster than the take), each line in
+    one piece where its mouth starts it."""
     take = LineAudio(audio=b"v3", words=_w(("도와줘!", 0.0, 0.8), ("나도", 1.1, 1.5)))
     chained = type(PREPARED)(**{**PREPARED.__dict__, "text": "도와줘! 나도", "line": take,
                                 "beats": [{"id": "B2", "text": "도와줘!"}, {"id": "B3", "text": "나도"}]})
@@ -163,18 +166,20 @@ async def test_a_chained_shot_whose_render_was_refused_lays_each_line_on_its_mou
         return [warp.WRONG_LINE]
 
     async def download_json(key):
-        return {"attempts": [{"seed_words": _w(("도와줘!", 0.5, 1.2), ("응", 1.5, 1.6), ("나도", 3.0, 3.4))}]}
+        last = ("나도", 3.0, 3.02) if squeezed else ("나도", 3.0, 3.4)
+        return {"attempts": [{"seed_words": _w(("도와줘!", 0.5, 1.2), ("응", 1.5, 1.6), last)}]}
 
     class Media:
         async def run_ffmpeg(self, args, label):
             mixes.append(args)
+            labels.append(label)
             with open(args[-1], "wb") as f:
                 f.write(b"wav")
 
         async def video_duration(self, path):
             return 1.6
 
-    mixes = []
+    mixes, labels = [], []
     monkeypatch.setattr(handler.rc4_voice_after, "chain_mouths", chain_mouths)
     monkeypatch.setattr(handler.rc3_lipsync, "find_line", lambda *a: ({}, {"lines": []}))
     monkeypatch.setattr(lipsync_dialogue, "check_render", wrong_line)
@@ -188,7 +193,8 @@ async def test_a_chained_shot_whose_render_was_refused_lays_each_line_on_its_mou
     timing = {t["beatId"]: t["startSec"] for t in lip.runs.clips["SH1"]["dialogueTiming"]}
     if on:
         assert lip.fakes.mux_calls[-1]["delay_sec"] == 0.0
-        assert timing == {"B2": pytest.approx(0.5), "B3": pytest.approx(3.0)}
+        assert timing == {"B2": pytest.approx(0.5, abs=0.06), "B3": pytest.approx(3.0, abs=0.06)}
+        assert labels == (["rc4 lines on mouths"] if squeezed else ["rc4 line on mouth"])
     else:
         assert lip.fakes.mux_calls[-1]["delay_sec"] == 0.5
         assert timing["B3"] == pytest.approx(0.5 + 1.1)  # the second voice 1.4 s before its mouth
@@ -246,6 +252,42 @@ def test_a_line_not_heard_or_stretched_too_far_is_laid_as_before():
     # The whole line squeezed into a tenth of its length: no warp, the take is laid as before.
     squeezed = _w(*[(w["text"], 3.0 + i * 0.02, 3.0 + i * 0.02 + 0.01) for i, w in enumerate(HEARD_31[1:])])
     assert vs.on_mouth(TAKE_31, LINE_31, squeezed) is None
+
+
+def test_words_only_the_take_said_are_left_out_and_two_speakers_land_on_their_mouths():
+    """3-3 (2026-12-20): the take said "지금 뭐라고?" twice even after two retakes; the render said "응." and "허!"
+    between the lines. Every word lands on the mouth that said it; one copy of the repeat is played by no piece."""
+    segments = vs.on_mouth(TAKE_33 + _w(("보고", 5.33, 5.51), ("싶었어.", 5.69, 6.13)), f"{NARIN} 보고 싶었어.",
+                           HEARD_33[:7])
+    texts = [s["text"] for s in segments]
+    assert texts.count("지금") == 1 and texts.count("뭐라고?") == 1
+    laid = vs.warped_words(TAKE_33 + _w(("보고", 5.33, 5.51), ("싶었어.", 5.69, 6.13)), segments)
+    assert [w["text"] for w in laid].count("지금") == 1  # the copy no piece plays has no time
+    assert next(w["start"] for w in laid if w["text"] == "보고") == pytest.approx(7.24, abs=0.1)
+    played = [(s["ref_start"], s["ref_end"]) for s in segments]
+    assert sum(1 for a, b in played if a < 2.0 and b > 1.6) + sum(1 for a, b in played if a < 3.5 and b > 3.4) == 1
+
+
+def test_a_repeat_the_line_itself_has_is_kept():
+    take = _w(("아니,", 0.1, 0.4), ("아니,", 0.5, 0.8), ("아니,", 0.9, 1.2), ("싫어.", 1.3, 1.6))
+    assert [w["text"] for w in vs.once("아니, 아니, 싫어.", take)] == ["아니,", "아니,", "싫어."]
+    assert vs.once("아니, 아니, 싫어.", take)[1] is take[1]  # the first copies are kept
+
+
+def test_a_word_the_render_skipped_is_played_by_no_piece():
+    """The take says "진짜" between two words the render said without it: no piece plays any of it, not even the lead
+    or the tail of the words beside it."""
+    take = _w(("잠깐,", 0.1, 0.5), ("진짜", 0.55, 1.05), ("지금", 1.1, 1.4))
+    segments = vs.on_mouth(take, "잠깐, 진짜 지금", _w(("잠깐,", 1.0, 1.4), ("지금", 2.0, 2.3)))
+    assert [s["text"] for s in segments] == ["잠깐,", "지금"]
+    assert all(s["ref_end"] <= 0.55 or s["ref_start"] >= 1.05 for s in segments)
+    assert [w["text"] for w in vs.warped_words(take, segments)] == ["잠깐,", "지금"]
+
+
+def test_a_take_word_the_render_said_as_two_words_is_laid_over_both():
+    segments = vs.on_mouth(_w(("남의집", 0.2, 0.8), ("문", 0.9, 1.1)), "남의집 문",
+                           _w(("남의", 2.0, 2.3), ("집", 2.4, 2.6), ("문", 2.7, 2.9)))
+    assert segments[0]["seed_end"] >= 2.6 and segments[1]["seed_start"] >= 2.6
 
 
 def test_letters_are_paired_by_the_cheapest_alignment():
