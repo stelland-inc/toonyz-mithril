@@ -18,8 +18,14 @@ from app.runtime import errors, lease, reaper
 from app.services import s3
 from app.workers.handlers import rc3_clip_generation as clip_handler
 from app.workers.handlers import rc3_frame_generation as frame_handler
-from tests.test_rc3_clip_handler import FakeSeedance
+from tests.test_cost_ledger import db  # noqa: F401
+from tests.test_rc3_clip_handler import (  # noqa: F401  (``env``: ``native``'s own fixture)
+    FakeSeedance,
+    env,
+)
 from tests.test_rc3_clip_handler import env as clip_env  # noqa: F401
+from tests.test_rc3_clip_lipsync import lip  # noqa: F401
+from tests.test_rc3_clip_native import _words, native  # noqa: F401
 from tests.test_rc3_frame_handler import env as frame_env  # noqa: F401
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
@@ -159,7 +165,7 @@ def retries(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_rerun_clip_polls_its_task_instead_of_paying_again(clip_env, monkeypatch):  # noqa: F811
-    """PERF-T07. A silent draft: with native audio (always on) a voiced clip does not resume its task yet."""
+    """PERF-T07. A silent draft; a clip with sound is below."""
     monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
     clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
     clip_env.runs.clips["SH1"].update({"status": "generating", "seedanceTaskId": "task-old", "jobId": clip_env.job.id})
@@ -167,6 +173,172 @@ async def test_a_rerun_clip_polls_its_task_instead_of_paying_again(clip_env, mon
     seedance = FakeSeedance.instances[0]
     assert seedance.submits == [] and seedance.polls >= 1
     assert clip_env.runs.clips["SH1"]["status"] == "done"
+
+
+class WorkerGone(BaseException):
+    """The worker is stopped: nothing of the handler runs after it, its ``except Exception`` included."""
+
+
+def _on_seedance(state, **fields):
+    state.runs.clips["SH1"].update(
+        {"status": "generating", "seedanceTaskId": "task-old", "jobId": state.job.id, **fields})
+
+
+def _renders_charged(state):
+    return len([r for r in state.credits.rows if r["provider_id"] == "seedance"])
+
+
+@pytest.fixture
+def polled(monkeypatch):
+    """The tasks asked for, in order."""
+    asked, real = [], FakeSeedance.check_status
+
+    async def check_status(self, job_id, api_key):
+        asked.append(job_id)
+        return await real(self, job_id, api_key)
+
+    monkeypatch.setattr(FakeSeedance, "check_status", check_status)
+    return asked
+
+
+@pytest.mark.asyncio
+async def test_a_rerun_clip_with_sound_polls_its_task_instead_of_paying_again(native, monkeypatch, polled):  # noqa: F811
+    """2026-12-20: the worker was stopped just after a submit, and the rerun of the job asked for a second render."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    native.heard = [_words("도와줘")]
+    _on_seedance(native)
+    await clip_handler.process_rc3_clip(native.job.id)
+    assert FakeSeedance.instances[0].submits == [] and polled == ["task-old"]
+    clip = native.runs.clips["SH1"]
+    assert (clip["status"], clip["seedanceTaskId"], clip["audioSource"]) == ("done", "task-old", "native")
+    assert clip["nativeReason"] is None and _renders_charged(native) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["switch_off", "another_job", "not_generating", "no_task"])
+async def test_only_this_jobs_own_running_task_is_polled(native, monkeypatch, polled, case):  # noqa: F811
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", case != "switch_off")
+    native.heard = [_words("도와줘")]
+    _on_seedance(native, **{"another_job": {"jobId": "another-job"}, "not_generating": {"status": "done"},
+                            "no_task": {"seedanceTaskId": None}}.get(case, {}))
+    await clip_handler.process_rc3_clip(native.job.id)
+    assert len(FakeSeedance.instances[0].submits) == 1 and polled == ["task-1"]
+
+
+@pytest.mark.asyncio
+async def test_a_later_render_of_a_resumed_clip_is_submitted(native, monkeypatch, polled):  # noqa: F811
+    """The task on Seedance was refused for its audio: the render without the voice references is a new one."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    native.heard = [_words("도와줘")]
+    FakeSeedance.statuses = ["failed", "completed"]
+    _on_seedance(native)
+    await clip_handler.process_rc3_clip(native.job.id)
+    [(request, _)] = FakeSeedance.instances[0].submits
+    assert request.reference_audio_urls == [] and polled == ["task-old", "task-1"]
+    clip = native.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["seedanceTaskId"] == "task-1"
+    assert _renders_charged(native) == 1  # the refused task is not charged
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_render_without_voice_references_says_so(native, monkeypatch, polled):  # noqa: F811
+    """The worker is stopped while the second render (no voice references) is on Seedance: the rerun polls that one, and
+    the clip does not claim the references' voices."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    native.heard = [_words("도와줘")]
+    seen, counted = [], FakeSeedance.check_status
+
+    async def stopped_on_the_second(self, job_id, api_key):
+        if len(self.submits) == 2:
+            raise WorkerGone
+        FakeSeedance.statuses = ["failed"]
+        return await counted(self, job_id, api_key)
+
+    real_trace = clip_handler._voice_trace
+    monkeypatch.setattr(clip_handler, "_voice_trace",
+                        lambda ref, dropped=False: (seen.append(dropped), real_trace(ref, dropped))[1])
+    with monkeypatch.context() as first:
+        first.setattr(FakeSeedance, "check_status", stopped_on_the_second)
+        with pytest.raises(WorkerGone):
+            await clip_handler.process_rc3_clip(native.job.id)
+    FakeSeedance.statuses = None
+    await clip_handler.process_rc3_clip(native.job.id)
+    assert FakeSeedance.instances[1].submits == []
+    clip = native.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["nativeReason"] == clip_handler.native_core.REASON_REFUSED
+    assert seen and all(seen)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("silent", [False, True])
+async def test_a_clip_stopped_twice_still_has_its_task(clip_env, monkeypatch, polled, silent):  # noqa: F811
+    """The rerun is stopped too, before it asks Seedance: the third run still polls the first one's render."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    if silent:
+        clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+    _on_seedance(clip_env)
+
+    def stopped():
+        raise WorkerGone
+
+    with monkeypatch.context() as second:
+        second.setattr(clip_handler, "SeedanceProvider", stopped)
+        with pytest.raises(WorkerGone):
+            await clip_handler.process_rc3_clip(clip_env.job.id)
+    await clip_handler.process_rc3_clip(clip_env.job.id)
+    assert FakeSeedance.instances[0].submits == [] and polled == ["task-old"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("resumed", [False, True])
+async def test_a_resumed_clip_that_waits_for_a_slot_stays_generating(clip_env, monkeypatch, silent, resumed):  # noqa: F811
+    """``queued_for_provider`` would hide its task from the next restart; a new render shows it as before."""
+    import contextlib
+
+    from app.runtime import limits
+
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    monkeypatch.setattr(clip_handler.settings, "rc3_throughput_enabled", True)
+    if silent:
+        clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+
+    @contextlib.asynccontextmanager
+    async def busy(*args, on_wait=None, **kwargs):
+        if on_wait is not None:
+            await on_wait()
+        yield
+
+    monkeypatch.setattr(limits, "slot", busy)
+    if resumed:
+        _on_seedance(clip_env)
+    await clip_handler.process_rc3_clip(clip_env.job.id)
+    said = [fields["status"] for _shot, fields in clip_env.runs.writes if "status" in fields]
+    assert said == (["generating", "generating", "done"] if resumed
+                    else ["submitting", "queued_for_provider", "generating", "done"])
+
+
+@pytest.mark.asyncio
+async def test_a_render_booked_before_the_worker_stopped_is_charged_once(clip_env, db, monkeypatch):  # noqa: F811
+    """The real credits service over an in-memory Firestore: both runs book the task, one credit row stands."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    db.docs[("job_queue", clip_env.job.id)] = {}
+
+    async def stopped(self, job_id, api_key):
+        raise WorkerGone
+
+    with monkeypatch.context() as first:
+        first.setattr(FakeSeedance, "download_video", stopped)
+        with pytest.raises(WorkerGone):
+            await clip_handler.process_rc3_clip(clip_env.job.id)
+    assert len(db.rows()) == 1
+    await clip_handler.process_rc3_clip(clip_env.job.id)
+    assert FakeSeedance.instances[1].submits == []
+    [doc], [row] = db.ledger(), db.rows()
+    assert doc["provider_request_id"] == "task-1" and row["cost_usd"] == pytest.approx(doc["cost_usd"])
+    clip = clip_env.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["costUsd"] == pytest.approx(row["cost_usd"])
+    assert not any(h.get("costUsd") for h in clip["history"])
 
 
 @pytest.mark.asyncio

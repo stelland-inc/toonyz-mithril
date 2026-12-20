@@ -380,9 +380,10 @@ async def _record_failed_render(job: Any, task_id: str | None, error: str) -> No
         logger.warning("[RC3-CLIP] could not record the failed render", exc_info=True)
 
 
-def _seedance_slot(job: Any, project_id: str, update_clip: Any):
+def _seedance_slot(job: Any, project_id: str, update_clip: Any, resumed: bool = False):
     """Audit P2.1 (PERF-18): one Seedance render in flight per slot, fairly across projects. A clip
-    that has to wait shows queued_for_provider. Without the gate, no limit (as before)."""
+    that has to wait shows queued_for_provider (a ``resumed`` one stays generating: its render is on Seedance, and a
+    second restart must still find it). Without the gate, no limit (as before)."""
     if not settings.rc3_throughput_enabled:
         return contextlib.nullcontext()
     from app.runtime import limits
@@ -392,7 +393,7 @@ def _seedance_slot(job: Any, project_id: str, update_clip: Any):
 
     return limits.slot(
         "seedance.inflight", max(1, int(settings.rc3_seedance_inflight or 1)), job.id, project_id,
-        ttl=180.0, on_wait=waiting,
+        ttl=180.0, on_wait=None if resumed else waiting,
     )
 
 
@@ -1173,6 +1174,8 @@ async def _generate_in(
     # and booked as before.
     in_flight = (settings.rc3_durable_runtime_enabled and previous.get("jobId") == job.id
                  and previous.get("status") == "generating" and bool(previous.get("seedanceTaskId")))
+    # Audit P0.2 (PERF-07): this job's render that is already on Seedance; its first render polls it, never pays twice.
+    own_task: str | None = previous["seedanceTaskId"] if in_flight else None
     stale = None if in_flight else await rc4_step3_staleness.worker_refusal(
         runs, project_id, run_id, direction_id, direction_doc)
     if stale is not None:
@@ -1883,7 +1886,8 @@ async def _generate_in(
         {
             "order": order,
             "jobKey": plan_job["job_id"],
-            "status": "submitting",
+            # A resumed clip stays generating, so one stopped again before it polls still finds its task.
+            "status": "generating" if own_task else "submitting",
             "jobId": job.id,
             "model": SEEDANCE_MODEL,
             "generateAudio": submit.generate_audio,
@@ -2026,14 +2030,17 @@ async def _generate_in(
 
     async def render(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
         """One render inside a Seedance slot (audit P2.1)."""
-        async with _seedance_slot(job, project_id, update_clip):
+        async with _seedance_slot(job, project_id, update_clip, resumed=bool(own_task) and attempt == 1):
             return await render_once(attempt, request)
 
     async def render_once(attempt: int, request: VideoSubmitRequest | None = None) -> RenderOutcome:
-        """One render; ``request`` replaces the clip's request (audio V4: the closed-mouth render)."""
+        """One render; ``request`` replaces the clip's request (audio V4: the closed-mouth render). The first one of a
+        resumed job polls the task it already has on Seedance; a later one is a new render and is submitted."""
+        nonlocal voice_refs_dropped
         refused_audio = False
+        resumed = own_task if attempt == 1 and request is None else None
         try:
-            task = await provider.submit_job(request or submit, api_key)
+            task_id = resumed or (await provider.submit_job(request or submit, api_key)).job_id
         except Exception as exc:
             # Audio V0: Seedance moderates the input audio, unpredictably. As Pipeline A does,
             # render without it (every mouth closed) and let the line fall back.
@@ -2047,21 +2054,27 @@ async def _generate_in(
                 if runtime_errors.classify(exc) != runtime_errors.POLICY:
                     raise
             logger.warning(f"[RC3-CLIP] {job.id} submit with reference audio refused, rendering without it: {exc}")
-            task = await provider.submit_job(_without_audio(submit, prepared.text), api_key)
+            task_id = (await provider.submit_job(_without_audio(submit, prepared.text), api_key)).job_id
             refused_audio = True
-        await update_clip({"status": "generating", "seedanceTaskId": task.job_id})
+        if resumed:
+            # The task may be the retry without the voice references: the clip must not claim their voices.
+            voice_refs_dropped = bool(previous.get("seedanceNoVoiceRefs"))
+        await update_clip({
+            "status": "generating", "seedanceTaskId": task_id,
+            **({"seedanceNoVoiceRefs": voice_refs_dropped} if settings.rc3_durable_runtime_enabled else {}),
+        })
         await progress.mark(job, "rendering", update_clip)
         try:
-            status = await _poll(provider, task.job_id, api_key, job.id)
+            status = await _poll(provider, task_id, api_key, job.id)
         except ClipStopped as stop:
             if stop.code == CANCELLED:
                 raise
             # 12-17 (cost ledger): a submitted render that did not finish; whether Seedance bills it is not known.
-            await _record_failed_render(job, task.job_id, str(stop))
+            await _record_failed_render(job, task_id, str(stop))
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
         tokens = status.total_tokens
-        await book_render(tokens, task.job_id)
-        data = await provider.download_video(task.job_id, api_key)
+        await book_render(tokens, task_id)
+        data = await provider.download_video(task_id, api_key)
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
             f.write(data)
@@ -2070,7 +2083,7 @@ async def _generate_in(
             closed_renders.add(path)
         renders.append(
             {
-                "taskId": task.job_id,
+                "taskId": task_id,
                 "tokens": tokens,
                 "costUsd": cost,
                 "lastFrameUrl": getattr(status, "last_frame_url", None),
@@ -2260,7 +2273,9 @@ async def _generate_in(
             video = f.read()
         ship_fields = {
             "audioSource": native_core.SOURCE_NATIVE,
-            "nativeReason": native_result.native_reason,
+            # A resumed render without the voice references: the refusal was seen by the run before.
+            "nativeReason": native_result.native_reason or (
+                native_core.REASON_REFUSED if voice_refs_dropped else None),
             "lipsyncReportKey": native_result.report_key,
             "referenceAudio": [
                 {"speaker": r.speaker, "voiceId": r.voice_id, "url": r.url, **_voice_trace(r, voice_refs_dropped)}
@@ -2286,15 +2301,9 @@ async def _generate_in(
             )
     else:
         durable = settings.rc3_durable_runtime_enabled
-        resumed = (
-            previous.get("seedanceTaskId")
-            if durable and previous.get("jobId") == job.id and previous.get("status") == "generating"
-            else None
-        )
-        async with _seedance_slot(job, project_id, update_clip):
-            if resumed:
-                # Audit P0.2 (PERF-07): this job's render is already on Seedance; poll it, never pay twice.
-                task_id = resumed
+        async with _seedance_slot(job, project_id, update_clip, resumed=bool(own_task)):
+            if own_task:
+                task_id = own_task
                 await update_clip({"status": "generating", "seedanceTaskId": task_id})
             else:
                 task = await provider.submit_job(submit, api_key)
