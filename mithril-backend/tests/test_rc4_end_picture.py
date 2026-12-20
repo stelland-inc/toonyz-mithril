@@ -343,9 +343,9 @@ def test_a_door_that_is_not_shut_slants_and_stays_one_leaf():
     line = ("Iron door: it hangs on its left edge, as the first picture shows it, and opens {}; it turns only there; " + cs.ONE_LEAF
             + f"; {cs.NEVER_SHUT}: a gap is open.")
     away, near = line.format("away from the camera"), line.format("toward the camera")
-    assert "slant from the hinges away from the camera" in rc4_close_look.stopped([away], True)[0] and "never flat along the threshold" in rc4_close_look.stopped([away], True)[0]
-    assert "slant from the hinges toward the camera" in rc4_close_look.stopped([near], True)[0]
-    assert "slant" not in rc4_close_look.stopped([f"Glass sliding door: {cs.NEVER_SHUT}: a gap is open."], True)[0]  # turns on nothing
+    assert "so it is higher in the picture" in rc4_close_look.stopped([away], True)[0] and "never lies flat" in rc4_close_look.stopped([away], True)[0]
+    assert "so it is lower in the picture" in rc4_close_look.stopped([near], True)[0]
+    assert "one flat leaf" not in rc4_close_look.stopped([f"Glass sliding door: {cs.NEVER_SHUT}: a gap is open."], True)[0]  # turns on nothing
     asked = [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [away])]
     assert "one_leaf" in asked and "door_shut" in asked
 
@@ -357,3 +357,11 @@ def test_where_the_foot_stops_follows_the_side_the_door_opens_to(monkeypatch):
     assert "still beyond the threshold" in cs.stops_from_beyond({}, "SH1", side, EN, [away])[0]
     for other in ([], [away.replace("away from", "toward")]):
         assert "into the gap" in cs.stops_from_beyond({}, "SH1", side, EN, other)[0]
+
+
+def test_a_covered_corner_is_left_to_the_close_look_a_wrong_slant_is_not(monkeypatch):
+    monkeypatch.setattr(cs, "stopped_doors", lambda doc, shot_id: ["door"])
+    door = f"Iron door: it hangs on its left edge and opens away from the camera; {cs.NEVER_SHUT}: a gap is open."
+    ask = lambda close: ep.questions(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [door], close=close)[0]["question"]  # noqa: E731
+    assert "That alone is never a no" in ask(True) and "higher in the picture" in ask(True) and "the corner itself shows whole" not in ask(True)
+    assert "That alone is never a no" not in ask(False) and "the corner itself shows whole" in ask(False)  # nobody looks closer: asked here

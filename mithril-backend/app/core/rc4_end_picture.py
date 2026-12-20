@@ -99,8 +99,10 @@ def must_be(direction_doc: dict[str, Any] | None, shot_id: str, doors: list[str]
 
 def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
               beyond: dict[str, dict[str, str]], doors: list[str], objects: list[str] | None = None,
-              hands: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back."""
+              hands: list[dict[str, Any]] | None = None, close: bool = False) -> list[dict[str, Any]]:
+    """What the drawn picture is asked, beside the first picture: each answer that is not the expected one sends it back.
+    ``close``: the picture is looked at from close by next, which puts right how a door and what stops it touch. A picture
+    that was right but for a covered corner was drawn anew from nothing, and worse (shot 3-5, 2026-12-20)."""
     def ask(kind: str, question: str, expect: str, correction: str) -> dict[str, Any]:
         return {"kind": kind, "severity": "hard", "question": question, "expect": expect, "correction": correction}
 
@@ -109,8 +111,13 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
     ending, moves = clean(shot.get("exit_state")), clean(shot.get("camera_movement"))
     meets = "".join(f" {MEETS}: {m}. A picture with that is a yes, also when only the tip of it touches or the gap is wide."
                     for m in must_be(direction_doc, shot_id, doors))
+    leaf = ""
+    if close and meets:
+        leaf = "".join(f" It must also be so: {s}." for line in doors if rc4_clip_story.NEVER_SHUT in line and (s := rc4_clip_story.slants(line)))
+        meets = (f"{leaf} How closely a door and what stops it touch is looked at later: what stops it may cover a little of its corner, reach a "
+                 "little under it or stand a little away from it, and the gap may be wide. That alone is never a no.")
     out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?{meets}", "yes",
-               "show the approved last moment"),
+               f"show the approved last moment.{leaf}".rstrip(".") if leaf else "show the approved last moment"),
            ask("end_place", f"Compare it with the image “{rc4_clip_story.FIRST_PICTURE}”. Is it the same place from the same camera: the same "
                "walls, floor, light and things, and each door in the same frame, hanging on the same edge? (A door may stand more or less open.)"
                + (f" The camera has made its approved move by now, and what that changes of the view is right: “{moves}”" if moves else ""),

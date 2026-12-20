@@ -1817,7 +1817,8 @@ async def _generate_in(
                     direction_doc, shot_id, names=staged_names, said=said_names, found=comes_later, beyond=beyond,
                     doors=door_lines, look="\n".join(x for x in (clip_look, unseen) if x) or None, wrong=wrong, objects=shown,
                     hands=hands), names),
-                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown, hands),
+                questions=rc4_end_picture.questions(direction_doc, shot_id, comes_later, beyond, door_lines, shown, hands,
+                                                        close=settings.rc4_close_look_enabled),
                 before=previous.get("endPicture"), must=[*rc4_end_picture.must_be(direction_doc, shot_id, door_lines),
                                                          *rc4_close_look.hands_named(direction_doc, shot_id, last=True)])
         except Exception as exc:

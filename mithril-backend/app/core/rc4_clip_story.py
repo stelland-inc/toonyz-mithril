@@ -503,14 +503,20 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
 
 
 HANGS = re.compile(r": it hangs on its \w+ edge\b.*? and opens (toward|away from) the camera\b")
-ONE_LEAF = "it is one flat leaf as wide as its opening, which only turns: it never folds, slides or splits in two"
+ONE_LEAF = ("it is a hinged door, not a sliding one: one flat leaf as wide as its opening, which only turns on its hinges and never slides along "
+            "its frame, folds or splits in two")
 
 
 def slants(line: str) -> str | None:
     """How a door that is not shut stands in its frame, from the line ``doors_move`` gives of it; None for one that slides."""
+    # Told only "at a slant away from the camera", three of four pictures slanted it the other way (shot 3-5, 2026-12-20).
     m = HANGS.search(line)
-    return m and (f"{_the(line.split(':')[0])} is one flat leaf as wide as its opening, turned on its hinges: its lower edge runs at a slant from "
-                  f"the hinges {m.group(1)} the camera, never flat along the threshold, and there is no second leaf")
+    far = ("rises from there: the free corner stands on the floor beyond the threshold, further from the camera, so it is higher in the picture "
+           "than the corner at the hinges") if m and m.group(1) != "toward" else (
+           "runs down from there: the free corner stands on the floor this side of the threshold, nearer to the camera, so it is lower in the "
+           "picture than the corner at the hinges")
+    return m and (f"{_the(line.split(':')[0])} is a hinged door, not a sliding one: one flat leaf as wide as its opening, turned on its hinges {m.group(1)} the camera: its corner at "
+                  f"the hinges is at the threshold, and in the picture its lower edge {far}; it never lies flat along the threshold, and there is no second leaf")
 
 
 # A door that goes sideways (or up) has a leaf that turns on nothing, whatever a plan of the place says of its hinges.
