@@ -91,6 +91,9 @@ WAITS = "waits"  # in ``later``'s answer, only when somebody does: in the pictur
 WAITING = ("{name} is in this picture only where {name} already stood in the shot before, on that side of the door or the wall, as much of "
            "them as this camera sees there. What {name} does in this shot comes later: {name} stands wholly on the floor beyond the "
            "threshold, and no foot, hand or other part of {name} is in the opening or on this side of it yet.")
+# Who is to stop the door stood in its path already, so the foot had nowhere to come from (shot 3-5, 2026-12-20).
+CLEAR = (" {name} stands back from the door, farther from it than the door is wide: a wide piece of bare floor lies between the threshold and "
+         "both shoes, and the door can swing shut past them without touching them.")
 NEVER_SHUT = "it is never fully shut in this clip"
 SOLID = ("Solid things only touch, they never pass into each other: each keeps its whole outline to its last corner, and where one is in "
          "front of another it covers it along one clean edge. (Only what the approved words put into something, through an opening "
@@ -192,13 +195,14 @@ def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
             does[str(act["actor_ref"])] = f"{does.get(str(act['actor_ref']), '')}\n{act.get('instruction') or ''}"
     seen = sg.in_frame_of(direction_doc, shot_id) or []
     held = _props_held(direction_doc, shot_id)
-    there = _there_before(direction_doc, shot_id)
+    there, stopping = _there_before(direction_doc, shot_id), set(who_stops(direction_doc, shot_id).values())
     for who in seen:
         names = [n for n in (said.get(who), english.get(who)) if n]
         if (said.get(who) and _COMES_IN.search(does.get(who, "")) and not _named(opening, names)
                 and not _SOMEBODY.search(opening)):
             out.setdefault(WAITS, []) if who in there else None
-            out[WAITS if who in there else "people"].append({"id": who, "name": english.get(who) or said[who]})
+            out[WAITS if who in there else "people"].append({"id": who, "name": english.get(who) or said[who],
+                                                             **({"stops": True} if who in there and who in stopping else {})})
     described = _described(direction_doc)
     for prop in held:
         names = [n for n in (described.get(prop["id"]), prop["description"], *_called(said.get(prop["id"]) or "")) if n]
@@ -404,7 +408,7 @@ def left_for_later(found: dict[str, list[dict[str, str]]]) -> str | None:
     """The keyframe request's line for what is not in the picture yet."""
     parts = [f"{p['name']}, and no part of them" for p in found["people"]] + [f"{i['name']} in a hand" for i in found["items"]]
     lines = [f"NOT IN THIS PICTURE YET (it comes in only after this moment, so do not draw it): {'; '.join(parts)}."] if parts else []
-    lines += [WAITING.format(name=p["name"]) for p in found.get(WAITS) or []]
+    lines += [WAITING.format(name=p["name"]) + (CLEAR.format(name=p["name"]) if p.get("stops") else "") for p in found.get(WAITS) or []]
     return "\n".join(lines) or None
 
 

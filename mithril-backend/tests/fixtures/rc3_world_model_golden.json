@@ -3951,7 +3951,10 @@
    "prop_phone"
   ],
   "sceneId": "SCENE_03",
-  "shotId": "S03_SH06"
+  "shotId": "S03_SH06",
+  "stops": {
+   "door_front": "C_JUN"
+  }
  },
  "inputs S03_SH07": {
   "blockers": {
