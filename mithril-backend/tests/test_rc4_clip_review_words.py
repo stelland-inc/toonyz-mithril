@@ -87,14 +87,24 @@ CAMERA = {"room": "HALL", "x": 1.0, "y": -0.3, "yaw": 90.0, "hfov": 50.0}
 
 def test_a_camera_in_a_doorway_has_that_doorway_around_it(monkeypatch):
     """3-3 and 3-4: the first picture from the doorway showed no door, and the video model built a wide one."""
-    monkeypatch.setattr(wm, "in_doorway", lambda record, plan: "STUDIO" if plan["camera"] is CAMERA else None)
-    (line,) = rw.camera_in_doorway(_room_record(), CAMERA, [STEEL])
+    asked = []
+
+    def in_doorway(record, plan):
+        asked.append(plan)
+        return "STUDIO" if plan["camera"] is CAMERA else None
+
+    monkeypatch.setattr(wm, "in_doorway", in_doorway)
+    (line,) = rw.camera_in_doorway(_room_record(), CAMERA, [{**STEEL, "state": "ajar"}])
+    assert asked[0]["doors"] == {"D": "ajar"} and asked[0]["placed"]["far"]["room"] == "STUDIO" and asked[0]["lookingAt"] == "far"
     assert line.startswith("- The camera stands in the doorway of the Studio Front Door") and "0.9 m opening, never a wider one" in line
     assert rw.camera_in_doorway(_room_record(), {**CAMERA}, [STEEL]) == []  # not in the doorway
     assert rw.camera_in_doorway(_room_record(), CAMERA, [STEEL, {**STEEL, "name": "Back Door"}]) == []  # which one is unknown
     assert rw.camera_in_doorway(_room_record(), CAMERA, [{**STEEL, "width": None}]) == []
     assert rw.camera_in_doorway(_room_record(), {"room": "HALL"}, [STEEL]) == []
     assert rw.camera_in_doorway(_room_record(), None, [STEEL]) == []
+    monkeypatch.setattr(wm, "in_doorway", lambda *a: "STUDIO")
+    assert rw.camera_in_doorway(_room_record(), {**CAMERA, "room": "YARD"}, [STEEL]) == []  # not one of its rooms
+    assert rw.camera_in_doorway(_room_record(), CAMERA, [{**STEEL, "name": "Back Door"}]) == []  # not a door of the place
 
 
 def test_the_block_holds_every_door_then_the_doorway_then_the_pull(monkeypatch):

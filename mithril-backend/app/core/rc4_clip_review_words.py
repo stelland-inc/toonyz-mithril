@@ -98,12 +98,19 @@ def camera_in_doorway(record: dict[str, Any], camera: dict[str, Any] | None, doo
     one door wide. The first pictures of 3-3 and 3-4 showed no door, and the video model built a wide one (2026-12-20)."""
     if not camera or not all(k in camera for k in ("x", "y", "yaw", "hfov", "room")):
         return []
-    if not wm.in_doorway(record, {"camera": camera, "aspect": 16 / 9}):
-        return []
     named = [d for d in doors if d.get("width")]
     if len(named) != 1:
         return []
     d = named[0]
+    o = next((x for x in record.get("openings") or [] if str(x.get("label") or "") == str(d["name"])), None)
+    far = next((r for r in (o or {}).get("rooms") or [] if r != camera["room"]), None)
+    if not o or not far or camera["room"] not in o.get("rooms", []):
+        return []
+    # the world model's own test, looking into the room beyond this door with the door as it stands at the start
+    looking = {"camera": camera, "placed": {"far": {"name": "far", "room": far}}, "lookingAt": "far", "aspect": 16 / 9,
+               "doors": {o["openingId"]: d.get("state") or "open"}}
+    if not wm.in_doorway(record, looking):
+        return []
     return [f"- The camera stands in the doorway of the {d['name']}: its frame is right around the camera, so at most "
             f"one edge of it shows at a side of the picture, and what lies beyond is seen through that one "
             f"{d['width']:.1f} m opening, never a wider one."]
