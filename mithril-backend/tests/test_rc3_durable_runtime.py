@@ -394,6 +394,83 @@ async def test_a_blip_on_the_render_without_voice_references_keeps_that_one(nati
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("silent", [False, True])
+async def test_a_download_blip_becomes_a_retry_and_is_charged_once(clip_env, db, monkeypatch, retries, silent):  # noqa: F811
+    """The render is finished, paid and booked: the retry fetches it again, and neither renders nor charges it again."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    db.docs[("job_queue", clip_env.job.id)] = {}
+    if silent:
+        clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+    with monkeypatch.context() as first:
+        first.setattr(FakeSeedance, "download_video", _blip)
+        result = await clip_handler.process_rc3_clip(clip_env.job.id)
+    assert result["status"] == "retrying" and len(retries) == 1 and clip_env.queue.failures == []
+    clip = clip_env.runs.clips["SH1"]
+    assert (clip["status"], clip["seedanceTaskId"]) == ("generating", "task-1")
+    await clip_handler.process_rc3_clip(clip_env.job.id)
+    assert FakeSeedance.instances[1].submits == []
+    assert clip_env.runs.clips["SH1"]["status"] == "done" and len(db.rows()) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("why", ["switch_off", "gone"])
+async def test_a_download_that_a_retry_cannot_help_fails_as_before(clip_env, monkeypatch, retries, silent, why):  # noqa: F811
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", why != "switch_off")
+    if silent:
+        clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+
+    async def gone(self, job_id, api_key):
+        raise Exception("Failed to download Seedance video: status 404")
+
+    monkeypatch.setattr(FakeSeedance, "download_video", _blip if why == "switch_off" else gone)
+    assert (await clip_handler.process_rc3_clip(clip_env.job.id))["status"] == "failed"
+    assert retries == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["check_status", "download_video"])
+@pytest.mark.parametrize("code,again", [(503, True), (502, True), (400, False), (404, False)])
+async def test_a_seedance_server_error_is_worth_a_retry(monkeypatch, call, code, again):
+    """The provider's own words must let the classifier tell a server error; a gateway's page is not JSON."""
+    import httpx
+
+    from app.providers import seedance
+
+    real = httpx.AsyncClient
+
+    def answer(request):
+        return httpx.Response(code, text="<html>") if code >= 500 else httpx.Response(code, json={"message": "no"})
+
+    monkeypatch.setattr(seedance.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    with pytest.raises(Exception) as caught:  # noqa: PT011
+        await getattr(seedance.SeedanceProvider(), call)("task-1", "key")
+    assert errors.retryable(caught.value) is again
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code,again", [(503, True), (404, False)])
+async def test_a_server_error_on_the_video_itself_is_worth_a_retry(monkeypatch, code, again):
+    import httpx
+
+    from app.providers import seedance
+
+    real = httpx.AsyncClient
+
+    def answer(request):
+        if request.url.host == "cdn.test":
+            return httpx.Response(code)
+        return httpx.Response(200, json={"content": {"video_url": "https://cdn.test/v.mp4"}})
+
+    monkeypatch.setattr(seedance.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    with pytest.raises(Exception) as caught:  # noqa: PT011
+        await seedance.SeedanceProvider().download_video("task-1", "key")
+    assert errors.retryable(caught.value) is again
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("silent", [False, True])
 async def test_a_blip_with_no_retry_left_fails_the_clip(clip_env, monkeypatch, silent):  # noqa: F811
     monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
     if silent:

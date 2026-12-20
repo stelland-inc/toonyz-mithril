@@ -33,6 +33,7 @@ import os
 import shutil
 import tempfile
 import time
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -1072,11 +1073,12 @@ async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> Any:
     raise ClipStopped("provider_error", POLL_TIMED_OUT)
 
 
-async def _poll_or_retry(provider: Any, task_id: str, api_key: str, job: Any) -> Any:
-    """``_poll``; with the durable runtime, a lost connection or a timeout is stored as a retry while the job has one
-    left (``RetryScheduled``): the task is still Seedance's, so come back and poll it again."""
+async def _or_retry(job: Any, seedance_call: Awaitable[Any]) -> Any:
+    """The answer of ``seedance_call`` (the poll or the download of a task already paid for); with the durable runtime, a
+    lost connection or a timeout is stored as a retry while the job has one left (``RetryScheduled``): the task is still
+    Seedance's, so come back and poll it again (a render already booked is not charged again)."""
     try:
-        return await _poll(provider, task_id, api_key, job.id)
+        return await seedance_call
     except Exception as exc:
         from app.runtime import errors as runtime_errors
         from app.runtime import lease as runtime_lease
@@ -2083,8 +2085,8 @@ async def _generate_in(
         await progress.mark(job, "rendering", update_clip)
         try:
             # A lip-sync run (``prepared``) has more renders of its own, so it goes on without a retry, as before.
-            status = await (_poll(provider, task_id, api_key, job.id) if prepared
-                            else _poll_or_retry(provider, task_id, api_key, job))
+            poll = _poll(provider, task_id, api_key, job.id)
+            status = await (poll if prepared else _or_retry(job, poll))
         except ClipStopped as stop:
             if stop.code == CANCELLED:
                 raise
@@ -2093,7 +2095,8 @@ async def _generate_in(
             return RenderOutcome(None, None, moderation=_is_moderation(str(stop)), error=str(stop))
         tokens = status.total_tokens
         await book_render(tokens, task_id)
-        data = await provider.download_video(task_id, api_key)
+        download = provider.download_video(task_id, api_key)
+        data = await (download if prepared else _or_retry(job, download))
         path = os.path.join(tmpdir, f"raw_a{attempt}.mp4")
         with open(path, "wb") as f:
             f.write(data)
@@ -2328,7 +2331,7 @@ async def _generate_in(
                 task_id = task.job_id
                 await update_clip({"status": "generating", "seedanceTaskId": task_id})
             await progress.mark(job, "rendering", update_clip)
-            completed = await _poll_or_retry(provider, task_id, api_key, job)
+            completed = await _or_retry(job, _poll(provider, task_id, api_key, job.id))
         total_tokens = completed.total_tokens
         await book_render(total_tokens, task_id)
         renders.append(
@@ -2341,7 +2344,7 @@ async def _generate_in(
             }
         )
         await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING)
-        video = await provider.download_video(task_id, api_key)
+        video = await _or_retry(job, provider.download_video(task_id, api_key))
         if silent_draft:
             # E2E 2026-11-18 (L-3): a silent draft prepared no line, and says it carries no dialogue audio.
             ship_fields = {"dialogueAudio": "none"}

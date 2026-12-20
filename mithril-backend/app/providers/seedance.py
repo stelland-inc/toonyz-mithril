@@ -259,6 +259,10 @@ class SeedanceProvider(VideoProvider):
 
             if response.status_code == 404:
                 raise Exception("Job not found. It may have expired.")
+            if response.status_code >= 500:
+                # Said with its status (a gateway's page is not JSON), so the caller can tell it is worth asking again.
+                logger.error(f"[seedance] Status API error {response.status_code}: {response.text[:300]}")
+                raise Exception(f"Failed to check Seedance job status: status {response.status_code}")
 
             response_data = response.json()
 
@@ -312,7 +316,7 @@ class SeedanceProvider(VideoProvider):
             )
 
             if not response.is_success:
-                raise Exception(f"Failed to fetch Seedance task: {response.status_code}")
+                raise Exception(f"Failed to fetch Seedance task: status {response.status_code}")
 
             task_data = response.json()
 
@@ -330,7 +334,7 @@ class SeedanceProvider(VideoProvider):
 
             if not video_response.is_success:
                 raise Exception(
-                    f"Failed to download Seedance video: {video_response.status_code}"
+                    f"Failed to download Seedance video: status {video_response.status_code}"
                 )
 
             logger.info(f"[seedance] Video downloaded, size: {len(video_response.content)} bytes")
