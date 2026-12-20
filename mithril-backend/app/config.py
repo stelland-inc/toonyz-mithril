@@ -1856,6 +1856,12 @@ class Settings(BaseSettings):
     # music (with rc3_sound_bed_enabled) and to a track made by hand, which then needs no Gemini call. A Direction without
     # tensions keeps the music it had. Off: byte-identical (tests/test_rc4_story_music.py).
     rc4_story_music_enabled: bool = False
+    # Owner review of the first exported episode (2026-12-21): its music was flat. With rc4_story_music_enabled, every clip
+    # is a part of the music of its own, read from that shot's sound note, beat and purpose with more words (building,
+    # a sudden accent, hushed, shocked, angry, firm, menacing...), and the music is asked to follow the picture instead of
+    # staying sparse and the same; "배경 음악이 전혀 없는" is read as a stop; under a line the track steps back to half
+    # (-6 dB) instead of a quarter. Off: byte-identical (tests/test_rc4_music_per_clip.py).
+    rc4_music_per_clip_enabled: bool = False
     # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
     # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
     # with the approved story; the cut then says which scenes and moments came through and at which second the story

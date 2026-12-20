@@ -571,6 +571,8 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
     S("rc4_story_music_enabled", "C", "Step 6 story audit: the music follows the approved tension and sound notes: scenes "
       "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
+    S("rc4_music_per_clip_enabled", "C", "Owner review 2026-12-21: the music has a part for every clip, read with more words, "
+      "is asked to follow the picture, and steps back only to half under a line", needs=("rc4_story_music_enabled",)),
     S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
       "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",),
       interacts=(*_DRAWN_WITH_THE_PLAN, "rc4_shot_agreement_enabled")),
@@ -798,6 +800,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # The same audit: read only by the final cut's worker, the music track's job and the final cut's page. Off and on:
     # tests/test_rc4_story_music.py and tests/test_rc3_music_handler.py.
     "rc4_story_music_enabled",
+    # Owner review 2026-12-21: acts only where rc4_story_music_enabled does (a track or a cut), which no driven request makes.
+    # Off and on: tests/test_rc4_music_per_clip.py.
+    "rc4_music_per_clip_enabled",
     # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
     # Off and on: tests/test_rc4_first_viewer.py.
     "rc4_first_viewer_enabled",

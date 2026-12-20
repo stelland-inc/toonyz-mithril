@@ -376,6 +376,8 @@ async def process_rc3_cut(job_id: str) -> dict:
                 duration_sec=bed_duration,
                 muted=[item["shot_id"] in muted_ids for item in requested],
             )
+            if get_settings().rc4_music_per_clip_enabled:
+                music = dataclasses.replace(music, duck_gain=video_cut.CLIP_DUCK_GAIN)
             if get_settings().rc4_story_music_enabled:
                 # Step 6 story audit, part 3: the track stops where the approved sound notes say it does.
                 music = dataclasses.replace(music, silent=[
@@ -1066,7 +1068,8 @@ async def _lay_sound(
             run_doc = await _run_doc(runs, ids)
             told = {"silent": _silences(direction_doc, requested, cut_clips), "pieces": rc4_story_music.pieces(
                 direction_doc, run_doc.get("script"), run_doc.get("sceneTimelineOverrides"),
-                [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips])}
+                [r["shot_id"] for r in requested], [video_cut.effective_duration(c) for c in cut_clips],
+                **_per_clip())}
         if vocal and plan:
             from app.core import rc3_vocal_plan
 
@@ -1130,10 +1133,15 @@ async def _lay_sound(
         return {"mixed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
+def _per_clip() -> dict[str, bool]:
+    """Owner review 2026-12-21: the music read per clip (``rc4_music_per_clip_enabled``); {} when off."""
+    return {"clip": True} if get_settings().rc4_music_per_clip_enabled else {}
+
+
 def _silences(direction_doc: dict[str, Any] | None, requested: list[dict[str, Any]],
               cut_clips: list[video_cut.CutClip]) -> list[dict[str, Any]]:
     """Where the approved sound notes say the music stops, in the cut's seconds."""
-    return rc4_story_music.silences(rc4_story_music.notes(direction_doc), [r["shot_id"] for r in requested],
+    return rc4_story_music.silences(rc4_story_music.notes(direction_doc, **_per_clip()), [r["shot_id"] for r in requested],
                                     [video_cut.effective_duration(c) for c in cut_clips])
 
 

@@ -117,6 +117,7 @@ def env(monkeypatch):
         elevenlabs_music_cost_per_min=0.15,
         rc4_music_scene_times_enabled=False,
         rc4_story_music_enabled=False,
+        rc4_music_per_clip_enabled=False,
     )
     e.settings = settings
     monkeypatch.setattr(handler, "get_settings", lambda: settings)
