@@ -1849,7 +1849,10 @@ async def _generate_in(
 
     end_picture: dict[str, Any] | None = None
     hands = rc4_clip_story.reaching_in(direction_doc, shot_id, staged_names) if settings.rc4_end_picture_enabled and story else []
-    if settings.rc4_end_picture_enabled and story and first_frame and rc4_end_picture.needed(direction_doc, shot_id, comes_later, hands):
+    # Owner review of 3-3, 3-4, 3-8 2026-12-20: a long clip is also sent a last picture, so its room is held at both ends.
+    long_clip = settings.rc4_end_picture_long_enabled and rc4_end_picture.is_long(request.get("durationSec"))
+    if settings.rc4_end_picture_enabled and story and first_frame and rc4_end_picture.needed(
+            direction_doc, shot_id, comes_later, hands, long=long_clip):
         # Step 6 story audit: an ending that words alone do not bring about is drawn first and sent as the last frame. Drawn
         # and checked before the render is paid for; one that does not show the approved ending stops the clip here.
         coming = {p["id"] for p in comes_later["people"]}
@@ -1878,7 +1881,7 @@ async def _generate_in(
             raise ClipStopped(rc4_end_picture.WRONG, rc4_end_picture.HELD.format(why="; ".join(end_picture["wrong"])),
                               fields={"endPicture": end_picture})
         sent_prompt = sent_prompt.replace(rc3_binding.FIRST_FRAME_LINE,
-                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.last_frame_line(comes_later, bool(rc4_clip_story.stopped_doors(direction_doc, shot_id)))}", 1)
+                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.last_frame_line(comes_later, bool(rc4_clip_story.stopped_doors(direction_doc, shot_id)), long=long_clip)}", 1)
 
     if story and close_up:
         sent_prompt = rc4_clip_story.shows_only_that(sent_prompt)

@@ -1896,6 +1896,11 @@ class Settings(BaseSettings):
     # the PLACE list that picture was drawn from (what stands where), and that all of it stays while the camera moves.
     # Off: byte-identical.
     rc4_clip_place_drawn_enabled: bool = False
+    # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
+    # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
+    # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:
+    # byte-identical.
+    rc4_end_picture_long_enabled: bool = False
 
 
 @lru_cache

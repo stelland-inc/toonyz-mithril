@@ -40,21 +40,41 @@ REACHING = ("The hand and forearm that have come in from the edge of the picture
             "no other part of {name} shows. What {name} wears covers that arm as far as it covers an arm, in its own colour: {wears}.")
 
 
+# Owner review of clips 3-3, 3-4 and 3-8 (2026-12-20, ``rc4_end_picture_long_enabled``): the room held in every clip sent a
+# last picture and broke in the three longest clips (11, 13 and 15 s), sent none: some way in, the video model jumped and drew
+# the room again from the words (the sink and the window became a plain wall, a door came onto a papered wall). A clip this long
+# also gets a last picture, drawn from its first, so the room is held at both ends.
+LONG_SEC = 10.0
+ROOM_HOLDS = ("The place of the last frame is the place of the first: every wall, window, door and piece of furniture between them "
+              "is the same and stays where it is, also while the camera moves.")
+
+
 def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
-           hands: list[dict[str, Any]] | None = None) -> bool:
+           hands: list[dict[str, Any]] | None = None, long: bool = False) -> bool:
     """Whether this clip gets a last picture: its approved words say how it ends, and somebody comes in or something is taken
     out during it (the picture it opens on cannot say how that looks), a door is stopped, or a dressed arm reaches in from
-    where the camera is (``hands``: ``rc4_clip_story.reaching_in``)."""
+    where the camera is (``hands``: ``rc4_clip_story.reaching_in``), or it is long (``long``: see ``LONG_SEC``)."""
     ending = str(rc3_step4_words.shot_of(direction_doc, shot_id).get("exit_state") or "").strip()
-    return bool(ending) and bool(found["people"] or found["items"] or hands or rc4_clip_story.stopped_doors(direction_doc, shot_id))
+    return bool(ending) and bool(long or found["people"] or found["items"] or hands
+                                 or rc4_clip_story.stopped_doors(direction_doc, shot_id))
 
 
-def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = False) -> str:
+def is_long(duration_sec: Any) -> bool:
+    """Whether a clip of this many seconds is long enough to lose its room without a last picture."""
+    try:
+        return float(duration_sec or 0.0) >= LONG_SEC
+    except (TypeError, ValueError):
+        return False
+
+
+def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = False, long: bool = False) -> str:
     """What the clip is told of its last picture, and that what it shows for the first time was that thing all along: the video
-    model knew a phone from its last frame only, and took another out of the bag (paid test, 2026-12-19)."""
+    model knew a phone from its last frame only, and took another out of the bag (paid test, 2026-12-19). ``long``: that the
+    place is the same at both ends."""
     names = [rc4_clip_story._the(i["name"]) for i in found["items"]]
     said = " and ".join(names)
-    return " ".join([LAST_FRAME_LINE, *([NO_FURTHER] if stopped else []), *([ONE_THING.format(names=said[:1].upper() + said[1:])] if names else []), rc4_clip_story.SOLID])
+    return " ".join([LAST_FRAME_LINE, *([ROOM_HOLDS] if long else []), *([NO_FURTHER] if stopped else []),
+                     *([ONE_THING.format(names=said[:1].upper() + said[1:])] if names else []), rc4_clip_story.SOLID])
 
 
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],

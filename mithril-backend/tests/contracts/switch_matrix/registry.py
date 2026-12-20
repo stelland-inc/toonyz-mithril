@@ -602,6 +602,8 @@ SWITCHES: tuple[S, ...] = (
       needs=("rc3_duration_planner_enabled",)),
     S("rc4_clip_place_drawn_enabled", "C", "Owner review of clips 3-3, 3-4 2026-12-20: a clip that starts from its first picture "
       "is also told the PLACE list that picture was drawn from, and that all of it stays while the camera moves"),
+    S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
+      "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
 )
 
 
@@ -812,4 +814,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Owner review of clips 3-3 and 3-4 2026-12-20: the driven episode's first pictures carry no request of their own
     # with a PLACE list, so its clips are told the same. Off and on: tests/test_rc4_clip_place_drawn.py.
     "rc4_clip_place_drawn_enabled",
+    # Owner review of clips 3-3, 3-4, 3-8 2026-12-20: acts only with rc4_end_picture_enabled, which the episode does not
+    # reach (above). Off and on: tests/test_rc4_end_picture_long.py.
+    "rc4_end_picture_long_enabled",
 })
