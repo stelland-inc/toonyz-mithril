@@ -5,13 +5,24 @@ was (the reason is recorded on the frame)."""
 
 from __future__ import annotations
 
+import copy
 import io
+import json
 import logging
+import math
 import re
+from collections import OrderedDict
 from typing import Any
 
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_step4_words, rc3_world_guide, rc4_background
+from app.core import (
+    rc3_step4_words,
+    rc3_world_guide,
+    rc4_background,
+    rc4_door_in_picture,
+    rc4_shot_agreement,
+    rc4_unseen_face,
+)
 from app.core import rc3_world_model as wm
 from app.core.rc3_handoff_carry import SIDE
 
@@ -60,22 +71,68 @@ def _plan_on() -> bool:
     return get_settings().rc3_place_plan_enabled
 
 
+def as_said(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str) -> dict[str, Any]:
+    """``record`` with how far the shot's own words have its door open (``wm.half_open``); a place nobody planned: as it is."""
+    if not wm.planned(record) or not rc3_step4_words.half_open(rc3_step4_words.shot_of(direction_doc, shot_id)):
+        return record
+    inputs = wm.shot_inputs(direction_doc, shot_id, None)
+    return wm.half_open(record, inputs) if inputs else record
+
+
+_PLANS: OrderedDict[str, dict[str, Any]] = OrderedDict()  # the last plans solved, by all they were solved from
+_PLANS_KEPT = 64
+
+
+def _solved(record: dict[str, Any], inputs: dict[str, Any], aspect: float, previous: dict[str, Any] | None, **how: Any) -> dict[str, Any]:
+    """``wm.shot_plan``, solved once for the same input: one drawing plans its shot, the one before and both neighbours several
+    times over, and a shot with a foot in a door took more than a minute. A copy each time: a caller may change it."""
+    before = {k: (previous or {}).get(k) for k in ("ok", "record", "placed", "axis", "side", "inDoorway", "shotId")}
+    key = json.dumps([id(wm.shot_plan), record, inputs, aspect, before, ((previous or {}).get("camera") or {}).get("room"), how],
+                     sort_keys=True, ensure_ascii=False, default=lambda x: sorted(x) if isinstance(x, set | frozenset) else str(x))
+    if key not in _PLANS:
+        _PLANS[key] = wm.shot_plan(record, inputs, aspect, previous, **how)
+        while len(_PLANS) > _PLANS_KEPT:
+            _PLANS.popitem(last=False)
+    _PLANS.move_to_end(key)
+    return copy.deepcopy(_PLANS[key])
+
+
 def _plan_shot(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: str, aspect: float,
                handoff: dict[str, Any] | None, previous: dict[str, Any] | None,
                back_to: dict[str, Any] | None = None) -> dict[str, Any]:
     inputs = wm.shot_inputs(direction_doc, shot_id, handoff)
     if inputs is None:
         return {"ok": False, "reason": "WORLD_NO_STAGING", "shotId": shot_id}
+    record = as_said(record, direction_doc, shot_id)
     if wm.planned(record):  # owner, 2026-12-19: the picture the approved Direction's own words describe
         shot = rc3_step4_words.shot_of(direction_doc, shot_id)
         inputs = {**inputs, "doors": rc3_step4_words.doors(shot, record, inputs.get("doors") or {}),
                   "named": rc3_step4_words.named(shot, record), **rc3_step4_words.camera_hints(shot)}
+        if names := direction_doc.get(rc4_shot_agreement.SAID_NAMES):
+            people = rc4_shot_agreement.people_of(direction_doc, shot_id, names)
+            inputs["stands"] = rc4_shot_agreement.stands_by(shot, record, people)
+            if above := rc4_unseen_face.cut_above(shot, people):
+                inputs["cutAbove"] = above
+        if rc3_step4_words.touching(shot):
+            inputs["together"] = True
     limit = pitch_limit(inputs)
-    plan = wm.shot_plan(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
+    plan = _solved(record, inputs, aspect, previous, **({"max_down": limit} if limit is not None else {}),
                         **({"back_to": back_to} if back_to else {}))
-    if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot):
+    if plan.get("ok") and wm.planned(record) and rc3_step4_words.touching(shot) and not plan.get("together"):
         plan["guide"] = False  # the sketch stands two people apart who are in each other's arms
+    if plan.get("ok") and wm.planned(record) and _door_in_picture_on():
+        # P3, 2026-12-20: a door the shot is about is in its first picture, so the video model never draws one of its own
+        plan = rc4_door_in_picture.keep_in_view(record, direction_doc, shot_id, plan, lambda ids: _solved(
+            record, {**inputs, "outOfDoorway": ids, "named": {**(inputs.get("named") or {}), **{
+                i: {"side": None, "first": True} for i in ids}}}, aspect, previous,
+            **({"max_down": limit} if limit is not None else {}), **({"back_to": back_to} if back_to else {})))
     return plan
+
+
+def _door_in_picture_on() -> bool:
+    from app.config import get_settings  # noqa: PLC0415
+
+    return get_settings().rc4_door_in_picture_enabled
 
 
 def comes_back_to(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any] | None = None) -> str | None:
@@ -113,6 +170,7 @@ def _in_order(record: dict[str, Any], direction_doc: dict[str, Any], shot_id: st
             record, direction_doc, shot_id, aspect, handoff, previous, camera))
     if plan.get("ok") and _details_on(record):
         # All that really shows through each doorway, for the request's words and the check (``rc4_background``).
+        record = as_said(record, direction_doc, shot_id)
         plan = {**plan, "gaps": rc4_background.gaps(record, plan, aspect)}
         plan["questions"] = wm.asked(record, plan)
     return plan, previous, before
@@ -125,7 +183,7 @@ def _details_on(record: dict[str, Any]) -> bool:
 
 
 def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], plan: dict[str, Any], earlier: str | None,
-                         aspect_ratio: Any) -> list[dict[str, Any]]:
+                         aspect_ratio: Any, shot_id: str | None = None) -> list[dict[str, Any]]:
     """What the check asks about the background thing by thing (``rc4_background.questions``): ``earlier`` is the shot whose
     picture goes to the check beside this one, or None. [] with ``rc4_clip_joins_enabled`` off. Never raises."""
     from app.core import rc3_handoff_carry  # noqa: PLC0415
@@ -135,7 +193,7 @@ def background_questions(direction_doc: dict[str, Any], record: dict[str, Any], 
     try:
         then = plan_only(direction_doc, earlier, record, rc3_handoff_carry.facts_for_shot(
             direction_doc, earlier, first_frame=True), aspect_ratio) if earlier else {}
-        return rc4_background.questions(record, plan, then.get("plan"))
+        return rc4_background.questions(as_said(record, direction_doc, shot_id) if shot_id else record, plan, then.get("plan"))
     except Exception:  # noqa: BLE001 - the picture is drawn and paid for; the check only asks less
         logger.warning("[RC3-WORLD] the background could not be asked about", exc_info=True)
         return []
@@ -170,6 +228,48 @@ def plan_only(direction_doc: dict[str, Any], shot_id: str, record: dict[str, Any
     except Exception as exc:  # noqa: BLE001 - the gate holds a shot it could not plan (WORLD_ERROR, Step 3)
         logger.warning(f"[RC3-WORLD] {shot_id}: planning failed", exc_info=True)
         return {"ok": False, "trace": {"ok": False, "reason": "WORLD_ERROR", "error": f"{type(exc).__name__}: {exc}"}}
+
+
+MOVED_CAMERA, TURNED_CAMERA = 0.3, 6.0  # metres, degrees: a picture taken from farther off than this shows another layout
+
+
+def drawn_as_planned(direction_doc: dict[str, Any], record: dict[str, Any] | None, frame: dict[str, Any] | None, shot_id: str,
+                     aspect_ratio: Any) -> bool:
+    """Whether a neighbouring picture was taken where that shot's camera stands now. A picture from an older plan shows the
+    things of the place elsewhere, and the new one was drawn after it instead of after its own sketch (the meadow's bench,
+    shots 1-2 to 1-4, 2026-12-20). A place nobody planned, another place, or a picture that does not say: as before."""
+    then = (frame or {}).get("worldModel") or {}
+    was = then.get("camera") or {}
+    if not record or not wm.planned(record) or not then.get("ok") or (then.get("record") or {}).get("placeKey") != record.get("placeKey") \
+            or any(was.get(k) is None for k in ("x", "y", "z", "yaw")):
+        return True
+    from app.core import rc3_handoff_carry  # noqa: PLC0415
+
+    plain = {**record, "openings": [{k: v for k, v in o.items() if k != "ajarAngle"} for o in record.get("openings") or []]}
+    made = plan_only(direction_doc, shot_id, plain, rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=True), aspect_ratio)
+    if not made["ok"]:
+        return True
+    if made["plan"].get("guide") and isinstance(then.get("references"), list) and not any(
+            str(r.get("assetId") if isinstance(r, dict) else r).endswith(":guide") for r in then["references"]):
+        return False  # drawn without the sketch it would have now: nothing held its layout to the camera's (shot 1-3)
+    now = made["plan"]["camera"]
+    return (max(abs(now[k] - was[k]) for k in ("x", "y", "z")) <= MOVED_CAMERA
+            and abs((now["yaw"] - was["yaw"] + 180) % 360 - 180) <= TURNED_CAMERA)
+
+
+SAME_FRAMING, SAME_TURN = 1.3, 20.0  # how much wider or tighter, and how many degrees: still about the same picture
+
+
+def framed_alike(plan: dict[str, Any] | None, frame: dict[str, Any] | None) -> bool:
+    """Whether a neighbouring picture may go with a request that has its own layout sketch: only when it was taken about as
+    wide and the same way. Shot 1-4 was sent the close-up before it, and came out as that close-up, with the bench where
+    that one had it, and not as its own wider sketch (2026-12-20). What the neighbour says stays in the text."""
+    now, was = (plan or {}).get("camera") or {}, ((frame or {}).get("worldModel") or {}).get("camera") or {}
+    if not (plan or {}).get("guide") or any(not c.get(k) for c in (now, was) for k in ("distance", "hfov")) or was.get("yaw") is None:
+        return True
+    wide = [c["distance"] * math.tan(math.radians(c["hfov"]) / 2) for c in (now, was)]
+    return (now.get("room") == was.get("room") and max(wide) <= SAME_FRAMING * min(wide)
+            and abs((now["yaw"] - was["yaw"] + 180) % 360 - 180) <= SAME_TURN)
 
 
 async def camera_facts(runs: Any, project_id: str, direction_doc: dict[str, Any], script: dict[str, Any] | None,
@@ -220,6 +320,7 @@ async def prepare(runs: Any, project_id: str, direction_doc: dict[str, Any], sho
         if not plan.get("ok"):
             return {"ok": False, "trace": {"ok": False, "reason": plan.get("reason"), "record": wm._record_id(record),
                                            **({"unplaced": plan["unplaced"]} if plan.get("unplaced") else {})}}
+        record = as_said(record, direction_doc, shot_id)
         refs, inline = await _references(record, plan, references, download, aspect, guide, guide_early,
                                          **({"sources": direction_doc.get("assetSources") or {}}
                                             if wm.planned(record) else {}))
@@ -296,6 +397,11 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         # A planned place: the whole room's picture put its desk and window on this side of the door (S04_SH02, drawn
         # wrong three times of four). What shows of it goes as cuts, and WORLD says what it is made of.
         beyond = None
+        # ... and one cut more than where that picture is sent: the wardrobe behind her had none, and was drawn as a wall
+        # of doors (S03_SH06, 2026-12-20)
+        have = plan["references"]["crops"]
+        plan["references"]["crops"] = have + [c for c in wm.choose_references(record, plan["camera"], plan["view"], aspect, 3)["crops"]
+                                              if c["id"] not in {h["id"] for h in have} | set(plan.get("hiddenBy") or {})][:1]
     if beyond:
         pic = pictures[beyond["pictureId"]]
         ref = pinned(pic)
@@ -313,6 +419,8 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         out += _own_looks(record, plan, references, sources)
     if plan.get("turnedDoors"):
         out = [await _no_wrong_side(record, plan, ref, download, aspect, inline) for ref in out]
+    # Shot 3-1 (2026-12-20): a thing of which a doorway shows the plain end only was drawn as its picture has it.
+    ends = {t["id"] for gap in plan.get("gaps") or [] for t in gap.get("things") or [] if t.get("endOnly")}
     images: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:
         if entered and pictures[crop["pictureId"]].get("room") != entered:
@@ -332,13 +440,15 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         inline[key] = buf.getvalue()
         out.append({"assetId": f"{WORLD_ASSET}{place}:{crop['id']}", "role": "background", "imageRef": key,
                     "name": _face_label(record, plan, crop) if crop.get("face") else
+                            f"the colour and material of the {crop['label']}, and nothing else of it: in this frame only its plain "
+                            "end shows, so nothing this picture shows on it is drawn" if crop["id"] in ends else
                             f"how the {crop['label']} looks, cut from the approved room picture: only its look, never "
                             "its place in this frame", "world": "crop"})
     if guide and plan.get("guide"):
         key = f"{INLINE}{place}/guide/{plan.get('shotId')}.png"
         inline[key] = rc3_world_guide.render(record, plan, _size(aspect))
         entry = {"assetId": f"{WORLD_ASSET}{place}:guide", "role": "background", "imageRef": key,
-                 "name": wm.guide_label(plan.get("guideColours") or {}), "world": "guide"}
+                 "name": wm.guide_label(plan.get("guideColours") or {}, bool(plan.get("together"))), "world": "guide"}
         # The render contract (``guide_early``): after the place's own picture, before the others, which are left out
         # first when the model takes no more; otherwise last, as before.
         out.insert(0 if across else 1, entry) if guide_early or across else out.append(entry)
@@ -470,5 +580,6 @@ def qa_items(items: list[dict[str, Any]] | None, questions: list[dict[str, Any]]
             it.get("kind") == "place" and str(it.get("question")).startswith("Compare the place with the image")) and not (
             it.get("kind") == "identity" and any(str(it.get("question")).startswith(f"Is {who}'s hair the same colour")
                                                  for who in asked))]
+        items = vq.for_what_shows(items)
     base = [{k: v for k, v in it.items() if k != "id"} for it in items]
     return vq._numbered(base + [dict(q) for q in questions])

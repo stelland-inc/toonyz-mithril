@@ -315,6 +315,9 @@ class CutClip:
 
 BED_GAIN = 0.5
 DUCK_GAIN = 0.25
+# Owner review 2026-12-21 (rc4_music_per_clip_enabled): under a line the music was a quarter (-12 dB) and was hardly heard in
+# a scene of dialogue; it steps back to half (-6 dB).
+CLIP_DUCK_GAIN = 0.5
 DUCK_RAMP_SEC = 0.3
 MUTE_RAMP_SEC = 0.5
 FADE_IN_SEC = 1.5
@@ -345,6 +348,8 @@ class MusicBed:
     measured: LoudnormMeasure | None = None
     # Stretches of the cut, in its seconds, where the story says the music stops (rc4_story_music).
     silent: list[tuple[float, float]] = field(default_factory=list)
+    # How far it steps back while someone speaks.
+    duck_gain: float = DUCK_GAIN
 
 
 def parse_loudnorm_json(stderr: str) -> LoudnormMeasure:
@@ -396,6 +401,7 @@ def music_envelope(
     muted: list[bool],
     track_sec: float,
     silent: list[tuple[float, float]] | None = None,
+    duck_gain: float = DUCK_GAIN,
 ) -> str:
     """The bed's gain over output time as one ffmpeg expression in ``t`` (D11).
 
@@ -418,7 +424,7 @@ def music_envelope(
     if duck:
         parts = [_trapezoid(a, b, DUCK_RAMP_SEC) for a, b in _merge_windows(duck) if b > a]
         if parts:
-            gain += f"*(1-{1 - DUCK_GAIN}*{_max_tree(parts)})"
+            gain += f"*(1-{1 - duck_gain}*{_max_tree(parts)})"
     if mute:
         parts = [_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in _merge_windows(mute)]
         gain += f"*(1-{_max_tree(parts)})"
@@ -654,7 +660,8 @@ def _music_chains(
 ) -> tuple[str, str]:
     """The bed chain (``[bed]``) and the mix of ``[mix]`` with it into ``[outa]`` (D11, D12)."""
     total = sum(durations)
-    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec, list(music.silent))
+    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec, list(music.silent),
+                              music.duck_gain)
     bed = (
         f"[{bed_index}:a]aresample=async=1,"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"

@@ -440,6 +440,13 @@ async def _look(record: dict[str, Any], entry: dict[str, Any], backgrounds: dict
         return image, posed.SAME
     own = medium_angle(backgrounds.get(entry["room"]) or {})
     if own and own.get("imageRef"):
+        mine = next((p for p in record.get("pictures") or [] if p["pictureId"] == entry["pictureId"]), None)
+        if mine and mine.get("imageRef") == own["imageRef"]:
+            # Drawn again, the place's main picture is this very one: as the look "from a different camera" it would hand on
+            # the mistakes it is drawn again for (a wardrobe turned the wrong way). The room's other view is another camera.
+            other = next((p["pictureId"] for p in record["pictures"] if p["room"] == entry["room"] and p["pictureId"] != entry["pictureId"]), None)
+            if image := await stored(other):
+                return image, posed.SAME
         return await download_image(own["imageRef"]), posed.SAME
     if entry["look"] and not same and (image := await stored(entry["look"])):
         return image, posed.NEXT
@@ -465,10 +472,15 @@ def request_for(record: dict[str, Any], entry: dict[str, Any], *, style: str, lo
 
 async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dict[str, Any], *, style: str,
                    backgrounds: dict[str, dict[str, Any]], fresh: dict[str, bytes], api_key: str) -> dict[str, Any]:
-    """One picture, drawn again once when it does not follow the layout; the better of the two is kept."""
+    """One picture, drawn again once when it does not follow the layout; the better of the two is kept.
+
+    With ``rc3_room_check_enabled`` a picture that follows it is also looked at against the plan, drawn again once when a
+    thing that matters is wrong in it, told what was wrong; ``check`` says how the kept one stands."""
     from PIL import Image
 
     from app.core import rc3_posed_view as posed
+    from app.core import rc3_room_check
+    from app.services import rc3_room_check as room_check
     from app.services.rc3_background_views import paid_picture
 
     look, kind = await _look(record, entry, backgrounds, fresh)
@@ -478,10 +490,10 @@ async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dic
         images.append(look)
         labels.append(posed.LOOK_LABEL if kind == posed.SAME else posed.NEXT_LABEL)
     best: dict[str, Any] | None = None
-    cost = 0.0
-    for _ in range(2):
+    cost, checks, words = 0.0, room_check.enabled(), made["prompt"]
+    for n in range(2):
         try:
-            image, url, paid = await paid_picture(project_id, uid, made["prompt"], images, labels,
+            image, url, paid = await paid_picture(project_id, uid, words, images, labels,
                                                   core.slug(entry["room"], "place"), entry["view"], api_key)
         except Exception:
             if best is None:
@@ -489,6 +501,16 @@ async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dic
             break  # the first one is there and paid for
         cost += paid
         match = posed.follows(made["guide"], image)
+        if checks:
+            check = rc3_room_check.missed() if match < posed.FOLLOWS else await room_check.look(
+                project_id, uid, record, made["plan"], image, name=f"{core.slug(entry['room'], 'place')}_{entry['view']}_{n + 1}")
+            cost += check["costUsd"]
+            if best is None or rc3_room_check.rank(check, match) > rc3_room_check.rank(best["check"], best["match"]):
+                best = {"image": image, "url": url, "match": match, "check": check}
+            words = made["prompt"] + rc3_room_check.again(check)
+            if match >= posed.FOLLOWS and not rc3_room_check.wrong(check):
+                break
+            continue
         if best is None or match > best["match"]:
             best = {"image": image, "url": url, "match": match}
         if match >= posed.FOLLOWS:
@@ -500,8 +522,28 @@ async def draw_one(project_id: str, uid: str, record: dict[str, Any], entry: dic
             "prompt": made["prompt"], "pose": made["pose"], "size": list(size), "crops": core.crops_of(record, made["plan"], size),
             "doors": posed.doors_drawn(record, made["plan"], best["image"], core.crops_of(record, made["plan"], size)),
             "match": best["match"], "layoutDigest": core.layout_digest(record), "costUsd": round(cost, 4),
+            **({"check": best["check"]} if checks else {}),
             # A picture that missed the camera twice still shows how the room looks, not where things are.
             **({"lookOnly": True, "missed": True, "crops": {}} if best["match"] < posed.FOLLOWS else {})}
+
+
+async def keep_directions(project_id: str, place: str) -> None:
+    """After the pictures: a Direction that was told the same list of a place goes on with its new picture, for nothing
+    (owner decision of 2026-12-20: only the picture changed). Never raises: it is then out of date, as any redraw made it."""
+    from app.core.rc3_zone_views import medium_angle
+
+    try:
+        group = await _group(project_id, place)
+        layout, told = core.layout_digest(group), core.told_digest(group)
+        mine = {p["room"]: p["imageRef"] for p in group.get("pictures") or [] if p["view"] == core.IN and p.get("layoutDigest") == layout}
+        for background in await _runs().list_backgrounds(project_id):
+            key = str(background.get("matchedLocationId"))
+            if key in mine and (medium_angle(background) or {}).get("imageRef") == mine[key]:
+                kept = await _runs().repin_planned_picture(project_id, background, key, told)
+                if kept:
+                    logger.info("[PLACE-PLAN] %s: %s has a new picture of the same list; %s directions go on with it", project_id, key, len(kept))
+    except Exception:  # noqa: BLE001
+        logger.warning("[PLACE-PLAN] %s: the directions were not moved to the new pictures", project_id, exc_info=True)
 
 
 async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> dict[str, Any]:
@@ -547,6 +589,7 @@ async def run_pictures(client: Any, project_id: str, run_id: str, uid: str) -> d
             done += 1
             await note(client, project_id, PICTURES, run_id, {"done": done})
         ended = {"status": DONE, "error": None, "done": done}
+        await keep_directions(project_id, claimed["place"])
     except PlanRefused as err:
         ended = {"status": FAILED, "error": err.code, "done": done}
     except Exception:  # noqa: BLE001 - what was drawn is kept; the page offers the rest again

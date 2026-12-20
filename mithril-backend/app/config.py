@@ -1775,6 +1775,14 @@ class Settings(BaseSettings):
     # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Only that next picture acts for a
     # place without a plan. In no quality profile. Off: nothing is read and every request is byte-identical.
     rc3_place_plan_enabled: bool = False
+    # 2026-12-20, acts with the switch above: a picture of a place is looked at right after it is drawn (one Gemini 4 Neon
+    # call, stage rc3_room_check, app/core/rc3_room_check.py), before a person approves it and every keyframe takes its look
+    # from it. Asked from the place's own plan: each thing there and on its side, its front turned the right way, standing
+    # square to its wall, nothing extra, nobody in it. A thing that matters drawn wrong asks for the one second picture there
+    # already was, told what was wrong; what is left is shown on the place's card. It never blocks and never fails a picture.
+    # The price shown and checked before drawing includes it. In no quality profile. Off: no call, no field, byte-identical
+    # (tests/test_rc3_room_check.py).
+    rc3_room_check_enabled: bool = False
     # --- Steps 6-7 audit · the video as one whole (2026-12-19). Append-only; every switch off by default, in no quality
     # profile, and off sends and writes what it did before. -------------------------------------------------------------
     # Who says each line is told to the video model: only the mouth of a person in the picture moves; a voice-over and
@@ -1848,12 +1856,77 @@ class Settings(BaseSettings):
     # music (with rc3_sound_bed_enabled) and to a track made by hand, which then needs no Gemini call. A Direction without
     # tensions keeps the music it had. Off: byte-identical (tests/test_rc4_story_music.py).
     rc4_story_music_enabled: bool = False
+    # Owner review of the first exported episode (2026-12-21): its music was flat. With rc4_story_music_enabled, every clip
+    # is a part of the music of its own, read from that shot's sound note, beat and purpose with more words (building,
+    # a sudden accent, hushed, shocked, angry, firm, menacing...), and the music is asked to follow the picture instead of
+    # staying sparse and the same; "배경 음악이 전혀 없는" is read as a stop; under a line the track steps back to half
+    # (-6 dB) instead of a quarter. Off: byte-identical (tests/test_rc4_music_per_clip.py).
+    rc4_music_per_clip_enabled: bool = False
     # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
     # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
     # with the approved story; the cut then says which scenes and moments came through and at which second the story
     # breaks. Only on a person's yes to the cost; nothing is made again. Off: the route answers 404 and a cut does not store
     # its timeline (tests/test_rc4_first_viewer.py).
     rc4_first_viewer_enabled: bool = False
+    # Owner review 2026-12-20 (app/core/rc4_mouth_voice.py): every mouth in the picture speaks with its approved voice, on
+    # its own mouth's timing. A re-voice chains the takes of a shot whose lines are all said by visible mouths (two
+    # speakers kept the video model's voices before), a warp past the strict check is still laid within 0.5x-2.0x and
+    # 120 ms early / 200 ms late (it was laid unwarped), and an unwarped line starts where its mouth says it and ends
+    # inside the clip. Off: byte-identical (tests/test_rc4_mouth_voice.py).
+    rc4_mouth_voice_enabled: bool = False
+    # Owner review 2026-12-20 (app/core/clip_checks.py ``keep_span``): the final cut keeps one uncut part of a clip the video
+    # model cut inside, when that part holds every line (or, with none, is most of the clip and its opening). A trim the
+    # person set is never changed. Off: byte-identical (tests/test_rc4_inner_cut_trim.py).
+    rc4_inner_cut_trim_enabled: bool = False
+    # Owner review 2026-12-20: a young child or a pre-teen is never approved with a ready-made voice (all are adults');
+    # the Voice Bible asks for a voice designed for that age first. Off: approved as before.
+    rc4_child_voice_enabled: bool = False
+    # Owner review of clips 3-3, 3-4, 3-5 2026-12-20 (app/core/rc4_clip_review_words.py): the long clip text says each door's
+    # look and size, that it is the only door, that it swings once, that whoever pushes it shut from the side it is pulled
+    # shut from pulls it, and that only the speaker's lips move. Off: byte-identical (tests/test_rc4_clip_review_words.py).
+    rc4_clip_review_words_enabled: bool = False
+    # Owner review of clip 1-2 2026-12-20 (app/core/clip_checks.py, light_jumps): the free clip checks also measure the
+    # picture's brightness and flag a flicker (the light leaves its level and comes back within a moment). Warn-only.
+    # Off: the checks are as before.
+    rc4_light_check_enabled: bool = False
+    # Owner review 2026-12-20 ("suara double", app/core/rc4_own_voice.py): under a re-voiced line the render's own track
+    # is turned down from a little before the first word heard to a little after the last, and wherever it holds a voice
+    # the word times missed (a gasp, a hum). Off: the bed is laid as before.
+    rc4_own_voice_duck_enabled: bool = False
+    # Owner review of clip 3-1 2026-12-20 (app/core/rc3_duration.py, action_before_lines): a dialogue shot's length also
+    # holds what is done in it before its line, or between its lines (Narin opens the door and walks into Eunho, then
+    # speaks): the 4 s clip ran out in the middle of her line. Off: a dialogue shot is timed from its speech alone.
+    rc4_action_time_enabled: bool = False
+    # Owner review of clips 3-3 and 3-4 2026-12-20 ("the camera may move, but the room has to stay the same";
+    # app/core/rc4_clip_story.py, place_drawn): a clip that starts from its first picture is also told, word for word,
+    # the PLACE list that picture was drawn from (what stands where), and that all of it stays while the camera moves.
+    # Off: byte-identical.
+    rc4_clip_place_drawn_enabled: bool = False
+    # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
+    # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
+    # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:
+    # byte-identical.
+    rc4_end_picture_long_enabled: bool = False
+    # Owner review of clip 3-4 2026-12-20 (app/core/rc4_end_picture.py, closer): an edit of the first picture keeps its
+    # framing, so where the approved camera moves closer (다가간다, push in) the last picture was refused for the missing
+    # move every time. Each drawn last picture is then cut closer around what the camera moves to (one small call finds it)
+    # before it is checked. Needs rc4_end_picture_enabled. Off: byte-identical.
+    rc4_end_picture_closer_enabled: bool = False
+    # Owner review of clip 1-2 2026-12-20 (app/core/rc4_clip_review_words.py, backlight): where the approved words name a
+    # backlight (역광), the clip is told it is glare around the person that hides their face, and that only that glare
+    # swells and fades; the whole picture's brightness never flickers. Off: byte-identical.
+    rc4_backlight_words_enabled: bool = False
+    # Owner decision 2026-12-20 (app/core/rc4_auto_remake.py): a finished clip that cuts to another view partway through,
+    # or whose room changes (the frame measurement's IN_CLIP_CUT, or the AI check's cut / place_stays finding), is made
+    # once more by the same job before the chain goes on; the second take is kept and the first stays in its history. A
+    # remake that fails puts the first take back. Costs one more render for such a clip. Off: byte-identical.
+    rc4_auto_remake_enabled: bool = False
+    # Seedance research 2026-12-20: the clip is sent a short single-language text built from the same approved facts.
+    rc4_compact_prompt_enabled: bool = False
+    # P3 of the Seedance research (2026-12-20): a door that moves, is held, or has somebody on each side of it in a shot is in
+    # that shot's first picture: a camera planned in its doorway is planned again where the door shows, the check asks for
+    # it, and the hand of whoever moves it is on its handle where the picture reaches it. Off: plans and checks as before.
+    rc4_door_in_picture_enabled: bool = False
 
 
 @lru_cache

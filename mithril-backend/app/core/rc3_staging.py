@@ -579,7 +579,10 @@ async def stage_scenes(
         beats = rc3_watchers.beats_of({"scenes": [scene]})
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state,
-            timeline=rc3_watchers.staging_timeline(info, seeing.placed_in(scene_id, beats, shots)) if seeing else info,
+            timeline=rc3_watchers.staging_timeline(
+                info, seeing.placed_in(scene_id, beats, shots),
+                {w: seeing.acts_in(scene_id, beats, shots, w) for w in seeing.of(scene_id) if (str(scene_id), w) in seeing.eyes},
+            ) if seeing else info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
             constrained=(build_v4(scene, v4.opening if opens else inherited, last_scene,

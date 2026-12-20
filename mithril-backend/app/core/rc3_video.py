@@ -817,12 +817,20 @@ def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
     return None
 
 
+def _moves_text(edits: Any) -> list[str]:
+    """Mirrored by the page's ``rc3MovementText``."""
+    said = [e["now"] for f in ("acting", "exit_state", "camera_movement") if (e := (edits or {}).get(f))]
+    return ["\n".join(t for x in said for t in (x if isinstance(x, list) else [x]))] if said else []
+
+
 def _frame_texts(storyboard_doc: dict[str, Any]) -> dict[str, str]:
-    """Current frame text per shot ID, in storyboard order (``frame_prompt`` of each frame)."""
+    """Current frame text per shot ID, in storyboard order (``frame_prompt`` of each frame), then a person's words for what
+    happens during the shot, where there are any: a clip's request written before them tells the old movement."""
+    moves = storyboard_doc.get("frameMovement") or {}
     texts: dict[str, str] = {}
     for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
         try:
-            texts[frame["shot_id"]] = frame_prompt(frame)
+            texts[frame["shot_id"]] = "\n\n".join([frame_prompt(frame), *_moves_text(moves.get(frame["shot_id"]))])
         except KeyError:
             continue
     return texts

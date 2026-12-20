@@ -66,6 +66,8 @@ async def _from_the_story(runs: Any, ids: tuple, run: dict[str, Any], shots: lis
                           length_sec: int) -> tuple[dict[str, Any], str, list[str]] | None:
     """Step 6 story audit, part 3: ``(composition plan, its line, its moods)`` of one track over the whole timeline, from
     the approved Direction; None when the page sent no timeline or the Direction has no tensions (the brief is asked)."""
+    # Owner review 2026-12-21 (rc4_music_per_clip_enabled): one part per clip, read with the per-clip words.
+    per_clip = {"clip": True} if get_settings().rc4_music_per_clip_enabled else {}
     ids_in_order, seconds, at = [], [], 0.0
     for shot in shots or []:  # a timeline longer than the longest track is scored as far as the track goes
         if at < length_sec:
@@ -76,11 +78,11 @@ async def _from_the_story(runs: Any, ids: tuple, run: dict[str, Any], shots: lis
         return None
     found = rc4_story_music.pieces(
         await runs.get_direction(*ids[:3]), run.get("script"), run.get("sceneTimelineOverrides"),
-        ids_in_order, seconds, whole=True)
+        ids_in_order, seconds, whole=True, **per_clip)
     if not found:
         return None
     parts = found[0]["parts"]
-    return (rc4_story_music.composition(found[0], length_sec), rc4_story_music.line(parts),
+    return (rc4_story_music.composition(found[0], length_sec, **per_clip), rc4_story_music.line(parts),
             list(dict.fromkeys(mood for part in parts for mood in part["moods"]))[:rc3_music.MAX_MOODS])
 
 

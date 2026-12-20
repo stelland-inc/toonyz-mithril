@@ -43,6 +43,9 @@ _DOORWAY = re.compile(r"문턱(?:에|에서)\s*(?:[가-힣]+\s+){0,2}?(?:서\s*�
 _FLOOR = re.compile(r"(?:바닥|지면)\s*(?:높이|레벨|시점)|\b(?:floor|ground)[- ](?:level|height)\b|\bat the height of the floor\b", re.I)
 _LEAF_FROM = re.compile(r"(?:화면\s*)?(왼쪽|오른쪽)(?:에서)\s*(?:서서히\s*|빠르게\s*)?(?:닫혀|열려)\s*(?:오는|드는|들어오는)\s*(?:현관\s*)?문|"
                         r"\bdoor\b[^.]{0,40}\b(?:clos|swing)(?:ing|es|s) (?:[\w-]+ )?(?:in )?from the (left|right)\b", re.I)
+# "closes from the right toward the left jamb": its free end comes from the right, so the words have its hinges there
+_LEAF_WAY = re.compile(r"문(?:짝)?(?:이|은)\s*(왼쪽|오른쪽)에서\s*(?:왼쪽|오른쪽)\s*(?:문틀|문설주)?(?:을|를|으로|쪽)?[^.。]{0,16}?닫|"
+                       r"\bdoor\b[^.]{0,40}\b(?:clos|swing|sweep)(?:ing|es|s)\b[^.]{0,20}\bfrom (?:the )?(left|right) (?:to|toward|towards) ", re.I)
 _LIT = re.compile(r"^(?:으로|에서|로)?\s*(?:들어온|들어오는|비쳐|비치는|쏟아지는|스며드는)")  # "the light coming from the window": not the window
 # The same in English, where the light comes first: "sunlight coming in through the window".
 _LIT_EN = re.compile(r"\b(?:light|\w*light|sun|glow|glare|rays?|beams?)\b[^.,;]{0,40}?\b(?:from|through|of)\s+(?:the\s+)?(?:[\w-]+\s+){0,2}$", re.I)
@@ -114,6 +117,12 @@ def _names(record: dict[str, Any]) -> list[tuple[str, str]]:
 _SCREEN = re.compile(r"(?:화면|프레임)(?:의)?\s*(왼쪽|오른쪽)|\b(?:on|at) the (left|right)(?: side)? of the (?:frame|screen|picture)\b", re.I)
 
 
+# A side said right before the thing: "오른쪽 느티나무 앞", "오른편의 낡은 벤치". Not the left of somebody ("나린의 왼쪽 침대").
+_BESIDE_KO = re.compile(r"(?<![가-힣]의 )(?<![가-힣])(왼쪽|왼편|좌측|오른쪽|오른편|우측)(?:의|에|에는|에\s*있는)?\s+(?!벽|손|발|팔|어깨|다리|무릎|뺨|볼|귀|눈)"
+                        r"(?:[가-힣]+(?:은|는|인|한|된|진|린|른|큰|운|의)\s+)?$")
+_KO_SIDES = {"왼쪽": "left", "왼편": "left", "좌측": "left", "오른쪽": "right", "오른편": "right", "우측": "right"}
+
+
 def _wall_side(m: re.Match[str]) -> str:
     return {"왼쪽": "left", "오른쪽": "right"}.get(m.group(1) or "", (m.group(2) or "").lower())
 
@@ -138,9 +147,13 @@ def named(shot: dict[str, Any] | None, record: dict[str, Any]) -> dict[str, dict
             rest = rest[:m.start()] + " " * (m.end() - m.start()) + rest[m.end():]
             sides = [x for x in _SCREEN.finditer(part) if x.start() < m.start()]
             side = None
-            if sides and not re.match(r"[^\s]*\s*(?:틈\s*)?너머", part[m.end():]):  # "beyond the door": not where the door is
-                word = (sides[-1].group(1) or sides[-1].group(2) or "").lower()
-                side = {"왼쪽": "left", "오른쪽": "right"}.get(word, word)
+            beside = _BESIDE_KO.search(part[:m.start()])
+            if (sides or beside) and not re.match(r"[^\s]*\s*(?:틈\s*)?너머", part[m.end():]):  # "beyond the door": not where the door is
+                if beside and (not sides or beside.start() >= sides[-1].end()):  # the nearer of two sides is the thing's
+                    side = _KO_SIDES[beside.group(1)]
+                else:
+                    word = (sides[-1].group(1) or sides[-1].group(2) or "").lower()
+                    side = {"왼쪽": "left", "오른쪽": "right"}.get(word, word)
             if not side and walls and (wall := list(_WALL.finditer(part[:m.start()]))):
                 side = _wall_side(wall[-1])
             known = out.setdefault(key, {"side": None, "first": first and not _LIT.match(part[m.end():])})
@@ -190,6 +203,14 @@ def doors(shot: dict[str, Any] | None, record: dict[str, Any], staged: dict[str,
     return staged
 
 
+_HALF_OPEN = re.compile(r"(?:반쯤|절반(?:쯤|정도)?|반만|반 정도)\s*(?:만\s*)?(?:열|벌어)|\bhalf(?:[- ]|way )open(?:ed)?\b|\bopen(?:ed)? half(?:way)?\b", re.I)
+
+
+def half_open(shot: dict[str, Any] | None) -> bool:
+    """Whether the first picture's words have a door half open: more than the narrow gap staging's "ajar" stands for."""
+    return bool(_HALF_OPEN.search(str((shot or {}).get("entry_state") or "")))
+
+
 def camera_hints(shot: dict[str, Any] | None) -> dict[str, Any]:
     """What the words say of where the camera and the people stand that no staging field holds, for the solver: ``doorway``
     (someone stands in, or steps over, the threshold in the first picture), ``floor`` (the camera is at floor height) and
@@ -200,6 +221,14 @@ def camera_hints(shot: dict[str, Any] | None) -> dict[str, Any]:
     return {**({"doorway": True} if _DOORWAY.search(entry) else {}), **({"floor": True} if _FLOOR.search(words) else {}),
             **({"leafFrom": {"왼쪽": "left", "오른쪽": "right"}.get(leaf.group(1) or leaf.group(2), (leaf.group(2) or "").lower())}
                if leaf else {})}
+
+
+def leaf_side(shot: dict[str, Any] | None) -> str | None:
+    """The side of the picture the words have a closing door's leaf come from: the side its hinges would be on."""
+    words = _text(shot or {})
+    m = _LEAF_FROM.search(words) or _LEAF_WAY.search(words)
+    said = next((g for g in m.groups() if g), "") if m else ""
+    return {"왼쪽": "left", "오른쪽": "right"}.get(said, said.lower()) or None
 
 
 def both_faces(shot: dict[str, Any] | None) -> bool:

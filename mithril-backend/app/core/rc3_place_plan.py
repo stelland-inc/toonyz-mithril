@@ -24,7 +24,7 @@ import json
 import re
 from typing import Any
 
-from app.core import english_quotes
+from app.core import english_quotes, rc3_room_check
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_world_model as wm
 
@@ -1128,6 +1128,16 @@ def hinges_to_turn(record: dict[str, Any]) -> list[str]:
     return sorted(door for door, agrees in said.items() if agrees == {False} and door not in mine)
 
 
+def told_digest(record: dict[str, Any]) -> str:
+    """Everything of a place's record a Direction can be told: the rooms, doorways and things with their names in both
+    languages, where they stand and how they look; not who decided them, and no picture. Equal before and after a picture
+    is drawn again, so it says whether a Direction would read the same place today."""
+    def told(entries: Any) -> list[dict[str, Any]]:
+        return [{k: v for k, v in e.items() if k != "source"} for e in entries or []]
+
+    return digest([told(record.get("rooms")), told(record.get("openings")), told(record.get("objects")), told(record.get("zones"))])
+
+
 def as_pictured(record: dict[str, Any], *, cast: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The record with those doors turned, its pictures still its own: nothing in them moved but the plan's side."""
     doors = hinges_to_turn(record)
@@ -1222,7 +1232,9 @@ def summary(record: dict[str, Any]) -> list[dict[str, Any]]:
             pic = pictures.get(f"{key}:{view}")
             shown.append({"view": view, "imageRef": (pic or {}).get("imageRef"),
                           "outOfDate": bool(pic) and pic.get("layoutDigest") != now,
-                          "match": (pic or {}).get("match")})
+                          "match": (pic or {}).get("match"),
+                          # how it stands against the list (``rc3_room_check``), of a picture that was looked at
+                          **({"check": check} if (check := rc3_room_check.for_page((pic or {}).get("check"))) else {})})
         out.append({
             "place": key, "workedOut": bool(room.get("workedOut")), "label": label(room), **room["source"],
             "things": [{"id": o["objectId"], "label": label(o), "look": o["look"], "where": _where(record, key, o),

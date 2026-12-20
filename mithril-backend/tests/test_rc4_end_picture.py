@@ -13,6 +13,7 @@ from PIL import Image
 from app.core import rc3_binding, rc3_video
 from app.core import rc3_world_model as wm
 from app.core import rc4_clip_story as cs
+from app.core import rc4_close_look
 from app.core import rc4_end_picture as ep
 from app.services import video_frames
 from app.workers.handlers import rc3_clip_generation as clip_handler
@@ -296,3 +297,67 @@ async def test_off_the_clip_is_sent_its_first_picture_only(monkeypatch):
     request = clip_tests.FakeSeedance.instances[-1].submits[0][0]
     assert request.image_end_url is None and ep.LAST_FRAME_LINE not in request.prompt
     assert "endPicture" not in state.runs.clips["SH2"]
+
+
+def test_a_dressed_arm_that_reaches_in_is_drawn_first_in_its_sleeve():
+    """2026-12-20, shot 1-4: told of the sleeve in words only, the clip drew a bare arm."""
+    nobody = {"people": [], "items": []}
+    d = doc(shot(exit_state=ENDS, camera_movement="앞으로 빠르게 다가간다."))
+    hands = [{"id": "P9", "name": "Mina", "hand": True, "wears": "a red wool coat"}]
+    assert ep.needed(d, "SH1", nobody, hands) and not ep.needed(d, "SH1", nobody, [])
+    text = ep.prompt(d, "SH1", names=EN, said=KO, found=nobody, beyond={}, doors=[], look=None, hands=hands)
+    assert "are Mina's" in text and "a red wool coat" in text
+    asked = ep.questions(d, "SH1", nobody, {}, [], None, hands)
+    assert [q["kind"] for q in asked] == ["end_ending", "end_place", "end_sleeve"] and "a red wool coat" in asked[-1]["question"]
+    assert "앞으로 빠르게 다가간다." in asked[1]["question"]
+    assert "approved move" not in ep.questions(doc(shot(exit_state=ENDS, camera_movement="")), "SH1", nobody, {}, [])[1]["question"]
+
+
+def test_the_two_looks_at_a_stopped_door_ask_for_the_same_thing(monkeypatch):
+    """2026-12-20, shot 3-5: the one refused a shoe over the door, the other a shoe beside it, so no picture could pass."""
+    monkeypatch.setattr(cs, "stopped_doors", lambda doc, shot_id: ["door"])
+    d = doc(shot(acting=HAND, exit_state=ENDS))
+    found, door = cs.later(d, "SH1", KO, EN), f"Iron Door: it hangs on its left edge; {cs.NEVER_SHUT}: a gap is open."
+    (must,) = ep.must_be(d, "SH1", [door])
+    asked = ep.questions(d, "SH1", found, {}, [door])[0]
+    assert asked["kind"] == "end_ending" and must in asked["question"] and "is a yes" in asked["question"]
+    assert f"{must}. {ep.MEETS}." in ep.prompt(d, "SH1", names=EN, said=KO, found=found, beyond={}, doors=[door], look=None)
+    assert ep.MEETS not in ep.questions(d, "SH1", found, {}, [])[0]["question"]
+
+
+def test_who_stops_a_door_from_beyond_pushes_through_the_gap_at_the_last_moment(monkeypatch):
+    """2026-12-20, shot 3-5: his shoe lay along the door and over its corner; then the door shut and opened again before the foot
+    was there; then the foot stood in the way from the start and the door stopped half open."""
+    monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
+    side = {"P2": {"door": "iron door", "there": "stairwell", "here": "kitchen"}}
+    how, when = cs.stops_from_beyond({}, "SH1", side, EN)
+    assert "Doyun stops the iron door from beyond it" in how and "straight toward the camera" in how and "never points sideways" in how
+    assert "stands back where the first picture shows them" in when and "Only then, before it can shut" in when and "never opens again" in when
+    assert cs.stops_from_beyond({}, "SH1", {}, EN) == []  # on the camera's side, or not known: nothing is said
+    assert cs.stops_from_beyond({}, "SH1", side, {}) == []
+    found = {"people": [], "items": []}
+    drawn = ep.prompt(doc(shot(exit_state=ENDS)), "SH1", names=EN, said=KO, found=found, beyond=side, doors=[how, when], look=None)
+    assert how in drawn and when not in drawn  # one still picture: what came first is nothing it shows
+    asked = {q["kind"]: q for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", found, side, [how, when])}
+    assert list(asked) == ["stopped_late", "only_touch", "ending"] and "Doyun's feet and hands still back" in asked["stopped_late"]["question"]
+
+
+def test_a_door_that_is_not_shut_slants_and_stays_one_leaf():
+    """2026-12-20, shot 3-5: the last picture laid the stopped door flat in its frame at half its width; the clip then split it in two."""
+    line = ("Iron door: it hangs on its left edge, as the first picture shows it, and opens {}; it turns only there; " + cs.ONE_LEAF
+            + f"; {cs.NEVER_SHUT}: a gap is open.")
+    away, near = line.format("away from the camera"), line.format("toward the camera")
+    assert "so it is a little higher in the picture" in rc4_close_look.stopped([away], True)[0] and "never lies flat" in rc4_close_look.stopped([away], True)[0]
+    assert "so it is a little lower in the picture" in rc4_close_look.stopped([near], True)[0]
+    assert "one flat leaf" not in rc4_close_look.stopped([f"Glass sliding door: {cs.NEVER_SHUT}: a gap is open."], True)[0]  # turns on nothing
+    asked = [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [away])]
+    assert "hardly wider than what stops it" in rc4_close_look.stopped([away], True)[0]
+    assert "one_leaf" in asked and "door_shut" in asked
+
+
+def test_a_covered_corner_is_left_to_the_close_look_a_wrong_slant_is_not(monkeypatch):
+    monkeypatch.setattr(cs, "stopped_doors", lambda doc, shot_id: ["door"])
+    door = f"Iron door: it hangs on its left edge and opens away from the camera; {cs.NEVER_SHUT}: a gap is open."
+    ask = lambda close: ep.questions(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [door], close=close)[0]["question"]  # noqa: E731
+    assert "That alone is never a no" in ask(True) and "higher in the picture" in ask(True) and "the corner itself shows whole" not in ask(True)
+    assert "That alone is never a no" not in ask(False) and "the corner itself shows whole" in ask(False)  # nobody looks closer: asked here

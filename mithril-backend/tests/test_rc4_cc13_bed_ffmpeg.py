@@ -100,7 +100,7 @@ def test_the_render_s_own_track_is_ducked_under_the_voice_and_restored_between_l
     tmp_path, raw, voiced = clips
     line = [{"beatId": "B1", "startSec": VOICE[0], "endSec": VOICE[1]}]
     out, mark = _lay(tmp_path, raw, voiced, line, own=line)
-    assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [list(VOICE)]
+    assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [{"startSec": VOICE[0], "endSec": VOICE[1]}]
     before, after = _samples(raw), _samples(out)
     voice_in = _samples(voiced)
     fade = core.DUCK_FADE_SEC
@@ -122,7 +122,7 @@ def test_the_render_s_own_track_is_ducked_under_the_voice_and_restored_between_l
 def test_no_timing_ducks_the_whole_clip(clips):
     tmp_path, raw, voiced = clips
     out, mark = _lay(tmp_path, raw, voiced, [])
-    assert mark["bed"]["windows"] == [[0.0, LENGTH]]
+    assert mark["bed"]["windows"] == [{"startSec": 0.0, "endSec": LENGTH}]
     before, after = _samples(raw), _samples(out)
     # The mono render's own track is ducked by DUCK_GAIN exactly: no other level change on the way to stereo.
     for start, end in ((0.3, 0.9), (2.5, 3.5)):
@@ -146,7 +146,7 @@ def test_a_48k_stereo_render_under_a_mono_voice_from_the_first_moment(tmp_path):
     _clip(voiced, f"0.3*sin(2*PI*{VOICE_HZ}*t)*between(t,0.05,1.0)", rate=22050)
     line = [{"startSec": 0.05, "endSec": 1.0}]
     out, mark = _lay(tmp_path, raw, voiced, line, own=line)
-    assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [[0.05, 1.0]]
+    assert mark["bed"]["kind"] == core.BED_DUCKED and mark["bed"]["windows"] == [{"startSec": 0.05, "endSec": 1.0}]
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
                             "stream=sample_rate,channels", "-of", "csv=p=0", out], check=True, capture_output=True,
                            text=True).stdout.strip()

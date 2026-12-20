@@ -1057,6 +1057,24 @@ describe('StoryboardSection frame editing (#997)', () => {
     await waitFor(() => expect(screen.queryByText(t('rc3_storyboard_edit_save'))).toBeNull());
   });
 
+  it("shows what happens during the shot and saves only the part that was changed, where the card has the Direction's words", async () => {
+    const shots = (direction.direction as { shots: object[] }).shots;
+    const moving = { ...direction, direction: { shots: [{ ...shots[0], exit_state: 'SHE SITS', camera_movement: 'STILL',
+      acting: [{ actor_ref: 'P1', beat_id: 'B1', instruction: 'GRIPS' }, { actor_ref: 'P1', beat_id: 'B1', instruction: 'LOOKS' }] }, shots[1]] } } as unknown as Rc3Direction;
+    show([editable({ frameWords: 'direction' })], [frame('SH1', 0), frame('SH2', 1)]);
+    render(
+      <LanguageProvider>
+        <StoryboardSection projectId="p1" run={run} direction={moving} approver={{ id: 'u1', name: 'PD Kim' }} />
+      </LanguageProvider>
+    );
+    expect(screen.getByTestId('movement-SH1').textContent).toContain('GRIPS');
+    expect(screen.queryByTestId('movement-SH2')).toBeNull();
+    fireEvent.click(editButtonOf('SH1') as HTMLElement);
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('rc4_frame_movement_acting')} 1`)), { target: { value: 'REACHES' } });
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_save')));
+    await waitFor(() => expect(mockEditSave).toHaveBeenCalledWith('SH1', { acting: ['REACHES', 'LOOKS'] }, undefined));
+  });
+
   it('shows the check codes under the frame and the conflict notice', () => {
     mockEditErrors.codes = ['empty_text', 'SOME_CHECK_CODE'];
     mockEditErrors.shotId = 'SH1';

@@ -5,6 +5,7 @@ import base64
 import copy
 import difflib
 import hashlib
+import functools
 import json
 import logging
 import math
@@ -7209,6 +7210,7 @@ class Rc3RunService:
         binding: dict | None = None,
         shot_directions: dict[str, str] | None = None,
         fact_stamps: dict[str, dict] | None = None,
+        movement: dict[str, dict] | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
 
@@ -7223,6 +7225,9 @@ class Rc3RunService:
         ``fact_stamps`` (Slice 6, ``reset=resync``): shot IDs to the fact gate entry 05's words were
         checked against now (``rc4_fact_sync.restamped``), merged into ``factGate.shots`` in the
         same write. None: ``factGate`` is left alone.
+
+        ``movement``: every edit of what happens during the shots, as it is now (``rc4_frame_words.MOVEMENT``; empty:
+        none are left). It is outside ``storyboard`` and inside ``new_digest``. None: the field is left alone.
 
         ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
         the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
@@ -7315,6 +7320,8 @@ class Rc3RunService:
                     fields["modelStoryboard"] = doc.get("storyboard")
             if shot_directions and isinstance(doc.get("shotDirections"), dict):
                 fields["shotDirections"] = {**doc["shotDirections"], **shot_directions}
+            if movement is not None:
+                fields["frameMovement"] = movement or firestore.DELETE_FIELD
             if fact_stamps:
                 gate_record = doc.get("factGate") if isinstance(doc.get("factGate"), dict) else {}
                 shots = gate_record.get("shots") if isinstance(gate_record.get("shots"), dict) else {}
@@ -9693,6 +9700,20 @@ class Rc3RunService:
             return True
 
         return await _txn(self.db.transaction())
+
+    async def repin_planned_picture(self, project_id: str, background: dict, place: str, digest: str) -> list[str]:
+        """The place plan: every direction that was told exactly this list of ``place`` goes on with the place's new
+        picture (``rc3_direction.repinned``), each in its own transaction. Returns the directions changed."""
+        from app.core import rc3_direction
+
+        at, changed = datetime.now(timezone.utc).isoformat(), []
+        runs = self.db.collection("projects").document(project_id).collection("rc3Runs")
+        for run_id in [doc.id async for doc in runs.select([]).stream()]:
+            for direction in await self.list_directions(project_id, run_id):
+                decide = functools.partial(rc3_direction.repinned, background=background, place=place, digest=digest, at=at)
+                if decide(direction) and await self.transact_direction(project_id, run_id, direction["id"], decide):
+                    changed.append(direction["id"])
+        return changed
 
     async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
         """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one

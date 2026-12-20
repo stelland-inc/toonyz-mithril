@@ -233,6 +233,17 @@ def test_the_floor_camera_is_told_in_words_too():
     assert "The camera is at floor height" in made and "high angle" not in made
 
 
+def test_a_floor_cameras_close_up_ends_below_the_handle():
+    from app.core import rc3_frame_prompt as fp
+
+    door = {"label": "Front Door", "span": [[1.0, 0.0], [2.0, 0.0]]}
+    low = {"camera": {"x": 1.5, "y": 0.8, "z": 0.12, "hfov": 50.0, "pitch": 0.0}}
+    said = fp._low_frame({}, low, door)
+    assert "30 cm" in said and "Front Door" in said and "shoes" in said
+    assert fp._low_frame({}, {"camera": {**low["camera"], "y": 3.5}}, door) == ""  # from far off the door shows higher up
+    assert fp._low_frame({}, low, {"label": "Window"}) == ""
+
+
 def test_a_wider_lens_shows_what_the_words_name_and_never_loses_the_person():
     from tests.test_rc3_place_plan import HOME, world
 
@@ -374,3 +385,14 @@ def test_a_low_camera_beside_a_counter_is_lifted_over_it():
     counter = {"objectId": "counter", "label": "Counter", "room": cam["room"], "box": box, "z": [0.0, 0.85], "category": "furniture"}
     moved = wm.shot_plan({**record, "objects": [*record["objects"], counter]}, inputs)["camera"]
     assert wm.in_a_thing({"objects": [counter]}, (moved["x"], moved["y"], moved["z"])) is None and moved["pitch"] > 0
+
+
+# --- a side said right before the thing (2026-12-20) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("words,side", [
+    ("오른쪽 침대 옆에 미나가 서 있다.", "right"), ("오른편 침대 앞 역광 속에서 실루엣이 흔들린다.", "right"),
+    ("왼편 침대가 어둡게 잠긴다.", "left"), ("오른쪽 벽의 침대가 보인다.", None), ("침대가 보인다.", None),
+])
+def test_a_side_right_before_the_thing_is_its_side(words, side):
+    assert names(composition=words)["bed"]["side"] == side

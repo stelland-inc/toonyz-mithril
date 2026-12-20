@@ -105,6 +105,7 @@ from app.prompts.rc4_narrative_analysis import (
 )
 from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.prompts.rc4_close_look import ACTIVE_RC4_CLOSE_LOOK_FIND_PROMPT, ACTIVE_RC4_CLOSE_LOOK_PROMPT
+from app.prompts.rc4_end_picture import ACTIVE_RC4_END_PICTURE_AIM_PROMPT
 from app.prompts.rc4_first_viewer import (
     ACTIVE_RC4_FIRST_VIEWER_COMPARE_PROMPT,
     ACTIVE_RC4_FIRST_VIEWER_WATCH_PROMPT,
@@ -112,6 +113,7 @@ from app.prompts.rc4_first_viewer import (
 from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
 from app.prompts.rc3_character_cards import ACTIVE_RC3_CHARACTER_CARDS_PROMPT
 from app.prompts.rc3_place_plan import ACTIVE_RC3_PLACE_PLAN_PROMPT
+from app.prompts.rc3_room_check import ACTIVE_RC3_ROOM_CHECK_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
 from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
@@ -220,12 +222,16 @@ _BASE_TEMPLATES: list[PromptTemplate] = [
     # Owner decision 2026-12-19: Step 3's character cards filled from the story, only after the person confirmed the cost.
     ACTIVE_RC3_CHARACTER_CARDS_PROMPT,
     ACTIVE_RC3_PLACE_PLAN_PROMPT,
+    # 2026-12-20: a drawn picture of a place looked at against its plan (rc3_room_check_enabled, off).
+    ACTIVE_RC3_ROOM_CHECK_PROMPT,
     # Step 6 story audit (2026-12-19): the first viewer of a finished cut, only after the person confirmed the cost.
     ACTIVE_RC4_FIRST_VIEWER_WATCH_PROMPT,
     ACTIVE_RC4_FIRST_VIEWER_COMPARE_PROMPT,
     # The same audit: the hands and the spots where things meet, looked at enlarged (rc4_close_look_enabled, off).
     ACTIVE_RC4_CLOSE_LOOK_FIND_PROMPT,
     ACTIVE_RC4_CLOSE_LOOK_PROMPT,
+    # Owner review of clip 3-4 2026-12-20: what a camera that moves closer ends on (rc4_end_picture_closer_enabled, off).
+    ACTIVE_RC4_END_PICTURE_AIM_PROMPT,
     ACTIVE_RC3_DIRECTION_PROMPT,
     ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
     ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,

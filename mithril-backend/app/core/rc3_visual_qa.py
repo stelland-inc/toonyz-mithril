@@ -87,6 +87,60 @@ def for_a_detail(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | N
     return _numbered(out) if items else items
 
 
+HAIR_IN_VIEW_ONLY = " (judge only the hair that is in view: from behind no fringe shows)"
+IF_SEEN = " (unsure if what tells it is not in view)"
+_SOMEBODY = re.compile(r"^(?:Is|Does) (.+?)(?:'s | (?:wearing|on the|visible|holding|show|in |inside |looking|facing))")
+
+
+def for_what_shows(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The checklist of a planned place's picture asked only of what its frame shows (2026-12-20: every waist-up picture of the
+    demo was a "fail" for shoes, a fringe or a door outside it, and nobody could see the two that were wrong). Where the approved
+    record says somebody's outfit, the words once read off their sheet do not ask about it again (sneakers were "strap shoes").
+    And who must not be there is told from somebody here with the same name in theirs ("Narin", "Young Narin")."""
+    told = [str(it.get("question") or "") for it in items or []]
+    names = {m.group(1) for q in told if (m := _SOMEBODY.match(q))}
+    dressed = {q[3:].split(" wearing this: ")[0] for it, q in zip(items or [], told, strict=True) if it.get("kind") == "record_outfit" and " wearing this: " in q}
+    out = []
+    for it, question in zip(items or [], told, strict=True):
+        it, kind = {k: v for k, v in it.items() if k != "id"}, it.get("kind")
+        add = ""
+        if kind == "identity" and " wearing the costume from " in question and question[3:].split(" wearing the costume from ")[0] in dressed:
+            continue
+        if kind in ("outfit", "record_outfit") or (kind == "identity" and "wearing the costume" in question):
+            add = IN_VIEW_ONLY
+        elif kind == "record_hair" or (kind == "identity" and "'s hair " in question):
+            add = HAIR_IN_VIEW_ONLY
+        elif kind in ("opening", "side"):
+            add, it["unsure_ok"] = IF_SEEN, True
+        elif kind == "absent" and (like := sorted(n for n in names if n != (who := question[3:].removesuffix(" visible?")) and re.search(
+                rf"\b{re.escape(who)}\b", n))):
+            add = f" ({' and '.join(like)} {'is' if len(like) == 1 else 'are'} somebody else and may be there)"
+        if add and add not in question and "(unsure if" not in question:
+            it["question"] = question[:-1] + add + "?" if question.endswith("?") else question + add
+        out.append(it)
+    return _numbered(out) if items else items
+
+
+def with_effect_marks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist of a planned place's picture with the comic's drawn effects asked about too (owner, 2026-12-20: never in
+    a picture a clip opens on; the request says so, ``rc3_frame_prompt.NO_EFFECT_MARKS``). Last, so no other question moves."""
+    return [*items, {"id": f"q{len(items) + 1}", **_item(
+        "effects", HARD, "Is any comic effect mark drawn in: shake or vibration lines beside a thing, speed, impact or focus lines, or a "
+        "symbol for a feeling or a sound (an anger mark, a floating sweat drop, music notes)? Light, rays, smoke, water, tears, sparks and "
+        "power that are part of the scene are not such marks.", "no",
+        "redraw without the drawn effect marks; the thing itself stays as it is")}]
+
+
+def with_natural(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist with one plain look as a viewer (owner, 2026-12-20: what the script leaves open must come out natural; a
+    woman slept calmly with a phone held up in her hand, and every question about the words was answered yes). A note only."""
+    return [*items, {"id": f"q{len(items) + 1}", **_item(
+        "natural", SOFT, "Look at it as a viewer who knows no script: is anything in how a person lies, sits, stands, reaches or holds something "
+        "plainly odd for a real person in that moment (asleep and calm with a thing held up in the air, a thing held the wrong way round, a body "
+        "that could not stay up like that)? A strong feeling, a chase, a fight, a dream or magic is not odd by itself. Say what is odd.", "no",
+        "redraw with the pose a real person would have in that moment")}]
+
+
 def _people(count: int) -> str:
     return "1 person" if count == 1 else f"{count} people"
 
@@ -1062,8 +1116,9 @@ KIND_IMPACT: dict[str, tuple[str, str]] = {
     "lasting_place": (STORY, MAJOR), "ability": (STORY, MAJOR), "mouth": (STORY, MAJOR), "edge": (STORY, MAJOR),
     "story": (STORY, MAJOR), "record_outfit": (STORY, MAJOR), "record_marks": (STORY, MAJOR),
     "record_face_hidden": (STORY, MAJOR),
-    # the picture itself: lettering drawn in, a clip that cuts
-    "text": (PICTURE, MAJOR), "cut": (PICTURE, MAJOR),
+    # the picture itself: lettering or a comic's effect marks drawn in, a clip that cuts
+    "text": (PICTURE, MAJOR), "cut": (PICTURE, MAJOR), "effects": (PICTURE, MAJOR),
+    "natural": (PICTURE, MAJOR),
 }
 # A kind no table knows is a story problem of unknown weight: major, never minor (a wrong picture is never "fine").
 UNKNOWN_IMPACT = (STORY, MAJOR)

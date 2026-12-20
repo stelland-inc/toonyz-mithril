@@ -19,7 +19,7 @@ HANDS = ("HANDS: a hand that shows is a whole natural hand, a thumb and four fin
 NAMED = "a hand these approved words name is that very hand, left or right, of that person: “{words}”"
 NAMED_LATER = "this comes later in the shot; where the picture already shows it, it is with the hand these approved words name: “{words}”"
 EDGE = ("the free edge of {door} runs straight and unbroken down to its bottom corner, the corner itself shows whole, and what stops {door} "
-        "stands wholly beside that edge, in the gap, with no part of it over the door")
+        "stands wholly beside that edge, in the gap, with no part of it over the door, and touches that edge: no room is left between them")
 _AS = {
     "hand": "Draw this hand anew as a whole natural hand in the same place doing the same thing: a thumb and four slim fingers of natural length, "
             "each with its joints; where it grips something, the fingers go round it and lie flat on the near side, each ending in a tip with its nail.",
@@ -39,7 +39,8 @@ def stopped(doors: list[str], blocked: bool) -> list[str]:
     """What must be so of a door somebody stops (``doors``: the clip's door lines; ``blocked``: somebody stops one in this shot)."""
     if not blocked:
         return []
-    return [EDGE.format(door=rc4_clip_story._the(line.split(":")[0])) for line in doors if rc4_clip_story.NEVER_SHUT in line]
+    return ["; ".join(x for x in (EDGE.format(door=rc4_clip_story._the(line.split(":")[0])), rc4_clip_story.slants(line)) if x)
+            for line in doors if rc4_clip_story.NEVER_SHUT in line]
 
 
 def hands_named(direction_doc: dict[str, Any] | None, shot_id: str, last: bool = False) -> list[str]:
@@ -124,7 +125,7 @@ def mend_prompt(found: list[dict[str, Any]], must: list[str]) -> str:
         "the camera, the framing, the people, their faces, hair and clothes, the place, the light, the colours and the drawing style.",
         "PUT THIS RIGHT:", *(f"- {p['fix']}" for p in found),
         *(f"It must be so: {m}." for m in must), rc4_clip_story.SOLID,
-        "One single picture: no second panel, no arrow, no lettering that was not there."])
+        "One single picture: no second panel, no arrow, no shake or speed lines, no lettering that was not there."])
 
 
 def with_findings(checked: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any]:

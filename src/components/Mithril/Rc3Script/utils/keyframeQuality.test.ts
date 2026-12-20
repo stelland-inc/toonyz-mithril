@@ -70,6 +70,17 @@ describe("keyframeQuality", () => {
     expect(visual.reasons[0].kind).toBe("not_checked");
   });
 
+  it("counts a comic's drawn effects as a fault of the picture itself", () => {
+    const f = frame({
+      visualQa: plan({
+        level: "hard",
+        findings: [{ id: "q2", kind: "effects", severity: "hard", question: "Is any comic effect mark drawn in?", expected: "no", seen: "shake lines beside the phone", correction: "" }],
+      }),
+    });
+    expect(statusOf(f, "visual").status).toBe("fail");
+    expect(statusOf(f, "character").status).toBe("pass");
+  });
+
   it("fails a person whose hair is wrong even where the plan check calls it soft", () => {
     // The real failure: the plan check listed the wrong hair as a soft note and the card read "passed".
     const f = frame({

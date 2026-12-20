@@ -23,6 +23,7 @@ from typing import Any
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_shot_spec, rc3_step4_words, rc4_background, rc4_start_state
 from app.core import rc3_world_model as wm
+from app.core.rc3_handoff_carry import AJAR_GLOSS
 
 VERSION = "frame-prompt-v3"  # v2: what happens is said in the approved Direction's own words
 MOST_WORDS = 480  # a request longer than this, the Direction's own words apart, is said to be long (``conflicts``)
@@ -106,8 +107,11 @@ def as_drawn(direction_doc: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def on_a_detail(spec: dict[str, Any] | None) -> bool:
-    """An extreme close-up of something that is no person in frame (a shoe in a door): no face, so no expression."""
+    """An extreme close-up of something that is no person in frame (a shoe in a door): no face, so no expression. A close-up
+    too, where the approved words have it on such a thing and name no face (``rc4_shot_agreement.DETAIL``)."""
     f = (spec or {}).get("framing") or {}
+    if f.get("detail") is True:
+        return True
     toward = str(f.get("toward") or "")
     cast = (spec or {}).get("visibleCast") or []
     return str(f.get("size") or "").upper() == "ECU" and bool(toward) and not any(
@@ -120,6 +124,12 @@ def outfit_seen(outfit: str, size: str) -> str:
         return outfit.strip().rstrip(".")
     parts = [p.strip().rstrip(".") for p in _OUTFIT_SPLIT.split(outfit) if p and p.strip(" .")]
     return ", ".join(p for p in parts if not _LEGS.search(p))
+
+
+def worn_low(outfit: str) -> str:
+    """The outfit's parts a floor camera's close-up shows; all of it when it names none of them."""
+    low = [p.strip().rstrip(".") for p in _OUTFIT_SPLIT.split(outfit) if p and _LEGS.search(p)]
+    return ", ".join(low) or outfit
 
 
 def turned(person: dict[str, Any], at: tuple[float, float] | None, camera: dict[str, Any], close: bool = False) -> str | None:
@@ -143,6 +153,13 @@ def turned(person: dict[str, Any], at: tuple[float, float] | None, camera: dict[
     if close:  # a close shot is of the face, whatever the plan's nearest camera saw of it (S03_SH02: from behind)
         return f"turned to the {side} of the frame, face clearly visible"
     return f"seen three-quarters from behind, facing the {side} of the frame" if angle < 155 else "seen from behind"
+
+
+# Owner, 2026-12-20: a comic draws a ringing phone with shake lines beside it; a clip opens on this picture, so the drawn
+# lines stood still in the film. The clip's movement and sound tell it. What is really there (light, smoke, power) is drawn.
+NO_EFFECT_MARKS = ("This is a frame of a film, not a comic page: what shakes, rings or moves is drawn as it is, with no shake, speed, "
+                   "impact or focus lines around it, and no symbol for a feeling or a sound. Light, smoke, water or power that is "
+                   "really in the scene is drawn.")
 
 
 def _looks(look: str | None) -> dict[str, tuple[str, str]]:
@@ -292,8 +309,9 @@ def _gaze(acting: str, plan: dict[str, Any], spec: dict[str, Any], way: str | No
 def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, staging: str | None,
               performance: str | None, looks_at: dict[str, tuple[float, float]], feelings: dict[str, str],
               words: dict[str, Any] | None = None, beyond_door: dict[str, str] | None = None,
-              now: dict[str, str] | None = None, acted: dict[str, str] | None = None) -> list[str]:
-    """``words``: the Direction's shot, when its own words are sent: what they say of touch and shut eyes is not said
+              now: dict[str, str] | None = None, acted: dict[str, str] | None = None,
+              nearer: dict[str, str] | None = None) -> list[str]:
+    """``nearer``: ``door_is_nearer``. ``words``: the Direction's shot, when its own words are sent: what they say of touch and shut eyes is not said
     otherwise here. ``now``: ``now_is``. ``acted``: the approved words a face is acted by
     (``rc4_approved_acting.opening_words``), beside what it feels."""
     held_close, asleep = rc3_step4_words.touching(words), rc3_step4_words.eyes_shut(words)
@@ -310,12 +328,18 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
             said = "; ".join(p for p in said.split("; ") if not re.match(r"hair", p.strip()))
         if c.get("faceHidden"):  # what this picture may not show is not described
             said = "; ".join(p for p in said.split("; ") if not re.match(r"(?:eyes?|face|eyebrows?|lips?|nose)\b", p.strip(), re.I))
+        alone = len(spec.get("visibleCast") or []) == 1
+        sleeping = alone and not detail and not c.get("faceHidden") and rc4_start_state.starts_asleep(words)
+        if sleeping:  # the shape and the colour of eyes nobody sees would ask for them open
+            said = "; ".join(p for p in said.split("; ") if not re.match(r"(?:eyes?|eye colou?r|iris(?:es)?)\b", p.strip(), re.I))
         if said and not detail:
             says.append(f"Look: {_look_words(said, size)}.")
         if state := "; ".join(x for x in state.split("; ") if not (detail and x.startswith(NEW_HAIR))):
             says.append(f"Now, whatever their picture shows: {state}.")
         label = (c.get("outfit") or {}).get("label")
         outfit = outfit_seen(str(label or wears), "" if detail else size)
+        if detail and plan.get("floor"):  # a floor camera's close-up shows no cardigan: told of one, it was drawn up to the waist
+            outfit = worn_low(outfit)
         if outfit:
             says.append(f"Wearing {outfit}.")
         if size not in FACE_ONLY or (not detail and rc3_step4_words.hands_shown(words)):
@@ -331,21 +355,28 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
                 says.append(f"Also on {name}: {', '.join(carried)}.")
         placed = (plan.get("placed") or {}).get(entity)
         way = None if detail or not placed or placed.get("lying") else turned(
-            placed, looks_at.get(entity), plan["camera"], size in CLOSE[:3] or rc3_step4_words.both_faces(words))
-        if way and c.get("faceHidden"):  # "never shown" and "clearly visible" stood in one request (S01_SH02)
+            placed, looks_at.get(entity), plan["camera"], size in CLOSE[:3] or bool(c.get("faceShown")) or rc3_step4_words.both_faces(words))
+        if c.get("fromBehind") and not detail:  # the words have the camera behind them (``rc4_unseen_face.from_behind``)
+            way = "seen from behind: the back of the head and the shoulders toward the camera, no part of the face in sight"
+        elif way and c.get("faceHidden"):  # "never shown" and "clearly visible" stood in one request (S01_SH02)
             way = re.sub(r", face clearly visible$", "", way)
         posed = staged["people"].get(name, "")
         for said_already in state.split("; "):  # said above
             posed = posed.replace(said_already.replace(NEW_HAIR, "hair: "), "") if said_already else posed
         pose = ", ".join(x for x in (", ".join(p.strip() for p in posed.split(",") if p.strip()), way) if x)
-        if words and placed and (beyond_door or {}).get(placed.get("room")) and len(spec.get("visibleCast") or []) == 1:
-            pose += f"{', ' if pose else ''}{beyond_door[placed['room']]}"  # a face in the room behind the gap
+        far = ""
+        if words and placed and (beyond_door or {}).get(placed.get("room")) and entity != (plan.get("inDoorway") or {}).get("entityId"):
+            far = beyond_door[placed["room"]]  # a face in the room behind the gap
+            if not alone and not detail:  # she was drawn out in the corridor, before the open leaf (shot 3-3, 2026-12-20)
+                far += f"{(nearer or {}).get(placed['room'], '').replace(NAME, name)}"
+            pose += f"{', ' if pose else ''}{far}"
         if pose and not (held_close and len(spec.get("visibleCast") or []) > 1):
             says.append(f"{wm._cap(pose)}.")
-        alone = len(spec.get("visibleCast") or []) == 1
-        if alone and not detail and not c.get("faceHidden") and rc4_start_state.starts_asleep(words):
+        elif far and plan.get("doorSeen"):  # in his arms across the doorway, she was drawn out in the corridor (3-4, 2026-12-20)
+            says.append(f"{wm._cap(far)}.")
+        if sleeping:
             says.append("Eyes closed in this picture: they open later, if at all.")
-        elif acting.get(name) and not detail and not (asleep and alone):
+        elif acting.get(name) and not detail and not c.get("fromBehind") and not (asleep and alone):
             feeling = feelings.get(str(entity) or "")
             if acting[name].partition("; looking at ")[0] == feeling:  # the feeling is what is said: once
                 feeling = ""
@@ -521,6 +552,24 @@ def behind_doors(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str]
                for gap in plan.get("gaps") or []}, **out}
 
 
+NAME = "{name}"
+
+
+def door_is_nearer(record: dict[str, Any], plan: dict[str, Any]) -> dict[str, str]:
+    """``{room: words}``: what of the door stands between this camera and somebody in the room beyond it, beside somebody who
+    stands on the camera's side. "Seen through its opening" alone leaves both on one side."""
+    cam, out = plan["camera"]["room"], {}
+    for o in record.get("openings") or []:
+        far = next((r for r in o.get("rooms") or [] if r != cam), None)
+        state = (plan.get("doors") or {}).get(o["openingId"])
+        if cam not in (o.get("rooms") or []) or not far or o.get("kind") == "window" or state == "closed":
+            continue
+        leaf = o.get("kind") == "door" and o.get("swingInto") == cam
+        out[far] = f": its frame is nearer to the camera than {NAME}" + (
+            f", and {NAME} stands behind it, not on this side in front of its leaf" if leaf else "")
+    return out
+
+
 def in_pictures(record: dict[str, Any], ids: set[str]) -> set[str]:
     """The things that show in a room picture sent with this request: it says how they look."""
     return {x for p in record.get("pictures") or [] if p.get("pose") and any(
@@ -540,9 +589,33 @@ def _leaf_behind(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any]
         math.hypot(p["x"] - cam["x"], p["y"] - cam["y"]) for p in people)
 
 
+def _half_leaf(record: dict[str, Any], o: dict[str, Any], room: str, edge: str, free: str) -> str:
+    """A half open door as this camera sees it: turned on its hinges, and never flat in its frame with a gap beside it. Which
+    way it swung is said first and as it looks: told only of its free end, it was drawn into the wrong room (3-9, 2026-12-20)."""
+    here = o.get("swingInto") == room
+    way = "nearer to" if here else "farther from"
+    into = next((wm._the(str(r["label"])) for r in record.get("rooms") or [] if r["roomId"] == o.get("swingInto") and r.get("label")), "the next room")
+    looks = (f"swung toward the camera into {into}, its whole leaf on this side of the wall and in front of the doorway's frame: the free "
+             "edge is drawn taller than the hinge edge" if here else
+             f"swung away from the camera into {into}, its whole leaf beyond the wall and behind the doorway's frame, which covers its hinge edge; "
+             "none of it comes into this room. The free edge is drawn shorter than the hinge edge: the leaf's top slants down and its bottom up toward it")
+    return (f". It stands half open, {looks}. From the hinges at the {edge} side of the doorway its leaf is turned about halfway, its free end, with the "
+            f"handle, {way} the camera than its hinges, so it shows foreshortened and never flat in its frame; the way through is at the {free}")
+
+
 def _open_leaf(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any], leaf: dict[str, Any], pictured: bool) -> str:
     """An open leaf as this camera sees it: where it is fixed, where it stretches, and so where its handle is."""
     edge, way = leaf["edge"], leaf["way"]
+    if leaf.get("runsBack") and not leaf["edgeOn"] and wm.planned(record):
+        # "across part of the opening" had it drawn flat in the doorway, with a gap beside it no door can leave (shot 3-5)
+        free = "right" if edge == "left" else "left"
+        far = next((wm._thing(r["label"]) for r in record.get("rooms") or [] if r["roomId"] == o.get("swingInto") and r.get("label")), "the next room")
+        line = (f". It stands open, swung away from the camera into {far}: from the hinges at the {edge} side of the doorway its leaf runs "
+                f"back, away from the camera, so it shows only as a narrow slanted strip at that side (about {max(5, round(leaf['wide'] * 20) * 5)}% "
+                f"of the picture's width), its free end farther off than its hinges and its bottom edge running back over the floor beyond "
+                f"the threshold. No leaf stands across the doorway: from that strip to its {free} side it is open")
+        return line + (", its open leaf behind the people" if _leaf_behind(record, plan, o) else "") + (
+            ". Its picture shows it closed" if pictured else "")
     if leaf["edgeOn"]:
         line = (f". It stands open and is seen almost edge-on: no more than a narrow upright edge at the {edge} side of the "
                 "doorway, so its face and handle hardly show")
@@ -555,6 +628,49 @@ def _open_leaf(record: dict[str, Any], plan: dict[str, Any], o: dict[str, Any], 
     elif o.get("swingInto") and not (plan.get("inDoorway") or plan.get("floor")):
         line += ", swung " + ("toward" if o["swingInto"] == plan["camera"]["room"] else "away from") + " the camera"
     return line + (". Its picture shows it closed" if pictured else "")
+
+
+_PARTS = ((0.2, "a fifth"), (0.25, "a quarter"), (1 / 3, "a third"), (0.5, "half"), (2 / 3, "two thirds"))
+LOW_FRAME = 0.8  # metres at the doorway: a floor camera's frame that ends lower shows no handle and no knee
+TALLER_M = 0.12  # as the check's own question (``wm.qa_questions``)
+
+
+def sizes_seen(plan: dict[str, Any], shown: set[Any]) -> list[str]:
+    """How big two standing people are beside each other in this picture: who stands far behind is said to be small, and
+    of two near each other the taller one is named. A boy of nine, planned six metres behind a grown woman, was drawn
+    beside her and as tall as she (shot 1-4, 2026-12-20). Only a height the record or the person's card gives is used."""
+    cam = plan["camera"]
+    items = [it["id"] for it in plan["view"]["items"] if it["kind"] == "person" and it["id"] in shown]
+    people = [p for e in items if (p := (plan.get("placed") or {}).get(e)) and not p.get("lying") and p.get("posture") in (None, "standing")]
+    out = []
+    for i, a in enumerate(people):
+        for b in people[i + 1:]:
+            near, far = sorted((a, b), key=lambda p: math.hypot(p["x"] - cam["x"], p["y"] - cam["y"]))
+            d = [max(0.3, math.hypot(p["x"] - cam["x"], p["y"] - cam["y"])) for p in (near, far)]
+            ratio = (far["height"] / d[1]) / (near["height"] / d[0])
+            if math.hypot(a["x"] - b["x"], a["y"] - b["y"]) > wm.TALK_RANGE and ratio < 0.75:
+                part = min(_PARTS, key=lambda x: abs(x[0] - ratio))[1]
+                out.append(f"{far['name']} stands about {d[1] - d[0]:.0f} m farther from the camera than {near['name']}, not beside "
+                           f"{near['name']}: the whole figure is small, about {part} of {near['name']}'s size in the picture, and is "
+                           f"not cut where {near['name']} is.")
+                continue
+            tall, short = sorted((a, b), key=lambda p: -p["height"])
+            sure = all(p.get("heightKnown", True) for p in (a, b))  # then SCALE says it in heads already
+            if not sure and tall["height"] - short["height"] >= TALLER_M and all(
+                    p.get("heightKnown", True) or p["height"] != wm.STANDARD_HEIGHT for p in (a, b)):
+                out.append(f"{tall['name']} is clearly taller than {short['name']}.")
+    return out
+
+
+def _cut_words(plan: dict[str, Any]) -> str:
+    """Why a face is above the picture: where the camera is, and never a bigger body."""
+    cut = [plan["placed"][e] for e in plan["cutAbove"] if e in plan["placed"]]
+    names = " and ".join(str(p["name"]) for p in cut)
+    rest = [p for it in plan["view"]["items"] if it["kind"] == "person" and it["id"] not in plan["cutAbove"] and (p := plan["placed"].get(it["id"]))]
+    words = (f" The camera is level at about {plan['camera']['z']:.1f} m above the floor, chest height, so the top edge of the picture passes at "
+             f"{names}'s chin: the head is above the picture because of where the camera is, not because {names} is bigger.")
+    beside = next((p for p in rest if p["top"] >= max(c["top"] for c in cut) * 0.82 - 0.03), None)
+    return words + (f" {names}'s shoulders are about as high as the top of {beside['name']}'s head, no higher." if beside else "")
 
 
 def _apart(line: str) -> str:
@@ -600,13 +716,25 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                 continue
             look = str((objects.get(it["id"]) or {}).get("look") or "").rstrip(".")
             front = wm.front_words(record, objects.get(it["id"]) or {}, wm.pose_of(cam)) if it["box"]["area"] >= FRONT_AREA else ""
-            out.append(f"- {it['label']}, {_spot(it['box'])}" + (f": {look}" if look and it["id"] not in pictured else "")
+            if hidden := (plan.get("hiddenBy") or {}).get(it["id"]):
+                out.append(f"- {it['label']}: behind {hidden[0]} from here, so not drawn.")
+                continue
+            far = wm.far_behind(plan, it) if wm.planned(record) else None
+            # its size in numbers: from one and the same camera "small" was a fifth of the picture and then a fifteenth (1-1, 1-4)
+            wide = it["box"]["u1"] - it["box"]["u0"]
+            far = (f", small, about {max(1, round(it['box']['depth'])):.0f} m from the camera and well behind {far}"
+                   + (f", about {max(5, round(wide * 20) * 5)}% of the picture's width" if 0 <= it["box"]["u0"] and it["box"]["u1"] <= 1 else "")) if far else ""
+            # no more than this: "only its left part shows, at her outline" had it drawn big and cut by the picture's edge
+            partly = (plan.get("partlyBehind") or {}).get(it["id"])
+            far += f", partly hidden by {partly[0]}" if partly else ""
+            out.append(f"- {it['label']}, {_spot(it['box'])}{far}" + (f": {look}" if look and it["id"] not in pictured else "")
                        + (f". {wm._cap(front)}" if front else "") + ".")
         elif not entered:
             o = wm._opening_for(record, it["id"]) or {}
             doors = doors or o.get("kind") == "door"
             look = "as in its picture, on both faces" if it["id"] in pictured else _door_look(record, o)
-            line = f"- {it['label']}, {_spot(it['box'])}, {it['state']}" + (f": {look}" if look else "")
+            state = "half open" if it["state"] == "ajar" and o.get("ajarAngle") else it["state"]
+            line = f"- {it['label']}, {_spot(it['box'])}, {state}" + (f": {look}" if look else "")
             leaf = wm.leaf_seen(record, o, wm.pose_of(cam), it["state"], plan.get("aspect") or 16 / 9) \
                 if o.get("kind") == "door" and it["state"] != "closed" else None
             hinge = re.search(rf"{wm.HINGED} (left|right) edge", wm.door_words(record, o, wm.pose_of(cam), seen["cameraRoom"]))
@@ -621,9 +749,16 @@ def place_lines(record: dict[str, Any], plan: dict[str, Any], pictured: set[str]
                     gaps[it["id"]] = free
                 line += (". It stands open and its leaf is outside the picture: only the empty doorway shows" if it["state"] == "open" else
                          f". Hinges on the {edge}, handle on the {free}" if it["state"] != "ajar" else
+                         _half_leaf(record, o, seen["cameraRoom"], edge, free) if o.get("ajarAngle") else
                          f". Its leaf covers the {edge} part of the doorway, with the handle at the leaf's {free} edge; the "
                          f"narrow opening is at the {free}")
+            if (hand := plan.get("doorHand") or {}).get("id") == it["id"]:
+                from app.core import rc4_door_in_picture  # noqa: PLC0415 - it reads the world model
+
+                line += f". {rc4_door_in_picture.hand_words(hand)}"
             out.append(line + ".")
+    out.extend(f"- The {d['label']} is about {d['height']:.1f} m high, taller than everybody here: {d['who']}, standing in it, would not reach its top."
+               for d in wm.beside_a_door(record, plan)[:1])
     out.extend(f"- {wm.lying_line(how)}" for how in ([] if entered else wm.lying_seen(record, plan)))
     if square := [wm._thing(o["label"]) for o in wm.square(record, plan)[:3]]:
         out.append(f"- {wm._cap(' and '.join(square) if len(square) < 3 else f'{square[0]}, {square[1]} and {square[2]}')} "
@@ -714,9 +849,13 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         shot += f" {wm._cap(cut)}."
     if size in ("MLS", "LS") and cast and _roomy(plan, cast):
         shot += " The lens is wide, so the room shows on both sides and the figure is in it nearly from head to toe."
+    if plan.get("cutAbove"):
+        shot = shot.replace(rc3_shot_spec.ANGLE_WORDS["eye"], "level camera", 1) + _cut_words(plan)
     if plan.get("floor"):
         angle = None
         shot += f" The camera is at floor height, about {plan['camera']['z']:.1f} m above the floor, level, square to the doorway."
+        if detail:
+            shot += _low_frame(record, plan, on)
     shot += f" Only {' and '.join(str(c['name']) for c in cast)} {'is' if len(cast) == 1 else 'are'} in the picture." \
         if cast else " Nobody is in the picture."
     if angle and str(f.get("angle") or "") in ("low", "high") and f"a {f['angle']} angle" not in angle:
@@ -732,16 +871,21 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         | {a[3:] for a in ids if a.startswith("BG:")}
     pictured |= in_pictures(record, ids)
     who = who_lines(spec, plan, look=look, staging=staging, performance=performance, looks_at=looks_at, feelings=feelings,
-                    words=words, beyond_door=behind_doors(record, plan), now=now, acted=acted)
+                    words=words, beyond_door=behind_doors(record, plan), now=now, acted=acted,
+                    nearer=door_is_nearer(record, plan))
     place = place_lines(record, plan, pictured, whole, named=set(rc3_step4_words.named(words, record)) if words else None)
     staged = _staged(staging)
     staged["light"] = _light_once(light_in_frame(staged["light"], record, plan))
     held = [x for x in staged["held"] if any(str(c["name"]) in x for c in cast) and not wm.in_doorway(record, plan)
             and any(it["kind"] == "opening" for it in plan["view"]["items"])]
-    apart = [_apart(x) for x in wm.people_lines(record, plan)] if len(cast) > 1 and not rc3_step4_words.touching(words) else []
+    shown = {c.get("entityId") for c in cast}  # how far apart two people stand says something only where both are in the picture
+    both = {**plan, "placed": {k: p for k, p in (plan.get("placed") or {}).items() if k in shown}}
+    apart = [_apart(x) for x in wm.people_lines(record, both)] if len(cast) > 1 and not rc3_step4_words.touching(words) else []
     sizes = [x for x in plan.get("scale") or [] if len(cast) > 1 and not x.startswith("The ")]
+    if words and len(cast) > 1 and not detail and not rc3_step4_words.touching(words):
+        sizes += sizes_seen(plan, shown)
     if words:
-        told = rc3_step4_words.lines(words, unseen_names(words, record, plan))
+        told = rc3_step4_words.lines(words, unseen_names(words, record, plan)) + _other_side(words, record, plan)
         text, removed, staged["other"], staged["also"] = "", [{"text": prose.strip(), "why": "direction"}], [], ""
     else:
         told = []
@@ -763,8 +907,43 @@ def compile_frame(*, spec: dict[str, Any], record: dict[str, Any], plan: dict[st
         "ASKED FOR THIS PICTURE (these words win over any line above): " + " ".join(own) if own else None,
         *(more or []),
         " ".join(rules)]
-    request = "\n\n".join(b.strip() for b in blocks if b and b.strip())
+    request = half_open("\n\n".join(b.strip() for b in blocks if b and b.strip()), record)
     return {"text": request, "removed": removed, "words": word_count(request), "version": VERSION}
+
+
+def half_open(text: str, record: dict[str, Any]) -> str:
+    """The request without "only a narrow gap" for a door its own words have half open."""
+    if not any(o.get("ajarAngle") for o in record.get("openings") or []):
+        return text
+    return text.replace(AJAR_GLOSS, "half open").replace("a narrow strip of", "part of")
+
+
+def _other_side(words: dict[str, Any], record: dict[str, Any], plan: dict[str, Any]) -> list[str]:
+    """Where the words have the door come from the side its hinges are not on in the approved place, seen from here: the place
+    is right, and the words went to the picture beside it, so the door was drawn to fit neither (shot 3-5, 2026-12-20)."""
+    side = rc3_step4_words.leaf_side(words)
+    doors = [o for it in plan["view"]["items"] if it["kind"] == "opening" and (o := wm._opening_for(record, it["id"])) and o.get("kind") == "door"]
+    edge = wm.hinge_edge(doors[0], wm.pose_of(plan["camera"])) if side and len(doors) == 1 else None
+    if not edge or edge == side:
+        return []
+    return [f"These words have the door come from the {side}. In this place, seen from here, the {doors[0].get('label')} hangs on its {edge} side "
+            f"and closes toward its {side} side: draw it so."]
+
+
+def _low_frame(record: dict[str, Any], plan: dict[str, Any], on: dict[str, Any]) -> str:
+    """How high the picture reaches at the doorway a floor camera looks at: a close-up of a threshold and of shoes was
+    drawn up to the door's handle and her waist (shot 3-5, 2026-12-20)."""
+    cam = plan["camera"]
+    if not on.get("span"):
+        return ""
+    x, y = wm._centre({"box": [*on["span"][0], *on["span"][1]]})
+    up = math.radians(float(cam.get("pitch") or 0.0) + wm._vfov(cam["hfov"], plan.get("aspect") or 16 / 9) / 2)
+    top = cam["z"] + math.hypot(x - cam["x"], y - cam["y"]) * math.tan(up)
+    if top >= LOW_FRAME:
+        return ""
+    return (f" The picture reaches only about {max(1, round(top * 10)) * 10} cm up at the {on.get('label')}: the threshold, the bottom edge of the "
+            "door and, of anyone, the shoes and the lowest part of the legs fill it. Handles, hands and anything higher are above its "
+            "top edge.")
 
 
 def _roomy(plan: dict[str, Any], cast: list[dict[str, Any]]) -> bool:
@@ -778,6 +957,9 @@ def unseen_names(words: dict[str, Any] | None, record: dict[str, Any], plan: dic
     """The things of the approved place the Direction's words name and this camera does not see."""
     seen = {it["id"] for it in plan["view"]["items"]}
     entered = wm.in_doorway(record, plan)
+    if words and wm.planned(record):  # what the place lines have showing through a doorway is in the picture as well
+        told = set(rc3_step4_words.named(words, record))
+        seen |= {t["id"] for gap in plan.get("gaps") or [] for t in rc4_background.told(gap, told)}
     things = [*((o["objectId"], o) for o in record.get("objects") or []), *((o["openingId"], o) for o in record.get("openings") or [])]
     # what the focus names counts too: "the desk beside the bed, shown as the camera draws back" was drawn at once (shot 2-1)
     wanted = {**rc3_step4_words.named({"entry_state": (words or {}).get("focus")}, record), **rc3_step4_words.named(words, record)}

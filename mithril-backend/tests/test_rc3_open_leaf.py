@@ -96,3 +96,33 @@ def test_the_request_says_where_the_handle_is(edge, way, words):
     assert all(w in said for w in words) and "shows it closed" in said and said.endswith("closed")
     thin = fp._open_leaf(record, plan, record["openings"][0], {"edge": edge, "way": way, "edgeOn": True, "wide": 0.01}, False)
     assert "edge-on" in thin and f"{edge} side" in thin and "shows it closed" not in thin
+
+
+# --- a leaf that runs back into the next room, and words that have the hinges on the other side (shot 3-5, 2026-12-20) ----
+
+
+def test_an_open_leaf_that_runs_back_is_a_strip_at_its_side_and_never_across_the_doorway():
+    """The door swings into the corridor and stands open; the camera is square to the doorway, in the hall and in the corridor."""
+    record = _record(A, "corridor")
+    o = record["openings"][0]
+    mid = [(o["span"][0][i] + o["span"][1][i]) / 2 for i in (0, 1)]
+    seen = {}
+    for out in (1.3, -1.3):
+        pose = {"x": mid[0], "y": mid[1] + out, "z": 0.12, "pitch": 0.0, "hfov": 50.0, "yaw": 180.0 if out > 0 else 0.0}
+        seen[wm.room_of(record, (pose["x"], pose["y"]))] = wm.leaf_seen(record, o, pose, "open")
+    far, near = seen["hall"], seen["corridor"]
+    assert far["runsBack"] and far["wide"] < wm.LEAF_STRIP and not (near or {}).get("runsBack")
+    plan = {"camera": {"room": "hall", "x": 1, "y": 1}, "view": {"items": []}}
+    said = fp._open_leaf({**record, "madeBy": wm.PLANNED}, plan, o, far, True)
+    assert "into the corridor" in said and "at that side" in said and "No leaf stands across the doorway" in said
+    assert "across part of the opening" in fp._open_leaf(record, plan, o, far, True)  # a measured place: as before
+
+
+@pytest.mark.parametrize("text,side", [
+    ("현관문이 오른쪽에서 왼쪽 문틀을 향해 빠르게 닫혀 오다 멈춘다.", "right"), ("왼쪽에서 닫혀 오는 문짝 하단.", "left"),
+    ("The door swings shut from the right toward the left jamb.", "right"), ("The door is closing in from the left.", "left"),
+    ("문이 빠르게 닫힌다.", None), ("The door closes.", None), ("나린이 오른쪽에서 왼쪽으로 걸어간다.", None)])
+def test_the_side_the_words_have_a_closing_door_come_from(text, side):
+    from app.core import rc3_step4_words as words
+
+    assert words.leaf_side({"entry_state": "x", "composition": text}) == side

@@ -20,4 +20,7 @@ def frame_usd() -> float:
 
 
 def place_picture_usd() -> float:
-    return credit_limit.picture_usd(openai_draws(PLACE))
+    """One picture of a planned place, with the look at it when that is on (``rc3_room_check_enabled``)."""
+    from app.services import rc3_room_check
+
+    return credit_limit.picture_usd(openai_draws(PLACE)) + (credit_limit.ROOM_CHECK_USD if rc3_room_check.enabled() else 0.0)

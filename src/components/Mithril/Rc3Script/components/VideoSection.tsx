@@ -143,6 +143,10 @@ function ClipChecksLine({
   if (checks.flags.includes("OPENING_NOT_FRAME")) {
     lines.push(interpolate(t("rc3_video_check_opening"), { value: similarity }));
   }
+  if (checks.flags.includes("LIGHT_JUMP") && checks.lightJumps?.length) {
+    const times = checks.lightJumps.map(([start, end]) => `${start}–${end}`).join(", ");
+    lines.push(interpolate(t("rc4_video_check_light"), { times }));
+  }
   if (lines.length === 0) {
     return (
       <p className="text-xs text-ink-muted" data-testid={`clip-checks-${shotId}`}>

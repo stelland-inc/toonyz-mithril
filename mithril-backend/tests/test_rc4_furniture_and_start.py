@@ -13,6 +13,7 @@ from app.core import (
     rc3_frame_prompt,
     rc3_posed_view,
     rc3_step4_words,
+    rc3_visual_qa,
     rc4_approved_acting,
     rc4_shot_agreement,
     rc4_start_state,
@@ -312,9 +313,9 @@ def test_a_first_picture_with_closed_eyes_is_asked_for_and_checked_as_that():
     assert not rc4_start_state.starts_asleep(None)
 
 
-def _lines(words, **more):
+def _lines(words, look=None, **more):
     spec = {"framing": {"size": "MS"}, "visibleCast": [{"name": "Moa", "entityId": "MOA", "side": "center", **more}], "props": []}
-    return "\n".join(rc3_frame_prompt.who_lines(spec, {}, look=None, staging=None, performance="Moa: brows raised, eyes wide",
+    return "\n".join(rc3_frame_prompt.who_lines(spec, {}, look=look, staging=None, performance="Moa: brows raised, eyes wide",
                                                 looks_at={}, feelings={}, words=words))
 
 
@@ -325,6 +326,15 @@ def test_the_picture_of_somebody_about_to_wake_asks_for_closed_eyes_and_not_for_
     assert "Eyes closed" not in _lines(_wakes("모아가 눈을 감고 누워 있다.", "눈을 뜬다."), faceHidden=True)
 
 
+@pytest.mark.parametrize("entry, act", [("모아가 눈을 감고 누워 있다.", "감고 있던 눈을 번쩍 뜬다."),
+                                       ("Moa lies on the bed, her eyes closed.", "Her eyes snap open.")])
+def test_the_shape_and_colour_of_closed_eyes_are_not_asked_for(entry, act):
+    look = "Moa: hair brown; eyes large, round with warm brown irises; eyebrows thin; face oval"
+    asleep, awake = _lines(_wakes(entry, act), look), _lines(_wakes("모아가 서 있다.", "놀란다."), look)
+    assert "irises" not in asleep and all(x in asleep for x in ("hair brown", "eyebrows thin", "oval"))
+    assert "irises" in awake
+
+
 def test_the_check_of_that_picture_asks_for_closed_eyes_and_the_clip_s_end_does_not(monkeypatch):
     shot = _wakes("모아가 눈을 감고 누워 있다.", "감고 있던 눈을 번쩍 뜬다.")
     doc = {"direction": {"shots": [shot]}}
@@ -333,3 +343,38 @@ def test_the_check_of_that_picture_asks_for_closed_eyes_and_the_clip_s_end_does_
     item = {"kind": "expression", "question": "Does Moa show wide eyes?", "severity": "hard"}
     first, later = (rc4_approved_acting.questions([item], doc, "S01_SH01", **k)[0]["question"] for k in ({"first": True}, {}))
     assert first == "Are Moa's eyes closed?" and "closed" not in later
+
+
+# --- what the script leaves open comes out natural (owner, 2026-12-20) -----------------------------------------------------
+
+
+@pytest.mark.parametrize("entry,acting,odd", [
+    ("모아가 눈을 감고 누워 있고, 치켜든 오른손에는 랜턴이 쥐여 있다.", "감고 있던 눈을 뜬다.", True),
+    ("모아가 누운 채 천장을 향해 뻗은 손에 컵을 쥐고 있다.", "감고 있던 눈을 번쩍 뜬다.", True),
+    ("Moa lies asleep, a raised hand gripping a lantern.", "Her eyes flutter open.", True),
+    ("모아가 눈을 감은 채 빈 오른손을 허공으로 뻗고 있다. 베개 옆에는 랜턴이 놓여 있다.", "감고 있던 눈을 뜬다.", False),
+    ("모아가 인형을 안고 잠든 채 누워 있다.", "감고 있던 눈을 뜬다.", False),
+    ("모아가 책을 든 채 의자에서 잠들어 있다.", "감고 있던 눈을 뜬다.", False),
+    ("모아가 랜턴을 치켜들고 서 있다.", "앞으로 걷는다.", False),
+    ("Moa holds the lantern up high.", "Looks around.", False),
+])
+def test_a_sleeper_who_holds_something_up_is_put_right_before_anybody_is_asked(entry, acting, odd):
+    shot = {**_wakes(entry, acting), "primary_beat_ids": []}
+    assert rc4_start_state.holds_asleep(shot) == ("MOA" if odd else None)
+    for english in (False, True):
+        told = [f["detail"] for f in rc4_start_state.facts({"shots": [shot]}, NAMES, english) if f["code"] == rc4_start_state.HELD]
+        assert len(told) == int(odd) and all("모아" in d for d in told)
+
+
+def test_two_people_are_never_guessed_about():
+    assert rc4_start_state.holds_asleep(_wakes("모아가 눈을 감고 컵을 치켜들고 있다.", "눈을 뜬다.", more=[JUN_LOOKS])) is None
+
+
+def test_directing_is_told_to_fill_in_what_the_script_leaves_open():
+    assert "대본이 말하지 않은 것은 실제처럼 채운다" in RC4_START_STATE_RULES and "대본에 적힌 사건, 순서, 대사는 그대로 둔다" in RC4_START_STATE_RULES
+
+
+def test_the_check_looks_once_as_a_viewer_and_only_notes_it():
+    asked = rc3_visual_qa.with_natural([{"id": "q1", "kind": "text"}])
+    assert [i["id"] for i in asked] == ["q1", "q2"] and asked[1]["severity"] == rc3_visual_qa.SOFT and asked[1]["expect"] == "no"
+    assert rc3_visual_qa.impact_of(asked[1]) == (rc3_visual_qa.PICTURE, rc3_visual_qa.MAJOR)

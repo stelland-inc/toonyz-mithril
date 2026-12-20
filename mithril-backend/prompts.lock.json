@@ -403,6 +403,10 @@
     "hash": "9125d8824b1d",
     "version": "v1"
   },
+  "rc3_room_check": {
+    "hash": "41a57f20ccd3",
+    "version": "v1"
+  },
   "rc3_rule_draft": {
     "hash": "aa39cb89816e",
     "version": "v1"
@@ -1609,6 +1613,10 @@
   },
   "rc4_close_look_find": {
     "hash": "cbd2328e46a5",
+    "version": "v1"
+  },
+  "rc4_end_picture_aim": {
+    "hash": "2b458747aeb4",
     "version": "v1"
   },
   "rc4_first_viewer_compare": {

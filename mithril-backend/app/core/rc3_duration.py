@@ -36,6 +36,9 @@ SYLLABLES_PER_SEC = 5.5  # Korean drama delivery, short pauses included
 WORDS_PER_SEC = 2.6  # English
 LEAD_SEC = 0.5  # the speech onset (rc3_dialogue.ONSET_ALLOWANCE_S)
 TAIL_SEC = 0.7  # a beat after the last word
+# Owner review of 3-1 2026-12-20 (rc4_action_time_enabled): what is done before a line, or between lines, in a shot.
+# The render of 3-1 took 2.6 s to open the door and walk into Eunho before her line began.
+ACTION_BEAT_SEC = 2.0
 SPEECH_LOAD_WARN = 0.65
 # Steps 6-7 audit (gap 6): a glance is on screen about this long. Its clip is still rendered at RENDER_MIN and cut shorter.
 GLANCE_MIN, GLANCE_SEC = 2, 2.5
@@ -71,6 +74,25 @@ def speech_sec(text: str) -> float:
 
 def _beats(script: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {b.get("beat_id"): b for scene in script.get("scenes") or [] for b in scene.get("beats") or []}
+
+
+def action_before_lines(direction: dict[str, Any], script: dict[str, Any]) -> dict[str, float]:
+    """Per dialogue shot, the seconds of what is done in it before its last line (``ACTION_BEAT_SEC`` for each of its
+    non-dialogue beats that comes before that line in the script). An action after the last line is played under the
+    tail and the next shot, so it adds nothing; a shot with no line has none."""
+    order = {b.get("beat_id"): i for i, b in enumerate(
+        b for scene in script.get("scenes") or [] for b in scene.get("beats") or [])}
+    beats = _beats(script)
+    out: dict[str, float] = {}
+    for shot in direction.get("shots") or []:
+        ids = [b for b in shot.get("primary_beat_ids") or [] if b in beats]
+        spoken = [order[b] for b in ids if (beats[b] or {}).get("kind") == "dialogue"]
+        if not spoken:
+            continue
+        done = [b for b in ids if (beats[b] or {}).get("kind") != "dialogue" and order[b] < max(spoken)]
+        if done:
+            out[shot["shot_id"]] = round(ACTION_BEAT_SEC * len(done), 2)
+    return out
 
 
 def shot_speech(direction: dict[str, Any], script: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -159,6 +181,7 @@ def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:
 def needs(
     direction: dict[str, Any], script: dict[str, Any], measured: dict[str, dict[str, Any]] | None = None,
     shares: dict[str, float] | None = None, stretch_max: float | None = None, glance: frozenset[str] = frozenset(),
+    laid_after: bool = False, action_time: bool = False,
 ) -> list[dict[str, Any]]:
     """Each shot's input to the solver, in direction order.
 
@@ -171,9 +194,17 @@ def needs(
     applies (``rc3_dialogue.fits_duration``). It was speech + 1.2 s, so a 7.2 s line got a 9 s shot whose clip can
     lip-sync only 6.3 s, and the line was laid unsynced. Without it, as before.
 
+    Only the lip-synced line can run slower in the render than in its take: what is laid beside it (``layerSec``) keeps its
+    own time. ``laid_after`` (False: as before): the approved voice is laid on the finished render, so a line the longest
+    clip holds with its lead and its tail is not "longer than any clip", though a slower render could not be told by it.
+
     ``glance`` (``glances``): these shots count for about 2.5 s on screen, whatever their scene's estimate gives them.
+
+    ``action_time`` (``rc4_action_time_enabled``; False: as before): a dialogue shot also holds what is done before its
+    lines (``action_before_lines``, ``actionSec``), so the line is not cut off by the end of the clip (3-1).
     """
     speech = shot_speech(direction, script)
+    acted = action_before_lines(direction, script) if action_time else {}
     out = []
     for shot in direction.get("shots") or []:
         shot_id = shot["shot_id"]
@@ -184,7 +215,15 @@ def needs(
             source = "measured" if line and line.get("lineSec") else "estimate"
             need = max(RENDER_MIN, math.ceil(seconds + LEAD_SEC + TAIL_SEC - 1e-9))
             if stretch_max is not None:
-                need = _lipsync_need(seconds, need, stretch_max)
+                beside = float((line or {}).get("layerSec") or 0.0)
+                plain, synced = need, max(0.0, seconds - beside)
+                if synced:
+                    need = max(need, math.ceil(_lipsync_need(synced, RENDER_MIN, stretch_max) + beside - 1e-9)) if beside \
+                        else _lipsync_need(seconds, need, stretch_max)
+                if laid_after and plain <= RENDER_MAX < need:
+                    need = RENDER_MAX
+            if acted.get(shot_id):
+                need = min(max(RENDER_MIN, math.ceil(need + acted[shot_id] - 1e-9)), max(need, RENDER_MAX))
         else:
             seconds, source, need = 0.0, None, RENDER_MIN
         share = float((shares or {}).get(shot_id) or 0)
@@ -198,6 +237,8 @@ def needs(
             "needSec": need,
             "desiredSec": round(share, 2) if share else float(need),
         })
+        if acted.get(shot_id):
+            out[-1]["actionSec"] = acted[shot_id]
         if shot_id in glance and not found["beats"]:
             out[-1].update({"glance": True, "needSec": GLANCE_MIN, "desiredSec": GLANCE_SEC})
     return out

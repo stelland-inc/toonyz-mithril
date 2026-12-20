@@ -38,6 +38,10 @@ ALWAYS = ("instrumental underscore for an animated drama", "one continuous piece
 GOES_ON = ("the same theme goes on at the same strength", "steady, the piece is not over")
 NO_END = ("ending", "final cadence", "fade out")
 NEVER = ("vocals", "choir", "lyrics", "spoken words", "sound effects")
+# Per clip (2026-12-21): the first episode's music stayed the same from start to end.
+ALWAYS_CLIP = ("instrumental score for an animated drama", "one recurring theme, varied to follow the picture",
+               "clear dynamics that rise and fall with the story")
+FLAT = ("monotonous", "unchanging loop", "the same level throughout")
 TENSION = {1: ("Calm", "at rest, no tension"), 2: ("Light", "light, little tension"),
            3: ("Rising", "tension begins to rise"), 4: ("High tension", "high tension, driving pulse"),
            5: ("Peak", "the peak of the tension, gripping")}
@@ -67,6 +71,22 @@ _WORDS: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple((kind, style, re.co
     (_MOOD, "spine-tingling", r"전율|\bthrill\w*|\bspine-?(?:tingling|chilling)\b|\bgoose ?bumps\b|\bshivers? down\b"),
 ))
 
+# Owner review of the first exported episode (2026-12-21, ``rc4_music_per_clip_enabled``): the music was flat, as it
+# heard only each scene's one tension and a few words. Per clip it also hears these, from the shot's sound note, its
+# beat and its purpose, so it can turn with each shot.
+_CLIP_WORDS: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple((kind, style, re.compile(words, re.I)) for kind, style, words in (
+    (_SOUND, "builds slowly", r"고조|점점\s*(?:커|높아|거세)|차오르|\bbuild(?:s|ing)?(?: up| slowly)?\b|\bswell(?:s|ing)?\b|\bcrescendo\b"),
+    (_SOUND, "a sudden sharp accent", r"쿵|쾅|철컥|확\s*(?:끌어|당기|밀|잡)|\bslam\w*|\bthud\w*|\bjolt\w*|\bcrash\w*"),
+    (_SOUND, "a soft heartbeat pulse", r"심장|두근|고동|\bheart ?beats?\b|\bpulse\b"),
+    (_MOOD, "intimate and hushed", r"속삭|귓가|\bwhisper\w*|\bintimate\b"),
+    (_MOOD, "shocked, breath held", r"경악|충격|굳(?:는|어|은|었)|얼어붙|숨을\s*(?:죽|삼키|멈|헉)|소름|\bshock\w*|\bstunned\b|\bfroze(?:n)?\b|\bgasp\w*"),
+    (_MOOD, "angry and sharp", r"격앙|분노|화를|화난|따지|\bangr(?:y|ily)\b|\banger\b|\bfurious\b|\boutrage\w*"),
+    (_MOOD, "resolute and firm", r"단호|결연|\bresolute\w*|\bfirm(?:ly)?\b|\bdetermined\b"),
+    (_MOOD, "menacing", r"위협|위험|경고|\bthreat\w*|\bmenac\w*|\bdanger\w*|\bwarning\b"),
+    (_MOOD, "nostalgic", r"그리움|그립|추억|어린\s*시절|\bnostalg\w*|\bchildhood\b"),
+    (_MOOD, "bewildered", r"당황|혼란|어리둥절|더듬|\bconfus\w*|\bbewilder\w*|\bpuzzled\b"),
+))
+
 # Words that only sound like a stop ("without a break").
 _UNBROKEN = re.compile(r"끊김\s*없이|끊임\s*없이|쉴\s*새\s*없이|\bnon-?stop\b|\bwithout (?:a )?(?:break|pause|stopping)\b", re.I)
 # What a note says goes away: only what it says after that is still heard.
@@ -85,11 +105,14 @@ _MUSIC = (r"배경\s*(?:음악?|소리)|음악|선율|멜로디|반주|배경의
 # plays as the footsteps stop" something else ends.
 _HOW = (r"(?:이|가|은|는|도|을|를)?\s*(?:(?:뚝|툭|갑자기|돌연|완전히|모두|전부|점점|서서히|천천히|일제히|일순간|일순|순간|순식간에|한순간에|단번에|잠시)\s*)*"
         r"(?:(?:is|has|suddenly|abruptly|completely|entirely|slowly|gradually|momentarily|briefly|instantly|all|then|also)\s+)*")
-_STOPS = re.compile(
-    rf"(?:{_MUSIC}){_HOW}(?:끊|멈추|멈춘|멈췄|멎|사라|빠져|빠진|빠지|없이|없는|없다|\bstops?\b|\bstopped\b|\bcuts? (?:out|off)\b|"
+_STOP_WORDS = (r"(?:끊|멈추|멈춘|멈췄|멎|사라|빠져|빠진|빠지|없이|없는|없다|\bstops?\b|\bstopped\b|\bcuts? (?:out|off)\b|"
     r"\bdrops? (?:out|away)\b|\bfalls? silent\b|\b(?:is )?gone\b|\bgo(?:es)? (?:silent|quiet)\b|\bfalls? away\b|\bceases?\b|\bhalts?\b|"
     r"\bvanish(?:es)?\b|\bdisappears?\b|\bis cut(?: off| short| out)?\b)[가-힣]*|"
-    r"완전한\s*(?:정적|침묵)|무음|\b(?:no (?:background )?music|without (?:any )?(?:background )?music|(?:complete|dead|total|utter|absolute) silence)\b", re.I)
+    r"완전한\s*(?:정적|침묵)|무음|\b(?:no (?:background )?music|without (?:any )?(?:background )?music|(?:complete|dead|total|utter|absolute) silence)\b")
+_STOPS = re.compile(rf"(?:{_MUSIC}){_HOW}{_STOP_WORDS}", re.I)
+# Per clip (2026-12-21): "배경 음악이 전혀 없는" (no background music at all) is a stop too; 3-7's music was not stopped.
+_HOW_CLIP = _HOW.replace("(?:뚝|", "(?:전혀|하나도|일절|아예|뚝|", 1)
+_STOPS_CLIP = re.compile(rf"(?:{_MUSIC}){_HOW_CLIP}{_STOP_WORDS}", re.I)
 # ... and not the music alone.
 _ALL_SOUND = re.compile(r"배경\s*(?:음(?!악)|소리)|모든\s*(?:소리|소음|음향)|정적|침묵|무음|\bsilence\b|\bbackground (?:sound|noise)|\b(?:all|every)", re.I)
 _STARTS = re.compile(rf"(?:{_MUSIC})[^.!?,]{{0,20}}?(?:시작|깔|흐르|흐른|들어오|이어|\bbegins?\b|\bstarts?\b|\bplays?\b|\benters?\b|\breturns?\b|\bcomes? (?:back )?in\b|\bresumes?\b|\bfades? in\b)", re.I)
@@ -108,24 +131,28 @@ def _heard(note: str) -> str:
     return " . ".join(kept)
 
 
-def _styles(text: str, kinds: tuple[str, ...]) -> list[str]:
-    """The styles whose words are in the text, in the order it says them."""
-    found = [(m.start(), style) for kind, style, words in _WORDS if kind in kinds and (m := words.search(text))]
+def _styles(text: str, kinds: tuple[str, ...], clip: bool = False) -> list[str]:
+    """The styles whose words are in the text, in the order it says them (``clip``: the per-clip words too)."""
+    found = [(m.start(), style) for kind, style, words in (*_WORDS, *(_CLIP_WORDS if clip else ()))
+             if kind in kinds and (m := words.search(text))]
     return [style for _, style in sorted(found)]
 
 
-def moods(note: str, effect: str = "") -> list[str]:
+def moods(note: str, effect: str = "", purpose: str = "", clip: bool = False) -> list[str]:
     """A shot's styles: what its sound note says is heard, then what the viewer should feel (its last two words for it:
-    such a line usually says what the feeling turns from first)."""
-    styles = _styles(_heard(note), (_SOUND, _MOOD)) + _styles(_clean(effect), (_MOOD,))[-2:]
+    such a line usually says what the feeling turns from first). ``clip``: the per-clip words too, and the last two of the
+    shot's purpose."""
+    styles = _styles(_heard(note), (_SOUND, _MOOD), clip) + _styles(_clean(effect), (_MOOD,), clip)[-2:]
+    if clip:
+        styles += _styles(_clean(purpose), (_MOOD,), clip)[-2:]
     return list(dict.fromkeys(styles))[:MAX_MOODS]
 
 
-def silence(note: str) -> tuple[str, bool] | None:
+def silence(note: str, clip: bool = False) -> tuple[str, bool] | None:
     """Where the note says the music stops, and whether the whole background stops with it: ``("shot", ...)``, over the
     shot; ``("end", ...)``, cut off as it ends; None: the music plays."""
     text = _UNBROKEN.sub(" ", note)
-    stops = list(_STOPS.finditer(text))
+    stops = list((_STOPS_CLIP if clip else _STOPS).finditer(text))
     if not stops:
         return None
     after = text[stops[-1].end():]
@@ -134,9 +161,9 @@ def silence(note: str) -> tuple[str, bool] | None:
     return ("shot" if stops[-1].start() < len(text) / 2 else "end", bool(_ALL_SOUND.search(stops[-1].group())))
 
 
-def notes(direction_doc: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+def notes(direction_doc: dict[str, Any] | None, clip: bool = False) -> dict[str, dict[str, Any]]:
     """``{shot: {scene, tension, moods, silence}}`` from the approved Direction; {} when it does not say how tense its
-    scenes are (an older Direction keeps the music it had)."""
+    scenes are (an older Direction keeps the music it had). ``clip``: each shot read with the per-clip words."""
     doc = direction_doc or {}
     reading = doc.get("reading") if isinstance(doc.get("reading"), dict) else {}
     tension = {s.get("scene_id"): s["tension"] for s in reading.get("scenes") or [] if isinstance(s, dict)
@@ -150,11 +177,12 @@ def notes(direction_doc: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     for shot in shots:
         note = _clean(shot.get("audio_intent"))
         felt = " / ".join(effects[b] for b in shot.get("primary_beat_ids") or [] if effects.get(b))
-        said = moods(note, felt)
+        said = moods(note, felt, _clean(shot.get("purpose")), clip) if clip else moods(note, felt)
         if shot["scene_id"] != scene:
             scene, last = shot["scene_id"], []
         last = said or last  # a note about noises only: the scene's music goes on as it was
-        out[shot["shot_id"]] = {"scene": scene, "tension": tension[scene], "moods": last, "silence": silence(note)}
+        out[shot["shot_id"]] = {"scene": scene, "tension": tension[scene], "moods": last,
+                                "silence": silence(note, clip) if clip else silence(note)}
     return out
 
 
@@ -213,12 +241,13 @@ def heard(start: float, length: float, silent: list[dict[str, Any]]) -> list[tup
 
 
 def pieces(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, overrides: dict[str, Any] | None,
-           shot_ids: list[str], durations: list[float], *, whole: bool = False) -> list[dict[str, Any]] | None:
+           shot_ids: list[str], durations: list[float], *, whole: bool = False, clip: bool = False) -> list[dict[str, Any]] | None:
     """The music of a cut whose clips are ``shot_ids``, each on screen for its seconds: ``[{start, length, parts: [{start,
     length, tension, moods}]}]``, times from the start of the cut (a part's from its piece's). None when the Direction
-    has no tensions. ``whole``: one piece over the whole cut (a track made by hand)."""
+    has no tensions. ``whole``: one piece over the whole cut (a track made by hand). ``clip``: every shot is a part of its
+    own, read with the per-clip words (a clip split in two stays one part)."""
     doc = direction_doc or {}
-    said = notes(doc)
+    said = notes(doc, clip) if clip else notes(doc)
     if not said:
         return None
     on = _runs_on(doc, script, overrides, said)
@@ -242,7 +271,9 @@ def pieces(direction_doc: dict[str, Any] | None, script: dict[str, Any] | None, 
             out.append({"start": start, "length": t - start, "parts": []})
         piece, scene = out[-1], shot["scene"]
         part, parts = {"tension": shot["tension"], "moods": shot["moods"]}, piece["parts"]
-        if parts and {k: parts[-1][k] for k in part} == part:
+        if clip:
+            part["shot"] = shot_id
+        if parts and {k: parts[-1].get(k) for k in part} == part:
             parts[-1]["length"] += length
         else:
             at = piece["length"] if parts else 0.0
@@ -269,18 +300,43 @@ def _change(before: int | None, now: int) -> str:
     return "the same theme grows more intense" if now > before else "the same theme eases" if now < before else "the same theme goes on"
 
 
-def composition(piece: dict[str, Any], length_sec: float | None = None) -> dict[str, Any]:
+def _turn(before: dict[str, Any] | None, now: dict[str, Any]) -> str:
+    """Per clip: how a part comes in after the one before it."""
+    if before is None:
+        return "opens the piece"
+    if now["tension"] != before["tension"]:
+        return "the theme grows more intense" if now["tension"] > before["tension"] else "the theme eases back"
+    return "a new shot: the music turns with it" if now["moods"] != before["moods"] else "a new shot: the same feeling, a new phrase"
+
+
+def composition(piece: dict[str, Any], length_sec: float | None = None, clip: bool = False) -> dict[str, Any]:
     """The provider's ``composition_plan`` of one piece. ``length_sec``: the file's whole length when it is longer. Its
     parts change on half seconds and it ends on a whole one, so a small trim does not buy the piece again (the mix cuts
     the file to its length). A few seconds more than needed are asked for (``TAIL_SEC``), so the close a track comes to by
-    itself falls after the cut: the paid test's music had faded out 4 s before its film was over (2026-12-19)."""
+    itself falls after the cut: the paid test's music had faded out 4 s before its film was over (2026-12-19). ``clip``:
+    the music is asked to follow the picture: each part's own words come first and say how it turns from the part before,
+    and nothing asks it to stay sparse or the same."""
     total = min(math.ceil(round(max(length_sec or 0.0, piece["length"], MIN_PART_SEC), 3)), int(MAX_PIECE_SEC))
     starts = [math.floor(p["start"] * 2 + 0.5) / 2 for p in piece["parts"]]
     parts = [{**p, "length": end - start} for p, start, end in zip(piece["parts"], starts, [*starts[1:], total], strict=True)]
     chunks: list[dict[str, Any]] = []
     before: int | None = None
+    last: dict[str, Any] | None = None
     for part in parts:
         name, feel = TENSION[part["tension"]]
+        if clip:
+            ms = round(part["length"] * 1000)
+            cuts = max(1, math.ceil(part["length"] / MAX_PART_SEC))
+            for i in range(cuts):
+                chunks.append({
+                    "text": f"[{name}]",
+                    "duration_ms": ms // cuts + (ms % cuts if i == cuts - 1 else 0),
+                    "positive_styles": [*part["moods"], _turn(last, part) if i == 0 else "it goes on and develops",
+                                        feel, *ALWAYS_CLIP],
+                    "negative_styles": [*NEVER, *FLAT],
+                })
+            before, last = part["tension"], part
+            continue
         ms = round(part["length"] * 1000)
         cuts = max(1, math.ceil(part["length"] / MAX_PART_SEC))
         for i in range(cuts):
@@ -300,7 +356,8 @@ def composition(piece: dict[str, Any], length_sec: float | None = None) -> dict[
     else:
         name, feel = TENSION[before or 1]
         chunks.append({"text": f"[{name}]", "duration_ms": round(TAIL_SEC * 1000),
-                       "positive_styles": [*ALWAYS, feel, *parts[-1]["moods"], *GOES_ON], "negative_styles": [*NEVER, *NO_END]})
+                       "positive_styles": [*(ALWAYS_CLIP if clip else ALWAYS), feel, *parts[-1]["moods"], *GOES_ON],
+                       "negative_styles": [*NEVER, *NO_END]})
     return {"chunks": chunks}
 
 

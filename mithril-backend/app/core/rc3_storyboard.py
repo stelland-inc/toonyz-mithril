@@ -268,8 +268,9 @@ def refresh_shot_directions(
     return {sid: current[sid] for sid in shot_ids if sid in current}
 
 
-def storyboard_digest(storyboard: dict[str, Any]) -> str:
-    return contracts.digest(storyboard)
+def storyboard_digest(storyboard: dict[str, Any], movement: dict[str, Any] | None = None) -> str:
+    """``movement``: a person's edits of what happens during the shots (``rc4_frame_words.MOVEMENT``); none, as before."""
+    return contracts.digest({**storyboard, "frameMovement": movement} if movement else storyboard)
 
 
 # --------------------------------------------------------------------------- PD edits (#997)

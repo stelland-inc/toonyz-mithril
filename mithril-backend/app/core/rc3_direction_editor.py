@@ -113,6 +113,18 @@ def code_facts(
                       f"{who}를 faces_seen과 화면에서 빼고 카메라를 {who}가 보는 시점에 둔다. "
                       "반응은 소리로 전한다(목소리가 허용되지 않으면 말이 아닌 숨소리나 음악).",
         })
+    scene_of = {s.get("shot_id"): str(s.get("scene_id")) for s in direction.get("shots") or []}
+    for fact in facts:  # whoever is only the eyes of a dream is not drawn in it, whatever they do (``rc3_watchers``)
+        who = next((w for s, w in getattr(watchers, "eyes", None) or () if fact["code"] == "WATCHER_SEEN"
+                    and s == scene_of.get(fact["shot_id"]) and fact["detail"].startswith(w)), None)
+        if who:
+            fact["detail"] = (f"{who} only looks on at their own younger or past self in this dream, memory or imagined scene; nobody in it "
+                              f"touches or answers them. Take {who} out of faces_seen and out of every picture of this scene: the camera is "
+                              "their eyes. A call is heard from where the camera stands, and of a reach only their own hand and forearm come in "
+                              "from the lower edge of the picture." if english else
+                              f"{who}는 이 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 지켜보기만 하고, 장면 속 누구도 {who}를 만지거나 "
+                              f"대답하지 않는다. {who}를 faces_seen과 이 장면의 모든 화면에서 빼고 카메라를 {who}의 눈으로 둔다. 외치는 말은 "
+                              "카메라 자리에서 들리고, 손을 뻗는 동작은 화면 아래에서 들어오는 그 사람의 손과 팔뚝만 보인다.")
     for shot_id in reading_rules.text_policy_breaks(direction, brief, script):
         facts.append({"shot_id": shot_id, "code": "ON_SCREEN_TEXT",
                       "detail": "This story allows no text on the screen." if english else "이 이야기는 화면 글자를 허용하지 않는다."})
@@ -184,6 +196,15 @@ def shots_without_take(direction: dict[str, Any] | None, notes: list[dict[str, A
     """How many shots declare no take. Whose faces such a shot sees cannot be measured (``REACTION_UNSEEN``)."""
     declared = {note.get("shot_id") for note in notes or [] if "take" in note}
     return sum(shot.get("shot_id") not in declared for shot in (direction or {}).get("shots") or [])
+
+
+def shows_a_watcher(draft_facts: list[dict[str, Any]], edited_facts: list[dict[str, Any]]) -> bool:
+    """Whether an edit puts into a dream somebody the draft rightly kept out of it: fewer facts of other kinds do not pay for
+    that (the story repair of 2026-12-19 was kept so)."""
+    def seen(facts: list[dict[str, Any]]) -> set[Any]:
+        return {f.get("shot_id") for f in facts if f.get("code") == "WATCHER_SEEN"}
+
+    return bool(seen(edited_facts) - seen(draft_facts))
 
 
 def choose(

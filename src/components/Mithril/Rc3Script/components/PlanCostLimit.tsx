@@ -79,7 +79,7 @@ export function PlanCostLimit({ budgetUsd, spentUsd, remaining, onSave }: PlanCo
             id={inputId}
             type="number"
             min="0"
-            step="0.5"
+            step="0.01"
             autoFocus
             value={draft}
             onChange={(event) => setDraft(event.target.value)}

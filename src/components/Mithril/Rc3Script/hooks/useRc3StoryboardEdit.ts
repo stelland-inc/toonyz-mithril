@@ -17,8 +17,12 @@ import type { Rc3FrameTextField } from '../../services/firestore/types';
  * backend clears the copies itself.
  */
 
-/** Only the fields that changed. */
-export type Rc3StoryboardEditFields = Partial<Record<Rc3FrameTextField, string>>;
+/** Only the fields that changed. What happens during the shot (`acting`…) is sent as typed. */
+export type Rc3StoryboardEditFields = Partial<Record<Rc3FrameTextField, string>> & {
+  acting?: string[];
+  exit_state?: string;
+  camera_movement?: string;
+};
 
 export type Rc3StoryboardEditResult =
   | { success: true; storyboardDigest: string }
@@ -106,9 +110,15 @@ export function useRc3StoryboardEdit({
 
   const save = useCallback(
     async (shotId: string, fields: Rc3StoryboardEditFields, reason?: string) => {
-      const out: Rc3StoryboardEditFields = {};
+      const { start_state, visual_instruction, ...movement } = fields;
+      const out: Rc3StoryboardEditFields = { ...movement };
       const sourceKo: Record<string, string> = {};
-      for (const [name, value] of Object.entries(fields) as [Rc3FrameTextField, string][]) {
+      const texts: [Rc3FrameTextField, string | undefined][] = [
+        ['start_state', start_state],
+        ['visual_instruction', visual_instruction],
+      ];
+      for (const [name, value] of texts) {
+        if (value === undefined) continue;
         const result = projectId && !asTyped ? await translateOnSave(value, 'image', projectId) : null;
         out[name] = result ? result.finalValue : value;
         if (result?.sourceKo) sourceKo[name] = result.sourceKo;

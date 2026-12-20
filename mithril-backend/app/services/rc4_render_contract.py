@@ -165,6 +165,7 @@ def compile_now(direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], f
     if not planned.get("ok"):
         raise ValueError(f"the shot cannot be planned ({(planned.get('trace') or {}).get('reason')})")
     plan = planned["plan"]
+    record = world_service.as_said(record, direction_doc, shot_id)  # as the keyframe's (``prepare``)
     world = wm.world_block(record, plan)
     aspect = world_service._aspect(frame.get("aspectRatio"))
     extras = contract.extras_line(contract.picture_extras(record, plan, aspect))

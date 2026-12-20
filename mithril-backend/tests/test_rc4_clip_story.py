@@ -9,7 +9,7 @@ import copy
 
 import pytest
 
-from app.core import rc3_frame_prompt, rc3_storyboard, rc3_video
+from app.core import rc3_binding, rc3_frame_prompt, rc3_storyboard, rc3_video
 from app.core import rc4_clip_story as cs
 from app.prompts import rc4_clip_story as prompts
 from app.prompts.rc3_english import english_siblings
@@ -324,8 +324,8 @@ def test_a_door_that_moves_hangs_where_its_place_says_seen_from_this_camera(hing
 
 @pytest.mark.parametrize("look,label", [("sliding glass door", "Ward Door"), ("흰 미닫이", "Ward Door"), ("", "Elevator Door")])
 def test_a_door_that_slides_is_told_of_no_hinge(look, label):
-    (way,) = _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE)
-    assert "hangs" not in way and cs.ONE_WAY in way
+    solid, way = _moves(shot(entry="She waits."), event=_does("close"), record=_place(look, label=label), camera=INSIDE)
+    assert "hangs" not in solid + way and cs.ONE_WAY in way and solid.endswith(f": {cs.SOLID_DOOR}.")
 
 
 def test_a_door_at_rest_is_not_spoken_of():
@@ -345,7 +345,7 @@ def test_a_door_still_closing_as_the_next_shot_opens_is_never_shut_in_this_one(n
 def test_a_door_seen_closing_that_staging_leaves_ajar_is_never_shut():
     line, way = _moves(shot(entry="철문이 빠르게 닫혀 오고 있다."), door="ajar")
     assert "it only closes" in way
-    assert line.endswith("it is never fully shut in this clip: a gap is open from the first picture to the last.")
+    assert line.endswith(f"it is never fully shut in this clip: a gap is open from the first picture to the last; {cs.SOLID_DOOR}.")
 
 
 @pytest.mark.parametrize("acting,event,way", [
@@ -358,6 +358,27 @@ def test_a_door_is_told_to_move_one_way_unless_the_words_move_it_both(acting, ev
     lines = _moves(shot(entry="She waits.", acting=acting), event=event, door="ajar" if event["verb"] == "close" else "closed")
     said = [x for x in lines if cs.ONE_WAY in x]
     assert [f"it only {way}" in x for x in said] == ([True] if way else [])
+
+
+def test_every_door_that_moves_or_is_stopped_is_solid_and_held_on_its_own_side():
+    # Owner review 2026-12-20: a hand reached through a closing door for the inside handle (3-9) and a door swung through a
+    # leg (3-5). Said of a door that moves, and only of it.
+    line, way = _moves(shot(entry="She waits."), event=_does("close"), record=_place(), camera=INSIDE)
+    assert cs.SOLID_DOOR in line and "holds it only on their own side" in cs.SOLID_DOOR and cs.SOLID_DOOR not in way
+    # The door closes with no push in the words (3-9: "closes the door from outside"): each side is told how it closes.
+    assert "it is closed by pulling it from the hall, and by pushing it from the ward" in line
+    opening, _ = _moves(shot(entry="She waits."), event=_does("open"), door="closed", record=_place(), camera=INSIDE)
+    assert "is closed by" not in opening and cs.SOLID_DOOR in opening
+    assert _moves(shot(entry="She waits."), record=_place(), camera=INSIDE) == []
+
+
+def test_a_door_that_closes_is_told_which_way_it_is_closed_from_each_side_even_without_a_push():
+    record = {"rooms": [{"roomId": "R1", "label": "studio"}, {"roomId": "R2", "label": "corridor"}]}
+    door = {"swingInto": "R2", "rooms": ["R1", "R2"]}
+    told = "; it is closed by pulling it from the studio, and by pushing it from the corridor"
+    assert cs._closed_by(door, record, "He takes the outside handle and closes the door.", closes=True) == told
+    assert cs._closed_by(door, record, "He takes the outside handle and closes the door.") == ""
+    assert cs._closed_by(door, record, "현관문을 힘껏 밀어 닫는다.") == told
 
 
 def test_a_door_that_lets_somebody_through_is_not_told_to_move_one_way():
@@ -413,7 +434,8 @@ async def test_the_clip_is_told_how_the_door_of_its_place_moves(monkeypatch, ver
     await clip_handler.process_rc3_clip("clip-SH2")
     sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
     assert ("hangs on its left edge, as the first picture shows it, and opens toward the camera" in sent) is edge
-    assert len(state.runs.clips["SH2"]["story"]["doors"]) == 1 + int(edge)  # the place was changed since the picture: its edge is not said
+    # A moving door is always said to be solid (its own line, with the edge when the place is the picture's) and to move one way.
+    assert len(state.runs.clips["SH2"]["story"]["doors"]) == 2 and cs.SOLID_DOOR in sent
     assert f"{cs.ONE_WAY}: from how far open" in sent
 
 
@@ -432,6 +454,9 @@ async def test_a_clip_that_would_open_on_the_end_of_its_action_is_stopped_before
     state = _clip_env(monkeypatch, True, sentPrompt="Only Mira is in the picture.")
     for one in state.runs.direction["direction"]["shots"]:
         one.update(entry_state="철문이 닫혀 오고 있다.", acting=[{"actor_ref": "P1", "beat_id": "B1", "instruction": "골목에서 문틈으로 뛰어든다."}])
+    for s in next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]["shots"]:
+        if s["shot_id"] == "SH1":
+            s["in_frame"] = []  # nobody has seen her yet
     await clip_handler.process_rc3_clip("clip-SH2")
     clip = state.runs.clips["SH2"]
     assert clip["status"] == "failed" and clip["error"]["code"] == cs.HELD and not state.credits.rows
@@ -593,3 +618,296 @@ async def test_a_picture_is_not_drawn_when_the_names_cannot_be_read(monkeypatch)
     monkeypatch.setattr(env.runs, "get_run", broken)
     result = await frame_handler.process_rc3_frame("frame-1")
     assert result["status"] == "failed" and env.provider.requests == []
+
+
+# --- a thing staging has in nobody's hand yet, and somebody takes out during the shot (shot 3-6, 2026-12-20) ----------
+
+
+def _phone(entry="문 앞에 미라가 서 있다.", act="재빨리 휴대폰을 꺼내 단단히 움켜쥔다.", name="미라의 핸드폰", listed=True, holding=None):
+    d = doc(shot(entry=entry, acting=[("P1", "B1", act)], **({"asset_ids": ["ITEM:X1"]} if listed else {})), holding=holding)
+    return {**d, "assets": [{"asset_id": "ITEM:X1", "description": name}]}
+
+
+@pytest.mark.parametrize("case", [
+    {}, {"name": "Mira's phone", "entry": "Mira stands at the door.", "act": "Quickly pulls the phone out of her pocket."},
+    {"name": "Mira's phone", "entry": "Mira stands at the door.", "act": "Takes her smartphone out of her bag and grips it."},
+    {"name": "낡은 열쇠", "act": "주머니에서 열쇠를 꺼낸다."}])
+def test_a_thing_only_taken_out_later_is_said_to_be_in_no_hand(case):
+    found = cs.put_away(_phone(**case), "SH1")
+    assert [i["id"] for i in found] == ["X1"]
+    assert "in a hand" in cs.left_for_later({"people": [], "items": found})
+
+
+@pytest.mark.parametrize("case", [
+    {"entry": "미라가 휴대폰을 쥐고 서 있다."},                 # there already, by another everyday word for it
+    {"act": "휴대폰을 바라본다."},                              # nobody takes it out
+    {"listed": False}, {"holding": "a phone"}, {"name": ""}])
+def test_nothing_is_said_of_a_thing_that_is_there_or_not_of_this_shot(case):
+    assert cs.put_away(_phone(**case), "SH1") == []
+
+
+def test_the_scripts_own_name_is_read_where_the_direction_only_describes_the_thing():
+    d = _phone(name="미라가 아침에 알람을 맞추고 신고할 때 쓰는 기기. 색과 기종은 나오지 않는다.")
+    assert cs.put_away(d, "SH1") == []
+    assert cs.put_away(d, "SH1", {"X1": "미라의 핸드폰"}) == [{"id": "X1", "name": "미라의 핸드폰"}]
+    held = {**_phone(holding="a smartphone"), "assets": d["assets"]}
+    assert cs.later(held, "SH1", {**KO, "X1": "미라의 핸드폰"}, EN)["items"] == [{"id": "X1", "name": "a smartphone"}]
+
+
+# --- somebody the shot before just showed is still there (shot 3-5, 2026-12-20) ---------------------------------------
+
+
+@pytest.mark.parametrize("acting,opens,said,name", [
+    (IN_LATER, "철문이 빠르게 닫혀 오고 있다.", KO, "Doyun"),
+    ([("P2", "B1", "He jams his boot into the gap.")], "The steel door is swinging shut.", EN, "Doyun")])
+def test_who_stood_there_in_the_shot_before_stays_and_only_what_they_do_comes_later(acting, opens, said, name):
+    both = doc([shot(), shot("SH2", entry=opens, acting=acting)], shots=("SH1", "SH2"))
+    found = cs.later(both, "SH2", said, EN)
+    assert found["people"] == [] and [p["name"] for p in found[cs.WAITS]] == [name]
+    assert cs.opening_doc(both, "SH2", found) is both  # still in the picture
+    line = cs.left_for_later(found)
+    assert name in line and "NOT IN THIS PICTURE" not in line and "comes later" in line
+    # a picture drawn before without them: the clip still brings them in
+    old = {"imageKey": "k", cs.DRAWN_WITHOUT: {"imageKey": "k", "people": ["P2"], "items": []}}
+    assert cs.as_drawn(found, old) == {"people": [{"id": "P2", "name": name}], "items": []}
+    assert cs.as_drawn(found, {"imageKey": "k"}) is found
+
+
+def test_who_the_shot_before_did_not_show_or_who_went_elsewhere_since_still_comes_in():
+    unseen = doc([shot(), shot("SH2", acting=IN_LATER)], shots=("SH1", "SH2"))
+    shots = unseen["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]
+    shots[0]["in_frame"] = [i for i in shots[0]["in_frame"] if i["entity_id"] != "P2"]
+    assert [p["id"] for p in cs.later(unseen, "SH2", KO, EN)["people"]] == ["P2"]
+    assert [p["id"] for p in cs.later(doc(shot(acting=IN_LATER)), "SH1", KO, EN)["people"]] == ["P2"]  # the first shot
+
+
+# --- a thing of the next scene (shot 1-4, 2026-12-20) -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name,silent,tells", [
+    ("미라의 휴대폰", "미라가 풀밭을 본다.", "미라가 전화기를 본다."), ("Mira's phone", "Mira looks at the meadow.", "Mira checks her phone.")])
+def test_a_listed_thing_nobody_has_and_no_word_names_sends_no_picture(name, silent, tells):
+    def made(entry):
+        one = shot(entry=entry)
+        one["asset_ids"] = ["CHAR:P1", "ITEM:I_PHONE"]
+        return {**doc(one), "assets": [{"asset_id": "ITEM:I_PHONE", "description": name}]}
+
+    said = {"P1": "미라", "I_PHONE": name}
+    assert cs.not_there(made(silent), "SH1", {"props": []}, said) == {"ITEM:I_PHONE"}
+    assert cs.not_there(made(tells), "SH1", {"props": []}, said) == set()
+    assert cs.not_there(made(silent), "SH1", {"props": [{"entityId": "I_PHONE"}]}, said) == set()  # somebody has it
+    assert cs.not_there(made(silent), "SH1", {"props": []}, {}) == set()  # what it is called is not known: kept
+
+
+# --- a hand that reaches into what its owner sees (shot 1-4, 2026-12-20) ------------------------------------------------
+
+
+@pytest.mark.parametrize("opens,does,moves,name", [
+    ("골목에 아무도 없다.", "얼굴과 몸은 나오지 않고 오른손만 화면 아래쪽에서 들어온다.", "천천히 걸어 나온다.", "Doyun"),
+    ("The alley is empty.", "Only his right hand comes into the frame from the lower edge.", "He walks out slowly.", "Doyun")])
+def test_the_hand_of_who_watches_comes_in_only_during_the_clip_and_is_dressed_as_they_are(monkeypatch, opens, does, moves, name):
+    def made(act):
+        one = doc(shot(entry=opens, acting=[("P2", "B1", act)]))
+        for s in one["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]:
+            s["in_frame"] = [i for i in s["in_frame"] if i["entity_id"] != "P2"]
+        return one
+
+    line = cs.reaching(made(does), "SH1", EN)
+    assert name in line and "NOT IN THIS PICTURE YET" in line
+    (found,) = cs.eyes_of(made(does), "SH1", EN)
+    told = cs.block(made(does), "SH1", KO, EN)
+    assert f"{name} is not in the picture: the camera stands where" in told and f"are {name}'s" in told
+    assert not found["wears"] or found["wears"] in told
+    assert cs.reaching(made(moves), "SH1", EN) is None and "is not in the picture" not in cs.block(made(moves), "SH1", KO, EN)
+    # 2026-12-20: whoever is the clip's camera needs no sheet, so the clip opens on its approved picture; somebody who walks
+    # in still needs theirs.
+    monkeypatch.setattr(clip_handler.settings, "rc4_story_in_clips_enabled", True)
+    assert clip_handler._needs_no_sheet(made(does), "SH1", {}) == {"CHAR:P2"} and clip_handler._needs_no_sheet(made(moves), "SH1", {}) == set()
+    request = {"startImage": {"imageUrl": "u"}, "references": [{"assetId": "CHAR:P2"}]}
+    assert rc3_video.frame_mode(request, {}, False, clip_handler._needs_no_sheet(made(does), "SH1", {}))[0] == "first_frame"
+
+
+@pytest.mark.parametrize("words,said", [("현관문을 힘껏 밀어 닫으려 한다.", True), ("She pushes the front door shut.", True),
+                                        ("문을 밀어 연다.", False), ("She closes the door.", False)])
+def test_a_door_that_opens_out_is_pulled_shut_from_the_room(words, said):
+    record = {"rooms": [{"roomId": "r", "label": "Studio"}, {"roomId": "c", "label": "Corridor"}]}
+    told = cs._closed_by({"rooms": ["r", "c"], "swingInto": "c"}, record, words)
+    assert told == ("; it is closed by pulling it from the Studio, and by pushing it from the Corridor" if said else "")
+    assert cs._closed_by({"rooms": ["r", "c"]}, record, words) == ""
+
+
+@pytest.mark.parametrize("name,now,then", [("나린", "Narin", "Young Narin"), ("Emma", "Emma Reed", "Young Emma")])
+def test_a_name_two_people_share_is_not_given_to_one_of_them(name, now, then):
+    assert cs.called([(name, now), (name, then), ("X", "Y"), (name, now)]) == [
+        f"{name} is {now} or {then}, whichever of them the words speak of", "X is Y"]
+
+
+def test_the_place_line_is_the_same_with_and_without_the_place_record():
+    assert cs.STAYS.startswith("PLACE (the walls, floor") and cs.STAYS.endswith(").")
+
+
+@pytest.mark.parametrize("opens,does,ends,camera,holds", [
+    ("현관 바닥 높이에서 본 문 하단과 문턱. 운동화가 물러난다.", "오른발을 문틈으로 밀어 넣는다.", "구두 발등에 문이 걸려 멈춘다.", "낮은 위치에 고정한다.", True),
+    ("현관 바닥 높이에서 본 문 하단과 문턱. 운동화가 물러난다.", "오른발을 문틈으로 밀어 넣는다.", "놀란 얼굴이 드러난다.", "위로 올라간다.", False),
+    ("The floor at the door, seen from floor level. Her sneakers step back.", "He pushes his foot into the gap.", "The door rests on his shoe.", "Fixed.", True),
+    ("The floor at the door, seen from floor level. Her sneakers step back.", "He pushes his foot into the gap.", "The door rests on his shoe.",
+     "It tilts up to her face.", False)])
+def test_a_clip_of_a_detail_holds_to_it_and_is_told_of_no_face(opens, does, ends, camera, holds):
+    """2026-12-20: a clip of two pairs of shoes cut to the faces above them halfway."""
+    d = doc(shot(entry=opens, exit_state=ends, acting=[("P2", "B1", does)]))
+    d["direction"]["shots"][0]["camera_movement"] = camera
+    spec = {"framing": {"detail": True}}
+    assert cs.stays_on_a_detail(d, "SH1", spec) is holds and not cs.stays_on_a_detail(d, "SH1", {"framing": {"size": "MS"}})
+    told = cs.block(d, "SH1", KO, EN, "- Just before: her face.", close_up=holds)
+    assert (cs.CLOSE_UP in told) is holds and ("her face." in told) is not holds
+    look = cs.look_on_a_detail("LOOK:\nMina: female; eyes brown\nwearing a red cardigan, blue jeans, and white sneakers.", d, "SH1")
+    assert look == "LOOK:\nMina: wearing blue jeans, white sneakers."
+
+
+def test_such_a_clip_is_not_asked_to_keep_faces_or_a_bag_on_a_shoulder():
+    said = cs.shows_only_that(f"{rc3_binding.FIRST_FRAME_LINE}\nIn frame: Mina at screen left, standing, facing the door, wearing a school bag worn on her shoulder.\n"
+                              "In frame: Jun, holding a key.")
+    assert "face," not in said and "bag" not in said and "facing the door.\nIn frame: Jun, holding a key." in said
+
+
+@pytest.mark.parametrize("does", ["얼굴과 몸은 나오지 않고 오른손만 화면 아래쪽에서 뻗어 들어온다.", "Only his right hand comes into the frame from the lower edge."])
+def test_whoever_is_the_camera_gives_no_expression(does):
+    d = doc(shot(entry="The alley is empty.", acting=[("P2", "B1", does)]))
+    for s in d["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]:
+        s["in_frame"] = [i for i in s["in_frame"] if i["entity_id"] != "P2"]
+    name = EN["P2"]
+    assert cs.only_faces_seen(f"PERFORMANCE:\nMina: calm.\n{name}: shock; looking at Mina.", d, "SH1", EN) == "PERFORMANCE:\nMina: calm."
+
+
+def test_a_door_that_is_stopped_closes_no_further_than_the_last_picture():
+    from app.core import rc4_end_picture as ep
+    nobody = {"people": [], "items": []}
+    assert ep.NO_FURTHER in ep.last_frame_line(nobody, True) and ep.NO_FURTHER not in ep.last_frame_line(nobody)
+
+
+@pytest.mark.parametrize("start, words, found", [
+    ({"holder": "P1", "carry": "pocket"}, "주머니에서 휴대폰을 꺼내 움켜쥔다.", True),
+    ({"holder": "P1", "carry": "hand", "contained_in": "X9"}, "She pulls the phone from her bag.", True),
+    ({"holder": "P1", "carry": "hand"}, "주머니에서 휴대폰을 꺼내 움켜쥔다.", False),  # staging has it in the hand already: ``later``
+    ({"holder": None, "carry": None}, "picks up the phone", False),  # it lies there, in the picture
+    ({"holder": "P1", "carry": "pocket"}, "문에서 손을 뗀다.", False),  # the words do not take it out
+])
+def test_a_thing_kept_out_of_sight_is_found_when_the_words_bring_it_out(monkeypatch, start, words, found):
+    """2026-12-20, shot 3-6: staging had the phone in her pocket, rightly, so the clip got no picture of it."""
+    thing = {"description": "Mira's smartphone kept in her pocket", "holder": "P1", "carry": "hand"}
+    monkeypatch.setattr(cs.sg, "walk", lambda graph: ([{"props": {"X1": {**thing, **start}}}, {"props": {"X1": thing}}], []))
+    d = doc(shot(entry="문 앞에 서 있다.", acting=[("P1", "B1", words)]))
+    assert cs.brought_out(d, "SH1", {"X1": "미라의 핸드폰"}) == ([{"id": "X1", "name": "Mira's smartphone"}] if found else [])
+
+
+def test_who_lies_sits_up_and_who_stands_sits_down():
+    """2026-12-20, shot 2-1: who lay in bed was told to sit down."""
+    d, none = doc(shot(entry="침대에 누워 있다.")), {"people": [], "items": []}
+    text = "In frame: Mira in the center, {}, facing up.\nIn this shot: Mira sits down."
+    assert "Mira sits up." in cs.staging(text.format("lying"), d, "SH1", none)[0]
+    assert "Mira sits down." in cs.staging(text.format("standing"), d, "SH1", none)[0]
+
+
+# --- door facts for the clip text (rc4_clip_review_words) and the short video text (rc4_compact_prompt) ---------------
+
+
+def _facts(one, *, door="open", event=None, record=None, camera=None):
+    d = doc(one, door=door, shots=("SH1",))
+    scene = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]
+    scene["shots"][0]["events"] = [event] if event else []
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    if event:
+        event["target"] = oid
+    if record:
+        record["openings"][0]["openingId"] = oid
+    return cs.door_facts(d, "SH1", record, camera)
+
+
+def test_every_door_of_the_shot_is_told_with_the_look_and_size_of_its_place():
+    """3-3/3-4, 2026-12-20: told of a door by name only, the video model drew a wooden one four times too wide."""
+    (still,) = _facts(shot(entry="She waits."), record=_place(), camera=OUTSIDE)
+    assert {k: still[k] for k in ("name", "look", "width", "height", "edge", "opens", "way", "gap", "only", "rooms")} == {
+        "name": "Ward Door", "look": "steel door", "width": 1.0, "height": 2.1, "edge": "right",
+        "opens": "away from the camera", "way": None, "gap": False, "only": True, "rooms": ["ward", "hall"]}
+    assert still["movedBy"] == "" and still["state"] == "open"
+
+
+def test_a_door_that_closes_says_which_way_and_how_it_is_moved_from_each_side():
+    (shut,) = _facts(shot(entry="She waits."), event=_does("close"), record=_place(into="hall"), camera=INSIDE)
+    assert shut["way"] == "closes" and shut["edge"] == "left" and shut["opens"] == "away from the camera"
+    assert shut["movedBy"] == "pulling it from the ward, and by pushing it from the hall"
+
+
+def test_a_sliding_door_has_no_hinge_and_a_door_is_one_of_several():
+    record = _place(look="sliding glass door")
+    record["openings"].append({**record["openings"][0], "openingId": "O2", "look": "steel door", "span": [[3.0, 0.0], [4.0, 0.0]]})
+    (glass,) = _facts(shot(entry="She waits."), record=record, camera=INSIDE)
+    assert glass["slides"] and glass["edge"] is None and glass["opens"] is None and glass["only"] is False
+
+
+def test_no_place_tells_no_door_and_no_camera_tells_it_without_its_hinges():
+    """3-2, 2026-12-20: a place approved again after its picture still says what its door looks like and how big it is."""
+    assert _facts(shot(entry="She waits."), record=None, camera=INSIDE) == []
+    record = _place()
+    record["openings"].append({**record["openings"][0], "openingId": "O2", "rooms": ["hall", "yard"]})
+    (blind,) = _facts(shot(entry="She waits."), record=record, camera=None)
+    assert (blind["look"], blind["width"], blind["edge"], blind["opens"], blind["only"]) == ("steel door", 1.0, None, None, False)
+    (seen,) = _facts(shot(entry="She waits."), record=record, camera=INSIDE)
+    assert seen["only"] is False and seen["edge"] == "left"
+    (alone,) = _facts(shot(entry="She waits."), record={**record, "openings": record["openings"][:1]}, camera=None)
+    assert alone["only"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_short_text_replaces_the_long_one_only_with_its_switch_and_the_long_one_is_kept(monkeypatch, on):
+    """Seedance research 2026-12-20 (rc4_compact_prompt_enabled): the same facts, short, in English, with the door of the place."""
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 3}})
+    monkeypatch.setattr(clip_handler.settings, "rc4_compact_prompt_enabled", on)
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    for s in scene["shots"]:
+        s["events"] = [_does("close", target=oid)] if s["shot_id"] == "SH2" else []
+
+    async def get_world_record(project_id, key):
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": 3}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    clip = state.runs.clips["SH2"]
+    if not on:
+        assert cs.TITLE in sent and "longPrompt" not in clip and "promptVersion" not in clip
+        return
+    assert cs.TITLE not in sent and "미라" not in sent and "STAGING" not in sent and sent.startswith("Start exactly from the first frame.")
+    assert "\nPrompt SH2.\n" in sent and "The Ward Door is a single steel door, about 1.0 m wide and 2.10 m tall" in sent
+    assert "It closes only while a hand seen in the picture moves it by its handle" in sent and "hinged on its left edge" in sent
+    assert clip["sentPrompt"] == sent and cs.TITLE in clip["longPrompt"] and clip["promptVersion"] == "rc4.compact.v1"
+    assert len(sent) < len(clip["longPrompt"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_short_text_whose_place_was_approved_again_still_says_its_door_without_its_hinges(monkeypatch):
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 2}})
+    monkeypatch.setattr(clip_handler.settings, "rc4_compact_prompt_enabled", True)
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    asked = []
+
+    async def get_world_record(project_id, key):
+        asked.append(key)
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": 3}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    assert "The Ward Door is a single steel door, about 1.0 m wide and 2.10 m tall" in sent and "hinged on" not in sent
+    assert "Place:" not in sent and asked == ["BG:L1", "BG:L1"]

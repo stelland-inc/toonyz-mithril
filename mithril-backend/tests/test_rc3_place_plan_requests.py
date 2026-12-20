@@ -12,7 +12,9 @@ from app.config import get_settings
 from app.core import rc3_place_names as names
 from app.core import rc3_place_plan as pp
 from app.core import rc3_staging
+from app.core import rc3_visual_qa as vq
 from app.core import rc3_world_model as wm
+from app.core.rc3_frame_prompt import NO_EFFECT_MARKS
 from app.prompts import rc3_place_plan_blocks as blocks
 from app.services import rc3_place_plan as place_service
 from app.services import rc3_world_model as world_service
@@ -193,6 +195,7 @@ async def test_directing_reads_the_plan_only_when_there_is_one(env, monkeypatch)
     assert told["system_instruction"] == without["system_instruction"] + "\n\n" + blocks.RC3_PLACE_PLAN_DIRECTION_RULES
     assert "place_plan" not in without["prompt"]
     assert env.runs.doc["placePlanSent"] == {"L1": 1}
+    assert env.runs.doc["placePlanRead"] == {"L1": pp.told_digest(planned)}  # so a new picture of it keeps the direction
 
 
 @pytest.mark.asyncio
@@ -273,8 +276,8 @@ def test_the_three_checks_a_planned_place_may_ask_a_redraw_for():
     hard = [q for q in wm.qa_questions(rec, plan) if q["severity"] == "hard"]
     assert {q["kind"] for q in hard} == {wm.PLAN_CHECK}
     said = " | ".join(q["question"] for q in hard)
-    assert ("Does the open leaf of the front door hang from the left side of its doorway and stretch to the right from there, with the "
-            "handle at its right, free end?") in said
+    # square to a door that opens away from the camera: its leaf runs back, and nothing stands across the doorway (3-5, 2026-12-20)
+    assert "Does the open leaf of the front door run back, away from the camera, from the left side of the doorway" in said
     assert "Is there any door or window in the picture other than the front door?" in said
     from_him = wm.qa_questions(rec, door_shot(rec, "CN", "s2", "corridor outside"))  # the leaf hangs out of this picture
     assert not any("leaf" in q["question"] or "hinged" in q["question"] for q in from_him)
@@ -387,4 +390,49 @@ async def test_a_keyframe_across_the_door_carries_both_places(monkeypatch, regis
     assert words in request.prompt
     bare, plain = await drawn(False)
     assert "Corridor: Beige" not in plain.prompt and "FAR_SIDE_HAS_NO_PICTURE" in bare["envTrace"]["warnings"]
+    # owner, 2026-12-20: no comic's drawn effects in a picture a clip opens on; with the switch off nothing is added
+    assert request.prompt.count(NO_EFFECT_MARKS) == 1 and NO_EFFECT_MARKS not in plain.prompt
     assert len(request.reference_images) == len(plain.reference_images) + 1
+
+
+def test_drawn_effects_are_asked_about_last_and_only_flag_the_picture():
+    items = vq._numbered([vq._item("crowd", vq.HARD, "Are there exactly 1 person?", "yes", "x"),
+                          vq._item("text", vq.HARD, "Is there any lettering?", "no", "x")])
+    asked = vq.with_effect_marks(items)
+    assert asked[:2] == items and [i["id"] for i in asked] == ["q1", "q2", "q3"]
+    assert asked[2]["kind"] == "effects" and asked[2]["expect"] == "no"
+    # what belongs to the scene is never taken for a drawn mark, in the request and in the check
+    for said in (NO_EFFECT_MARKS, asked[2]["question"]):
+        assert all(x in said for x in ("smoke", "water", "power"))
+    assert vq.impact_of(asked[2]) == (vq.PICTURE, vq.MAJOR)  # never the critical story point that redraws by itself
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on, cast, more", [(True, True, ["effects", "natural"]), (True, False, ["effects"]), (False, True, [])])
+async def test_the_check_of_a_first_picture_asks_more_with_the_switch(monkeypatch, on, cast, more):
+    from types import SimpleNamespace
+
+    from app.workers.handlers import rc3_frame_generation as frames
+
+    sent = {}
+
+    async def run_check(**kw):
+        sent["items"] = kw["items"]
+        return {}
+
+    async def nothing(*_a, **_k):
+        return None
+
+    async def no_look(*_a, **_k):
+        return {}, None
+
+    monkeypatch.setattr(frames.settings, "rc3_place_plan_enabled", on)
+    monkeypatch.setattr(frames.rc3_visual_qa, "keyframe_checklist", lambda *_a, **_k: vq._numbered(
+        [vq._item("text", vq.HARD, "Is there any lettering?", "no", "x")]))
+    monkeypatch.setattr(frames.rc3_visual_qa, "cast_names", lambda *_a: {"C": "Moa"} if cast else {})
+    for name, fake in (("run_check", run_check), ("record_looks", no_look), ("record_cast", nothing),
+                       ("record_fields", lambda *_a, **_k: {})):
+        monkeypatch.setattr(frames.rc3_visual_qa_check, name, fake)
+    monkeypatch.setattr(frames, "_auto_redraw", nothing)
+    await frames._check_frame(SimpleNamespace(id="j"), ("p", "r", "d", "s", "S1"), {}, b"\x89PNG", [], [], nothing)
+    assert [i["kind"] for i in sent["items"]] == ["text", *more]

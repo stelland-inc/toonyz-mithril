@@ -1249,15 +1249,20 @@ def _cut_time_head(events: list[dict[str, Any]], kind: str | None) -> int:
     return n
 
 
-def _door_seen_at_start(state: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
-    """The shot's start with a door the approved words have part open in the first picture, which the shot then opens
-    (``rc4_shot_agreement.DOOR_AT_START``, never stored). The walk itself goes on from ``state``, so only the first picture
-    differs."""
-    seen = shot.get("door_at_start")
-    if not isinstance(seen, dict) or not seen:
-        return state
-    doors = {k: {**v, "position": seen[k]} if k in seen else v for k, v in (state.get("openings") or {}).items()}
-    return {**state, "openings": doors}
+def _seen_at_start(state: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    """The shot's start as the approved words have it: a door part open in the first picture, which the shot then opens
+    (``rc4_shot_agreement.DOOR_AT_START``), and a thing that lies beside the person who takes it up only during the shot
+    (``LAID_AT_START``); neither is ever stored. The walk itself goes on from ``state``, so only the first picture differs."""
+    seen, laid = shot.get("door_at_start"), shot.get("laid_at_start")
+    if isinstance(seen, dict) and seen:
+        doors = {k: {**v, "position": seen[k]} if k in seen else v for k, v in (state.get("openings") or {}).items()}
+        state = {**state, "openings": doors}
+    if isinstance(laid, list) and laid:
+        people = state.get("characters") or {}
+        props = {k: {**v, "holder": None, "carry": None, "zone": (people.get(v["holder"]) or {}).get("zone")}
+                 if k in laid and v.get("holder") else v for k, v in (state.get("props") or {}).items()}
+        state = {**state, "props": props}
+    return state
 
 
 def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -1277,7 +1282,7 @@ def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple
                 state = _apply_reblock(state, e, shot, j, ctx, i, previous_camera)
             else:
                 state = _apply_event(state, e, shot.get("shot_id"), j, ctx, kind)
-        states.append(_door_seen_at_start(state, shot))
+        states.append(_seen_at_start(state, shot))
         for j in range(head, len(events)):
             state = _apply_event(state, events[j], shot.get("shot_id"), j, ctx, kind)
         previous_camera = shot.get("camera")
@@ -4554,6 +4559,7 @@ def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
         "shotId": shot_id,
         "framing": {
             "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
+            **({"detail": True} if camera.get("detail") is True else {}),  # ``rc4_shot_agreement.DETAIL``, never stored
             "toward": (_door_name(unseen_behind, sg._openings(scene), _reader["geo"]) or "the door") if unseen_behind
             else (characters.get(toward) or {}).get("name") or toward,
         },

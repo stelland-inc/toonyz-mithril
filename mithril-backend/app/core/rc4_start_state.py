@@ -170,11 +170,37 @@ def found(shot: dict[str, Any], names: dict[str, str] | None = None, unsaid: boo
     return out
 
 
+HELD = "ASLEEP_HOLDING"
+_GRIPS = re.compile(r"쥐(?:고|여|인|어)|쥔|움켜|들고\s*있|든\s*채|들려\s*있|잡혀\s*있|붙잡고|\b(?:grip|hold|held|clutch|clasp)\w*\b", re.I)
+_ARM_UP = re.compile(r"치켜|들어\s*올|천장을\s*향해|허공|위로\s*(?:뻗|들)|들려\s*있|\b(?:raised|lifted|outstretched|held\s+(?:up|high|out)|reaching\s+up)\b|"
+                     r"\b(?:toward|towards|to)\s+the\s+ceiling\b|\bin(?:to)?\s+the\s+air\b", re.I)
+_EMPTY = re.compile(r"빈\s*(?:오른|왼|두\s*)?손|빈손|\bempty\b", re.I)
+
+
+def holds_asleep(shot: dict[str, Any]) -> str | None:
+    """The only person of the shot, when it opens on them asleep (or they wake in it) with something held up in a raised
+    hand: nobody sleeps like that (owner, 2026-12-20). A book or a doll in a sleeper's arms is left alone."""
+    entry, cast = str(shot.get("entry_state") or ""), people(shot, None)
+    if len(cast) != 1 or _EMPTY.search(entry) or not (_GRIPS.search(entry) and _ARM_UP.search(entry)):
+        return None
+    who = next(iter(cast))
+    first = _first_change([str(a.get("instruction") or "") for a in shot.get("acting") or [] if isinstance(a, dict)])
+    return who if rc3_step4_words.eyes_shut(shot) or (first and first[0]["id"] == "waking") else None
+
+
 def facts(direction: dict[str, Any], names: dict[str, str] | None = None, english: bool = False) -> list[dict[str, Any]]:
     """``found`` of every shot, as the Direction's editor is told what code measured."""
     by_id = {c["id"]: c for c in CHANGES}
     out = []
     for shot in direction.get("shots") or []:
+        if who := holds_asleep(shot):
+            name = (names or {}).get(who) or who
+            out.append({"shot_id": shot.get("shot_id"), "code": HELD, "detail": (
+                f"{name} is asleep as this shot opens, yet holds something up in a raised hand; a sleeper does not. In entry_state the thing "
+                "lies within reach (beside the pillow, on a table) and the hand is empty; it is picked up in acting, after they wake. A hand that "
+                "reaches out of a dream is empty, and the face shows the dream.") if english else (
+                f"이 샷은 {name}이(가) 자고 있을 때 시작하는데, 무언가를 쥔 손을 들고 있다. 자는 사람은 그러지 않는다. entry_state에서 그 물건은 손이 닿는 "
+                "곳(베개 옆, 탁자 위)에 놓고 손은 비운다. 물건은 깨어난 뒤 acting에서 집는다. 꿈 때문에 손을 뻗고 있다면 빈손이고, 얼굴에 그 꿈이 보인다.")})
         for f in found(shot, names, unsaid=True):
             change = by_id[f["change"]]
             if english:

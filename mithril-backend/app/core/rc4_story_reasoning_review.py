@@ -213,6 +213,7 @@ def build_payload(
     narrative_plan: Any = None,
     output_language: str = "ko",
     max_chars: int = MAX_PAYLOAD_CHARS,
+    off_screen: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """``(payload, meta)``: the review's request, or None when even the trimmed request is over ``max_chars``.
 
@@ -236,6 +237,8 @@ def build_payload(
     if facts:
         payload["approved_facts"] = facts
     payload["direction"] = _direction_view(direction, direction_doc)
+    if off_screen:  # who watches a dream or a memory of their own from outside it (``rc3_watchers.for_review``)
+        payload["direction"]["off_screen_watchers"] = copy.deepcopy(off_screen)
 
     trimmed: list[str] = []
     if _size(payload) > max_chars and plan is not None and plan.get("beats"):

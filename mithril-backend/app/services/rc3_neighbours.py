@@ -40,6 +40,7 @@ ROLE_BEFORE, ROLE_AFTER = "continuity", "next_shot"
 LABEL_SAME_PEOPLE = ("these same people a moment ago: their clothes, and which shoulder or side a bag or strap is on, stay as here; "
                      "what they hold and do comes from the text")
 LABEL_SAME_VIEW = f"{LABEL_SAME_PEOPLE}. The film comes back to this view: what stands behind them stays as here too"
+LABEL_MOVED = f"{LABEL_SAME_PEOPLE}. They stand somewhere else now: take nothing of the place behind them, nor where they stand, from it"
 TEXT_MAX = 400
 FFMPEG_TIMEOUT_SEC = 60
 TEXT_HEAD = "NEIGHBOURS (continuity only; this shot's own framing, poses and action come from the text above):"
@@ -204,12 +205,12 @@ async def gather(
 
 async def same_view(
     runs: Any, ids: tuple[str, str, str, str], storyboard_doc: dict[str, Any], earlier: str | None, *,
-    download: Download, behind: bool, accept: Callable[[dict[str, Any], str], bool] | None = None,
+    download: Download, behind: bool, accept: Callable[[dict[str, Any], str], bool] | None = None, moved: bool = False,
 ) -> dict[str, Any] | None:
     """Step 6 story audit (2026-12-19, ``rc4_clip_joins_enabled``): the picture of the shot this one comes back to
     (``rc3_world_model.comes_back_to``): ``{image, label, role, record}``, or None. The shot between showed something else,
     so nothing said how these people were last drawn, and a bag changed shoulders. ``behind``: the camera looks the same way
-    as then, so what stands behind them stays too. Never raises."""
+    as then, so what stands behind them stays too. ``moved``: one of them is in another room since. Never raises."""
     if not earlier:
         return None
     try:
@@ -217,7 +218,7 @@ async def same_view(
         if (frame.get("status") != "done" or not usable(frame, earlier, storyboard_doc)
                 or (accept is not None and not accept(frame, earlier))):
             return None
-        return {"image": await download(frame["imageUrl"]), "label": LABEL_SAME_VIEW if behind else LABEL_SAME_PEOPLE,
+        return {"image": await download(frame["imageUrl"]), "label": LABEL_MOVED if moved else LABEL_SAME_VIEW if behind else LABEL_SAME_PEOPLE,
                 "role": ROLE_BEFORE, "record": {"shotId": earlier, "imageKey": frame.get("imageKey"), "behind": behind}}
     except Exception:
         logger.warning(f"[RC3-NEIGHBOURS] the earlier view {earlier} left out", exc_info=True)

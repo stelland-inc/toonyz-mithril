@@ -217,7 +217,7 @@ async def test_lines_nobody_is_seen_saying_are_laid_in_their_voices_over_the_roo
     assert clip["lipsyncVoice"] is None and clip["dialogueAudio"] == "voice" and clip["lipsyncFallback"] == "closed_mouth"
     # The render was asked for no speech and made none: its room sound steps back, it does not vanish.
     bed = clip["voiceAfter"]["bed"]
-    assert bed["gain"] == core.QUIET_GAIN and bed["windows"][-1][1] < 8
+    assert bed["gain"] == core.QUIET_GAIN and bed["windows"][-1]["endSec"] < 8
 
 
 @pytest.mark.asyncio
@@ -225,7 +225,7 @@ async def test_speech_the_render_made_all_the_same_is_kept_down(monkeypatch):
     skipped = rc3_lipsync.Skipped(rc3_dialogue.LAYERED, layers=[INNER])
     _, clip, _, _, _ = await _revoice(monkeypatch, skipped, own=[{"startSec": 5.0, "endSec": 6.0}])
     bed = clip["voiceAfter"]["bed"]
-    assert bed["gain"] == core.DUCK_GAIN and [5.0, 6.0] in bed["windows"]
+    assert bed["gain"] == core.DUCK_GAIN and {"startSec": 5.0, "endSec": 6.0} in bed["windows"]
 
 
 @pytest.mark.asyncio
@@ -248,6 +248,24 @@ async def test_a_line_that_does_not_fit_holds_the_clip(monkeypatch):
     assert out["status"] == "failed" and "do not fit in the clip" in out["error"]
     assert clip["videoKey"] == "ff.mp4" and clip["voiceAfter"]["status"] == core.FAILED
     assert core.cut_refusal([{"shot_id": "SH1", "video_key": "ff.mp4"}], {"SH1": clip})
+
+
+@pytest.mark.asyncio
+async def test_the_lines_are_read_from_the_direction_the_render_was_made_from(monkeypatch):
+    """2026-12-20, shot 1-4: read as staged, somebody only heard was taken for a mouth in the picture and was not voiced."""
+    given = []
+    _on(monkeypatch, "rc3_dialogue_director_enabled")
+    monkeypatch.setattr(handler.rc4_shot_agreement, "enabled", lambda settings: True)
+    monkeypatch.setattr(handler.rc4_shot_agreement, "loaded", lambda doc, board, names: {**doc, "agreed": True})
+    real = handler._lay_dialogue
+
+    async def lay(*args, **kwargs):
+        given.append(args[6].get("agreed"))
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(handler, "_lay_dialogue", lay)
+    out, _, _, _, _ = await _revoice(monkeypatch, rc3_lipsync.Skipped(rc3_dialogue.LAYERED, layers=[INNER]), own=[])
+    assert out["status"] == "completed" and given == [True], out
 
 
 def test_nothing_is_laid_with_the_switch_off(monkeypatch):
