@@ -364,12 +364,16 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         for said_already in state.split("; "):  # said above
             posed = posed.replace(said_already.replace(NEW_HAIR, "hair: "), "") if said_already else posed
         pose = ", ".join(x for x in (", ".join(p.strip() for p in posed.split(",") if p.strip()), way) if x)
+        far = ""
         if words and placed and (beyond_door or {}).get(placed.get("room")) and entity != (plan.get("inDoorway") or {}).get("entityId"):
-            pose += f"{', ' if pose else ''}{beyond_door[placed['room']]}"  # a face in the room behind the gap
+            far = beyond_door[placed["room"]]  # a face in the room behind the gap
             if not alone and not detail:  # she was drawn out in the corridor, before the open leaf (shot 3-3, 2026-12-20)
-                pose += f"{(nearer or {}).get(placed['room'], '').replace(NAME, name)}"
+                far += f"{(nearer or {}).get(placed['room'], '').replace(NAME, name)}"
+            pose += f"{', ' if pose else ''}{far}"
         if pose and not (held_close and len(spec.get("visibleCast") or []) > 1):
             says.append(f"{wm._cap(pose)}.")
+        elif far and plan.get("doorSeen"):  # in his arms across the doorway, she was drawn out in the corridor (3-4, 2026-12-20)
+            says.append(f"{wm._cap(far)}.")
         if sleeping:
             says.append("Eyes closed in this picture: they open later, if at all.")
         elif acting.get(name) and not detail and not c.get("fromBehind") and not (asleep and alone):

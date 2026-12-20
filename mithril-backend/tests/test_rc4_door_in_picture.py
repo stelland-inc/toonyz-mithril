@@ -221,3 +221,28 @@ def test_nobody_out_of_the_picture_has_a_hand_on_the_door(monkeypatch):
     assert dp.door_hand(record, acting, "SH01", plan, ["front"])["who"] == "Eunho"
     gone = {**plan, "view": {**plan["view"], "items": [it for it in plan["view"]["items"] if it["id"] != "CE"]}}
     assert dp.door_hand(record, acting, "SH01", gone, ["front"]) is None
+
+
+def _in_his_arms(door_seen):
+    record = {"rooms": [{"roomId": "FLAT", "label": "Ana's Flat"}, {"roomId": "HALL", "label": "Hall"}],
+              "openings": [{"openingId": "d", "kind": "door", "label": "Flat Door", "rooms": ["FLAT", "HALL"], "swingInto": "HALL"}],
+              "objects": []}
+    spec = {"framing": {"size": "MCU"}, "visibleCast": [{"name": "Ana", "entityId": "a", "side": "left"}, {"name": "Ben", "entityId": "b", "side": "right"}]}
+    made = {"camera": {"room": "HALL", "x": 0, "y": -2, "z": 1.5, "yaw": 0}, "doors": {"d": "open"}, "view": {"items": [
+        {"kind": "opening", "state": "open", "label": "Flat Door", "rooms": ["FLAT", "HALL"]}]},
+        "placed": {"a": {"x": 0, "y": 1, "room": "FLAT", "name": "Ana"}, "b": {"x": .5, "y": -1, "room": "HALL", "name": "Ben"}},
+        **({"doorSeen": ["d"]} if door_seen else {})}
+    return rc3_frame_prompt.who_lines(
+        spec, made, look=None, staging=None, performance=None, looks_at={}, feelings={},
+        words={"entry_state": "Ana stands stiff in Ben's arms, both palms on his chest."},
+        beyond_door=rc3_frame_prompt.behind_doors(record, made), nearer=rc3_frame_prompt.door_is_nearer(record, made))
+
+
+def test_in_his_arms_across_a_shown_doorway_she_still_stands_behind_it(monkeypatch):
+    """Shot 3-4, 2026-12-20: Narin in Eunho's arms, the camera behind him in the corridor. The touch words dropped where
+    she stands, and she was drawn twice out in the corridor, in front of the open leaf."""
+    monkeypatch.setattr(wm, "in_doorway", lambda *a: False)
+    ana, ben = _in_his_arms(True)[:2]
+    assert "On the far side of the Flat Door, in Ana's Flat" in ana and "not on this side in front of its leaf" in ana
+    assert "far side" not in ben
+    assert all("far side" not in line for line in _in_his_arms(False))  # without the door rule, not one character changes
