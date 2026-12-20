@@ -1033,6 +1033,20 @@ def _voice_trace(ref: Any, dropped: bool = False) -> dict[str, Any]:
     return out
 
 
+def _remake_follows(job: Any, previous: dict[str, Any], check_fields: dict[str, Any], qa_fields: dict[str, Any]) -> bool:
+    """Whether the take this job just made will be made once more (``_remake_once`` decides the same from the stored clip)."""
+    return settings.rc4_auto_remake_enabled and not _REMAKING.get() and rc4_auto_remake.due(
+        {"status": "done", "clipChecks": check_fields.get("clipChecks"), "visualQa": qa_fields.get("visualQa"),
+         "autoRemake": previous.get("autoRemake"), "revoice": previous.get("revoice")}, job.id)
+
+
+async def _voice_owed(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any, clip: dict[str, Any]) -> None:
+    """The re-voice a take held while it waited to be made once more, queued for the take that is kept after all."""
+    mark = clip.get("voiceAfter")
+    if mark and mark.get("status") == rc4_first_frame_voice.NEEDED:
+        await rc4_voice_after.queue(job, ids, plan_id, shot_id, mark, update_clip, revoice_enabled=settings.rc3_revoice_enabled)
+
+
 async def _remake_once(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any, first: dict) -> dict:
     """Owner decision 2026-12-20 (``rc4_auto_remake_enabled``): the finished clip is made once more when it cuts to another
     view or its room changes (``rc4_auto_remake``). The second take is kept, the first stays in the clip's history; a
@@ -1043,6 +1057,8 @@ async def _remake_once(job: Any, ids: tuple, plan_id: str, shot_id: str, update_
     if not rc4_auto_remake.due(clip, job.id):
         if (clip.get("autoRemake") or {}).get("jobId") != job.id:
             await update_clip({"autoRemake": None})  # an earlier take's record is not about this one
+        if first.get("voiceHeld"):
+            await _voice_owed(job, ids, plan_id, shot_id, update_clip, clip)
         return first
     why = rc4_auto_remake.reasons(clip)
     logger.info(f"[RC3-CLIP] {job.id}: {shot_id} is made once more: {'; '.join(why)}")
@@ -1059,6 +1075,8 @@ async def _remake_once(job: Any, ids: tuple, plan_id: str, shot_id: str, update_
                            "autoRemake": rc4_auto_remake.record(job.id, why, clip.get("videoKey"), rc4_auto_remake.FAILED,
                                                                 error=message[:300])})
         await get_job_queue_service().update_job_status(job.id, JobStatus.COMPLETED)
+        if first.get("voiceHeld"):
+            await _voice_owed(job, ids, plan_id, shot_id, update_clip, clip)
         return first
     finally:
         _REMAKING.reset(remaking)
@@ -2679,12 +2697,16 @@ async def _generate_in(
                 )
             }
         )
-    if voice_mark is not None and voice_mark["status"] == rc4_first_frame_voice.NEEDED:
+    # Owner decision 2026-12-20 (rc4_auto_remake_enabled): a take this job makes once more waits with its re-voice; the
+    # take that is kept queues its own (``_remake_once`` queues this one's if the second take fails).
+    voice_held = voice_mark is not None and voice_mark["status"] == rc4_first_frame_voice.NEEDED and _remake_follows(
+        job, previous, check_fields, qa_fields)
+    if voice_mark is not None and voice_mark["status"] == rc4_first_frame_voice.NEEDED and not voice_held:
         # CC-13: the line's approved voice is owed; the re-voice is queued now (fail-open: the mark says if it was not).
         await rc4_voice_after.queue(job, ids, plan_id, shot_id, voice_mark, update_clip,
                                     revoice_enabled=settings.rc3_revoice_enabled)
     await job_queue_service.update_job_status(job.id, JobStatus.COMPLETED)
-    out = {"job_id": job.id, "status": "completed", "video_key": video_key}
+    out = {"job_id": job.id, "status": "completed", "video_key": video_key, **({"voiceHeld": True} if voice_held else {})}
     if redo_fields["redoSuggested"]:
         out["qa_stop"] = (
             f"The plan check failed on {shot_id} ({', '.join(redo_fields['redoSuggested']['kinds'])}); "
