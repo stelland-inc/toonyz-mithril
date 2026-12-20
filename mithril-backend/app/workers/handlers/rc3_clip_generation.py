@@ -28,6 +28,8 @@ sped up 1.15x (``LINE_TOO_LONG``) or the ElevenLabs key is missing (``ELEVENLABS
 
 import asyncio
 import contextlib
+import contextvars
+import copy
 import logging
 import os
 import shutil
@@ -87,7 +89,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
-from app.core import rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
+from app.core import rc4_auto_remake, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -230,6 +232,18 @@ class ClipStopped(Exception):
         super().__init__(message)
 
 
+# Owner decision 2026-12-20 (rc4_auto_remake_enabled): set while a job makes its clip once more; that take is never the
+# reused earlier one (the same request would find the take it replaces).
+_REMAKING: contextvars.ContextVar[bool] = contextvars.ContextVar("rc3_clip_remaking", default=False)
+AGAIN = ".again"
+
+
+def _take(job: Any) -> str:
+    """The name a take's files are kept under: the job's, and for the take it makes once more its own, so the first take's
+    video and pictures are kept beside it, in the clip's history."""
+    return f"{job.id}{AGAIN}" if _REMAKING.get() else job.id
+
+
 async def enqueue_clip(job_id: str) -> None:
     from app.workers.tasks import process_rc3_clip_job
 
@@ -269,6 +283,9 @@ async def process_rc3_clip(job_id: str) -> dict:
         await _start_next(job, ids, plan_id)
     try:
         result = await _generate(job, ids, plan_id, shot_id, update_clip)
+        if settings.rc4_auto_remake_enabled and isinstance(result, dict) and result.get("status") == "completed" \
+                and not result.get("reused"):
+            result = await _remake_once(job, ids, plan_id, shot_id, update_clip, result)
     except RetryScheduled:
         # Audit P0.2: stored as a retry; the clip keeps its task, the chain waits for the retry.
         return {"job_id": job_id, "status": "retrying"}
@@ -1014,6 +1031,41 @@ def _voice_trace(ref: Any, dropped: bool = False) -> dict[str, Any]:
     if getattr(ref, "record", None):
         out["record"] = ref.record
     return out
+
+
+async def _remake_once(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any, first: dict) -> dict:
+    """Owner decision 2026-12-20 (``rc4_auto_remake_enabled``): the finished clip is made once more when it cuts to another
+    view or its room changes (``rc4_auto_remake``). The second take is kept, the first stays in the clip's history; a
+    second take that fails puts the first back, with what went wrong. Its cost counts toward the plan's cap like any take."""
+    runs = get_rc3_run_service()
+    # A copy: the first take as it was, whatever the second one writes.
+    clip = copy.deepcopy(next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), {}))
+    if not rc4_auto_remake.due(clip, job.id):
+        if (clip.get("autoRemake") or {}).get("jobId") != job.id:
+            await update_clip({"autoRemake": None})  # an earlier take's record is not about this one
+        return first
+    why = rc4_auto_remake.reasons(clip)
+    logger.info(f"[RC3-CLIP] {job.id}: {shot_id} is made once more: {'; '.join(why)}")
+    await update_clip({"autoRemake": rc4_auto_remake.record(job.id, why, clip.get("videoKey"), rc4_auto_remake.RUNNING)})
+    remaking = _REMAKING.set(True)
+    try:
+        result = await _generate(job, ids, plan_id, shot_id, update_clip)
+    except RetryScheduled:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the first take is finished and paid for: it stays
+        logger.warning(f"[RC3-CLIP] {job.id}: making {shot_id} once more failed; the first take stays", exc_info=True)
+        message = str(exc) or type(exc).__name__
+        await update_clip({**{k: v for k, v in clip.items() if not k.startswith("_")},
+                           "autoRemake": rc4_auto_remake.record(job.id, why, clip.get("videoKey"), rc4_auto_remake.FAILED,
+                                                                error=message[:300])})
+        await get_job_queue_service().update_job_status(job.id, JobStatus.COMPLETED)
+        return first
+    finally:
+        _REMAKING.reset(remaking)
+    after = next((c for c in await runs.list_clips(*ids, plan_id) if c.get("shotId") == shot_id), {})
+    await update_clip({"autoRemake": rc4_auto_remake.record(job.id, why, clip.get("videoKey"), rc4_auto_remake.MADE,
+                                                            left=rc4_auto_remake.reasons(after))})
+    return result
 
 
 async def _generate(job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any) -> dict:
@@ -1865,7 +1917,7 @@ async def _generate_in(
         try:
             end_picture = await rc4_end_picture_draw.make(
                 job, project_id=project_id, run_id=run_id, aspect=aspect, first_url=start_url,
-                prefix=f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}",
+                prefix=f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{_take(job)}",
                 first_key=str(mode_fields.get("chainedFromFrameKey") or frame.get("imageKey")),
                 sheets=[r for r in request["references"] if str(r.get("assetId") or "").removeprefix(
                     rc3_binding.CHARACTER_PREFIX) in coming] + things,
@@ -1922,7 +1974,7 @@ async def _generate_in(
         # what changed since its keyframe was drawn (reported, never redrawn; fail-open). The submit is unchanged.
         render_pins = await rc4_render_pins.clip_pins(
             runs, project_id, run_id, direction_doc, shot_id, frame, request["references"], sources, job_id=job.id)
-    prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{job.id}"
+    prefix = f"rc3/{project_id}/{run_id}/video/{plan_id}/clips/{shot_id}/{_take(job)}"
     submit_json = submit.model_dump(mode="json")
     if not submit.reference_audio_urls:
         submit_json.pop("reference_audio_urls")   # gate off: the stored submit is unchanged
@@ -2023,7 +2075,7 @@ async def _generate_in(
         reuse_key = rc3_video.clip_input_digest(
             submit.model_dump(mode="json"), _line_key(lipsync), SEEDANCE_MODEL
         )
-        hit = await runs.get_clip_reuse(project_id, reuse_key)
+        hit = None if _REMAKING.get() else await runs.get_clip_reuse(project_id, reuse_key)
         if hit and hit.get("videoKey"):
             history = list(previous.get("history") or [])
             if previous.get("videoKey") and previous["videoKey"] != hit["videoKey"]:

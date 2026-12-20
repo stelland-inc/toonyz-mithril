@@ -604,6 +604,8 @@ SWITCHES: tuple[S, ...] = (
       "is also told the PLACE list that picture was drawn from, and that all of it stays while the camera moves"),
     S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
       "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
+    S("rc4_auto_remake_enabled", "C", "Owner decision 2026-12-20: a finished clip that cuts to another view partway through, or "
+      "whose room changes, is made once more by the same job; the second take is kept"),
     S("rc4_end_picture_closer_enabled", "C", "Owner review of clip 3-4 2026-12-20: where the approved camera moves closer, the "
       "drawn last picture is cut closer around what it moves to before it is checked", needs=("rc4_end_picture_enabled",)),
     S("rc4_backlight_words_enabled", "C", "Owner review of clip 1-2 2026-12-20: where the approved words name a backlight, the "
@@ -824,6 +826,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # Owner review of clip 3-4 2026-12-20: acts only with rc4_end_picture_enabled, which the episode does not reach (above).
     # Off and on: tests/test_rc4_end_picture_closer.py.
     "rc4_end_picture_closer_enabled",
+    # Owner decision 2026-12-20: acts only on a finished clip that cuts or whose room changes, which no driven clip does.
+    # Off and on: tests/test_rc4_auto_remake.py.
+    "rc4_auto_remake_enabled",
     # Owner review of clip 1-2 2026-12-20: the driven episode's shots name no backlight. Off and on:
     # tests/test_rc4_backlight_words.py.
     "rc4_backlight_words_enabled",

@@ -1910,6 +1910,11 @@ class Settings(BaseSettings):
     # backlight (역광), the clip is told it is glare around the person that hides their face, and that only that glare
     # swells and fades; the whole picture's brightness never flickers. Off: byte-identical.
     rc4_backlight_words_enabled: bool = False
+    # Owner decision 2026-12-20 (app/core/rc4_auto_remake.py): a finished clip that cuts to another view partway through,
+    # or whose room changes (the frame measurement's IN_CLIP_CUT, or the AI check's cut / place_stays finding), is made
+    # once more by the same job before the chain goes on; the second take is kept and the first stays in its history. A
+    # remake that fails puts the first take back. Costs one more render for such a clip. Off: byte-identical.
+    rc4_auto_remake_enabled: bool = False
 
 
 @lru_cache
