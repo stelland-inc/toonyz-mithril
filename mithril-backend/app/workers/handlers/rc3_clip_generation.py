@@ -89,7 +89,7 @@ from app.core import (
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
-from app.core import rc4_auto_remake, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
+from app.core import rc4_auto_remake, rc4_compact_prompt, rc4_first_frame_voice, rc4_mouth_voice, rc4_record_names, rc4_record_voice
 from app.core.dialogue_mux import record_tts_credit
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus, Rc3ClipJobSubmitRequest
@@ -965,6 +965,37 @@ async def _check_story(job: Any, project_id: str, run_id: str, shot_id: str, vid
         logger.warning(f"[RC3-CLIP] {job.id}: the story of the clip could not be checked", exc_info=True)
         found = {"error": (str(exc) or type(exc).__name__)[:300]}
     return rc4_clip_story.with_story_check(checked, found)
+
+
+def _compact_prompt(english: str | None, staging: str | None, look: str | None, unseen: dict[str, dict[str, str]],
+                    direction_doc: dict[str, Any], shot_id: str, place_now: dict[str, Any],
+                    native_lines: list[dict[str, Any]] | None, labels: dict[Any, str], other_lines: list[Any], *,
+                    silent: bool, end_frame: bool) -> str:
+    """rc4_compact_prompt: the short Seedance text from the facts this clip already read (no read, no payment)."""
+    in_frame = set(rc3_scene_graph.in_frame_of(direction_doc, shot_id) or [])
+    doors = rc4_clip_story.door_facts(direction_doc, shot_id, place_now.get("record"), place_now.get("camera"))
+    place, beyond = rc4_compact_prompt.place_words(place_now.get("record"), place_now.get("camera"), doors)
+    shot, sound = rc4_compact_prompt.split_shot(english)
+    lines = [rc4_compact_prompt.Line(labels.get(line.get("speaker")) or str(line.get("speaker") or "Someone"), str(line["text"]))
+             for line in native_lines or [] if line.get("text")] or list(other_lines)
+    return rc4_compact_prompt.compose(rc4_compact_prompt.Parts(
+        shot=shot, sound=sound, place=place, beyond=beyond, doors=tuple(doors), lines=tuple(lines), silent=silent,
+        end_frame=end_frame, people=rc4_compact_prompt.people_from(
+            staging, look, {w: f for w, f in unseen.items() if w in in_frame})))
+
+
+async def _place_as_approved_now(runs: Any, project_id: str, frame: dict[str, Any]) -> dict[str, Any]:
+    """``{record}``: the approved place of the clip's first picture as it is now, without the camera: a place approved again
+    since the picture still says what its doors look like and how big they are (3-2, 2026-12-20). {} with none; never raises."""
+    key = ((frame.get("worldModel") or {}).get("record") or {}).get("placeKey")
+    if not key:
+        return {}
+    try:
+        record = await runs.get_world_record(project_id, key)
+    except Exception:  # noqa: BLE001 - the short text then names no door
+        logger.warning("[RC3-CLIP] the approved place could not be read", exc_info=True)
+        return {}
+    return {"record": record} if record else {}
 
 
 async def _place_of_the_picture(runs: Any, project_id: str, frame: dict[str, Any],
@@ -1961,6 +1992,17 @@ async def _generate_in(
 
     if story and close_up:
         sent_prompt = rc4_clip_story.shows_only_that(sent_prompt)
+    long_prompt: str | None = None
+    if settings.rc4_compact_prompt_enabled and story and first_frame:
+        # Seedance research 2026-12-20: the same approved facts in a short, single-language text (rc4_compact_prompt).
+        long_prompt = sent_prompt
+        sent_prompt = provider_text.clean(_compact_prompt(
+            request.get("providerPrompt"), staging, clip_look, unseen_faces, direction_doc, shot_id,
+            place_now or await _place_as_approved_now(runs, project_id, frame),
+            native_found.get("lines") if native else None, native_labels,
+            [rc4_compact_prompt.Line(_speaker_name(direction_doc, shot_id, prepared.speaker), prepared.text)]
+            if prepared and not native else [],
+            silent=render_speaks_nothing, end_frame=bool(end_picture)), names)
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
         image_url=start_url,
@@ -2035,6 +2077,7 @@ async def _generate_in(
             "error": None,
             **request,
             "sentPrompt": sent_prompt,
+            **({"longPrompt": long_prompt, "promptVersion": rc4_compact_prompt.VERSION} if long_prompt else {}),
             "stagingBlock": staging,
             # Step 6 story audit: which approved words the clip was sent and which staging notes they put right; which clip
             # it goes on from.

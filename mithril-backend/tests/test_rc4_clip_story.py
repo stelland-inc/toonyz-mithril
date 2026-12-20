@@ -808,7 +808,7 @@ def test_who_lies_sits_up_and_who_stands_sits_down():
     assert "Mira sits down." in cs.staging(text.format("standing"), d, "SH1", none)[0]
 
 
-# --- door facts for the clip text (rc4_clip_review_words) ----------------------------------------------------------
+# --- door facts for the clip text (rc4_clip_review_words) and the short video text (rc4_compact_prompt) ---------------
 
 
 def _facts(one, *, door="open", event=None, record=None, camera=None):
@@ -858,3 +858,56 @@ def test_no_place_tells_no_door_and_no_camera_tells_it_without_its_hinges():
     assert alone["only"] is True
 
 
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_short_text_replaces_the_long_one_only_with_its_switch_and_the_long_one_is_kept(monkeypatch, on):
+    """Seedance research 2026-12-20 (rc4_compact_prompt_enabled): the same facts, short, in English, with the door of the place."""
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 3}})
+    monkeypatch.setattr(clip_handler.settings, "rc4_compact_prompt_enabled", on)
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    for s in scene["shots"]:
+        s["events"] = [_does("close", target=oid)] if s["shot_id"] == "SH2" else []
+
+    async def get_world_record(project_id, key):
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": 3}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    clip = state.runs.clips["SH2"]
+    if not on:
+        assert cs.TITLE in sent and "longPrompt" not in clip and "promptVersion" not in clip
+        return
+    assert cs.TITLE not in sent and "미라" not in sent and "STAGING" not in sent and sent.startswith("Start exactly from the first frame.")
+    assert "\nPrompt SH2.\n" in sent and "The Ward Door is a single steel door, about 1.0 m wide and 2.10 m tall" in sent
+    assert "It closes only while a hand seen in the picture moves it by its handle" in sent and "hinged on its left edge" in sent
+    assert clip["sentPrompt"] == sent and cs.TITLE in clip["longPrompt"] and clip["promptVersion"] == "rc4.compact.v1"
+    assert len(sent) < len(clip["longPrompt"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_short_text_whose_place_was_approved_again_still_says_its_door_without_its_hinges(monkeypatch):
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 2}})
+    monkeypatch.setattr(clip_handler.settings, "rc4_compact_prompt_enabled", True)
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    asked = []
+
+    async def get_world_record(project_id, key):
+        asked.append(key)
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": 3}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    assert "The Ward Door is a single steel door, about 1.0 m wide and 2.10 m tall" in sent and "hinged on" not in sent
+    assert "Place:" not in sent and asked == ["BG:L1", "BG:L1"]

@@ -1072,8 +1072,8 @@ def with_story(text: str, story: str, opens: str | None = None) -> str:
 
 def door_facts(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
                camera: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Every door of this shot as facts of the approved place, for the clip text's door lines (``rc4_clip_review_words``): its name and
-    look, its size in metres, the edge it hangs on and the side it opens to as the camera sees it, whether it moves and which
+    """Every door of this shot as facts of the approved place, for the clip text's door lines (``rc4_clip_review_words``)
+    and the short video text (``rc4_compact_prompt``): its name and look, its size in metres, the edge it hangs on and the side it opens to as the camera sees it, whether it moves and which
     way, whether a gap stays open, how it is moved from each side, and whether it is the only door of the rooms seen. The
     video model drew a wooden door that is in no plan, four times too wide, when told of a door by name only (3-3, 3-4,
     2026-12-20). Without the camera the picture was planned with (a place approved again since), the same facts but the

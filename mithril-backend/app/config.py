@@ -1921,6 +1921,12 @@ class Settings(BaseSettings):
     # once more by the same job before the chain goes on; the second take is kept and the first stays in its history. A
     # remake that fails puts the first take back. Costs one more render for such a clip. Off: byte-identical.
     rc4_auto_remake_enabled: bool = False
+    # Seedance research 2026-12-20: the clip is sent a short single-language text built from the same approved facts.
+    rc4_compact_prompt_enabled: bool = False
+    # P3 of the Seedance research (2026-12-20): a door that moves, is held, or has somebody on each side of it in a shot is in
+    # that shot's first picture: a camera planned in its doorway is planned again where the door shows, the check asks for
+    # it, and the hand of whoever moves it is on its handle where the picture reaches it. Off: plans and checks as before.
+    rc4_door_in_picture_enabled: bool = False
 
 
 @lru_cache
