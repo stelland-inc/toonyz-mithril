@@ -1,7 +1,7 @@
 # Plan: second trial of earlier parts, on parts that need them
 
 - **Issue:** #1143
-- **Status:** ready to run; needs the eval's Gemini key, a reader and the budget. No paid call has been made.
+- **Status:** done 2026-12-20; neither form helps. Results are in [trial.md](trial.md).
 - **Date:** 2026-12-18
 - **Follows:** [trial.md](trial.md)
 
