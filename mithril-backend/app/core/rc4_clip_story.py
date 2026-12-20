@@ -723,7 +723,10 @@ def who_stops(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, s
 # Only who came into view during the shot was told which way his foot points. Who was seen from the start pushed it along the door:
 # its tip then lay over the door's corner or under it in eleven of twelve last pictures (shot 3-5, 2026-12-20).
 STOPS = ("{name} stops {door} from beyond it. The foot or hand that does it goes straight toward the camera {where}: its tip is the part nearest to the camera, the heel or wrist is behind it on the far side. It never points sideways along "
-         "{door}. The free edge of {door} presses against the side of it, and nothing of it is in front of {door} or under it.")
+         "{door}. The free edge of {door} presses against the side of it, and nothing of it is in front of {door} or under it. "
+         # Not told who is first, the clip shut the door, opened it again and only then set the foot down (shot 3-5, 2026-12-20).
+         "It is in its place before {door} gets there: {door} swings as far as that and stops against it, and is at no moment, earlier or "
+         "later, further shut than that.")
 
 
 def stops_from_beyond(direction_doc: dict[str, Any] | None, shot_id: str, beyond: dict[str, dict[str, str]],

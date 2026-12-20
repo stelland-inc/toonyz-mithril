@@ -365,3 +365,10 @@ def test_a_covered_corner_is_left_to_the_close_look_a_wrong_slant_is_not(monkeyp
     ask = lambda close: ep.questions(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [door], close=close)[0]["question"]  # noqa: E731
     assert "That alone is never a no" in ask(True) and "higher in the picture" in ask(True) and "the corner itself shows whole" not in ask(True)
     assert "That alone is never a no" not in ask(False) and "the corner itself shows whole" in ask(False)  # nobody looks closer: asked here
+
+
+def test_what_stops_a_door_is_there_before_the_door(monkeypatch):
+    """2026-12-20, shot 3-5: the door shut, opened again, and only then was the foot set down."""
+    monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
+    (line,) = cs.stops_from_beyond({}, "SH1", {"P2": {"door": "iron door", "there": "", "here": ""}}, EN)
+    assert "in its place before the iron door gets there" in line and "at no moment, earlier or later, further shut" in line
