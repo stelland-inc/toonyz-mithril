@@ -1072,6 +1072,23 @@ async def _poll(provider: Any, task_id: str, api_key: str, job_id: str) -> Any:
     raise ClipStopped("provider_error", POLL_TIMED_OUT)
 
 
+async def _poll_or_retry(provider: Any, task_id: str, api_key: str, job: Any) -> Any:
+    """``_poll``; with the durable runtime, a lost connection or a timeout is stored as a retry while the job has one
+    left (``RetryScheduled``): the task is still Seedance's, so come back and poll it again."""
+    try:
+        return await _poll(provider, task_id, api_key, job.id)
+    except Exception as exc:
+        from app.runtime import errors as runtime_errors
+        from app.runtime import lease as runtime_lease
+
+        lost = str(exc) == POLL_TIMED_OUT if isinstance(exc, ClipStopped) else runtime_errors.retryable(exc)
+        if settings.rc3_durable_runtime_enabled and lost and await runtime_lease.schedule_retry(
+            job.id, int(getattr(job, "retry_count", 0) or 0) + 1, f"{type(exc).__name__}: {exc}"
+        ):
+            raise RetryScheduled() from exc
+        raise
+
+
 async def _generate_in(
     job: Any, ids: tuple, plan_id: str, shot_id: str, update_clip: Any, tmpdir: str
 ) -> dict:
@@ -2065,7 +2082,9 @@ async def _generate_in(
         })
         await progress.mark(job, "rendering", update_clip)
         try:
-            status = await _poll(provider, task_id, api_key, job.id)
+            # A lip-sync run (``prepared``) has more renders of its own, so it goes on without a retry, as before.
+            status = await (_poll(provider, task_id, api_key, job.id) if prepared
+                            else _poll_or_retry(provider, task_id, api_key, job))
         except ClipStopped as stop:
             if stop.code == CANCELLED:
                 raise
@@ -2300,7 +2319,6 @@ async def _generate_in(
                 }
             )
     else:
-        durable = settings.rc3_durable_runtime_enabled
         async with _seedance_slot(job, project_id, update_clip, resumed=bool(own_task)):
             if own_task:
                 task_id = own_task
@@ -2310,20 +2328,7 @@ async def _generate_in(
                 task_id = task.job_id
                 await update_clip({"status": "generating", "seedanceTaskId": task_id})
             await progress.mark(job, "rendering", update_clip)
-            try:
-                completed = await _poll(provider, task_id, api_key, job.id)
-            except Exception as exc:
-                from app.runtime import errors as runtime_errors
-                from app.runtime import lease as runtime_lease
-
-                timed_out = isinstance(exc, ClipStopped) and str(exc) == POLL_TIMED_OUT
-                if durable and (timed_out or (not isinstance(exc, ClipStopped) and runtime_errors.retryable(exc))):
-                    # The task is still Seedance's: come back and poll it again.
-                    if await runtime_lease.schedule_retry(
-                        job.id, int(getattr(job, "retry_count", 0) or 0) + 1, f"{type(exc).__name__}: {exc}"
-                    ):
-                        raise RetryScheduled() from exc
-                raise
+            completed = await _poll_or_retry(provider, task_id, api_key, job)
         total_tokens = completed.total_tokens
         await book_render(total_tokens, task_id)
         renders.append(

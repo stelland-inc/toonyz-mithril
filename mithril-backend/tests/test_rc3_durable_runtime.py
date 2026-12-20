@@ -341,21 +341,71 @@ async def test_a_render_booked_before_the_worker_stopped_is_charged_once(clip_en
     assert not any(h.get("costUsd") for h in clip["history"])
 
 
+async def _blip(self, job_id, api_key):
+    raise ConnectionError("Server disconnected")
+
+
 @pytest.mark.asyncio
-async def test_a_poll_blip_becomes_a_retry_and_keeps_the_task(clip_env, monkeypatch, retries):  # noqa: F811
-    """A silent draft, as above."""
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("why", ["blip", "timed_out"])
+async def test_a_poll_blip_becomes_a_retry_and_keeps_the_task(clip_env, monkeypatch, retries, polled, silent, why):  # noqa: F811
+    """The render is still Seedance's: the retry polls it and the clip is done, with one submit in all."""
     monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
-    clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
-
-    async def blip(self, job_id, api_key):
-        raise ConnectionError("Server disconnected")
-
-    monkeypatch.setattr(FakeSeedance, "check_status", blip)
-    result = await clip_handler.process_rc3_clip(clip_env.job.id)
+    if silent:
+        clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+    with monkeypatch.context() as first:
+        if why == "blip":
+            first.setattr(FakeSeedance, "check_status", _blip)
+        else:
+            first.setattr(FakeSeedance, "statuses", ["running"])
+        result = await clip_handler.process_rc3_clip(clip_env.job.id)
     assert result["status"] == "retrying" and retries and retries[0][1] == 1
-    assert clip_env.runs.clips["SH1"]["status"] == "generating"
-    assert clip_env.runs.clips["SH1"]["seedanceTaskId"]
-    assert clip_env.enqueued == []  # the chain waits for the retry
+    clip = clip_env.runs.clips["SH1"]
+    assert (clip["status"], clip["seedanceTaskId"]) == ("generating", "task-1")
+    assert clip_env.enqueued == [] and clip_env.queue.failures == []  # the chain waits for the retry
+    assert clip_env.credits.rows == []
+    polled.clear()
+    await clip_handler.process_rc3_clip(clip_env.job.id)
+    assert FakeSeedance.instances[1].submits == [] and polled == ["task-1"]
+    assert clip_env.runs.clips["SH1"]["status"] == "done" and _renders_charged(clip_env) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_blip_on_the_render_without_voice_references_keeps_that_one(native, monkeypatch, retries, polled):  # noqa: F811
+    """The second render of a clip is kept as the first one is: the retry polls it."""
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    native.heard = [_words("도와줘")]
+    real = FakeSeedance.check_status
+
+    async def refused_then_blip(self, job_id, api_key):
+        if len(self.submits) == 2:
+            raise ConnectionError("Server disconnected")
+        return await real(self, job_id, api_key)
+
+    with monkeypatch.context() as first:
+        first.setattr(FakeSeedance, "statuses", ["failed"])
+        first.setattr(FakeSeedance, "check_status", refused_then_blip)
+        assert (await clip_handler.process_rc3_clip(native.job.id))["status"] == "retrying"
+    await clip_handler.process_rc3_clip(native.job.id)
+    assert FakeSeedance.instances[1].submits == []
+    clip = native.runs.clips["SH1"]
+    assert clip["status"] == "done" and clip["nativeReason"] == clip_handler.native_core.REASON_REFUSED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("silent", [False, True])
+async def test_a_blip_with_no_retry_left_fails_the_clip(clip_env, monkeypatch, silent):  # noqa: F811
+    monkeypatch.setattr(clip_handler.settings, "rc3_durable_runtime_enabled", True)
+    if silent:
+        clip_env.runs.plan = {**clip_env.runs.plan, "audioMode": "silent_draft"}
+
+    async def none_left(job_id, attempt, reason):
+        return False
+
+    monkeypatch.setattr(lease, "schedule_retry", none_left)
+    monkeypatch.setattr(FakeSeedance, "check_status", _blip)
+    assert (await clip_handler.process_rc3_clip(clip_env.job.id))["status"] == "failed"
+    assert clip_env.runs.clips["SH1"]["status"] == "failed"
 
 
 @pytest.mark.asyncio
