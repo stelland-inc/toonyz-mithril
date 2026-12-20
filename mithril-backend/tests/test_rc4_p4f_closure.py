@@ -196,6 +196,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_things_taken_out": (CONSUMER, None, "sheet_of, whose walk is dispatched (2026-12-19)"),
     "app/services/rc3_neighbours.py::look_of": (CONSUMER, None, "shown_in, whose walk is dispatched (2026-12-19)"),
     W + "rc3_clip_generation.py::_only_a_part": (CONSUMER, None, "the shot spec's framing (2026-12-19)"),
+    "app/core/rc4_clip_story.py::only_faces_seen": (CONSUMER, None, "eyes_of, whose walk is dispatched (2026-12-20)"),
+    W + "rc3_clip_generation.py::_needs_no_sheet": (CONSUMER, None, "who is in frame, for the clip's mode (2026-12-20)"),
+    W + "rc3_lipsync.py::_laid_sec": (CONSUMER, None, "voice_layer's line delivery (2026-12-20)"),
     W + "rc3_clip_generation.py::_check_join": (CONSUMER, None, "names_for_shot for the join questions (2026-12-19); a "
                                                                "failure is recorded and leaves the finished clip"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "

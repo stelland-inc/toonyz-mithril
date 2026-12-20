@@ -25,6 +25,8 @@ LAST_FRAME_LINE = ("The second picture given is the clip's last frame: end exact
                    "comes from the STORY, once and in its order, and passes through nothing that contradicts either picture.")
 ONE_THING = ("{names}, which comes into view during the clip, is the very thing of that last frame from the first moment any of it shows: "
              "its back, its edges and its front have the same colours and material. No other one is seen before it.")
+# Told only that it is stopped, the door shut to a hand's width first and stood wide again at the end (shot 3-5, 2026-12-20).
+NO_FURTHER = "The door that is stopped closes just as far as the second picture shows it, no further at any moment, and stays so."
 HELD = ("This shot ends on something that words alone did not bring about in a clip, so its last picture was drawn first, and it "
         "does not show the approved ending ({why}). No clip was rendered. Make the clip again to draw that picture anew.")
 FAILED = "The last picture of this clip could not be drawn ({why}). No clip was rendered; make the clip again."
@@ -37,12 +39,12 @@ def needed(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, 
     return bool(ending) and bool(found["people"] or found["items"] or rc4_clip_story.stopped_doors(direction_doc, shot_id))
 
 
-def last_frame_line(found: dict[str, list[dict[str, str]]]) -> str:
+def last_frame_line(found: dict[str, list[dict[str, str]]], stopped: bool = False) -> str:
     """What the clip is told of its last picture, and that what it shows for the first time was that thing all along: the video
     model knew a phone from its last frame only, and took another out of the bag (paid test, 2026-12-19)."""
     names = [rc4_clip_story._the(i["name"]) for i in found["items"]]
     said = " and ".join(names)
-    return " ".join([LAST_FRAME_LINE, *([ONE_THING.format(names=said[:1].upper() + said[1:])] if names else []), rc4_clip_story.SOLID])
+    return " ".join([LAST_FRAME_LINE, *([NO_FURTHER] if stopped else []), *([ONE_THING.format(names=said[:1].upper() + said[1:])] if names else []), rc4_clip_story.SOLID])
 
 
 def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[str, str], said: dict[str, str],
@@ -57,7 +59,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
            "frame, the edge it hangs on and the side it opens to; every thing in the room, its place, shape and colour; the drawing style."]
     if clean(shot.get("camera_movement")):
         out.append(f"CAMERA, as approved (where it moves, it has made that move by now, and nothing else about it changes): “{clean(shot['camera_movement'])}”")
-    same = [f"{said[w]} is {names[w]}" for w in names if said.get(w) and said[w] != names[w]]
+    same = rc4_clip_story.called([(said[w], names[w]) for w in names if said.get(w) and said[w] != names[w]])
     out.append("WHAT HAS HAPPENED BY NOW, in the approved words:" + (f" (Names: {'; '.join(same)}.)" if same else ""))
     out += [f"- {names.get(str(a.get('actor_ref'))) or 'Someone'}: “{clean(a['instruction'])}”" for a in shot.get("acting") or []
             if isinstance(a, dict) and clean(a.get("instruction"))]

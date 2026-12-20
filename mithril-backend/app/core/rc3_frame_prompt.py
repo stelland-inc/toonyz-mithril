@@ -126,6 +126,12 @@ def outfit_seen(outfit: str, size: str) -> str:
     return ", ".join(p for p in parts if not _LEGS.search(p))
 
 
+def worn_low(outfit: str) -> str:
+    """The outfit's parts a floor camera's close-up shows; all of it when it names none of them."""
+    low = [p.strip().rstrip(".") for p in _OUTFIT_SPLIT.split(outfit) if p and _LEGS.search(p)]
+    return ", ".join(low) or outfit
+
+
 def turned(person: dict[str, Any], at: tuple[float, float] | None, camera: dict[str, Any], close: bool = False) -> str | None:
     """Which way someone is turned as this camera sees it: the door they face may not be in the frame at all."""
     if at is None:
@@ -333,8 +339,7 @@ def who_lines(spec: dict[str, Any], plan: dict[str, Any], *, look: str | None, s
         label = (c.get("outfit") or {}).get("label")
         outfit = outfit_seen(str(label or wears), "" if detail else size)
         if detail and plan.get("floor"):  # a floor camera's close-up shows no cardigan: told of one, it was drawn up to the waist
-            low = [p.strip().rstrip(".") for p in _OUTFIT_SPLIT.split(outfit) if p and _LEGS.search(p)]
-            outfit = ", ".join(low) or outfit
+            outfit = worn_low(outfit)
         if outfit:
             says.append(f"Wearing {outfit}.")
         if size not in FACE_ONLY or (not detail and rc3_step4_words.hands_shown(words)):

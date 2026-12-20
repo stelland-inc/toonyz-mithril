@@ -159,6 +159,7 @@ def _lipsync_need(seconds: float, floor: int, stretch_max: float) -> int:
 def needs(
     direction: dict[str, Any], script: dict[str, Any], measured: dict[str, dict[str, Any]] | None = None,
     shares: dict[str, float] | None = None, stretch_max: float | None = None, glance: frozenset[str] = frozenset(),
+    laid_after: bool = False,
 ) -> list[dict[str, Any]]:
     """Each shot's input to the solver, in direction order.
 
@@ -170,6 +171,10 @@ def needs(
     plan) a dialogue shot's need is also long enough for the clip to lip-sync its line, by the same rule the clip
     applies (``rc3_dialogue.fits_duration``). It was speech + 1.2 s, so a 7.2 s line got a 9 s shot whose clip can
     lip-sync only 6.3 s, and the line was laid unsynced. Without it, as before.
+
+    Only the lip-synced line can run slower in the render than in its take: what is laid beside it (``layerSec``) keeps its
+    own time. ``laid_after`` (False: as before): the approved voice is laid on the finished render, so a line the longest
+    clip holds with its lead and its tail is not "longer than any clip", though a slower render could not be told by it.
 
     ``glance`` (``glances``): these shots count for about 2.5 s on screen, whatever their scene's estimate gives them.
     """
@@ -184,7 +189,13 @@ def needs(
             source = "measured" if line and line.get("lineSec") else "estimate"
             need = max(RENDER_MIN, math.ceil(seconds + LEAD_SEC + TAIL_SEC - 1e-9))
             if stretch_max is not None:
-                need = _lipsync_need(seconds, need, stretch_max)
+                beside = float((line or {}).get("layerSec") or 0.0)
+                plain, synced = need, max(0.0, seconds - beside)
+                if synced:
+                    need = max(need, math.ceil(_lipsync_need(synced, RENDER_MIN, stretch_max) + beside - 1e-9)) if beside \
+                        else _lipsync_need(seconds, need, stretch_max)
+                if laid_after and plain <= RENDER_MAX < need:
+                    need = RENDER_MAX
         else:
             seconds, source, need = 0.0, None, RENDER_MIN
         share = float((shares or {}).get(shot_id) or 0)

@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -533,9 +534,27 @@ async def measure_lines(
     ack = {"acknowledged": acknowledged} if settings.rc3_voice_identity_enabled else {}
     out: dict[str, dict[str, Any]] = {}
     for plan_job in plan_jobs:
-        found, _ = find_line(plan_job, direction_doc, script)
-        if "skip" in found:
+        found, played = find_line(plan_job, direction_doc, script)
+        # 2026-12-20: the lines that are laid beside the lip-synced one, or with none (a voice in somebody's own dream), take
+        # their time of the clip too: unmeasured, the plan was refused, or the clip came out too short for the second speaker.
+        laid = [played["lines"][i] for i in played["layers"]] if played else []
+        if "skip" in found and not laid:
             continue
+        layer_sec = 0.0
+        if laid:
+            try:
+                layer_sec = await _laid_sec(project_id, laid, direction_doc, plan_job, on_tts, on_stt, ack, spoken="skip" not in found)
+            except rc3_scene_graph.StampedGraphError:
+                logger.error("[RC3-LIPSYNC] the verified scene state of %s could not be read; its lines are not measured",
+                             plan_job.get("job_id"), exc_info=True)
+                continue
+            except Exception:
+                logger.warning("[RC3-LIPSYNC] could not measure the laid lines of %s", plan_job.get("job_id"), exc_info=True)
+                continue
+            if "skip" in found:
+                out[plan_job["shot_ids"][0]] = {"lineSec": round(layer_sec, 2), "layerSec": round(layer_sec, 2), "speaker": laid[0]["speaker"],
+                                                "voiceId": None, "text": " ".join(line["text"] for line in laid)}
+                continue
         speaker = found["speaker"]
         try:
             gender = await speaker_gender(project_id, speaker)
@@ -571,12 +590,27 @@ async def measure_lines(
             logger.warning("[RC3-LIPSYNC] could not measure the line of %s", plan_job.get("job_id"), exc_info=True)
             continue
         out[plan_job["shot_ids"][0]] = {
-            "lineSec": round(max((w["end"] for w in line.words), default=0.0), 2),
+            "lineSec": round(max((w["end"] for w in line.words), default=0.0) + layer_sec, 2),
             "speaker": speaker,
             "voiceId": voice_id,
             "text": found["text"],
+            **({"layerSec": round(layer_sec, 2)} if laid else {}),
         }
     return out
+
+
+async def _laid_sec(project_id: str, lines: list[dict[str, Any]], direction_doc: dict[str, Any], plan_job: dict[str, Any],
+                    on_tts: OnTts | None, on_stt: OnStt | None, ack: dict[str, Any], *, spoken: bool) -> float:
+    """The seconds the laid lines of a clip take, as ``layer_plan`` lays them and voiced as the clip will voice them (the same
+    takes, cached). ``spoken``: they follow a lip-synced line, after a pause."""
+    settings = get_settings()
+    takes = [await voice_layer(project_id, line, direction_doc, plan_job, on_tts=on_tts, on_stt=on_stt, **ack) for line in lines]
+    seconds = [max((w["end"] for w in take["words"]), default=0.0) for take in takes]
+    if not all(seconds):
+        raise ValueError("a laid line has no words to time")
+    starts, _ = layer_plan(lines, seconds, anchor=0.0, first_gap=settings.rc3_layer_pause_sec if spoken else 0.0, clip_sec=math.inf,
+                           pause=settings.rc3_layer_pause_sec, overlap=settings.rc3_interrupt_overlap_sec)
+    return max(start + length for start, length in zip(starts, seconds, strict=True) if start is not None)
 
 
 async def speaker_gender(project_id: str, speaker: str) -> str | None:
@@ -740,8 +774,12 @@ async def prepare(
     media: Media,
     on_tts: OnTts | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
+    rendered: bool = False,
 ) -> Prepared | MuxOnly | Skipped | None:
     """Decide and prepare the clip's dialogue; ``None`` means there is no dialogue at all.
+
+    ``rendered``: the clip exists already and the line is laid on it, so the line only has to fit into it. How much slower a
+    render may say a line is a guess made before one is paid for.
 
     The RC4 path when ``rc4_audio()``, else the #1030 path (``_prepare_1030``).
     """
@@ -750,7 +788,7 @@ async def prepare(
         duration_sec=duration_sec, tmpdir=tmpdir, media=media, on_tts=on_tts,
     )
     if rc4_audio():
-        return await _prepare_rc4(**kwargs, on_stt=on_stt)
+        return await _prepare_rc4(**kwargs, on_stt=on_stt, rendered=rendered)
     return await _prepare_1030(**kwargs)
 
 
@@ -766,6 +804,7 @@ async def _prepare_rc4(
     media: Media,
     on_tts: OnTts | None = None,
     on_stt: Callable[[float], Awaitable[None]] | None = None,
+    rendered: bool = False,
 ) -> Prepared | Skipped | None:
     """The RC4 path: decide and prepare lip-sync for one clip; ``None`` means no dialogue at all."""
     settings = get_settings()
@@ -833,13 +872,16 @@ async def _prepare_rc4(
         )
         # R17: the line must fit before anything is paid on Seedance.
         line_sec = max((w["end"] for w in line.words), default=0.0)
-        if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max):
+        limit_sec = rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max)
+        if rendered:
+            limit_sec = max(limit_sec, duration_sec - rc3_dialogue.ONSET_ALLOWANCE_S - rc3_dialogue.MUX_TAIL_S)
+        if not rc3_dialogue.fits_duration(line_sec, duration_sec, settings.lipsync_stretch_max) and not (rendered and line_sec <= limit_sec):
             return Skipped(
                 rc3_dialogue.LINE_TOO_LONG,
                 text,
                 voice_id,
                 line_sec=line_sec,
-                limit_sec=rc3_dialogue.max_line_sec(duration_sec, settings.lipsync_stretch_max),
+                limit_sec=limit_sec,
                 v2_options=v2_options,
                 # Owner decision R1: the eleven_v3 line is laid in every mode, never a v2 read.
                 take=line,

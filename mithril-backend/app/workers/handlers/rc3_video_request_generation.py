@@ -73,7 +73,7 @@ from app.services.firestore import (
 from app.services.lipsync_media import FfmpegMedia
 from app.services.rc4_continuity import step6 as beat_step6
 from app.services.s3 import download_image
-from app.workers.handlers import rc3_lipsync
+from app.workers.handlers import rc3_lipsync, rc4_voice_after
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
     MEDIA_PROVIDERS,
@@ -452,7 +452,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             lipsync_stretch = settings.lipsync_stretch_max if not silent else None
             # Steps 6-7 audit, gap 6: a glance counts for its time on screen, not for the shortest clip there is.
             glance = rc3_duration.glances(direction_doc, script) if settings.rc4_on_screen_length_enabled else frozenset()
-            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch, glance=glance)
+            shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch, glance=glance,
+                                            laid_after=not silent and rc4_voice_after.core.enabled(settings))
             if beat_roles is not None:
                 shot_needs = beat_step6.weigh_needs(shot_needs, beat_roles)  # Stream C: minor first, climax kept
             duration = rc3_duration.solve(shot_needs, brief.get("target_duration_sec"))

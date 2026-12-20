@@ -3,7 +3,8 @@
 import asyncio
 import pytest
 
-from app.core import rc3_dialogue, rc3_video
+from app.config import get_settings
+from app.core import rc3_dialogue, rc3_duration, rc3_video
 from app.workers.handlers import rc3_lipsync
 from app.workers.handlers import rc3_video_request_generation as handler
 from app.workers.handlers.lipsync_dialogue import LineAudio
@@ -178,3 +179,60 @@ async def test_the_plan_measures_with_the_run_s_confirmed_voices(env, monkeypatc
     monkeypatch.setattr(handler.rc3_lipsync, "measure_lines", measure)
     await _process(env, [generation_reply()])
     assert seen["acknowledged"] == {"name:A": {"version": 2}}
+
+
+# --- every line of a clip is measured, not only the lip-synced one (2026-12-20) -----------------------------------------------
+
+
+def _scene(monkeypatch, beats, visible, seconds):
+    """A shot with these lines (id, speaker, text), who is seen in it, and how long each text takes to say."""
+    monkeypatch.setattr(get_settings(), "elevenlabs_api_key", "key")
+    monkeypatch.setattr(get_settings(), "rc3_dialogue_director_enabled", True)
+    monkeypatch.setattr(rc3_lipsync.rc3_scene_graph, "in_frame_of", lambda doc, shot: visible)
+    monkeypatch.setattr(rc3_lipsync, "listed_voice", lambda project_id, speaker: asyncio.sleep(0, f"voice-{speaker}"))
+    monkeypatch.setattr(rc3_lipsync, "performance_tag", lambda doc, job, speaker: "calm")
+    monkeypatch.setattr(rc3_lipsync, "speaker_gender", lambda project_id, speaker: asyncio.sleep(0, None))
+
+    async def v3_line(project_id, text, *_, **__):
+        return LineAudio(audio=b"a", words=[{"text": text, "start": 0.0, "end": seconds[text]}] if text in seconds else [])
+
+    monkeypatch.setattr(rc3_lipsync, "v3_line", v3_line)
+    script = {"scenes": [{"scene_id": "S1", "beats": [
+        {"beat_id": b, "kind": "dialogue", "actor_refs": [who], "text": text} for b, who, text in beats]}]}
+    direction = {"shots": [{"shot_id": "SH1", "scene_id": "S1", "primary_beat_ids": [b for b, _, _ in beats]}]}
+    return {"project_id": "p1", "plan_jobs": [{"job_id": "VJ-SH1", "shot_ids": ["SH1"]}],
+            "direction_doc": {"direction": direction}, "script": script}, direction, script
+
+
+@pytest.mark.asyncio
+async def test_a_voice_nobody_is_seen_saying_is_measured(monkeypatch):
+    given, direction, script = _scene(monkeypatch, [("B1", "C_A", "Wait")], ["C_B"], {"Wait": 2.5})
+    measured = await rc3_lipsync.measure_lines(**given)
+    assert (measured["SH1"]["lineSec"], measured["SH1"]["layerSec"]) == (2.5, 2.5)
+    found = rc3_duration.needs(direction, script, measured, stretch_max=1.35)[0]
+    assert (found["speechSource"], found["needSec"]) == ("measured", 4)  # no mouth to wait for: the line, its lead and its tail
+
+
+@pytest.mark.asyncio
+async def test_the_second_speaker_counts_for_the_length_of_the_clip(monkeypatch):
+    given, direction, script = _scene(monkeypatch, [("B1", "C_A", "What"), ("B2", "C_B", "Marry me")], ["C_A", "C_B"],
+                                      {"What": 4.0, "Marry me": 5.0})
+    measured = await rc3_lipsync.measure_lines(**given)
+    assert (measured["SH1"]["lineSec"], measured["SH1"]["layerSec"]) == (9.3, 5.3)  # with the pause between them
+    # 4.0 s lip-synced needs 6 s; the other line keeps its own time
+    assert rc3_duration.needs(direction, script, measured, stretch_max=1.35)[0]["needSec"] == 12
+
+
+@pytest.mark.asyncio
+async def test_a_laid_line_that_cannot_be_timed_leaves_the_shot_unmeasured(monkeypatch):
+    given, *_ = _scene(monkeypatch, [("B1", "C_A", "What"), ("B2", "C_B", "Gone")], ["C_A", "C_B"], {"What": 4.0})
+    assert await rc3_lipsync.measure_lines(**given) == {}
+
+
+@pytest.mark.parametrize(("seconds", "laid_after", "need"), [
+    (11.24, True, 15), (11.24, False, 16), (13.8, True, 15), (14.0, True, 20), (8.08, True, 12), (8.08, False, 12)])
+def test_a_line_the_longest_clip_holds_is_not_too_long_for_a_voice_laid_afterwards(seconds, laid_after, need):
+    direction = {"shots": [{"shot_id": "SH1", "scene_id": "S1", "primary_beat_ids": ["B1"]}]}
+    script = {"scenes": [{"scene_id": "S1", "beats": [{"beat_id": "B1", "kind": "dialogue", "text": "x"}]}]}
+    found = rc3_duration.needs(direction, script, {"SH1": {"lineSec": seconds}}, stretch_max=1.35, laid_after=laid_after)
+    assert found[0]["needSec"] == need

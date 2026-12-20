@@ -9,7 +9,7 @@ import copy
 
 import pytest
 
-from app.core import rc3_frame_prompt, rc3_storyboard, rc3_video
+from app.core import rc3_binding, rc3_frame_prompt, rc3_storyboard, rc3_video
 from app.core import rc4_clip_story as cs
 from app.prompts import rc4_clip_story as prompts
 from app.prompts.rc3_english import english_siblings
@@ -683,7 +683,7 @@ def test_a_listed_thing_nobody_has_and_no_word_names_sends_no_picture(name, sile
 @pytest.mark.parametrize("opens,does,moves,name", [
     ("골목에 아무도 없다.", "얼굴과 몸은 나오지 않고 오른손만 화면 아래쪽에서 들어온다.", "천천히 걸어 나온다.", "Doyun"),
     ("The alley is empty.", "Only his right hand comes into the frame from the lower edge.", "He walks out slowly.", "Doyun")])
-def test_the_hand_of_who_watches_comes_in_only_during_the_clip_and_is_dressed_as_they_are(opens, does, moves, name):
+def test_the_hand_of_who_watches_comes_in_only_during_the_clip_and_is_dressed_as_they_are(monkeypatch, opens, does, moves, name):
     def made(act):
         one = doc(shot(entry=opens, acting=[("P2", "B1", act)]))
         for s in one["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]:
@@ -697,6 +697,12 @@ def test_the_hand_of_who_watches_comes_in_only_during_the_clip_and_is_dressed_as
     assert f"{name} is not in the picture: the camera stands where" in told and f"are {name}'s" in told
     assert not found["wears"] or found["wears"] in told
     assert cs.reaching(made(moves), "SH1", EN) is None and "is not in the picture" not in cs.block(made(moves), "SH1", KO, EN)
+    # 2026-12-20: whoever is the clip's camera needs no sheet, so the clip opens on its approved picture; somebody who walks
+    # in still needs theirs.
+    monkeypatch.setattr(clip_handler.settings, "rc4_story_in_clips_enabled", True)
+    assert clip_handler._needs_no_sheet(made(does), "SH1", {}) == {"CHAR:P2"} and clip_handler._needs_no_sheet(made(moves), "SH1", {}) == set()
+    request = {"startImage": {"imageUrl": "u"}, "references": [{"assetId": "CHAR:P2"}]}
+    assert rc3_video.frame_mode(request, {}, False, clip_handler._needs_no_sheet(made(does), "SH1", {}))[0] == "first_frame"
 
 
 @pytest.mark.parametrize("words,said", [("현관문을 힘껏 밀어 닫으려 한다.", True), ("She pushes the front door shut.", True),
@@ -706,3 +712,52 @@ def test_a_door_that_opens_out_is_pulled_shut_from_the_room(words, said):
     told = cs._closed_by({"rooms": ["r", "c"], "swingInto": "c"}, record, words)
     assert told == ("; it is closed by pulling it from the Studio, and by pushing it from the Corridor" if said else "")
     assert cs._closed_by({"rooms": ["r", "c"]}, record, words) == ""
+
+
+@pytest.mark.parametrize("name,now,then", [("나린", "Narin", "Young Narin"), ("Emma", "Emma Reed", "Young Emma")])
+def test_a_name_two_people_share_is_not_given_to_one_of_them(name, now, then):
+    assert cs.called([(name, now), (name, then), ("X", "Y"), (name, now)]) == [
+        f"{name} is {now} or {then}, whichever of them the words speak of", "X is Y"]
+
+
+def test_the_place_line_is_the_same_with_and_without_the_place_record():
+    assert cs.STAYS.startswith("PLACE (the walls, floor") and cs.STAYS.endswith(").")
+
+
+@pytest.mark.parametrize("opens,does,ends,camera,holds", [
+    ("현관 바닥 높이에서 본 문 하단과 문턱. 운동화가 물러난다.", "오른발을 문틈으로 밀어 넣는다.", "구두 발등에 문이 걸려 멈춘다.", "낮은 위치에 고정한다.", True),
+    ("현관 바닥 높이에서 본 문 하단과 문턱. 운동화가 물러난다.", "오른발을 문틈으로 밀어 넣는다.", "놀란 얼굴이 드러난다.", "위로 올라간다.", False),
+    ("The floor at the door, seen from floor level. Her sneakers step back.", "He pushes his foot into the gap.", "The door rests on his shoe.", "Fixed.", True),
+    ("The floor at the door, seen from floor level. Her sneakers step back.", "He pushes his foot into the gap.", "The door rests on his shoe.",
+     "It tilts up to her face.", False)])
+def test_a_clip_of_a_detail_holds_to_it_and_is_told_of_no_face(opens, does, ends, camera, holds):
+    """2026-12-20: a clip of two pairs of shoes cut to the faces above them halfway."""
+    d = doc(shot(entry=opens, exit_state=ends, acting=[("P2", "B1", does)]))
+    d["direction"]["shots"][0]["camera_movement"] = camera
+    spec = {"framing": {"detail": True}}
+    assert cs.stays_on_a_detail(d, "SH1", spec) is holds and not cs.stays_on_a_detail(d, "SH1", {"framing": {"size": "MS"}})
+    told = cs.block(d, "SH1", KO, EN, "- Just before: her face.", close_up=holds)
+    assert (cs.CLOSE_UP in told) is holds and ("her face." in told) is not holds
+    look = cs.look_on_a_detail("LOOK:\nMina: female; eyes brown\nwearing a red cardigan, blue jeans, and white sneakers.", d, "SH1")
+    assert look == "LOOK:\nMina: wearing blue jeans, white sneakers."
+
+
+def test_such_a_clip_is_not_asked_to_keep_faces_or_a_bag_on_a_shoulder():
+    said = cs.shows_only_that(f"{rc3_binding.FIRST_FRAME_LINE}\nIn frame: Mina at screen left, standing, facing the door, wearing a school bag worn on her shoulder.\n"
+                              "In frame: Jun, holding a key.")
+    assert "face," not in said and "bag" not in said and "facing the door.\nIn frame: Jun, holding a key." in said
+
+
+@pytest.mark.parametrize("does", ["얼굴과 몸은 나오지 않고 오른손만 화면 아래쪽에서 뻗어 들어온다.", "Only his right hand comes into the frame from the lower edge."])
+def test_whoever_is_the_camera_gives_no_expression(does):
+    d = doc(shot(entry="The alley is empty.", acting=[("P2", "B1", does)]))
+    for s in d["sceneGraphs"]["SC1"]["graph"]["scene"]["shots"]:
+        s["in_frame"] = [i for i in s["in_frame"] if i["entity_id"] != "P2"]
+    name = EN["P2"]
+    assert cs.only_faces_seen(f"PERFORMANCE:\nMina: calm.\n{name}: shock; looking at Mina.", d, "SH1", EN) == "PERFORMANCE:\nMina: calm."
+
+
+def test_a_door_that_is_stopped_closes_no_further_than_the_last_picture():
+    from app.core import rc4_end_picture as ep
+    nobody = {"people": [], "items": []}
+    assert ep.NO_FURTHER in ep.last_frame_line(nobody, True) and ep.NO_FURTHER not in ep.last_frame_line(nobody)

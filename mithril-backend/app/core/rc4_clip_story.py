@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.core import rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_agreement, rc4_shot_contract
+from app.core import rc3_frame_prompt, rc3_key_shots, rc3_step4_words, rc3_world_model, rc4_shot_agreement, rc4_shot_contract
 from app.core import rc3_scene_graph as sg
 
 VERSION = "rc4.clipstory.v1"
@@ -233,6 +233,12 @@ def eyes_of(direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str,
         opens = _HAND.search(str(shot.get("entry_state") or "")) and _named(str(shot.get("entry_state") or ""), [names[who]])
         out.append({"id": who, "name": names[who], "hand": bool(_HAND.search(does)) and not opens, "wears": _wears(direction_doc, shot_id, who)})
     return out
+
+
+def only_faces_seen(performance: str, direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str] | None) -> str:
+    """PERFORMANCE without whoever is the clip's camera: told of their shock and their gaze, the clip goes looking for a face."""
+    unseen = tuple(f"{e['name']}: " for e in eyes_of(direction_doc, shot_id, names))
+    return "\n".join(line for line in performance.split("\n") if not (unseen and line.startswith(unseen)))
 
 
 def _wears(direction_doc: dict[str, Any] | None, shot_id: str, who: str) -> str:
@@ -634,6 +640,13 @@ def _the(name: str) -> str:
     return name if re.match(r"(?:the|a|an|his|her|their)\b", name, re.I) or "'s " in name else f"the {name}"
 
 
+# Also said alone, where the place was changed after the picture was drawn: what it says now is not what the picture shows, but
+# the picture still holds for the whole clip (shot 3-2, 2026-12-20, was told nothing).
+STAYS = ("PLACE (the walls, floor, doors, windows, furniture and light stay exactly as the first picture shows them until the "
+         "last; nothing of the place appears, vanishes, moves or changes colour).")
+BUT_THE_STORY = "Only a door or a thing that somebody moves in the STORY moves, as it says."
+
+
 def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
                 camera: dict[str, Any] | None) -> str | None:
     """The place for the video model, which was told nothing of it and papered the corridor like the room behind the door:
@@ -647,8 +660,7 @@ def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict
         made = str(r.get("finishes") or "").strip().rstrip(".")
         return f"{_the(str(r.get('label') or room))}{f' ({made})' if made else ''}"
 
-    out = ["PLACE (the walls, floor, doors, windows, furniture and light stay exactly as the first picture shows them until the "
-           "last; nothing of the place appears, vanishes, moves or changes colour):", f"- The camera is in {said(here)}."]
+    out = [f"{STAYS[:-1]}:", f"- The camera is in {said(here)}."]
     graph = sg._current_graph_with(direction_doc, shot_id)
     if graph is not None:
         shots = sg._scene(graph).get("shots") or []
@@ -820,9 +832,56 @@ def asked_as_approved(items: list[dict[str, Any]], direction_doc: dict[str, Any]
         re.search(rf"holding {re.escape(g)}(?= \(|\?)", str(i.get("question"))) for g in gone)]
 
 
+# A clip of two pairs of shoes cut to the faces above them, and to somebody else's, halfway (shot 3-5, 2026-12-20): its request
+# told the faces, the feelings and how the clip before ended, and nothing said that the close-up holds.
+CLOSE_UP = ("- This whole clip is one close-up, framed as its first picture frames it: whatever that picture leaves out (faces, heads, "
+            "upper bodies) stays out until the last moment, and the clip never cuts or moves to it.")
+
+
+def shows_only_that(text: str) -> str:
+    """The request of such a clip without the words that ask to keep faces: there are none, nor bags on shoulders."""
+    text = text.replace("keep every character's face, hair and clothes as they appear in it", "keep everything as it appears in it")
+    return re.sub(r"(?m)^(In frame: .*?), wearing .+? worn on [^,\n]+?(?=[,.])", r"\1", text)
+
+
+def stays_on_a_detail(direction_doc: dict[str, Any] | None, shot_id: str, spec: dict[str, Any] | None) -> bool:
+    """Whether the clip shows no more than a detail from its first picture to its last: the picture is one
+    (``rc3_frame_prompt.on_a_detail``), and how the shot ends and what its camera does name no face either."""
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    return rc3_frame_prompt.on_a_detail(spec) and not rc4_shot_agreement.names_a_face(
+        f"{_clean(shot.get('exit_state'))}\n{_clean(shot.get('camera_movement'))}")
+
+
+def look_on_a_detail(look: str | None, direction_doc: dict[str, Any] | None, shot_id: str) -> str | None:
+    """The LOOK block of such a clip: what each of them wears, and at the floor what they wear there."""
+    if not look:
+        return look
+    low = rc3_step4_words.camera_hints(rc3_step4_words.shot_of(direction_doc, shot_id)).get("floor")
+    title, *lines = look.split("\n")
+    out, who = [title], ""
+    for line in lines:
+        if not line.startswith("wearing "):
+            who = line.split(":")[0]
+            continue
+        worn = rc3_frame_prompt.worn_low(line[len("wearing "):]) if low else line[len("wearing "):]
+        out.append(f"{who}: wearing {worn.rstrip('.')}.")
+    return "\n".join(out) if len(out) > 1 else None
+
+
+def called(pairs: list[tuple[str, str]]) -> list[str]:
+    """Who each name of the approved words is. One name two people share (somebody and their younger self) is said once, with
+    both: "X is A; X is B" made one of them the other."""
+    whose: dict[str, list[str]] = {}
+    for name, who in dict.fromkeys(pairs):
+        whose.setdefault(name, []).append(who)
+    return [f"{name} is {who[0]}" if len(who) == 1 else f"{name} is {' or '.join(who)}, whichever of them the words speak of"
+            for name, who in whose.items()]
+
+
 def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[str, str] | None,
-          english: dict[str, str] | None, before: str | None = None) -> str | None:
-    """The shot's approved words as the clip's story, or None where the Direction has none. ``before``: part 2's line."""
+          english: dict[str, str] | None, before: str | None = None, close_up: bool = False) -> str | None:
+    """The shot's approved words as the clip's story, or None where the Direction has none. ``before``: part 2's line.
+    ``close_up`` (``stays_on_a_detail``): said, in place of how the clip before ended, which tells of faces."""
     shot = rc3_step4_words.shot_of(direction_doc, shot_id)
     if not rc3_step4_words.has_words(shot):
         return None
@@ -830,8 +889,8 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
     acts = [a for a in shot.get("acting") or [] if isinstance(a, dict) and _clean(a.get("instruction"))]
     words = " ".join([_clean(shot.get("entry_state")), _clean(shot.get("exit_state")), *(_clean(a["instruction"]) for a in acts)])
     cast = list(dict.fromkeys([*(str(a.get("actor_ref")) for a in acts), *english]))
-    same = list(dict.fromkeys(f"{said[c]} is {english[c]}" for c in cast
-                              if said.get(c) and english.get(c) and said[c] != english[c] and said[c] in words))
+    same = called([(said[c], english[c]) for c in cast
+                   if said.get(c) and english.get(c) and said[c] != english[c] and said[c] in words])
     out = [TITLE]
     if same:
         out.append(f"- Names: {'; '.join(same)}.")
@@ -839,7 +898,9 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
         sleeve = f", in the sleeve of what {one['name']} wears ({one['wears']})" if one["wears"] else ""
         out.append(EYES.format(name=one["name"], hand=f" The hand and forearm that reach in from the lower edge are {one['name']}'s{sleeve}."
                                if one["hand"] else ""))
-    if before:
+    if close_up:
+        out.append(CLOSE_UP)
+    elif before:
         out.append(before)
     out.append(f"- The clip opens on: “{_clean(shot.get('entry_state'))}”")
     beat: Any = None

@@ -613,6 +613,11 @@ _A_PART = re.compile(r"발(?:이|을|등|끝|목|뒤꿈치|자국|로|과|은|�
                      r"\b(?:shoes?|boots?|sneakers?|heels?|foot|feet|toes?|hands?|fingers?|fingertips?|wrists?|sleeves?|hem|floor|threshold|handle|doorknob|knob|gap|keyhole|insert(?: shot)?)\b", re.I)
 
 
+def names_a_face(words: str) -> bool:
+    """Whether these words name a face, what it does or the upper body."""
+    return bool(_A_FACE.search(words))
+
+
 def on_a_detail(shot: dict[str, Any], staged: dict[str, Any], state: dict[str, Any]) -> bool:
     """Whether the words have a close-up of a thing or of a part of somebody (shoes at a threshold, a hand on a handle): the
     camera looks at nobody, the words name such a part, and no face is named anywhere in the shot's first picture or acting.

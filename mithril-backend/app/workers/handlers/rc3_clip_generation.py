@@ -63,6 +63,7 @@ from app.core import (
     rc3_shot_spec,
     rc3_staging_status,
     rc3_state_refs,
+    rc3_step4_words,
     rc3_step5_request_fixes,
     rc3_video,
     rc3_visual_qa,
@@ -763,6 +764,18 @@ def _only_a_part(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, A
     return {f"CHAR:{who}" for who in late}
 
 
+def _needs_no_sheet(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any]) -> set[str]:
+    """``_only_a_part``, and whoever is this clip's camera: nothing of theirs comes into it but a hand, and their sleeve is said
+    in words. Asked for with their sheets the clip was told of its approved picture as one reference among seven, and no longer
+    opened on it (shot 1-4, 2026-12-20)."""
+    eyes: set[str] = set()
+    if settings.rc4_story_in_clips_enabled:
+        acts = rc3_step4_words.shot_of(direction_doc, shot_id).get("acting") or []
+        names = {str(a["actor_ref"]): str(a["actor_ref"]) for a in acts if isinstance(a, dict) and a.get("actor_ref")}
+        eyes = {f"CHAR:{e['id']}" for e in rc4_clip_story.eyes_of(direction_doc, shot_id, names)}
+    return _only_a_part(direction_doc, shot_id, frame) | eyes
+
+
 async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str, Any], storyboard_doc: dict[str, Any],
                      shot_id: str, frame: dict[str, Any], sources: dict[str, Any], live_sources: dict[str, Any],
                      reference_ids: list[str], request: dict[str, Any],
@@ -783,7 +796,7 @@ async def _fact_gate(runs: Any, ids: tuple, run_id: str, direction_doc: dict[str
         keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
         earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=rooms)
     first_frame = (settings.rc3_first_frame_mode_enabled
-                   and rc3_video.frame_mode(request, frame, voice_refs, _only_a_part(direction_doc, shot_id, frame))[0] == rc3_video.FIRST_FRAME)
+                   and rc3_video.frame_mode(request, frame, voice_refs, _needs_no_sheet(direction_doc, shot_id, frame))[0] == rc3_video.FIRST_FRAME)
     extra = [] if first_frame else rc4_fact_gate_service.effect_candidates(*await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled))
     needed = [*reference_ids, *((result.get("versions") or {}).get("pictures") or {})]
@@ -1315,6 +1328,11 @@ async def _generate_in(
             looks, lambda: rc3_scene_graph.look_for_shot(direction_doc, shot_id, approved=looks, only_approved=True),
             lambda: None)
         approved_look = rc4_approved_look.for_draw(found, sent)
+    close_up = False  # the whole clip shows no more than a detail (two pairs of shoes at a door): no face, so nothing of one is said
+    if settings.rc4_story_in_clips_enabled:
+        close_up = rc4_clip_story.stays_on_a_detail(direction_doc, shot_id, rc3_shot_spec.build(direction_doc, shot_id))
+        if close_up:
+            clip_look = rc4_clip_story.look_on_a_detail(clip_look, direction_doc, shot_id)
     if settings.rc3_mouth_rules_enabled:
         # The speaker is known only once the line is prepared (``_speaker_name``); the names it reads, read now.
         rc3_scene_graph.names_for_shot(direction_doc, shot_id)
@@ -1471,7 +1489,7 @@ async def _generate_in(
     if settings.rc3_first_frame_mode_enabled:
         # CC-13: the native voice references count (planned above); the lip-sync take is never made now (#1041).
         mode, mode_reason = rc3_video.frame_mode(request, frame, prepared is not None or planned_audio,
-                                                  _only_a_part(direction_doc, shot_id, frame))
+                                                  _needs_no_sheet(direction_doc, shot_id, frame))
         first_frame = mode == rc3_video.FIRST_FRAME
         mode_fields = {"frameMode": mode, "frameModeReason": mode_reason}
     start_url = request["startImage"]["imageUrl"]
@@ -1537,7 +1555,7 @@ async def _generate_in(
         if too_early:
             raise ClipStopped(rc4_clip_story.HELD, too_early)
         story = rc4_clip_story.block(direction_doc, shot_id, said_names, staged_names,
-                                     rc4_clip_joins.just_before(direction_doc, goes_on_from))
+                                     rc4_clip_joins.just_before(direction_doc, goes_on_from), close_up=close_up)
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
     # by a re-voice. Planned now, from reads only, before anything is paid; a voice the Voice Bible refuses stops it here.
     voice_after: dict[str, Any] | None = None
@@ -1648,10 +1666,11 @@ async def _generate_in(
                 direction_doc, shot_id, **place_now, stand=((carry or {}).get("camera") or {}).get("zone"))
             staging = rc4_clip_story.on_their_side(staging, comes_later, beyond, staged_names) or staging
             staging = "\n".join([staging, *door_lines])
-    if staging and performance and not (story and _only_a_part(direction_doc, shot_id, frame)):
+    if staging and performance and not (story and (close_up or _only_a_part(direction_doc, shot_id, frame))):
         # (A shot of no more than a shoe is told nothing of a gaze or a jaw: told of one, the camera goes looking for it.)
         # Batch 4: how each character in frame performs, from the lexicon (read before any payment, above).
-        staging = f"{staging}\n\n{performance}"
+        acted = rc4_clip_story.only_faces_seen(performance, direction_doc, shot_id, staged_names) if story else performance
+        staging = f"{staging}\n\n{acted}"
     if staging and handoff:
         if carry and carry["camera"] and carry["camera"].get("line"):
             # CD-105 F-4a (review, information gap): the clip has no FRAMING; the keyframe's camera line, word for word.
@@ -1676,7 +1695,8 @@ async def _generate_in(
         if facts_block:
             sent_prompt = f"{sent_prompt.rstrip()}\n\n{facts_block}"
     place_text = None if clip_contract is not None and clip_contract.get("ok") else (
-        rc4_clip_story.place_stays(direction_doc, shot_id, **place_now) if place_now else None)
+        rc4_clip_story.place_stays(direction_doc, shot_id, **place_now) if place_now
+        else f"{rc4_clip_story.STAYS} {rc4_clip_story.BUT_THE_STORY}" if first_frame and story else None)
     if place_text:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{place_text}"
     if room_set_text:
@@ -1800,8 +1820,10 @@ async def _generate_in(
             raise ClipStopped(rc4_end_picture.WRONG, rc4_end_picture.HELD.format(why="; ".join(end_picture["wrong"])),
                               fields={"endPicture": end_picture})
         sent_prompt = sent_prompt.replace(rc3_binding.FIRST_FRAME_LINE,
-                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.last_frame_line(comes_later)}", 1)
+                                          f"{rc3_binding.FIRST_FRAME_LINE} {rc4_end_picture.last_frame_line(comes_later, bool(rc4_clip_story.stopped_doors(direction_doc, shot_id)))}", 1)
 
+    if story and close_up:
+        sent_prompt = rc4_clip_story.shows_only_that(sent_prompt)
     submit = VideoSubmitRequest(
         prompt=sent_prompt,
         image_url=start_url,
@@ -2435,7 +2457,7 @@ async def _generate_in(
                 prepared.speaker if prepared else None,
                 **({"no_expression": no_expression} if no_expression else {}),
                 **({"spoken": True} if settings.rc4_story_in_clips_enabled and native_found.get("lines") else {}),
-                **({"part": True} if story and _only_a_part(direction_doc, shot_id, frame) else {}),
+                **({"part": True} if story and (close_up or _only_a_part(direction_doc, shot_id, frame)) else {}),
             )
         }
         if story:
@@ -2853,6 +2875,7 @@ async def _revoice_in(
         media=media,
         on_tts=book_tts,
         on_stt=book_stt,
+        rendered=True,
     )
     if isinstance(prepared, rc3_lipsync.Skipped) and prepared.reason == rc3_lipsync.REASON_PREPARE_FAILED:
         # Owner decision R1: the take could not be made; the clip keeps its line, and no other model reads it.
