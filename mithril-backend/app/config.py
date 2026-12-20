@@ -1875,6 +1875,8 @@ class Settings(BaseSettings):
     # Owner review 2026-12-20: a young child or a pre-teen is never approved with a ready-made voice (all are adults');
     # the Voice Bible asks for a voice designed for that age first. Off: approved as before.
     rc4_child_voice_enabled: bool = False
+    # Seedance research 2026-12-20: the clip is sent a short single-language text built from the same approved facts.
+    rc4_compact_prompt_enabled: bool = False
 
 
 @lru_cache

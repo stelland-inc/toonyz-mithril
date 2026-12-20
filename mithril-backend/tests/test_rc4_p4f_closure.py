@@ -105,6 +105,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::stops_from_beyond": (V2, "calls", "what who_stops gives"),
     C + "rc4_clip_story.py::beyond_a_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
     C + "rc4_clip_story.py::place_stays": (V2, "sg", "walk, dispatched: which doors stand open in the shot"),
+    C + "rc4_clip_story.py::door_facts": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot (2026-12-20)"),
     C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
     C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
     C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
@@ -157,6 +158,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_revoice_in": (CONSUMER, None, "lipsync"),
     W + "rc3_clip_generation.py::_revoice_job": (CONSUMER, None, "lipsync"),
     W + "rc3_clip_generation.py::_speaker_name": (CONSUMER, None, "names_for_shot, dispatched"),
+    W + "rc3_clip_generation.py::_compact_prompt": (CONSUMER, None, "in_frame_of and door_facts, dispatched (2026-12-20)"),
     W + "rc3_clip_generation.py::process_rc3_clip": (CONSUMER, None, "clip worker"),
     W + "rc3_cut_generation.py::_lay_sound": (CONSUMER, None, "sound plan; ships the cut unmixed on failure (P4-C)"),
     W + "rc3_cut_generation.py::_with_space": (CONSUMER, None, "vocal space"),
@@ -722,6 +724,8 @@ EXERCISERS = {
     C + "rc4_clip_story.py::beyond_a_door": lambda e: [rc4_clip_story.beyond_a_door(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::place_stays":
         lambda e: [rc4_clip_story.place_stays(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_clip_story.py::door_facts":
+        lambda e: [rc4_clip_story.door_facts(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
     C + "rc4_end_picture.py::needed":
         lambda e: [rc4_end_picture.needed({**_told(e), "direction": {**e.direction, "shots": [
             {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
@@ -798,6 +802,7 @@ EXPECTED = {
     C + "rc4_clip_story.py::stops_from_beyond": {"walk"},
     C + "rc4_clip_story.py::beyond_a_door": {"walk"},
     C + "rc4_clip_story.py::place_stays": {"walk"},
+    C + "rc4_clip_story.py::door_facts": {"walk"},
     C + "rc4_end_picture.py::needed": {"walk"},
     C + "rc4_clip_story.py::taken_out_in": {"walk"},
     C + "rc3_frame_prompt.py::now_is": {"walk"},

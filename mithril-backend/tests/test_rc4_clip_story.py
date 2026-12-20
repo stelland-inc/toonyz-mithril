@@ -806,3 +806,108 @@ def test_who_lies_sits_up_and_who_stands_sits_down():
     text = "In frame: Mira in the center, {}, facing up.\nIn this shot: Mira sits down."
     assert "Mira sits up." in cs.staging(text.format("lying"), d, "SH1", none)[0]
     assert "Mira sits down." in cs.staging(text.format("standing"), d, "SH1", none)[0]
+
+
+# --- door facts for the short video text (rc4_compact_prompt) ----------------------------------------------------------
+
+
+def _facts(one, *, door="open", event=None, record=None, camera=None):
+    d = doc(one, door=door, shots=("SH1",))
+    scene = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]
+    scene["shots"][0]["events"] = [event] if event else []
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    if event:
+        event["target"] = oid
+    if record:
+        record["openings"][0]["openingId"] = oid
+    return cs.door_facts(d, "SH1", record, camera)
+
+
+def test_every_door_of_the_shot_is_told_with_the_look_and_size_of_its_place():
+    """3-3/3-4, 2026-12-20: told of a door by name only, the video model drew a wooden one four times too wide."""
+    (still,) = _facts(shot(entry="She waits."), record=_place(), camera=OUTSIDE)
+    assert {k: still[k] for k in ("name", "look", "width", "height", "edge", "opens", "way", "gap", "only", "rooms")} == {
+        "name": "Ward Door", "look": "steel door", "width": 1.0, "height": 2.1, "edge": "right",
+        "opens": "away from the camera", "way": None, "gap": False, "only": True, "rooms": ["ward", "hall"]}
+    assert still["movedBy"] == "" and still["state"] == "open"
+
+
+def test_a_door_that_closes_says_which_way_and_how_it_is_moved_from_each_side():
+    (shut,) = _facts(shot(entry="She waits."), event=_does("close"), record=_place(into="hall"), camera=INSIDE)
+    assert shut["way"] == "closes" and shut["edge"] == "left" and shut["opens"] == "away from the camera"
+    assert shut["movedBy"] == "pulling it from the ward, and by pushing it from the hall"
+
+
+def test_a_sliding_door_has_no_hinge_and_a_door_is_one_of_several():
+    record = _place(look="sliding glass door")
+    record["openings"].append({**record["openings"][0], "openingId": "O2", "look": "steel door", "span": [[3.0, 0.0], [4.0, 0.0]]})
+    (glass,) = _facts(shot(entry="She waits."), record=record, camera=INSIDE)
+    assert glass["slides"] and glass["edge"] is None and glass["opens"] is None and glass["only"] is False
+
+
+def test_no_place_tells_no_door_and_no_camera_tells_it_without_its_hinges():
+    """3-2, 2026-12-20: a place approved again after its picture still says what its door looks like and how big it is."""
+    assert _facts(shot(entry="She waits."), record=None, camera=INSIDE) == []
+    record = _place()
+    record["openings"].append({**record["openings"][0], "openingId": "O2", "rooms": ["hall", "yard"]})
+    (blind,) = _facts(shot(entry="She waits."), record=record, camera=None)
+    assert (blind["look"], blind["width"], blind["edge"], blind["opens"], blind["only"]) == ("steel door", 1.0, None, None, False)
+    (seen,) = _facts(shot(entry="She waits."), record=record, camera=INSIDE)
+    assert seen["only"] is False and seen["edge"] == "left"
+    (alone,) = _facts(shot(entry="She waits."), record={**record, "openings": record["openings"][:1]}, camera=None)
+    assert alone["only"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_short_text_replaces_the_long_one_only_with_its_switch_and_the_long_one_is_kept(monkeypatch, on):
+    """Seedance research 2026-12-20 (rc4_compact_prompt_enabled): the same facts, short, in English, with the door of the place."""
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 3}})
+    monkeypatch.setattr(clip_handler.settings, "rc4_compact_prompt_enabled", on)
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    for s in scene["shots"]:
+        s["events"] = [_does("close", target=oid)] if s["shot_id"] == "SH2" else []
+
+    async def get_world_record(project_id, key):
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": 3}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    clip = state.runs.clips["SH2"]
+    if not on:
+        assert cs.TITLE in sent and "longPrompt" not in clip and "promptVersion" not in clip
+        return
+    assert cs.TITLE not in sent and "미라" not in sent and "STAGING" not in sent and sent.startswith("Start exactly from the first frame.")
+    assert "\nPrompt SH2.\n" in sent and "The Ward Door is a single steel door, about 1.0 m wide and 2.10 m tall" in sent
+    assert "It closes only while a hand seen in the picture moves it by its handle" in sent and "hinged on its left edge" in sent
+    assert clip["sentPrompt"] == sent and cs.TITLE in clip["longPrompt"] and clip["promptVersion"] == "rc4.compact.v1"
+    assert len(sent) < len(clip["longPrompt"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+async def test_a_short_text_whose_place_was_approved_again_still_says_its_door_without_its_hinges(monkeypatch):
+    state = _clip_env(monkeypatch, True, worldModel={"ok": True, "camera": INSIDE, "record": {"placeKey": "BG:L1", "version": 2}})
+    monkeypatch.setattr(clip_handler.settings, "rc4_compact_prompt_enabled", True)
+    scene = next(iter(state.runs.direction["sceneGraphs"].values()))["graph"]["scene"]
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    scene["entry"]["openings"][0]["state"] = "open"
+    asked = []
+
+    async def get_world_record(project_id, key):
+        asked.append(key)
+        record = _place()
+        record["openings"][0]["openingId"] = oid
+        return {**record, "placeKey": key, "version": 3}
+
+    state.runs.get_world_record = get_world_record
+    await clip_handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    assert "The Ward Door is a single steel door, about 1.0 m wide and 2.10 m tall" in sent and "hinged on" not in sent
+    assert "Place:" not in sent and asked == ["BG:L1", "BG:L1"]

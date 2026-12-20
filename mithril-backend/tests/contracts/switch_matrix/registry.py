@@ -583,6 +583,8 @@ SWITCHES: tuple[S, ...] = (
       "model cut inside, when that part holds every line"),
     S("rc4_child_voice_enabled", "C", "Owner review 2026-12-20: a young child or a pre-teen is never approved with a "
       "ready-made (adult) voice; the Voice Bible asks for a voice designed for that age, and says so in the design"),
+    S("rc4_compact_prompt_enabled", "C", "Seedance research 2026-12-20: a first-frame clip is sent a short, single-language "
+      "text built from the same approved facts, with the size and look of the place's doors; the long text is kept beside it"),
 )
 
 
@@ -781,4 +783,6 @@ NOT_REACHED: frozenset[str] = frozenset({
     "rc4_inner_cut_trim_enabled",
     # The same review: read only by the Voice Bible's approve and design routes. Off and on: tests/test_rc3_voice_bible.py.
     "rc4_child_voice_enabled",
+    # Seedance research 2026-12-20: read only by the clip worker. Off and on: tests/test_rc4_clip_story.py.
+    "rc4_compact_prompt_enabled",
 })
