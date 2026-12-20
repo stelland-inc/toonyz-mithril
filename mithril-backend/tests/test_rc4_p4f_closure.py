@@ -102,6 +102,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::door_facts": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot (2026-12-20)"),
     C + "rc4_clip_review_words.py::block": (V2, "calls", "what door_facts gives (2026-12-20)"),
     C + "rc4_clip_review_words.py::pull_lines": (V2, "calls", "what shot_inputs gives"),
+    C + "rc4_clip_review_words.py::held_lines": (V2, "calls", "what who_stops and shot_inputs give"),
     C + "rc4_clip_story.py::_the_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
     C + "rc4_clip_story.py::doors_move": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot"),
     C + "rc4_clip_story.py::who_stops": (V2, "sg", "walk, dispatched: who stops a door at the start and the end of the shot"),
@@ -755,6 +756,8 @@ EXERCISERS = {
         lambda e: [rc4_clip_review_words.block(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
     C + "rc4_clip_review_words.py::pull_lines":
         lambda e: [rc4_clip_review_words.pull_lines(_told(e), sid, {"rooms": [], "openings": []}, []) for sid in e.shots],
+    C + "rc4_clip_review_words.py::held_lines":
+        lambda e: [rc4_clip_review_words.held_lines(_told(e), sid, [], 4.0) for sid in e.shots],
     C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
     C + "rc3_vocal_plan.py::space": lambda e: [rc3_vocal_plan.space(e.doc, sid, HOST) for sid in e.shots],
     C + "rc3_vocal_state.py::vocal_states": lambda e: [rc3_vocal_state.vocal_states(e.doc, sid, HOST) for sid in e.shots],
@@ -805,6 +808,7 @@ EXPECTED = {
     C + "rc4_clip_story.py::door_facts": {"walk"},
     C + "rc4_clip_review_words.py::block": {"walk"},
     C + "rc4_clip_review_words.py::pull_lines": {"walk"},
+    C + "rc4_clip_review_words.py::held_lines": {"walk"},
     C + "rc4_clip_story.py::doors_move": {"walk"},
     C + "rc4_clip_story.py::stopped_doors": {"walk"},
     C + "rc4_clip_story.py::who_stops": {"walk"},

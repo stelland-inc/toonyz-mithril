@@ -47,6 +47,7 @@ from app.core import (
     rc3_voice_performance,
     rc3_voices,
     rc4_record_voice,
+    rc4_voice_sync,
     speech_language,
     story_identity,
 )
@@ -1014,8 +1015,13 @@ async def v3_line(
     delivery: rc3_voice_performance.Delivery | None = None,
     options: dict | None = None,
     align: bool = False,
+    _again: int = 0,
 ) -> LineAudio:
     """The eleven_v3 line and its transcript (cached). Shared with `trailer_lipsync`.
+
+    Owner review 2026-12-20 (3-3, ``rc4_clip_review_words_enabled``): a take with a delivery that says part of its line
+    twice is made again with the next seed (its own cache entry), at most ``rc4_voice_sync.RETAKES`` times; the last one
+    is used either way.
 
     Audio V2: with a ``delivery`` the spoken text carries its inline tags and the request its
     settings and seed; ``tag`` is then the delivery's key, so the cache tells them apart.
@@ -1068,6 +1074,14 @@ async def v3_line(
             if on_stt is not None:
                 await on_stt(max((w["end"] for w in words), default=0.0))
         await dialogue_mux.put_tts_v3_transcript(project_id, transcript_key, words)
+    if (delivery is not None and _again < rc4_voice_sync.RETAKES and get_settings().rc4_clip_review_words_enabled
+            and rc4_voice_sync.repeats(text, words)):
+        import dataclasses
+
+        logger.info("[RC3-LIPSYNC] the take says part of its line twice; making it again (%d)", _again + 1)
+        again = dataclasses.replace(delivery, seed=int(delivery.seed) + 1, key=f"{delivery.key}#again{_again + 1}")
+        return await v3_line(project_id, text, voice_id, f"{tag}#again{_again + 1}", api_key, on_tts, language=language,
+                             on_stt=on_stt, delivery=again, options=options, align=align, _again=_again + 1)
     if align and lipsync_warp.word_check(text, words, same_count=False)[0]:
         # Audio V4: STT above only checks the line said its words; their times come from
         # aligning the known text (cached beside the transcript). A failed check keeps STT's

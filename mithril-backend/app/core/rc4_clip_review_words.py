@@ -7,6 +7,12 @@
    inside, while the door opens into the corridor, so from inside it is pulled shut: the text said both.
 4. A listener's lips moved over the other's line.
 
+Their first paid remake (2026-12-20) showed three more: the video model cut to another angle where the approved ending
+could not be seen from the first picture, and in that new angle drew a door, a wall and clothes that are in no approved
+picture (3-3, 3-4); and the door of 3-5 shut, opened again and only then met Eunho's shoe, because nothing said when the
+shoe comes. ``TAKE`` opens the text with the one camera, and ``held_lines`` give a door somebody stops its timing in
+seconds: the foot or hand is in the gap before the door gets there.
+
 With the switch on, the clip text says every door of the shot by its look and its size in metres and against people,
 how it hangs and swings as the camera sees it, that it is the only door where it is, and that a door that moves does
 so once, one way; that whoever the words have push a door shut from the side it is pulled shut from pulls it, once;
@@ -28,6 +34,11 @@ ADULT_SHOULDERS_M = 0.45
 HEAD = "DOORS (from the approved place; they keep this look, size and hinge side in every frame, and no other door appears):"
 LIPS = ("Lips: only the one who speaks moves their lips, in time with their own words; everyone else in the picture keeps "
         "their lips still while they listen, without speaking or mouthing words.")
+TAKE = ("ONE UNBROKEN TAKE: the whole clip is filmed by the camera of the first picture, without a single cut. It never jumps "
+        "to another angle, to a closer or wider view, or to the other side of the place. Whatever the words say is seen at the "
+        "end is seen from this same camera, which moves only as the approved camera words say, in one smooth, unbroken move; "
+        "where they say nothing of a move, it stays where it is and the people's own movement brings the ending into view.")
+HELD_SHARE = 0.5  # the share of the clip a stopped door swings for, before the foot or hand is in its gap
 _PUSH_SHUT = re.compile(r"밀어\s*(?:서\s*)?닫|\bpush(?:es|ing)?\b[^.]{0,40}\b(?:clos|shut)", re.I)
 
 
@@ -93,6 +104,33 @@ def pull_lines(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[
     return out
 
 
+def held_lines(direction_doc: dict[str, Any] | None, shot_id: str, doors: list[dict[str, Any]],
+               clip_sec: float | None) -> list[str]:
+    """A door somebody stops, with its timing in seconds: it swings for the first half of the clip, the foot or hand is in
+    the gap by then, and the door rests against it to the end. Told it came "at the last moment", the clip shut the door,
+    opened it again and only then set the foot in the gap (3-5, 2026-12-20, twice)."""
+    if not clip_sec or clip_sec <= 0:
+        return []
+    stops = rc4_clip_story.who_stops(direction_doc, shot_id)
+    inputs = wm.shot_inputs(direction_doc, shot_id, None) or {}
+    names = {str(p.get("entityId")): p.get("name") for p in inputs.get("people") or []}
+    out = []
+    for key, who in stops.items():
+        d = next((x for x in doors if x.get("held") and x.get("key") == key), None)
+        name = names.get(str(who))
+        if not d or not name:
+            continue
+        t = f"{clip_sec * HELD_SHARE:.1f}".rstrip("0").rstrip(".")
+        door = f"the {d['name']}"
+        out.append(f"- Timing of {door} over the clip's {clip_sec:g} s: it swings only for the first {t} s, from where the "
+                   f"first picture shows it until a gap about as wide as {name}'s shoe is left. {name}'s foot or hand is in "
+                   f"that gap by {t} s, before {door} gets there, so its edge meets the side of it, stops, and rests against "
+                   f"it to the last frame. The gap never gets narrower than that: {door} never touches its frame, never "
+                   f"shuts and never opens again. Where other words say this comes at the last moment, that moment is at "
+                   f"{t} s.")
+    return out
+
+
 def camera_in_doorway(record: dict[str, Any], camera: dict[str, Any] | None, doors: list[dict[str, Any]]) -> list[str]:
     """A camera planned in a doorway, from where the doorway is around and behind it: its frame is there all the same,
     one door wide. The first pictures of 3-3 and 3-4 showed no door, and the video model built a wide one (2026-12-20)."""
@@ -117,7 +155,7 @@ def camera_in_doorway(record: dict[str, Any], camera: dict[str, Any] | None, doo
 
 
 def block(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
-          camera: dict[str, Any] | None) -> str | None:
+          camera: dict[str, Any] | None, clip_sec: float | None = None) -> str | None:
     """The DOORS block of a clip text, or None when the shot has no door of the approved place."""
     if not record:
         return None
@@ -126,4 +164,5 @@ def block(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, 
         return None
     lines = [door_line(d) for d in doors]
     lines += camera_in_doorway(record, camera, doors) + pull_lines(direction_doc, shot_id, record, doors)
+    lines += held_lines(direction_doc, shot_id, doors, clip_sec)
     return "\n".join([HEAD, *lines])

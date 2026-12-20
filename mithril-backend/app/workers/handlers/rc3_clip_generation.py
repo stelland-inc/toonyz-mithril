@@ -83,6 +83,7 @@ from app.core import (
     rc4_render_contract,
     rc4_shot_agreement,
     rc4_unseen_face,
+    rc4_voice_sync,
     story_abilities,
 )
 from app.core import rc3_native_audio as native_core
@@ -1732,7 +1733,8 @@ async def _generate_in(
         else f"{rc4_clip_story.STAYS} {rc4_clip_story.BUT_THE_STORY}" if first_frame and story else None)
     if place_text:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{place_text}"
-    doors_text = rc4_clip_review_words.block(direction_doc, shot_id, **place_now) if (
+    doors_text = rc4_clip_review_words.block(direction_doc, shot_id, **place_now,
+                                             clip_sec=float(request.get("durationSec") or 0.0) or None) if (
         settings.rc4_clip_review_words_enabled and place_now) else None
     if doors_text:
         # Owner review 2026-12-20 (3-3, 3-4, 3-5): every door by its look and size, once and one way, pulled where it is pulled.
@@ -1828,6 +1830,9 @@ async def _generate_in(
         )
         if settings.rc4_clip_review_words_enabled and native_found["lines"]:
             sent_prompt = f"{sent_prompt.rstrip()}\n{rc4_clip_review_words.LIPS}"  # a listener's lips moved (owner, 2026-12-20)
+    if settings.rc4_clip_review_words_enabled:
+        # Owner review 2026-12-20 (3-3, 3-4): the clip cut to another angle and drew a place in no approved picture there.
+        sent_prompt = f"{rc4_clip_review_words.TAKE}\n\n{sent_prompt.lstrip()}"
     # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
     sent_prompt = provider_text.clean(sent_prompt, names)
@@ -2998,6 +3003,23 @@ async def _revoice_in(
             onset = onset if found is None else found
             onset, tempo = rc4_mouth_voice.fit(onset, await _take_sec(take, tmpdir, media),
                                                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path))
+        laid_lines = None
+        if settings.rc4_clip_review_words_enabled and mouth_voices and not closed and take.words:
+            # Owner review 2026-12-20 (3-3): each speaker's line where that speaker's mouth says it, not the chained take
+            # in one piece (the second voice came 2.5 s before its mouth).
+            laid_lines = rc4_voice_sync.pieces(
+                take.words, prepared.beats, _heard_words(report) or _heard_words(old_report),
+                float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path),
+                await _take_sec(take, tmpdir, media))
+        if laid_lines:
+            take_path = os.path.join(tmpdir, "sync_take.mp3")
+            with open(take_path, "wb") as f:
+                f.write(take.audio)
+            sync_path = os.path.join(tmpdir, "sync_line.wav")
+            await media.run_ffmpeg(rc4_voice_sync.mix_args(take_path, laid_lines, sync_path), "rc4 lines on mouths")
+            with open(sync_path, "rb") as f:
+                take = rc3_lipsync.LineAudio(audio=f.read(), words=rc4_voice_sync.laid_words(take.words, laid_lines))
+            onset, tempo = 0.0, 1.0
         voiced = await rc3_lipsync.plain_mux(
             raw_path=raw_path, out_path=ship_path, tmpdir=tmpdir, media=media, take=take, delay_sec=onset,
             **({"tempo": tempo} if mouth_voice else {}),

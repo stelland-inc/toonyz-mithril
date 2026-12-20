@@ -136,8 +136,11 @@ async def test_the_clip_is_told_its_doors_only_with_the_switch(monkeypatch, on):
         return {**record, "placeKey": key, "version": 3}
 
     state.runs.get_world_record = get_world_record
+    lengths, block = [], rw.block
+    monkeypatch.setattr(rw, "block", lambda *a, clip_sec=None, **k: lengths.append(clip_sec) or block(*a, **k))
     await handler.process_rc3_clip("clip-SH2")
     sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    assert lengths == ([8.0] if on else [])  # a held door's timing is told in this clip's seconds
     assert (rw.HEAD in sent) is on
     assert ("- Ward Door: a single steel door, about 1.0 m wide and 2.1 m tall" in sent) is on
     assert ("It closes once, in one smooth, steady swing" in sent) is on
@@ -160,3 +163,55 @@ def test_people_across_a_door_are_rounded_to_the_nearest_and_a_hinge_needs_its_s
     monkeypatch.setattr(wm, "in_doorway", lambda *a: "STUDIO")  # a camera with no place in the room is placed nowhere
     assert rw.camera_in_doorway(_room_record(), {"room": "HALL", "x": 1.0, "y": 0.0}, [STEEL]) == []
     assert rw.camera_in_doorway(_room_record(), CAMERA, [STEEL]) != []
+
+
+# --- after the first paid remake (2026-12-20): the held door's timing and the one take ---------------------------------
+
+
+def _held(monkeypatch, stops=None):
+    monkeypatch.setattr(rc4_clip_story, "who_stops", lambda *a: {"D": "CE"} if stops is None else stops)
+    monkeypatch.setattr(wm, "shot_inputs", lambda *a: {"people": [{"entityId": "CE", "name": "Baek Eunho"}]})
+    return [{**STEEL, "key": "D", "held": True, "way": "closes", "gap": True}]
+
+
+def test_a_door_somebody_stops_is_told_when_the_foot_is_in_the_gap(monkeypatch):
+    """3-5 shut, opened again and only then met the shoe: the foot is in the gap by half the clip."""
+    (line,) = rw.held_lines({}, "SH1", _held(monkeypatch), 4.0)
+    assert line.startswith("- Timing of the Studio Front Door over the clip's 4 s: it swings only for the first 2 s,")
+    assert "Baek Eunho's foot or hand is in that gap by 2 s, before the Studio Front Door gets there" in line
+    assert "never touches its frame, never shuts and never opens again" in line and "that moment is at 2 s." in line
+    (line,) = rw.held_lines({}, "SH1", _held(monkeypatch), 5.0)
+    assert "the first 2.5 s" in line and "clip's 5 s" in line
+
+
+def test_no_timing_without_the_clips_length_a_stopper_or_the_stopped_door(monkeypatch):
+    doors = _held(monkeypatch)
+    assert rw.held_lines({}, "SH1", doors, None) == [] and rw.held_lines({}, "SH1", doors, 0.0) == []
+    assert rw.held_lines({}, "SH1", [{**doors[0], "held": False}], 4.0) == []
+    assert rw.held_lines({}, "SH1", [{**doors[0], "key": "OTHER"}], 4.0) == []
+    assert rw.held_lines({}, "SH1", _held(monkeypatch, {"D": "SOMEONE"}), 4.0) == []  # nobody of the shot by that id
+    assert rw.held_lines({}, "SH1", _held(monkeypatch, {}), 4.0) == []
+
+
+def test_the_block_ends_with_the_held_doors_timing_given_the_clips_length(monkeypatch):
+    monkeypatch.setattr(rc4_clip_story, "door_facts", lambda *a: [STEEL])
+    monkeypatch.setattr(rw, "camera_in_doorway", lambda *a: [])
+    monkeypatch.setattr(rw, "pull_lines", lambda *a: ["- pull"])
+    seen = []
+    monkeypatch.setattr(rw, "held_lines", lambda d, s, doors, sec: seen.append(sec) or (["- held"] if sec else []))
+    assert rw.block({}, "SH1", _room_record(), CAMERA, clip_sec=4.0).endswith("- pull\n- held")
+    assert rw.block({}, "SH1", _room_record(), CAMERA).endswith("- pull") and seen == [4.0, None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.rc4_audio
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_clip_text_opens_with_the_one_take_only_with_the_switch(monkeypatch, on):
+    """3-3 and 3-4 cut to another angle and drew a door, a wall and clothes of no approved picture there."""
+    story_tests._clip_env(monkeypatch, True, worldModel={"ok": True, "camera": story_tests.INSIDE,
+                                                         "record": {"placeKey": "BG:L1", "version": 3}})
+    monkeypatch.setattr(handler.settings, "rc4_clip_review_words_enabled", on)
+    await handler.process_rc3_clip("clip-SH2")
+    sent = clip_tests.FakeSeedance.instances[-1].submits[0][0].prompt
+    assert sent.startswith(rw.TAKE) is on
+    assert sent.count("ONE UNBROKEN TAKE") == (1 if on else 0)

@@ -1086,7 +1086,7 @@ def door_facts(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[
         edge = None if slides or not camera else rc3_world_model.hinge_edge(o, rc3_world_model.pose_of(camera))
         opens = camera and o.get("swingInto") and ("toward the camera" if o["swingInto"] == here else "away from the camera")
         out.append({
-            "name": name, "look": str(o.get("look") or "").strip().rstrip("."), "width": width,
+            "key": key, "name": name, "look": str(o.get("look") or "").strip().rstrip("."), "width": width,
             "height": o.get("height"), "edge": edge, "opens": None if slides else opens or None, "slides": slides,
             "state": was, "way": way, "held": key in held,
             "gap": (was != "closed" or shutting) and now != "closed" and bool(way or key in held),
