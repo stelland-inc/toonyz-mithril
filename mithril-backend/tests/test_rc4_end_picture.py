@@ -13,6 +13,7 @@ from PIL import Image
 from app.core import rc3_binding, rc3_video
 from app.core import rc3_world_model as wm
 from app.core import rc4_clip_story as cs
+from app.core import rc4_close_look
 from app.core import rc4_end_picture as ep
 from app.services import video_frames
 from app.workers.handlers import rc3_clip_generation as clip_handler
@@ -335,3 +336,24 @@ def test_who_stops_a_door_from_beyond_pushes_straight_through_the_gap_also_when_
     found = {"people": [], "items": []}
     assert line in ep.prompt(doc(shot(exit_state=ENDS)), "SH1", names=EN, said=KO, found=found, beyond=side, doors=[line], look=None)
     assert [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", found, side, [line])] == ["only_touch", "ending"]
+
+
+def test_a_door_that_is_not_shut_slants_and_stays_one_leaf():
+    """2026-12-20, shot 3-5: the last picture laid the stopped door flat in its frame at half its width; the clip then split it in two."""
+    line = ("Iron door: it hangs on its left edge, as the first picture shows it, and opens {}; it turns only there; " + cs.ONE_LEAF
+            + f"; {cs.NEVER_SHUT}: a gap is open.")
+    away, near = line.format("away from the camera"), line.format("toward the camera")
+    assert "slant from the hinges away from the camera" in rc4_close_look.stopped([away], True)[0] and "never flat along the threshold" in rc4_close_look.stopped([away], True)[0]
+    assert "slant from the hinges toward the camera" in rc4_close_look.stopped([near], True)[0]
+    assert "slant" not in rc4_close_look.stopped([f"Glass sliding door: {cs.NEVER_SHUT}: a gap is open."], True)[0]  # turns on nothing
+    asked = [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [away])]
+    assert "one_leaf" in asked and "door_shut" in asked
+
+
+def test_where_the_foot_stops_follows_the_side_the_door_opens_to(monkeypatch):
+    monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
+    side = {"P2": {"door": "iron door", "there": "stairwell", "here": "kitchen"}}
+    away = "Iron door: it hangs on its left edge and opens away from the camera."
+    assert "still beyond the threshold" in cs.stops_from_beyond({}, "SH1", side, EN, [away])[0]
+    for other in ([], [away.replace("away from", "toward")]):
+        assert "into the gap" in cs.stops_from_beyond({}, "SH1", side, EN, other)[0]

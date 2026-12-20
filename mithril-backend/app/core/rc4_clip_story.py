@@ -502,6 +502,17 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
     return "\n".join(lines), list(dict.fromkeys(changed))
 
 
+HANGS = re.compile(r": it hangs on its \w+ edge\b.*? and opens (toward|away from) the camera\b")
+ONE_LEAF = "it is one flat leaf as wide as its opening, which only turns: it never folds, slides or splits in two"
+
+
+def slants(line: str) -> str | None:
+    """How a door that is not shut stands in its frame, from the line ``doors_move`` gives of it; None for one that slides."""
+    m = HANGS.search(line)
+    return m and (f"{_the(line.split(':')[0])} is one flat leaf as wide as its opening, turned on its hinges: its lower edge runs at a slant from "
+                  f"the hinges {m.group(1)} the camera, never flat along the threshold, and there is no second leaf")
+
+
 # A door that goes sideways (or up) has a leaf that turns on nothing, whatever a plan of the place says of its hinges.
 _SLIDES = re.compile(r"미닫이|슬라이드|슬라이딩|자동문|엘리베이터|승강기|셔터|회전문|\b(?:sliding|slides?|pocket door|automatic|elevator|lift|shutter|"
                      r"roll(?:er|-up)|revolving|shoji|fusuma)\b", re.I)
@@ -547,7 +558,7 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
             side = o.get("swingInto") and ("toward the camera" if o["swingInto"] == camera.get("room") else "away from the camera")
             if edge and side:
                 parts.append(f"it hangs on its {edge} edge, as the first picture shows it, and opens {side}; it turns only there and "
-                             "only on that side, and its frame stops it: it never swings through the frame to the other side")
+                             "only on that side, and its frame stops it: it never swings through the frame to the other side; " + ONE_LEAF)
                 if way_shut := _closed_by(o, record, acting):
                     parts[-1] += way_shut
                 if (told := rc3_step4_words.leaf_side(words)) and told != edge:
@@ -705,15 +716,20 @@ def who_stops(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, s
 
 # Only who came into view during the shot was told which way his foot points. Who was seen from the start pushed it along the door:
 # its tip then lay over the door's corner or under it in eleven of twelve last pictures (shot 3-5, 2026-12-20).
-STOPS = ("{name} stops {door} from beyond it. The foot or hand that does it goes through the gap straight toward the camera, across the "
-         "threshold: its tip is the part nearest to the camera, the heel or wrist is behind it on the far side. It never points sideways along "
+STOPS = ("{name} stops {door} from beyond it. The foot or hand that does it goes straight toward the camera {where}: its tip is the part nearest to the camera, the heel or wrist is behind it on the far side. It never points sideways along "
          "{door}. The free edge of {door} presses against the side of it, and nothing of it is in front of {door} or under it.")
 
 
 def stops_from_beyond(direction_doc: dict[str, Any] | None, shot_id: str, beyond: dict[str, dict[str, str]],
-                      names: dict[str, str] | None) -> list[str]:
+                      names: dict[str, str] | None, doors: list[str] | None = None) -> list[str]:
     """How somebody on the other side of a door stops it, for the clip and for its last picture."""
-    return [STOPS.format(name=(names or {})[who], door=_the(beyond[who]["door"]))
+    def where(door: str) -> str:
+        # A door that opens away from the camera has its free edge beyond the threshold for as long as it is not shut: told "across
+        # the threshold", the last picture laid the door flat in its frame at half its width, and the clip gave it two leaves.
+        away = any(line.lower().startswith(f"{door.lower()}:") and "opens away from the camera" in line for line in doors or [])
+        return "up to that free edge, which is still beyond the threshold" if away else "into the gap"
+
+    return [STOPS.format(name=(names or {})[who], door=_the(beyond[who]["door"]), where=where(beyond[who]["door"]))
             for who in dict.fromkeys(who_stops(direction_doc, shot_id).values()) if who in beyond and (names or {}).get(who)]
 
 
@@ -733,6 +749,11 @@ def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: 
             name = _the(line.split(":")[0])
             out.append(ask("door_shut", f"Look at {name} in every moment of the clip, above all in the middle. Is there any moment when it is "
                            "fully shut in its frame, with no gap left?", "no", f"never shut {name} in this clip"))
+        if ONE_LEAF in line:
+            name = _the(line.split(":")[0])
+            out.append(ask("one_leaf", f"Follow {name} through the moments in their order, above all while it moves. Is there any moment when it looks like "
+                           "two panels, folds or slides sideways in its frame, rather than turning on its hinges as one flat leaf?", "no",
+                           f"{name} stays one flat leaf that turns on its hinges"))
         if ONE_WAY in line:
             name = _the(line.split(f" {ONE_WAY}")[0])
             out.append(ask("door_turns_back", f"Follow {name} through the moments in their order. Does it ever turn back (open wider and then close, "

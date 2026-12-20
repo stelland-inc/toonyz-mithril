@@ -39,7 +39,8 @@ def stopped(doors: list[str], blocked: bool) -> list[str]:
     """What must be so of a door somebody stops (``doors``: the clip's door lines; ``blocked``: somebody stops one in this shot)."""
     if not blocked:
         return []
-    return [EDGE.format(door=rc4_clip_story._the(line.split(":")[0])) for line in doors if rc4_clip_story.NEVER_SHUT in line]
+    return ["; ".join(x for x in (EDGE.format(door=rc4_clip_story._the(line.split(":")[0])), rc4_clip_story.slants(line)) if x)
+            for line in doors if rc4_clip_story.NEVER_SHUT in line]
 
 
 def hands_named(direction_doc: dict[str, Any] | None, shot_id: str, last: bool = False) -> list[str]:
