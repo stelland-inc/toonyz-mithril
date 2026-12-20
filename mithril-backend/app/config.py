@@ -1875,6 +1875,10 @@ class Settings(BaseSettings):
     # Owner review 2026-12-20: a young child or a pre-teen is never approved with a ready-made voice (all are adults');
     # the Voice Bible asks for a voice designed for that age first. Off: approved as before.
     rc4_child_voice_enabled: bool = False
+    # Owner review of clips 3-3, 3-4, 3-5 2026-12-20 (app/core/rc4_clip_review_words.py): the long clip text says each door's
+    # look and size, that it is the only door, that it swings once, that whoever pushes it shut from the side it is pulled
+    # shut from pulls it, and that only the speaker's lips move. Off: byte-identical (tests/test_rc4_clip_review_words.py).
+    rc4_clip_review_words_enabled: bool = False
 
 
 @lru_cache

@@ -806,3 +806,55 @@ def test_who_lies_sits_up_and_who_stands_sits_down():
     text = "In frame: Mira in the center, {}, facing up.\nIn this shot: Mira sits down."
     assert "Mira sits up." in cs.staging(text.format("lying"), d, "SH1", none)[0]
     assert "Mira sits down." in cs.staging(text.format("standing"), d, "SH1", none)[0]
+
+
+# --- door facts for the clip text (rc4_clip_review_words) ----------------------------------------------------------
+
+
+def _facts(one, *, door="open", event=None, record=None, camera=None):
+    d = doc(one, door=door, shots=("SH1",))
+    scene = next(iter(d["sceneGraphs"].values()))["graph"]["scene"]
+    scene["shots"][0]["events"] = [event] if event else []
+    oid = scene["entry"]["openings"][0]["opening_id"]
+    if event:
+        event["target"] = oid
+    if record:
+        record["openings"][0]["openingId"] = oid
+    return cs.door_facts(d, "SH1", record, camera)
+
+
+def test_every_door_of_the_shot_is_told_with_the_look_and_size_of_its_place():
+    """3-3/3-4, 2026-12-20: told of a door by name only, the video model drew a wooden one four times too wide."""
+    (still,) = _facts(shot(entry="She waits."), record=_place(), camera=OUTSIDE)
+    assert {k: still[k] for k in ("name", "look", "width", "height", "edge", "opens", "way", "gap", "only", "rooms")} == {
+        "name": "Ward Door", "look": "steel door", "width": 1.0, "height": 2.1, "edge": "right",
+        "opens": "away from the camera", "way": None, "gap": False, "only": True, "rooms": ["ward", "hall"]}
+    assert still["movedBy"] == "" and still["state"] == "open"
+
+
+def test_a_door_that_closes_says_which_way_and_how_it_is_moved_from_each_side():
+    (shut,) = _facts(shot(entry="She waits."), event=_does("close"), record=_place(into="hall"), camera=INSIDE)
+    assert shut["way"] == "closes" and shut["edge"] == "left" and shut["opens"] == "away from the camera"
+    assert shut["movedBy"] == "pulling it from the ward, and by pushing it from the hall"
+
+
+def test_a_sliding_door_has_no_hinge_and_a_door_is_one_of_several():
+    record = _place(look="sliding glass door")
+    record["openings"].append({**record["openings"][0], "openingId": "O2", "look": "steel door", "span": [[3.0, 0.0], [4.0, 0.0]]})
+    (glass,) = _facts(shot(entry="She waits."), record=record, camera=INSIDE)
+    assert glass["slides"] and glass["edge"] is None and glass["opens"] is None and glass["only"] is False
+
+
+def test_no_place_tells_no_door_and_no_camera_tells_it_without_its_hinges():
+    """3-2, 2026-12-20: a place approved again after its picture still says what its door looks like and how big it is."""
+    assert _facts(shot(entry="She waits."), record=None, camera=INSIDE) == []
+    record = _place()
+    record["openings"].append({**record["openings"][0], "openingId": "O2", "rooms": ["hall", "yard"]})
+    (blind,) = _facts(shot(entry="She waits."), record=record, camera=None)
+    assert (blind["look"], blind["width"], blind["edge"], blind["opens"], blind["only"]) == ("steel door", 1.0, None, None, False)
+    (seen,) = _facts(shot(entry="She waits."), record=record, camera=INSIDE)
+    assert seen["only"] is False and seen["edge"] == "left"
+    (alone,) = _facts(shot(entry="She waits."), record={**record, "openings": record["openings"][:1]}, camera=None)
+    assert alone["only"] is True
+
+

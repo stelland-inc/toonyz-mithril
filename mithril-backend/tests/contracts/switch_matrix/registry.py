@@ -583,6 +583,16 @@ SWITCHES: tuple[S, ...] = (
       "model cut inside, when that part holds every line"),
     S("rc4_child_voice_enabled", "C", "Owner review 2026-12-20: a young child or a pre-teen is never approved with a "
       "ready-made (adult) voice; the Voice Bible asks for a voice designed for that age, and says so in the design"),
+    S("rc4_clip_review_words_enabled", "C", "Owner review of clips 3-3, 3-4, 3-5 2026-12-20: the long clip text says each door "
+      "by its look and size, that it is the only door and swings once, that a push shut from the pull side is a pull, and "
+      "that only the speaker's lips move",
+      # The lips line is added to every voiced clip's request, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_chain_match_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
 )
 
 

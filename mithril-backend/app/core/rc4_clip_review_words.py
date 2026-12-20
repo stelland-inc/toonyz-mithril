@@ -1,0 +1,122 @@
+"""The owner's review of clips 3-3, 3-4 and 3-5 (2026-12-20), in the long clip text (``rc4_clip_review_words_enabled``).
+
+1. The door was drawn out of proportion: an opening four times as wide as its leaf (3-3).
+2. Doors that are in no plan: two wooden doors in a steel-doored corridor (3-4). The text named the Studio Front Door
+   and never said what it looks like or how big it is, and the first picture, taken from its doorway, did not show it.
+3. The door swung to and fro before Eunho's foot stopped it (3-5). The approved words have Narin push it shut from
+   inside, while the door opens into the corridor, so from inside it is pulled shut: the text said both.
+4. A listener's lips moved over the other's line.
+
+With the switch on, the clip text says every door of the shot by its look and its size in metres and against people,
+how it hangs and swings as the camera sees it, that it is the only door where it is, and that a door that moves does
+so once, one way; that whoever the words have push a door shut from the side it is pulled shut from pulls it, once;
+that a camera standing in a doorway has that door's frame around it; and that only the one who speaks moves their lips.
+Off: not one character of the clip text changes. Facts come from the approved place and the approved Direction
+(``rc4_clip_story.door_facts``, ``rc3_world_model.shot_inputs``); nothing is assumed.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.core import rc3_step4_words, rc4_clip_story
+from app.core import rc3_world_model as wm
+
+VERSION = "rc4.clipreview.v1"
+ADULT_SHOULDERS_M = 0.45
+HEAD = "DOORS (from the approved place; they keep this look, size and hinge side in every frame, and no other door appears):"
+LIPS = ("Lips: only the one who speaks moves their lips, in time with their own words; everyone else in the picture keeps "
+        "their lips still while they listen, without speaking or mouthing words.")
+_PUSH_SHUT = re.compile(r"밀어\s*(?:서\s*)?닫|\bpush(?:es|ing)?\b[^.]{0,40}\b(?:clos|shut)", re.I)
+
+
+def size_words(width: float | None, height: float | None) -> str:
+    """A door's size in metres and against people: "about 0.9 m wide and 2.05 m tall (as wide as 2 adults ...)"."""
+    if not width:
+        return ""
+    n = max(1, round(width / ADULT_SHOULDERS_M))
+    across = "as wide as one adult's shoulders" if n == 1 else f"as wide as {n} adults standing shoulder to shoulder"
+    tall = ""
+    if height:
+        tall = (", about as tall as an adult" if height <= 1.9 else ", a little taller than a tall adult" if height <= 2.2
+                else ", much taller than an adult")
+    high = f" and {height:.2f}".rstrip("0").rstrip(".") + " m tall" if height else ""
+    return f"about {width:.1f} m wide{high} ({across}{tall})"
+
+
+def door_line(d: dict[str, Any]) -> str:
+    """One door of ``rc4_clip_story.door_facts``: look, size, hinges and swing, only door, and one swing when it moves."""
+    name, look = str(d["name"]), str(d.get("look") or "door")
+    bits = [f"- {name[:1].upper()}{name[1:]}: a single {look[:1].lower()}{look[1:]}"]
+    if size := size_words(d.get("width"), d.get("height")):
+        bits.append(size)
+    if d.get("edge") and d.get("opens"):
+        bits.append(f"hinged on its {d['edge']} edge as seen here, opening {d['opens']}")
+    text = ", ".join(bits) + "."
+    if d.get("width"):
+        text += " Its doorway is exactly as wide as its one leaf."
+    if d.get("only"):
+        text += " It is the only door here."
+    if d.get("way"):
+        text += f" It {d['way']} once, in one smooth, steady swing in one direction, and then rests: it never swings back or to and fro."
+    if d.get("gap"):
+        text += " A narrow gap stays open to the end."
+    return text
+
+
+def pull_lines(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any], doors: list[dict[str, Any]]) -> list[str]:
+    """Whoever the approved words have push a door shut from the room it opens away from pulls it shut: pushing there
+    would open it wider, and the video model swung it to and fro (3-5, 2026-12-20). From the room it opens into, a push
+    is right, and nothing is said."""
+    words = rc3_step4_words.shot_of(direction_doc, shot_id)
+    inputs = wm.shot_inputs(direction_doc, shot_id, None) or {}
+    people = {str(p.get("entityId")): p for p in inputs.get("people") or []}
+    rooms = {r["roomId"]: r.get("label") for r in record.get("rooms") or []}
+    by_name = {str(o.get("label") or ""): o for o in record.get("openings") or []}
+    out = []
+    for d in doors:
+        o = by_name.get(str(d["name"]))
+        if not o or d.get("slides") or d.get("way") != "closes" or not o.get("swingInto"):
+            continue
+        near = next((r for r in o.get("rooms") or [] if r != o["swingInto"]), None)
+        for a in words.get("acting") or []:
+            who = people.get(str((a or {}).get("actor_ref")))
+            if not who or not _PUSH_SHUT.search(str(a.get("instruction") or "")):
+                continue
+            zone = wm.resolve_zone(record, who.get("zone"), who.get("zoneLabel")) or {}
+            if near and zone.get("room") == near:
+                name = who.get("name") or "they"
+                out.append(f"- {name} is in {wm._the(str(rooms.get(near) or near))}, the side the {d['name']} is pulled shut "
+                           f"from: {name} shuts it by pulling it toward {name} by its handle, in one pull. Where the words "
+                           f"say {name} pushes it, they mean this one pull.")
+    return out
+
+
+def camera_in_doorway(record: dict[str, Any], camera: dict[str, Any] | None, doors: list[dict[str, Any]]) -> list[str]:
+    """A camera planned in a doorway, from where the doorway is around and behind it: its frame is there all the same,
+    one door wide. The first pictures of 3-3 and 3-4 showed no door, and the video model built a wide one (2026-12-20)."""
+    if not camera or not all(k in camera for k in ("x", "y", "yaw", "hfov", "room")):
+        return []
+    if not wm.in_doorway(record, {"camera": camera, "aspect": 16 / 9}):
+        return []
+    named = [d for d in doors if d.get("width")]
+    if len(named) != 1:
+        return []
+    d = named[0]
+    return [f"- The camera stands in the doorway of the {d['name']}: its frame is right around the camera, so at most "
+            f"one edge of it shows at a side of the picture, and what lies beyond is seen through that one "
+            f"{d['width']:.1f} m opening, never a wider one."]
+
+
+def block(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
+          camera: dict[str, Any] | None) -> str | None:
+    """The DOORS block of a clip text, or None when the shot has no door of the approved place."""
+    if not record:
+        return None
+    doors = rc4_clip_story.door_facts(direction_doc, shot_id, record, camera)
+    if not doors:
+        return None
+    lines = [door_line(d) for d in doors]
+    lines += camera_in_doorway(record, camera, doors) + pull_lines(direction_doc, shot_id, record, doors)
+    return "\n".join([HEAD, *lines])

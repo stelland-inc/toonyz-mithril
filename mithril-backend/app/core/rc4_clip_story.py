@@ -1043,3 +1043,54 @@ def with_story(text: str, story: str, opens: str | None = None) -> str:
     if opens and rest.startswith(opens):
         head, rest = f"{opens}\n\n", rest[len(opens):].strip()
     return f"{head}{story}\n\n{IN_ENGLISH}\n{rest}"
+
+
+def door_facts(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[str, Any] | None,
+               camera: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Every door of this shot as facts of the approved place, for the clip text's door lines (``rc4_clip_review_words``): its name and
+    look, its size in metres, the edge it hangs on and the side it opens to as the camera sees it, whether it moves and which
+    way, whether a gap stays open, how it is moved from each side, and whether it is the only door of the rooms seen. The
+    video model drew a wooden door that is in no plan, four times too wide, when told of a door by name only (3-3, 3-4,
+    2026-12-20). Without the camera the picture was planned with (a place approved again since), the same facts but the
+    edge and the swing. [] without the place or a scene graph."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    if graph is None or not record:
+        return []
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    states = sg.walk(graph)[0]
+    start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
+    words = rc3_step4_words.shot_of(direction_doc, shot_id)
+    held = set(stopped_doors(direction_doc, shot_id))
+    shutting = len(start) == 1 and bool(_SHUTTING.search(str(words.get("entry_state") or "")))
+    described = {str(o.get("opening_id")): o for o in (scene.get("geography") or {}).get("openings") or []}
+    acting = "\n".join(str(a.get("instruction") or "") for a in words.get("acting") or [] if isinstance(a, dict))
+    here = str((camera or {}).get("room") or "")
+    seen = {here} | {r for o in record.get("openings") or [] if here in (o.get("rooms") or []) for r in o.get("rooms") or []}
+    doors_seen = [o for o in record.get("openings") or [] if o.get("kind", "door") == "door"
+                  and (not camera or set(o.get("rooms") or []) & seen)]
+    out = []
+    for key, was in start.items():
+        o = _the_door(record, direction_doc, shot_id, key, len(start))
+        if not o or o.get("kind", "door") != "door":
+            continue
+        name = str(o.get("label") or (described.get(key) or {}).get("description") or "").strip().rstrip(".")
+        if not name:
+            continue
+        now = end.get(key, was)
+        way = "closes" if shutting or _HOW_OPEN.get(now, 0) < _HOW_OPEN.get(was, 0) else "opens" if now != was else None
+        span = o.get("span") or []
+        width = round(((span[1][0] - span[0][0]) ** 2 + (span[1][1] - span[0][1]) ** 2) ** 0.5, 2) if len(span) == 2 else None
+        slides = bool(_SLIDES.search(f"{name} {o.get('labelKo') or ''} {o.get('look') or ''}"))
+        edge = None if slides or not camera else rc3_world_model.hinge_edge(o, rc3_world_model.pose_of(camera))
+        opens = camera and o.get("swingInto") and ("toward the camera" if o["swingInto"] == here else "away from the camera")
+        out.append({
+            "name": name, "look": str(o.get("look") or "").strip().rstrip("."), "width": width,
+            "height": o.get("height"), "edge": edge, "opens": None if slides else opens or None, "slides": slides,
+            "state": was, "way": way, "held": key in held,
+            "gap": (was != "closed" or shutting) and now != "closed" and bool(way or key in held),
+            "movedBy": _closed_by(o, record, acting, closes=True).removeprefix("; it is closed by ").strip() if way else "",
+            "only": len(doors_seen) == 1, "rooms": list(o.get("rooms") or []),
+        })
+    return out

@@ -73,6 +73,7 @@ from app.core import (
     rc3_voices,
     rc4_approved_acting,
     rc4_clip_joins,
+    rc4_clip_review_words,
     rc4_clip_story,
     rc4_close_look,
     rc4_end_picture,
@@ -1731,6 +1732,11 @@ async def _generate_in(
         else f"{rc4_clip_story.STAYS} {rc4_clip_story.BUT_THE_STORY}" if first_frame and story else None)
     if place_text:
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{place_text}"
+    doors_text = rc4_clip_review_words.block(direction_doc, shot_id, **place_now) if (
+        settings.rc4_clip_review_words_enabled and place_now) else None
+    if doors_text:
+        # Owner review 2026-12-20 (3-3, 3-4, 3-5): every door by its look and size, once and one way, pulled where it is pulled.
+        sent_prompt = f"{sent_prompt.rstrip()}\n\n{doors_text}"
     if room_set_text:
         # W-3: the keyframe's SET block, and that the set holds still for the whole clip.
         sent_prompt = f"{sent_prompt.rstrip()}\n\n{room_set_text}\n{rc3_places.CLIP_SET_RULE}"
@@ -1820,6 +1826,8 @@ async def _generate_in(
         sent_prompt = native_core.native_prompt(
             sent_prompt, native_found["lines"], native_labels, [r.name for r in native_refs], line_sources
         )
+        if settings.rc4_clip_review_words_enabled and native_found["lines"]:
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc4_clip_review_words.LIPS}"  # a listener's lips moved (owner, 2026-12-20)
     # Audit P0.5 (VIS-03): no ID reaches Seedance, even one the roster could not bind.
     names = provider_text.names_for(await runs.get_run(project_id, run_id), {}, request.get("providerPrompt"))
     sent_prompt = provider_text.clean(sent_prompt, names)
