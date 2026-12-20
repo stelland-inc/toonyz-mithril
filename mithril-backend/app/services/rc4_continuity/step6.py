@@ -129,7 +129,7 @@ def weigh_needs(needs: list[dict[str, Any]], roles: dict[str, dict[str, Any]]) -
 
 def speech_floors(measured: dict[str, dict[str, Any]], durations: list[int], stretch_max: float | None,
                   minimums: dict[str, int] | None = None, direction: dict[str, Any] | None = None,
-                  script: dict[str, Any] | None = None) -> dict[str, int]:
+                  script: dict[str, Any] | None = None, action_time: bool = False) -> dict[str, int]:
     """Per shot, the shortest allowed length its spoken line needs, so a trim never cuts a line.
 
     - a measured line: the shortest length it fits with lip sync (``rc3_dialogue.fits_duration``);
@@ -145,7 +145,8 @@ def speech_floors(measured: dict[str, dict[str, Any]], durations: list[int], str
     stretch = stretch_max if stretch_max is not None else rc3_dialogue.STRETCH_MAX
     floors = dict(minimums or {})
     if direction is not None and script is not None:
-        for need in rc3_duration.needs(direction, script, measured or None, None, stretch_max=stretch_max):
+        for need in rc3_duration.needs(direction, script, measured or None, None, stretch_max=stretch_max,
+                                       action_time=action_time):
             if need["kind"] != "dialogue":
                 continue
             length = next((d for d in grid if d >= need["needSec"]), grid[-1])

@@ -1887,6 +1887,10 @@ class Settings(BaseSettings):
     # is turned down from a little before the first word heard to a little after the last, and wherever it holds a voice
     # the word times missed (a gasp, a hum). Off: the bed is laid as before.
     rc4_own_voice_duck_enabled: bool = False
+    # Owner review of clip 3-1 2026-12-20 (app/core/rc3_duration.py, action_before_lines): a dialogue shot's length also
+    # holds what is done in it before its line, or between its lines (Narin opens the door and walks into Eunho, then
+    # speaks): the 4 s clip ran out in the middle of her line. Off: a dialogue shot is timed from its speech alone.
+    rc4_action_time_enabled: bool = False
 
 
 @lru_cache

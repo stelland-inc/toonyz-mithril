@@ -597,6 +597,9 @@ SWITCHES: tuple[S, ...] = (
       "brightness and flag a sudden flicker of the light (warn-only)"),
     S("rc4_own_voice_duck_enabled", "C", "Owner review 2026-12-20 (\"suara double\"): under a re-voiced line the render's own "
       "track is turned down a little before and after the words heard, and wherever it holds a voice"),
+    S("rc4_action_time_enabled", "C", "Owner review of clip 3-1 2026-12-20: a dialogue shot's planned length also holds "
+      "what is done in it before its line (2 s per action beat), so the line is not cut off by the clip's end",
+      needs=("rc3_duration_planner_enabled",)),
 )
 
 
@@ -801,4 +804,7 @@ NOT_REACHED: frozenset[str] = frozenset({
     # The same review: read only by the bed under a re-voiced line, which the matrix does not drive. Off and on:
     # tests/test_rc4_own_voice.py.
     "rc4_own_voice_duck_enabled",
+    # Owner review of clip 3-1 2026-12-20: read by the 06 plan, but the driven episode has no shot with an action before
+    # its line, so the plan it records is the same. Off and on: tests/test_rc3_duration.py.
+    "rc4_action_time_enabled",
 })

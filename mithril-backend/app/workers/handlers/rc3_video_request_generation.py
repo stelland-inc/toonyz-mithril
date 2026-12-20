@@ -453,7 +453,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # Steps 6-7 audit, gap 6: a glance counts for its time on screen, not for the shortest clip there is.
             glance = rc3_duration.glances(direction_doc, script) if settings.rc4_on_screen_length_enabled else frozenset()
             shot_needs = rc3_duration.needs(direction, script, measured, shares, stretch_max=lipsync_stretch, glance=glance,
-                                            laid_after=not silent and rc4_voice_after.core.enabled(settings))
+                                            laid_after=not silent and rc4_voice_after.core.enabled(settings),
+                                            action_time=settings.rc4_action_time_enabled)
             if beat_roles is not None:
                 shot_needs = beat_step6.weigh_needs(shot_needs, beat_roles)  # Stream C: minor first, climax kept
             duration = rc3_duration.solve(shot_needs, brief.get("target_duration_sec"))
@@ -475,7 +476,8 @@ async def process_rc3_video_request(job_id: str) -> dict:
             # voices no line, so only the measured and #1030 floors (none) apply.
             floors = beat_step6.speech_floors(
                 measured, durations, settings.lipsync_stretch_max, dialogue_minimum,
-                **({} if silent else {"direction": direction, "script": script}))
+                **({} if silent else {"direction": direction, "script": script,
+                                      "action_time": settings.rc4_action_time_enabled}))
             lengths, lengths_filled, lengths_trimmed, held = beat_step6.fit(
                 lengths, shares, beat_roles, brief.get("target_duration_sec"), durations, floors)
             beat_fit = beat_step6.fit_record(before_total, lengths, brief.get("target_duration_sec"), lengths_filled,

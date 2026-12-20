@@ -201,3 +201,75 @@ async def test_the_plan_stage_marks_glances_only_with_the_switch(env, monkeypatc
     monkeypatch.setattr(handler.rc3_duration, "glances", lambda doc, text: seen.append(doc) or frozenset())
     await _process(env, [generation_reply()])
     assert len(seen) == int(on)
+
+
+# --- owner review of 3-1 2026-12-20 (rc4_action_time_enabled): what is done before the line ----------------------------
+
+def act(beat_id):
+    return {"beat_id": beat_id, "kind": "action", "text": "나린이 문을 열고 나가다가 남자와 부딪친다."}
+
+
+# 3-1: an action, then a 2.16 s line; the 4 s clip ran out in the middle of the line.
+BUMP = script([act("A1"), {"beat_id": "B1", "kind": "dialogue", "text": "아니, 왜 남의 집 문 앞에 서 있-"}, act("A2")])
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_line_after_an_action_gets_the_time_of_the_action(on):
+    direction = {"shots": [shot("SH1", beats=["A1", "B1"]), shot("SH2", beats=["A2"])]}
+    found = rc3_duration.needs(direction, BUMP, {"SH1": {"lineSec": 2.16}}, action_time=on)
+    assert found[0]["needSec"] == (6 if on else 4)
+    assert found[0].get("actionSec") == (2.0 if on else None)
+    assert found[1]["needSec"] == 4 and "actionSec" not in found[1]  # no line: an action shot as before
+
+
+def test_only_actions_before_the_last_line_count():
+    beats = [act("A1"), say("B1", 10), act("A2"), say("B2", 10), act("A3")]
+    direction = {"shots": [shot("SH1", beats=["A1", "B1", "A2", "B2", "A3"]), shot("SH2", beats=["B1", "A3"]),
+                           shot("SH3", beats=["A2", "B2"])]}
+    assert rc3_duration.action_before_lines(direction, script(beats)) == {"SH1": 4.0, "SH3": 2.0}
+
+
+def test_the_action_time_never_passes_the_longest_clip():
+    direction = {"shots": [shot("SH1", beats=["A1", "B1"])]}
+    found = rc3_duration.needs(direction, BUMP, {"SH1": {"lineSec": 13.0}}, action_time=True)
+    assert found[0]["needSec"] == rc3_duration.RENDER_MAX
+    longer = rc3_duration.needs(direction, BUMP, {"SH1": {"lineSec": 15.0}}, action_time=True)
+    assert longer[0]["needSec"] == rc3_duration.needs(direction, BUMP, {"SH1": {"lineSec": 15.0}})[0]["needSec"]
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_floors_hold_the_action_time_too(on):
+    from app.services.rc4_continuity import step6
+
+    direction = {"shots": [shot("SH1", beats=["A1", "B1"])]}
+    floors = step6.speech_floors({}, [4, 5, 6, 8, 10], None, direction=direction, script=BUMP, action_time=on)
+    assert floors == {"SH1": 6 if on else 4}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [False, True])
+async def test_the_plan_stage_passes_the_action_time_switch(env, monkeypatch, on):  # noqa: F811
+    seen = []
+    real = rc3_duration.needs
+    monkeypatch.setattr(handler.settings, "rc3_duration_planner_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_action_time_enabled", on)
+    monkeypatch.setattr(handler.rc3_duration, "needs", lambda *a, **k: seen.append(k.get("action_time")) or real(*a, **k))
+    await _process(env, [generation_reply()])
+    assert seen == [on]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on", [False, True])
+async def test_the_allocated_plan_floors_pass_the_action_time_switch(env, monkeypatch, on):  # noqa: F811
+    from tests.test_rc4_beat_allocation_step6 import RECORD
+
+    seen = []
+    real = handler.beat_step6.speech_floors
+    env.runs.run["brief"] = {**env.runs.run["brief"], "target_duration_sec": 9}
+    env.runs.direction["beatAllocation"] = {"scenes": [{**RECORD["scenes"][0], "seconds": 5}]}
+    monkeypatch.setattr(handler.settings, "rc4_beat_shot_allocation_enabled", True)
+    monkeypatch.setattr(handler.settings, "rc4_action_time_enabled", on)
+    monkeypatch.setattr(handler.beat_step6, "speech_floors",
+                        lambda *a, **k: seen.append(k.get("action_time")) or real(*a, **k))
+    await _process(env, [generation_reply()])
+    assert seen == [on]
