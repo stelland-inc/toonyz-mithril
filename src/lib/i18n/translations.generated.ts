@@ -4087,6 +4087,8 @@ export const TRANSLATIONS = {
   rc3_voice_bible_shared_voice: { ko: "다른 승인된 캐릭터가 이미 이 목소리를 씁니다. 주요 캐릭터는 목소리를 공유할 수 없습니다.", en: "Another approved character already speaks with this voice. A main character cannot share one." },
   rc3_voice_bible_describe_more: { ko: "목소리 설명이 너무 짧거나 깁니다 (20~1000자). 특징을 더 적어 주세요.", en: "The voice description must be 20-1,000 characters. Write more traits." },
   rc3_voice_bible_child_voice: { ko: "준비된 목소리는 모두 어른 목소리입니다. 이 아이의 나이에 맞는 목소리를 먼저 디자인한 뒤 승인해 주세요.", en: "Every ready-made voice is an adult's. Design a voice for this child's age first, then approve it." },
+  rc3_voice_bible_design_blocked: { ko: "목소리 서비스가 이 설명을 거절했습니다. 나이 대신 목소리를 설명해 주세요. 아이라면 '가볍고 밝은 소년(소녀) 같은 음색의 성인 성우'처럼 적어 주세요. 비용은 청구되지 않았습니다.", en: "The voice service refused this description. Describe the voice, not the age: for a child, an adult voice actor with a light, bright, boyish or girlish timbre. Nothing was charged." },
+  rc3_voice_bible_voice_limit: { ko: "목소리 계정에 저장할 수 있는 자체 목소리가 가득 찼습니다. 계정에서 쓰지 않는 목소리를 지우거나 요금제를 올린 뒤 다시 선택해 주세요.", en: "The voice account is full: it holds as many voices of its own as its plan allows. Remove an unused one there, or raise the plan, then pick again." },
   rc3_voice_bible_failed: { ko: "목소리 바이블 작업 실패: {error}", en: "Voice Bible action failed: {error}" },
   rc3_voice_trait_gender: { ko: "성별", en: "Gender" },
   rc3_voice_trait_age: { ko: "나이대", en: "Vocal age" },

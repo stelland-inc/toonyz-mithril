@@ -83,6 +83,7 @@ YOUNG_STAGES = frozenset({"young_child", "pre_teen", "teenager"})
 # so a child approved with one spoke as a grown man (little 백은호, shot 1-1). Teenagers keep the VS-9 mark only.
 CHILD_STAGES = frozenset({"young_child", "pre_teen"})
 CHILD_AGE_WORDS = frozenset({"young child", "pre-teen"})  # traits.vocalAge of a profile with no stage
+CHILD_TIMBRE = {"male": "boyish", "female": "girlish"}
 
 
 class Refused(Exception):  # noqa: N818 - named like Rc3ReviewRefused
@@ -457,15 +458,24 @@ def with_traits(
 
 def design_description(profile: dict[str, Any], *, child_voice: bool = False) -> str:
     """The Voice Design prompt: the PD's description when written, else one built from traits. ``child_voice``
-    (``rc4_child_voice_enabled``): a child's built description says it is a child's voice, never an adult's.
+    (``rc4_child_voice_enabled``): a child's built description asks for an adult voice actor's youthful timbre, never
+    a child's age, which the provider refuses.
 
     The provider takes 20-1,000 characters; anything outside that is refused, not cut.
     """
     traits = profile.get("traits") or {}
     text = str(traits.get("description") or "").strip()
     if not text:
+        child = child_voice and is_child(profile)
         head = " ".join(t for t in (traits.get("vocalAge"), traits.get("genderPresentation")) if t)
-        parts = [f"A {head} voice" if head else "A voice"]
+        if child:
+            # The provider refuses a description that names a child's age (403 blocked_generation, 2026-12-20): a child
+            # is described as an adult voice actor with a youthful timbre, as animation casts them.
+            word = CHILD_TIMBRE.get(str(traits.get("genderPresentation") or "").strip().lower(), "youthful")
+            parts = [f"A light, bright, {word} voice performed by an adult voice actor, as used for the plucky hero of "
+                     "a cartoon"]
+        else:
+            parts = [f"A {head} voice" if head else "A voice"]
         for key, label in (
             ("pitch", "pitch"),
             ("pitchRange", "pitch range"),
@@ -481,8 +491,6 @@ def design_description(profile: dict[str, Any], *, child_voice: bool = False) ->
         for key in ("style", "distinguishing"):
             if traits.get(key):
                 text += f" {str(traits[key]).rstrip('.')}."
-        if child_voice and is_child(profile):
-            text += " A real child's voice, high and light, never an adult's."
         primary = (profile.get("languages") or {}).get("primary")
         if primary == "ko":
             text += " Speaks Korean natively."

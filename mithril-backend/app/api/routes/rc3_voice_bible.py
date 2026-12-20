@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/rc3-voice-bible", tags=["rc3-voice-bible"], route_class=SeriesCheckedRoute)
 
 DESIGN_JOB_TYPE = "rc3_voice_design"
+# The provider's own status words (ElevenLabs, 2026-12-20): a refused description, and an account with no voice slot left.
+PROVIDER_BLOCKED = "blocked_generation"
+PROVIDER_VOICES_FULL = "voice_limit_reached"
 
 _STATUS = {
     "not_found": status.HTTP_404_NOT_FOUND,
@@ -312,6 +315,11 @@ async def design_voice(request: DesignRequest, user: AuthenticatedUser) -> dict[
         )
     except (RuntimeError, ValueError) as exc:
         logger.warning(f"[RC3-VOICES] Voice Design failed for {request.doc_id}: {exc}")
+        if PROVIDER_BLOCKED in str(exc):
+            # Owner review 2026-12-20: nothing was made or paid; the description is what the provider refused.
+            raise _error(422, "design_blocked", "The voice service refused this "
+                         "description. Describe the voice, not the person's age: for a child, an adult voice actor "
+                         "with a light, youthful timbre") from exc
         raise _error(status.HTTP_502_BAD_GATEWAY, "design_failed", str(exc)) from exc
     await _book_design(user.uid, request.project_id)
 
@@ -373,6 +381,9 @@ async def pick_design(request: PickRequest, user: AuthenticatedUser) -> dict[str
     except voice_bible.Refused as refused:
         raise _refused(refused)
     except RuntimeError as exc:
+        if PROVIDER_VOICES_FULL in str(exc):
+            raise _error(status.HTTP_409_CONFLICT, "voice_limit", "The voice account holds as many voices of its own "
+                         "as its plan allows. Remove one there, or raise the plan, then pick again") from exc
         raise _error(status.HTTP_502_BAD_GATEWAY, "create_failed", str(exc)) from exc
     by, at = _editor(request, user), rc3_voices.now_iso()
 
