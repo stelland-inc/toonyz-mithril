@@ -78,7 +78,7 @@ def prompt(direction_doc: dict[str, Any] | None, shot_id: str, *, names: dict[st
     if clean(shot.get("composition")):
         out.append(f"How the approved direction lays the shot out: “{clean(shot['composition'])}”")
     out += [rc4_clip_story.comes_through(p["name"], beyond[p["id"]]) for p in found["people"] if p["id"] in beyond]
-    out += [line for line in doors if rc4_clip_story.ONE_WAY not in line]  # how it moves is nothing a picture shows
+    out += [line for line in doors if rc4_clip_story.ONE_WAY not in line and rc4_clip_story.LAST_MOMENT not in line]  # how it moves is nothing a picture shows
     out += [REACHING.format(name=h["name"], wears=h["wears"]) for h in hands or []]
     out += [f"In the picture by now: {name}. It is the very thing of the picture “{rc4_object_look.label(name)}”: the same shape, "
             "colours and material, at its natural size." for name in objects or []]
@@ -115,7 +115,7 @@ def questions(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[st
     if close and meets:
         leaf = "".join(f" It must also be so: {s}." for line in doors if rc4_clip_story.NEVER_SHUT in line and (s := rc4_clip_story.slants(line)))
         meets = (f"{leaf} How closely a door and what stops it touch is looked at later: what stops it may cover a little of its corner, reach a "
-                 "little under it or stand a little away from it, and the gap may be wide. That alone is never a no.")
+                 "little under it or stand a little away from it. That alone is never a no.")
     out = [ask("end_ending", f"Does the checked picture show this moment, as far as its framing can show it: “{ending}”?{meets}", "yes",
                f"show the approved last moment.{leaf}".rstrip(".") if leaf else "show the approved last moment"),
            ask("end_place", f"Compare it with the image “{rc4_clip_story.FIRST_PICTURE}”. Is it the same place from the same camera: the same "

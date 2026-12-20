@@ -208,6 +208,35 @@ def later(direction_doc: dict[str, Any] | None, shot_id: str, said_names: dict[s
     return out
 
 
+_KEPT = re.compile(r",.*$|\s+(?:that is |which is )?(?:kept|held|tucked|stored|hidden|carried|worn|lying)\b.*$", re.I)
+
+
+def brought_out(direction_doc: dict[str, Any] | None, shot_id: str, said: dict[str, str] | None) -> list[dict[str, str]]:
+    """``[{id, name}]``: what is out of sight on somebody when the shot opens (a pocket, a bag) and in their hand at its end,
+    and their own words take it out. Staging has the opening right, so ``later`` has nothing to put right there; but the
+    picture the clip opens on cannot say how the thing looks (shot 3-6, 2026-12-20: the phone would have been invented)."""
+    graph = sg._current_graph_with(direction_doc, shot_id)
+    shot = rc3_step4_words.shot_of(direction_doc, shot_id)
+    if graph is None or not rc3_step4_words.has_words(shot):
+        return []
+    shots = sg._scene(graph).get("shots") or []
+    index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
+    states = sg.walk(graph)[0]
+    start, end = (states[i].get("props") or {} for i in (index, index + 1))
+    described, out = _described(direction_doc), []
+    for key, now in end.items():
+        was, who = start.get(key) or {}, now.get("holder")
+        name = _KEPT.sub("", str(now.get("description") or "").strip().rstrip("."))
+        hidden = was.get("holder") == who and (was.get("contained_in") or (was.get("carry") or "hand") not in ("hand", "worn"))
+        if not name or not who or not hidden or (now.get("carry") or "hand") != "hand":
+            continue
+        names = [n for n in (described.get(str(key)), name, *_called((said or {}).get(str(key)) or "")) if n]
+        acts = [str(a.get("instruction") or "") for a in shot.get("acting") or [] if isinstance(a, dict) and str(a.get("actor_ref")) == str(who)]
+        if any(_taken_out(part, names) for part in acts) and not _says(str(shot.get("entry_state") or ""), names):
+            out.append({"id": str(key), "name": name})
+    return out
+
+
 _HAND = re.compile(r"손|팔|\b(?:hands?|arms?|forearms?|fingers?)\b", re.I)
 # The one who watches a dream from where the camera is (``rc3_watchers``) reaches into it: the first picture of that shot had
 # the arm in it already, a grey one (shot 1-4, 2026-12-20).
@@ -473,6 +502,12 @@ def staging(text: str | None, direction_doc: dict[str, Any] | None, shot_id: str
     if not text or not rc3_step4_words.has_words(shot):
         return text, []
     opening, lines, changed = str(shot.get("entry_state") or ""), text.split("\n"), []
+    for i, line in enumerate(lines):
+        # Who lies in bed and "sits down" was told to go the wrong way (shot 2-1, 2026-12-20).
+        for name in re.findall(r"(?:^In this shot: |\. )([^.]+?) sits down(?=\.)", line) if line.startswith("In this shot: ") else []:
+            if any(re.match(rf"In frame: {re.escape(name)} .*\blying\b", other) for other in lines):
+                lines[i] = lines[i].replace(f"{name} sits down.", f"{name} sits up.")
+                changed.append("sits up")
     doors = [i for i, line in enumerate(lines) if _DOOR_LINE.match(line)]
     if len(doors) == 1:
         m = _DOOR_LINE.match(lines[doors[0]])
@@ -511,12 +546,13 @@ def slants(line: str) -> str | None:
     """How a door that is not shut stands in its frame, from the line ``doors_move`` gives of it; None for one that slides."""
     # Told only "at a slant away from the camera", three of four pictures slanted it the other way (shot 3-5, 2026-12-20).
     m = HANGS.search(line)
-    far = ("rises from there: the free corner stands on the floor beyond the threshold, further from the camera, so it is higher in the picture "
+    far = ("rises from there: the free corner stands on the floor beyond the threshold, further from the camera, so it is a little higher in the picture "
            "than the corner at the hinges") if m and m.group(1) != "toward" else (
-           "runs down from there: the free corner stands on the floor this side of the threshold, nearer to the camera, so it is lower in the "
+           "runs down from there: the free corner stands on the floor this side of the threshold, nearer to the camera, so it is a little lower in the "
            "picture than the corner at the hinges")
     return m and (f"{_the(line.split(':')[0])} is a hinged door, not a sliding one: one flat leaf as wide as its opening, turned on its hinges {m.group(1)} the camera: its corner at "
-                  f"the hinges is at the threshold, and in the picture its lower edge {far}; it never lies flat along the threshold, and there is no second leaf")
+                  f"the hinges is at the threshold, and in the picture its lower edge {far}; it never lies flat along the threshold, and there is no second leaf. It is nearly shut: the leaf covers most of its opening, and "
+                  "the gap left beside its free edge is hardly wider than what stops it")
 
 
 # A door that goes sideways (or up) has a leaf that turns on nothing, whatever a plan of the place says of its hinges.
@@ -722,24 +758,27 @@ def who_stops(direction_doc: dict[str, Any] | None, shot_id: str) -> dict[str, s
 
 # Only who came into view during the shot was told which way his foot points. Who was seen from the start pushed it along the door:
 # its tip then lay over the door's corner or under it in eleven of twelve last pictures (shot 3-5, 2026-12-20).
-STOPS = ("{name} stops {door} from beyond it. The foot or hand that does it goes straight toward the camera {where}: its tip is the part nearest to the camera, the heel or wrist is behind it on the far side. It never points sideways along "
-         "{door}. The free edge of {door} presses against the side of it, and nothing of it is in front of {door} or under it. "
-         # Not told who is first, the clip shut the door, opened it again and only then set the foot down (shot 3-5, 2026-12-20).
-         "It is in its place before {door} gets there: {door} swings as far as that and stops against it, and is at no moment, earlier or "
-         "later, further shut than that.")
+STOPS = ("{name} stops {door} from beyond it, in the last moment before it would shut. The foot or hand that does it goes straight toward the "
+         "camera through the narrow gap that is left, over the threshold: its tip is the part nearest to the camera, the heel or wrist is behind it on "
+         "the far side. It never points sideways along {door}. The free edge of {door} presses against the side of it, and nothing of it is in "
+         "front of {door} or under it. {door_} hides whatever of {name} is behind its leaf.")
+# Told nothing of when, the clip shut the door, opened it again and only then set the foot down; told that the foot is there first, it
+# stood in the way from the start and the door stopped half open (shot 3-5, 2026-12-20, the owner: she pushes, then the foot comes).
+LAST_MOMENT = "comes at the last moment"
+WHEN = ("How {name} stops {door} " + LAST_MOMENT + ": while {door} swings, {name} stands back where the first picture shows them, and nothing of them is in "
+        "the way. {door_} is pushed on until only a narrow gap is left. Only then, before it can shut, the foot or hand shoots forward into that "
+        "gap, {door} hits the side of it and stops dead. {door_} is never shut, and never opens again.")
 
 
 def stops_from_beyond(direction_doc: dict[str, Any] | None, shot_id: str, beyond: dict[str, dict[str, str]],
-                      names: dict[str, str] | None, doors: list[str] | None = None) -> list[str]:
-    """How somebody on the other side of a door stops it, for the clip and for its last picture."""
-    def where(door: str) -> str:
-        # A door that opens away from the camera has its free edge beyond the threshold for as long as it is not shut: told "across
-        # the threshold", the last picture laid the door flat in its frame at half its width, and the clip gave it two leaves.
-        away = any(line.lower().startswith(f"{door.lower()}:") and "opens away from the camera" in line for line in doors or [])
-        return "up to that free edge, which is still beyond the threshold" if away else "into the gap"
-
-    return [STOPS.format(name=(names or {})[who], door=_the(beyond[who]["door"]), where=where(beyond[who]["door"]))
-            for who in dict.fromkeys(who_stops(direction_doc, shot_id).values()) if who in beyond and (names or {}).get(who)]
+                      names: dict[str, str] | None) -> list[str]:
+    """How somebody on the other side of a door stops it, and (a line with ``LAST_MOMENT``, for the clip only) when."""
+    out = []
+    for who in dict.fromkeys(who_stops(direction_doc, shot_id).values()):
+        if who in beyond and (names or {}).get(who):
+            door = _the(beyond[who]["door"])
+            out += [line.format(name=(names or {})[who], door=door, door_=door[:1].upper() + door[1:]) for line in (STOPS, WHEN)]
+    return out
 
 
 def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: dict[str, list[dict[str, str]]],
@@ -772,6 +811,13 @@ def what_must_happen(direction_doc: dict[str, Any] | None, shot_id: str, found: 
         out.append(ask("one_thing", f"Follow {_the(item['name'])} from the first moment any of it shows, even half hidden in a hand, to the last. Does "
                        "each side of it (its front, its back, its edges) keep the same colour and shape throughout, with no different one seen first?", "yes",
                        f"{_the(item['name'])} is one and the same thing from the first moment it shows"))
+    for line in doors:
+        if LAST_MOMENT in line:
+            name = line.split(" stops ")[0].removeprefix("How ")
+            out.append(ask("stopped_late", f"Follow the door and {name} through the moments in their order. Does the door first swing until it is nearly shut, "
+                           f"with {name}'s feet and hands still back and out of its way, and only then a foot or hand of {name} moves forward into the narrow gap "
+                           "and stops it? Answer no when it stands in the way from the start, or the door stops half open.", "yes",
+                           f"the door swings until nearly shut, and only then {name} moves into the gap and stops it"))
     if doors or found["items"]:
         out.append(ask("only_touch", "Look closely at every spot where two solid things meet in the clip (a door and what is in its gap, a hand and what "
                        "it holds). Is there any moment when one cuts into, melts into or passes through the other, "

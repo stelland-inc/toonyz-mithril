@@ -325,17 +325,21 @@ def test_the_two_looks_at_a_stopped_door_ask_for_the_same_thing(monkeypatch):
     assert ep.MEETS not in ep.questions(d, "SH1", found, {}, [])[0]["question"]
 
 
-def test_who_stops_a_door_from_beyond_pushes_straight_through_the_gap_also_when_seen_from_the_start(monkeypatch):
-    """2026-12-20, shot 3-5: only who came into view later was told, so his shoe lay along the door and over its corner."""
+def test_who_stops_a_door_from_beyond_pushes_through_the_gap_at_the_last_moment(monkeypatch):
+    """2026-12-20, shot 3-5: his shoe lay along the door and over its corner; then the door shut and opened again before the foot
+    was there; then the foot stood in the way from the start and the door stopped half open."""
     monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
     side = {"P2": {"door": "iron door", "there": "stairwell", "here": "kitchen"}}
-    (line,) = cs.stops_from_beyond({}, "SH1", side, EN)
-    assert "Doyun stops the iron door from beyond it" in line and "straight toward the camera" in line and "never points sideways" in line
+    how, when = cs.stops_from_beyond({}, "SH1", side, EN)
+    assert "Doyun stops the iron door from beyond it" in how and "straight toward the camera" in how and "never points sideways" in how
+    assert "stands back where the first picture shows them" in when and "Only then, before it can shut" in when and "never opens again" in when
     assert cs.stops_from_beyond({}, "SH1", {}, EN) == []  # on the camera's side, or not known: nothing is said
     assert cs.stops_from_beyond({}, "SH1", side, {}) == []
     found = {"people": [], "items": []}
-    assert line in ep.prompt(doc(shot(exit_state=ENDS)), "SH1", names=EN, said=KO, found=found, beyond=side, doors=[line], look=None)
-    assert [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", found, side, [line])] == ["only_touch", "ending"]
+    drawn = ep.prompt(doc(shot(exit_state=ENDS)), "SH1", names=EN, said=KO, found=found, beyond=side, doors=[how, when], look=None)
+    assert how in drawn and when not in drawn  # one still picture: what came first is nothing it shows
+    asked = {q["kind"]: q for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", found, side, [how, when])}
+    assert list(asked) == ["stopped_late", "only_touch", "ending"] and "Doyun's feet and hands still back" in asked["stopped_late"]["question"]
 
 
 def test_a_door_that_is_not_shut_slants_and_stays_one_leaf():
@@ -343,20 +347,12 @@ def test_a_door_that_is_not_shut_slants_and_stays_one_leaf():
     line = ("Iron door: it hangs on its left edge, as the first picture shows it, and opens {}; it turns only there; " + cs.ONE_LEAF
             + f"; {cs.NEVER_SHUT}: a gap is open.")
     away, near = line.format("away from the camera"), line.format("toward the camera")
-    assert "so it is higher in the picture" in rc4_close_look.stopped([away], True)[0] and "never lies flat" in rc4_close_look.stopped([away], True)[0]
-    assert "so it is lower in the picture" in rc4_close_look.stopped([near], True)[0]
+    assert "so it is a little higher in the picture" in rc4_close_look.stopped([away], True)[0] and "never lies flat" in rc4_close_look.stopped([away], True)[0]
+    assert "so it is a little lower in the picture" in rc4_close_look.stopped([near], True)[0]
     assert "one flat leaf" not in rc4_close_look.stopped([f"Glass sliding door: {cs.NEVER_SHUT}: a gap is open."], True)[0]  # turns on nothing
     asked = [q["kind"] for q in cs.what_must_happen(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [away])]
+    assert "hardly wider than what stops it" in rc4_close_look.stopped([away], True)[0]
     assert "one_leaf" in asked and "door_shut" in asked
-
-
-def test_where_the_foot_stops_follows_the_side_the_door_opens_to(monkeypatch):
-    monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
-    side = {"P2": {"door": "iron door", "there": "stairwell", "here": "kitchen"}}
-    away = "Iron door: it hangs on its left edge and opens away from the camera."
-    assert "still beyond the threshold" in cs.stops_from_beyond({}, "SH1", side, EN, [away])[0]
-    for other in ([], [away.replace("away from", "toward")]):
-        assert "into the gap" in cs.stops_from_beyond({}, "SH1", side, EN, other)[0]
 
 
 def test_a_covered_corner_is_left_to_the_close_look_a_wrong_slant_is_not(monkeypatch):
@@ -365,10 +361,3 @@ def test_a_covered_corner_is_left_to_the_close_look_a_wrong_slant_is_not(monkeyp
     ask = lambda close: ep.questions(doc(shot(exit_state=ENDS)), "SH1", {"people": [], "items": []}, {}, [door], close=close)[0]["question"]  # noqa: E731
     assert "That alone is never a no" in ask(True) and "higher in the picture" in ask(True) and "the corner itself shows whole" not in ask(True)
     assert "That alone is never a no" not in ask(False) and "the corner itself shows whole" in ask(False)  # nobody looks closer: asked here
-
-
-def test_what_stops_a_door_is_there_before_the_door(monkeypatch):
-    """2026-12-20, shot 3-5: the door shut, opened again, and only then was the foot set down."""
-    monkeypatch.setattr(cs, "who_stops", lambda doc, shot_id: {"door": "P2"})
-    (line,) = cs.stops_from_beyond({}, "SH1", {"P2": {"door": "iron door", "there": "", "here": ""}}, EN)
-    assert "in its place before the iron door gets there" in line and "at no moment, earlier or later, further shut" in line

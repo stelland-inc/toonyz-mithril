@@ -761,3 +761,26 @@ def test_a_door_that_is_stopped_closes_no_further_than_the_last_picture():
     from app.core import rc4_end_picture as ep
     nobody = {"people": [], "items": []}
     assert ep.NO_FURTHER in ep.last_frame_line(nobody, True) and ep.NO_FURTHER not in ep.last_frame_line(nobody)
+
+
+@pytest.mark.parametrize("start, words, found", [
+    ({"holder": "P1", "carry": "pocket"}, "주머니에서 휴대폰을 꺼내 움켜쥔다.", True),
+    ({"holder": "P1", "carry": "hand", "contained_in": "X9"}, "She pulls the phone from her bag.", True),
+    ({"holder": "P1", "carry": "hand"}, "주머니에서 휴대폰을 꺼내 움켜쥔다.", False),  # staging has it in the hand already: ``later``
+    ({"holder": None, "carry": None}, "picks up the phone", False),  # it lies there, in the picture
+    ({"holder": "P1", "carry": "pocket"}, "문에서 손을 뗀다.", False),  # the words do not take it out
+])
+def test_a_thing_kept_out_of_sight_is_found_when_the_words_bring_it_out(monkeypatch, start, words, found):
+    """2026-12-20, shot 3-6: staging had the phone in her pocket, rightly, so the clip got no picture of it."""
+    thing = {"description": "Mira's smartphone kept in her pocket", "holder": "P1", "carry": "hand"}
+    monkeypatch.setattr(cs.sg, "walk", lambda graph: ([{"props": {"X1": {**thing, **start}}}, {"props": {"X1": thing}}], []))
+    d = doc(shot(entry="문 앞에 서 있다.", acting=[("P1", "B1", words)]))
+    assert cs.brought_out(d, "SH1", {"X1": "미라의 핸드폰"}) == ([{"id": "X1", "name": "Mira's smartphone"}] if found else [])
+
+
+def test_who_lies_sits_up_and_who_stands_sits_down():
+    """2026-12-20, shot 2-1: who lay in bed was told to sit down."""
+    d, none = doc(shot(entry="침대에 누워 있다.")), {"people": [], "items": []}
+    text = "In frame: Mira in the center, {}, facing up.\nIn this shot: Mira sits down."
+    assert "Mira sits up." in cs.staging(text.format("lying"), d, "SH1", none)[0]
+    assert "Mira sits down." in cs.staging(text.format("standing"), d, "SH1", none)[0]

@@ -1555,6 +1555,10 @@ async def _generate_in(
         too_early = rc4_clip_story.hold(comes_later, frame) if mode_fields.get("frameMode") != "chain" else None
         if too_early:
             raise ClipStopped(rc4_clip_story.HELD, too_early)
+        if settings.rc4_end_picture_enabled:
+            known = {i["id"] for i in comes_later["items"]}
+            comes_later = {**comes_later, "items": [*comes_later["items"], *(
+                i for i in rc4_clip_story.brought_out(direction_doc, shot_id, said_names) if i["id"] not in known)]}
         story = rc4_clip_story.block(direction_doc, shot_id, said_names, staged_names,
                                      rc4_clip_joins.just_before(direction_doc, goes_on_from), close_up=close_up)
     # CC-13 (D-CC-3): a voiced shot in first-frame mode is sent no reference audio; its approved voice is laid afterwards
@@ -1666,7 +1670,7 @@ async def _generate_in(
             beyond = rc4_clip_story.beyond_a_door(
                 direction_doc, shot_id, **place_now, stand=((carry or {}).get("camera") or {}).get("zone"))
             staging = rc4_clip_story.on_their_side(staging, comes_later, beyond, staged_names) or staging
-            door_lines += rc4_clip_story.stops_from_beyond(direction_doc, shot_id, beyond, staged_names, door_lines)
+            door_lines += rc4_clip_story.stops_from_beyond(direction_doc, shot_id, beyond, staged_names)
             staging = "\n".join([staging, *door_lines])
     if staging and performance and not (story and (close_up or _only_a_part(direction_doc, shot_id, frame))):
         # (A shot of no more than a shoe is told nothing of a gaze or a jaw: told of one, the camera goes looking for it.)

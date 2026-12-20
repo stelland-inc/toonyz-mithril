@@ -94,6 +94,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_clip_story.py::reaching": (V2, "calls", "what eyes_of gives"),
     C + "rc4_clip_story.py::block": (V2, "calls", "what eyes_of gives"),
     C + "rc4_clip_story.py::_wears": (V2, "sg", "walk, dispatched: what somebody out of the picture wears (2026-12-20)"),
+    C + "rc4_clip_story.py::brought_out": (V2, "sg", "walk, dispatched: what is out of sight on somebody at the start and in their hand at the end (2026-12-20)"),
     C + "rc4_clip_story.py::_there_before": (V2, "sg", "walk, dispatched: who still stands where the shot before showed them (2026-12-20)"),
     C + "rc4_clip_story.py::asked_as_approved": (V2, "calls", "what _unnamed gives"),
     C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
@@ -705,6 +706,7 @@ EXERCISERS = {
     C + "rc4_clip_story.py::put_away": lambda e: [rc4_clip_story.put_away(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::eyes_of": lambda e: [rc4_clip_story.eyes_of(_watched(e), sid, {"C_WATCHER": "Mina"}) for sid in e.shots],
     C + "rc4_clip_story.py::_wears": lambda e: [rc4_clip_story._wears(_told(e), sid, HOST) for sid in e.shots],
+    C + "rc4_clip_story.py::brought_out": lambda e: [rc4_clip_story.brought_out(_told(e), sid, {}) for sid in e.shots],
     C + "rc4_clip_story.py::_there_before": lambda e: [rc4_clip_story._there_before(_told(e), sid) for sid in e.shots],
     C + "rc4_clip_story.py::asked_as_approved":
         lambda e: [rc4_clip_story.asked_as_approved([{"kind": "holding", "question": "?"}], _told(e), sid) for sid in e.shots],
@@ -782,6 +784,7 @@ EXPECTED = {
     C + "rc4_clip_story.py::facts_as_approved": {"walk"},
     C + "rc4_clip_story.py::later": {"walk"},
     C + "rc4_clip_story.py::put_away": {"walk"},
+    C + "rc4_clip_story.py::brought_out": {"walk"},
     C + "rc4_clip_story.py::_there_before": {"walk"},
     C + "rc4_clip_story.py::_wears": {"walk"},
     C + "rc4_clip_story.py::eyes_of": {"walk"},
