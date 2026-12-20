@@ -406,6 +406,8 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         out += _own_looks(record, plan, references, sources)
     if plan.get("turnedDoors"):
         out = [await _no_wrong_side(record, plan, ref, download, aspect, inline) for ref in out]
+    # Shot 3-1 (2026-12-20): a thing of which a doorway shows the plain end only was drawn as its picture has it.
+    ends = {t["id"] for gap in plan.get("gaps") or [] for t in gap.get("things") or [] if t.get("endOnly")}
     images: dict[str, Any] = {}
     for crop in plan["references"]["crops"]:
         if entered and pictures[crop["pictureId"]].get("room") != entered:
@@ -425,6 +427,8 @@ async def _references(record: dict[str, Any], plan: dict[str, Any], references: 
         inline[key] = buf.getvalue()
         out.append({"assetId": f"{WORLD_ASSET}{place}:{crop['id']}", "role": "background", "imageRef": key,
                     "name": _face_label(record, plan, crop) if crop.get("face") else
+                            f"the colour and material of the {crop['label']}, and nothing else of it: in this frame only its plain "
+                            "end shows, so nothing this picture shows on it is drawn" if crop["id"] in ends else
                             f"how the {crop['label']} looks, cut from the approved room picture: only its look, never "
                             "its place in this frame", "world": "crop"})
     if guide and plan.get("guide"):

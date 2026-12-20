@@ -171,3 +171,30 @@ def test_a_near_wall_behind_the_doorway_is_said_to_end_the_look_and_the_check_re
     assert len(deep) == 1 and deep[0]["expect"] == "no" and deep[0]["severity"] == "hard"
     for silent in ({**gap, "deep": 4.0}, {**gap, "people": ["Ida"]}, {**gap, "inView": False}, {**gap, "wide": 0.02}):
         assert not [q for q in rc4_background.questions(record, {**plan, "gaps": [silent]}) if "go on deep" in q["question"]]
+
+
+@pytest.mark.asyncio
+async def test_the_picture_of_a_thing_whose_plain_end_shows_gives_only_its_colour(monkeypatch):
+    import io
+
+    from PIL import Image
+
+    drawn = io.BytesIO()
+    Image.new("RGB", (20, 20), "white").save(drawn, format="PNG")
+
+    async def download(url):
+        return drawn.getvalue()
+
+    record = place()
+    planned_shot = planned(monkeypatch, record, SHOTS, "A")
+    record = {**record, "pictures": [
+        {"pictureId": "P", "room": WARD, "imageRef": "https://cdn/p.png", "imageKey": "p.png", "size": [20, 20]}]}
+    crop = {"pictureId": "P", "id": "cupboards", "label": "cupboards", "box": [0, 0, 10, 10]}
+
+    async def label(things):
+        plan = {**planned_shot, "references": {"whole": None, "crops": [crop]}, "gaps": [{"things": things}]}
+        refs, _ = await service._references(record, plan, [], download, 16 / 9, False)
+        return refs[0]["name"]
+
+    assert "only its plain end shows" in await label([{"id": "cupboards", "endOnly": True}])
+    assert "cut from the approved room picture" in await label([{"id": "cupboards"}])
