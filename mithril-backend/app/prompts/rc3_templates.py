@@ -380,8 +380,9 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
 # #1059: the meaning review of a script before the PD approves it.
 ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT = PromptTemplate(
     id="rc3_semantic_review",
+    # v3: PD 07 .txt edit 2026-12-21 (quest/warning meaning, long-held habits, final-result hints).
     # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt).
-    version="v2",
+    version="v3",
     model=MODEL_NAME,
     _render=_render_semantic_review,
     _hash_extra=(COMMON_TEXT, SEMANTIC_REVIEW_TEXT, language_lines(SEMANTIC_REVIEW))

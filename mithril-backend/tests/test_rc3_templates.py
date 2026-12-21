@@ -66,7 +66,7 @@ def test_ids_versions_and_registration():
     assert t.ACTIVE_RC3_VIDEO_REQUEST_PROMPT.version == "v3"
     assert ids["rc3_semantic_review"] is t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT
     # v2: PD prompt edit 2026-12-04 (00_common + 07).
-    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v2"
+    assert t.ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT.version == "v3"
 
 
 def test_hash_changes_when_a_txt_byte_changes(monkeypatch):
