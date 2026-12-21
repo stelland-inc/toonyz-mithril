@@ -934,7 +934,8 @@ def _continuity(shot_id: str, record: dict[str, Any], previous: dict[str, Any] |
 def build(inputs: Inputs) -> dict[str, Any] | None:
     """The record of every shot: ``{schema, builder, authority, complete, sources, readers, order, shots, unbuilt,
     conflicts, counts, digest}``, or None for a Direction whose staging is not its own or that has no shots. The v2 readers
-    must be registered (``rc3_state_v2.register_readers``), as for every reader of a stamped scene."""
+    must be registered by the process's own start-up (the worker-startup hook, the API lifespan), as for every reader of a
+    stamped scene; this module never registers them."""
     direction = inputs.direction
     if not isinstance(direction, dict) or not sg.graph_is_current(direction):
         return None

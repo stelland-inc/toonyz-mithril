@@ -255,8 +255,8 @@ def build(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | Non
     (``rc3_frame_prompt.as_drawn``), so ``acting[].from`` is staging's (``readers.asDrawn`` is False).
 
     A shot with no words, no current scene, a scene the engine could not walk, or a stamp it cannot read has no record and
-    is listed in ``unbuilt`` with why. The v2 readers must be registered (``rc3_state_v2.register_readers``), as for every
-    reader of a stamped scene; without them every shot is ``unreadable``."""
+    is listed in ``unbuilt`` with why. The v2 readers must be registered by the process's own start-up (the worker-startup
+    hook, the API lifespan), as for every reader of a stamped scene; without them every shot is ``unreadable``."""
     if not isinstance(direction_doc, dict) or not sg.graph_is_current(direction_doc):
         return None
     shots = [s for s in (direction_doc.get("direction") or {}).get("shots") or [] if isinstance(s, dict) and s.get("shot_id")]
