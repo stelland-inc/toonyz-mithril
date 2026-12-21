@@ -1,6 +1,6 @@
 {
  "authority": "shadow",
- "builder": "2.1.1",
+ "builder": "2.1.2",
  "complete": false,
  "conflicts": [],
  "counts": {
@@ -15,7 +15,7 @@
   "shots": 1,
   "unbuilt": 1
  },
- "digest": "a05cc653b6d21a581f5a440c3bd6362446778281fffb31b58620d0a52372341b",
+ "digest": "20372f5742f0ac01cf2b342a0169fccd5e3036a1a347f99eb0ab26e2b5bf1220",
  "limits": [
   "no_storyboard"
  ],
@@ -366,7 +366,8 @@
       "fragment": null,
       "frame": "in_frame",
       "name": "준호",
-      "throughOpening": null
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
      },
      "C_MINA": {
       "face": {
@@ -377,14 +378,15 @@
       "fragment": null,
       "frame": "in_frame",
       "name": "미나",
-      "throughOpening": null
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
      }
     }
    }
   }
  },
  "sources": {
-  "builder": "2.1.1",
+  "builder": "2.1.2",
   "directionDigest": "d1",
   "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
   "edits": 0,

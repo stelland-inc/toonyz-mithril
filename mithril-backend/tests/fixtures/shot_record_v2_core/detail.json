@@ -1,6 +1,6 @@
 {
  "authority": "shadow",
- "builder": "2.1.1",
+ "builder": "2.1.2",
  "complete": true,
  "conflicts": [
   {
@@ -23,7 +23,7 @@
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "9e2f1c38c94f3e55e2e51f4b2cdc56aec66dedb749a5158ae43669df8c7bd490",
+ "digest": "a8a5108ce5a9eb6c6287c17944786971ddd3ac50d2cfbd987d2db9daaaf0c109",
  "limits": [
   "no_storyboard"
  ],
@@ -409,7 +409,8 @@
       "fragment": null,
       "frame": "in_frame",
       "name": "미나",
-      "throughOpening": null
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
      }
     }
    }
@@ -748,14 +749,15 @@
       "fragment": null,
       "frame": "in_frame",
       "name": "미나",
-      "throughOpening": null
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
      }
     }
    }
   }
  },
  "sources": {
-  "builder": "2.1.1",
+  "builder": "2.1.2",
   "directionDigest": "d",
   "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
   "edits": 0,

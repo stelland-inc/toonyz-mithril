@@ -361,11 +361,22 @@ def extras(monkeypatch):
         out["shotFacts"]["doors_at_end_of_shot"] = [*out["shotFacts"]["doors_at_end_of_shot"],
                                                      {"door": "back door", "position": "ajar"}]
         out["sides"] = [{"name": "Mina", "clause": "inside"}, "junk"]
-        out["farSide"] = [{"zone": "yard", "door": "obj_gate"}, "junk"]
+        out["farSide"] = [{"zone": "the yard", "door": "obj_gate"}, "junk"]
         out["roomless"] = True
         return out
 
+    real_walked = v2._walked
+
+    def walked(doc, shot_id):
+        began, ended, _zones = real_walked(doc, shot_id)
+        if shot_id != "SH1" or began is None:
+            return began, ended, _zones
+        began = copy.deepcopy(began)
+        began["characters"]["C_SORA"] = {"zone": "z_yard"}  # Sora stands in the yard, the far side of the gate
+        return began, ended, {"z_yard": {"zone_id": "z_yard", "description": "the yard."}}
+
     monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
+    monkeypatch.setattr(v2, "_walked", walked)
 
 
 def test_the_parts_of_the_start_the_walk_gives_are_kept(extras):
@@ -379,7 +390,9 @@ def test_the_parts_of_the_start_the_walk_gives_are_kept(extras):
     seen = one["state"]["visibility"]
     assert set(seen) == {MINA, JUN, "C_SORA", "C_BORA"}  # nobody without an ID
     assert seen["C_SORA"]["frame"] == v2.PARTLY and seen["C_SORA"]["fragment"] == "a shoulder"
-    assert seen["C_SORA"]["throughOpening"] == "obj_gate" and seen[MINA]["throughOpening"] is None
+    assert seen["C_SORA"]["throughOpening"] == "obj_gate" and seen["C_SORA"]["throughOpeningUnresolved"] is None
+    # Mina's zone is not in the scene's zones: no door, and said so (never inferred from her words)
+    assert seen[MINA]["throughOpening"] is None and seen[MINA]["throughOpeningUnresolved"] == {"reason": "no_zone", "doors": []}
     assert seen["C_BORA"]["frame"] == v2.OUT and seen["C_BORA"]["face"]["start"] is None
 
 
@@ -396,7 +409,7 @@ def test_a_door_there_only_at_the_start_or_only_at_the_end_is_kept_in_its_phase(
 
 def test_what_somebody_holds_at_the_end_of_the_shot_is_planned_and_kept(monkeypatch):
     ended = {"characters": {MINA: {"zone": "z_door", "holding": ["I_LAMP", "I_KEY"], "present": True}, JUN: {"holding": None}}}
-    monkeypatch.setattr(v2, "_walked", lambda doc, shot_id: ({"characters": {}}, ended))
+    monkeypatch.setattr(v2, "_walked", lambda doc, shot_id: ({"characters": {}}, ended, {}))
     end = shot_of(build(two()))["state"]["end"]
     assert end["held"] == [{"item": "I_LAMP", "by": MINA, "planned": True}, {"item": "I_KEY", "by": MINA, "planned": True}]
     assert end["people"][MINA] == {"zone": "z_door", "posture": None, "facing": None, "holding": ["I_LAMP", "I_KEY"],
@@ -405,21 +418,23 @@ def test_what_somebody_holds_at_the_end_of_the_shot_is_planned_and_kept(monkeypa
 
 def test_a_walk_that_cannot_place_the_shot_has_no_start_or_end(monkeypatch):
     doc = two()
-    assert v2._walked(doc, "SH9") == (None, None)
-    began, ended = v2._walked(doc, "SH2")
+    assert v2._walked(doc, "SH9") == (None, None, {})
+    began, ended, zones = v2._walked(doc, "SH2")
     assert began is not None and ended is not None  # the scene's end follows its last shot
+    assert zones == sg._zones(sg._scene(sg._current_graph_with(doc, "SH2")))
     other = {"scene": {"scene_id": "S1", "shots": [{"shot_id": "SHX"}]}}
     monkeypatch.setattr(sg, "_current_graph_with", lambda d, shot_id: other)
-    assert v2._walked(doc, "SH1") == (None, None)
+    assert v2._walked(doc, "SH1") == (None, None, {})
 
 
 def test_a_walk_shorter_than_its_scene_gives_no_end_rather_than_an_error(monkeypatch):
     doc = two()
     states, _ = sg.walk(sg._current_graph_with(doc, "SH1"))
     monkeypatch.setattr(sg, "walk", lambda graph, *a: (states[:2], []))
-    assert v2._walked(doc, "SH2") == (states[1], None)
+    zones = sg._zones(sg._scene(sg._current_graph_with(doc, "SH2")))
+    assert v2._walked(doc, "SH2") == (states[1], None, zones)
     monkeypatch.setattr(sg, "walk", lambda graph, *a: (states[:1], []))
-    assert v2._walked(doc, "SH2") == (None, None)
+    assert v2._walked(doc, "SH2") == (None, None, zones)
 
 
 def test_what_the_walk_changes_is_listed_person_by_person_and_door_by_door():
@@ -475,16 +490,84 @@ def test_the_visibility_of_each_person_by_frame_face_and_doorway():
              "not_in_frame": [{"ref": "C_SORA", "where": "in the yard"}]}
     unseen = {MINA: {rc4_unseen_face.BEHIND: True}}
     clip_unseen = {MINA: {"mouth": True}, JUN: {"words": "역광"}}
-    walk = {"farSide": ["junk", {"zone": None, "door": "x"}, {"zone": "yard", "door": "obj_gate"}]}
-    seen = v2._visibility({MINA: "미나"}, start, unseen, clip_unseen, {"C_SORA"}, walk)
+    walk = {"farSide": ["junk", {"zone": None, "door": "obj_hatch"}, {"zone": "the yard", "door": "obj_gate"}]}
+    zones = {"z_hall": {"description": "the hall."}, "z_yard": {"description": "the yard."}}
+    characters = {MINA: {"zone": "z_hall"}, JUN: {"zone": "z_yard"}, "C_SORA": {"zone": "z_yard"}}
+    seen = v2._visibility({MINA: "미나"}, start, unseen, clip_unseen, {"C_SORA"}, walk, characters, zones)
     assert list(seen) == [MINA, JUN, "C_SORA"]
     assert seen[MINA] == {"name": "미나", "frame": v2.IN, "fragment": None, "throughOpening": None,
+                          "throughOpeningUnresolved": None,
                           "face": {"start": v2.BEHIND, "clip": v2.EYES_HIDDEN, "words": None}}
     assert seen[JUN]["face"] == {"start": v2.SEEN, "clip": v2.HIDDEN, "words": "역광"} and seen[JUN]["name"] == JUN
     assert seen[JUN]["throughOpening"] == "obj_gate" and seen[JUN]["frame"] == v2.PARTLY
     assert seen["C_SORA"]["face"] == {"start": None, "clip": None, "words": None}
     assert v2._visibility({}, start, {}, {}, {JUN}, {})[JUN]["face"]["start"] == v2.NEVER
     assert v2._visibility({}, start, {}, {}, set(), {})[JUN]["throughOpening"] is None
+    assert v2._visibility({}, start, {}, {}, set(), {})[JUN]["throughOpeningUnresolved"] is None  # no far side: no question
+
+
+# --- L453: who is seen through a doorway, by zone ID (never by words) ------------------------------------------------
+
+
+HALLS = {"z_hall": {"description": "hall."}, "z_hallway": {"description": "hallway."},
+         "z_corridor": {"description": "the narrow corridor."}, "z_room": {"description": "the room."}}
+
+
+def test_a_far_side_named_hall_never_takes_somebody_in_the_hallway():
+    """The defect: ``"hall" in "standing in the hallway"`` was true. Now the person's zone ID decides."""
+    far = [{"zone": "hall", "door": "obj_door"}]
+    assert v2._through_opening("z_hallway", far, HALLS) == (None, None)
+    assert v2._through_opening("z_hall", far, HALLS) == ("obj_door", None)
+    start = {"in_frame": [{"ref": JUN, "where": "standing in the hallway, beside the hall door"}]}
+    seen = v2._visibility({}, start, {}, {}, set(), {"farSide": far}, {JUN: {"zone": "z_hallway"}}, HALLS)
+    assert seen[JUN]["throughOpening"] is None and seen[JUN]["throughOpeningUnresolved"] is None
+
+
+def test_the_words_about_a_person_never_decide_the_door_their_zone_does():
+    """The other half of the defect: words that say the zone another way ("A narrow corridor", the carry's
+    ``_carry_mid`` lower-cases and drops the article) missed it. The words are not read at all now: an article, a
+    capital letter or a different clause gives the same answer, the one the zone ID gives."""
+    far = [{"zone": "the narrow corridor", "door": "obj_door"}]
+    for words in ("A narrow corridor", "in the narrow corridor", "THE NARROW CORRIDOR.", "", None):
+        start = {"in_frame": [{"ref": JUN, "where": words}]}
+        seen = v2._visibility({}, start, {}, {}, set(), {"farSide": far}, {JUN: {"zone": "z_corridor"}}, HALLS)
+        assert seen[JUN]["throughOpening"] == "obj_door", words
+    # and words that name the far side do not put somebody there whose zone is elsewhere
+    start = {"in_frame": [{"ref": MINA, "where": "looking across the door from the narrow corridor"}]}
+    seen = v2._visibility({}, start, {}, {}, set(), {"farSide": far}, {MINA: {"zone": "z_room"}}, HALLS)
+    assert seen[MINA]["throughOpening"] is None and seen[MINA]["throughOpeningUnresolved"] is None
+
+
+def test_two_zones_with_one_description_are_never_told_apart_by_choice():
+    zones = {**HALLS, "z_corridor_2": {"description": "the narrow corridor"}}  # the same words, without the period
+    far = [{"zone": "the narrow corridor", "door": "obj_door"}]
+    for who in ("z_corridor", "z_corridor_2"):
+        assert v2._through_opening(who, far, zones) == (
+            None, {"reason": "shared_description", "doors": ["obj_door"], "zones": ["z_corridor", "z_corridor_2"]})
+    assert v2._through_opening("z_room", far, zones) == (None, None)  # a zone with its own words is still answered
+
+
+def test_a_zone_beyond_two_doors_names_both_and_chooses_neither():
+    far = [{"zone": "the narrow corridor", "door": "obj_front"}, {"zone": "the narrow corridor", "door": "obj_back"},
+           {"zone": "the narrow corridor", "door": "obj_front"}]
+    assert v2._through_opening("z_corridor", far, HALLS) == (None, {"reason": "several_doors", "doors": ["obj_back", "obj_front"]})
+    assert v2._through_opening("z_corridor", far[:1] + far[2:], HALLS) == ("obj_front", None)  # one door, said twice
+
+
+def test_a_missing_zone_or_description_stays_missing():
+    far = [{"zone": "the narrow corridor", "door": "obj_door"}]
+    for zone in (None, "", "z_nowhere", 7):  # no zone, an empty one, a zone the scene does not have, not an ID
+        assert v2._through_opening(zone, far, HALLS) == (None, {"reason": "no_zone", "doors": []}), zone
+    undescribed = {**HALLS, "z_dark": {"description": "  "}, "z_bare": {}}
+    # an undescribed zone beside an undescribed far side: which zone that was is not known
+    assert v2._through_opening("z_dark", [*far, {"zone": None, "door": "obj_hatch"}, {"zone": None, "door": "obj_trap"}],
+                               undescribed) == (None, {"reason": "undescribed_zone", "doors": ["obj_hatch", "obj_trap"]})
+    assert v2._through_opening("z_bare", far, undescribed) == (None, None)  # no undescribed far side: not beyond
+    # a described zone is never the undescribed far side
+    assert v2._through_opening("z_corridor", [{"zone": None, "door": "obj_hatch"}], undescribed) == (None, None)
+    # no far side at all, or only entries without a door: nothing to answer
+    assert v2._through_opening(None, [], HALLS) == (None, None)
+    assert v2._through_opening("z_corridor", ["junk", {"zone": "the narrow corridor", "door": ""}], HALLS) == (None, None)
 
 
 def test_faces_from_behind_and_hidden_reach_both_requests():
@@ -831,7 +914,7 @@ def test_a_check_s_items_are_read_in_each_shape_they_come_in():
 
 def test_the_stored_vocabulary_is_fixed():
     """What is stored is read later by other code and by people: its words never drift."""
-    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.1.1", "shadow")
+    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.1.2", "shadow")
     assert (v2.DIRECTION, v2.STAGING, v2.STEP3, v2.PLACE_PLAN, v2.WALKER, v2.SERVER, v2.PERSON, v2.RESULT, v2.SCRIPT) == (
         "direction", "staging", "step3", "place_plan", "walker", "server", "person", "result", "script")
     assert v2.CLASSES == ("TRUE_CONFLICT", "COMPLEMENTARY_INFORMATION", "PARSER_OR_INTERPRETATION_ERROR", "TEMPORAL_MISMATCH",
@@ -1035,3 +1118,43 @@ def test_without_cd109_the_carry_never_holds_a_performance_block():
     for first_frame in (True, False):
         carry = rc3_handoff_carry.facts_for_shot(doc, "SH1", first_frame=first_frame, partners=True)
         assert carry is not None and "performance" not in carry
+
+
+# --- L509 / L513: a line with no speaker looks nobody up -------------------------------------------------------------
+
+
+def _staged(*performances):
+    return {"performances": list(performances)}
+
+
+SPEAKER = {"entity_id": MINA, "nuance": "anger.open", "line": {"addressee": JUN, "loudness": "loud", "pace": "fast"}}
+
+
+@pytest.mark.parametrize("refs", [[], None, [None], [""], [7], [None, ""]])
+def test_a_line_without_a_speaker_has_no_delivery_and_no_emotion(refs):
+    """No speaker ID: no performer is looked up, nothing is borrowed from a performer, and no placeholder ID ("None",
+    "") is made from a missing reference."""
+    beats = {"B1": {"kind": "dialogue", "actor_refs": refs, "delivery": "spoken"}}
+    # performers whose IDs a placeholder could have hit: "None" (str(None)), "7" (str(7)), and a real speaker
+    staged = _staged(SPEAKER, {"entity_id": "None", "nuance": "smile.warm", "line": {"loudness": "soft", "addressee": JUN}},
+                     {"entity_id": "7", "nuance": "fear.dread", "line": {"pace": "slow"}},
+                     {"entity_id": "", "nuance": "sad.low", "line": {"loudness": "whisper"}})
+    [row] = v2._lines({"primary_beat_ids": ["B1"]}, staged, beats, {MINA})
+    assert row["speaker"] is None and row["onScreen"] is None
+    assert (row["to"], row["loudness"], row["pace"], row["conceal"], row["emotion"]) == (None,) * 5
+    assert row["delivery"] == "spoken" and row["textFrom"] == v2.SCRIPT  # the script's own facts stay
+
+
+def test_a_speaker_id_finds_its_own_performer_only():
+    beats = {"B1": {"kind": "dialogue", "actor_refs": [None, "", MINA, JUN]}, "B2": {"kind": "dialogue", "actor_refs": [JUN]}}
+    staged = _staged({"entity_id": "None", "nuance": "smile.warm", "line": {"loudness": "soft"}}, SPEAKER)
+    first, second = v2._lines({"primary_beat_ids": ["B1", "B2"]}, staged, beats, {MINA})
+    # the first real ID speaks; the missing references before it are skipped, not turned into IDs
+    assert (first["speaker"], first["to"], first["loudness"], first["pace"], first["emotion"], first["onScreen"]) == (
+        MINA, JUN, "loud", "fast", "anger.open", True)
+    # a speaker staging has no performance for: nothing borrowed from another performer
+    assert (second["speaker"], second["to"], second["loudness"], second["emotion"], second["onScreen"]) == (
+        JUN, None, None, None, False)
+    # a performer without a line still gives its emotion
+    [only] = v2._lines({"primary_beat_ids": ["B2"]}, _staged({"entity_id": JUN, "nuance": "smile.warm"}), beats, set())
+    assert (only["emotion"], only["loudness"]) == ("smile.warm", None)

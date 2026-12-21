@@ -56,7 +56,7 @@ from app.core import rc3_step45_consistency as consistency
 from app.core import rc3_world_model as wm
 
 SCHEMA = "rc4.shot_record.v2"
-BUILDER = "2.1.1"
+BUILDER = "2.1.2"
 AUTHORITY = "shadow"  # never an approved or final record: nothing may act on it
 
 # where a value came from
@@ -429,11 +429,45 @@ def _group_fits(group: dict[str, Any]) -> bool:
     return sides <= {"center", screen}
 
 
+_NO_ZONE = "no_zone"  # the walk gives the person no zone at the first frame
+_UNDESCRIBED = "undescribed_zone"  # the person's zone has no description, and a far side's zone has none either
+_SHARED_DESCRIPTION = "shared_description"  # another zone has the same description as the person's far-side zone
+_SEVERAL_DOORS = "several_doors"  # the person's zone is the far side of more than one door
+
+
+def _through_opening(zone_id: Any, far_side: list[Any], zones: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    """``(door, unresolved)``: the door a person is seen through, by zone ID, never by words. The carry keeps each far
+    side as its zone's description (``rc3_handoff_carry.described``); each is mapped back to the zone IDs with exactly
+    that description, by the same function. ``unresolved`` (``{reason, doors}``) says why no door could be chosen:
+    the person has no zone, a description that two zones share, a zone beyond several doors, or an undescribed zone
+    beside an undescribed far side. Text is never matched in part, and nothing is chosen among candidates."""
+    entries = [d for d in far_side if isinstance(d, dict) and d.get("door")]
+    if not entries:
+        return None, None
+    if not isinstance(zone_id, str) or zone_id not in zones:
+        return None, {"reason": _NO_ZONE, "doors": []}
+    mine = rc3_handoff_carry.described(zones, zone_id)
+    if mine is None:
+        doors = sorted({str(d["door"]) for d in entries if d.get("zone") is None})
+        return None, ({"reason": _UNDESCRIBED, "doors": doors} if doors else None)
+    doors = sorted({str(d["door"]) for d in entries if d.get("zone") == mine})
+    if not doors:
+        return None, None
+    twins = sorted(z for z in zones if rc3_handoff_carry.described(zones, z) == mine)
+    if twins != [zone_id]:
+        return None, {"reason": _SHARED_DESCRIPTION, "doors": doors, "zones": twins}
+    if len(doors) > 1:
+        return None, {"reason": _SEVERAL_DOORS, "doors": doors}
+    return doors[0], None
+
+
 def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str, dict[str, str]],
-                clip_unseen: dict[str, dict[str, str]], never: set[str], walk: dict[str, Any]) -> dict[str, dict[str, Any]]:
+                clip_unseen: dict[str, dict[str, str]], never: set[str], walk: dict[str, Any],
+                characters: dict[str, Any] | None = None, zones: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Per person: in, partly in or out of the frame, which part shows, how much of the face, and whether they are seen
-    through a doorway."""
-    far = {str(z.get("zone")) for z in walk.get("farSide") or [] if isinstance(z, dict)}
+    through a doorway (by the walk's zone ID at the first frame: ``_through_opening``)."""
+    characters, zones = characters or {}, zones or {}
+    far_side = walk.get("farSide") or []
     rows = {**{p.get("ref"): (IN, p) for p in start.get("in_frame") or []},
             **{p.get("ref"): (PARTLY, p) for p in start.get("partly_in_frame") or []},
             **{p.get("ref"): (OUT, p) for p in start.get("not_in_frame") or []}}
@@ -450,14 +484,12 @@ def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str,
                 return BEHIND
             return EYES_HIDDEN if f.get("mouth") else HIDDEN
 
-        zone_words = str(p.get("where") or "")
+        door, unresolved = _through_opening((characters.get(who) or {}).get("zone"), far_side, zones)
         out[who] = {"name": people.get(who) or who, "frame": where, "fragment": p.get("shown_as"),
                     "face": {"start": face(unseen) if where != OUT else None,
                              "clip": face(clip_unseen) if where != OUT else None,
                              "words": (unseen.get(who) or clip_unseen.get(who) or {}).get("words")},
-                    "throughOpening": next((d.get("door") for d in walk.get("farSide") or []
-                                            if isinstance(d, dict) and d.get("zone") and d["zone"] in zone_words), None)
-                    if far else None}
+                    "throughOpening": door, "throughOpeningUnresolved": unresolved}
     return out
 
 
@@ -504,13 +536,15 @@ def _lines(shot: dict[str, Any], staged: dict[str, Any], beats: dict[str, dict[s
         beat = beats.get(str(beat_id)) or {}
         if beat.get("kind") != "dialogue":
             continue
-        speakers = [str(a) for a in beat.get("actor_refs") or []]
+        # only a real ID speaks: an empty or missing reference is no speaker, never a placeholder ID ("None", "")
+        speakers = [a for a in beat.get("actor_refs") or [] if isinstance(a, str) and a]
         who = speakers[0] if speakers else None
-        line = (perf.get(who or "") or {}).get("line") or {}
+        staged_perf = perf.get(who) if who is not None else None  # no speaker: no performer is looked up
+        line = (staged_perf or {}).get("line") or {}
         rows.append({"beat": str(beat_id), "speaker": who, "to": line.get("addressee"),
                      "onScreen": (who in in_frame) if who else None, "delivery": beat.get("delivery"),
                      "loudness": line.get("loudness"), "pace": line.get("pace"), "conceal": line.get("conceal"),
-                     "emotion": (perf.get(who or "") or {}).get("nuance"), "textFrom": SCRIPT,
+                     "emotion": (staged_perf or {}).get("nuance"), "textFrom": SCRIPT,
                      # How a request says it: the script's text, each ellipsis a full stop (the text itself unchanged).
                      "spokenAs": "rc3_dialogue.calm_pauses"})
     shared = {r["speaker"] for r in rows if sum(1 for x in rows if x["speaker"] == r["speaker"]) > 1}
@@ -579,17 +613,19 @@ def _people_rows(start: dict[str, Any], perf: dict[str, dict[str, Any]], followe
     return rows
 
 
-def _walked(doc: dict[str, Any], shot_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """The walker's state at the start and at the end of the shot (``walk``: ``states[i]`` starts shot i)."""
+def _walked(doc: dict[str, Any], shot_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any]]:
+    """The walker's state at the start and at the end of the shot (``walk``: ``states[i]`` starts shot i; for a stamped
+    graph the same first frame the carry reads, ``walk_v2``), and the scene's zones by ID."""
     graph = sg._current_graph_with(doc, shot_id)
     if graph is None:
-        return None, None
+        return None, None, {}
     ids = [str(s.get("shot_id")) for s in sg._scene(graph).get("shots") or []]
     if shot_id not in ids:
-        return None, None
+        return None, None, {}
     states, _ = sg.walk(graph)
     i = ids.index(shot_id)
-    return (states[i] if i < len(states) else None), (states[i + 1] if i + 1 < len(states) else None)
+    return ((states[i] if i < len(states) else None), (states[i + 1] if i + 1 < len(states) else None),
+            sg._zones(sg._scene(graph)))
 
 
 def _changes(began: dict[str, Any] | None, ended: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -744,12 +780,13 @@ def _one(inputs: Inputs, agreed: dict[str, Any], state_doc: dict[str, Any], shot
                  parsed="rc3_step4_words.half_open" if DIRECTION in d["start"]["width"] else None)
     named = rc3_step4_words.named(loaded_shot, place) if place and wm.planned(place) else {}
     in_view = {str(i.get("id")) for i in ((plan or {}).get("view") or {}).get("items") or [] if isinstance(i, dict)}
-    began, ended = _walked(state_doc, shot_id)
+    began, ended, zones = _walked(state_doc, shot_id)
     changes = _changes(began, ended)
     in_frame = {c["who"] for c in cast}
     camera = _camera(staged, walk, stand, owner, loaded_shot, plan, followed, shot_id, prov)
     visibility = _visibility(names, start, key["unseen"], clip["unseen"],
-                             set(inputs.face_hidden) if inputs.readers.identity else set(), walk)
+                             set(inputs.face_hidden) if inputs.readers.identity else set(), walk,
+                             (began or {}).get("characters") or {}, zones)
     for who, v in visibility.items():
         if v["face"]["start"] not in (None, SEEN):
             _set({}, prov, f"visibility.{who}.face", v["face"]["start"], DIRECTION, original=SEEN,
