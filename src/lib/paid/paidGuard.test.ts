@@ -7,6 +7,7 @@ import {
   __resetPaidGuardForTests,
   askPaidAhead,
   askPaidTogether,
+  revokePaidTogether,
   createGuardedFetch,
   setPaidConfirmer,
 } from './paidGuard';
@@ -219,6 +220,19 @@ describe('askPaidTogether (every character drawn after the last card is approved
     for (const { url, body } of asks) (await askPaidAhead(url, body))?.();
     expect(confirmer).toHaveBeenCalledTimes(1);
     await askPaidAhead(submit, { projectId: 'p', propId: 'a' }); // its yes is used up
+    expect(confirmer).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('revokePaidTogether withdraws a yes never used, so the next press asks again (#1182)', async () => {
+    vi.stubGlobal('window', { __mithrilPaidGuardInstalled__: true });
+    const confirmer = vi.fn(async () => true);
+    setPaidConfirmer(confirmer);
+    expect(await askPaidTogether(asks)).toBe(true);
+    (await askPaidAhead(asks[0].url, asks[0].body))?.(); // used
+    revokePaidTogether(asks);
+    expect(confirmer).toHaveBeenCalledTimes(1);
+    await askPaidAhead(asks[1].url, asks[1].body);
     expect(confirmer).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });

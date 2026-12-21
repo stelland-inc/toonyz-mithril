@@ -70,7 +70,7 @@ import {
 } from '../utils/sheetPrompt';
 import { buildRc3SheetRows, markCharactersOutsideScript, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
-import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, rowJobState, shouldApplyCompletion } from '../utils/sheetJobs';
+import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, rc3SheetPaidRequest, rowJobState, shouldApplyCompletion } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from '@/lib/ai/prompts/provenance';
@@ -1423,11 +1423,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       let release: (() => void) | null = null;
       try {
         // Handoff P0-1: the English copy below is an AI call too, so the yes comes before it, not before the drawing only.
-        const place = rowAtClick.kind === 'background';
-        release = await askPaidAhead(
-          place ? '/api/bg/orchestrator/submit' : '/api/prop-design/orchestrator/submit',
-          { projectId, ...(place ? { bgId: rowAtClick.docId, source: 'rc3' } : { propId: rowAtClick.docId, category: rowAtClick.kind === 'item' ? 'object' : 'character' }) }
-        );
+        const paid = rc3SheetPaidRequest(projectId, rowAtClick);
+        release = await askPaidAhead(paid.url, paid.body);
         if (!release) {
           setState(key, { status: 'idle' });
           return;

@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { askPaidTogether, revokePaidTogether } from '@/lib/paid/paidGuard';
 import { variantAnchorDetails, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import type { Rc3SeriesSheetOffer, Rc3SeriesSheetReference } from '@/lib/rc3/rc3SeriesAssets';
 import { isLinked, nextDrawAll, planDrawAll, type DrawAllPlan, type DrawAllView, type SeriesKind } from '../utils/drawAll';
 import type { Rc3SheetRow } from '../utils/sheets';
 import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
+import { rc3SheetPaidRequest } from '../utils/sheetJobs';
 import { rowKey, type Rc3DrawOptions, type UseRc3Sheets } from './useRc3Sheets';
 
 /** What the batch takes from the series, as the page has it (spec D8, D9). */
@@ -25,6 +27,8 @@ interface Batch {
   phase: 'reusing' | 'drawing';
   /** Face references of the entries to draw with one, by key (spec D9). */
   references: Map<string, Rc3SeriesSheetReference>;
+  /** The paid draws the PD said yes to at once; what is left unused is withdrawn when the batch ends. */
+  paid: { url: string; body: Record<string, unknown> }[];
   /** Not started yet, in page order. */
   pending: string[];
   /** Started and not ended yet. */
@@ -78,6 +82,8 @@ export function useDrawAll(args: {
   const bump = useCallback(() => setTick((n) => n + 1), []);
 
   const batchRef = useRef<Batch | null>(null);
+  /** The paid dialog of a confirmed batch is open: a second confirm or ask waits for it. */
+  const confirming = useRef(false);
   // The last list confirmed or shown: a re-read on its way, or one that failed, must not forget who is linked.
   const listRef = useRef<{ scope: string; list: Rc3IdentityList } | null>(null);
   if (identity?.list) listRef.current = { scope, list: identity.list };
@@ -102,11 +108,31 @@ export function useDrawAll(args: {
 
   // Another project or script version: its rows are not this batch's. What was started finishes on its own.
   useEffect(() => {
-    if (batchRef.current && batchRef.current.scope !== scope) batchRef.current = null;
+    if (batchRef.current && batchRef.current.scope !== scope) {
+      withdrawUnstarted(batchRef.current);
+      batchRef.current = null;
+    }
     setAsking(null);
     setSkipped([]);
     setLinksFailed(false);
   }, [scope]);
+
+  /** Withdraw the yes of the draws not started; a started one still needs its own until its request goes. */
+  function withdrawUnstarted(batch: Batch) {
+    const started = new Set([...batch.active, ...batch.returned]);
+    const pid = batch.scope.split('/')[0];
+    const unstarted = now.current.sheets.rows.filter((row) => batch.pending.includes(rowKey(row)) && !started.has(rowKey(row)));
+    revokePaidTogether(pid ? unstarted.map((row) => rc3SheetPaidRequest(pid, row)) : []);
+  }
+
+  useEffect(
+    () => () => {
+      if (batchRef.current) withdrawUnstarted(batchRef.current);
+    },
+    // Unmount only; it reads refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   const live = (batch: Batch) => mounted.current && batchRef.current === batch && now.current.scope === batch.scope;
 
@@ -169,6 +195,8 @@ export function useDrawAll(args: {
         });
     }
     if (batch.pending.length === 0 && batch.active.size === 0) {
+      // Every draw is over: a yes none of them used (stopped, skipped, a refused reuse) never covers a later press.
+      revokePaidTogether(batch.paid);
       batchRef.current = null;
       setSkipped(batch.skipped);
       changed = true;
@@ -179,7 +207,7 @@ export function useDrawAll(args: {
   }, [sheets.rows, sheets.states, knownList, tick, bump]);
 
   const ask = async () => {
-    if (checking || batchRef.current || !projectId) return;
+    if (checking || batchRef.current || confirming.current || !projectId) return;
     setLinksFailed(false);
     setSkipped([]);
     let list: Rc3IdentityList | null = null;
@@ -217,9 +245,34 @@ export function useDrawAll(args: {
     bump();
   };
 
+  /**
+   * #1182: one paid dialog for the whole batch, after its own confirmation, naming every paid draw and their total; each
+   * draw then goes without asking again. A no starts nothing: no reuse is applied and nothing is drawn.
+   */
   const confirm = () => {
-    if (!asking || asking.scope !== scope || batchRef.current) return;
+    void start();
+  };
+
+  const start = async () => {
+    if (!asking || asking.scope !== scope || batchRef.current || confirming.current) return;
     const { plan } = asking;
+    confirming.current = true;
+    setAsking(null);
+    try {
+      const pid = now.current.projectId;
+      const paid = pid ? [...plan.reference, ...plan.draw].map((row) => rc3SheetPaidRequest(pid, row)) : [];
+      if (paid.length > 0 && !(await askPaidTogether(paid))) return;
+      if (!mounted.current || now.current.scope !== scope || batchRef.current) {
+        revokePaidTogether(paid);
+        return;
+      }
+      begin(plan, paid);
+    } finally {
+      confirming.current = false;
+    }
+  };
+
+  const begin = (plan: DrawAllPlan<Rc3SheetRow>, paid: Batch['paid']) => {
     const { series: given } = now.current;
     // Taken now: the page's assets are re-read while the reuses land, and the server checks each offer again anyway.
     const offers = plan.reuse.flatMap((row) => given.offerFor(row) ?? []);
@@ -233,6 +286,7 @@ export function useDrawAll(args: {
       scope,
       phase: offers.length > 0 ? 'reusing' : 'drawing',
       references,
+      paid,
       pending: now.current.sheets.rows.map(rowKey).filter((key) => toDraw.has(key)),
       active: new Set(),
       returned: new Set(),
@@ -240,7 +294,6 @@ export function useDrawAll(args: {
       stopping: false,
     };
     batchRef.current = batch;
-    setAsking(null);
     if (offers.length > 0) void reuseAll(batch, offers);
     bump();
   };

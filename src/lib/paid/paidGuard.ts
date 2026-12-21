@@ -233,6 +233,17 @@ export async function askPaidTogether(requests: { url: string; body: Record<stri
   return true;
 }
 
+/**
+ * Withdraw the yes `askPaidTogether` gave requests that were never sent (a batch stopped, or an entry it skipped), so a
+ * later press of the same work asks again. A yes already used up is gone anyway; nothing else changes.
+ */
+export function revokePaidTogether(requests: { url: string; body: Record<string, unknown> }[]): void {
+  for (const { url, body } of requests) {
+    const info = matchPaidRequest(url, 'POST', JSON.stringify(body));
+    if (info) granted.delete(info.dedupeKey);
+  }
+}
+
 /** Wrap `window.fetch` once per page. Safe to call more than once. */
 export function installPaidFetchGuard(): void {
   if (typeof window === 'undefined' || window.__mithrilPaidGuardInstalled__) return;

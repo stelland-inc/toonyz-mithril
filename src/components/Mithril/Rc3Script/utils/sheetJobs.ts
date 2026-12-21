@@ -82,6 +82,16 @@ export function sheetJobState(job: JobQueueDocument): Rc3SheetState {
   }
 }
 
+/** The paid request a row's draw sends, as the paid guard knows it (its URL and the body naming the item). */
+export function rc3SheetPaidRequest(
+  projectId: string,
+  row: Pick<Rc3SheetRow, 'kind' | 'docId'>
+): { url: string; body: Record<string, unknown> } {
+  return row.kind === 'background'
+    ? { url: '/api/bg/orchestrator/submit', body: { projectId, bgId: row.docId, source: 'rc3' } }
+    : { url: '/api/prop-design/orchestrator/submit', body: { projectId, propId: row.docId, category: row.kind === 'item' ? 'object' : 'character' } };
+}
+
 /** When the card's picture landed: its own draw, or a series reuse after it. Null when nothing says. */
 export function pictureLandedAt(row: Pick<Rc3SheetRow, 'sheetDrawnAt' | 'seriesReusedAt'>): number | null {
   const times = [row.sheetDrawnAt, row.seriesReusedAt].filter((t): t is number => typeof t === 'number');

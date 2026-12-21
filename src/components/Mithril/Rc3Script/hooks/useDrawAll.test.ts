@@ -6,6 +6,7 @@ import type { Rc3SheetRow } from '../utils/sheets';
 
 vi.mock('./useRc3Sheets', () => ({ rowKey: (r: { kind: string; id: string }) => `${r.kind}:${r.id}` }));
 
+import { askPaidAhead, setPaidConfirmer } from '@/lib/paid/paidGuard';
 import { useDrawAll } from './useDrawAll';
 import { useRc3Identity, type Rc3DrawIdentity } from './useRc3Identity';
 import type { Rc3SheetState } from './useRc3Sheets';
@@ -218,5 +219,62 @@ describe('useDrawAll (#1158)', () => {
     const hook = setup([row('character', 'OLD'), row('item', 'SWORD')], 'r1', { reference: { OLD: 'https://cdn/old.png' } });
     await begin(hook);
     await waitFor(() => expect(sent.map((s) => [s.id, s.anchor]).sort()).toEqual([['OLD', 'https://cdn/old.png'], ['SWORD', undefined]]));
+  });
+
+  describe('one paid dialog for the batch (#1182)', () => {
+    const confirmer = vi.fn(async () => true);
+    beforeEach(() => {
+      window.__mithrilPaidGuardInstalled__ = true;
+      confirmer.mockReset();
+      confirmer.mockImplementation(async () => true);
+      setPaidConfirmer(confirmer);
+    });
+    afterEach(() => {
+      window.__mithrilPaidGuardInstalled__ = false;
+      setPaidConfirmer(null);
+    });
+    const submit = '/api/prop-design/orchestrator/submit';
+
+    it('asks once for every paid draw together, never for a reuse, then draws them all', async () => {
+      const hook = setup(
+        [row('character', 'LEON'), row('item', 'A'), row('background', 'B'), row('character', 'OLD')],
+        'r1',
+        { reuse: ['LEON'], reference: { OLD: 'https://cdn/old.png' } }
+      );
+      await begin(hook);
+      await waitFor(() => expect(sentIds().sort()).toEqual(['A', 'B', 'OLD']));
+      expect(confirmer).toHaveBeenCalledTimes(1);
+      expect(confirmer.mock.calls[0]).toMatchObject([{ kind: 'sheet_draw', quantity: 3 }]);
+      expect(applied).toEqual(['LEON']);
+    });
+
+    it('a no starts nothing: no reuse is applied and nothing is drawn', async () => {
+      confirmer.mockImplementation(async () => false);
+      const hook = setup([row('character', 'LEON'), row('item', 'A')], 'r1', { reuse: ['LEON'] });
+      await begin(hook);
+      await waitFor(() => expect(confirmer).toHaveBeenCalledTimes(1));
+      expect(hook.result.current.all.running).toBe(false);
+      expect(applied).toEqual([]);
+      expect(sent).toEqual([]);
+    });
+
+    it('does not ask when the batch only reuses', async () => {
+      const hook = setup([row('character', 'LEON')], 'r1', { reuse: ['LEON'] });
+      await begin(hook);
+      await waitFor(() => expect(applied).toEqual(['LEON']));
+      expect(confirmer).not.toHaveBeenCalled();
+    });
+
+    it('withdraws a yes no draw used, so a later press of that card asks again', async () => {
+      const hook = setup([row('item', 'A'), row('item', 'B')]);
+      await begin(hook);
+      await waitFor(() => expect(sentIds().sort()).toEqual(['A', 'B']));
+      await land(hook, 'A');
+      await land(hook, 'B');
+      await waitFor(() => expect(hook.result.current.all.running).toBe(false));
+      // The faked draws never sent their request, so their yes was never used up: the batch's end takes it back.
+      (await askPaidAhead(submit, { projectId: 'p1', propId: 'doc-A', category: 'object' }))?.();
+      expect(confirmer).toHaveBeenCalledTimes(2);
+    });
   });
 });
