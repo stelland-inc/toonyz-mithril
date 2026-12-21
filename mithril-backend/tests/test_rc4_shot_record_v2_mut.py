@@ -1158,3 +1158,12 @@ def test_a_speaker_id_finds_its_own_performer_only():
     # a performer without a line still gives its emotion
     [only] = v2._lines({"primary_beat_ids": ["B2"]}, _staged({"entity_id": JUN, "nuance": "smile.warm"}), beats, set())
     assert (only["emotion"], only["loudness"]) == ("smile.warm", None)
+
+
+def test_staging_performances_are_keyed_by_non_empty_string_ids_only():
+    """The invariant ``_lines`` relies on (L542): a performance is found only by a non-empty string ID, so no missing
+    speaker (None) and no empty one can ever find one."""
+    perf = v2._performances(_staged({"entity_id": None}, {"entity_id": ""}, {"entity_id": 0}, {"entity_id": 7},
+                                    {"entity_id": MINA}, "junk", {"role": "nobody"}))
+    assert list(perf) == ["7", MINA] and all(isinstance(k, str) and k for k in perf)
+    assert perf.get(None) is None and perf.get("") is None
