@@ -1,7 +1,7 @@
 # Plan: does a note about who knows what prevent mistakes?
 
 - **Issue:** #1174, step 1
-- **Status:** accepted by rafiisakh-io on 2026-12-20; nothing has been run
+- **Status:** accepted by rafiisakh-io on 2026-12-20; stage 1 run on 2026-12-21, no mistake found
 - **Date:** 2026-12-20
 - **Follows:** [intent.md](intent.md)
 
@@ -86,6 +86,15 @@ new numbers, and all are marked again.
 | It helps every episode that went on | Step 2 of the intent: write the spec |
 | It helps one of two | rafiisakh-io decides, with the scripts in hand |
 | It helps none | Do not build it. Consider a check after the script |
+
+## Result of stage 1 (2026-12-21)
+
+Episode 20, arm A: 5 scripts written, 5 passed all three items, 0 failed. Cost: $0.58. The episode does not go on, so stage 2 does
+not run and the note was not tested. Episode 19 was left out (see step 0). What is left by the rule above is one try with the
+backup story, with a new approval.
+
+This says that no mistake showed in five scripts of one episode. The glossary did not carry either secret, so it does not say what
+happens when the input does.
 
 ## Cost
 
