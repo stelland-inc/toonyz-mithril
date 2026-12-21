@@ -566,3 +566,51 @@ def test_only_shots_with_an_id_count():
 def test_the_digest_follows_the_value():
     assert rec._digest({"a": 1, "b": [1]}) == rec._digest({"b": [1], "a": 1}) != rec._digest({"a": 2, "b": [1]})
     assert rec.graphs_digest(None) == rec.graphs_digest({}) == rec._digest({})
+
+
+# --- mutation follow-up, round 2: the stored words, and what the agreement changes -----------------------------------
+
+
+def test_the_stored_vocabulary_is_fixed():
+    """What is stored is read later by other code and by people: its words never drift."""
+    assert (rec.SCHEMA, rec.FIELD) == ("rc4.shot_record.v1", "shotRecord")
+    assert (rec.STAGING, rec.WORDS, rec.WALK, rec.OWNER) == ("staging", "direction", "walk", "owner")
+    assert (rec.FOLLOWED, rec.BOTH, rec.PERSON) == ("followed_words", "both_sent", "needs_person")
+    assert (rec.NO_WORDS, rec.NO_SCENE, rec.UNWALKED, rec.UNREADABLE) == ("no_words", "no_scene", "unwalked", "unreadable")
+    assert rec._FOLLOWED_KIND == {"moved": "position", "put_in": "in_frame", "left_out": "in_frame",
+                                  "door_open": "door_at_start", "on_a_detail": "camera_detail", "laid_down": "holding"}
+
+
+def test_a_thing_the_words_lay_down_leaves_the_hand_and_says_so():
+    from tests import test_rc4_shot_agreement as agreement
+
+    record = rec.build(agreement.holding("미나가 자고 있다. 베개 옆에는 랜턴이 놓여 있다."), agreement.KO)
+    one = of(record)
+    assert one["start"]["cast"][0]["holding"] == [] and one["start"]["objects"] == [{"item": "a brass lantern", "where": "outside the door"}]
+    assert one["from"][f"start.cast.{MINA}.holding"] == rec.WORDS and one["from"]["start.objects"] == rec.WORDS
+    assert record["conflicts"] == [{"shotId": "SH1", "kind": "holding", "outcome": rec.FOLLOWED, "change": "laid_down",
+                                    "item": "I_LAMP", "from": MINA}]
+
+
+def test_a_close_up_on_a_detail_is_the_words():
+    from tests import test_rc4_shot_agreement as agreement
+
+    doc = agreement.closeup(entry="미나의 손이 문손잡이를 쥔다.", acting=[(MINA, "손가락에 힘을 준다.")])
+    record = rec.build(doc, agreement.KO)
+    assert of(record)["camera"]["detail"] is True and of(record)["from"]["camera.detail"] == rec.WORDS
+    assert record["conflicts"] == [{"shotId": "SH1", "kind": "camera_detail", "outcome": rec.FOLLOWED, "change": "on_a_detail"}]
+
+
+def test_a_back_seen_is_from_behind():
+    doc = document([told("SH1", entry="복도 끝으로 멀어지는 준호의 뒷모습이 보인다.", composition="투샷."), told("SH2", entry="문.")])
+    cast = of(rec.build(doc, SAID))["start"]["cast"]
+    assert {c["who"]: c["face"] for c in cast}[JUN] == "from_behind"
+
+
+def test_a_person_the_words_moved_is_not_listed_twice():
+    record = rec.build(plain("화면 오른쪽에 미나가 서고, 왼쪽에 준호가 선다."), SAID)
+    moved = [c for c in record["conflicts"] if c["kind"] == "position"]
+    assert moved and all(c["outcome"] == rec.FOLLOWED for c in moved)
+    assert {c["who"]: c["screen"] for c in of(record)["start"]["cast"]} == {MINA: "right", JUN: "left"}
+    assert {k: v for k, v in of(record)["from"].items() if k.endswith(".screen")} == {
+        f"start.cast.{MINA}.screen": rec.WORDS, f"start.cast.{JUN}.screen": rec.WORDS}
