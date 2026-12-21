@@ -13,6 +13,7 @@ import type {
   Rc3VideoPlan,
 } from '../../services/firestore/types';
 
+import { STEP3_CHANGED, jobFailureText } from '@/lib/credits/refusal';
 import type { Translate } from '@/lib/i18n';
 import { lipsyncBadgeData, type LipsyncBadgeData } from '../../shared/lipsyncBadge';
 
@@ -29,6 +30,23 @@ export const VOICE_PREPARE_FAILED = 'VOICE_PREPARE_FAILED';
  * screen. Nothing was rendered; the clip records the line and the limit in `lipsyncFit`. Mirrors `rc3_clip_generation`.
  */
 export const LINE_DOES_NOT_FIT = 'LINE_DOES_NOT_FIT';
+
+/** Step 6 story audit: the clip was stopped before it was paid for; its picture has to be drawn again first. Mirrors
+ * `rc4_clip_story.HELD`. */
+export const PICTURE_AHEAD_OF_STORY = 'PICTURE_AHEAD_OF_STORY';
+
+/**
+ * 2026-12-15 (owner): Seedance's copyright filter refused the audio it made. The filter checks the output, which differs
+ * each render, so the page asks to try again, in amber, not red. Mirrors `rc3_clip_generation`.
+ */
+export const AUDIO_COPYRIGHT_REFUSED = 'AUDIO_COPYRIGHT_REFUSED';
+
+/** The provider's request id in the clip's error message, for support; null when it has none. */
+export function rc3ClipRequestId(clip: Rc3Clip | undefined): string | null {
+  const error = clip?.error;
+  const message = typeof error === 'string' ? error : error?.message;
+  return message?.match(/request id:\s*([A-Za-z0-9-]+)/i)?.[1] ?? null;
+}
 
 /**
  * Whether the PD may edit this plan's clip prompts (#998 D1, D6). Mirrors the backend route:
@@ -97,7 +115,13 @@ export function lipsyncBadge(clip: Rc3Clip | undefined): LipsyncBadge | null {
  */
 export function rc3ClipErrorText(clip: Rc3Clip | undefined, t: Translate): string | null {
   if (!clip?.error) return null;
-  if (typeof clip.error === 'string') return clip.error;
+  if (typeof clip.error === 'string') return jobFailureText(clip.error);
   if (clip.error.code === 'BALANCE_TOO_LOW') return t('credit_clip_balance_too_low');
-  return clip.error.message;
+  // Phase B review M-4: CC-3 refused the clip in the worker (an approved Step 3 record changed).
+  if (clip.error.code === STEP3_CHANGED) return t('rc3_job_refused_step3_changed');
+  // Step 6 check: the worker's own line names the numbers only ("Recorded cost $15.25 reached the $15.00 cap").
+  // Step 6 story audit: the picture the clip opens on already shows what only comes in during the shot.
+  if (clip.error.code === PICTURE_AHEAD_OF_STORY) return t('rc3_video_error_picture_ahead');
+  if (clip.error.code === 'BUDGET_REACHED') return t('rc3_video_error_budget_reached');
+  return jobFailureText(clip.error.message);
 }

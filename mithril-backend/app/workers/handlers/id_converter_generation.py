@@ -5,8 +5,10 @@ import copy
 import hashlib
 import json
 import logging
+from typing import Any
 import time
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -23,6 +25,18 @@ from app.core.qa_reroll import select_reroll_targets
 from app.core.rate_limiter import distributed_rate_limit
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import (
+    cancel_check,
+    clear_paid_output,
+    complete_job,
+    mark_paid_output,
+    requeue_or_fail,
+    resumable_failure,
+    settle_error,
+    upload_with_retry,
+    write_record,
+    write_with_retry,
+)
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.prompts.id_converter import (
@@ -31,9 +45,14 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
 )
 from app.prompts.id_converter_span import ACTIVE_ID_CONVERTER_SPAN_PROMPT
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.providers.llm.gemini import LEAST_THINKING_LEVEL
 from app.services.firestore import (
@@ -55,7 +74,25 @@ from app.services.s3 import (
 from app.observability import bind_job_context, current_job_context
 
 logger = logging.getLogger(__name__)
+
+# S-1: where a glossary or batch result is saved before its job's completed write (named in a failed write's message).
+ID_CONVERTER_DOCUMENT = "the project's ID converter document"
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                           legacy=(provider_attr, model_attr))
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
+
+
+def _routed(provider_attr: str = "id_converter_llm_provider", model_attr: str = "id_converter_llm_model") -> Any:
+    """12-17: the route of this module's calls (task id_conversion), for what is booked and recorded: the model that answered."""
+    return route_for_call("id_conversion", getattr(settings, provider_attr), getattr(settings, model_attr),
+                          legacy=(provider_attr, model_attr))
 
 # Targeted-reroll opt-in for Gate 1 QA rules (#664). MEASURE-FIRST: stays empty
 # until >=1 week of observe-only data shows a rule fires often enough to justify
@@ -230,6 +267,32 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 # ============================================================================
 
 
+# Phase 0 P0C-SW-2: what the registry reports say when the job's series was not used.
+SERIES_FORBIDDEN = "SeriesForbidden"
+
+
+async def _usable_series(job: JobDocument) -> tuple[str | None, dict | None]:
+    """Phase 0 P0C-SW-2 (SR-26 class, jobs): ``(series, refusal report)``. The job's stored ``series_id`` (the project's
+    link read at submit, behind the registry switches), only when the job's ``user_id`` may use that series now
+    (``may_use_series``: the series' owner, or an admin by ``mithrilUsers``). Otherwise no series, and the report the
+    registries record: ``{"error": "SeriesForbidden"}``, or the failed read's type (a failed read is never access).
+    No series on the job: nothing is read."""
+    series_id = getattr(job, "series_id", None)
+    if not series_id:
+        return None, None
+    from app.api.rc3_access import may_use_series
+
+    try:
+        if await may_use_series(series_id, getattr(job, "user_id", None)):
+            return series_id, None
+        refusal = SERIES_FORBIDDEN
+    except Exception as exc:
+        refusal = type(exc).__name__
+    logger.warning(f"[ID-CONV-GLOSSARY] {job.id} - the job's series was not used ({refusal}): its user may not use it, "
+                   f"or that could not be read")
+    return None, {"error": refusal}
+
+
 async def process_glossary_analysis(
     job_id: str,
     worker_id: str = "worker-1",
@@ -300,6 +363,9 @@ async def process_glossary_analysis(
         # #970: the places glossary rides on the source-facts template, so it needs both gates.
         use_place_tags = use_source_facts and settings.id_converter_place_tags_enabled
 
+        project = await _read_glossary_project(job.project_id)
+        english = project.get("outputLanguage") == "en"
+
         # SR-6: a stored file URI is never attached (the submit route drops it; this covers jobs stored before that and
         # any other writer). The glossary reads only the project's own story text loaded above.
         if job.file_uri is not None:
@@ -319,9 +385,12 @@ async def process_glossary_analysis(
             api_key,
             source_facts=use_source_facts,
             place_tags=use_place_tags,
+            english=english,
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
-        validate_id_converter_glossary_output(entities)
+        validate_id_converter_glossary_output(entities)  # an unusable answer is the provider's: still retried
+        # CD-102: the paid glossary exists (it is the saved output); from here no failure requeues the job.
+        mark_paid_output(state_machine, provider=_routed().provider, glossary=entities)
         if use_source_facts:
             flagged = lint_present_variant(entities)
             if flagged:
@@ -331,12 +400,16 @@ async def process_glossary_analysis(
                 )
 
         try:
+            from app.services import cost_ledger
             from app.services.credits import get_credits_service, get_text_cost_from_usage
-            _cost = get_text_cost_from_usage(settings.id_converter_llm_model, _usage)
+            _route = _routed()
+            _cost = get_text_cost_from_usage(_route.model, _usage)
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
-                provider_id="gemini_text", cost_usd=_cost,
+                provider_id=f"{_route.provider}_text", cost_usd=_cost,
+                ledger=cost_ledger.job_text_record(job, provider=_route.provider, model=_route.model, usage=_usage,
+                                                   task="id_converter_glossary"),
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -345,8 +418,8 @@ async def process_glossary_analysis(
             await record_prompt_call(
                 job_queue_service,
                 job_id,
-                _glossary_template(use_source_facts, use_place_tags),
-                settings.id_converter_llm_model,
+                _glossary_template(use_source_facts, use_place_tags, english),
+                _routed().model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -355,7 +428,11 @@ async def process_glossary_analysis(
         # BEFORE the save, so the stored glossary and the chained batch conversion both see the
         # series spelling. Fail open: any error leaves today's IDs untouched.
         registry_report: dict | None = None
-        series_id = getattr(job, "series_id", None)
+        # Phase 0 P0C-SW-2: the series stored on the job at submit is used (registries, location aliases) only while
+        # the job's user may use it; otherwise the job goes on as with no series and the reports say why.
+        series_id, series_refused = await _usable_series(job)
+        if settings.character_registry_enabled and series_refused:
+            registry_report = series_refused
         if settings.character_registry_enabled and series_id:
             try:
                 rewrites, registry_report = await get_character_registry_service().resolve(
@@ -380,6 +457,8 @@ async def process_glossary_analysis(
         # After the character rewrite, before the save, so the stored glossary, the chained batch
         # and #771's location-rename diff in `update_glossary` all see the final IDs. Fail open.
         place_report: dict | None = None
+        if settings.place_registry_enabled and series_refused:
+            place_report = series_refused
         if settings.place_registry_enabled and series_id:
             try:
                 place_rewrites, place_report = await get_place_registry_service().resolve(
@@ -402,18 +481,37 @@ async def process_glossary_analysis(
         # S3-006 (R-13): an RC3 project saves the glossary after the prefix repair below, so the stored
         # glossary holds the same IDs as the chained batch, the job's result and the QA report. Every other
         # project (Pipeline A, or a project whose type cannot be read) keeps the old order: save, then repair.
-        rc3_project = await _is_rc3_project(job.project_id)
+        rc3_project = _is_rc3_project(project)
+
+        async def _copy_glossary_to_s3() -> None:
+            # CD-102 spot-check (FP-Medium-1): the glossary is the paid result and its save never landed: a whole copy
+            # next to the job's other outputs, its address in the saved output. If that fails too, the whole glossary
+            # is still in the S1_SAVED_OUTPUT line.
+            key = get_id_converter_converted_key(job.project_id, job_id).rsplit("/", 1)[0] + "/glossary.json"
+            try:
+                await upload_with_retry(lambda: upload_json_object(key, entities, bucket=settings.pictures_bucket),
+                                        job_id=job_id, what="the glossary's copy")
+            except Exception:
+                logger.exception(
+                    "[%s] the glossary's copy could not be saved either; it is in the S1_SAVED_OUTPUT line", job_id,
+                )
+                return
+            mark_paid_output(state_machine, glossary_key=key)
 
         async def _save_glossary() -> None:
             # Save to project's idConverter document
             logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
-            await id_converter_service.update_glossary(
-                project_id=job.project_id,
-                glossary=entities,
-                current_step="analysis",
-                glossary_job_id=job_id,
-                series_id=getattr(job, "series_id", None),
-            )
+            try:
+                await write_with_retry(lambda: id_converter_service.update_glossary(  # CD-102: it is the paid result
+                    project_id=job.project_id,
+                    glossary=entities,
+                    current_step="analysis",
+                    glossary_job_id=job_id,
+                    series_id=series_id,  # P0C-SW-2: the checked series (None when refused); its location aliases
+                ), job_id=job_id, what="the glossary")
+            except Exception:
+                await _copy_glossary_to_s3()
+                raise
             logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 
         if not rc3_project:
@@ -445,7 +543,8 @@ async def process_glossary_analysis(
         # job, and enqueue it so the frontend no longer needs to trigger batch
         # conversion. Failures here must NOT fail the glossary job itself — the
         # frontend manual path can still recover.
-        await check_cancellation(job_id)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
         await _chain_batch_conversion(job, entities, custom_api_key, source_text)
 
         # Deterministic rule-check QA harness (#658): non-blocking,
@@ -482,9 +581,9 @@ async def process_glossary_analysis(
             logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
 
-        # Update job with results
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(
+        # Update job with results (S-1: COMPLETED in memory only once the write lands; the glossary is saved above)
+        await complete_job(job_id, state_machine, partial(
+            job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
@@ -492,7 +591,7 @@ async def process_glossary_analysis(
             qa_report=qa_report,
             character_registry_report=registry_report,
             place_registry_report=place_report,
-        )
+        ), output={"entity_count": len(entities), "saved_on": ID_CONVERTER_DOCUMENT})
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {
@@ -621,16 +720,22 @@ _GENDER_EVIDENCE_MAX_CHARS = 40
 _VALID_GENDERS = ("female", "male", "unknown")
 
 
-def _glossary_template(source_facts: bool, place_tags: bool = False):
+def _glossary_template(source_facts: bool, place_tags: bool = False, english: bool = False):
     """`place_tags` (#970) only takes effect together with `source_facts`: the places
-    glossary is a sibling of the source-facts template."""
+    glossary is a sibling of the source-facts template. `english` (#1122) takes the English sibling."""
     if source_facts and place_tags:
-        return ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT
-    return (
-        ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
-        if source_facts
-        else ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
-    )
+        return (
+            ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT
+            if english
+            else ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT
+        )
+    if source_facts:
+        return (
+            ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT
+            if english
+            else ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT
+        )
+    return ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT if english else ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT
 
 
 def _chunk_tag_only_template():
@@ -656,20 +761,27 @@ async def _is_first_conversion(id_converter_service, project_id: str) -> bool:
     return not (data or {}).get("glossary")
 
 
-async def _is_rc3_project(project_id: str) -> bool:
-    """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
+async def _read_glossary_project(project_id: str) -> dict:
+    """#1122 D7: the project doc, read once per glossary job, before the model call.
 
-    A project that cannot be read, or whose `projectType` is not a string, counts as not RC3, so its glossary job runs
-    exactly as before (a list or a map in `in` would raise, and the job would fail and retry its model call).
+    A read that fails stops the job (retryable, so nothing is spent): the project may write in English, and a silent
+    Korean fallback would pay for a glossary in the wrong language. A missing project is Korean and not RC3.
     """
     try:
         from app.services.firestore import get_rc3_run_service
 
-        project = await get_rc3_run_service().get_project(project_id) or {}
-    except Exception:
-        logger.warning("[ID-CONV-GLOSSARY] could not read the project type of %s; running as before", project_id,
-                       exc_info=True)
-        return False
+        return await get_rc3_run_service().get_project(project_id) or {}
+    except Exception as exc:
+        logger.warning("[ID-CONV-GLOSSARY] could not read project %s", project_id, exc_info=True)
+        raise VideoJobError.internal("output_language_unavailable") from exc
+
+
+def _is_rc3_project(project: dict) -> bool:
+    """S3-006: True for an RC3 project (`projectType` in `RC3_PROJECT_TYPES`, as RC3-01's `_tagging_mode` reads it).
+
+    A `projectType` that is not a string counts as not RC3 (a list or a map in `in` would raise, and the job would fail
+    and retry its model call).
+    """
     project_type = project.get("projectType")
     return isinstance(project_type, str) and project_type in RC3_PROJECT_TYPES
 
@@ -760,7 +872,7 @@ def _drop_non_object_items(entities: list[dict]) -> list[str]:
     return dropped
 
 
-def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> list[str]:
+def _postprocess_glossary_entities(entities: list[dict], source_facts: bool, english: bool = False) -> list[str]:
     """Drop non-object ITEMs (#1015); strip fields that only apply to CHARACTERs; normalise
     the #968 gender fields. In place. Returns the dropped ITEMs as `name=kind`."""
     dropped = _drop_non_object_items(entities)
@@ -783,7 +895,7 @@ def _postprocess_glossary_entities(entities: list[dict], source_facts: bool) -> 
             evidence = "" if gender == "unknown" else _clean_gender_evidence(variant.get("genderEvidence"))
             # A gender whose quote holds no FR2 cue is a guess with a quote attached; unknown is
             # a valid answer, a guess is not (#968).
-            if gender != "unknown" and not has_gender_cue(evidence, gender):
+            if gender != "unknown" and not has_gender_cue(evidence, gender, english=english):
                 gender, evidence = "unknown", ""
             variant["gender"] = gender
             variant["genderEvidence"] = evidence
@@ -796,6 +908,7 @@ async def _analyze_glossary_with_gemini(
     api_key: str,
     source_facts: bool = False,
     place_tags: bool = False,
+    english: bool = False,
 ) -> list[dict]:
     """Call the LLM to analyze text and extract entities.
 
@@ -803,13 +916,13 @@ async def _analyze_glossary_with_gemini(
     `gender` / `genderEvidence`. Every template asks for a per-ITEM `itemKind` (#1015); ITEMs
     that are not `object` are dropped here and logged.
     """
-    template = _glossary_template(source_facts, place_tags)
+    template = _glossary_template(source_facts, place_tags, english)
     prompt = template.render(text=text, file_uri=file_uri)
     response_schema = _glossary_response_schema(source_facts)
 
-    provider = get_llm_provider(settings.id_converter_llm_provider)
+    provider, model = _llm("id_conversion", "id_converter_llm_provider", "id_converter_llm_model")
     result, usage = await provider.generate_structured(
-        settings.id_converter_llm_model,
+        model,
         prompt,
         response_schema,
         api_key=api_key,
@@ -819,7 +932,7 @@ async def _analyze_glossary_with_gemini(
         meta={"stage": "id_converter_glossary", "prompt_version": template.version},
     )
     entities = result.get("entities", [])
-    dropped = _postprocess_glossary_entities(entities, source_facts)
+    dropped = _postprocess_glossary_entities(entities, source_facts, english)
     if dropped:
         logger.info(
             "[ID-CONV-GLOSSARY] dropped %d non-object ITEM(s) (%s): %s",
@@ -858,6 +971,12 @@ async def _handle_glossary_error(
     job_queue_service = get_job_queue_service()
 
     logger.error(f"[{job.id}] Glossary error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(
@@ -1108,12 +1227,16 @@ async def process_batch_conversion(
             index: int, usage, chunks_snapshot: list | None, tagged_text: str = ""
         ) -> None:
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, usage)
+                _route = _routed()
+                _cost = get_text_cost_from_usage(_route.model, usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{_route.provider}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=_route.provider, model=_route.model, usage=usage,
+                                                       task="id_converter_chunk"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1123,7 +1246,7 @@ async def process_batch_conversion(
                     job_queue_service,
                     job_id,
                     chunk_prompt_template,
-                    settings.id_converter_llm_model,
+                    _routed().model,
                 )
             except Exception:
                 logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -1147,33 +1270,43 @@ async def process_batch_conversion(
                         completed_chunk_indexes=sorted(done_indexes),
                     )
                 return
+            # CD-102: the chunk's paid text is saved with the bounded retry; once it is saved where a resume reads it
+            # back, a retry no longer pays for it (the marker is cleared). R-2: a save that never lands is requeued
+            # (the resume pays for this chunk only) while retries remain, then fails the job with the saved chunks.
+            try:
+                await _save_chunk(index, progress, chunks_snapshot, tagged_text)
+            except Exception as exc:
+                raise resumable_failure(classify_exception(exc)) from exc
+            clear_paid_output(state_machine)
+
+        async def _save_chunk(index: int, progress: float, chunks_snapshot: list | None, tagged_text: str) -> None:
             if use_s3:
                 # Upload BEFORE bumping completed_chunks: resume trusts the counter,
                 # so the object it points at must already exist.
-                await upload_text_object(
+                await upload_with_retry(lambda: upload_text_object(
                     get_id_converter_chunk_key(job.project_id, job_id, index),
                     tagged_text,
                     bucket=settings.pictures_bucket,
-                )
-                await job_queue_service.update_job(
+                ), job_id=job_id, what=f"chunk {index}")
+                await write_with_retry(lambda: job_queue_service.update_job(
                     job_id,
                     progress=progress,
                     completed_chunks=index + 1,
                     current_chunk_index=index,
-                )
+                ), job_id=job_id, what=f"chunk {index}'s count")
                 return
-            await job_queue_service.update_job(
+            await write_with_retry(lambda: job_queue_service.update_job(
                 job_id,
                 progress=progress,
                 completed_chunks=index + 1,
                 current_chunk_index=index,
                 chunks_data=chunks_snapshot,
-            )
-            await id_converter_service.update_chunks(
+            ), job_id=job_id, what=f"chunk {index}")
+            await write_with_retry(lambda: id_converter_service.update_chunks(
                 project_id=job.project_id,
                 chunks=chunks_snapshot,
                 batch_job_id=job_id,
-            )
+            ), job_id=job_id, what=f"the project's chunks after chunk {index}")
 
         pending_persist: asyncio.Task | None = None
 
@@ -1272,16 +1405,18 @@ async def process_batch_conversion(
         repair_reports: list[dict] = []
         if span_mode:
             span_reports = await _tag_chunks_by_reference(
-                job, chunks_data, tagged, start_index, api_key, _persist_chunk_result
+                job, chunks_data, tagged, start_index, api_key, _persist_chunk_result, state_machine
             )
 
         # Process each chunk sequentially (the LLM calls themselves can't be
         # parallelized — each needs the previous chunk's converted tail as
         # context — but see _persist_chunk_result above for what can overlap).
         for i in range(total_chunks if parallel or span_mode else start_index, total_chunks):
-            # Check for cancellation before each chunk
+            # Check for cancellation before each chunk (CD-102: while the last chunk is being saved, a failed read is
+            # not a cancellation)
             t_cancel = time.monotonic()
-            await check_cancellation(job_id)
+            await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                               cancelled=CancellationRequested)
             cancel_check_ms = (time.monotonic() - t_cancel) * 1000
 
             # Let the previous chunk's bookkeeping finish before this
@@ -1352,6 +1487,9 @@ async def process_batch_conversion(
             validate_id_converter_batch_chunk_output(
                 {"translatedText": translated_text}, i
             )
+            # CD-102: the chunk's paid text exists (an unusable answer above is still retried) and is not saved yet:
+            # from here a failure, the repair below included, is not retried
+            mark_paid_output(state_machine, provider=_routed().provider, unsaved_chunk=i, saved_chunks=i)
             if tagging_mode == REPAIR_MODE:
                 # Audit RC3-01: the original chunk with only the tags it supports; every other change is undone.
                 repaired = span_tagging.repair(
@@ -1362,7 +1500,6 @@ async def process_batch_conversion(
                 )
                 translated_text = repaired.text
                 repair_reports.append({k: v for k, v in repaired.report(i).items() if k != "spans"})
-
             if use_s3:
                 tagged[i] = translated_text
                 pending_persist = asyncio.create_task(
@@ -1444,20 +1581,31 @@ async def process_batch_conversion(
                 job_id, tag_report={"mode": REPAIR_MODE, **span_tagging.summarize(repair_reports)}
             )
 
-        # Mark complete
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(
+        if not use_s3 and start_index == total_chunks:
+            # CD-102 fix pass (CDR Medium-3): an inline resume that had no chunk left to convert: the last chunk's
+            # project write may never have landed (its job write did), so the project's chunks are written again
+            # from the job's, which hold every chunk's text. A fresh run never gets here (start_index is 0).
+            await write_with_retry(lambda: id_converter_service.update_chunks(
+                project_id=job.project_id,
+                chunks=chunks_data,
+                batch_job_id=job_id,
+            ), job_id=job_id, what="the project's chunks")
+
+        # Mark complete (S-1: COMPLETED in memory only once the write lands; the converted text is saved above)
+        output = {"completed_chunks": total_chunks, "saved_on": ID_CONVERTER_DOCUMENT}
+        # The step as on success: if the job's write never lands, the step still moves on to the saved text (S1R-M-2).
+        # No failed form: the step never recorded a failure.
+        step = partial(id_converter_service.update_step, project_id=job.project_id, current_step="completed")
+        await complete_job(job_id, state_machine, partial(
+            job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
             completed_chunks=total_chunks,
-        )
+        ), output=output, record=step, record_what="the ID converter step")
 
         # Update idConverter step to completed
-        await id_converter_service.update_step(
-            project_id=job.project_id,
-            current_step="completed",
-        )
+        await write_record(job_id, step, output=output, what="the ID converter step")
 
         logger.info(f"[ID-CONV-BATCH] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {
@@ -1518,9 +1666,9 @@ def _tag_report_key(project_id: str, job_id: str, index: int) -> str:
 
 async def _call_span_tagger(prompt: str, api_key: str):
     """One call, the same provider, model and thinking settings as the chunk call; never repeated by this module."""
-    provider = get_llm_provider(settings.id_converter_llm_provider)
+    provider, model = _llm("id_conversion", "id_converter_llm_provider", "id_converter_llm_model")
     return await provider.generate_text(
-        settings.id_converter_llm_model,
+        model,
         prompt,
         api_key=api_key,
         max_retries=1,
@@ -1529,7 +1677,8 @@ async def _call_span_tagger(prompt: str, api_key: str):
     )
 
 
-async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_key, persist) -> list[dict]:
+async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_key, persist,
+                                   state_machine) -> list[dict]:
     """RC3-01 span mode, in order (each chunk's variant hint comes from the chunk before).
 
     Per chunk: one call that lists references; ``span_tagging.apply_references`` checks them against the original
@@ -1551,6 +1700,8 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
         )
         t_llm = time.monotonic()
         reply, usage = await _call_span_tagger(prompt, api_key)
+        # CD-102: cleared once it is saved (the chunks before it are saved: the loop runs in order)
+        mark_paid_output(state_machine, provider=_routed().provider, unsaved_chunk=i, saved_chunks=i)
         llm_ms = (time.monotonic() - t_llm) * 1000
         result = span_tagging.apply_references(original, reply, glossary, preceding)
         tagged[i] = result.text
@@ -1571,7 +1722,12 @@ async def _tag_chunks_by_reference(job, chunks_data, tagged, start_index, api_ke
             ),
             flush=True,
         )
-        await upload_json_object(_tag_report_key(job.project_id, job.id, i), report, bucket=settings.pictures_bucket)
+        report_key = _tag_report_key(job.project_id, job.id, i)
+        try:  # CD-102 R-2: part of the chunk's save; one that never lands is resumed while retries remain
+            await upload_with_retry(lambda: upload_json_object(report_key, report, bucket=settings.pictures_bucket),
+                                    job_id=job.id, what=f"chunk {i}'s report")
+        except Exception as exc:
+            raise resumable_failure(classify_exception(exc)) from exc
         await persist(i, usage, None, result.text)
     return reports
 
@@ -1609,8 +1765,8 @@ def _chunk_thinking_kwargs() -> dict:
     budget = settings.id_converter_chunk_thinking_budget
     if budget is None:
         return {}
-    provider_id = settings.id_converter_llm_provider
-    model = settings.id_converter_llm_model
+    route = _routed()  # 12-17: the budget is for the model the chunk call runs on
+    provider_id, model = route.provider, route.model
     if provider_id == "gemini" and model.startswith("gemini-2.5-flash"):
         return {"thinking_budget": budget}
     if provider_id == "gemini" and model in LEAST_THINKING_LEVEL and budget == 0:
@@ -1636,9 +1792,9 @@ async def _convert_chunk_with_gemini(
         chunk_text=chunk_text, glossary=glossary, previous_context=previous_context
     )
 
-    provider = get_llm_provider(settings.id_converter_llm_provider)
+    provider, model = _llm("id_conversion", "id_converter_llm_provider", "id_converter_llm_model")
     return await provider.generate_text(
-        settings.id_converter_llm_model,
+        model,
         prompt,
         api_key=api_key,
         max_retries=1,
@@ -1682,6 +1838,12 @@ async def _handle_batch_error(
 
     logger.error(f"[{job.id}] Batch error at chunk {job.current_chunk_index}: {error.code.value} - {error.message}")
 
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
+    if settled is not None:
+        return settled
+
     # Create retry state from job
     retry_state = RetryState(
         max_retries=job.max_retries,
@@ -1701,17 +1863,26 @@ async def _handle_batch_error(
 
         # Update job for retry - keep completed_chunks so we can resume
         state_machine.transition_to(JobStatus.FAILED)
-        await job_queue_service.update_job(
-            job.id,
-            status=JobStatus.PENDING.value,
-            retry_count=retry_state.retry_count,
-            error_code=error.code.value,
-            error_message=error.message,
-            error_retryable=True,
-        )
 
-        # Queue retry task with delay and API key
-        await retry_failed_id_converter_job.kiq(job.id, delay, custom_api_key)
+        async def write_pending() -> None:
+            await job_queue_service.update_job(
+                job.id,
+                status=JobStatus.PENDING.value,
+                retry_count=retry_state.retry_count,
+                error_code=error.code.value,
+                error_message=error.message,
+                error_retryable=True,
+            )
+
+        async def queue() -> None:  # Queue retry task with delay and API key
+            await retry_failed_id_converter_job.kiq(job.id, delay, custom_api_key)
+
+        # CD-102 fix pass (CDR Medium-2, spot-check FP-Low-1): a resume after a chunk save that never landed (R-2):
+        # the PENDING write gets the bounded retry, the resume is queued once; if either never lands, the job fails
+        # with its saved chunks. Any other requeue is one call each, as before.
+        failed = await requeue_or_fail(job_queue_service, job, error, state_machine, write_pending, queue)
+        if failed is not None:
+            return failed
 
         return {
             "job_id": job.id,

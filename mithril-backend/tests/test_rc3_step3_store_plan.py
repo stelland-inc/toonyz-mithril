@@ -346,8 +346,10 @@ def test_a_write_outside_a_record_is_seen():
 
 def test_a_stored_document_holds_m1_3s_document_as_it_is():
     doc = {"a": [1, True, None, "나린"], "b": {}}
-    assert store.wrap(doc, work=3) == {"doc": doc, "meta": {"rules": 1, "work": 3}}
+    # 2: C4's gender fact; 3: places' links (CD-81, D-2); 4: the world builder's height fact (W6)
+    assert store.wrap(doc, work=3) == {"doc": doc, "meta": {"rules": 4, "work": 3}} and store.RULES == 4
     assert store.unwrap(store.wrap(doc)) == doc
+    assert store.unwrap({"doc": doc, "meta": {"rules": 1}}) == doc  # written by older rules: still written over
     with_time = {"doc": doc, "meta": {"rules": 1, "storedAt": datetime(2026, 11, 25, tzinfo=timezone.utc)}}
     assert store.unwrap(with_time) == doc
     for bad in (None, {}, doc, {"doc": doc}, {"doc": doc, "meta": {}}, {"doc": doc, "meta": {"rules": "1"}}, {"doc": [], "meta": {"rules": 1}},
@@ -1120,7 +1122,9 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     assert imported == {
         "__future__.annotations", "copy", "hashlib", "json", "re", "unicodedata", "collections.abc.Callable",
         "collections.abc.Iterable", "dataclasses.dataclass", "datetime.datetime", "typing.Any", "app.core.rc3_step3_facts",
-        "app.core.rc3_step3_records", "app.core.rc3_step3_versions"}
+        "app.core.rc3_step3_records", "app.core.rc3_step3_versions",
+        # batch gate 14: the rules number, in the one module the room-record store reads it from too (B-PIN)
+        "app.core.rc3_step3_rules"}
     called = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(tree)
               if isinstance(n, ast.Call)}
     assert not called & {"open", "now", "utcnow", "today", "time", "getenv", "print", "input", "exec", "eval", "urlopen"}
@@ -1134,19 +1138,34 @@ def test_the_planner_only_reads_the_pure_modules_and_nothing_reads_it():
     users = {place for place, text in sources.items() if "rc3_step3_store_plan" in text}
     # Phases 3 and 4 (A-06, A-07) add two readers: the store's link plan and its scope rules, which take the planner's
     # addresses and its record planning. Only the store reads either.
+    # First records (M1V-D1, CD-79; coordinator decision CD-83 of 2026-12-05): the start's preflight plans every request
+    # through the planner's pure functions (``wrap``, ``record_path``, ``link_errors``) before anything is written; it
+    # writes only through the store.
     assert users <= {"core/rc3_step3_store_plan.py", "services/rc3_step3_store.py", "core/rc3_step3_scope.py",
-                     "core/rc3_step3_link_plan.py"}
+                     "core/rc3_step3_link_plan.py", "services/rc3_step3_first_records.py"}
     for module in ("rc3_step3_scope", "rc3_step3_link_plan"):
         readers = {place for place, text in sources.items() if module in text}
-        assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py"}, module
+        # The carry's rules ask which age a version belongs to (``age_of``); they plan and write nothing.
+        carry = {"core/rc3_step3_carry.py"} if module == "rc3_step3_link_plan" else set()
+        assert readers <= {f"core/{module}.py", "services/rc3_step3_store.py", *carry}, module
     store_users = {place for place, text in sources.items() if "rc3_step3_store" in text.replace("rc3_step3_store_plan", "")}
     # Stream G wave 1 (coordinator decision of 2026-11-30, option B): the K-2 page routes read and change through the store.
     # E-03 (S3-107, A19-D7 RR1-I1): the direction handler makes the store for the package's entry point and reads nothing
     # through it itself (tests/test_rc3_direction_step3_package.py).
     # C-07 (S3-407A): the render pins build the store only to hand it to the K-3 package's entry point
     # (``build_for_episode``); they never call it themselves (A19-D7, held by test_rc4_render_c07_pins.py).
+    # E-04b (S3-110): the readiness gate before Direction, the same way (tests/test_rc3_step3_gate_package.py).
+    # First records (CD-79, CD-83): the start reads and writes through the store the K-2 route hands it.
+    # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts make the store for the package's entry point
+    # only (read only, after the shared switch and opt-in rule), to never draft a second voice for someone the owner said
+    # is a known person (tests/test_cd103_script_only_characters.py).
     assert store_users <= {"services/rc3_step3_store.py", "api/routes/rc3_step3_records.py",
-                           "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py"}
+                           "workers/handlers/rc3_direction_generation.py", "services/rc4_render_pins.py",
+                           "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py",
+                           "workers/handlers/rc3_voices.py",
+                           # Owner decision 2026-12-19: the carry between episodes and the fill from the story
+                           "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py",
+                           "services/rc3_place_plan.py"}  # 2026-12-19: the place plan reads heights
 
 
 # --- owner decision 7: the values ----------------------------------------------------------------
@@ -3183,7 +3202,16 @@ def test_case_24_a_machine_at_its_limit_stands_in_nobodys_way():
 # --- 7.6 nothing else moves ----------------------------------------------------------------------
 
 RULED = {1: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "78b9f6183c1d894e", "rc3_step3_resolver": "5aae097408d0c855",
-             "rc3_step3_versions": "04e300432410b1d6"}}
+             "rc3_step3_versions": "04e300432410b1d6"},
+         # C4: the optional gender fact (``rc3_step3_records.IDENTITY``, ``GENDERS``, ``_gender_errors``)
+         2: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "7c26c93898d6a4a9",
+             "rc3_step3_resolver": "5aae097408d0c855", "rc3_step3_versions": "04e300432410b1d6"},
+         # CD-81 (D-2): places' links (``rc3_step3_records.place_link_errors``) and the resolver's place keys and matching
+         3: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "770337c05e21faad",
+             "rc3_step3_resolver": "a7108ee1d1282991", "rc3_step3_versions": "04e300432410b1d6"},
+         # World builder W6: a person's optional approved height (``rc3_step3_records.HEIGHT``, ``_height_errors``)
+         4: {"rc3_step3_facts": "f0ff47ab6c974e5f", "rc3_step3_records": "c249569706070136",
+             "rc3_step3_resolver": "a7108ee1d1282991", "rc3_step3_versions": "04e300432410b1d6"}}
 
 
 def test_case_25_the_modules_below_are_the_accepted_ones_and_rules_says_which():

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
+import { normalizeGeminiError } from "@/lib/ai/gemini";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaDetectCharacterBboxV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -8,6 +9,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "character_bbox";
 const STAGE = "manga-detect-character-bbox";
 
 interface DetectCharacterBboxRequest {
@@ -52,10 +55,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { success: false, box_2d: null, error: "GEMINI_API_KEY is not configured" },
+        { success: false, box_2d: null, error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }
@@ -65,8 +68,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       characterDescription: character_description,
     });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route, usage, attempts } = await callText(TASK, {
+      geminiApiKey: customApiKey,
       params: {
         model: MODEL,
         contents: {
@@ -89,7 +92,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     });
 
     void recordTextCredit({
-      model: MODEL,
+      model: route.model,
+      providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "manga_detect_character_bbox",
     });
@@ -108,14 +114,14 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       return NextResponse.json({
         success: true,
         box_2d: null,
-        promptProvenance: buildPromptProvenance(mangaDetectCharacterBboxV1, MODEL, STAGE),
+        promptProvenance: buildPromptProvenance(mangaDetectCharacterBboxV1, route.model, STAGE),
       });
     }
 
     return NextResponse.json({
       success: true,
       box_2d: result.box_2d,
-      promptProvenance: buildPromptProvenance(mangaDetectCharacterBboxV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(mangaDetectCharacterBboxV1, route.model, STAGE),
     });
   } catch (error: unknown) {
     console.error("[detect-character-bbox] Error:", error);

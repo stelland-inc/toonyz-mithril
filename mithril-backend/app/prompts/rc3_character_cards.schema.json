@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "person_id": {"type": "string", "minLength": 1},
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "version_id": {"type": "string", "minLength": 1},
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "field": {
+                        "enum": ["apparentAge", "hairColour", "hairStyle", "eyes", "build", "outfit", "face", "skin", "gender", "marks", "accessories"]
+                      },
+                      "ko": {"type": "string"},
+                      "en": {"type": "string"},
+                      "basis": {"enum": ["stated", "guess"]},
+                      "quote": {"type": "string"},
+                      "paragraph": {"type": "string"}
+                    },
+                    "required": ["field", "ko", "en", "basis", "quote", "paragraph"]
+                  }
+                }
+              },
+              "required": ["version_id", "fields"]
+            }
+          }
+        },
+        "required": ["person_id", "versions"]
+      }
+    }
+  },
+  "required": ["people"]
+}

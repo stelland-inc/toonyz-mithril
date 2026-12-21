@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { isAdultRequest, resolveTextRoute } from '@/lib/ai/routing';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
 import type {
   ShotSize,
@@ -16,6 +18,10 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.1-pro-preview";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "storyboard_writing";
+// 12-17: an adult (NSFW) project's pages run on a task pinned to Gemini (OpenAI refuses them); see isAdultRequest.
+const NSFW_TASK = "nsfw_analysis";
 const STAGE = "manga-analyze-storyboard";
 
 interface AnalyzeStoryboardRequest {
@@ -116,6 +122,7 @@ const storyboardSchema = {
 export async function POST(request: NextRequest) {
   try {
     const body: AnalyzeStoryboardRequest = await request.json();
+    const task = isAdultRequest(request.headers, body) ? NSFW_TASK : TASK;
     const { image, panels, panelCrops = [], apiKey: customApiKey, isNsfw = false } = body;
 
     if (!image || typeof image !== "string") {
@@ -134,10 +141,10 @@ export async function POST(request: NextRequest) {
 
     const expectedLabels = panels.map((panel) => panel.label);
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(task, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(task, MODEL) },
         { status: 500 }
       );
     }
@@ -190,8 +197,8 @@ export async function POST(request: NextRequest) {
 
       parts.push({ text: prompt });
 
-      const response = await callGeminiText({
-        apiKey,
+      const { response, route, usage, attempts } = await callText(task, {
+        geminiApiKey: customApiKey,
         params: {
           model: MODEL,
           contents: {
@@ -211,7 +218,10 @@ export async function POST(request: NextRequest) {
       });
 
       await recordTextCredit({
-        model: MODEL,
+        model: route.model,
+        providerId: route.provider,
+        usage,
+        attempts,
         usageMetadata: response.usageMetadata,
         jobType: "i2v_analyze_storyboard",
       });
@@ -267,7 +277,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       panels: normalizedPanels,
-      promptProvenance: buildPromptProvenance(mangaAnalyzeStoryboardV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(mangaAnalyzeStoryboardV1, resolveTextRoute(task, MODEL).model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error analyzing storyboard:", error);

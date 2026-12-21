@@ -11,8 +11,10 @@ import {
 } from './services/firestore';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { isTextToVideoType } from './config/projectTypes';
+import { isRc3ProjectType, isTextToVideoType } from './config/projectTypes';
 import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
+import OutputLanguageField from './OutputLanguageField';
+import { projectOutputLanguage, type OutputLanguage } from '@/lib/rc3/outputLanguage';
 
 function seriesValueOf(project: ProjectMetadata | null): ContinuityValue {
   return {
@@ -48,6 +50,8 @@ export default function RenameProjectModal({
   const [name, setName] = useState('');
   const [seriesValue, setSeriesValue] = useState<ContinuityValue>({});
   const [confirmingSeriesChange, setConfirmingSeriesChange] = useState(false);
+  // Null until the control is touched, so saving a new name never stores a language nobody chose (#1122).
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,10 +60,12 @@ export default function RenameProjectModal({
       setName(project.name);
       setSeriesValue(seriesValueOf(project));
       setConfirmingSeriesChange(false);
+      setOutputLanguage(null);
     }
   }, [project]);
 
   const showSeries = Boolean(project && isTextToVideoType(project.projectType));
+  const showLanguage = Boolean(project && isRc3ProjectType(project.projectType));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,7 +84,13 @@ export default function RenameProjectModal({
     const originalSeries = seriesValueOf(project);
     const seriesChanged = showSeries && !sameSeriesValue(seriesValue, originalSeries);
 
-    if (!nameChanged && !seriesChanged) {
+    const languageChanged = showLanguage && outputLanguage !== null && outputLanguage !== project.outputLanguage;
+    const updates = {
+      ...(nameChanged ? { name: trimmedName } : {}),
+      ...(languageChanged ? { outputLanguage } : {}),
+    };
+
+    if (!nameChanged && !seriesChanged && !languageChanged) {
       handleClose();
       return;
     }
@@ -97,8 +109,8 @@ export default function RenameProjectModal({
         }
       }
 
-      if (nameChanged) {
-        await updateProject(project.id, { name: trimmedName }, userContext);
+      if (nameChanged || languageChanged) {
+        await updateProject(project.id, updates, userContext);
       }
       if (seriesChanged) {
         await setProjectSeries(
@@ -115,6 +127,7 @@ export default function RenameProjectModal({
       onProjectRenamed({
         ...project,
         name: trimmedName,
+        ...(languageChanged ? { outputLanguage } : {}),
         ...(seriesChanged
           ? {
               seriesId: seriesValue.seriesId,
@@ -136,6 +149,7 @@ export default function RenameProjectModal({
       setName(project?.name || '');
       setSeriesValue(seriesValueOf(project));
       setConfirmingSeriesChange(false);
+      setOutputLanguage(null);
       setError(null);
       onOpenChange(false);
     }
@@ -173,6 +187,14 @@ export default function RenameProjectModal({
                 mode="settings"
                 currentProjectId={project.id}
                 user={{ id: user.id, role: user.role }}
+                disabled={loading}
+              />
+            )}
+
+            {showLanguage && (
+              <OutputLanguageField
+                value={outputLanguage ?? projectOutputLanguage(project)}
+                onChange={setOutputLanguage}
                 disabled={loading}
               />
             )}

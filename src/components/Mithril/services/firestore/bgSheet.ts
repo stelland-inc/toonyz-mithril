@@ -5,7 +5,6 @@ import {
   deleteDoc,
   collection,
   getDocs,
-  onSnapshot,
   updateDoc,
   writeBatch,
   runTransaction,
@@ -24,6 +23,7 @@ import {
   SaveBackgroundInput,
   UpdateBackgroundInput,
 } from './types';
+import { listenToList, type ListCallback } from './liveList';
 
 const getSettingsRef = (projectId: string) =>
   doc(db, 'projects', projectId, 'bgSheet', 'settings');
@@ -89,15 +89,13 @@ export async function getBackgrounds(projectId: string): Promise<BackgroundDocum
  */
 export function subscribeToBackgrounds(
   projectId: string,
-  callback: (backgrounds: BackgroundDocument[]) => void,
+  callback: ListCallback<BackgroundDocument>,
   onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     getBackgroundsCollection(projectId),
-    (snapshot) => {
-      callback(
-        snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as BackgroundDocument[]
-      );
+    (snapshot, answered) => {
+      callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as BackgroundDocument[], answered);
     },
     onError
   );

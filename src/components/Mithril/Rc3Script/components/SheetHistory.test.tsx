@@ -6,7 +6,7 @@ import { interpolate, translate } from '@/lib/i18n';
 import type { Rc3SheetDraw } from '../../services/firestore/types';
 import type { Rc3SheetRestoreErrorCode } from '../hooks/useRc3Sheets';
 import type { Rc3SheetRow } from '../utils/sheets';
-import { drawnFromOlderText, SheetHistory } from './SheetHistory';
+import { drawnFromOlderText, drawnFromRecordVersion, SheetHistory } from './SheetHistory';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
 
@@ -90,7 +90,7 @@ describe('SheetHistory (#1020)', () => {
       'https://cdn/d6.webp',
     ]);
     expect(screen.getByTestId('sheet-entry-time-C_MINA-https://cdn/b.webp').textContent).toBe(
-      new Date(Date.parse('2026-11-12T10:00:00Z')).toLocaleString()
+      new Date(Date.parse('2026-11-12T10:00:00Z')).toLocaleString('ko')
     );
     expect(screen.getByTestId('sheet-entry-time-C_MINA-https://cdn/d6.webp').textContent).toBe(
       t('rc3_sheets_history_before_kept')
@@ -151,5 +151,59 @@ describe('drawnFromOlderText (S10)', () => {
     expect(drawnFromOlderText(entry('x', 1, 'Red hair.'), 'Blue hair.')).toBe(true);
     expect(drawnFromOlderText(entry('x', 1, null), 'Blue hair.')).toBe(false);
     expect(drawnFromOlderText(null, 'Blue hair.')).toBe(false);
+  });
+});
+
+
+// --- C-12 review C12-R-M4: a picture drawn from the approved record is never "drawn from an older description" -------
+
+const FROM = (version: unknown) => ({
+  schema: 'rc4.sheet_from_record.v1',
+  source: { recordKey: 'rec_1', stateKey: 'st_age', version, digest: 'd', faceHiddenBy: [] },
+  fallback: null,
+}) as Rc3SheetDraw['fromRecord'];
+const LOOK = 'hair silver; wearing a long red coat.';
+
+describe('C-12: drawn from the approved record', () => {
+  it('a record-drawn picture is never compared with the card line; a card-drawn one is, as before', () => {
+    expect(drawnFromOlderText({ ...entry('x', 1, LOOK), fromRecord: FROM(4) }, 'Red hair.')).toBe(false);
+    expect(drawnFromOlderText(entry('x', 1, LOOK), 'Red hair.')).toBe(true);
+    // A draw that recorded only why it fell back to the card line is compared, as before.
+    const fellBack = { ...entry('x', 1, 'Blue hair.'), fromRecord: { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'not_approved' } };
+    expect(drawnFromOlderText(fellBack, 'Red hair.')).toBe(true);
+  });
+
+  it('reads the version only from a source with a whole number', () => {
+    expect(drawnFromRecordVersion({ fromRecord: FROM(4) })).toBe(4);
+    for (const odd of [null, '4', 1.5, undefined]) expect(drawnFromRecordVersion({ fromRecord: FROM(odd) })).toBeNull();
+    expect(drawnFromRecordVersion({ fromRecord: { schema: 's', source: null, fallback: 'x' } })).toBeNull();
+    expect(drawnFromRecordVersion({ fromRecord: null })).toBeNull();
+    expect(drawnFromRecordVersion({})).toBeNull();
+    expect(drawnFromRecordVersion(null)).toBeNull();
+  });
+
+  for (const lang of ['ko', 'en'] as const) {
+    it(`${lang}: a record-drawn entry says so, with its version, and no older warning; a card-drawn entry is as before`, () => {
+      if (lang === 'en') localStorage.setItem('language_override', 'en');
+      const recordEntry = { ...entry('https://cdn/r.webp', 5, LOOK), fromRecord: FROM(4) };
+      show(row({ history: [recordEntry, entry('https://cdn/a.webp', 4, 'Blue hair.')] }));
+      expect(screen.getByTestId('sheet-entry-record-C_MINA-https://cdn/r.webp').textContent).toBe(
+        interpolate(translate('rc3_sheets_history_from_record', lang), { version: '4' })
+      );
+      expect(screen.queryByTestId('sheet-entry-older-C_MINA-https://cdn/r.webp')).toBeNull();
+      expect(screen.queryByTestId('sheet-entry-record-C_MINA-https://cdn/a.webp')).toBeNull();
+      expect(screen.getByTestId('sheet-entry-older-C_MINA-https://cdn/a.webp').textContent).toBe(
+        translate('rc3_sheets_history_older_text', lang)
+      );
+      localStorage.clear();
+    });
+  }
+
+  it('the note is plain words in Korean and in English, naming the version', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      const note = interpolate(translate('rc3_sheets_history_from_record', lang), { version: '7' });
+      expect(note).toContain('7');
+      expect(note).not.toMatch(/fromRecord|rc4|recordKey|\{version\}/);
+    }
   });
 });

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {"enum": ["pass", "fix_recommended", "fix_required"]},
+    "issues": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "MISSING_BEAT",
+              "BROKEN_CAUSE",
+              "MOTIVATION_CONTRADICTION",
+              "CHRONOLOGY",
+              "SETUP_WITHOUT_PAYOFF",
+              "PAYOFF_WITHOUT_SETUP",
+              "KNOWLEDGE_LEAK",
+              "UNNATURAL_TRANSITION",
+              "PACING",
+              "FACT_CONTRADICTION",
+              "IMPOSSIBLE_STAGING"
+            ]
+          },
+          "severity": {"enum": ["critical", "major", "minor"]},
+          "refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+          "introducedAt": {"enum": ["story_understanding", "adaptation", "direction", "storyboard", "unknown"]},
+          "why": {"type": "string", "minLength": 1},
+          "fix": {"type": "string", "minLength": 1},
+          "factRefs": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        },
+        "required": ["code", "severity", "refs", "introducedAt", "why", "fix", "factRefs"]
+      }
+    }
+  },
+  "required": ["verdict", "issues"]
+}

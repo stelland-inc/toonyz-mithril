@@ -23,7 +23,7 @@ from app.core import rc3_scene_graph as sg
 from app.core import rc3_staging
 from app.core import rc3_state_v2 as v2
 from app.prompts import rc3_staging as sp
-from app.prompts.registry import ALL_PROMPT_TEMPLATES
+from app.prompts.registry import ALL_PROMPT_TEMPLATES, ENGLISH_TEMPLATES
 from tests import rc4_e1_support as s
 from tests.test_rc3_staging_schema_budget import FULL
 
@@ -136,11 +136,72 @@ SHEET_EDIT_TEMPLATES = {"rc3_sheet_edit"}
 # answer and grade. Both arrived with the 2026-12-02 sandbox merge (7142579e) without a line here.
 CORRECTION_TEMPLATES = {"rc3_correction_label", "rc3_rule_draft"}
 EVAL_TEMPLATES = {"rc3_eval_case_draft", "rc3_eval_answer", "rc3_eval_grade"}
+# SC-2 / E-01 (owner decision E12, 2026-12-03; from 3153c3bf): the BLOCKING rules on each v4 template, off everywhere.
+SC2_BLOCKING_TEMPLATES = {f"{b.id}_constrained_v4_blocking" for b in BASES}
+# E-04 (S3-206; CD-61): the Step 3 package's block on each 03 template (with and without E-02's source block), each v4
+# staging template (with and without SC-2's blocking rules) and both 05 templates; off everywhere.
+_E04_03 = ("rc3_direction", "rc3_direction_one_framing", "rc3_direction_budget", "rc3_direction_one_framing_budget",
+           "rc3_direction_reading")
+E04_STEP3_TEMPLATES = (
+    {f"{t}_step3" for t in _E04_03} | {f"{t}_source_step3" for t in _E04_03}
+    | {f"{b.id}_constrained_v4_step3" for b in BASES} | {f"{b.id}_constrained_v4_blocking_step3" for b in BASES}
+    | {"rc3_storyboard_step3", "rc3_storyboard_room_step3"}
+)
+# PV12-F2b (CD-92): the CONDITIONS THAT CONTINUE block on each v4 staging template, with and without SC-2's blocking
+# rules and E-04's Step 3 block; off everywhere.
+F2B_CONDITIONS_TEMPLATES = {
+    f"{b.id}_constrained_v4{blocking}{step3}_conditions"
+    for b in BASES for blocking in ("", "_blocking") for step3 in ("", "_step3")}
 # #1077 P3: the candidate 02 texts, sent only on the Sandbox for a project that names one.
 CANDIDATE_TEMPLATES = {"rc3_adaptation_script_cand_no_purpose_rules", "rc3_adaptation_script_canon_cand_no_purpose_rules"}
+# CD-106: the 05 and 06 templates with the shot_facts block (the four 05 bases, with and without the room block and
+# E-04's looks block, and the four 06 bases); off everywhere.
+CD106_FACTS_TEMPLATES = {
+    *(f"rc3_storyboard{room}{step3}_facts" for room in ("", "_room") for step3 in ("", "_step3")),
+    *(f"rc3_video_request{n}{r}_facts" for n in ("", "_neighbours") for r in ("", "_room")),
+}
+# CD-110: the four 05 facts templates with STAGING's framing block; only with rc3_step45_consistency_enabled (off).
+CD110_FRAMING_TEMPLATES = {f"rc3_storyboard{room}{step3}_facts_framing" for room in ("", "_room") for step3 in ("", "_step3")}
+# S2-A fix pass M-4: the eight 05 facts templates (with and without framing) and the four 06 facts templates with the
+# door-block block; only with rc3_step5_request_fixes_enabled (off).
+S2A_BLOCKING_TEMPLATES = {f"{t}_doorblock" for t in CD106_FACTS_TEMPLATES | CD110_FRAMING_TEMPLATES}
+# Fact authority Slice 5 (2026-12-14): the hard visual fact check of a keyframe (rc4_visual_facts, a vision prompt with
+# its own version, which its calibration is stamped with); only with rc4_visual_facts_enabled (off).
+SLICE5_VISUAL_FACTS_TEMPLATES = {"rc4_visual_facts"}
+# Hands off the door (#1128, 2026-12-14): each door-block template (above) with the hands-off block, taken only when the
+# facts carry ``blocked_with``; only with rc3_door_hands_off_enabled (off).
+HANDS_OFF_TEMPLATES = {f"{t}_handsoff" for t in S2A_BLOCKING_TEMPLATES}
+# #1122: the English sibling of each template with a language block, sent only for a project that writes in English.
+ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()} | {
+    "id_converter_glossary_en", "id_converter_glossary_source_facts_en", "id_converter_glossary_source_facts_places_en",
+}
+# #1147: the 02 templates with the must-have rule, and their English siblings; chosen only when the contract has points.
+MUST_HAVE_TEMPLATES = {
+    f"rc3_adaptation_script{canon}_must_have{en}" for canon in ("", "_canon") for en in ("", "_en")}
+# #1079 T1 (sandbox): the offline optimizer's reflector, merge and conflict check (scripts/rc3_optimizer); no job sends
+# them. Sandbox registered them without listing them here (this test failed on origin/sandbox 333534d59); added at the
+# 2026-12-16 sandbox sync.
+OPTIMIZER_TEMPLATES = {"rc3_opt_reflect", "rc3_opt_merge", "rc3_opt_conflict"}
+# OpenAI migration Stream B (2026-12-17): the narrative plan's analysis and repair prompts and the two 02 templates that
+# follow the plan (their English siblings are in ENGLISH_1122_TEMPLATES); only with rc4_narrative_plan_enabled (off).
+NARRATIVE_TEMPLATES = {
+    "rc4_narrative_analysis", "rc4_narrative_repair", "rc3_adaptation_script_narrative", "rc3_adaptation_script_canon_narrative",
+}
+# Production overhaul (2026-12-18): the Story Reasoning review of the whole plan after Direction (Gemini 4 Neon); only
+# with rc3_story_reasoning_enabled (off).
+STORY_REASONING_TEMPLATES = {"rc4_story_reasoning"}
+CHARACTER_CARDS_TEMPLATES = {"rc3_character_cards"}  # owner decision 2026-12-19: Step 3's cards filled from the story
+PLACE_PLAN_TEMPLATES = {"rc3_place_plan"}  # owner decision 2026-12-19: the places worked out from the script
+FIRST_VIEWER_TEMPLATES = {"rc4_first_viewer_watch", "rc4_first_viewer_compare"}  # Step 6 story audit, 2026-12-19
+CLOSE_LOOK_TEMPLATES = {"rc4_close_look_find", "rc4_close_look"}  # the same audit: a drawn picture looked at enlarged
+ROOM_CHECK_TEMPLATES = {"rc3_room_check"}  # 2026-12-20: a drawn picture of a place looked at against its plan
+END_AIM_TEMPLATES = {"rc4_end_picture_aim"}  # 2026-12-20: what a camera that moves closer ends on
 LATER_TEMPLATES = (
-    W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
-    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | CANDIDATE_TEMPLATES
+    END_AIM_TEMPLATES | ROOM_CHECK_TEMPLATES | PLACE_PLAN_TEMPLATES | FIRST_VIEWER_TEMPLATES | CLOSE_LOOK_TEMPLATES |
+    STORY_REASONING_TEMPLATES | ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | NARRATIVE_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
+    | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
+    | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
+    | CHARACTER_CARDS_TEMPLATES | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES | MUST_HAVE_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

@@ -25,3 +25,13 @@ export function sceneLabel(t: T, sceneId: string): string {
   const name = words.charAt(0) + words.slice(1).toLowerCase();
   return interpolate(t('rc3_scene_label'), { scene: String(Number(match[1])), name });
 }
+
+/** The first shot an AI note names, or null. */
+export function shotIdIn(text: string): string | null {
+  return /S\d+_SH(?:OT)?\d+/i.exec(text)?.[0] ?? null;
+}
+
+/** An AI note as a producer reads it: shots by their labels, and no asset ids in brackets. */
+export function withoutIds(t: T, text: string): string {
+  return text.replace(/\s*\((?:CHAR|ITEM|BG):[^)]*\)/g, '').replace(/S\d+_SH(?:OT)?\d+/gi, (id) => shotLabel(t, id));
+}

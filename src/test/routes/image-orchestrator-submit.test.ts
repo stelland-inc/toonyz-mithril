@@ -114,7 +114,7 @@ describe('POST /api/image/orchestrator/submit', () => {
     const result = await invokeRoute(POST, 'POST', VALID_BODY)
     expect(result.status).toBe(502)
     const body = await result.json() as { error: string }
-    expect(body.error).toMatch(/invalid json/i)
+    expect(body.error).toBe('The server had a problem. Please try again in a moment.')
   })
 
   it('returns backend error status on non-2xx response', async () => {

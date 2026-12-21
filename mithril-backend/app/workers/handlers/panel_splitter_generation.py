@@ -11,6 +11,7 @@ import httpx
 from google import genai
 from google.genai import types
 from PIL import Image
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -19,6 +20,15 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_with_retry,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
 from app.providers.llm.gemini import log_ai_call
@@ -247,6 +257,12 @@ async def _handle_error(
 
     logger.error(f"[PANEL-SPLITTER] [{job.id}] Error: {error.code.value} - {error.message}")
 
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    settled = await settle_error(job_queue_service, job, error, state_machine)
+    if settled is not None:
+        return settled
+
     retry_state = RetryState(
         max_retries=job.max_retries,
         retry_count=job.retry_count,
@@ -409,32 +425,41 @@ async def _process_panel_splitter_impl(
             api_key,
         )
         logger.info(f"[PANEL-SPLITTER] {job_id} - Detected {len(panels)} panels")
+        # CD-102: the paid detection exists (its boxes are the saved output: the crops can be redone from them); from
+        # here no failure requeues the job (a retry would pay Gemini again).
+        mark_paid_output(state_machine, provider="gemini", panels=panels)
 
         try:
             from app.providers.llm.base import Usage
+            from app.services import cost_ledger
             from app.services.credits import get_credits_service, get_text_cost_from_usage
-            _cost = get_text_cost_from_usage(MODEL_NAME, Usage.from_gemini(_usage))
+            _detect_usage = Usage.from_gemini(_usage)
+            _cost = get_text_cost_from_usage(MODEL_NAME, _detect_usage)
+            # 12-17: the detection goes to the Gemini SDK directly (not routed), so "gemini" is what answered.
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
                 provider_id="gemini_text", cost_usd=_cost,
+                ledger=cost_ledger.job_text_record(job, provider="gemini", model=MODEL_NAME, usage=_detect_usage,
+                                                   task="panel_splitter_detect"),
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
-        # Check for cancellation after AI call
-        await check_cancellation(job_id)
+        # Check for cancellation after AI call (CD-102: a failed read is not a cancellation)
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         if not panels:
             logger.warning(f"[PANEL-SPLITTER] {job_id} - No panels detected")
             # Still complete successfully with empty panels
-            state_machine.transition_to(JobStatus.COMPLETED)
-            await job_queue_service.update_job_status(
+            await complete_job(job_id, state_machine, partial(  # S-1: COMPLETED in memory once the write lands
+                job_queue_service.update_job_status,
                 job_id,
                 JobStatus.COMPLETED,
                 progress=1.0,
                 detected_panels=[],
-            )
+            ), output={"panel_count": 0, "panel_urls": []})
             return {
                 "job_id": job_id,
                 "status": "completed",
@@ -444,20 +469,26 @@ async def _process_panel_splitter_impl(
         # 4. UPLOADING: Crop panels and upload to S3
         #    (Source page is already on S3 — uploaded by frontend before submission)
         state_machine.transition_to(JobStatus.UPLOADING)
-        await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=0.4)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+            job_id, JobStatus.UPLOADING, progress=0.4), job_id=job_id, what="the uploading status")
         logger.info(f"[PANEL-SPLITTER] {job_id} - Status updated to UPLOADING")
 
         # Store the page image URL on the job (already on S3, no re-upload needed)
         page_image_url = image_url
-        await job_queue_service.update_job(job_id, image_url=page_image_url)
+        # CD-102 fix pass (CDR Low-1): the page's address is data the page reads, not progress: the bounded retry,
+        # and if it never lands the job fails with its saved output (never left out).
+        await write_with_retry(lambda: job_queue_service.update_job(job_id, image_url=page_image_url),
+                               job_id=job_id, what="the page address")
 
-        await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=0.5)
+        await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+            job_id, JobStatus.UPLOADING, progress=0.5), job_id=job_id, what="the progress")
 
         detected_panels = []
         for i, panel in enumerate(panels):
             # Check for cancellation periodically
             if i % 3 == 0:
-                await check_cancellation(job_id)
+                await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                                   cancelled=CancellationRequested)
 
             # Crop from original resolution
             try:
@@ -475,7 +506,8 @@ async def _process_panel_splitter_impl(
             buffer.seek(0)
 
             try:
-                url = await upload_image(buffer.getvalue(), s3_key, "image/webp")
+                url = await upload_with_retry(lambda: upload_image(buffer.getvalue(), s3_key, "image/webp"),
+                                              job_id=job_id, what=f"panel {i}")
             except Exception as e:
                 logger.warning(f"[PANEL-SPLITTER] {job_id} - Failed to upload panel {i}: {e}")
                 continue
@@ -489,18 +521,19 @@ async def _process_panel_splitter_impl(
 
             # Update progress
             progress = 0.5 + (0.4 * (i + 1) / len(panels))
-            await job_queue_service.update_job_status(job_id, JobStatus.UPLOADING, progress=progress)
+            await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+                job_id, JobStatus.UPLOADING, progress=progress), job_id=job_id, what="the progress")
 
         logger.info(f"[PANEL-SPLITTER] {job_id} - Successfully cropped and uploaded {len(detected_panels)} panels")
 
         # 5. COMPLETED
-        state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(
+        await complete_job(job_id, state_machine, partial(  # S-1: COMPLETED in memory once the write lands
+            job_queue_service.update_job_status,
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
             detected_panels=detected_panels,
-        )
+        ), output={"panel_count": len(detected_panels), "panel_urls": [p["imageUrl"] for p in detected_panels]})
 
         logger.info(f"[PANEL-SPLITTER] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         return {

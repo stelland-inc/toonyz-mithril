@@ -1,0 +1,1685 @@
+{
+ "cases": {
+  "boundary_high": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera looks down about 10° from about 1.5 m above the floor (a high angle): keep the walls and the room's layout visible; never draw the room from straight above",
+    "expect": [
+     "level",
+     "looking_down"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": -10.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "boundary_low": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera looks up about 10° from about 1.5 m above the floor (a low angle)",
+    "expect": [
+     "level",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 10.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "door_away_named_rooms": [
+   {
+    "correction": "the studio entrance's leaf opens away from the camera, into the building corridor, hinged on its left edge as seen here: draw the open leaf on the far side of the doorway",
+    "expect": [
+     "away_from_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the studio entrance. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the studio entrance's leaf opens away from the camera, into the building corridor, hinged on its left edge as seen here: draw the open leaf on the far side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the studio entrance. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the door_front; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "door_away_no_room_label": [
+   {
+    "correction": "the front door's leaf opens away from the camera, into the other side, hinged on its left edge as seen here: draw the open leaf on the far side of the doorway",
+    "expect": [
+     "away_from_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens away from the camera, into the other side, hinged on its left edge as seen here: draw the open leaf on the far side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "black",
+     "brown"
+    ],
+    "id": "q4",
+    "kind": "fact_hair_colour",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "medium"
+    ],
+    "id": "q5",
+    "kind": "fact_hair_length",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Mina's hair as drawn in the checked picture? (medium: about shoulder length)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q6",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q7",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "door_toward_hinge_left": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the studio flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the studio flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "black",
+     "brown"
+    ],
+    "id": "q4",
+    "kind": "fact_hair_colour",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "medium"
+    ],
+    "id": "q5",
+    "kind": "fact_hair_length",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Mina's hair as drawn in the checked picture? (medium: about shoulder length)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q6",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q7",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "high_angle": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera looks down about 30° from about 1.5 m above the floor (a high angle): keep the walls and the room's layout visible; never draw the room from straight above",
+    "expect": [
+     "level",
+     "looking_down"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": -30.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are finished in tiles, wood panels, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "tiles",
+     "wallpaper",
+     "wood_panels"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "hinge_behind_the_camera": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q2",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "black",
+     "brown"
+    ],
+    "id": "q3",
+    "kind": "fact_hair_colour",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "medium"
+    ],
+    "id": "q4",
+    "kind": "fact_hair_length",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Mina's hair as drawn in the checked picture? (medium: about shoulder length)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q5",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q6",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "hinge_on_the_second_jamb": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its right edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its right edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "right"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "black",
+     "brown"
+    ],
+    "id": "q4",
+    "kind": "fact_hair_colour",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "medium"
+    ],
+    "id": "q5",
+    "kind": "fact_hair_length",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Mina's hair as drawn in the checked picture? (medium: about shoulder length)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q6",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q7",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "level_no_height": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": -5.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "low_angle": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera looks up about 20° from about 1.5 m above the floor (a low angle)",
+    "expect": [
+     "level",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 20.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "nothing_in_view": [
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q1",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: no door, window or archway; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 0,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q2",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q3",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "openings_overhead_tiles": [
+   {
+    "correction": "the camera looks down on the room from above from about 1.5 m above the floor, as the Direction asks",
+    "expect": [
+     "looking_down",
+     "top_down"
+    ],
+    "id": "q1",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "Mina's approved hair is black: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "black"
+    ],
+    "id": "q2",
+    "kind": "fact_hair_colour",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "Jun's approved hair is short: draw it exactly so, as on Jun's reference pictures",
+    "expect": [
+     "short"
+    ],
+    "id": "q3",
+    "kind": "fact_hair_length",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Jun's hair as drawn in the checked picture? (medium: about shoulder length)",
+    "severity": "hard",
+    "subject": "C_JUN"
+   },
+   {
+    "correction": "in view are only: the front door, the kitchen arch, the north window, the arch_x, the Big Window Frame, the window.bay; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 2,
+     "doors": 1,
+     "windows": 3
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the kitchen arch is an open archway with no door leaf in it",
+    "expect": [
+     "no"
+    ],
+    "id": "q5",
+    "kind": "fact_leaf",
+    "options": [
+     "yes",
+     "no",
+     "unsure"
+    ],
+    "question": "Look at the kitchen arch. Is there a door leaf (a door panel) in it?",
+    "severity": "hard",
+    "subject": "arch_k"
+   },
+   {
+    "correction": "the archway is an open archway with no door leaf in it",
+    "expect": [
+     "no"
+    ],
+    "id": "q6",
+    "kind": "fact_leaf",
+    "options": [
+     "yes",
+     "no",
+     "unsure"
+    ],
+    "question": "Look at the archway. Is there a door leaf (a door panel) in it?",
+    "severity": "hard",
+    "subject": "arch_x"
+   },
+   {
+    "correction": "the walls are finished in tiles, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "tiles",
+     "wallpaper"
+    ],
+    "id": "q7",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "top_down_planned": [
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the front door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the front door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the front door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera looks down about 60° from about 1.5 m above the floor (a high angle): keep the walls and the room's layout visible; never draw the room from straight above",
+    "expect": [
+     "level",
+     "looking_down",
+     "top_down"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": -60.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q4",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q5",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ],
+  "unnamed_door": [
+   {
+    "correction": "the door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "toward_camera"
+    ],
+    "id": "q1",
+    "kind": "fact_door_swing",
+    "options": [
+     "toward_camera",
+     "away_from_camera",
+     "no_leaf_visible",
+     "closed",
+     "unsure"
+    ],
+    "question": "Look at the door. Which way does its leaf (the door panel) open, as seen from this camera?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the door's leaf opens toward the camera, into the flat, hinged on its left edge as seen here: draw the open leaf on the near side of the doorway",
+    "expect": [
+     "left"
+    ],
+    "id": "q2",
+    "kind": "fact_door_hinge",
+    "options": [
+     "left",
+     "right",
+     "unsure"
+    ],
+    "question": "Look at the door. On which edge of the doorway, as seen in the picture, is its leaf attached (hinged)?",
+    "severity": "hard",
+    "subject": "door_front"
+   },
+   {
+    "correction": "the camera is level from about 1.5 m above the floor, at eye height: not from above",
+    "expect": [
+     "level",
+     "looking_down",
+     "looking_up"
+    ],
+    "id": "q3",
+    "kind": "fact_angle",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "pitch": 0.0,
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below.",
+    "severity": "hard",
+    "subject": "camera"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "black",
+     "brown"
+    ],
+    "id": "q4",
+    "kind": "fact_hair_colour",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "Mina's approved hair is dark brown, shoulder-length bob: draw it exactly so, as on Mina's reference pictures",
+    "expect": [
+     "medium"
+    ],
+    "id": "q5",
+    "kind": "fact_hair_length",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Mina's hair as drawn in the checked picture? (medium: about shoulder length)",
+    "severity": "hard",
+    "subject": "C_MINA"
+   },
+   {
+    "correction": "in view are only: the front door; every other wall is plain: add no door, window or archway",
+    "counts": {
+     "archways": 0,
+     "doors": 1,
+     "windows": 0
+    },
+    "expect": [],
+    "id": "q6",
+    "kind": "fact_openings",
+    "options": [],
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts",
+    "severity": "hard",
+    "subject": "room"
+   },
+   {
+    "correction": "the walls are plain, in the room's own finishes: no tiles, wood panels, brick or stone of your own",
+    "expect": [
+     "other",
+     "plain",
+     "wallpaper"
+    ],
+    "id": "q7",
+    "kind": "fact_finish",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)",
+    "severity": "hard",
+    "subject": "walls"
+   }
+  ]
+ },
+ "payload": {
+  "checked": "attachment 3",
+  "media": "keyframe",
+  "questions": [
+   {
+    "id": "q1",
+    "options": [
+     "level",
+     "looking_down",
+     "top_down",
+     "looking_up",
+     "unsure"
+    ],
+    "question": "How is this picture seen? level: at eye height; looking_down: from above at an angle, with the walls still visible; top_down: from almost straight above, looking at the floor; looking_up: from below."
+   },
+   {
+    "id": "q2",
+    "options": [
+     "black",
+     "brown",
+     "blonde",
+     "light",
+     "red",
+     "other",
+     "unsure"
+    ],
+    "question": "What colour is Mina's hair as drawn in the checked picture? (light: silver, grey or white)"
+   },
+   {
+    "id": "q3",
+    "options": [
+     "long",
+     "medium",
+     "short",
+     "unsure"
+    ],
+    "question": "How long is Jun's hair as drawn in the checked picture? (medium: about shoulder length)"
+   },
+   {
+    "id": "q4",
+    "question": "Count what is drawn in the checked picture, including anything partly in view: how many doors (door leaves or door frames), how many windows, and how many archways (open passages with no door)?",
+    "report": "counts"
+   },
+   {
+    "id": "q5",
+    "options": [
+     "yes",
+     "no",
+     "unsure"
+    ],
+    "question": "Look at the kitchen arch. Is there a door leaf (a door panel) in it?"
+   },
+   {
+    "id": "q6",
+    "options": [
+     "yes",
+     "no",
+     "unsure"
+    ],
+    "question": "Look at the archway. Is there a door leaf (a door panel) in it?"
+   },
+   {
+    "id": "q7",
+    "options": [
+     "plain",
+     "wallpaper",
+     "tiles",
+     "wood_panels",
+     "brick",
+     "stone",
+     "other",
+     "unsure"
+    ],
+    "question": "What are the walls in the checked picture covered with? (plain: plain paint or plaster)"
+   }
+  ],
+  "references": [
+   {
+    "image": 1,
+    "name": "Mina"
+   },
+   {
+    "image": 2,
+    "name": "Mina (face)"
+   }
+  ]
+ },
+ "prompt": {
+  "id": "rc4_visual_facts",
+  "version": "v1"
+ },
+ "replySchema": {
+  "additionalProperties": false,
+  "properties": {
+   "answers": {
+    "items": {
+     "additionalProperties": false,
+     "properties": {
+      "archways": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "choice": {
+       "enum": [
+        "level",
+        "looking_down",
+        "top_down",
+        "looking_up",
+        "unsure",
+        "toward_camera",
+        "away_from_camera",
+        "no_leaf_visible",
+        "closed",
+        "left",
+        "right",
+        "yes",
+        "no",
+        "black",
+        "brown",
+        "blonde",
+        "light",
+        "red",
+        "other",
+        "long",
+        "medium",
+        "short",
+        "plain",
+        "wallpaper",
+        "tiles",
+        "wood_panels",
+        "brick",
+        "stone"
+       ],
+       "type": "string"
+      },
+      "doors": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "id": {
+       "type": "string"
+      },
+      "seen": {
+       "type": "string"
+      },
+      "windows": {
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "id",
+      "seen"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "answers"
+  ],
+  "type": "object"
+ }
+}

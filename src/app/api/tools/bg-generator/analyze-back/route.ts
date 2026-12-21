@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
+
+const MODEL = "gemini-3-flash-preview";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "image_analysis";
 
 interface AnalyzeBackRequest {
   frontImageBase64: string;
@@ -31,10 +36,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }
@@ -61,10 +66,10 @@ export async function POST(request: NextRequest) {
     Output ONLY the raw prompt text for the Back View. Do not include "Here is the prompt" or quotes.
   `;
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response } = await callText(TASK, {
+      geminiApiKey: customApiKey,
       params: {
-        model: "gemini-3-flash-preview",
+        model: MODEL,
         contents: {
           parts: [
             {

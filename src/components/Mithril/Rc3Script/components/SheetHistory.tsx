@@ -9,6 +9,7 @@ import type { TranslationKey } from '@/lib/i18n';
 import type { Rc3SheetDraw } from '../../services/firestore/types';
 import type { Rc3SheetRestoreErrorCode } from '../hooks/useRc3Sheets';
 import type { Rc3SheetRow } from '../utils/sheets';
+import { pageDateTime } from '../utils/pageDate';
 
 /** One message per code a restore can fail with (#1020 S7); anything else is generic. */
 const RESTORE_ERROR_KEYS: Record<string, TranslationKey> = {
@@ -20,14 +21,28 @@ const RESTORE_ERROR_KEYS: Record<string, TranslationKey> = {
  * S10: the image was drawn from a description other than the row's current one. Trimmed, as the
  * direction compares. An unknown description (null) never warns.
  */
-export function drawnFromOlderText(draw: Pick<Rc3SheetDraw, 'description'> | null, description: string): boolean {
+export function drawnFromOlderText(
+  draw: Pick<Rc3SheetDraw, 'description' | 'fromRecord'> | null,
+  description: string
+): boolean {
   if (!draw || draw.description === null) return false;
+  // C-12 review C12-R-M4: a picture drawn from the approved record was drawn from the record's words, not a card line.
+  if (drawnFromRecordVersion(draw) !== null) return false;
   return draw.description.trim() !== description.trim();
+}
+
+/**
+ * C-12 review C12-R-M4: the version of the approved record a picture was drawn from (sheets from records on), or null:
+ * drawn from its card line as before (and then the older-description check applies).
+ */
+export function drawnFromRecordVersion(draw: Pick<Rc3SheetDraw, 'fromRecord'> | null): number | null {
+  const version = draw?.fromRecord?.source?.version;
+  return typeof version === 'number' && Number.isInteger(version) ? version : null;
 }
 
 function formatDrawnAt(value: number): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '' : pageDateTime(date);
 }
 
 interface SheetHistoryProps {
@@ -87,6 +102,11 @@ export function SheetHistory({ row, name, disabled, saving, errorCode, onRestore
                     {t('rc3_sheets_history_use')}
                   </Button>
                 </div>
+                {drawnFromRecordVersion(entry) !== null && (
+                  <p className="text-xs text-ink-muted" data-testid={`sheet-entry-record-${row.id}-${entry.imageRef}`}>
+                    {interpolate(t('rc3_sheets_history_from_record'), { version: String(drawnFromRecordVersion(entry)) })}
+                  </p>
+                )}
                 {drawnFromOlderText(entry, row.description) && (
                   <p
                     className="text-xs text-status-draft"

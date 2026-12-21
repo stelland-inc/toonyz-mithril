@@ -77,6 +77,22 @@ describe("/api/rc3-step3-records", () => {
     expect(JSON.parse(String(sent(2).init.body)).reply).toEqual({ answer: undefined, record_key: null, states: null, ids: null, name: null });
   });
 
+  it("first records (CD-79): passes a start on with the project only, and never the session (it decides nothing)", async () => {
+    const forged = { "X-Mithril-Session-Id": "f".repeat(64) };
+    await call("POST", "http://localhost/api/rc3-step3-records/start", ["start"], {
+      projectId: "p1", by: "owner:u9", glossary: [{ name: "x" }], requestId: "page_abcdefgh",
+    }, forged);
+    const { url, init } = sent();
+    expect(url).toBe("http://mock-backend/api/v1/rc3-step3-records/start");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ project_id: "p1" });
+    const headers = init.headers as Record<string, string>;
+    expect(headers).toMatchObject({ "X-User-Id": "u1", "X-Internal-Secret": "test-secret" });
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain("x-mithril-session-id");
+    expect(JSON.stringify(headers)).not.toContain(SESSION_ID);
+    expect((await call("GET", "http://localhost/api/rc3-step3-records/start?projectId=p1", ["start"])).status).toBe(404);
+  });
+
   it("refuses an unknown action, and a read or write by the other method, before the backend", async () => {
     for (const [method, action] of [["POST", ["record"]], ["POST", ["toString"]], ["POST", undefined], ["GET", ["change"]], ["GET", ["a", "b"]]] as const) {
       expect((await call(method, "http://localhost/api/rc3-step3-records/x", action as string[] | undefined, method === "POST" ? {} : undefined)).status).toBe(404);

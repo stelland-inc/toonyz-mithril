@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
@@ -94,9 +95,7 @@ export async function POST(request: NextRequest) {
         responseText.substring(0, 500)
       );
       return NextResponse.json(
-        {
-          error: `Backend returned invalid JSON: ${responseText.substring(0, 500)}`,
-        },
+        unreadableBackend(responseText),
         { status: 502 }
       );
     }

@@ -16,17 +16,16 @@ import time
 from typing import Any
 
 from app.config import get_settings
-from app.core import rc3_music
+from app.core import rc3_music, rc4_story_music
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_music import ACTIVE_RC3_MUSIC_BRIEF_PROMPT as BRIEF_PROMPT
 from app.prompts.rc3_music import RESPONSE_SCHEMA
 from app.providers.llm import get_llm_provider
-from app.services import elevenlabs_music, s3
-from app.services.credits import get_text_cost
+from app.services import cost_ledger, elevenlabs_music, s3
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
-from app.workers.handlers.rc3_calls import book_rc3_cost
+from app.workers.handlers.rc3_calls import book_rc3_cost, ledger_scope
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +45,11 @@ class MusicCancelledError(Exception):
 # --- Seams the tests replace ----------------------------------------------------------
 
 
-async def _write_brief(purposes: list[str], length_sec: int, api_key: str) -> tuple[Any, Any]:
+async def _write_brief(purposes: list[str], length_sec: int, api_key: str, timed: bool = False) -> tuple[Any, Any]:
     """The Gemini call: ``(parsed reply, Usage)``. Raises on any provider error."""
     return await get_llm_provider("gemini").generate_structured(
         BRIEF_PROMPT.model,
-        BRIEF_PROMPT.render(purposes=purposes, length_sec=length_sec),
+        BRIEF_PROMPT.render(purposes=purposes, length_sec=length_sec, **({"timed": True} if timed else {})),
         RESPONSE_SCHEMA,
         api_key=api_key,
         temperature=0.7,
@@ -59,8 +58,51 @@ async def _write_brief(purposes: list[str], length_sec: int, api_key: str) -> tu
     )
 
 
-async def _compose(prompt: str, length_sec: int, api_key: str) -> bytes:
-    return await elevenlabs_music.compose(prompt, length_sec, api_key)
+async def _compose(prompt: str, length_sec: int, api_key: str, **plan: Any) -> bytes:
+    return await elevenlabs_music.compose(prompt, length_sec, api_key, **plan)
+
+
+async def _from_the_story(runs: Any, ids: tuple, run: dict[str, Any], shots: list[dict[str, Any]] | None,
+                          length_sec: int) -> tuple[dict[str, Any], str, list[str]] | None:
+    """Step 6 story audit, part 3: ``(composition plan, its line, its moods)`` of one track over the whole timeline, from
+    the approved Direction; None when the page sent no timeline or the Direction has no tensions (the brief is asked)."""
+    # Owner review 2026-12-21 (rc4_music_per_clip_enabled): one part per clip, read with the per-clip words.
+    per_clip = {"clip": True} if get_settings().rc4_music_per_clip_enabled else {}
+    ids_in_order, seconds, at = [], [], 0.0
+    for shot in shots or []:  # a timeline longer than the longest track is scored as far as the track goes
+        if at < length_sec:
+            ids_in_order.append(shot["shot_id"])
+            seconds.append(min(shot["sec"], length_sec - at))
+            at += shot["sec"]
+    if not seconds:
+        return None
+    found = rc4_story_music.pieces(
+        await runs.get_direction(*ids[:3]), run.get("script"), run.get("sceneTimelineOverrides"),
+        ids_in_order, seconds, whole=True, **per_clip)
+    if not found:
+        return None
+    parts = found[0]["parts"]
+    return (rc4_story_music.composition(found[0], length_sec, **per_clip), rc4_story_music.line(parts),
+            list(dict.fromkeys(mood for part in parts for mood in part["moods"]))[:rc3_music.MAX_MOODS])
+
+
+async def _brief(job: Any, purposes: list[str], length_sec: int, api_key: str,
+                 timed: dict[str, Any]) -> tuple[str, list[str]]:
+    """The music prompt and its moods, written by one Gemini call, which is booked."""
+    try:
+        reply, usage = await _write_brief(purposes, length_sec, api_key, **timed)
+    except Exception as exc:  # noqa: BLE001
+        raise MusicFailedError("provider_error", f"Music brief failed: {type(exc).__name__}: {exc}") from exc
+    # 12-17 (cost ledger): one record with the brief's model and usage, booked as "gemini_text" as before.
+    brief = cost_ledger.text_record(cost_ledger.CostContext.from_job(job, task="rc3_music_brief"),
+                                    provider="gemini", model=BRIEF_PROMPT.model, usage=usage, source="rc3_music")
+    with ledger_scope(brief):
+        await book_rc3_cost(job, "gemini_text", brief.cost_usd)
+    try:
+        prompt, moods = rc3_music.parse_brief(reply if isinstance(reply, str) else _as_json(reply))
+    except rc3_music.BriefError as exc:
+        raise MusicFailedError("provider_error", str(exc)) from exc
+    return prompt, moods
 
 
 # --- The job --------------------------------------------------------------------------
@@ -111,30 +153,29 @@ async def process_rc3_music(job_id: str) -> dict:
             raise MusicFailedError("invalid_request", "The run has no script scenes to score")
         length_sec = rc3_music.round_length_sec(job.rc3_music_length_sec)
 
+        timed: dict[str, Any] = {}
+        if settings.rc4_music_scene_times_enabled:
+            purposes, timed = rc3_music.timed_purposes(run["script"], length_sec), {"timed": True}
+
         await check_cancelled()
         state.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job.id, JobStatus.GENERATING)
 
-        try:
-            reply, usage = await _write_brief(purposes, length_sec, settings.gemini_api_key)
-        except Exception as exc:  # noqa: BLE001
-            raise MusicFailedError("provider_error", f"Music brief failed: {type(exc).__name__}: {exc}") from exc
-        await book_rc3_cost(
-            job,
-            "gemini_text",
-            get_text_cost(BRIEF_PROMPT.model, usage.input_tokens, usage.output_tokens),
-        )
-        try:
-            prompt, moods = rc3_music.parse_brief(reply if isinstance(reply, str) else _as_json(reply))
-        except rc3_music.BriefError as exc:
-            raise MusicFailedError("provider_error", str(exc)) from exc
+        told = (await _from_the_story(runs, ids, run, job.rc3_music_shots, length_sec)
+                if settings.rc4_story_music_enabled else None)
+        composed: dict[str, Any] = {}
+        if told is None:
+            prompt, moods = await _brief(job, purposes, length_sec, settings.gemini_api_key, timed)
+        else:
+            plan, prompt, moods = told
+            composed = {"composition_plan": plan}
         await update_track(
             {"prompt": prompt, "mood": moods, "model": rc3_music.MUSIC_MODEL_ID, "lengthSec": length_sec}
         )
 
         await check_cancelled()
         try:
-            audio = await _compose(prompt, length_sec, settings.elevenlabs_api_key)
+            audio = await _compose(prompt, length_sec, settings.elevenlabs_api_key, **composed)
         except Exception as exc:  # noqa: BLE001
             raise MusicFailedError("provider_error", f"Music generation failed: {exc}") from exc
 
@@ -144,8 +185,12 @@ async def process_rc3_music(job_id: str) -> dict:
         key = f"projects/{job.project_id}/rc3/{ids[1]}/music/{job.id}.mp3"
         url = await s3.upload_binary_object(key, audio, content_type="audio/mpeg")
 
-        cost = rc3_music.music_cost_usd(length_sec, settings.elevenlabs_music_cost_per_min)
-        await book_rc3_cost(job, "elevenlabs_music", cost)
+        made_sec = rc4_story_music.length_sec(composed["composition_plan"]) if composed else length_sec
+        cost = rc3_music.music_cost_usd(made_sec, settings.elevenlabs_music_cost_per_min)
+        with ledger_scope(cost_ledger.job_record(
+                job, provider="elevenlabs", model=rc3_music.MUSIC_MODEL_ID, task="music", cost_usd=cost,
+                estimated=True, seconds=made_sec, source="rc3_music")):
+            await book_rc3_cost(job, "elevenlabs_music", cost)
         latency_ms = int((time.monotonic() - started) * 1000)
         await update_track(
             {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { formatSpendLabel } from '@/lib/credits/format';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
@@ -14,6 +15,8 @@ const mockSubscribePlans = vi.fn();
 const mockEditSave = vi.fn();
 const mockEditReset = vi.fn();
 const mockEditKeep = vi.fn();
+const mockEditRecompile = vi.fn();
+const mockEditResync = vi.fn();
 const mockRestore = vi.fn();
 const mockEditErrors: { codes: string[]; shotId: string | null; conflict: boolean } = {
   codes: [],
@@ -53,9 +56,11 @@ vi.mock('../hooks/useRc3StoryboardOrchestrator', () => ({
     clearPendingUpdates: vi.fn(),
   }),
 }));
+const mockAcceptFacts = vi.hoisted(() => vi.fn(async () => null as string | null));
 vi.mock('../hooks/useRc3FrameOrchestrator', () => ({
   useRc3FrameOrchestrator: () => ({
     submitJob: mockSubmitFrame,
+    acceptFacts: mockAcceptFacts,
     cancelJob: vi.fn(),
     pendingCompletedUpdates: [],
     clearPendingUpdates: vi.fn(),
@@ -77,6 +82,8 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
     save: mockEditSave,
     reset: mockEditReset,
     keep: mockEditKeep,
+    recompile: mockEditRecompile,
+    resync: mockEditResync,
     pending: false,
     errorCodes: mockEditErrors.codes,
     errorShotId: mockEditErrors.shotId,
@@ -89,6 +96,15 @@ vi.mock('../hooks/useRc3StoryboardEdit', () => ({
 const mockLiveSources: { value: Record<string, unknown> | undefined } = { value: undefined };
 vi.mock('../hooks/useRc3LiveAssetSources', () => ({
   useRc3LiveAssetSources: () => mockLiveSources.value,
+}));
+
+// The keyframes' readiness; the panel and its hook have tests of their own (KeyframeStartPanel.test.tsx).
+const mockKeyframes: { readiness: Record<string, unknown> | null; options: Record<string, unknown> | null } = { readiness: null, options: null };
+vi.mock('../hooks/useRc3KeyframeStart', () => ({
+  useRc3KeyframeStart: (options: Record<string, unknown>) => {
+    mockKeyframes.options = options;
+    return { readiness: mockKeyframes.readiness, checking: false, checkFailed: false, starting: false, check: vi.fn(), start: vi.fn() };
+  },
 }));
 
 vi.mock('./VideoSection', () => ({
@@ -208,6 +224,8 @@ beforeEach(() => {
   mockSubmitFrame.mockReset().mockResolvedValue({ success: true, jobId: 'fj' });
   mockConfig.value = { sequentialKeyframes: true, neighbourRedraw: false };
   mockLiveSources.value = undefined;
+  mockKeyframes.readiness = null;
+  mockKeyframes.options = null;
   fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
   vi.stubGlobal('fetch', fetchMock);
   emitFrames = null;
@@ -260,6 +278,28 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-qa-SH2')).toBeNull();
   });
 
+  it('shows the fact check of a drawn frame beside the plan check, and accepts the picture with a reason (Slice 5)', async () => {
+    show(
+      [storyboard()],
+      [
+        frame('SH1', 0, {
+          visualQa: { media: 'keyframe', model: 'gemini-2.5-flash', level: 'ok', asked: 19, passed: 19, unsure: 0, findings: [] },
+          visualFacts: {
+            status: 'owner_review',
+            findings: [{ id: 'q4', kind: 'fact_hair_colour', severity: 'hard', seen: 'Mira has brown hair', correction: 'black hair' }],
+          },
+        }),
+        frame('SH2', 1, { visualFacts: { status: 'passed', findings: [] } }),
+      ]
+    );
+    renderSection();
+    expect(screen.getByTestId('frame-facts-SH1').dataset.status).toBe('owner_review'); // not only "19 of 19 passed"
+    expect(screen.getByTestId('frame-facts-SH2').dataset.status).toBe('passed');
+    fireEvent.change(screen.getByTestId('frame-facts-SH1-reason'), { target: { value: 'fine for this shot' } });
+    fireEvent.click(screen.getByTestId('frame-facts-SH1-accept'));
+    await waitFor(() => expect(mockAcceptFacts).toHaveBeenCalledWith('SH1', expect.any(String), 'fine for this shot'));
+  });
+
   it('says a waiting frame is drawn after the previous shot, and which shot a drawn one followed (batch 3)', () => {
     show(
       [storyboard()],
@@ -277,9 +317,153 @@ describe('StoryboardSection', () => {
 
   it('subscribes to the storyboards of the direction and shows the empty state with a Run button', () => {
     renderSection();
-    expect(mockSubscribeStoryboards).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', expect.any(Function));
+    expect(mockSubscribeStoryboards).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', expect.any(Function), expect.any(Function));
     expect(screen.getByText(t('rc3_storyboard_none'))).toBeTruthy();
     expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says it is still reading and keeps the paid button off until the storyboards are answered', () => {
+    let read: (s: Rc3Storyboard[], answered?: boolean) => void = () => {};
+    mockSubscribeStoryboards.mockImplementation((_p: string, _r: string, _d: string, cb: typeof read) => {
+      read = cb;
+      return () => {};
+    });
+    renderSection();
+    const button = screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement;
+    const stillReading = () => {
+      expect(screen.getByRole('status').textContent).toBe(t('rc3_storyboard_loading'));
+      expect(screen.queryByText(t('rc3_storyboard_none'))).toBeNull();
+      expect(button.disabled).toBe(true);
+    };
+    stillReading();
+    fireEvent.click(button);
+    expect(mockSubmitStoryboard).not.toHaveBeenCalled();
+    act(() => read([], false)); // Firestore's own empty list after 10 s without an answer
+    stillReading();
+
+    act(() => read([], true));
+    expect(screen.getByText(t('rc3_storyboard_none'))).toBeTruthy();
+    expect(screen.queryByTestId('read-state')).toBeNull();
+    expect(button.disabled).toBe(false);
+
+    act(() => read([storyboard()], true));
+    expect(screen.queryByText(t('rc3_storyboard_none'))).toBeNull();
+    expect(button.disabled).toBe(false);
+  });
+
+  it('says the storyboards cannot be read, with the paid button off, and keeps what was read before', () => {
+    let fail: (e: Error) => void = () => {};
+    mockSubscribeStoryboards.mockImplementation(
+      (_p: string, _r: string, _d: string, cb: (s: Rc3Storyboard[]) => void, onError: typeof fail) => {
+        fail = onError;
+        cb([storyboard()]);
+        return () => {};
+      }
+    );
+    renderSection();
+    act(() => fail(new Error('denied')));
+    expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+    expect(screen.getByRole('button', { name: /#1/ })).toBeTruthy();
+    expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    mockSubscribeStoryboards.mockImplementation(
+      (_p: string, _r: string, _d: string, _cb: unknown, onError: typeof fail) => {
+        onError(new Error('denied'));
+        return () => {};
+      }
+    );
+    renderSection();
+    expect(screen.getByRole('alert').textContent).toBe(t('rc3_read_failed'));
+    expect(screen.queryByText(t('rc3_storyboard_none'))).toBeNull();
+    expect((screen.getByText(t('rc3_storyboard_run')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says that making a storyboard draws no pictures, and what the text costs', () => {
+    renderSection();
+    expect(screen.getByTestId('storyboard-text-only').textContent).toBe(t('rc3_storyboard_text_only'));
+    cleanup();
+    mockConfig.value = { storyboardUsd: 0.09 };
+    renderSection();
+    expect(screen.getByTestId('storyboard-text-only').textContent).toBe(interpolate(t('rc3_storyboard_text_only_cost'), { cost: '$0.09' }));
+  });
+
+  it('offers the keyframes of a ready storyboard, and reads nothing for one that is not ready or is out of date', () => {
+    mockKeyframes.readiness = {
+      storyboardDigest: 'sd1', estimateUsd: 0.17, autoRedrawsUsd: 0, counts: { ready: 1, held: 1, drawn: 0, drawing: 0 },
+      shots: [
+        { shotId: 'SH1', order: 0, state: 'ready', reasons: [] },
+        { shotId: 'SH2', order: 1, state: 'held', reasons: [{ step: 'step3', code: 'FACT_PLACE_NOT_APPROVED', level: 'hold', subject: 'z', message: 'm' }] },
+      ],
+    };
+    show([storyboard({ factGate: { status: 'hold', held: ['SH2'], tasks: [
+      { step: 'step3', code: 'FACT_PLACE_NOT_APPROVED', level: 'hold', subject: 'z', message: 'm', shots: ['SH2'] }] } })]);
+    renderSection();
+    expect(mockKeyframes.options).toMatchObject({ projectId: 'p1', runId: 'run-1', directionId: 'dir-1', storyboardId: 'sb-12345678', enabled: true });
+    expect(screen.getByTestId('keyframes-start')).toBeTruthy();
+    expect(screen.getAllByTestId('fact-gate-task')).toHaveLength(1); // as it is now, not the stored copy as well
+    // The held shot is named so on its card, and cannot be drawn from there either.
+    expect(screen.getByTestId('frame-on-hold-SH2').textContent).toBe(t('rc3_storyboard_waiting_facts'));
+    expect((screen.getByTestId('frame-redraw-SH2') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('frame-redraw-SH1') as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+    show([storyboard({ status: 'review' })]);
+    renderSection();
+    expect(mockKeyframes.options).toMatchObject({ enabled: false });
+    expect(screen.queryByTestId('keyframe-start')).toBeNull();
+    cleanup();
+    show([storyboard({ directionDigest: 'older' })]);
+    renderSection();
+    expect(mockKeyframes.options).toMatchObject({ enabled: false });
+  });
+
+  it('a held frame says so from its own record while the readiness is not known', () => {
+    show([storyboard()], [frame('SH2', 1, { status: 'queued', waitingFor: 'facts', imageKey: null, imageUrl: null })]);
+    renderSection();
+    expect(screen.getByTestId('frame-on-hold-SH2')).toBeTruthy();
+    expect((screen.getByTestId('frame-redraw-SH2') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  describe('a storyboard held before its text was written', () => {
+    const heldBefore = (held: string[]) =>
+      storyboard({ status: 'review', storyboard: null, checkErrors: ['FACT_PLACE_NOT_APPROVED'], factGate: { status: 'hold', held, tasks: [] } });
+
+    it('writes the text for the ready shots only when the person asks, with the cost on the button', async () => {
+      mockConfig.value = { storyboardUsd: 0.09 };
+      mockSubmitStoryboard.mockResolvedValue({ success: true, jobId: 'j2' });
+      show([heldBefore(['SH2'])]);
+      renderSection();
+      const button = screen.getByTestId('storyboard-partial-run');
+      expect(button.textContent).toBe(interpolate(t('rc3_storyboard_partial_run'), { n: '1', cost: '$0.09' }));
+      expect(mockSubmitStoryboard).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(button));
+      expect(mockSubmitStoryboard).toHaveBeenCalledWith({ continueWithHeld: true });
+    });
+
+    it('is not offered when every shot is held, or while the cost is not known', () => {
+      mockConfig.value = { storyboardUsd: 0.09 };
+      show([heldBefore(['SH1', 'SH2'])]);
+      renderSection();
+      expect(screen.queryByTestId('storyboard-partial')).toBeNull();
+      cleanup();
+      mockConfig.value = null;
+      show([heldBefore(['SH2'])]);
+      renderSection();
+      expect(screen.queryByTestId('storyboard-partial')).toBeNull();
+    });
+
+    it('sends the person to the direction first when a camera choice is open there', () => {
+      mockConfig.value = { storyboardUsd: 0.09 };
+      show([heldBefore(['SH2'])]);
+      const open = { ...direction, checkErrors: ['FACT:FACT_VIEWPOINT_MISSING'] } as Rc3Direction;
+      render(
+        <LanguageProvider>
+          <StoryboardSection projectId="p1" run={run} direction={open} approver={null} />
+        </LanguageProvider>
+      );
+      expect(screen.getByTestId('storyboard-partial-step4').textContent).toBe(t('rc3_storyboard_partial_step4'));
+      expect(screen.queryByTestId('storyboard-partial-run')).toBeNull();
+    });
   });
 
   it('Run submits a storyboard job and shows the proxy error', async () => {
@@ -290,6 +474,7 @@ describe('StoryboardSection', () => {
 
     await waitFor(() => expect(screen.getByText('direction not approved')).toBeTruthy());
     expect(mockSubmitStoryboard).toHaveBeenCalledTimes(1);
+    expect(mockSubmitStoryboard).toHaveBeenCalledWith(); // never with held shots unless the person chose it
   });
 
   it('shows issues with their repair owner and check errors, and no grid', () => {
@@ -303,9 +488,33 @@ describe('StoryboardSection', () => {
     renderSection();
 
     expect(screen.getByText('ISSUE MSG')).toBeTruthy();
-    expect(screen.getByText('owner-x')).toBeTruthy();
+    // The sentence leads; codes, paths and owners are folded under "Technical details".
+    expect(screen.getByText(/ISSUE_CODE · frames\[0\] · owner-x/)).toBeTruthy();
+    expect(document.body.textContent).toContain(t('rc3_storyboard_check_errors_plain').replace('{n}', '1'));
     expect(screen.getByText('FRAME_COVERAGE_OR_ORDER')).toBeTruthy();
     expect(screen.queryByTestId('frame-SH1')).toBeNull();
+  });
+
+  it('says which shot stopped a storyboard before its text was written, and why (demo 2026-12-19)', () => {
+    const finding = (shot_id: string, code: string, level: 'error' | 'warning') => ({ shot_id, code, level });
+    show([
+      storyboard({
+        status: 'review',
+        storyboard: null,
+        checkErrors: ['STEP45_DIRECTION_DOOR_STATE'],
+        consistency: {
+          before: [finding('S01_SH03', 'STEP45_DIRECTION_EMBRACE_APART', 'warning'), finding('S03_SH01', 'STEP45_DIRECTION_DOOR_STATE', 'error')],
+          after: [],
+        },
+      }),
+    ]);
+    renderSection();
+    const list = screen.getByTestId('storyboard-held-findings');
+    expect(list.querySelectorAll('li')).toHaveLength(1);
+    expect(list.textContent).toContain(t('rc3_storyboard_held_direction_door'));
+    expect(list.textContent).toContain(t('rc3_shot_label').replace('{scene}', '3').replace('{shot}', '1'));
+    expect(document.body.textContent).toContain(t('rc3_storyboard_held_before_text'));
+    expect(document.body.textContent).not.toContain(t('rc3_storyboard_check_errors_plain').replace('{n}', '1'));
   });
 
   it('a ready storyboard with check errors draws no grid even though it has frames', () => {
@@ -360,6 +569,43 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('video-section-stub')).toBeNull();
   });
 
+  it("Phase B review M-4: a storyboard or frame CC-3 refused in the worker reads in the page's words", () => {
+    show([storyboard({ status: 'failed', storyboard: null, errorCode: 'step3_changed',
+                       error: { stage: null, message: 'raw english refusal' } })]);
+    renderSection();
+    expect(document.body.textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(screen.queryByText(/raw english refusal/)).toBeNull();
+  });
+
+  it("Phase B review M-4: a refused frame reads in the page's words; another failure keeps its own text", () => {
+    show([storyboard()], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'raw english refusal',
+                                            errorCode: 'step3_changed' }),
+                          frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'IMAGE FAILED',
+                                            errorCode: null })]);
+    renderSection();
+    expect(screen.getByTestId('frame-SH1').textContent).toContain(translate('rc3_job_refused_step3_changed', 'ko'));
+    expect(screen.getByTestId('frame-SH1').textContent).not.toContain('raw english refusal');
+    expect(screen.getByTestId('frame-SH2').textContent).toContain('IMAGE FAILED');
+  });
+
+  it('says a frame was not drawn because the picture before it tells another story', () => {
+    show([storyboard()], [frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null, error: 'raw english stop',
+                                            errorCode: 'previous_shot_wrong' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-SH2').textContent).toContain(t('rc4_frame_previous_wrong'));
+    expect(screen.getByTestId('frame-SH2').textContent).not.toContain('raw english stop');
+  });
+
+  it('says the words shown are the words sent, only where they are the approved ones', () => {
+    show([storyboard({ frameWords: 'direction' })]);
+    const { unmount } = renderSection();
+    expect(screen.getByTestId('frame-SH1').textContent).toContain(t('rc4_frame_words_sent'));
+    unmount();
+    show([storyboard()]);
+    renderSection();
+    expect(document.body.textContent).not.toContain(t('rc4_frame_words_sent'));
+  });
+
   it('a failed storyboard shows its error and no grid', () => {
     show([storyboard({ status: 'failed', storyboard: null, error: { stage: 'rc3_storyboard', message: 'schema broke' } })]);
     renderSection();
@@ -386,6 +632,55 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-scene-text-no-room-SH1')).toBeNull();
     expect(screen.getByTestId('frame-scene-text-no-room-SH2').textContent).toBe(t('rc3_scene_text_no_room'));
     expect(screen.queryByTestId('frame-scene-text-SH2')).toBeNull();
+  });
+
+  it('a keyframe held by the fact check says so in plain words and lists what it waits for (review M6)', () => {
+    const factGate = { status: 'hold', tasks: [{ step: 'step3', code: 'FACT_VIEW_MISSING', level: 'hold', subject: 'room_hall',
+      name: 'the corridor', message: 'SH2 sees room_hall from about (1.0, 2.0) m', shots: ['SH2'] }] };
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1, { status: 'failed', imageKey: null, imageUrl: null,
+      error: 'FACT_GATE_HOLD: FACT_VIEW_MISSING. Step 3: SH2 sees room_hall', factGate } as never)]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH2');
+    expect(card.textContent).toContain(t('rc3_fact_frame_held'));
+    expect(card.textContent).toContain(t('rc3_fact_view_missing'));
+    expect(card.textContent).toContain('the corridor');
+    const surface = Array.from(card.querySelectorAll('*')).filter((n) => !n.closest('details')).map((n) => n.childNodes)
+      .flatMap((nodes) => Array.from(nodes)).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');
+    expect(surface).not.toContain('FACT_');
+    expect(surface).not.toContain('room_hall');
+  });
+
+  it('a frame held for its own storyboard text offers the rewrite; one held for Step 3 does not (Slice 4)', () => {
+    mockConfig.value = { renderContract: true };
+    const held = (code: string, step: string) => ({ status: 'hold', tasks: [{ step, code, level: 'hold', subject: 'SH2',
+      message: 'm', shots: ['SH2'] }] });
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never })], [frame('SH1', 0, { status: 'failed', imageKey: null, imageUrl: null, error: 'FACT_GATE_HOLD',
+      factGate: held('FACT_VIEW_MISSING', 'step3') } as never), frame('SH2', 1, { status: 'failed', imageKey: null,
+      imageUrl: null, error: 'FACT_GATE_HOLD', factGate: held('FACT_FIRST_MOMENT', 'step5') } as never)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-recompile-held-SH1')).toBeNull();
+    fireEvent.click(screen.getByTestId('frame-recompile-held-SH2'));
+    expect(mockEditRecompile).toHaveBeenCalledWith('SH2');
+  });
+
+  it('says how many storyboard sentences the facts-first request left out, the sentences in the fold (Slice 4)', () => {
+    const renderContract = { validation: { removed: [{ code: 'RC_PROSE_NOT_IN_VIEW', sentence: 'The shelf is in the '
+      + 'background.', fact: 'the shoe shelf is not in this camera\'s view' }] } };
+    show([storyboard()], [frame('SH1', 0, { renderContract } as never), frame('SH2', 1)]);
+    renderSection();
+    const line = screen.getByTestId('frame-contract-removed-SH1');
+    expect(line.textContent).toContain(t('rc3_contract_removed_line').replace('{n}', '1'));
+    expect(line.querySelector('details')?.textContent).toContain('The shelf is in the background.');
+    expect(screen.queryByTestId('frame-contract-removed-SH2')).toBeNull();
+  });
+
+  it('says a failed drawing in plain words, never the server\'s own line', () => {
+    show([storyboard()], [frame('SH1', 0, { status: 'failed',
+      error: 'RuntimeError: Quota exceeded. Please check your API usage. (prompt length 844)' })]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH1');
+    expect(card.textContent).not.toContain('RuntimeError');
+    expect(card.textContent?.split(translate('error_provider_quota', 'ko'))).toHaveLength(2); // once
   });
 
   it('renders each shot with image, beat text, start state, instruction, sheets and missing sheets', () => {
@@ -455,6 +750,41 @@ describe('StoryboardSection', () => {
     expect(screen.queryByTestId('frame-redraw-following-SH2')).toBeNull(); // the last shot of its scene
     fireEvent.click(following);
     await waitFor(() => expect(mockSubmitFrame).toHaveBeenCalledWith('SH1', { redrawFollowing: true }));
+  });
+
+  it('a redraw button says how many pictures it draws and their cost, and counts only shots that will be drawn', () => {
+    mockConfig.value = { sequentialKeyframes: true, neighbourRedraw: false, frameUsd: 0.17 };
+    const cost = (n: number) =>
+      interpolate(t('rc3_storyboard_redraw_cost'), { n, cost: formatSpendLabel(0.17 * n, t('credit_unit')) });
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    const { unmount } = renderSection();
+    expect(screen.getByTestId('frame-redraw-SH1').textContent).toContain(cost(1));
+    expect(screen.getByTestId('frame-redraw-following-SH1').textContent).toContain(cost(2));
+    unmount();
+    // Nobody started SH2 and it has no picture: the server does not draw it, so the button does not offer it.
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-redraw-following-SH1')).toBeNull();
+    expect(screen.getByTestId('frame-SH2').textContent).toContain(t('rc3_storyboard_frame_not_started'));
+    expect(screen.getByTestId('frame-SH2').textContent).not.toContain(t('rc3_storyboard_frame_status_queued'));
+  });
+
+  it('a shot whose drawing job is gone can be drawn again, and locks neither itself nor its neighbour', () => {
+    mockConfig.value = { sequentialKeyframes: false, neighbourRedraw: true, frameUsd: 0.17 };
+    const redraw = (shotId: string) => screen.getByTestId(`frame-redraw-${shotId}`) as HTMLButtonElement;
+    const shown = [frame('SH1', 0, { status: 'drawing', jobId: 'dead' }), frame('SH2', 1)];
+    const readiness = (lostJobId?: string) => ({
+      storyboardDigest: 'sd1', estimateUsd: 0, autoRedrawsUsd: 0, counts: { ready: 0, held: 0, drawn: 2, drawing: 0 },
+      shots: [{ shotId: 'SH1', order: 0, state: 'drawn', reasons: [], lostJobId }, { shotId: 'SH2', order: 1, state: 'drawn', reasons: [] }],
+    });
+    for (const [lostJobId, locked] of [[undefined, true], ['an-earlier-job', true], ['dead', false]] as const) {
+      mockKeyframes.readiness = readiness(lostJobId);
+      show([storyboard()], shown);
+      renderSection();
+      expect([redraw('SH1').disabled, redraw('SH2').disabled]).toEqual([locked, locked]);
+      expect(screen.getByTestId('frame-SH1').textContent?.includes(t('rc3_storyboard_frame_lost'))).toBe(!locked);
+      cleanup();
+    }
   });
 
   it('offers redraw-in-order only where the server draws frames in order (R-1)', () => {
@@ -545,61 +875,23 @@ describe('StoryboardSection', () => {
         </LanguageProvider>
       );
     const approved = (shotId: string) => frame(shotId, shotId === 'SH1' ? 0 : 1, { approval: approvalFor(`key-${shotId}`) });
-    const completingLabel = interpolate(t('rc3_approve_and_build_plan'), { cap: '7.5' });
 
-    it('the completing frame says it builds the plan with the cap, approves, then starts the plan', async () => {
+    it('the completing frame keeps the plain label, approves, and sends no plan request (handoff 4.9)', async () => {
       show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
       renderWithCap(7.5);
 
-      fireEvent.click(screen.getByText(completingLabel));
+      expect(screen.queryByText(interpolate(t('rc3_approve_and_build_plan'), { cap: '7.5' }))).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0][0]).toBe('/api/rc3-video-request/orchestrator/submit');
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-        projectId: 'p1',
-        runId: 'run-1',
-        directionId: 'dir-1',
-        storyboardId: 'sb-12345678',
-        budgetUsd: 7.5,
-        auto: { trigger: 'storyboard_approval' },
-      });
+      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mockSubmitFrame).not.toHaveBeenCalled();
     });
 
-    it('a frame that does not complete the storyboard keeps the plain label and starts nothing', async () => {
+    it('a frame that does not complete the storyboard starts nothing either', async () => {
       show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
       renderWithCap(7.5);
-
-      expect(screen.queryByText(completingLabel)).toBeNull();
       fireEvent.click(screen.getAllByText(t('rc3_storyboard_frame_approve'))[0]);
-
-      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('a current plan already on the storyboard keeps the plain label and starts nothing (#1026 S10)', async () => {
-      mockSubscribePlans.mockImplementation(
-        (_p: string, _r: string, _d: string, _s: string, cb: (plans: unknown[]) => void) => {
-          cb([{ id: 'plan', status: 'ready', storyboardDigest: 'older', framePrompts: { SH1: 'x', SH2: 'x' } }]);
-          return () => {};
-        }
-      );
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-
-      expect(screen.queryByText(completingLabel)).toBeNull();
-      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
-
-      await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('a run without a cap keeps the plain label and starts nothing', async () => {
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(null);
-
-      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
-
       await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -609,38 +901,9 @@ describe('StoryboardSection', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
       renderWithCap(7.5);
-
-      fireEvent.click(screen.getByText(completingLabel));
-
+      fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
       await screen.findByText(t('rc3_storyboard_approve_failed'));
       expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('shows the failure line on a refusal and none for already_started; approval kept', async () => {
-      fetchMock.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: 'Every frame must be approved', code: 'storyboard_not_approved' }) });
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-      fireEvent.click(screen.getByText(completingLabel));
-      const msg = await screen.findByRole('alert');
-      expect(msg.textContent).toContain('Every frame must be approved');
-      expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1);
-      cleanup();
-
-      fetchMock.mockReset().mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'already_started' }) });
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-      fireEvent.click(screen.getByText(completingLabel));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
-
-    it('never submits a frame or a clip', async () => {
-      show([storyboard()], [approved('SH1'), frame('SH2', 1)]);
-      renderWithCap(7.5);
-      fireEvent.click(screen.getByText(completingLabel));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(mockSubmitFrame).not.toHaveBeenCalled();
-      expect(fetchMock.mock.calls.every(([url]) => String(url).includes('rc3-video-request'))).toBe(true);
     });
 
     it('says who approved the direction when the storyboard was auto-started', () => {
@@ -794,6 +1057,24 @@ describe('StoryboardSection frame editing (#997)', () => {
     await waitFor(() => expect(screen.queryByText(t('rc3_storyboard_edit_save'))).toBeNull());
   });
 
+  it("shows what happens during the shot and saves only the part that was changed, where the card has the Direction's words", async () => {
+    const shots = (direction.direction as { shots: object[] }).shots;
+    const moving = { ...direction, direction: { shots: [{ ...shots[0], exit_state: 'SHE SITS', camera_movement: 'STILL',
+      acting: [{ actor_ref: 'P1', beat_id: 'B1', instruction: 'GRIPS' }, { actor_ref: 'P1', beat_id: 'B1', instruction: 'LOOKS' }] }, shots[1]] } } as unknown as Rc3Direction;
+    show([editable({ frameWords: 'direction' })], [frame('SH1', 0), frame('SH2', 1)]);
+    render(
+      <LanguageProvider>
+        <StoryboardSection projectId="p1" run={run} direction={moving} approver={{ id: 'u1', name: 'PD Kim' }} />
+      </LanguageProvider>
+    );
+    expect(screen.getByTestId('movement-SH1').textContent).toContain('GRIPS');
+    expect(screen.queryByTestId('movement-SH2')).toBeNull();
+    fireEvent.click(editButtonOf('SH1') as HTMLElement);
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${t('rc4_frame_movement_acting')} 1`)), { target: { value: 'REACHES' } });
+    fireEvent.click(screen.getByText(t('rc3_storyboard_edit_save')));
+    await waitFor(() => expect(mockEditSave).toHaveBeenCalledWith('SH1', { acting: ['REACHES', 'LOOKS'] }, undefined));
+  });
+
   it('shows the check codes under the frame and the conflict notice', () => {
     mockEditErrors.codes = ['empty_text', 'SOME_CHECK_CODE'];
     mockEditErrors.shotId = 'SH1';
@@ -806,6 +1087,18 @@ describe('StoryboardSection frame editing (#997)', () => {
     expect(within(card).getByText('SOME_CHECK_CODE')).toBeTruthy();
     expect(within(screen.getByTestId('frame-SH2')).queryByRole('alert')).toBeNull();
     expect(screen.getByText(t('rc3_storyboard_edit_conflict'))).toBeTruthy();
+  });
+
+  it('says a refused rewrite or keep in plain words, never as a code (Slice 4)', () => {
+    mockEditErrors.codes = ['recompile_needed', 'recompile_off', 'recompile_unavailable'];
+    mockEditErrors.shotId = 'SH1';
+    show([editable()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    const card = screen.getByTestId('frame-SH1');
+    for (const code of ['recompile_needed', 'recompile_off', 'recompile_unavailable'] as const) {
+      expect(within(card).getByText(t(`rc3_storyboard_edit_error_${code}`))).toBeTruthy();
+      expect(within(card).queryByText(code)).toBeNull();
+    }
   });
 
   it('shows the edited badge, original and reset only for a frame that differs from the model copy', () => {
@@ -875,6 +1168,59 @@ describe('StoryboardSection frame editing (#997)', () => {
     const two = screen.getByTestId('frame-SH2');
     expect(within(two).getByText(t('rc3_storyboard_frame_approve'))).toBeTruthy();
     expect(within(two).queryByText(t('rc3_storyboard_edit_older_text'))).toBeNull();
+  });
+
+  describe('which image is approved (#1104)', () => {
+    const hist = (key: string, at: string) => ({ imageKey: key, imageUrl: `https://cdn/${key}.png`, drawnAt: at, prompt: 'START ONE\n\nINSTRUCTION ONE' });
+    const fill = (template: string, v: Record<string, string | number>) =>
+      Object.entries(v).reduce((acc, [k, x]) => acc.replace(`{${k}}`, String(x)), template);
+
+    it('R12: a frame redrawn after approval names both images and marks the approved row, muted', () => {
+      show(
+        [editable()],
+        [
+          frame('SH1', 0, {
+            imageKey: 'k3',
+            drawnAt: '2026-01-03T00:00:00Z',
+            history: [hist('k2', '2026-01-02T00:00:00Z'), hist('k1', '2026-01-01T00:00:00Z')],
+            approval: approvalFor('k2'),
+          } as Partial<Rc3Frame>),
+          frame('SH2', 1),
+        ]
+      );
+      renderSection();
+
+      const one = screen.getByTestId('frame-SH1');
+      const box = within(one).getByTestId('frame-approved-earlier-SH1');
+      expect(box.textContent).toContain(fill(t('rc3_image_tag'), { n: 2 }));
+      expect(box.textContent).toContain(fill(t('rc3_image_tag'), { n: 3 }));
+      expect(box.textContent).toContain(t('rc3_image_approve_to_use'));
+      expect(within(one).queryByText(t('rc3_storyboard_edit_approved_earlier'))).toBeNull();
+      const mark = within(one).getByTestId('frame-approved-SH1-k2');
+      expect(mark.textContent).toBe(t('rc3_frame_history_approved'));
+      expect(mark.className).toContain('text-ink-subtle');
+      expect(within(one).queryByTestId('frame-approved-SH1-k1')).toBeNull();
+    });
+
+    it('R13: the same image under older text shows the muted approved line and the older-text sentence', () => {
+      show(
+        [editable()],
+        [
+          frame('SH1', 0, {
+            drawnAt: '2026-01-01T00:00:00Z',
+            prompt: 'OLD START\n\nINSTRUCTION ONE',
+            approval: approvalFor('key-SH1'),
+          } as Partial<Rc3Frame>),
+          frame('SH2', 1),
+        ]
+      );
+      renderSection();
+
+      const one = screen.getByTestId('frame-SH1');
+      expect(within(one).getByTestId('frame-approved-muted-SH1').textContent).toContain(fill(t('rc3_image_tag'), { n: 1 }));
+      expect(within(one).getByText(t('rc3_storyboard_edit_older_text'))).toBeTruthy();
+      expect(within(one).queryByTestId('frame-approved-earlier-SH1')).toBeNull();
+    });
   });
 
   it('shows "approved an earlier version" when the approval no longer counts, and keeps the other frame approved', () => {
@@ -1058,6 +1404,55 @@ describe('per-shot notes (#1027)', () => {
     expect(mockEditKeep).toHaveBeenCalledWith('SH1');
   });
 
+  it('offers Rewrite from the Direction beside Keep only where the server runs the render contract (Slice 4, S4-5)', () => {
+    mockConfig.value = { renderContract: true };
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned() })],
+      [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('frame-recompile-SH1'));
+    expect(mockEditRecompile).toHaveBeenCalledWith('SH1');
+    expect(screen.getByTestId('frame-recompile-SH1').textContent).toBe(t('rc3_storyboard_recompile'));
+  });
+
+  it('lists nothing and reads nothing about out-of-date parts while fact synchronisation is off (Slice 6)', async () => {
+    mockConfig.value = { renderContract: true };
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('storyboard-fact-sync')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rc4-fact-sync'))).toBe(false);
+  });
+
+  it('with fact synchronisation on, lists an out-of-date frame and checks its words again for free (Slice 6)', async () => {
+    mockConfig.value = { factSync: true };
+    const report = {
+      status: 'stale',
+      direction: { layer: 'direction', id: 'direction', status: 'current', causes: [], offers: [] },
+      frames: [{ layer: 'frame', id: 'SH1', status: 'stale', causes: [{ kind: 'outfit', subject: 'chr_a' }],
+        offers: [{ action: 'recompile_frame', paid: false }, { action: 'rewrite_storyboard', paid: true }] }],
+      keyframes: [], clips: [], cuts: [],
+    };
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/rc4-fact-sync')
+        ? { ok: true, status: 200, json: async () => report }
+        : { ok: true, status: 200, json: async () => ({ jobId: 'pj' }) });
+    mockEditResync.mockResolvedValue({ success: true, storyboardDigest: 'x' });
+    show([storyboard()], [frame('SH1', 0)]);
+    renderSection();
+    const button = await screen.findByTestId('storyboard-fact-sync-resync-SH1');
+    const asked = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/api/rc4-fact-sync'));
+    expect(String(asked?.[0])).toBe('/api/rc4-fact-sync?projectId=p1&runId=run-1&directionId=dir-1&storyboardId=sb-12345678');
+    fireEvent.click(button);
+    await waitFor(() => expect(mockEditResync).toHaveBeenCalledWith('SH1'));
+  });
+
+  it('offers no rewrite without the render contract, even with the fact check', () => {
+    mockConfig.value = { renderContract: false };
+    show([storyboard({ providerProfile: { reference_limit: 3 } as never, shotDirections: pinned(),
+      factGate: { status: 'pass', held: [], tasks: [] } } as never)], [frame('SH1', 0)]);
+    renderSection();
+    expect(screen.queryByTestId('frame-recompile-SH1')).toBeNull();
+  });
+
   it('shows no note for a storyboard without shotDirections', () => {
     show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
     renderSection();
@@ -1087,5 +1482,175 @@ describe('per-shot notes (#1027)', () => {
     renderSection();
 
     expect(screen.queryByTestId('storyboard-carry-line')).toBeNull();
+  });
+});
+
+describe('StoryboardSection, E-04c later-screen marks', () => {
+  const changed = { refused: null, directionPackage: { status: 'changed', changed: ['chr_1'], ids: ['C_MIRA'], reason: null, more: 0 } };
+  const overridden = { status: 'STOP', auto: false, override: { at: {}, reason: 'Mira is only seen from behind', ids: ['C_MIRA'] } };
+  const renderWith = (dir: Rc3Direction) =>
+    render(
+      <LanguageProvider>
+        <StoryboardSection projectId="p1" run={run} direction={dir} approver={{ id: 'u1', name: 'PD Kim' }} />
+      </LanguageProvider>
+    );
+
+  it('marks a storyboard whose characters changed since its direction, and the direction started past the check', () => {
+    mockConfig.value = { step3Planning: true };
+    show([storyboard({ step3Planning: changed } as Partial<Rc3Storyboard>)]);
+    renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);
+    expect(screen.getByTestId('step3-storyboard-mark')).toBeTruthy();
+    expect(screen.getByTestId('step3-storyboard-mark-names').textContent).toContain('Mira');
+    expect(screen.getByTestId('step3-direction-mark-reason').textContent).toBe('Mira is only seen from behind');
+    expect(screen.queryByText(/C_MIRA|chr_1/)).toBeNull();
+  });
+
+  it('marks the direction even before any storyboard exists', () => {
+    mockConfig.value = { step3Planning: true };
+    show([]);
+    renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);
+    expect(screen.getByTestId('step3-direction-mark')).toBeTruthy();
+    expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+  });
+
+  it('says quietly that the characters could not be checked when the comparison failed', () => {
+    mockConfig.value = { step3Planning: true };
+    show([storyboard({ step3Planning: { refused: null, directionPackage: { status: 'unknown', reason: 'READ_FAILED' } } } as Partial<Rc3Storyboard>)]);
+    renderWith(direction);
+    expect(screen.getByTestId('step3-storyboard-unchecked').textContent).toBe(t('rc3_step3_mark_unchecked'));
+    expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+  });
+
+  it('marks nothing with the switch off, or for a current or unknown comparison', () => {
+    show([storyboard({ step3Planning: changed } as Partial<Rc3Storyboard>)]);
+    renderWith({ ...direction, step3Gate: overridden } as Rc3Direction);
+    expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+    expect(screen.queryByTestId('step3-direction-mark')).toBeNull();
+    cleanup();
+    mockConfig.value = { step3Planning: true };
+    for (const status of ['current', 'unknown']) {
+      show([storyboard({ step3Planning: { directionPackage: { status, ids: ['C_MIRA'] } } } as Partial<Rc3Storyboard>)]);
+      renderWith(direction);
+      expect(screen.queryByTestId('step3-storyboard-mark')).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe('StoryboardSection: reasons the director accepts (#1120)', () => {
+  const REASONS = '/api/rc3-approvals/frames/reasons';
+  const APPROVE = '/api/rc3-approvals/frames';
+  const crowd = { code: 'VISUAL_QA_HARD_FINDING', detail: 'q1 crowd: seen 10', source: 'visualQa', kind: 'crowd' };
+  const swing = { code: 'DOOR_SWING_UNKNOWN', detail: 'DOOR_SWING_UNKNOWN', source: 'envTrace' };
+  const shot = (shotId: string, ...reasons: (typeof crowd | typeof swing)[]) => ({
+    shotId,
+    imageKey: `key-${shotId}`,
+    status: reasons.length ? 'review' : 'passed',
+    reasons,
+    acknowledged: [],
+  });
+  const approvedFrame = (shotId: string, order: number) => frame(shotId, order, { approval: approvalFor(`key-${shotId}`) });
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+
+  /** The server: what it says about each shot, and what an approval answers. */
+  const serve = (shots: ReturnType<typeof shot>[], approve: unknown = ok({ frames: [] })) => {
+    fetchMock.mockImplementation(async (url: string) => (url === REASONS ? ok({ frames: shots }) : approve));
+  };
+  const sentApprovals = () =>
+    fetchMock.mock.calls.filter(([url]) => url === APPROVE).map(([, init]) => JSON.parse(init.body));
+  const card = (shotId: string) => within(document.querySelector(`[data-frame-card="${shotId}"]`) as HTMLElement);
+
+  beforeEach(() => {
+    mockConfig.value = { keyframeWarn: true };
+  });
+
+  it('lists the sentences with Redraw and Approve anyway, and sends the shown codes as seen (R12)', async () => {
+    serve([shot('SH1', crowd), shot('SH2')]);
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    await waitFor(() => expect(card('SH1').getByText(t('rc3_frame_reason_crowd'))).toBeTruthy());
+    expect(card('SH1').getByTestId('frame-redraw-SH1')).toBeTruthy();
+    expect(card('SH2').getByText(t('rc3_storyboard_frame_approve'))).toBeTruthy();
+    fireEvent.click(card('SH1').getByText(t('rc3_frame_approve_anyway')));
+
+    await waitFor(() => expect(sentApprovals()).toHaveLength(1));
+    expect(sentApprovals()[0]).toEqual({
+      projectId: 'p1',
+      runId: 'run-1',
+      directionId: 'dir-1',
+      storyboardId: 'sb-12345678',
+      approverName: 'PD Kim',
+      frames: [{ shotId: 'SH1', imageKey: 'key-SH1', seen: ['VISUAL_QA_HARD_FINDING'] }],
+    });
+    expect(mockMarkFrameApproved).not.toHaveBeenCalled();
+  });
+
+  it('shows what the check found since, and marks nothing approved (R13)', async () => {
+    serve([shot('SH1', crowd), shot('SH2')], {
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'reasons_changed', frames: [{ shotId: 'SH1', reasons: [crowd, swing] }] }),
+    });
+    show([storyboard()], [frame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    await waitFor(() => expect(card('SH1').getByText(t('rc3_frame_approve_anyway'))).toBeTruthy());
+    fireEvent.click(card('SH1').getByText(t('rc3_frame_approve_anyway')));
+
+    await waitFor(() => expect(card('SH1').getByText(t('rc3_frame_reasons_changed'))).toBeTruthy());
+    expect(card('SH1').getByText(t('rc3_frame_reason_door_swing'))).toBeTruthy();
+    expect(card('SH1').getByText(t('rc3_frame_approve_anyway'))).toBeTruthy();
+    expect(mockMarkFrameApproved).not.toHaveBeenCalled();
+  });
+
+  it('marks approved frames with unaccepted reasons, and accepts them all in one call (R14)', async () => {
+    serve([shot('SH1', crowd), shot('SH2', swing)]);
+    show([storyboard()], [approvedFrame('SH1', 0), approvedFrame('SH2', 1)]);
+    renderSection();
+
+    const banner = await screen.findByTestId('frames-need-look');
+    expect(within(banner).getByText(interpolate(t('rc3_frames_need_look_banner'), { n: '2' }))).toBeTruthy();
+    expect(card('SH1').getByText(t('rc3_frame_needs_look'))).toBeTruthy();
+    expect(screen.queryByText(t('rc3_storyboard_approved'))).toBeNull();
+    fireEvent.click(within(banner).getByText(t('rc3_frames_use_anyway')));
+
+    await waitFor(() => expect(screen.queryByTestId('frames-need-look')).toBeNull());
+    expect(sentApprovals()).toHaveLength(1);
+    expect(sentApprovals()[0].frames.map((f: { shotId: string }) => f.shotId)).toEqual(['SH1', 'SH2']);
+    expect(screen.getByText(t('rc3_storyboard_approved'))).toBeTruthy();
+  });
+
+  it('starts no plan while another frame still has a reason', async () => {
+    serve([shot('SH1', crowd), shot('SH2')]);
+    show([storyboard()], [approvedFrame('SH1', 0), frame('SH2', 1)]);
+    render(
+      <LanguageProvider>
+        <StoryboardSection
+          projectId="p1"
+          run={{ ...run, lastBudgetUsd: 7.5 } as Rc3Run}
+          direction={direction}
+          approver={{ id: 'u1', name: 'PD Kim' }}
+        />
+      </LanguageProvider>
+    );
+
+    await screen.findByTestId('frames-need-look');
+    fireEvent.click(card('SH2').getByText(t('rc3_storyboard_frame_approve')));
+
+    await waitFor(() => expect(sentApprovals()).toHaveLength(1));
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/rc3-video-request/orchestrator/submit');
+  });
+
+  it('switch off: no reasons are read and approving writes from the browser as before (R17)', async () => {
+    mockConfig.value = {};
+    show([storyboard()], [approvedFrame('SH1', 0), frame('SH2', 1)]);
+    renderSection();
+
+    fireEvent.click(screen.getByText(t('rc3_storyboard_frame_approve')));
+
+    await waitFor(() => expect(mockMarkFrameApproved).toHaveBeenCalledTimes(1));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('frames-need-look')).toBeNull();
   });
 });

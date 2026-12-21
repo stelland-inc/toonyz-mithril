@@ -138,8 +138,8 @@ function TopBar({ t, search, nav, onCreate }: { t: Translate; search?: SearchCon
           {search && <SearchBox t={t} {...search} />}
           <Button size="sm" onClick={onCreate} className="group h-9 shrink-0 whitespace-nowrap px-3 shadow-glow sm:px-4">
             <Plus className="transition-transform duration-300 ease-out-expo group-hover:rotate-90" />
-            {/* Label stays English everywhere (product request); on phones it is the icon's name. */}
-            <span className="sr-only sm:not-sr-only">New Project</span>
+            {/* On phones the label is the icon's name. */}
+            <span className="sr-only sm:not-sr-only">{t('newproj_title')}</span>
           </Button>
           <ExpertSwitch checked={expert} onChange={setExpert} label={t('mithril_app_expert_mode')} className="hidden shrink-0 whitespace-nowrap 2xl:inline-flex" />
           <AccountMenu labels={{ menu: t('mithril_home_account_menu'), signedInAs: t('mithril_home_signed_in_as'), logout: t('logout') }}>

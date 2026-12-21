@@ -14,6 +14,7 @@ import {
   runBriefPurpose,
   startingPurpose,
 } from './brief';
+import { getProjectStylePrompt, GUIDED_STYLES } from '../../Studio/styleConfig';
 
 const example = JSON.parse(
   readFileSync(
@@ -21,6 +22,27 @@ const example = JSON.parse(
     'utf-8'
   )
 );
+
+describe('the style chosen for the project (G7)', () => {
+  const pack = getProjectStylePrompt({ styleId: Object.keys(GUIDED_STYLES)[1] });
+  const styleOf = (style: string, projectStyle?: string) => buildBrief({ ...DEFAULT_BRIEF_FORM, style }, { projectStyle }).style;
+
+  it('is the brief style while the producer typed none, and never over what they typed', () => {
+    expect(pack).not.toBe('');
+    expect(styleOf(DEFAULT_BRIEF_FORM.style, pack)).toBe(pack);
+    expect(styleOf(' ', pack)).toBe(pack);
+    expect(styleOf('charcoal sketch', pack)).toBe('charcoal sketch');
+  });
+
+  it('follows the project when an earlier run carried another of the app styles', () => {
+    expect(styleOf(getProjectStylePrompt({ styleId: Object.keys(GUIDED_STYLES)[2] }), pack)).toBe(pack);
+  });
+
+  it('is as before for a project that chose none', () => {
+    expect(styleOf(DEFAULT_BRIEF_FORM.style, '')).toBe(DEFAULT_BRIEF_FORM.style);
+    expect(styleOf('charcoal sketch')).toBe('charcoal sketch');
+  });
+});
 
 describe('buildBrief', () => {
   it('has every field of the package example, plus production_conditions', () => {
@@ -198,5 +220,16 @@ describe("audit N1: the purpose the brief starts with", () => {
     for (const type of ["webnovel-trailer-rc3", "text-to-video-rc3", undefined] as const) {
       expect(startingPurpose(type, null)).toBe(defaultPurposeFor(type));
     }
+  });
+});
+
+// #1156: the drawing style set on the Sheets step is the brief's style.
+describe('buildBrief art style', () => {
+  it('takes the saved drawing style over the form style', () => {
+    expect(buildBrief(DEFAULT_BRIEF_FORM, { artStyle: ' INK ' }).style).toBe('INK');
+  });
+
+  it.each([undefined, null, '', '   '])('keeps the form style when the drawing style is %j', (artStyle) => {
+    expect(buildBrief({ ...DEFAULT_BRIEF_FORM, style: 'OLD' }, { artStyle }).style).toBe('OLD');
   });
 });

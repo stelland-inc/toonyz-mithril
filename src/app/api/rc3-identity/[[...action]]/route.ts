@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../rc3-script/orchestrator/rc3Session";
 
@@ -32,7 +33,7 @@ async function relay(response: Response) {
     data = JSON.parse(text);
   } catch (error) {
     Sentry.captureException(error);
-    return NextResponse.json({ error: `Backend returned invalid JSON: ${text.substring(0, 200)}` }, { status: 502 });
+    return NextResponse.json(unreadableBackend(text), { status: 502 });
   }
   if (!response.ok) {
     const detail = data.detail;
@@ -51,6 +52,9 @@ export async function GET(request: NextRequest) {
     const gate = await requireRc3Session();
     if ("response" in gate) return gate.response;
     const query = new URLSearchParams({ project_id: request.nextUrl.searchParams.get("projectId") || "" });
+    // CC-12: the run whose approved records name each variant's base (only the page with the age switch sends it)
+    const runId = request.nextUrl.searchParams.get("runId");
+    if (runId) query.set("run_id", runId);
     return relay(await fetch(`${ORCHESTRATOR_URL}/api/v1/rc3-identity?${query}`, { headers: headers(gate.session) }));
   } catch (error) {
     Sentry.captureException(error);

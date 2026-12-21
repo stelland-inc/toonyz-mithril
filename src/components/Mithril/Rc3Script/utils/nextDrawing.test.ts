@@ -193,6 +193,27 @@ describe('#1071: the next drawing edits the current picture, and carries the sty
     expect(rc3NextDrawing(row({ kind: 'item' }), on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: NEW });
   });
 
+  it('#1097 D12: both sides of the edit are the English copies, and an old record falls back to its description', () => {
+    const current = row({
+      description: NEW, descriptionEn: 'a white hanbok (en)', descriptionEnBasis: NEW,
+      currentDraw: drawn({ descriptionEn: 'a black coat (en)' }),
+    });
+    expect(rc3NextDrawing(current, on()).edit).toEqual({ baseUrl: BASE, before: 'a black coat (en)', after: 'a white hanbok (en)' });
+    // The picture was drawn before copies existed: its description stands in.
+    const old = row({ description: NEW, descriptionEn: 'a white hanbok (en)', descriptionEnBasis: NEW });
+    expect(rc3NextDrawing(old, on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: 'a white hanbok (en)' });
+    // An outdated copy is never the "after".
+    const stale = row({ description: NEW, descriptionEn: 'x', descriptionEnBasis: 'something else' });
+    expect(rc3NextDrawing(stale, on()).edit).toEqual({ baseUrl: BASE, before: OLD, after: NEW });
+  });
+
+  it('#1097 D12: the same description is no change, even when only one side has an English copy', () => {
+    const same = row({
+      description: OLD, descriptionEn: 'a black coat (en)', descriptionEnBasis: OLD, currentDraw: drawn(),
+    });
+    expect(rc3NextDrawing(same, on()).edit).toBeNull();
+  });
+
   it('changed instructions: an edit from the drawn prompt to the one sent now, whatever the description', () => {
     expect(rc3NextDrawing(typed('NEW PROMPT.', 'OLD PROMPT.'), on()).edit).toEqual({
       baseUrl: BASE, before: 'OLD PROMPT.', after: `NEW PROMPT. Style: ${STYLE}`,
@@ -270,5 +291,26 @@ describe('#1071: the next drawing edits the current picture, and carries the sty
       const next = rc3NextDrawing(row(), on({ editRedraw }));
       expect(next).toMatchObject({ edit: null, styleSentence: null, prompt: PLAIN, promptText: PLAIN });
     }
+  });
+});
+
+describe('CC-12: with the server age switch the base is the record, never inheritsFrom', () => {
+  const bases = (faceUrl: string | null) => ({
+    C_MINA_CHILD: { baseId: 'C_MINA', recordKey: 'chr_m', stateKey: 'kid', baseState: 'adult',
+                    sharedAnchors: ['eyes', 'skin', 'face', 'hairColour'], faceUrl },
+  });
+
+  it("anchors on the record's base face", () => {
+    const next = rc3NextDrawing(child(), ctx({ ...valid, records: {}, variantBases: bases(FACE) }));
+    expect(next.anchor?.imageUrl).toBe(FACE);
+    expect(next.identity).toEqual({ status: 'used' });
+  });
+
+  it("is 'unavailable' when the record's base has no approved face, and 'none' when the ID is no variant", () => {
+    const noFace = rc3NextDrawing(child(), ctx({ ...valid, variantBases: bases(null) }));
+    expect(noFace.anchor).toBeNull();
+    expect(noFace.identity).toEqual({ status: 'unavailable', baseId: 'C_MINA', baseName: 'Mina' });
+    // inheritsFrom links C_MINA_CHILD, but the record does not: no anchor and no link
+    expect(rc3NextDrawing(child(), ctx({ ...valid, variantBases: {} })).identity).toEqual({ status: 'none' });
   });
 });

@@ -28,6 +28,13 @@ const MALE_CUE = new RegExp(
     `|(?<![${HANGUL}])그(?:는|가|의|를|에게|도|만|와|로)(?![${HANGUL}])`,
 );
 
+// #1122 D7: the English cues of the backend twin, read only in a quote with no Hangul: an English novel has no other.
+const SHE_EN = /\b(?:she|her|hers|herself)\b/i;
+const FEMALE_CUE_EN = /\b(?:she|her|hers|herself|lady|princess|queen)\b/i;
+const FEMALE_TITLE_EN = /\b(?:Ms|Mrs|Miss)\b/;
+const MALE_CUE_EN = /\b(?:he|him|his|himself|lord|prince|king)\b/i;
+const MALE_TITLE_EN = /\bMr\b/;
+
 /**
  * True when `evidence` itself holds a cue for `gender`. A first-person pronoun (나는) or a
  * neutral job title (검사님, 박사) is not a cue. 그녀 outranks 그: a quote holding 그녀 is
@@ -38,9 +45,10 @@ export function hasGenderCue(evidence: string | null | undefined, gender: string
   if (gender !== 'female' && gender !== 'male') return false;
   const quote = (evidence ?? '').trim();
   if (!quote) return false;
-  const female = FEMALE_CUE.test(quote);
-  const male = MALE_CUE.test(quote);
-  if (gender === 'female') return female && (!male || SHE.test(quote));
+  const english = !new RegExp(`[${HANGUL}]`).test(quote);
+  const female = english ? FEMALE_CUE_EN.test(quote) || FEMALE_TITLE_EN.test(quote) : FEMALE_CUE.test(quote);
+  const male = english ? MALE_CUE_EN.test(quote) || MALE_TITLE_EN.test(quote) : MALE_CUE.test(quote);
+  if (gender === 'female') return female && (!male || (english ? SHE_EN : SHE).test(quote));
   return male && !female;
 }
 

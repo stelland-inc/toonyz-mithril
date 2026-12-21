@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
 import { autoField, submitError } from "../../../rc3-script/orchestrator/autoStart";
+import { step3OverrideField } from "../step3Override";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -15,6 +17,8 @@ interface Rc3DirectionSubmitRequest {
   runId: string;
   // Set when the page starts this right after the script approval (#1023).
   auto?: { trigger: string };
+  // E-04b (S3-110): a manual start past the character approval check, with a written reason.
+  step3Override?: { reason: string; ids: string[] };
 }
 
 export async function POST(request: NextRequest) {
@@ -38,6 +42,7 @@ export async function POST(request: NextRequest) {
         project_id: body.projectId,
         run_id: body.runId,
         auto: autoField(body.auto),
+        step3_override: step3OverrideField(body.step3Override),
       }),
     });
 
@@ -49,7 +54,7 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       Sentry.captureException(error);
       return NextResponse.json(
-        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        unreadableBackend(responseText),
         { status: 502 }
       );
     }
@@ -62,6 +67,8 @@ export async function POST(request: NextRequest) {
       jobId: data.job_id,
       status: data.status,
       createdAt: data.created_at,
+      // E-04b: present only when the approval check ran and found characters not approved yet.
+      ...(data.step3_gate && typeof data.step3_gate === "object" ? { step3Gate: data.step3_gate } : {}),
     });
   } catch (error) {
     Sentry.captureException(error);

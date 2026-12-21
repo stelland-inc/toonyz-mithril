@@ -6,7 +6,8 @@
  * runtime call, so an API route that no existing test exercises is still
  * covered:
  *
- *  1. Every `callGeminiText` / `callGeminiImage` call in `src/app/api/` passes
+ *  1. Every `callGeminiText` / `callGeminiImage` call in `src/app/api/` (and, since the 12-17 OpenAI migration,
+ *     every `callText` / `callImage` call through the provider routers) passes
  *     `meta.promptVersion`, and its value derives from a `PromptTemplate`
  *     (`<template>.version`) rather than a hardcoded string. A literal
  *     satisfies "key present" but not "version names the prompt text it was
@@ -32,8 +33,16 @@ import ts from 'typescript';
 
 const API_DIR = path.join(__dirname, '..', '..', '..', '..', 'app', 'api');
 
-/** Wrapper functions in `src/lib/ai/gemini.ts` that accept a `meta` option. */
-const GUARDED_CALLEES = new Set(['callGeminiText', 'callGeminiImage']);
+/**
+ * Wrapper functions that accept a `meta` option, with the position of their options argument: the Gemini wrappers in
+ * `src/lib/ai/gemini.ts` take it first, the provider routers (`textRouter.ts`, `imageRouter.ts`) after the task id.
+ */
+const GUARDED_CALLEES = new Map<string, number>([
+  ['callGeminiText', 0],
+  ['callGeminiImage', 0],
+  ['callText', 1],
+  ['callImage', 1],
+]);
 
 /**
  * Routes that take `prompt` straight from the request body and pass it
@@ -70,13 +79,18 @@ const PENDING_MIGRATION: ReadonlySet<string> = new Set([]);
  * Unversioned *and* unlogged. Closing criterion of #719 is that this set
  * reaches empty; the guard exists so it cannot grow in the meantime.
  */
-const BYPASSING_ROUTES: ReadonlySet<string> = new Set([
+const BYPASSING_ROUTES: ReadonlySet<string> = new Set([]);
+
+/**
+ * 12-17 (OpenAI migration): routes that sat on BYPASSING_ROUTES because they built `new GoogleGenAI` themselves. They
+ * now call through `callText`, so check 1 sees them, but their prompts are still inline strings with no
+ * `PromptTemplate` to version. Not the deferred-migration list (which stays empty): these were already exempt, only
+ * under another name. Moving the prompt into `src/lib/ai/prompts/` takes a route off this list.
+ */
+const UNVERSIONED_FORMER_BYPASS: ReadonlySet<string> = new Set([
   'datasets/evaluate/route.ts',
   'datasets/repair/route.ts',
   'generate_prop_sheet/generate-image/route.ts',
-  // prompt already migrated (mangaGenerateStoryboardV1) but the call still
-  // bypasses the wrapper, so no promptVersion reaches the logger
-  'manga/generate-storyboard/route.ts',
 ]);
 
 function listRouteFiles(dir: string): string[] {
@@ -160,7 +174,7 @@ export function findViolationsInSource(source: string, fileName: string): string
       const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
       const where = `${fileName}:${line}`;
 
-      const [arg] = node.arguments;
+      const arg = node.arguments[GUARDED_CALLEES.get(node.expression.text) ?? 0];
       if (!arg || !ts.isObjectLiteralExpression(arg)) {
         // options built from a variable/call rather than a literal — the keys
         // can't be checked statically. Every current call site passes a literal.
@@ -237,7 +251,7 @@ describe('frontend prompt version guard', () => {
   });
 
   it('every Gemini wrapper call declares a template-derived promptVersion', () => {
-    const exempt = new Set([...PASSTHROUGH_ROUTES, ...PENDING_MIGRATION]);
+    const exempt = new Set([...PASSTHROUGH_ROUTES, ...PENDING_MIGRATION, ...UNVERSIONED_FORMER_BYPASS]);
     const all: string[] = [];
 
     for (const { file, route } of routeFiles) {
@@ -269,7 +283,7 @@ describe('frontend prompt version guard', () => {
   });
 
   it('exemption lists are not stale', () => {
-    const known = [...PASSTHROUGH_ROUTES, ...PENDING_MIGRATION, ...BYPASSING_ROUTES];
+    const known = [...PASSTHROUGH_ROUTES, ...PENDING_MIGRATION, ...BYPASSING_ROUTES, ...UNVERSIONED_FORMER_BYPASS];
     const missing = known.filter((route) => !fs.existsSync(path.join(API_DIR, route)));
     expect(missing, 'exempted route(s) no longer exist — drop them from the list').toEqual([]);
   });
@@ -360,5 +374,26 @@ describe('guard behaviour (fixtures)', () => {
       });
     `;
     expect(findViolationsInSource(good, 'fixture_shorthand_good.ts')).toEqual([]);
+  });
+
+  it('checks the routers too: their options come after the task id (12-17)', () => {
+    const bad = `
+      const { response } = await callText('prompt_rewrite', {
+        params,
+        meta: { stage: 'example', routeKind: 'direct', promptVersion: '1.0.0' },
+      });
+      const picture = await callImage('thumbnail_image', { params, meta: { stage: 'example' } });
+    `;
+    const violations = findViolationsInSource(bad, 'fixture_router_bad.ts');
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('callText(...)');
+    expect(violations[1]).toContain('callImage(...) `meta` is missing a `promptVersion` key');
+    const good = `
+      const { response } = await callText('prompt_rewrite', {
+        params,
+        meta: { stage: 'example', routeKind: 'direct', promptVersion: exampleV1.version },
+      });
+    `;
+    expect(findViolationsInSource(good, 'fixture_router_good.ts')).toEqual([]);
   });
 });

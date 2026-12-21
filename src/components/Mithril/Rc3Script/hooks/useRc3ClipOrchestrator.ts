@@ -9,6 +9,7 @@ import {
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
 import { submitFailureText } from '@/lib/credits/refusal';
+import type { Rc3NotReadyShot } from '../../services/firestore/types';
 
 export type { Rc3ClipJobUpdate };
 
@@ -22,6 +23,9 @@ interface SubmitJobResponse {
   status?: string;
   createdAt?: string;
   error?: string;
+  /** #1120: the shots a `storyboard_not_approved` refusal blocks on, and the reasons to look at. */
+  notReady?: Rc3NotReadyShot[];
+  review?: Rc3NotReadyShot[];
 }
 
 interface UseRc3ClipOrchestratorOptions {
@@ -153,7 +157,9 @@ export function useRc3ClipOrchestrator({
       shotId: string,
       chain = false,
       revoice?: { reason?: string },
-      options?: { audioMode?: 'voiced' | 'silent_draft' }
+      // chainCount and estimate: how many clips the chain makes and what they may cost, for the paid dialog only (the
+      // proxy does not forward them).
+      options?: { audioMode?: 'voiced' | 'silent_draft'; chainCount?: number; estimate?: { low: number; high: number } }
     ): Promise<SubmitJobResponse> => {
       try {
         const response = await fetch('/api/rc3-clip/orchestrator/submit', {
@@ -169,13 +175,20 @@ export function useRc3ClipOrchestrator({
             chain,
             ...(revoice ? { revoice: true, revoiceReason: revoice.reason } : {}),
             ...(options?.audioMode ? { audioMode: options.audioMode } : {}),
+            ...(chain && typeof options?.chainCount === 'number' ? { chainCount: options.chainCount } : {}),
+            ...(options?.estimate ? { estimateUsd: options.estimate.low, estimateMaxUsd: options.estimate.high } : {}),
           }),
         });
 
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 clip job'), code: data.code };
+          return {
+            success: false,
+            error: submitFailureText(data, 'Failed to submit RC3 clip job'),
+            code: data.code,
+            ...(data.notReady ? { notReady: data.notReady, review: data.review } : {}),
+          };
         }
 
         activeJobIdsRef.current.add(data.jobId);

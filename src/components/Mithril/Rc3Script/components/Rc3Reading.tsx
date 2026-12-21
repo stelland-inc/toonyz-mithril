@@ -90,12 +90,9 @@ export function Rc3ShowOriginalToggle({
 export function Rc3LanguageFlag({
   check,
   testId,
-  hintKey = "rc3_language_flag_hint",
 }: {
   check: Rc3ProviderTextCheck | undefined;
   testId?: string;
-  /** The tooltip: a sheet's check is of the prompt the next draw sends, not of what was sent. */
-  hintKey?: "rc3_language_flag_hint" | "rc3_language_flag_sheet_hint";
 }) {
   const { t } = useLanguage();
   if (!check?.flagged) return null;
@@ -103,7 +100,7 @@ export function Rc3LanguageFlag({
   return (
     <span
       className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
-      title={t(hintKey)}
+      title={t("rc3_language_flag_hint")}
       data-testid={testId}
     >
       {interpolate(t("rc3_language_flag"), { percent })}

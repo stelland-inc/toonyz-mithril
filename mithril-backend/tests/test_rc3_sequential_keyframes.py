@@ -7,7 +7,6 @@ import pytest
 from app.core import rc3_storyboard
 from app.prompts.image import ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT, PREVIOUS_SHOT_NOTE
 from app.workers.handlers import rc3_frame_generation as frame_handler
-from app.workers.handlers import rc3_storyboard_generation as sb_handler
 from tests.test_rc3_frame_handler import env  # noqa: F401
 
 DIRECTION = {
@@ -38,64 +37,8 @@ def test_previous_shot_role_says_what_to_keep_and_older_roles_read_as_before():
     assert render(part="intro", index=1, label="old", role="prior_frame") == "Reference 2 — old (earlier frame):"
 
 
-# --- queueing --------------------------------------------------------------------------------
-
-
-class _Queue:
-    def __init__(self):
-        self.requests = []
-
-    async def create_rc3_frame_job(self, request, user_id):
-        self.requests.append(request)
-        return SimpleNamespace(id=f"job-{request.shot_id}")
-
-
-class _Runs:
-    def __init__(self):
-        self.frames = {}
-
-    async def get_direction(self, *ids):
-        return {"direction": DIRECTION}
-
-    async def upsert_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, fields):
-        self.frames.setdefault(shot_id, {}).update(fields)
-
-
-STORYBOARD = {"frames": [{"shot_id": s["shot_id"]} for s in DIRECTION["shots"]]}
-
-
-@pytest.mark.asyncio
-async def test_with_the_gate_only_scene_starts_are_queued_and_the_rest_wait(monkeypatch):
-    monkeypatch.setattr(sb_handler.settings, "rc3_sequential_keyframes_enabled", True)
-    enqueued = []
-
-    async def enqueue(job_id):
-        enqueued.append(job_id)
-
-    monkeypatch.setattr(sb_handler, "enqueue_frame", enqueue)
-    queue, runs = _Queue(), _Runs()
-
-    queued, failed = await sb_handler.queue_storyboard_frames(queue, runs, "u1", "p", "r", "d", "sb", STORYBOARD)
-
-    assert [r.shot_id for r in queue.requests] == ["A1", "B1"]
-    assert all(r.chain for r in queue.requests)
-    assert queued == ["A1", "B1"] and failed == [] and enqueued == ["job-A1", "job-B1"]
-    assert runs.frames["A2"] == {"order": 1, "status": "queued", "waitingFor": "previous_shot", "error": None}
-
-
-@pytest.mark.asyncio
-async def test_without_the_gate_every_frame_is_queued_at_once(monkeypatch):
-    monkeypatch.setattr(sb_handler.settings, "rc3_sequential_keyframes_enabled", False)
-
-    async def enqueue(job_id):
-        return None
-
-    monkeypatch.setattr(sb_handler, "enqueue_frame", enqueue)
-    queue = _Queue()
-    await sb_handler.queue_storyboard_frames(queue, _Runs(), "u1", "p", "r", "d", "sb", STORYBOARD)
-    assert [r.shot_id for r in queue.requests] == ["A1", "A2", "A3", "B1", "B2"]
-    assert not any(r.chain for r in queue.requests)
-
+# Queueing moved to tests/test_rc3_keyframe_start.py (2026-12-17): a storyboard no longer queues its frames; the start
+# action does, for the shots a person confirmed, with the same order (each scene's first shot, the rest waiting).
 
 # --- frame handler ---------------------------------------------------------------------------
 

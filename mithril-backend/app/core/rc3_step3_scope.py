@@ -1,23 +1,23 @@
 """Step 3 M1-6 (S3-101), phase 4 (A-07): where a project's records live, and the pin that holds it. Pure: no I/O.
 
-**One scope rule** (Q13, option D, owner 2026-11-27): a project's records live under its series when it belongs to one,
-otherwise under the project. ``root_of`` says which.
+**One scope rule** (owner decision 2026-12-19, in place of Q13's option D of 2026-11-27): a project's records live under
+the project, also when it belongs to a series. Each episode has its own cards. What an earlier episode decided of a person
+is copied into the next one by the server (``app/services/rc3_step3_carry.py``), in the owner's name and only between
+projects of one owner, so a card that was filled in is never lost and an earlier episode's card never changes with a later
+one. ``root_of`` says the root.
 
-**The series gate is closed** (Q13 condition 4): series-scoped records stay out of every application path until design A
-gives a verified, server-controlled project–series membership and its access controls have passed testing and a security
-review. ``SERIES_GATE_OPEN`` is a constant, not a setting: no switch, argument or configuration opens it (K-9). So every
-series root is refused (``SERIES_GATE_CLOSED``), and a project that names a series has no usable root today, whatever its
-records. M1-5's condition C7 and Question C's condition 6 hold with it.
+**The series gate stays closed** (Q13 condition 4): no record is ever kept under ``series/{id}``. ``SERIES_GATE_OPEN`` is a
+constant, not a setting: no switch, argument or configuration opens it (K-9), and every series root is refused
+(``SERIES_GATE_CLOSED``).
 
-**Membership is read, never trusted.** A project's series is its document's ``seriesId``, which the browser writes. It is
-used only to refuse (fail closed): a project that names a series, or names one in a form that is no ID, is refused. The
-interim identity risk stays open, not accepted (Q13 condition 4).
+**Membership is read, never trusted.** A project's series is its document's ``seriesId``, which the browser writes. It
+decides nothing here: no root, no refusal. Where it is used (the carry above), the server asks for the owner of both
+projects.
 
 **The pin** (preflight §6.2, Q13-a): ``projects/{p}/rc3Step3/scope``, created once, in the same transaction as the project's
 first write through the store, and never written again. Every later write and every read for a page compares the root with
-it: a project whose records were pinned to one root and would now live elsewhere (it joined a series, or its pin says
-another root) is refused (``SCOPE_MOVED``). Records are never moved by the store; an authorized move mechanism does not
-exist yet (Q13 condition 3). The pin is also Q13-a's marker that the project has Step 3 records, written by the store only,
+it: a project whose pin says another root is refused (``SCOPE_MOVED``). Records are never moved by the store; an
+authorized move mechanism does not exist yet (Q13 condition 3). The pin is also Q13-a's marker that the project has Step 3 records, written by the store only,
 for the Firestore rules to refuse a membership change (A-09).
 
 **Not written here:** the series dependants marker (Q13-a): no series record can be written while the gate is closed.
@@ -31,14 +31,14 @@ from typing import Any
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_store_plan as planner
 
-SERIES_GATE_OPEN = False  # Q13 condition 4. Opened only by a reviewed code change after design A, never by a switch
+SERIES_GATE_OPEN = False  # Q13 condition 4. Never opened: each episode keeps its own cards (owner, 2026-12-19)
 
 SCOPE_SCHEMA = "rc3Step3Scope/1"
 SCOPE_COLLECTION, SCOPE_DOC = "rc3Step3", "scope"
 
 SERIES_GATE_CLOSED = "SERIES_GATE_CLOSED"  # a series' records are out of reach until design A
 NO_PROJECT = "NO_PROJECT"  # the project the root names does not exist
-SERIES_ID = "SERIES_ID"  # the project names its series in a form that is no ID
+SERIES_ID = "SERIES_ID"  # kept for what older answers say: a project's series is no longer read here
 SCOPE_MOVED = "SCOPE_MOVED"  # the project's records were pinned to another root, or would now live elsewhere
 PIN_STORED = "PIN_STORED"  # the pin is not one the store writes
 
@@ -76,17 +76,12 @@ def project_of(root: str) -> str:
 
 
 def root_of(project_id: str, project: Any) -> str:
-    """Where the project's records live (Q13 D): under its series when its document names one, else under it. ``project`` is
-    the project's document as read (None: there is none). Refused when there is no project, or its series is no ID."""
+    """Where the project's records live: under the project itself, in a series or not (owner, 2026-12-19). ``project`` is
+    the project's document as read (None: there is none). Refused when there is no project."""
     own = project_root(project_id)
     if not isinstance(project, dict):
         raise planner.PlanError(NO_PROJECT, "there is no such project", project=project_id)
-    series = project.get("seriesId")
-    if series is None or series == "":
-        return own
-    if type(series) is not str or not _ID.fullmatch(series):
-        raise planner.PlanError(SERIES_ID, "the project names its series in a form that is no ID", project=project_id)
-    return f"series/{series}"
+    return own
 
 
 def pin_doc(root: str, project_id: str, *, by: str, at: str) -> dict[str, Any]:
@@ -112,8 +107,7 @@ def scope_of(root: str, project: Any, pin: Any) -> str | None:
     elsewhere."""
     project_id = project_of(root)
     chosen = root_of(project_id, project)
-    if chosen != root:  # the project names a series now: its records would live under the series
-        require_open(chosen)
+    if chosen != root:  # no project root is another's today; kept so a later rule cannot move records unseen
         raise planner.PlanError(SCOPE_MOVED, "the project's records live elsewhere now", root=root, now=chosen)
     if pin is None:
         return None

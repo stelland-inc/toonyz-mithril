@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -13,6 +14,15 @@ from app.core.image_size_qa import build_image_size_qa_report, repair_image_to_a
 from app.core.qa_reroll import select_reroll_targets
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_record,
+)
 from app.core.validators import validate_image_output
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
@@ -117,8 +127,9 @@ async def process_image_generation(
         image_bytes = await _stage_generate(
             job, reference_images, reference_labels, reference_roles, api_key, state_machine)
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
@@ -161,7 +172,9 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     if custom_api_key:
         return custom_api_key
 
-    if not settings.gemini_api_key:
+    from app.providers.image.openai import draw_provider_id
+
+    if not settings.gemini_api_key and draw_provider_id(task="final_asset_image") != "openai":
         raise VideoJobError.invalid_request("No Gemini API key configured")
     return settings.gemini_api_key
 
@@ -246,8 +259,17 @@ async def _stage_generate(
     )
     logger.info(f"[IMAGE-GEN] {job.id} - Request built: prompt_len={len(job.prompt)}, style_prompt={bool(job.style_prompt)}, refs={len(reference_images)}, ratio={job.aspect_ratio}")
 
+    # 12-17 (OpenAI migration): task final_asset_image (``app.core.model_routing``): OpenAI under AI_DEFAULT_PROVIDER=auto with a
+    # key, Gemini otherwise (IMAGE_DRAW_PROVIDER "openai"/"gemini" pins it).
+    from app.providers.image.openai import draw_provider, draw_provider_id
+
+    # A job that brought its own Gemini key pays Gemini with it: it stays on Gemini.
+    own_key = bool(api_key) and api_key != (settings.gemini_api_key or "")
+    drawer = gemini_image_provider if own_key else draw_provider(gemini_image_provider, task="final_asset_image")
+    drawn_by = "gemini" if own_key else draw_provider_id(task="final_asset_image")
+
     # Validate
-    validation_error = gemini_image_provider.validate_request(request)
+    validation_error = drawer.validate_request(request)
     if validation_error:
         logger.error(f"[IMAGE-GEN] {job.id} - Validation failed: {validation_error}")
         raise VideoJobError.invalid_request(validation_error)
@@ -256,26 +278,41 @@ async def _stage_generate(
     # Generate image
     logger.info(f"[IMAGE-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await gemini_image_provider.generate_image(request, api_key)
+        image_bytes = await drawer.generate_image(request, api_key)
         logger.info(f"[IMAGE-GEN] {job.id} - ✓ Image generated successfully: {len(image_bytes)} bytes")
     except Exception as e:
         logger.error(f"[IMAGE-GEN] {job.id} - ✗ Gemini API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
 
-    validate_image_output(image_bytes)
+    validate_image_output(image_bytes)  # an empty answer is the provider's: still retried
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
+    mark_paid_output(state_machine, provider=drawn_by, image_bytes=len(image_bytes))
 
     try:
+        import uuid
+
         from app.services.credits import get_credit_cost, get_credits_service
-        _cost = get_credit_cost(job.type.value, "gemini")
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id,
-            job_id=job.id, job_type=job.type.value,
-            provider_id="gemini", cost_usd=_cost,
-        )
+        from app.workers.handlers.rc3_calls import image_ledger, ledger_scope
+        # The provider that drew it (Stream A); its own usage prices the draw when reported (Stream D).
+        _cost = get_credit_cost(job.type.value, drawn_by)
+        # 12-17 (cost ledger): the draw's own usage when the provider reported it (its real cost, not the flat
+        # per-image price); the flat price and a plain record otherwise, as before.
+        _ledger = image_ledger(job, drawn_by, task="final_asset_image", call_key=uuid.uuid4().hex)
+        if _ledger is not None and _ledger.actual_cost_usd is not None:
+            _cost = _ledger.cost_usd
+        else:
+            _ledger = None
+        with ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id=drawn_by, cost_usd=_cost,
+            )
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -290,7 +327,8 @@ async def _stage_upload(
     logger.info(f"[IMAGE-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
     logger.debug(f"[IMAGE-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename
@@ -317,12 +355,14 @@ async def _stage_upload(
     # Upload to S3
     logger.info(f"[IMAGE-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the image")
         logger.info(f"[IMAGE-GEN] {job.id} - ✓ Uploaded to S3: {s3_file_name}")
         logger.debug(f"[IMAGE-GEN] {job.id} - Image URL: {image_url}")
     except Exception as e:
         logger.error(f"[IMAGE-GEN] {job.id} - ✗ S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     # Size/aspect-ratio QA (#663, Gate 9): trivial, non-blocking, observability-only.
     # Runs on the post-repair bytes, so a repaired image reports pass. Any
@@ -374,32 +414,38 @@ async def _stage_complete(
 
     logger.info(f"[IMAGE-GEN] {job.id} - Stage 4: COMPLETING")
 
-    state_machine.transition_to(JobStatus.COMPLETED)
+    # S-1: COMPLETED in memory only once the write lands (bounded retry; a write that never lands fails the job, with
+    # the saved image's address, and is not retried).
+    output = {"image_url": result["image_url"], "s3_file_name": result["s3_file_name"]}
+
+    # The frame as on success, and its failed form carrying the saved image: if the job's write never lands, the frame
+    # still shows the result (S1R-M-2).
+    record = record_failed = None
+    if job.frame_id:
+        frame = {"project_id": job.project_id, "frame_id": job.frame_id}
+        saved = {"imageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id}
+        record = partial(image_frame_service.update_frame_status, **frame, status="completed", **saved,
+                         error="")  # Clear any previous errors
+        record_failed = partial(image_frame_service.update_frame_status, **frame, status="failed", **saved)
+    what = f"image frame {job.frame_id}"
 
     # Update job queue
     logger.debug(f"[IMAGE-GEN] {job.id} - Updating job_queue status to COMPLETED")
-    await job_queue_service.update_job_status(
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
         qa_report=result.get("qa_report"),
-    )
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[IMAGE-GEN] {job.id} - ✓ Job queue updated")
 
     # Update image frame in project Firestore
     if job.frame_id:
         logger.debug(f"[IMAGE-GEN] {job.id} - Updating image frame in project/{job.project_id}/imageGen/frames/{job.frame_id}")
-        await image_frame_service.update_frame_status(
-            project_id=job.project_id,
-            frame_id=job.frame_id,
-            status="completed",
-            imageRef=result["image_url"],
-            s3FileName=result["s3_file_name"],
-            jobId=job.id,
-            error="",  # Clear any previous errors
-        )
+        await write_record(job.id, record, output=output, what=what)
         logger.info(f"[IMAGE-GEN] {job.id} - ✓ Image frame updated")
     else:
         logger.warning(f"[IMAGE-GEN] {job.id} - No frame_id, skipping frame update")
@@ -435,6 +481,16 @@ async def _handle_error(
     image_frame_service = get_image_frame_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    # CD-102: an error after the paid output fails the job with it (the frame failed), never retried.
+    frame = (partial(image_frame_service.update_frame_status, project_id=job.project_id, frame_id=job.frame_id,
+                     status="failed") if job.frame_id else None)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=frame,
+                                 record_fields={"image_url": "imageRef", "s3_file_name": "s3FileName"})
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(

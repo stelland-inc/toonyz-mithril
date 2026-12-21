@@ -78,7 +78,7 @@ def test_a_short_cue_is_held_for_the_minimum_into_the_gap_after_it():
 
 
 def test_a_long_cue_gets_the_time_to_read_it_and_never_runs_into_the_next():
-    text = "x" * 24  # 2 s at 12 characters a second
+    text = "가" * 24  # 2 s at 12 characters a second
     cues, short = rc3_captions.fit([cue(1.0, 2.0, text), cue(3.5, 4.0, "ok")], 0.0, 6.0)
     assert (cues[0].start_sec, cues[0].end_sec) == (1.0, 3.0)
     # The next cue would start under it: it grows backwards instead, after the cue before.
@@ -86,6 +86,11 @@ def test_a_long_cue_gets_the_time_to_read_it_and_never_runs_into_the_next():
     assert cues[1].end_sec == 2.16 and cues[1].start_sec == 0.87
     assert cues[0].end_sec == 0.83
     assert short == [{"text": text, "sec": 1.29, "need": 2.0}]
+
+
+def test_an_english_cue_is_read_faster_by_the_letter():
+    assert rc3_captions.needed("가" * 34) == 34 / 12 and rc3_captions.needed("x" * 34) == 2.0
+    assert rc3_captions.needed("Arthur, 가자") == rc3_captions.MIN_SEC  # one Hangul letter: the Korean speed
 
 
 def test_spaces_are_not_counted_and_a_cue_never_leaves_the_clip():

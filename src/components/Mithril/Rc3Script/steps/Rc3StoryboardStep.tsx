@@ -24,7 +24,7 @@ export default function Rc3StoryboardStep() {
   }
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
-      <WorkspaceToolbar>
+      <WorkspaceToolbar slot>
       <WorkspaceTitle icon={LayoutGrid} title={t('rc3_storyboard_step_title')} />
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
@@ -33,6 +33,7 @@ export default function Rc3StoryboardStep() {
           id: r.id,
           label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
         }))}
+        state={up.runsState}
         selectedId={up.run?.id ?? null}
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}
@@ -44,6 +45,7 @@ export default function Rc3StoryboardStep() {
           missingKey="rc3_step_approve_direction_first"
           options={directionOptions}
           notice={directionUnavailableNotice(up, directionOptions, t)}
+          state={up.directionsState}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}

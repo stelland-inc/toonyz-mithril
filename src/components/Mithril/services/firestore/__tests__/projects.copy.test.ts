@@ -126,3 +126,30 @@ describe('copyProject Story Adaptation (#978)', () => {
     expect(writtenTo(`projects/${DEST}/storyboard/data`)).toEqual({ title: 't' });
   });
 });
+
+describe('copyProject content language (#1122 R10)', () => {
+  it('carries outputLanguage', async () => {
+    const original = mockGetDoc.getMockImplementation()!;
+    mockGetDoc.mockImplementation(async (ref: { path: string }) =>
+      ref.path === `projects/${SOURCE}`
+        ? {
+            exists: () => true,
+            id: SOURCE,
+            data: () => ({ name: 'Source', projectType: 'text-to-video-rc3', ownerId: 'u1', outputLanguage: 'en', outputLanguageKept: 'en' }),
+          }
+        : original(ref)
+    );
+
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(mockAddDoc.mock.calls[0][1].outputLanguage).toBe('en');
+    // #1148 D8: a copy may get a new story, so it is checked again.
+    expect(mockAddDoc.mock.calls[0][1]).not.toHaveProperty('outputLanguageKept');
+  });
+
+  it('adds no field when the source has none', async () => {
+    await copyProject(SOURCE, 'Copy', ADMIN);
+
+    expect(mockAddDoc.mock.calls[0][1]).not.toHaveProperty('outputLanguage');
+  });
+});

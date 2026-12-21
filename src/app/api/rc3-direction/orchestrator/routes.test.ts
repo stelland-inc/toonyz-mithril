@@ -14,6 +14,7 @@ import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
 import { POST as edit } from "./edit/route";
+import { POST as viewpoint } from "./viewpoint/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -247,5 +248,84 @@ describe("RC3 direction submit proxy: auto-start (#1023)", () => {
     const response = await send({ trigger: "script_approval" });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "wait", code: "sheets_missing", jobId: null, missing });
+  });
+});
+
+describe("RC3 direction submit proxy: E-04b character approval check", () => {
+  const sentBody = () => JSON.parse(mockFetch.mock.calls[0][1].body);
+  beforeEach(() => mockGetCurrentSession.mockResolvedValue(USER));
+
+  it("forwards a start-anyway reason and its IDs, and nothing else", async () => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "t" });
+    await submit(post("/s", { projectId: "p", runId: "r", step3Override: { reason: "why", ids: ["C_A", 3], by: "x" } }));
+    expect(sentBody()).toEqual({ project_id: "p", run_id: "r", step3_override: { reason: "why", ids: ["C_A"] } });
+  });
+
+  it.each([undefined, null, "text", { reason: 3, ids: [] }, { reason: "why", ids: "C_A" }])(
+    "sends no override for %s, so the body is exactly today's",
+    async (step3Override) => {
+      backendReturns({ job_id: "j1", status: "pending", created_at: "t" });
+      await submit(post("/s", { projectId: "p", runId: "r", step3Override }));
+      expect(sentBody()).toEqual({ project_id: "p", run_id: "r" });
+    }
+  );
+
+  it("passes the list of a step3_not_ready refusal through with its status", async () => {
+    const step3 = { status: "STOP", required: [{ ids: ["C_A"], role: "main" }], optional: [], failed: false };
+    backendReturns({ detail: { code: "step3_not_ready", message: "Direction did not start", step3 } }, false, 409);
+    const response = await submit(post("/s", { projectId: "p", runId: "r" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "Direction did not start", code: "step3_not_ready", step3 });
+  });
+
+  it("passes a started job's warning through, and adds nothing when there is none", async () => {
+    const gate = { status: "WARN", required: [], optional: [{ ids: ["G_A"], role: null }], failed: false };
+    backendReturns({ job_id: "j1", status: "pending", created_at: "t", step3_gate: gate });
+    expect(await (await submit(post("/s", { projectId: "p", runId: "r" }))).json()).toEqual({
+      jobId: "j1", status: "pending", createdAt: "t", step3Gate: gate,
+    });
+    mockFetch.mockReset();
+    backendReturns({ job_id: "j1", status: "pending", created_at: "t" });
+    expect(await (await submit(post("/s", { projectId: "p", runId: "r" }))).json()).toEqual({
+      jobId: "j1", status: "pending", createdAt: "t",
+    });
+  });
+
+  it.each(["WARN", 7, true])("drops a gate note that is not an object (%s) (E04B-R-L9, W06)", async (note) => {
+    backendReturns({ job_id: "j1", status: "pending", created_at: "t", step3_gate: note });
+    expect(await (await submit(post("/s", { projectId: "p", runId: "r" }))).json()).toEqual({
+      jobId: "j1", status: "pending", createdAt: "t",
+    });
+  });
+});
+
+
+describe("RC3 viewpoint proxy (Slice 3)", () => {
+  const body = { projectId: "p", runId: "r", directionId: "d", baseDigest: "x", shotId: "S1", stand: "C_MINA" };
+
+  it("needs a session and every field, and sends the stand as the backend names it", async () => {
+    mockGetCurrentSession.mockResolvedValue(null);
+    expect((await viewpoint(post("/v", body))).status).toBe(401);
+    mockGetCurrentSession.mockResolvedValue(USER);
+    expect((await viewpoint(post("/v", { ...body, shotId: "" }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+    backendReturns({ viewpoints: { S1: { stand: "C_MINA" } }, viewpointsDigest: "vd" });
+    const response = await viewpoint(post("/v", body));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ viewpoints: { S1: { stand: "C_MINA" } }, viewpointsDigest: "vd" });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/rc3-direction-jobs\/viewpoint$/);
+    expect(JSON.parse(init.body)).toEqual({ project_id: "p", run_id: "r", direction_id: "d", base_digest: "x",
+      shot_id: "S1", stand: "C_MINA" });
+    expect(init.headers["X-User-Id"]).toBe("u2");
+  });
+
+  it("clears with an empty stand and keeps the backend's refusal code", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    backendReturns({ detail: { code: "viewpoint_unknown", message: "no" } }, false, 422);
+    const response = await viewpoint(post("/v", { ...body, stand: "" }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).code).toBe("viewpoint_unknown");
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).stand).toBeNull();
   });
 });

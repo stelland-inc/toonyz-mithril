@@ -24,6 +24,7 @@ gets only the approved doors on that wall (``approved_outside_block``); a camera
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any
 
 from app.core.rc3_places import FALLBACK_CODES, camera_walls, doorway_wall, solved_faced_wall
@@ -51,6 +52,27 @@ _PLACED_GROUPS = (
     ("left", "On the side wall to the left"),
 )
 SIDES_NOTE = "Left and right along a wall are as seen facing that wall from inside the room."
+# CD-109 E (``rc3_step45_consistency_enabled``): a door's hinge side and swing, as K-4 states them (D8-3). Printed only
+# while ``DOOR_SWING`` holds a dict (the keyframe worker sets it around its one call with the switch on); the dict then
+# records ``doors`` (doors printed) and ``withSwing`` (those printed with a hinge or a swing). Default None: as before.
+HINGE_WORDS = {"left": "hinged on the left as seen from inside the room",
+               "right": "hinged on the right as seen from inside the room"}
+OPENS_WORDS = {"inward": "swings into the room", "outward": "swings out of the room", "sliding": "slides open"}
+DOOR_SWING: ContextVar[dict[str, int] | None] = ContextVar("rc3_door_swing", default=None)
+
+
+def _swing(obj: dict[str, Any]) -> str | None:
+    """CD-109 E: "hinged on the left as seen from inside the room, swings into the room" for a door whose hinge or
+    swing is a usable value, else None; counted in ``DOOR_SWING``."""
+    seen = DOOR_SWING.get()
+    if seen is None or _code(obj.get("kind")) != "door":
+        return None
+    words = ", ".join(w for w in (HINGE_WORDS.get(_code(obj.get("hinge")) or ""),
+                                  OPENS_WORDS.get(_code(obj.get("opens")) or "")) if w)
+    seen["doors"] = seen.get("doors", 0) + 1
+    if words:
+        seen["withSwing"] = seen.get("withSwing", 0) + 1
+    return words or None
 
 
 def _short(value: Any) -> str:
@@ -107,11 +129,12 @@ def usable(read: Any) -> tuple[dict[str, Any] | None, str | None]:
 
 
 def object_text(obj: dict[str, Any]) -> str:
-    """``name (colour, look; slot, mount)``, each part only when it is a usable value."""
+    """``name (colour, look; slot, mount)``, each part only when it is a usable value. CD-109 E: with ``DOOR_SWING``
+    set, a door's hinge and swing follow (``name (colour; slot; hinged on the left …, swings into the room)``)."""
     looks = ", ".join(w for w in (_words(obj.get("colour")), _words(obj.get("look"))) if w)
     where = ", ".join(w for w in (SLOT_WORDS.get(_code(obj.get("slot")) or ""),
                                   MOUNT_WORDS.get(_code(obj.get("mount")) or "")) if w)
-    inner = "; ".join(x for x in (looks, where) if x)
+    inner = "; ".join(x for x in (looks, where, _swing(obj)) if x)
     name = _words(obj.get("name")) or ""
     return f"{name} ({inner})" if inner else name
 

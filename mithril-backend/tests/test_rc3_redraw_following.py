@@ -10,6 +10,8 @@ because the vision model was sent only the character sheets. With RC3_KEYFRAME_F
 background goes to the check, with a question about doors, windows and furniture it does not have.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.core import rc3_visual_qa as qa
@@ -24,7 +26,7 @@ from tests.test_rc3_visual_qa import doc
 @pytest.mark.asyncio
 async def test_redraw_from_here_redraws_the_next_shot_even_when_it_is_drawn(env, monkeypatch):  # noqa: F811
     others, created, enqueued = _chain_env(env, monkeypatch)
-    others["SH2"]["status"] = "done"
+    others["SH2"].update(status="done", imageKey="k/sh2.png")  # a redraw chain redraws a shot that has a picture
     env.job.rc3_chain_redraw = True
 
     await frame_handler.process_rc3_frame("frame-1")
@@ -37,7 +39,14 @@ async def test_redraw_from_here_redraws_the_next_shot_even_when_it_is_drawn(env,
     await frame_handler.process_rc3_frame("frame-1")
     assert created == []
     env.job.rc3_chain_redraw = True
-    others["SH2"]["status"] = "drawing"
+    # being drawn = its job is alive (a lost job frees its shot, 6ce1a8404)
+    others["SH2"].update(status="drawing", jobId="job-live")
+    real_get_job = env.queue.get_job
+
+    async def get_job(job_id):
+        return SimpleNamespace(status="processing") if job_id == "job-live" else await real_get_job(job_id)
+
+    env.queue.get_job = get_job
     await frame_handler.process_rc3_frame("frame-1")
     assert created == []
 

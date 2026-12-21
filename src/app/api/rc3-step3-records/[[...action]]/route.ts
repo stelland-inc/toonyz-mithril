@@ -10,8 +10,9 @@ import * as Sentry from "@sentry/nextjs";
  * Stream G wave 1 (M1-9, S3-201): the Step 3 record routes (K-2) for the character page. A thin relay to the backend
  * (`app/api/routes/rc3_step3_records.py`): signed in first; who asks is the session's, never the body's.
  *
- * SP-1: approve and answer are decisions, so they also carry the session's ID in `X-Mithril-Session-Id`
- * (`sessionReferenceHeader.ts`), beside the internal secret. Reads and changes never carry it. The headers are built here
+ * SP-1: approve, answer, `use` and `carry` are decisions, so they also carry the session's ID in `X-Mithril-Session-Id`
+ * (`sessionReferenceHeader.ts`), beside the internal secret. Reads, changes and `start` (first records, CD-79: it decides
+ * nothing; every fact it adds is a suggestion) never carry it. The headers are built here
  * from the session alone; nothing of the browser's request headers is passed on.
  */
 
@@ -22,7 +23,7 @@ export const maxDuration = 60;
 
 type Session = { id?: string; userId: string; email?: string | null; role?: string | null };
 /** The actions that decide, and so record the session they were made in (SP-1). */
-const DECISIONS = new Set(["approve", "answer"]);
+const DECISIONS = new Set(["approve", "answer", "use", "carry"]);
 type Context = { params: Promise<{ action?: string[] }> };
 
 function headers(session: Session, decision = false) {
@@ -75,7 +76,7 @@ export async function GET(request: NextRequest, context: Context) {
   }
 }
 
-/** Change a record, approve a version, or answer a question. */
+/** Change a record, approve a version, answer a question, or make the project's first records (`start`). */
 export async function POST(request: NextRequest, context: Context) {
   try {
     const gate = await requireRc3Session();

@@ -203,7 +203,7 @@ MODE_LAYERS = "layers"     # no mouth moves; every line is laid in order
 MODE_NONE = "none"
 LAYERED = "layered"        # the skip reason of a job whose lines are all laid
 VOICEOVER = "voiceover"
-_CUT_OFF = re.compile(r"(?:[\u2014\u2013\u2015-]|\.{2,}|\u2026)\s*[\"'\u300d\u300f)]*\s*$")
+_CUT_OFF = re.compile(r"(?:[\u2014\u2013\u2015-]|\.{2,}|\u2026)\s*[\"'\u201d\u2019\u300d\u300f)]*\s*$")
 
 
 def spoken_text(text: str, keep_pauses: bool) -> str:
@@ -292,6 +292,27 @@ def job_lines(
         layers = [i for i in voiceable if i not in main]
         return {"mode": MODE_LIPSYNC, "lines": lines, "main": main, "layers": layers}
     return {"mode": MODE_LAYERS, "lines": lines, "main": [], "layers": voiceable}
+
+
+# Who the viewer sees saying a line (``line_sources``).
+MOUTH = "mouth"          # someone in the picture
+OFF_SCREEN = "offscreen"  # someone out of the picture
+NARRATION = "narration"  # a voice-over, or a line of nobody known
+
+
+def line_source(line: dict[str, Any]) -> str:
+    """One ``job_lines`` line: whether a visible mouth says it. Someone not known to be out of the picture is in it."""
+    if not line.get("voiceable") or line.get("delivery") == VOICEOVER:
+        return NARRATION
+    return OFF_SCREEN if line.get("onScreen") is False else MOUTH
+
+
+def line_sources(
+    plan_job: dict[str, Any], direction: dict[str, Any], script: dict[str, Any],
+    in_frame: dict[str, list[str] | None] | None = None,
+) -> dict[str, str]:
+    """``{beat_id: MOUTH | OFF_SCREEN | NARRATION}`` for every line the job speaks."""
+    return {line["lineId"]: line_source(line) for line in job_lines(plan_job, direction, script, in_frame)["lines"]}
 
 
 def main_line(found: dict[str, Any]) -> dict[str, Any]:

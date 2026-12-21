@@ -5,7 +5,9 @@ import {
   currentDrawOf,
   drawFromPending,
   historyList,
+  normalizeDraw,
   outgoingDraw,
+  replacingDraw,
   restorePatch,
   restoreStamp,
   withOutgoing,
@@ -396,6 +398,24 @@ describe('restorePatch, background (S5 / S7)', () => {
   });
 });
 
+describe('#1097 D12: descriptionEn on a draw record', () => {
+  it('is read when present and absent otherwise', () => {
+    const base = { imageRef: 'https://cdn/a.webp', description: '붉은 머리' };
+    expect(normalizeDraw({ ...base, descriptionEn: ' Red hair ' })).toMatchObject({ descriptionEn: 'Red hair' });
+    expect(normalizeDraw(base)).not.toHaveProperty('descriptionEn');
+    expect(normalizeDraw({ ...base, descriptionEn: 7 })).not.toHaveProperty('descriptionEn');
+  });
+
+  it('drawFromPending carries the pending copy, else the fallback only when the pending record is not this job\'s', () => {
+    const fallback = { description: 'row', descriptionEn: 'row en', references: [] };
+    expect(drawFromPending({ jobId: 'j', description: 'd', descriptionEn: 'd en', references: [] }, 'j', fallback)).toMatchObject({
+      description: 'd', descriptionEn: 'd en',
+    });
+    expect(drawFromPending({ jobId: 'j', description: 'd', references: [] }, 'j', fallback)).not.toHaveProperty('descriptionEn');
+    expect(drawFromPending(null, 'j', fallback)).toMatchObject({ descriptionEn: 'row en' });
+  });
+});
+
 describe('drawFromPending (S3)', () => {
   const fallback = { description: 'row desc', references: ['https://cdn/row.png'] };
 
@@ -405,9 +425,66 @@ describe('drawFromPending (S3)', () => {
     ).toEqual({ description: 'at submit', references: ['https://cdn/s.png'] });
   });
 
+  it('C-12: carries what the draw was drawn from only for this job, and only when the record has it', () => {
+    const fromRecord = { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'page_read_failed' };
+    expect(drawFromPending({ jobId: 'j1', description: 'd', references: [], fromRecord }, 'j1', fallback)).toEqual({
+      description: 'd', references: [], fromRecord,
+    });
+    expect(drawFromPending({ jobId: 'j1', description: 'd', references: [] }, 'j1', fallback)).not.toHaveProperty('fromRecord');
+    expect(drawFromPending({ jobId: 'x', description: 'd', references: [], fromRecord }, 'j1', fallback)).toEqual(fallback);
+    for (const odd of [null, 'text', ['a']]) {
+      const pending = { jobId: 'j1', description: 'd', references: [], fromRecord: odd } as unknown as Parameters<typeof drawFromPending>[0];
+      expect(drawFromPending(pending, 'j1', fallback)).not.toHaveProperty('fromRecord');
+    }
+  });
+
   it("falls back to the row's values when the pending record is for another job or absent", () => {
     expect(drawFromPending({ jobId: 'other', description: 'x', references: [] }, 'j1', fallback)).toEqual(fallback);
     expect(drawFromPending(null, 'j1', fallback)).toEqual(fallback);
     expect(drawFromPending(undefined, 'j1', fallback)).toEqual(fallback);
+  });
+});
+
+
+describe('C-12 review C12-R-M2: fromRecord stays with its own picture', () => {
+  const FROM = { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'not_approved' };
+
+  it('a stored record and a history entry keep it; anything but a map is none', () => {
+    expect(normalizeDraw({ ...draw(), fromRecord: FROM })?.fromRecord).toEqual(FROM);
+    for (const odd of [null, 'x', ['a'], 3]) expect(normalizeDraw({ ...draw(), fromRecord: odd })).not.toHaveProperty('fromRecord');
+    const doc = { designSheetImageRef: 'https://cdn/a.png', sheetDraw: { ...draw(), fromRecord: FROM } } as unknown as PropDocument;
+    expect(outgoingDraw('prop', doc)?.fromRecord).toEqual(FROM);
+  });
+
+  it('a picture replacing one that had it names it as null; else the record is unchanged', () => {
+    const plain = draw();
+    expect(replacingDraw(plain, { ...draw(), fromRecord: FROM })).toEqual({ ...plain, fromRecord: null });
+    expect(replacingDraw(plain, draw())).toBe(plain);
+    expect(replacingDraw(plain, null)).toBe(plain);
+    const own = { ...plain, fromRecord: FROM };
+    expect(replacingDraw(own, { ...draw(), fromRecord: { ...FROM, fallback: 'x' } })).toBe(own);
+  });
+
+  it('a restore over a record-drawn picture: the restored entry names it as null, the outgoing entry keeps it', () => {
+    const doc = {
+      designSheetImageRef: 'https://cdn/b.png', sheetDrawnAt: 20,
+      sheetDraw: { ...draw({ imageRef: 'https://cdn/b.png' }), fromRecord: FROM },
+      sheetHistory: [draw({ imageRef: 'https://cdn/a.png' })],
+    } as unknown as PropDocument;
+    const out = restorePatch('prop', doc, { entryImageRef: 'https://cdn/a.png', baseImageRef: 'https://cdn/b.png', stamp: 30 });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.patch.sheetDraw.fromRecord).toBeNull();
+    expect((out.patch.sheetHistory as Rc3SheetDraw[]).find((e) => e.imageRef === 'https://cdn/b.png')?.fromRecord).toEqual(FROM);
+  });
+});
+
+describe('#1097 D12: descriptionEn stays with its own picture', () => {
+  it('a picture with no copy replacing one that had it names it as null; one with its own keeps it', () => {
+    const plain = draw();
+    expect(replacingDraw(plain, { ...draw(), descriptionEn: 'Red hair' })).toEqual({ ...plain, descriptionEn: null });
+    const own = { ...plain, descriptionEn: 'Blue hair' };
+    expect(replacingDraw(own, { ...draw(), descriptionEn: 'Red hair' })).toBe(own);
+    expect(replacingDraw(plain, draw())).toBe(plain);
   });
 });

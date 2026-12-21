@@ -19,11 +19,17 @@ Rules, kept by these checks:
 - a picture is a card's (section 4.5): a record names the card that holds its sheet, and never the picture, so a redraw
   changes no record (section 9.3).
 
-Not decided here: where a record is stored (Q13: the shape is the same under a series and under a project); whether a
-place has a record before M4 (an open decision of the M1 plan: there is no place kind, and one can be added).
+Not decided here: where a record is stored (Q13: the shape is the same under a series and under a project).
+
+**Places (owner decision D-2, CD-81).** A place has no record in M1: its record stays in the Background Bible / M4. An
+episode has a **place link** instead: the script IDs it knows one place by, under a stable place key (``plc_…``), each
+with the name the glossary gave it, which is what identity matching reads and no fact. ``place_link_errors`` keeps its
+shape; ``rc3_step3_resolver`` makes and matches place keys.
 
 How the shape changes: a stored document keeps the ``schema`` it was written with, for good. A milestone that adds a
-field adds a schema and its own set of fields; it never changes the set of this one.
+field adds a schema and its own set of fields; it never changes the set of this one. One exception, decided with C4
+(2026-12-05): ``gender``, an optional fact where every fact may be absent (``IDENTITY``). A document without it is the
+document it was, with the digest it had; only a document that holds one needs this code to be read.
 
 Left out on purpose; each is added by the item that needs it: a corrected role (Q7); a reveal, a promoted member and
 how prominent a group is (M11, and open choices of Q6 and Q12); a voice pointer (M12); a prop's owner, words, states and
@@ -48,6 +54,8 @@ from app.core.voice_bible import AGE_ORDER
 
 RECORD_SCHEMA = "rc3.step3.record.v1"
 LINK_SCHEMA = "rc3.step3.link.v1"
+PLACE_LINK_SCHEMA = "rc3.step3.placeLink.v1"
+PLACE_PREFIX = "plc_"  # a place key's, and nothing else's: record keys begin chr_, grp_ or itm_
 
 PERSON, CREATURE, PLACEHOLDER, NARRATOR, GROUP, PROP = "person", "creature", "placeholder", "narrator", "group", "prop"
 KINDS = (PERSON, CREATURE, PLACEHOLDER, NARRATOR, GROUP, PROP)
@@ -65,6 +73,19 @@ APPLIES_TO = (BY_IDS, BY_MOMENTS)
 # Section 5.5. Any of them may be shared across a person's ages; which ones are by default is Q4 (M3).
 APPEARANCE = ("apparentAge", "hairColour", "hairStyle", "eyes", "build", "outfit", "face", "skin")
 APPEARANCE_LISTS = ("marks", "accessories")
+# Coordinator decision C4 (2026-12-05): who a person is drawn as, so a look made from a record keeps the gender word a
+# card line carried (C-12's C12-A10 / C12-D1). An optional fact like the others, shared or a state's own, approved the
+# same way; its every text is one of ``GENDERS`` exactly, both languages, so a model is always sent one clear English
+# word (``rc4_approved_look.body``). Kept out of ``APPEARANCE``: that set is section 5.5's, which the Store's bench and
+# the page's readiness count.
+GENDER = "gender"
+GENDERS = ({"ko": "여성", "en": "female"}, {"ko": "남성", "en": "male"})
+# World builder (W6, coordinator decision 2026-12-10): a person's height, an optional fact like gender, shared or a
+# state's own. Every text is "<n> cm" in both languages (``HEIGHT_TEXT``), so the world reads one number; a state that
+# changes a person's size (a ``transformation``) overrides it for the moments it applies to. Never estimated from words.
+HEIGHT = "height"
+HEIGHT_TEXT = re.compile(r"[1-9][0-9]{0,2}(\.[0-9])? cm")
+IDENTITY = (GENDER, HEIGHT)
 BEHAVIOUR = ("personality", "speech")
 GROUP_LOOK = ("who", "dress")
 PROP_LOOK = ("kind", "colour", "material", "sizeClass")
@@ -92,6 +113,9 @@ _FIELDS: dict[str, frozenset[str]] = {
     PROP: frozenset({*_COMMON, "look", "sheet"}),
 }
 _LINK = frozenset({"schema", "recordKey", *EPISODE_FIELDS})
+_PLACE_LINK = frozenset({"schema", "placeKey", "ids"})
+_PLACE_ID = frozenset({"id", "name", "from", "by"})
+PLACE_FROM = ("glossary", "script")
 
 # A key is a document's name and a map's key in Firestore: a plain word, and not one of its reserved ``__names__``.
 _KEY = re.compile(r"(?!__.*__$)[A-Za-z][A-Za-z0-9_]{0,79}")
@@ -149,6 +173,13 @@ def new_link(key: str) -> dict[str, Any]:
             "appearsIn": [], "seriesRecord": None}
 
 
+def new_place_link(key: str) -> dict[str, Any]:
+    """A place's episode link that holds no ID yet (D-2)."""
+    if not _is_place_key(key):
+        raise RecordError("SHAPE", "KEY:$.placeKey")
+    return {"schema": PLACE_LINK_SCHEMA, "placeKey": key, "ids": []}
+
+
 # --- small checks --------------------------------------------------------------------------------
 
 
@@ -160,6 +191,15 @@ def _alias_ok(entry: Any) -> bool:
 
 def _is_key(value: Any) -> bool:
     return isinstance(value, str) and _KEY.fullmatch(value) is not None
+
+
+def _is_place_key(value: Any) -> bool:
+    return _is_key(value) and value.startswith(PLACE_PREFIX) and len(value) > len(PLACE_PREFIX)
+
+
+def _composed(value: Any) -> bool:
+    """A word as the resolver stores one: something shown, composed (NFC), with no space at either end."""
+    return facts.filled(value) and value == unicodedata.normalize("NFC", value.strip())
 
 
 def _closed(value: Any, keys: frozenset[str], at: str, out: list[str]) -> bool:
@@ -197,6 +237,42 @@ def _fact_fields(value: Any, single: tuple[str, ...], several: tuple[str, ...], 
                 out.extend(_fact_errors(fact, f"{at}.{key}[{i}]"))
         else:
             out.append(f"{'EPISODE_ONLY' if key in EPISODE_FIELDS else 'FIELDS'}:{at}.{key}")
+
+
+def _gender_errors(holder: Any, at: str, out: list[str]) -> None:
+    """C4: every text a gender fact holds (its own, an override's, each of ``others``) is one of ``GENDERS`` exactly. A
+    fact that is broken otherwise is reported as such already (``_fact_fields``)."""
+    if not isinstance(holder, dict) or facts.errors(holder.get(GENDER)):  # absent is no fact: nothing to check
+        return
+    fact = holder[GENDER]
+    texts = [fact["text"], *([fact["override"]["text"]] if fact["override"] else []),
+             *(other["value"]["text"] for other in fact["others"])]
+    if any(text is not None and text not in GENDERS for text in texts):
+        out.append(f"GENDER:{at}.{GENDER}")
+
+
+def _height_errors(holder: Any, at: str, out: list[str]) -> None:
+    """W6: every text a height fact holds is "<n> cm", the same in every language."""
+    if not isinstance(holder, dict) or facts.errors(holder.get(HEIGHT)):  # absent is no fact: nothing to check
+        return
+    fact = holder[HEIGHT]
+    texts = [fact["text"], *([fact["override"]["text"]] if fact["override"] else []),
+             *(other["value"]["text"] for other in fact["others"])]
+    for text in texts:
+        if text is None:
+            continue
+        values = set(text.values()) if isinstance(text, dict) else {None}
+        if len(values) != 1 or not all(isinstance(v, str) and HEIGHT_TEXT.fullmatch(v) for v in values):
+            out.append(f"HEIGHT:{at}.{HEIGHT}")
+            return
+
+
+def height_metres(text: Any) -> float | None:
+    """A height fact's text as metres, or None."""
+    value = next(iter(text.values()), None) if isinstance(text, dict) else text
+    if not isinstance(value, str) or not HEIGHT_TEXT.fullmatch(value):
+        return None
+    return float(value[:-3]) / 100
 
 
 def _unique(keys: list[Any], at: str, out: list[str]) -> None:
@@ -253,7 +329,9 @@ def _state_errors(states: list[Any], at: str, out: list[str]) -> None:
                 out.append(f"AGE_CATEGORY:{here}.ageCategory")
             if not _is_key(state["modifies"]) or state["modifies"] not in ages:
                 out.append(f"MODIFIES:{here}.modifies")
-        _fact_fields(state["appearance"], APPEARANCE, APPEARANCE_LISTS, f"{here}.appearance", out)
+        _fact_fields(state["appearance"], (*APPEARANCE, *IDENTITY), APPEARANCE_LISTS, f"{here}.appearance", out)
+        _gender_errors(state["appearance"], f"{here}.appearance", out)
+        _height_errors(state["appearance"], f"{here}.appearance", out)
         _sheet_errors(state["sheet"], f"{here}.sheet", out)
 
 
@@ -297,7 +375,9 @@ def record_errors(record: Any) -> list[str]:
         if role is not None and _closed(role, frozenset({"value", "origin"}), "$.role", out) and (
                 role["value"] not in ROLES or role["origin"] != ROLE_ORIGIN):
             out.append("ROLE:$.role")
-        _fact_fields(record["shared"], APPEARANCE, APPEARANCE_LISTS, "$.shared", out)
+        _fact_fields(record["shared"], (*APPEARANCE, *IDENTITY), APPEARANCE_LISTS, "$.shared", out)
+        _gender_errors(record["shared"], "$.shared", out)
+        _height_errors(record["shared"], "$.shared", out)
         states = _listed(record["states"], "$.states", out)
         _state_errors(states, "$.states", out)
         keys = [s.get("stateKey") for s in states if isinstance(s, dict)]
@@ -406,6 +486,36 @@ def link_errors(link: Any, record: dict[str, Any], *, from_series: bool) -> list
     confirmation = link["seriesRecord"]
     if confirmation is not None and (not from_series or not is_confirmation(confirmation)):
         out.append("SERIES_RECORD:$.seriesRecord")
+    return out
+
+
+def place_link_errors(link: Any) -> list[str]:
+    """What is wrong with an episode's link to a place (D-2), each as ``CODE:$.path``, or []. Never raises. Closed at every
+    level: its key, and each ID once with the name the run gave it, where it came from and who linked it (code or the
+    owner, never a model). No fact, no paragraph and no record: the place's record is the Background Bible's (M4)."""
+    out: list[str] = []
+    if not _closed(link, _PLACE_LINK, "$", out):
+        return out
+    if link["schema"] != PLACE_LINK_SCHEMA:
+        out.append("SCHEMA:$.schema")
+    if not _is_place_key(link["placeKey"]):
+        out.append("KEY:$.placeKey")
+    ids: list[str] = []
+    for i, entry in enumerate(_listed(link["ids"], "$.ids", out)):
+        here = f"$.ids[{i}]"
+        if not _closed(entry, _PLACE_ID, here, out):
+            continue
+        if _composed(entry["id"]):
+            ids.append(entry["id"])
+        else:
+            out.append(f"ID:{here}.id")
+        if not _composed(entry["name"]):
+            out.append(f"NAME:{here}.name")
+        if entry["from"] not in PLACE_FROM:
+            out.append(f"ID_FROM:{here}.from")
+        if facts.writer_kind(entry["by"]) not in (facts.SCRIPT, facts.OWNER):
+            out.append(f"WRITER:{here}.by")
+    out.extend(f"TWICE:$.ids.{key}" for key in sorted({k for k in ids if ids.count(k) > 1}))
     return out
 
 

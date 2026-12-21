@@ -1,5 +1,6 @@
 "use client";
 
+import { submitFailureText } from '@/lib/credits/refusal';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeToRc3Cuts } from '../../services/firestore/rc3Runs';
 import type { Rc3Cut, Rc3CutStatus } from '../../services/firestore/types';
@@ -164,7 +165,8 @@ export function useRc3CutOrchestrator({
         const data = await response.json();
 
         if (!response.ok) {
-          return { success: false, error: data.error || 'Failed to submit RC3 cut job' };
+          // CC-3 (Phase A review M-3): the Step 3 refusal in the page's words; any other error as before.
+          return { success: false, error: submitFailureText(data, 'Failed to submit RC3 cut job') };
         }
 
         activeJobIdsRef.current.add(data.jobId);
@@ -215,6 +217,23 @@ export function useRc3CutOrchestrator({
     []
   );
 
+  /** Part 4: have a finished cut watched by a first viewer (paid; the confirmation asks first). `code`: why it was refused. */
+  const askFirstViewer = useCallback(async (jobId: string, durationSec: number | null): Promise<{ success: boolean; error?: string; code?: string }> => {
+    try {
+      const response = await fetch('/api/rc3-cut/orchestrator/first-viewer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // The length is for the price in the confirmation only: the server measures the film itself.
+        body: JSON.stringify({ jobId, durationSec }),
+      });
+      const data = await response.json();
+      if (response.ok) return { success: true };
+      return { success: false, error: submitFailureText(data, 'Failed to start the first viewer'), code: data.code };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+  }, []);
+
   return {
     cuts,
     /** An export of this plan is pending or rendering (a second one stays disabled, D18). */
@@ -222,6 +241,7 @@ export function useRc3CutOrchestrator({
     submitJob,
     cancelJob,
     acceptCut,
+    askFirstViewer,
     pendingCompletedUpdates,
     clearPendingUpdates,
   };

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
 import { submitError } from "../../../rc3-script/orchestrator/autoStart";
@@ -17,6 +18,8 @@ interface Rc3MusicSubmitRequest {
   planId: string;
   // The timeline's current length in seconds; the backend rounds and clamps it.
   lengthSec: number;
+  // The timeline's clips in order, sent only while the music follows the story.
+  shots?: { shotId: string; sec: number }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -46,6 +49,7 @@ export async function POST(request: NextRequest) {
         storyboard_id: body.storyboardId,
         plan_id: body.planId,
         length_sec: body.lengthSec,
+        ...(Array.isArray(body.shots) ? { shots: body.shots.map((s) => ({ shot_id: s.shotId, sec: s.sec })) } : {}),
       }),
     });
 
@@ -57,7 +61,7 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       Sentry.captureException(error);
       return NextResponse.json(
-        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        unreadableBackend(responseText),
         { status: 502 }
       );
     }

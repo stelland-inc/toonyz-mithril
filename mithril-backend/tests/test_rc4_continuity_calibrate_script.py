@@ -558,6 +558,18 @@ def test_why_a_direction_is_unverified(zone, under_ok, change, reason):
         assert cli.verify(doc, run, stored) == reason  # a current script adds nothing to the reason
 
 
+@pytest.mark.parametrize("field, bad, code", [("stateRefinements", "yes", "refinements_invalid"),
+                                              ("statePeople", {}, "people_invalid"),
+                                              ("stateBoundary", "yes", "boundary_invalid")])
+def test_a_malformed_stored_mark_is_unverified_with_its_code_never_a_crash(zone, plain, field, bad, code):
+    """PV12-F2b review F2bR-6 (and PV12-F2's line): the pre-check turns replay's refusal into the script's code."""
+    doc, stored = copy.deepcopy(plain)
+    for record in doc["sceneGraphs"].values():
+        if record.get("graph"):
+            record[field] = copy.deepcopy(bad)
+    assert cli.verify(doc, zone.run, stored) == code
+
+
 def test_verification_needs_no_registered_reader(zone, plain, under_ok, active, partly):
     assert sg._V2_READERS == {}
     for doc, stored in (plain, under_ok, active, partly):

@@ -88,6 +88,7 @@ async def test_storyboard_submit_creates_and_queues(monkeypatch, tasks):
 async def test_frame_submit_creates_and_queues(monkeypatch, tasks):
     queue = _RouteQueue()
     monkeypatch.setattr(frame_route, "get_job_queue_service", lambda: queue)
+    monkeypatch.setattr(frame_route, "get_rc3_run_service", lambda: None)
 
     response = await frame_route.submit_rc3_frame_job(FRAME_REQUEST, USER)
 
@@ -184,6 +185,7 @@ class _FakeRuns(LockFakes):
     def __init__(self, direction=None, storyboard=None, frame=None, run=True, storyboards=None):
         self._init_locks()
         self.storyboards = storyboards or []
+        self.art_style = ""
         self.run = {"script": SCRIPT, "brief": {"style": "brief style"}, "model": {"provider": "gemini", "model": "m"}} if run else None
         self.direction = direction
         self.storyboard = storyboard
@@ -203,6 +205,11 @@ class _FakeRuns(LockFakes):
     async def get_project(self, project_id):
         return {"aspectRatio": "1:1"}
 
+    async def get_rc3_art_style(self, project_id):
+        if isinstance(self.art_style, Exception):
+            raise self.art_style
+        return self.art_style
+
     async def list_storyboards(self, project_id, run_id, direction_id):
         return self.storyboards
 
@@ -218,6 +225,9 @@ class _FakeRuns(LockFakes):
     async def upsert_frame(self, project_id, run_id, direction_id, storyboard_id, shot_id, fields):
         self.frames.append((storyboard_id, shot_id, fields))
 
+    def _frame_ref(self, project_id, run_id, direction_id, storyboard_id, shot_id):
+        return project_id, run_id, direction_id, storyboard_id, shot_id
+
 
 class _FakeJobRef:
     def __init__(self):
@@ -231,6 +241,14 @@ def _service(monkeypatch, runs):
     ref = _FakeJobRef()
     service = JobQueueService.__new__(JobQueueService)  # no Firestore client needed
     service._job_ref = lambda job_id: ref
+
+    # 2026-12-17: the job and its frame are always claimed in one transaction (they were two plain writes with the QA
+    # calibration switch off). What is written is pinned here; the claim itself in tests/test_rc3_keyframe_start.py.
+    async def claim(frame_ref, job, fields, only_undrawn=False):
+        await ref.set(job.model_dump(mode="json"))
+        await runs.upsert_frame(*frame_ref, fields)
+
+    service._claim_frame = claim
     monkeypatch.setattr(fs, "get_rc3_run_service", lambda: runs)
     return service, ref
 
@@ -280,8 +298,32 @@ async def test_storyboard_create_records_settings_profile_and_running_doc(monkey
         "aspectSource": "imageGen",
     }
     assert data["providerProfile"]["aspect_ratio"] == "9:16"
-    assert "approval" not in data
+    assert "approval" not in data and "continueWithHeld" not in data
     assert ref.docs[0]["rc3_direction_id"] == "d"
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_takes_the_projects_drawing_style_first(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc())
+    runs.art_style = " watercolor "
+    service, _ = _service(monkeypatch, runs)
+
+    await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    settings = runs.created[0][4]["imageSettings"]
+    assert (settings["stylePrompt"], settings["stylePromptSource"]) == ("watercolor", "project")
+
+
+@pytest.mark.asyncio
+async def test_storyboard_create_stops_when_the_drawing_style_cannot_be_read(monkeypatch):
+    runs = _FakeRuns(direction=_direction_doc())
+    runs.art_style = RuntimeError("firestore down")
+    service, ref = _service(monkeypatch, runs)
+
+    with pytest.raises(RuntimeError):
+        await service.create_rc3_storyboard_job(REQUEST, "u1")
+
+    assert ref.docs == [] and runs.created == []
 
 
 @pytest.mark.asyncio
@@ -312,14 +354,7 @@ async def test_storyboard_create_records_settings_profile_and_running_doc(monkey
             ),
             "shot_not_found",
         ),
-        (
-            _FakeRuns(
-                direction=_direction_doc(),
-                storyboard=_storyboard_doc(),
-                frame={"status": "drawing"},
-            ),
-            "frame_drawing",
-        ),
+        # A frame being drawn is refused by the claim's own transaction, by its job (tests/test_rc3_keyframe_start.py).
     ],
 )
 async def test_frame_create_refusals(monkeypatch, runs, reason):
@@ -672,6 +707,58 @@ async def test_reset_all_and_shot_restore_the_model_storyboard(edit_env):
     assert edit_env.calls[-1][5] == E_STORYBOARD and edit_env.calls[-1][7][0]["kind"] == "reset_shot"
 
 
+# --- what happens during the shot, edited on the same card (owner, 2026-12-20) ---
+
+
+def _moving_env(env):
+    shot = next(s for s in env.direction["direction"]["shots"] if s["shot_id"] == FIRST)
+    shot.update(entry_state="She sleeps.", composition="From above.", focus="Her face.", exit_state="She sits up.",
+                acting=[{"actor_ref": "C_X", "beat_id": "b", "instruction": "Grips the phone."}])
+    env.doc["frameWords"] = "direction"
+    return env
+
+
+@pytest.mark.asyncio
+async def test_what_happens_is_stored_beside_the_frames_and_inside_the_digest(edit_env):
+    env = _moving_env(edit_env)
+    moved = {"acting": ["Wakes and reaches for the phone beside her."]}
+    response = await route.edit_rc3_storyboard(_edit_request(env, fields=moved), USER)
+    stored = env.kwargs["movement"]
+    assert stored == {FIRST: {"acting": {"of": ["Grips the phone."], "now": moved["acting"]}}}
+    assert env.calls[-1][5] == E_STORYBOARD and response.edits_appended == 1
+    assert response.storyboard_digest == sb_core.storyboard_digest(E_STORYBOARD, stored) != env.doc["storyboardDigest"]
+
+    env.doc.update(frameMovement=stored, storyboardDigest=response.storyboard_digest)
+    again = await route.edit_rc3_storyboard(_edit_request(env), USER)  # another field: the movement stays, in the digest too
+    assert "movement" not in env.kwargs and again.storyboard_digest == sb_core.storyboard_digest(env.calls[-1][5], stored)
+
+    await route.edit_rc3_storyboard(_edit_request(env, reset="shot", fields=None), USER)
+    assert env.kwargs["movement"] == {} and env.calls[-1][7][0]["kind"] == "reset_shot"
+    assert env.calls[-1][6] == sb_core.storyboard_digest(E_STORYBOARD)
+    await route.edit_rc3_storyboard(_edit_request(env, reset="all", shot_id=None, fields=None), USER)
+    assert env.kwargs["movement"] == {} and env.calls[-1][7][0]["kind"] == "reset_all"
+
+
+@pytest.mark.asyncio
+async def test_both_kinds_of_words_are_saved_in_one_press(edit_env):
+    env = _moving_env(edit_env)
+    same = env.doc["storyboard"]["frames"][0]["start_state"]
+    await route.edit_rc3_storyboard(_edit_request(env, fields={"start_state": "N.", "exit_state": "She stands."}), USER)
+    assert [r["field"] for r in env.calls[-1][7]] == ["start_state", "exit_state"]
+    assert env.kwargs["source_ko_change"]["fields"] == {"start_state": "N."}
+    await route.edit_rc3_storyboard(_edit_request(env, fields={"start_state": same, "exit_state": "She stands."}), USER)
+    assert [r["field"] for r in env.calls[-1][7]] == ["exit_state"]
+
+
+@pytest.mark.asyncio
+async def test_what_happens_is_refused_as_any_other_words_are(edit_env):
+    assert (await _refusal(edit_env, fields={"acting": ["x"]})).detail["code"] == "unknown_field"  # a retelling's card
+    env = _moving_env(edit_env)
+    assert (await _refusal(env, fields={"acting": [" "]})).detail["code"] == "empty_text"
+    assert (await _refusal(env, fields={"exit_state": "She sits up."})).detail["code"] == "nothing_to_change"
+    assert env.calls == []
+
+
 # --- service transaction (fake Firestore) ---
 
 
@@ -728,6 +815,7 @@ async def _apply(service, env, **overrides):
     return await service.apply_storyboard_edit(
         "p", "r", "d", "s", args["base_digest"], args["new_storyboard"], args["new_digest"],
         args["records"], args["editor"], args["reason"], source_ko_change=source_ko_change,
+        **({"movement": args["movement"]} if "movement" in args else {}),
     )
 
 
@@ -754,6 +842,18 @@ async def test_service_writes_storyboard_digest_log_and_model_copy_once_never_ap
     txn.updates.clear()
     await _apply(service, env)
     assert "modelStoryboard" not in txn.updates[0][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("movement", [None, {}, {"SH1": {"exit_state": {"of": "a", "now": "b"}}}])
+async def test_service_writes_what_happens_during_the_shots_only_when_it_changed(monkeypatch, movement):
+    env = _EditService()
+    service, txn = _txn_service(monkeypatch, env)
+    await _apply(service, env, **({} if movement is None else {"movement": movement}))
+    fields = txn.updates[0][1]
+    assert ("frameMovement" in fields) is (movement is not None)
+    if movement is not None:
+        assert fields["frameMovement"] == (movement or fs.firestore.DELETE_FIELD)
 
 
 @pytest.mark.asyncio

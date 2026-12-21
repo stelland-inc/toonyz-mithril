@@ -72,14 +72,23 @@ ROUTES = [
     ("direction-submit", rc3_direction_jobs, "submit_rc3_direction_job", models.Rc3DirectionJobSubmitRequest, _RUN),
     ("direction-edit", rc3_direction_jobs, "edit_rc3_direction", models.Rc3DirectionEditRequest,
      {**_DIR, "base_digest": "g", "editor": ED}),
+    # Slice 3: the owner's camera side for a shot, written onto the Direction
+    ("direction-viewpoint", rc3_direction_jobs, "set_rc3_viewpoint", rc3_direction_jobs.Rc3ViewpointRequest,
+     {**_DIR, "base_digest": "g", "shot_id": "sh", "stand": "zone_a"}),
     ("storyboard-submit", rc3_storyboard_jobs, "submit_rc3_storyboard_job", models.Rc3StoryboardJobSubmitRequest, _DIR),
     ("storyboard-edit", rc3_storyboard_jobs, "edit_rc3_storyboard", models.Rc3StoryboardEditRequest,
      {**_SB, "base_digest": "g", "editor": ED}),
     ("storyboard-binding", rc3_storyboard_jobs, "bind_rc3_storyboard_background", models.Rc3StoryboardBindingRequest,
      {**_SB, "base_digest": "g", "shot_id": "sh", "action": "mark_no_background", "editor": ED}),
     ("frame-submit", rc3_frame_jobs, "submit_rc3_frame_job", models.Rc3FrameJobSubmitRequest, {**_SB, "shot_id": "sh"}),
+    ("frames-readiness", rc3_frame_jobs, "rc3_frames_readiness", models.Rc3FramesReadinessRequest, _SB),
+    ("frames-start", rc3_frame_jobs, "start_rc3_frames", models.Rc3FramesStartRequest,
+     {**_SB, "storyboard_digest": "g", "shot_ids": ["sh"]}),
     ("frame-restore", rc3_frame_jobs, "restore_rc3_frame", models.Rc3FrameRestoreRequest,
      {**_SB, "shot_id": "sh", "image_key": "k1", "base_image_key": "k0"}),
+    # Slice 5: the owner accepts a keyframe that failed its hard fact checks (tested in test_rc4_slice5_visual_facts.py)
+    ("frame-accept-facts", rc3_frame_jobs, "accept_rc3_frame_facts", models.Rc3FrameFactsAcceptRequest,
+     {**_SB, "shot_id": "sh", "image_key": "k1", "reason": "as drawn"}),
     ("video-request-submit", rc3_video_request_jobs, "submit_rc3_video_request_job",
      models.Rc3VideoRequestJobSubmitRequest, {**_SB, "budget_usd": 1.0}),
     ("video-prompt-edit", rc3_video_request_jobs, "edit_rc3_video_prompt", models.Rc3PromptEditRequest,
@@ -92,6 +101,12 @@ ROUTES = [
      {**_SB, "plan_id": "pl", "length_sec": 10.0}),
     ("semantic-review-submit", rc3_semantic_review_jobs, "submit_rc3_semantic_review_job",
      models.Rc3SemanticReviewJobSubmitRequest, {**_RUN, "script_digest": "g"}),
+    # Handoff P1: the Step 7 timeline save writes the plan, so it checks the project and its series like a submit.
+    ("timeline-save", rc3_cut_jobs, "save_rc3_timeline", models.Rc3TimelineSaveRequest,
+     {**_SB, "plan_id": "pl", "timeline_edit": {"version": 1, "entries": [], "shots": []}}),
+    # Step 6 check: the plan's cost limit is a write on the plan as well.
+    ("plan-budget-save", rc3_video_request_jobs, "save_rc3_plan_budget", models.Rc3PlanBudgetRequest,
+     {**_SB, "plan_id": "pl", "budget_usd": 20.0}),
 ]
 # Routes of these modules that need no project check: they read no project (the script model list). The status and
 # cancel routes act on the caller's own job (``job.user_id == user.uid``). Cut accept writes the project's final video,
@@ -184,7 +199,10 @@ async def test_owner_or_admin_goes_on(world, route, project_id, user):
     with pytest.raises(Proceeded):
         await _call(route, project_id, user)
 
-    assert world.project_reads == [project_id]
+    # Phase 0 P0C-SW-2: a job submit then checks the project's series too (one more read of the project; no series
+    # here, so no series check), tested in ``test_p0c_sw2_job_series.py``.
+    assert world.project_reads == [project_id] * (
+        2 if route[0].endswith(("-submit", "-start", "-readiness", "-save")) else 1)
     assert len(world.proceeded) == 1
 
 
@@ -233,8 +251,9 @@ def test_every_project_route_of_the_rc3_job_routers_is_covered():
                 continue
             name = route.endpoint.__name__
             if "{job_id}" in route.path:
-                # The caller's own job: the existing ``job.user_id == user.uid`` rule (status, cancel, cut accept).
-                assert name.startswith(("get_", "cancel_", "accept_")), name
+                # The caller's own job: the existing ``job.user_id == user.uid`` rule (status, cancel). A cut accept
+                # is checked against the project instead (#1105 R3), as is the first viewer of a cut (Step 6 story audit).
+                assert name.startswith(("get_", "cancel_", "accept_")) or name == "start_first_viewer", name
                 continue
             seen.add(name)
             assert name in covered or name in NOT_PROJECT_ROUTES, f"{module.__name__}.{name} has no P0-4e test"
@@ -264,6 +283,28 @@ async def test_cut_accept_refuses_a_job_on_a_project_its_user_may_not_use(world,
     assert world.proceeded == []  # no cut read, no manifest write, no final video
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "project_id, user",
+    [("mine", STRANGER), ("mine", FORGED), ("legacy", STRANGER), ("missing", OWNER), ("a/b", OWNER)],
+    ids=["stranger", "forged-admin-role", "empty-owner", "missing", "malformed"],
+)
+async def test_the_first_viewer_refuses_a_cut_of_a_project_its_user_may_not_use(world, monkeypatch, project_id, user):
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id=user.uid, project_id=project_id)
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+    monkeypatch.setattr(rc3_cut_jobs.get_settings(), "rc4_first_viewer_enabled", True)
+
+    with pytest.raises(HTTPException) as caught:
+        await rc3_cut_jobs.start_first_viewer("cut-1", user)
+
+    assert caught.value.status_code == 403 and caught.value.detail == FORBIDDEN
+    assert world.proceeded == []  # no cut read, nothing claimed or paid
+
+
 # After #1080 the decider rule (``require_project_decider``) always runs after this check and takes the session's role
 # for an admin; an admin therefore needs both: ``mithrilUsers`` (this check) and the session role (the decider).
 SESSION_ADMIN = SimpleNamespace(uid="a1", role="admin")
@@ -283,6 +324,24 @@ async def test_cut_accept_goes_on_for_the_owner_or_an_admin(world, monkeypatch, 
         await rc3_cut_jobs.accept_rc3_cut("cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), user)
 
     assert project_id in world.project_reads
+    assert world.proceeded == ["rc3_cut_jobs.get_rc3_run_service"]
+
+
+@pytest.mark.asyncio
+async def test_cut_accept_goes_on_for_a_cut_another_user_made(world, monkeypatch):
+    """#1105 R3: the maker check is gone; an admin accepts a cut the owner's colleague made."""
+    job = SimpleNamespace(id="cut-1", type=models.JobType.RC3_CUT, user_id="someone-else", project_id="theirs")
+
+    async def get_job(job_id):
+        return job
+
+    monkeypatch.setattr(rc3_cut_jobs, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job))
+
+    with pytest.raises(Proceeded):
+        await rc3_cut_jobs.accept_rc3_cut(
+            "cut-1", models.Rc3CutAcceptRequest(reason="A reason long enough"), SESSION_ADMIN
+        )
+
     assert world.proceeded == ["rc3_cut_jobs.get_rc3_run_service"]
 
 
@@ -338,6 +397,9 @@ class _Queue:
 
     async def fail_job(self, job_id, error_code, error_message, retryable=False):
         self.failed.append((job_id, error_code, error_message, retryable))
+
+    async def begin_frame_job(self, job_id):
+        return "run"  # this delivery takes the job (tests/test_rc3_keyframe_start.py)
 
 
 def _job(user_id, project_id="mine", status=JobStatus.PENDING, **ids):

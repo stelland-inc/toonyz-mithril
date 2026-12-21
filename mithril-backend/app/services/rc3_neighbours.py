@@ -27,7 +27,8 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core import rc3_storyboard, rc3_video
+from app.core import rc3_storyboard, rc3_video, rc4_object_look
+from app.services import rc3_places
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,10 @@ LABEL_CLIP_END = "the end of the previous shot's clip"
 LABEL_PREVIOUS = "the previous shot"
 LABEL_NEXT = "the next shot"
 ROLE_BEFORE, ROLE_AFTER = "continuity", "next_shot"
+LABEL_SAME_PEOPLE = ("these same people a moment ago: their clothes, and which shoulder or side a bag or strap is on, stay as here; "
+                     "what they hold and do comes from the text")
+LABEL_SAME_VIEW = f"{LABEL_SAME_PEOPLE}. The film comes back to this view: what stands behind them stays as here too"
+LABEL_MOVED = f"{LABEL_SAME_PEOPLE}. They stand somewhere else now: take nothing of the place behind them, nor where they stand, from it"
 TEXT_MAX = 400
 FFMPEG_TIMEOUT_SEC = 60
 TEXT_HEAD = "NEIGHBOURS (continuity only; this shot's own framing, poses and action come from the text above):"
@@ -102,8 +107,11 @@ async def current_clip(
         return None
     plan = max(plans, key=_when)
     clip = await runs.get_clip(*ids, plan["id"], shot_id)
-    if clip and clip.get("status") == "done" and rc3_video.clip_is_current(clip, {**frame, "shotId": shot_id},
-                                                                            storyboard_doc, plan):
+    if not clip or clip.get("status") != "done":
+        return None
+    doubles_only = await rc3_places.doubles_only_images(runs, ids[0], [frame])
+    if rc3_video.clip_is_current(clip, {**frame, "shotId": shot_id}, storyboard_doc, plan,
+                                 doubles_only=doubles_only):
         return clip
     return None
 
@@ -147,8 +155,12 @@ async def gather(
     *,
     download: Download,
     room: int,
+    accept: Callable[[dict[str, Any], str], bool] | None = None,
+    accept_clip: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> dict[str, Any]:
-    """The neighbours of a redrawn keyframe: ``{images, labels, roles, text, record}``; never raises."""
+    """The neighbours of a redrawn keyframe: ``{images, labels, roles, text, record}``; never raises. Fact authority:
+    with ``accept`` (``accept_clip``), a neighbour frame (the previous shot's clip) counts only when it also passes it,
+    called with the doc and its shot ID; None (the default) changes nothing."""
     before_id, after_id = neighbours(direction_doc, shot_id)
     out: dict[str, Any] = {"images": [], "labels": [], "roles": [], "text": None,
                            "record": {"before": None, "after": None}}
@@ -159,11 +171,11 @@ async def gather(
     if before_id and room > len(out["images"]):
         try:
             frame = await runs.get_frame(*ids, before_id) or {}
-            if usable(frame, before_id, storyboard_doc):
+            if usable(frame, before_id, storyboard_doc) and (accept is None or accept(frame, before_id)):
                 image, source, label = None, BEFORE_FRAME, LABEL_PREVIOUS
                 try:
                     clip = await current_clip(runs, ids, storyboard_doc, before_id, frame)
-                    if clip is not None:
+                    if clip is not None and (accept_clip is None or accept_clip(clip, before_id)):
                         image = await clip_last_frame(clip, download)
                         if image is not None:
                             source, label = BEFORE_CLIP, LABEL_CLIP_END
@@ -181,7 +193,7 @@ async def gather(
     if after_id and room > len(out["images"]):
         try:
             frame = await runs.get_frame(*ids, after_id) or {}
-            if usable(frame, after_id, storyboard_doc):
+            if usable(frame, after_id, storyboard_doc) and (accept is None or accept(frame, after_id)):
                 out["images"].append(await download(frame["imageUrl"]))
                 out["labels"].append(LABEL_NEXT)
                 out["roles"].append(ROLE_AFTER)
@@ -191,12 +203,55 @@ async def gather(
     return out
 
 
+async def same_view(
+    runs: Any, ids: tuple[str, str, str, str], storyboard_doc: dict[str, Any], earlier: str | None, *,
+    download: Download, behind: bool, accept: Callable[[dict[str, Any], str], bool] | None = None, moved: bool = False,
+) -> dict[str, Any] | None:
+    """Step 6 story audit (2026-12-19, ``rc4_clip_joins_enabled``): the picture of the shot this one comes back to
+    (``rc3_world_model.comes_back_to``): ``{image, label, role, record}``, or None. The shot between showed something else,
+    so nothing said how these people were last drawn, and a bag changed shoulders. ``behind``: the camera looks the same way
+    as then, so what stands behind them stays too. ``moved``: one of them is in another room since. Never raises."""
+    if not earlier:
+        return None
+    try:
+        frame = await runs.get_frame(*ids, earlier) or {}
+        if (frame.get("status") != "done" or not usable(frame, earlier, storyboard_doc)
+                or (accept is not None and not accept(frame, earlier))):
+            return None
+        return {"image": await download(frame["imageUrl"]), "label": LABEL_MOVED if moved else LABEL_SAME_VIEW if behind else LABEL_SAME_PEOPLE,
+                "role": ROLE_BEFORE, "record": {"shotId": earlier, "imageKey": frame.get("imageKey"), "behind": behind}}
+    except Exception:
+        logger.warning(f"[RC3-NEIGHBOURS] the earlier view {earlier} left out", exc_info=True)
+        return None
+
+
+async def look_of(
+    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], storyboard_doc: dict[str, Any], shot_id: str,
+    prop_id: str, *, skip: set[str] | None = None, accept: Callable[[dict[str, Any], str], bool] | None = None,
+) -> dict[str, Any] | None:
+    """Step 6 story audit (2026-12-19): the first picture of the film that shows a thing Step 3 made no picture of:
+    ``{shotId, imageKey, imageUrl}``, or None. When that picture is one of ``skip`` (sent already), None. Never raises."""
+    try:
+        for other in rc4_object_look.shown_in(direction_doc, shot_id, prop_id):
+            frame = await runs.get_frame(*ids, other) or {}
+            if (frame.get("status") == "done" and usable(frame, other, storyboard_doc)
+                    and (accept is None or accept(frame, other))):
+                return None if other in (skip or set()) else {
+                    "shotId": other, "imageKey": frame.get("imageKey"), "imageUrl": frame["imageUrl"]}
+    except Exception:
+        logger.warning(f"[RC3-NEIGHBOURS] the look of {prop_id} left out", exc_info=True)
+    return None
+
+
 async def busy_neighbours(
-    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], shot_id: str
+    runs: Any, ids: tuple[str, str, str, str], direction_doc: dict[str, Any], shot_id: str,
+    *, live: Callable[[str], Awaitable[bool]],
 ) -> list[str]:
-    """The neighbours of ``shot_id`` in its scene that are being drawn (the neighbour lock)."""
+    """The neighbours of ``shot_id`` in its scene that are being drawn (the neighbour lock). ``live``: whether a frame's
+    job is still at work; a lost one is drawing nothing."""
     out: list[str] = []
     for neighbour in neighbours(direction_doc, shot_id):
-        if neighbour and busy(await runs.get_frame(*ids, neighbour)):
+        frame = await runs.get_frame(*ids, neighbour) if neighbour else None
+        if busy(frame) and (not frame.get("jobId") or await live(frame["jobId"])):
             out.append(neighbour)
     return out

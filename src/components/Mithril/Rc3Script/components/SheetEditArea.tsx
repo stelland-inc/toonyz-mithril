@@ -6,12 +6,9 @@ import { ChevronDown, ImagePlus, Loader2, PencilLine, RotateCcw, X } from 'lucid
 import { Button, Collapse, Field, Textarea, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
-import type { Rc3IdentityList } from '@/lib/rc3/rc3Identity';
-import type { PromptReadingTranslation } from '../../hooks/usePromptReadingTranslation';
+import { isFaceHidden, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
 import type { Rc3IdentityListState } from '../hooks/useRc3Identity';
 import { MAX_REFERENCES, type Rc3IdentityNotice, type UseRc3Sheets } from '../hooks/useRc3Sheets';
-import { sheetPromptCheck } from '../utils/language';
-import { Rc3LanguageFlag, Rc3ReadingText } from './Rc3Reading';
 import { spellId } from '../utils/entityLabels';
 import { drawActionKey, promptBasisOf, type Rc3SheetRow } from '../utils/sheets';
 
@@ -19,24 +16,21 @@ type SheetActions = Pick<
   UseRc3Sheets,
   | 'defaultPrompt'
   | 'nextDrawing'
+  | 'recordLook'
   | 'saveDescription'
   | 'descriptionUnchanged'
-  | 'savePrompt'
   | 'rebuildPrompt'
   | 'unsavedPrompt'
-  | 'promptUnchanged'
   | 'addReferences'
   | 'removeReference'
->;
+> &
+  Partial<Pick<UseRc3Sheets, 'styleText' | 'backgroundSetText' | 'outputLanguage'>>;
 
 interface Props {
   row: Rc3SheetRow;
   actions: SheetActions;
   /** A draw or another edit is running on this row. */
   busy?: boolean;
-  /** #1010 D8: the step's reading layer and its "show original" toggle. Absent: no reading. */
-  reading?: PromptReadingTranslation;
-  showOriginal?: boolean;
   /**
    * M0 CP1.2: the project's identity list as the page holds it (identity assets on), so the card shows the identity
    * reference and the sentence the next draw adds. Absent or null: no anchor is shown, as no anchor is known.
@@ -67,18 +61,28 @@ interface Props {
 }
 
 /**
- * Per-row edit area of the RC3 sheets step (#1000): description, the exact image prompt the
- * next draw sends, and (characters and items) reference images. Every box saves on blur. The
- * description box is keyed by what it shows, so it picks up a saved value without a draft state;
- * the prompt box is a controlled field (S3-005 review R-2), so the PD's text outlives what changes
- * underneath it.
+ * Per-row edit area of the RC3 sheets step (#1000): the description (Korean; #1097) and (characters and
+ * items) reference images. The description saves on blur and is keyed by what it shows, so it picks up a
+ * saved value without a draft state. The prompt the draw sends is built from the description's English
+ * copy and is not shown: the card says what is added to it (identity, style), and a row whose prompt the
+ * PD edited earlier says that prompt is still in use, with the way back.
  */
+// #1097 D14: which picture of the base a drawing goes with, as the card and the last-drawing notice name it.
+const ANCHOR_SOURCE: Record<Rc3VariantAnchorDetails['source'], TranslationKey> = {
+  face: 'rc3_sheets_identity_face',
+  torso: 'rc3_sheets_identity_torso',
+  sheet: 'rc3_sheets_identity_sheet',
+};
+const USED_NOTICE: Record<Rc3VariantAnchorDetails['source'], TranslationKey> = {
+  face: 'rc3_sheets_identity_notice_used',
+  torso: 'rc3_sheets_identity_notice_used_torso',
+  sheet: 'rc3_sheets_identity_notice_used_sheet',
+};
+
 export function SheetEditArea({
   row,
   actions,
   busy,
-  reading,
-  showOriginal = false,
   identityList = null,
   identityState,
   identityNotice,
@@ -88,24 +92,22 @@ export function SheetEditArea({
 }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
-  // M0 CP1.4 and S3-005 review R-2: what the PD is typing in the prompt box (`text`), and what the box held when they
-  // started or last left it (`from`). While it is set the box shows it, whatever else changes what the box would show
-  // (the identity clause when the identity list arrives, an earlier save or a drawing landing); text they left that is
-  // not stored yet is the hook's `unsavedPrompt`, so it outlives this box too. With neither, the box follows the card.
-  const [promptDraft, setPromptDraft] = useState<{ text: string; from: string } | null>(null);
-  // What the box showed before the edits that are not stored yet: going back to it by hand undoes them.
-  const promptOrigin = useRef<{ text: string; edited: boolean } | null>(null);
-  const promptSaves = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const disabled = !row.docId;
 
-  const edited = Boolean(row.promptBasis && row.prompt);
+  // C-12 (S3-202, review C12-R-M3): with sheets from records on, a character with an approved look is drawn from it.
+  // The prompt then comes from the record, not the description or an edit, and the card says so.
+  const fromRecord = Boolean(actions.recordLook?.(row));
+  const edited = !fromRecord && Boolean(row.promptBasis && row.prompt);
   const older = edited && row.promptBasis !== promptBasisOf(row.description);
   // M0 CP1.2: what the next draw of a character or item sends, from the same builder the draw uses.
   const next = row.kind === 'background' ? null : actions.nextDrawing(row, identityList);
   const anchor = next?.anchor ?? null;
-  // #1071 (S7): the project style the next draw adds, when the instructions do not name it.
-  const styleSentence = next?.styleSentence ?? null;
+  // #1097 D7: the style notice says the project style is in what the next draw sends, whether the template carries it
+  // (every default prompt ends with it) or the draw adds it (#1071 S7, an edited prompt that doesn't name it).
+  const style = actions.styleText?.trim() ?? '';
+  const sentPrompt = next ? next.prompt : edited ? (row.prompt ?? '') : actions.defaultPrompt(row);
+  const styleApplied = Boolean(style) && sentPrompt.includes(style);
   // S3-005 review R-1: a base the page does not name (renamed, or outside this run's cast) is named as the identity
   // panel names it: the name its sheet has, else its ID spelled out as words; never the raw ID (the identity list's
   // `name` is the ID itself when the sheet has no other). Display only: the sentence the drawing sends is unchanged.
@@ -118,53 +120,23 @@ export function SheetEditArea({
     return listed && listed !== baseId && listed !== spellId(baseId) ? listed : spellName(baseId);
   };
   const baseName = anchor ? readableName(anchor.baseId, anchor.baseName) : '';
-  // An edited prompt is shown as the PD typed it (Korean if they wrote Korean); else the default, with the identity
-  // clause when the next draw follows a base's identity.
-  const shownPrompt = edited ? (row.promptSourceKo ?? row.prompt ?? '') : (next?.promptText ?? actions.defaultPrompt(row));
-  // The box shows English unless the PD's own Korean is stored for an edit (#1010 D8).
-  const boxIsEnglish = !edited || !row.promptSourceKo;
-  const unsavedPrompt = actions.unsavedPrompt?.(row) ?? null;
-
-  function savePromptText(text: string) {
-    const save = ++promptSaves.current;
-    setPromptDraft((d) => (d ? { ...d, from: text } : d));
-    // The box is the card's again once the last save asked for from it ended and the PD has typed nothing since.
-    const settled = () => setPromptDraft((d) => (d && d.text === text && promptSaves.current === save ? null : d));
-    void Promise.resolve(actions.savePrompt(row, text)).then(settled, settled);
-  }
-
-  /** The PD leaves the prompt box: their text is saved when it is not what the box held when they started (CP1.4: never
-   *  compared with a prompt they did not see), and saved again when its last save failed. */
-  function leavePromptBox() {
-    if (!promptDraft) {
-      if (unsavedPrompt?.failed) savePromptText(unsavedPrompt.text);
-      return;
-    }
-    const { text, from } = promptDraft;
-    if (unsavedPrompt?.failed && text === shownPrompt) {
-      // Back, by hand, to what is stored (or built): nothing is unsaved any more, and a Draw sends exactly this.
-      setPromptDraft(null);
-      actions.promptUnchanged?.(row);
-      return;
-    }
-    if (unsavedPrompt && promptOrigin.current?.text === text && !promptOrigin.current.edited) {
-      // Back to the instructions built from the description, while an edit is on its way or one of them was stored.
-      setPromptDraft(null);
-      void actions.rebuildPrompt(row);
-      return;
-    }
-    if (text === from && !unsavedPrompt?.failed) {
-      setPromptDraft(null);
-      return;
-    }
-    savePromptText(text);
-  }
-  const promptCheck = sheetPromptCheck(row, actions.defaultPrompt);
   const canHaveReferences = row.kind !== 'background';
+  // #1121 D8: what a background is drawn from, said once its copy is current for the description. No copy yet, or an
+  // outdated one, says nothing; so does the switch off.
+  const copyCurrent = Boolean(row.descriptionEn?.trim()) && row.descriptionEnBasis?.trim() === row.description.trim();
+  // #1122 D9: a project that writes in English reads the set text the picture is drawn from, not its Korean rendering.
+  const setText = actions.outputLanguage === 'en' ? row.descriptionEn : row.descriptionSetKo;
+  const setLine =
+    row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'set:v1' && setText
+      ? setText
+      : null;
+  const setFallback = row.kind === 'background' && actions.backgroundSetText && copyCurrent && row.descriptionEnMode === 'literal';
   const refCount = row.referenceImageRefs.length;
   // M0 CP1.3: a linked reference the next drawing cannot use, or a link not known yet, is said on the card.
   const link = next?.identity ?? { status: 'none' as const };
   const nameFor = readableName;
+  // #1097 D14: the row's face is hidden, so the drawing keeps the base's hair colour and build, nothing of its face.
+  const faceHiddenRow = row.kind === 'character' && isFaceHidden(identityList?.records?.[row.id] ?? null);
   // S3-005 final pass: every line that names the action names the button as it reads now (Draw, or Redraw).
   const action = t(drawActionKey(row));
   // The one line on what the next drawing does about a link, when it does not follow a base (that is the box below).
@@ -207,7 +179,7 @@ export function SheetEditArea({
     switch (n.kind) {
       case 'used':
         // Which picture went: the card may have shown another before the press (a face rejected meanwhile).
-        return interpolate(t(n.source === 'face' ? 'rc3_sheets_identity_notice_used' : 'rc3_sheets_identity_notice_used_sheet'), {
+        return interpolate(t(USED_NOTICE[n.source]), {
           base: nameFor(n.baseId, n.baseName),
         });
       case 'unavailable':
@@ -262,11 +234,15 @@ export function SheetEditArea({
             )}
           </div>
           <p className="text-ink-muted" data-testid={`sheet-identity-source-${row.id}`}>
-            {interpolate(t(anchor.source === 'face' ? 'rc3_sheets_identity_face' : 'rc3_sheets_identity_sheet'), {
+            {interpolate(t(faceHiddenRow && anchor.source === 'sheet' ? 'rc3_sheets_identity_sheet_face_hidden' : ANCHOR_SOURCE[anchor.source]), {
               base: baseName,
             })}
           </p>
-          <p className="text-ink-subtle">{interpolate(t('rc3_sheets_identity_keeps'), { base: baseName })}</p>
+          <p className="text-ink-subtle">
+            {interpolate(t(faceHiddenRow ? 'rc3_sheets_identity_keeps_face_hidden' : 'rc3_sheets_identity_keeps'), {
+              base: baseName,
+            })}
+          </p>
           {notSent.length > 0 && (
             // CP1.3: the identity reference takes one of the places, so the last uploads are not sent; never silently.
             <p className="font-medium text-status-draft" data-testid={`sheet-identity-not-sent-${row.id}`}>
@@ -327,18 +303,6 @@ export function SheetEditArea({
         </span>
       </button>
 
-      {unsavedPrompt?.refused && (
-        // R-2: the next drawing follows these instructions exactly (the hint under the box), so a Draw refuses until they
-        // are stored; said here too while Edit is closed. Leaving the box again saves them, and Rebuild drops them.
-        <p
-          role="status"
-          className="border-t border-line px-4 py-3 text-xs leading-relaxed text-status-draft"
-          data-testid={`sheet-prompt-unsaved-${row.id}`}
-        >
-          {interpolate(t('rc3_sheets_prompt_unsaved'), { action })}
-        </p>
-      )}
-
       <Collapse open={open} unmountOnExit>
         <div className="space-y-6 border-t border-line p-4">
           <div className="space-y-2">
@@ -358,6 +322,17 @@ export function SheetEditArea({
                 }}
               />
             </Field>
+            {setLine && (
+              <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-bg-set-${row.id}`}>
+                {interpolate(t('rc3_sheets_bg_set_line'), { text: setLine })}
+                <span className="block">{t('rc3_sheets_bg_set_hint')}</span>
+              </p>
+            )}
+            {setFallback && (
+              <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-bg-set-fallback-${row.id}`}>
+                {t('rc3_sheets_bg_set_fallback')}
+              </p>
+            )}
             {row.glossaryDescription && (
               <p className="rounded-xl bg-white/[0.03] px-3 py-2 text-[12px] leading-relaxed text-ink-muted">
                 <span className="font-medium text-ink-subtle">{t('rc3_sheets_original')}:</span> {row.glossaryDescription}
@@ -366,80 +341,35 @@ export function SheetEditArea({
           </div>
 
           <div className="space-y-2">
-            <Field
-              label={t('rc3_sheets_prompt')}
-              labelAction={
-                edited ? (
-                  <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-medium text-brand-strong">{t('rc3_sheets_prompt_edited')}</span>
-                ) : undefined
-              }
-              hint={t('rc3_sheets_prompt_hint')}
-            >
-              <Textarea
-                autoGrow
-                maxRows={12}
-                rows={4}
-                aria-label={t('rc3_sheets_prompt')}
-                className="px-3.5 py-2.5 text-small leading-relaxed"
-                value={promptDraft?.text ?? unsavedPrompt?.text ?? shownPrompt}
-                disabled={disabled}
-                onChange={(e) => {
-                  const typed = e.target.value;
-                  if (!promptDraft && !unsavedPrompt) promptOrigin.current = { text: shownPrompt, edited };
-                  setPromptDraft((d) => ({ text: typed, from: d?.from ?? unsavedPrompt?.text ?? shownPrompt }));
-                }}
-                onBlur={leavePromptBox}
-              />
-            </Field>
-            {(anchor || styleSentence) && (
-              // M0 CP1.2, #1071: the sentences the next draw adds after the instructions above, exactly and in the order sent.
-              <div
-                className="space-y-1 rounded-xl border border-line bg-white/[0.03] px-3 py-2"
-                data-testid={`${anchor ? 'sheet-identity-added' : 'sheet-style-added'}-${row.id}`}
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t('rc3_sheets_identity_added')}</div>
-                {anchor && (
-                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink" data-testid={`sheet-identity-sentence-${row.id}`}>
-                    {anchor.sentence}
+            {anchor && (
+              <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-identity-added-notice-${row.id}`}>
+                {interpolate(t('rc3_sheets_identity_notice'), { name: baseName })}
+              </p>
+            )}
+            {styleApplied && (
+              <p className="text-xs leading-relaxed text-ink-muted" data-testid={`sheet-style-notice-${row.id}`}>
+                {t('rc3_sheets_style_notice')}
+              </p>
+            )}
+            {fromRecord && (
+              <p className="text-xs text-ink-muted" data-testid={`sheet-from-record-${row.id}`}>
+                {t('rc3_sheets_prompt_from_record')}
+              </p>
+            )}
+            {/* #1097: a prompt save the draw refuses for (only "remove and draw" still saves one) is cleared by Rebuild:
+                with no prompt box, it is the only way back, so it shows for that row too. */}
+            {(edited || (!fromRecord && actions.unsavedPrompt?.(row)?.refused)) && (
+              <div className="space-y-2">
+                {edited && (
+                  <p className="text-xs text-status-draft" data-testid={`sheet-prompt-in-use-${row.id}`}>
+                    {t(older ? 'rc3_sheets_prompt_in_use_older' : 'rc3_sheets_prompt_in_use')}
                   </p>
                 )}
-                {styleSentence && (
-                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink" data-testid={`sheet-style-sentence-${row.id}`}>
-                    {styleSentence}
-                  </p>
-                )}
+                <Button variant="secondary" size="sm" disabled={disabled || busy} onClick={() => void actions.rebuildPrompt(row)}>
+                  <RotateCcw aria-hidden />
+                  {t('rc3_sheets_prompt_rebuild')}
+                </Button>
               </div>
-            )}
-            <Rc3LanguageFlag check={promptCheck} testId={`sheet-lang-flag-${row.id}`} hintKey="rc3_language_flag_sheet_hint" />
-            {reading?.active && boxIsEnglish && !showOriginal && shownPrompt.trim() && (
-              <div className="space-y-1 rounded-xl border border-line bg-white/[0.03] px-3 py-2">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">{t('rc3_language_reading')}</div>
-                <Rc3ReadingText
-                  text={shownPrompt}
-                  kind="image"
-                  reading={reading}
-                  showOriginal={showOriginal}
-                  className="whitespace-pre-wrap text-xs leading-relaxed text-ink"
-                  testId={`sheet-reading-${row.id}`}
-                />
-              </div>
-            )}
-            {older && (
-              <p className="text-xs text-status-draft">{t('rc3_sheets_prompt_older')}</p>
-            )}
-            {(edited || unsavedPrompt?.refused) && (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={disabled || busy}
-                onClick={() => {
-                  setPromptDraft(null);
-                  void actions.rebuildPrompt(row);
-                }}
-              >
-                <RotateCcw aria-hidden />
-                {t('rc3_sheets_prompt_rebuild')}
-              </Button>
             )}
           </div>
 

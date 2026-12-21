@@ -1,4 +1,4 @@
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, runTransaction, updateDoc } from 'firebase/firestore';
 
 import { db } from '@/lib/firestore';
 import { withoutVariantSentence } from '@/lib/rc3/rc3Identity';
@@ -11,6 +11,7 @@ import {
   RC3_BG_ANGLE,
   rawHistory,
   replaceAngle,
+  replacingDraw,
   restorePatch,
   type Rc3SheetDocKind,
   type Rc3SheetRestoreCode,
@@ -75,6 +76,33 @@ function appendOutgoing(
   return withOutgoing(rawHistory(data), outgoing, incomingImageRef);
 }
 
+/**
+ * C-12 review C12-R-M2: `sheetDraw` as a merge write stores it. A `fromRecord: null` in the record (`replacingDraw`: the
+ * stored picture had one, the new one has none) removes the stored key (`deleteField()`); a record that never names
+ * one is written exactly as before. A new `fromRecord` always carries every key (`fromRecordOf`), so a key-by-key merge
+ * leaves none of the replaced one's.
+ */
+function sheetDrawForMerge(draw: Rc3SheetDraw): Rc3SheetDraw | Record<string, unknown> {
+  if (draw.fromRecord !== null && draw.descriptionEn !== null) return draw;
+  return {
+    ...draw,
+    ...(draw.fromRecord === null && { fromRecord: deleteField() }),
+    // #1097 D12: the same rule for the English copy (`replacingDraw`).
+    ...(draw.descriptionEn === null && { descriptionEn: deleteField() }),
+  };
+}
+
+/** The record as the page holds it: no `fromRecord: null` or `descriptionEn: null` (only a write's instruction). */
+function held(draw: Rc3SheetDraw): Rc3SheetDraw {
+  if (draw.fromRecord !== null && draw.descriptionEn !== null) return draw;
+  const { fromRecord, descriptionEn, ...rest } = draw;
+  return {
+    ...rest,
+    ...(fromRecord !== null && fromRecord !== undefined && { fromRecord }),
+    ...(descriptionEn !== null && descriptionEn !== undefined && { descriptionEn }),
+  };
+}
+
 function result(draw: Rc3SheetDraw, sheetDrawnAt: number, sheetHistory: unknown[]): Rc3SheetWriteResult {
   return {
     imageRef: draw.imageRef,
@@ -102,7 +130,10 @@ export async function markPropSheetDrawPending(
   const value: Rc3SheetDrawPending = {
     jobId: pending.jobId,
     description: pending.description,
+    ...(pending.descriptionEn && { descriptionEn: pending.descriptionEn }),
     references: [...pending.references],
+    // C-12 (S3-202): only a draw made with sheets from records on carries it, so a draw with it off writes as before.
+    ...(pending.fromRecord && { fromRecord: pending.fromRecord }),
   };
   await updateDoc(propRef(projectId, propId), { sheetDrawPending: value });
 }
@@ -122,7 +153,7 @@ export async function applyPropSheetDraw(
   projectId: string,
   propId: string,
   job: JobQueueDocument,
-  fallback: { description: string | null; references: string[] }
+  fallback: { description: string | null; descriptionEn?: string | null; references: string[] }
 ): Promise<Rc3SheetWriteResult | null> {
   const ref = propRef(projectId, propId);
   return runTransaction(db, async (transaction) => {
@@ -149,6 +180,10 @@ export async function applyPropSheetDraw(
       drawnAt,
       references: started.references,
       description: started.description,
+      // #1097 D12: only when the prompt used an English copy, so a record without one is written as before.
+      ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
+      // C-12 (S3-202): what the drawing was drawn from, kept from its pending record; absent for a draw with it off.
+      ...(started.fromRecord && { fromRecord: started.fromRecord }),
     };
     const sheetHistory = appendOutgoing('prop', data, imageRef);
 
@@ -160,13 +195,13 @@ export async function applyPropSheetDraw(
         pushedToAssets: true,
         identitySheetSource: 'local',
         sheetDrawnAt: drawnAt,
-        sheetDraw,
+        sheetDraw: sheetDrawForMerge(replacingDraw(sheetDraw, data.sheetDraw)),
         sheetHistory,
         sheetDrawPending: null,
       },
       { merge: true }
     );
-    const written = result(sheetDraw, drawnAt, sheetHistory);
+    const written = result(held(sheetDraw), drawnAt, sheetHistory);
     return edit
       ? { ...written, prompt: withoutVariantSentence(edit), promptSourceKo: text(data.designSheetPromptSourceKo) || null }
       : written;
@@ -187,6 +222,8 @@ export async function applyBackgroundSheetDraw(
     imageRef: string;
     prompt: string;
     description: string | null;
+    /** #1097 D12: the English copy the prompt used, or absent. */
+    descriptionEn?: string | null;
     drawnAt: number;
     bgName?: string;
     /** S3-005 review R-6: a prompt the PD edited (also while this drew) stays as they wrote it. */
@@ -215,6 +252,7 @@ export async function applyBackgroundSheetDraw(
       drawnAt: draw.drawnAt,
       references: [],
       description: draw.description,
+      ...(draw.descriptionEn && { descriptionEn: draw.descriptionEn }),
     };
     const sheetHistory = appendOutgoing('background', data, draw.imageRef);
     const edit = draw.keepEdit && text(previous?.promptBasis) ? text(previous?.prompt) : '';
@@ -227,7 +265,8 @@ export async function applyBackgroundSheetDraw(
     const docData: Record<string, unknown> = {
       angles: replaceAngle(data?.angles, medium),
       referenceImageRef: draw.imageRef,
-      sheetDraw,
+      // #1097 D12: a merge write, so a picture with no English copy removes the replaced picture's.
+      sheetDraw: sheetDrawForMerge(replacingDraw(sheetDraw, data?.sheetDraw)),
       sheetHistory,
     };
     // Same placeholders as bgSheet.ts `identityPatch`: only when this write creates the doc.
@@ -255,8 +294,9 @@ export async function restorePropSheet(
     if (!snap.exists()) throw new Rc3SheetRestoreError('sheet_changed');
     const outcome = restorePatch('prop', snap.data() as PropDocument, args);
     if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
-    transaction.set(ref, outcome.patch, { merge: true });
-    return result(outcome.patch.sheetDraw, outcome.stamp, outcome.patch.sheetHistory);
+    const { sheetDraw } = outcome.patch;
+    transaction.set(ref, { ...outcome.patch, sheetDraw: sheetDrawForMerge(sheetDraw) }, { merge: true });
+    return result(held(sheetDraw), outcome.stamp, outcome.patch.sheetHistory);
   });
 }
 
@@ -272,7 +312,32 @@ export async function restoreBackgroundSheet(
     if (!snap.exists()) throw new Rc3SheetRestoreError('sheet_changed');
     const outcome = restorePatch('background', snap.data() as BackgroundDocument, args);
     if (!outcome.ok) throw new Rc3SheetRestoreError(outcome.code);
-    transaction.set(ref, outcome.patch, { merge: true });
-    return result(outcome.patch.sheetDraw, outcome.stamp, outcome.patch.sheetHistory);
+    const { sheetDraw } = outcome.patch;
+    transaction.set(ref, { ...outcome.patch, sheetDraw: sheetDrawForMerge(sheetDraw) }, { merge: true });
+    return result(held(sheetDraw), outcome.stamp, outcome.patch.sheetHistory);
+  });
+}
+
+/**
+ * #1097 D1/D5: writes the English copy of a sheet row's description and the exact description it was made from, and
+ * nothing else, so the PD's own text is never touched. Both fields in one write.
+ *
+ * #1121: a background's copy also says how it was made (`mode`) and, for a set rewrite, its Korean (`setKo`, removed
+ * otherwise). Without `mode` the write is exactly the two fields (characters and items never pass one).
+ */
+export async function writeDescriptionEn(
+  projectId: string,
+  kind: 'character' | 'background' | 'item',
+  docId: string,
+  copy: { text: string; basis: string; mode?: 'set:v1' | 'literal'; setKo?: string }
+): Promise<void> {
+  const ref = kind === 'background' ? backgroundRef(projectId, docId) : propRef(projectId, docId);
+  await updateDoc(ref, {
+    descriptionEn: copy.text,
+    descriptionEnBasis: copy.basis,
+    ...(copy.mode && {
+      descriptionEnMode: copy.mode,
+      descriptionSetKo: copy.mode === 'set:v1' && copy.setKo ? copy.setKo : deleteField(),
+    }),
   });
 }

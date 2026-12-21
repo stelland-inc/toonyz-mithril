@@ -184,8 +184,13 @@ export default function MithrilHeader() {
         />
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* Previous / Next of the open step, once its own title row has scrolled away (StageRail fills it). */}
+          <div id="mithril-header-stage-nav" className="hidden md:block" />
+          {/* Gives its place to that pair while the page is scrolled (html[data-studio-stuck]). */}
+          <div className="hidden transition-[grid-template-columns,opacity,visibility] duration-300 ease-out-expo motion-reduce:transition-none md:grid md:grid-cols-[1fr] [html[data-studio-stuck]_&]:invisible [html[data-studio-stuck]_&]:grid-cols-[0fr] [html[data-studio-stuck]_&]:opacity-0">
+          <div className="-my-2 flex min-w-0 items-center gap-2 overflow-hidden py-2 [&>*]:shrink-0">
           {isAuthenticated && (
-            <ExpertSwitch checked={expert} onChange={setExpert} label={t('mithril_app_expert_mode')} className="hidden md:inline-flex" />
+            <ExpertSwitch checked={expert} onChange={setExpert} label={t('mithril_app_expert_mode')} className="inline-flex" />
           )}
           {isAdmin && (
             <Link
@@ -201,6 +206,8 @@ export default function MithrilHeader() {
               <Shield className="size-[18px]" aria-hidden />
             </Link>
           )}
+          </div>
+          </div>
           <AccountMenu labels={{ menu: t('mithril_home_account_menu'), signedInAs: t('mithril_home_signed_in_as'), logout: t('logout') }}>
             {!wide && (
               <MenuCheckboxItem checked={expert} onCheckedChange={setExpert} onSelect={(e) => e.preventDefault()}>

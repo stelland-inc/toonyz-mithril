@@ -23,16 +23,18 @@ class TestResolveStageLlm:
             "storyboard", "gemini", "gemini-3.1-pro-preview", "gemini"
         ) == ("gemini", "gemini-3.1-pro-preview")
 
+    # 12-17 (OpenAI migration): the OpenAI choice is the owner's model for the stage's task (app.core.model_routing):
+    # Sol writes the story and the storyboard (it was gpt-5.6-terra/luna, outside the owner's four models).
     @pytest.mark.parametrize(
         "stage,provider,expected_model",
         [
-            ("story_adaptation", "openai", "gpt-5.6-terra"),
+            ("story_adaptation", "openai", "gpt-6.2-sol"),
             ("story_adaptation", "anthropic", "claude-sonnet-5-5"),
-            ("story_adaptation_reasoning", "openai", "gpt-5.6-luna"),
+            ("story_adaptation_reasoning", "openai", "gpt-6.2-sol"),
             ("story_adaptation_reasoning", "anthropic", "claude-haiku-5-5"),
-            ("storyboard", "openai", "gpt-5.6-terra"),
+            ("storyboard", "openai", "gpt-6.2-sol"),
             ("storyboard", "anthropic", "claude-sonnet-5-5"),
-            ("storyboard_derive", "openai", "gpt-5.6-luna"),
+            ("storyboard_derive", "openai", "gpt-6.2-sol"),
             ("storyboard_derive", "anthropic", "claude-haiku-5-5"),
         ],
     )

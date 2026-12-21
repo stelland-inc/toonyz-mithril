@@ -14,6 +14,8 @@ import { POST as submit } from "./submit/route";
 import { GET as status } from "./status/route";
 import { POST as cancel } from "./cancel/route";
 import { POST as accept } from "./accept/route";
+import { POST as firstViewer } from "./first-viewer/route";
+import { PUT as saveTimeline } from "./timeline/route";
 
 const ADMIN = { userId: "u1", email: "a@b.c", role: "admin" };
 const USER = { userId: "u2", email: "x@y.z", role: "user" };
@@ -69,6 +71,7 @@ describe("RC3 cut proxies: session gate", () => {
     ["submit", () => submit(post("/s", BODY))],
     ["status", () => status(new NextRequest("http://localhost/s?jobId=j1", { method: "GET" }))],
     ["cancel", () => cancel(post("/c", { jobId: "j1" }))],
+    ["first-viewer", () => firstViewer(post("/f", { jobId: "j1" }))],
   ];
 
   it.each(calls)("%s returns 401 without a session", async (_name, call) => {
@@ -120,6 +123,19 @@ describe("RC3 cut proxies: admin forwards", () => {
       caption_cues: [{ start_sec: 1, end_sec: 2, text: "안녕" }],
     });
     expect(sent.clips[1]).toMatchObject({ video_key: "k/SH2.mp4", caption: "한 줄", caption_cues: [] });
+  });
+
+  it("first-viewer names the cut only, and passes the server's reason for a refusal on", async () => {
+    backendReturns({ job_id: "j1", look_id: "l1", status: "running" });
+    expect(await (await firstViewer(post("/f", { jobId: "j1" }))).json()).toEqual({ jobId: "j1", status: "running" });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-cut-jobs/j1/first-viewer");
+    expect(init.headers["X-User-Id"]).toBe("u1");
+    expect((await firstViewer(post("/f", {}))).status).toBe(400);
+    backendReturns({ detail: { code: "no_timeline", message: "Export it again" } }, false, 409);
+    const refused = await firstViewer(post("/f", { jobId: "j1" }));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "Export it again", code: "no_timeline" });
   });
 
   it("submit sends only keys: no URL field reaches the backend", async () => {
@@ -235,5 +251,67 @@ describe("RC3 cut proxies: admin forwards", () => {
     const refused = await accept(post("/a", { jobId: "j1", reason: "please accept it" }));
     expect(refused.status).toBe(409);
     expect((await refused.json()).error).toContain("silent draft");
+  });
+});
+
+describe("RC3 Step 7 timeline save (handoff P1: the backend writes it, the rules refuse a page write)", () => {
+  const EDIT = { version: 1, entries: [], shots: [{ shotId: "SH1", videoKey: "k/SH1.mp4" }] };
+  const IDS = { projectId: "p1", runId: "run1", directionId: "dir1", storyboardId: "sb1", planId: "plan1" };
+  const put = (body: unknown) =>
+    new NextRequest("http://localhost/t", { method: "PUT", body: JSON.stringify(body) });
+
+  it("needs a session", async () => {
+    mockGetCurrentSession.mockResolvedValue(null);
+    expect((await saveTimeline(put({ ...BODY, timelineEdit: EDIT }))).status).toBe(401);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("forwards the ids and the edit as they are, and passes a refusal on in plain words", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    expect((await saveTimeline(put({ projectId: "p1", timelineEdit: EDIT }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    backendReturns({ saved: true });
+    const response = await saveTimeline(put({ ...IDS, timelineEdit: EDIT }));
+    expect(await response.json()).toEqual({ saved: true });
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain("/api/v1/rc3-cut-jobs/timeline");
+    expect(init.method).toBe("PUT");
+    expect(init.headers["X-User-Id"]).toBe("u2");
+    expect(JSON.parse(init.body)).toEqual({
+      project_id: "p1",
+      run_id: "run1",
+      direction_id: "dir1",
+      storyboard_id: "sb1",
+      plan_id: "plan1",
+      timeline_edit: EDIT,
+    });
+
+    backendReturns({ detail: { code: "plan_not_found", message: "This video plan no longer exists. Reload the page." } }, false, 404);
+    const refused = await saveTimeline(put({ ...BODY, timelineEdit: EDIT }));
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toEqual({
+      error: "This video plan no longer exists. Reload the page.",
+      code: "plan_not_found",
+    });
+  });
+
+  it("forwards the caption choice alone, and refuses a body with nothing to save", async () => {
+    mockGetCurrentSession.mockResolvedValue(USER);
+    expect((await saveTimeline(put({ ...IDS }))).status).toBe(400);
+    expect((await saveTimeline(put({ ...IDS, captionsEnabled: "no" }))).status).toBe(400);
+    expect((await saveTimeline(put({ ...IDS, timelineEdit: "x", captionsEnabled: false }))).status).toBe(400);
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    backendReturns({ saved: true });
+    expect((await saveTimeline(put({ ...IDS, captionsEnabled: false }))).status).toBe(200);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
+      project_id: "p1",
+      run_id: "run1",
+      direction_id: "dir1",
+      storyboard_id: "sb1",
+      plan_id: "plan1",
+      captions_enabled: false,
+    });
   });
 });

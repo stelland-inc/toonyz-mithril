@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { TimelineClip } from "./mockClips";
 import type { ClipLocation } from "./useTimelinePlayback";
 import { previewBedVolume } from "./musicBed";
@@ -51,6 +52,7 @@ export default function PreviewPlayer({
   caption,
   musicUrl = null,
 }: PreviewPlayerProps) {
+  const { t } = useLanguage();
   const bedRef = useRef<HTMLAudioElement | null>(null);
   const videoRefA = useRef<HTMLVideoElement | null>(null);
   const videoRefB = useRef<HTMLVideoElement | null>(null);
@@ -223,8 +225,8 @@ export default function PreviewPlayer({
         <button
           onClick={onTogglePlay}
           disabled={clips.length === 0}
-          title={isPlaying ? "Pause" : "Play"}
-          aria-label={isPlaying ? "Pause" : "Play"}
+          title={isPlaying ? t("video_timeline_pause") : t("video_timeline_play")}
+          aria-label={isPlaying ? t("video_timeline_pause") : t("video_timeline_play")}
           className="flex items-center justify-center rounded-full bg-white w-8 h-8 text-black transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}

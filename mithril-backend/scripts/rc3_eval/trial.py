@@ -715,8 +715,34 @@ def check_trials(
             continue
         if trial.thresholds != expected:
             problems.append(f"{at}: thresholds changed (now {trial.thresholds.model_dump()}, {source} {expected.model_dump()})")
-    problems += shipped_line_problems(trials, rules)
+    o_problems, kept_runs = optimizer_keeps(directory)
+    problems += o_problems
+    problems += shipped_line_problems(trials, rules, optimizer_kept=kept_runs)
     return problems, trials
+
+
+def optimizer_keeps(directory: Path | None = None) -> tuple[list[str], set[str]]:
+    """#1079 S12: ``(problems, kept)`` for the optimizer runs' O-files: kept is the runs with a signed ``keep``.
+
+    Read as plain YAML so this check needs nothing of the optimizer. An exploratory run is never promoted (S14), so
+    its ``keep`` is refused, and a decision needs ``decided_by`` as a trial's does.
+    """
+    problems: list[str] = []
+    kept: set[str] = set()
+    for path in sorted((directory or EXPERIMENTS_DIR).glob("O*.yaml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        decision, signed = data.get("decision"), str(data.get("decided_by") or "").strip()
+        if decision is None:
+            continue
+        if decision not in ("keep", "drop"):
+            problems.append(f"{path.name}: decision must be keep or drop, not {decision!r}")
+        elif not signed:
+            problems.append(f"{path.name}: decision {decision} has no decided_by")
+        elif decision == "keep" and data.get("exploratory"):
+            problems.append(f"{path.name}: an exploratory run is never promoted (S14), so it can't be kept")
+        elif decision == "keep":
+            kept.add(path.stem)
+    return problems, kept
 
 
 def shipped_line_problems(
@@ -724,9 +750,13 @@ def shipped_line_problems(
     rules: dict[str, dict[str, Any]],
     learned: Iterable[tuple[str, str]] | None = None,
     review: Iterable[tuple[str, str]] | None = None,
+    optimizer_kept: set[str] | None = None,
 ) -> list[str]:
     """S2: every line in ``LEARNED_RULES`` (02) and ``REVIEW_ITEMS`` (07) names an accepted rule that has a trial of
-    the matching kind with a signed ``keep``. Defaults to the shipped blocks."""
+    the matching kind with a signed ``keep``. Defaults to the shipped blocks.
+
+    A 02 line may instead be kept by an optimizer run (#1079 S12): the rule lists an ``O<NNN>`` in ``trials`` and that
+    run is in ``optimizer_kept`` (its O-file has a signed ``keep``)."""
     if learned is None or review is None:
         from app.prompts.rc3_learned_rules import LEARNED_RULES
         from app.prompts.rc3_review_items import REVIEW_ITEMS
@@ -743,6 +773,8 @@ def shipped_line_problems(
                 t.id for t in trials
                 if t.rule == rule_id and t.kind == kind and t.decision == "keep" and (t.decided_by or "").strip()
             ]
+            if kind == "rule_02":
+                kept += [t for t in (rules.get(rule_id) or {}).get("trials") or [] if t in (optimizer_kept or set())]
             if not kept:
                 problems.append(f"{block}: {rule_id} has no {kind} trial with a signed keep")
     return problems

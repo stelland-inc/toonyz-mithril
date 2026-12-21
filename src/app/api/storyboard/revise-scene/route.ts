@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
+import { normalizeGeminiError } from "@/lib/ai/gemini";
+import { callText, textApiKey, textKeyMissingMessage } from "@/lib/ai/textRouter";
 import type { Scene, Continuity } from "@/components/Mithril/StoryboardGenerator/types";
 import { storyboardReviseSceneSystemV1, storyboardReviseSceneUserV1 } from '@/lib/ai/prompts/storyboard';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -7,14 +8,17 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "storyboard_writing";
 const STAGE = "storyboard-revise-scene";
 
 // Two templates are rendered into one call (system + user). Both ran, so
 // both are recorded — attributing the output to one of them would make the
 // ledger wrong in the way it exists to prevent (#712).
-const PROMPT_PROVENANCE = [
-  buildPromptProvenance(storyboardReviseSceneSystemV1, MODEL, STAGE),
-  buildPromptProvenance(storyboardReviseSceneUserV1, MODEL, STAGE),
+// 12-17: built per call, because the model that answered depends on the task's routing.
+const promptProvenanceFor = (model: string) => [
+  buildPromptProvenance(storyboardReviseSceneSystemV1, model, STAGE),
+  buildPromptProvenance(storyboardReviseSceneUserV1, model, STAGE),
 ];
 
 export const maxDuration = 60;
@@ -70,10 +74,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = bodyApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, bodyApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }
@@ -96,8 +100,8 @@ export async function POST(request: NextRequest) {
       })),
     });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
+      geminiApiKey: bodyApiKey,
       params: {
         model: MODEL,
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
@@ -150,7 +154,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       revisedScene,
-      promptProvenance: PROMPT_PROVENANCE,
+      promptProvenance: promptProvenanceFor(route.model),
     });
   } catch (error: unknown) {
     console.error("[storyboard/revise-scene] Error:", error);

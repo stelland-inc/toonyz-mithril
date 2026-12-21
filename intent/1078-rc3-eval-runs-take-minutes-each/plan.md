@@ -4,6 +4,8 @@ Source: intent/1078-rc3-eval-runs-take-minutes-each/intent.md, spec.md
 Issue: #1078
 Status: draft
 Date: 2026-12-01
+Revised: 2026-12-04 with the spec (its section 7): step 1's switch list, constructors and handler-side list; steps 3
+and 15 read switches from the run's `envConfig`.
 
 ## Context
 
@@ -26,7 +28,8 @@ Coding is about 10–14 days. It can start as soon as there are recorded sandbox
 
 | File | Change | Req |
 |------|--------|-----|
-| `mithril-backend/app/core/rc3_switches.py` (new) | `ScriptSwitches`, `from_settings`, `from_config`, `from_profile`, `HANDLER_SIDE` list | F1, S3 |
+| `mithril-backend/app/core/rc3_switches.py` (new) | `ScriptSwitches`, `from_settings`, `from_env_config`, `from_profile`, `HANDLER_SIDE` list | F1, S3 |
+| `mithril-backend/app/core/rc3_env_config.py` | `rc4_adaptation_rules_enabled` added to `EXTRA_KEYS` | F1, S3 |
 | `mithril-backend/app/core/rc3_script.py` | `voiceover_enabled` parameter on `voiceover_allowed`, `run_check_script`, `run_check_error_refs` | F2, S4 |
 | `mithril-backend/scripts/rc3_replay_fixture.py` (new) | Build a replay fixture from a sandbox run | F3 |
 | `mithril-backend/tests/fixtures/rc3_replay/` (new) | Fixtures and golden files | F3, F4 |
@@ -52,15 +55,22 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
 ### Week 6: pin today's behaviour
 
 1. **Switches** (F1, S3). `app/core/rc3_switches.py`:
-   - `ScriptSwitches` frozen dataclass with the eight fields of S3.
-   - `from_settings(s)`, `from_config(snapshot)` (keys as `/config` returns them), `from_profile(name)` (via
-     `rc3_profiles`, with field defaults for keys the profile doesn't set).
-   - `HANDLER_SIDE = ("rc3_fidelity_contract_enabled", "rc3_series_canon_enabled", "rc3_carry_forward_enabled",
-     "rc3_scene_graph_enabled", …)`, completed from a read of the handler.
-   - `tests/test_rc3_switches.py`: parses `rc3_script_generation.py` with `ast`, collects every
-     `settings.rc3_*` and `get_settings().rc3_*` attribute, and fails on one that's in neither list.
+   - `ScriptSwitches` frozen dataclass with the seven fields of S3, each mapped to its setting name
+     (`adaptation_rules` → `rc4_adaptation_rules_enabled`).
+   - `from_settings(s)`; `from_env_config(record)` (a run doc's `envConfig`, refusing a record that lacks one of the
+     seven, by name); `from_profile(name)` (via `rc3_profiles`, with field defaults for keys the profile doesn't set).
+   - `HANDLER_SIDE`: `rc3_fidelity_contract_enabled`, `rc3_candidates_enabled`, `rc3_series_canon_enabled`,
+     `rc3_source_binding_enabled`, `rc3_carry_forward_enabled`, `rc3_scene_graph_enabled`,
+     `rc3_story_timeline_enabled`, `rc3_continuity_fixes_enabled`, `rc3_entity_registry_mode`, plus
+     `rc3_derived.FLAGS` (read by name through `flags_from`).
+   - `rc3_env_config.EXTRA_KEYS` gains `rc4_adaptation_rules_enabled`.
+   - `tests/test_rc3_switches.py`: parses `rc3_script_generation.py` with `ast`, collects every `rc3_*` and `rc4_*`
+     attribute of `settings` and `get_settings()`, and fails on one that's in neither list. Also: each field's
+     setting exists on `Settings`; `from_env_config` round-trips a real `rc3_env_config.record()` and names a missing
+     key.
 
-   Done when: the coverage test passes today, and fails when a fake `settings.rc3_new_thing` read is added.
+   Done when: the coverage test passes today, and fails when a fake `settings.rc3_new_thing` or
+   `settings.rc4_new_thing` read is added; `rc3_env_config`'s tests pass with the new key.
 
 2. **Core helpers take the switch** (F2, S4). Add `voiceover_enabled: bool | None = None` to `voiceover_allowed`,
    `run_check_script` and `run_check_error_refs`; pass it down; `None` reads settings as today. No caller changes.
@@ -72,7 +82,8 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
    - the run doc; the 01 and 02 calls' recorded requests and replies from S3 (`calls[].s3Key`);
    - what the handler read: the text, glossary doc, contract and run story, project doc (series), canon masters,
      previous-state reads, and the remap's earlier runs and backgrounds;
-   - the settings the run used, from the run's config snapshot where recorded, else stated by hand in the fixture.
+   - the settings the run used, from the run's `envConfig`; `rc4_adaptation_rules_enabled`, absent from runs made
+     before step 1 is deployed, stated by hand in the fixture.
 
    Writes `tests/fixtures/rc3_replay/<fixture>/` as JSON. Only runs of committed eval cases.
 
@@ -90,6 +101,13 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
 
    Done when: goldens are written for all nine on today's handler and the test passes; changing one field name in
    the handler fails it, naming the field.
+
+   As built (2026-12-04): goldens are written with `RC3_UPDATE_GOLDENS=1` (an environment variable, not a pytest
+   flag). Eleven scenarios, all derived in code from the one narin fixture: the nine above plus `switches_on` and
+   `previous_state`. The narin sandbox run had most script switches off, so without those two a broken speech load,
+   source check, adaptation rule, span tagging, source binding or previous state passed every test. Goldens also hold
+   the 01 and 02 payloads, and `test_fixture_reproduces_the_recorded_requests` checks that the `ready` replay sends
+   exactly what the sandbox run sent.
 
 ### Week 7: the refactor
 
@@ -190,11 +208,31 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
     Done when: a test passes an unregistered template and the 02 call's recorded version is that template's.
 
 15. **Score parity** (L6). All approved train cases, 5 repeats, local uncached and sandbox, same switches (from
-    sandbox's `/config`), same templates. Compare each metric and the objective with #1075's noise. Write the result
+    the sandbox runs' `envConfig`), same templates. Compare each metric and the objective with #1075's noise. Write the result
     in `eval/data/rc3/study/parity.json` and the report header; until it passes, local reports say "not yet checked
     against sandbox".
 
     Done when: parity passes, or the differing metric is traced to a real difference in inputs and fixed.
+
+    As built (2026-12-07, week 9, steps 10–14): code only. `_sandbox.prepare` reads `RC3_EVAL_GEMINI_API_KEY` from
+    the environment or `.env.sandbox` and puts it in the environment; `score.py` judges on it when set (both modes);
+    `.env.sandbox.example` names it. Creating the Google Cloud project and key, and Q6's limits, are still to do, so
+    `LOCAL_CONCURRENCY` is a placeholder 8. Differences from the text above:
+    - **The cache holds the 01 reply, not `Understood`.** The local `ask` serves 01 from the cache, and `understand`
+      runs as usual on the reply, so the remap and the blocked check are never re-implemented. The key hashes the
+      exact 01 request (template ID, version and rendered text, provider, model, payload) plus the case digest and
+      S10's three switches; the payload covers the brief after the voice-over override, which S10's list missed.
+    - **Switches.** Sandbox results now record each run's `envConfig` switches (`env_config`); `--local` takes them
+      from the newest sandbox results that have them, then from the case's sandbox project (read only), so
+      `--switches-from` names a results folder. `rc3_fidelity_contract_enabled` is read with them, since the handler
+      applies the contract only when it is on.
+    - **The budget** reserves the running mean for each run in flight and lets only one run in until the first
+      finishes; runs are queued repeat-major so a stop leaves cases even. Judge calls go through the same limits and
+      count toward the budget and each run's cost.
+    - `--set-baseline` is refused with `--local`, and `report.py` refuses a baseline comparison when cached and fresh
+      01 replies would meet (the baseline is fresh).
+    - Tests: `tests/test_rc3_eval_local.py` (28), on the real `narin_ep01` case with the replay fixture's replies.
+    Left for week 10: steps 15 and 16, which need the key and sandbox runs.
 
 16. **Target check** (L7, S13). One staged generation with 10 stand-in candidates (for example #1077's
     `no_purpose_rules` plus nine trivial variants of the learned-rules block), cached and uncached, timed and
@@ -211,7 +249,7 @@ must pass unchanged throughout; it pins behaviour the goldens don't.
 - **The production deploy.** Done after sandbox has run the new handler on every approved case, with a week's watch.
   Rollback is the previous image; nothing in Firestore changes shape.
 - **Local and sandbox differ for reasons outside the code** (model version behind an alias, sandbox config drift).
-  Step 15 uses sandbox's `/config` and records the model ID each side used.
+  Step 15 takes the switches from each sandbox run's `envConfig` and records the model ID each side used.
 - **Rate limits are lower than the target needs.** Measured in step 10; step 16 says whether the target holds.
 - **#1077 lands in the same handler.** Its candidate lookup goes into the input reading of step 7; whichever lands
   second rebases onto the other, with the goldens as the check.

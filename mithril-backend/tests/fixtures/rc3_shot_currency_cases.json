@@ -3418,6 +3418,645 @@
    "picks": {
     "C_A": "vA2"
    }
+  },
+  {
+   "plan_doc": {
+    "plan": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "shot_ids": [
+        "A"
+       ],
+       "request_duration_sec": 5,
+       "reference_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    },
+    "generation": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "provider_prompt": "P"
+      }
+     ]
+    }
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    }
+   },
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "imageKey": "k",
+    "imageUrl": "u",
+    "approval": {
+     "imageKey": "k"
+    }
+   },
+   "direction": {
+    "shots": [
+     {
+      "shot_id": "A",
+      "primary_beat_ids": [
+       "B1",
+       "B2"
+      ]
+     }
+    ]
+   },
+   "script": {
+    "scenes": [
+     {
+      "beats": [
+       {
+        "beat_id": "B1",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_A"
+        ],
+        "text": "hi"
+       },
+       {
+        "beat_id": "B2",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_B"
+        ],
+        "text": "yo"
+       },
+       {
+        "beat_id": "B3",
+        "kind": "action",
+        "actor_refs": [],
+        "text": "rain"
+       }
+      ]
+     }
+    ]
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    }
+   },
+   "name": "continued from the clip before, which is the same: current",
+   "clip": {
+    "shotId": "A",
+    "providerPrompt": "P",
+    "frameImageKey": "k",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "spokenLine": "C_A\thi\nC_B\tyo",
+    "frameMode": "chain",
+    "chainedFrom": "Z",
+    "chainedFromFrameKey": "z1.last"
+   },
+   "expect": true,
+   "clips": [
+    {
+     "shotId": "Z",
+     "lastFrameKey": "z1.last"
+    }
+   ]
+  },
+  {
+   "plan_doc": {
+    "plan": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "shot_ids": [
+        "A"
+       ],
+       "request_duration_sec": 5,
+       "reference_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    },
+    "generation": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "provider_prompt": "P"
+      }
+     ]
+    }
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    }
+   },
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "imageKey": "k",
+    "imageUrl": "u",
+    "approval": {
+     "imageKey": "k"
+    }
+   },
+   "direction": {
+    "shots": [
+     {
+      "shot_id": "A",
+      "primary_beat_ids": [
+       "B1",
+       "B2"
+      ]
+     }
+    ]
+   },
+   "script": {
+    "scenes": [
+     {
+      "beats": [
+       {
+        "beat_id": "B1",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_A"
+        ],
+        "text": "hi"
+       },
+       {
+        "beat_id": "B2",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_B"
+        ],
+        "text": "yo"
+       },
+       {
+        "beat_id": "B3",
+        "kind": "action",
+        "actor_refs": [],
+        "text": "rain"
+       }
+      ]
+     }
+    ]
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    }
+   },
+   "name": "the clip before was made again: stale",
+   "clip": {
+    "shotId": "A",
+    "providerPrompt": "P",
+    "frameImageKey": "k",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "spokenLine": "C_A\thi\nC_B\tyo",
+    "frameMode": "chain",
+    "chainedFrom": "Z",
+    "chainedFromFrameKey": "z1.last"
+   },
+   "expect": false,
+   "clips": [
+    {
+     "shotId": "Z",
+     "lastFrameKey": "z2.last"
+    }
+   ]
+  },
+  {
+   "plan_doc": {
+    "plan": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "shot_ids": [
+        "A"
+       ],
+       "request_duration_sec": 5,
+       "reference_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    },
+    "generation": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "provider_prompt": "P"
+      }
+     ]
+    }
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    }
+   },
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "imageKey": "k",
+    "imageUrl": "u",
+    "approval": {
+     "imageKey": "k"
+    }
+   },
+   "direction": {
+    "shots": [
+     {
+      "shot_id": "A",
+      "primary_beat_ids": [
+       "B1",
+       "B2"
+      ]
+     }
+    ]
+   },
+   "script": {
+    "scenes": [
+     {
+      "beats": [
+       {
+        "beat_id": "B1",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_A"
+        ],
+        "text": "hi"
+       },
+       {
+        "beat_id": "B2",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_B"
+        ],
+        "text": "yo"
+       },
+       {
+        "beat_id": "B3",
+        "kind": "action",
+        "actor_refs": [],
+        "text": "rain"
+       }
+      ]
+     }
+    ]
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    }
+   },
+   "name": "continued from a clip made before the frame was recorded: current",
+   "clip": {
+    "shotId": "A",
+    "providerPrompt": "P",
+    "frameImageKey": "k",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "spokenLine": "C_A\thi\nC_B\tyo",
+    "frameMode": "chain",
+    "chainedFrom": "Z"
+   },
+   "expect": true,
+   "clips": [
+    {
+     "shotId": "Z",
+     "lastFrameKey": "z2.last"
+    }
+   ]
+  },
+  {
+   "plan_doc": {
+    "plan": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "shot_ids": [
+        "A"
+       ],
+       "request_duration_sec": 5,
+       "reference_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    },
+    "generation": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "provider_prompt": "P"
+      }
+     ]
+    }
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    }
+   },
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "imageKey": "k",
+    "imageUrl": "u",
+    "approval": {
+     "imageKey": "k"
+    }
+   },
+   "direction": {
+    "shots": [
+     {
+      "shot_id": "A",
+      "primary_beat_ids": [
+       "B1",
+       "B2"
+      ]
+     }
+    ]
+   },
+   "script": {
+    "scenes": [
+     {
+      "beats": [
+       {
+        "beat_id": "B1",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_A"
+        ],
+        "text": "hi"
+       },
+       {
+        "beat_id": "B2",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_B"
+        ],
+        "text": "yo"
+       },
+       {
+        "beat_id": "B3",
+        "kind": "action",
+        "actor_refs": [],
+        "text": "rain"
+       }
+      ]
+     }
+    ]
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    }
+   },
+   "name": "made again on its own picture since: the clip before is not compared",
+   "clip": {
+    "shotId": "A",
+    "providerPrompt": "P",
+    "frameImageKey": "k",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "spokenLine": "C_A\thi\nC_B\tyo",
+    "frameMode": "first_frame",
+    "chainedFrom": "Z",
+    "chainedFromFrameKey": "z1.last"
+   },
+   "expect": true,
+   "clips": [
+    {
+     "shotId": "Z",
+     "lastFrameKey": "z2.last"
+    }
+   ]
+  },
+  {
+   "plan_doc": {
+    "plan": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "shot_ids": [
+        "A"
+       ],
+       "request_duration_sec": 5,
+       "reference_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    },
+    "generation": {
+     "jobs": [
+      {
+       "job_id": "J1",
+       "provider_prompt": "P"
+      }
+     ]
+    }
+   },
+   "storyboard": {
+    "storyboard": {
+     "frames": [
+      {
+       "shot_id": "A",
+       "start_state": "S",
+       "visual_instruction": "V",
+       "asset_ids": [
+        "CHAR:A"
+       ]
+      }
+     ]
+    }
+   },
+   "frame": {
+    "shotId": "A",
+    "status": "done",
+    "prompt": "S\n\nV",
+    "imageKey": "k",
+    "imageUrl": "u",
+    "approval": {
+     "imageKey": "k"
+    }
+   },
+   "direction": {
+    "shots": [
+     {
+      "shot_id": "A",
+      "primary_beat_ids": [
+       "B1",
+       "B2"
+      ]
+     }
+    ]
+   },
+   "script": {
+    "scenes": [
+     {
+      "beats": [
+       {
+        "beat_id": "B1",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_A"
+        ],
+        "text": "hi"
+       },
+       {
+        "beat_id": "B2",
+        "kind": "dialogue",
+        "actor_refs": [
+         "C_B"
+        ],
+        "text": "yo"
+       },
+       {
+        "beat_id": "B3",
+        "kind": "action",
+        "actor_refs": [],
+        "text": "rain"
+       }
+      ]
+     }
+    ]
+   },
+   "sources": {
+    "CHAR:A": {
+     "sheetType": "prop",
+     "name": "A",
+     "imageRef": "https://cdn/a-new.png"
+    }
+   },
+   "name": "the clip before is gone: current",
+   "clip": {
+    "shotId": "A",
+    "providerPrompt": "P",
+    "frameImageKey": "k",
+    "references": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "inputReferences": [
+     {
+      "assetId": "CHAR:A",
+      "name": "A",
+      "imageRef": "https://cdn/a-new.png"
+     }
+    ],
+    "spokenLine": "C_A\thi\nC_B\tyo",
+    "frameMode": "chain",
+    "chainedFrom": "Z",
+    "chainedFromFrameKey": "z1.last"
+   },
+   "expect": true,
+   "clips": []
   }
  ],
  "contexts": {

@@ -1,6 +1,8 @@
 import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
+import { resolveImageRoute } from '@/lib/ai/routing';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
 import { characterFromSketchV1 } from "@/lib/ai/prompts/character-sheet";
@@ -9,6 +11,9 @@ import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/p
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = GEMINI_IMAGE_PRO_MODEL;
+// 12-17 (OpenAI migration): the picture task this route draws; src/lib/ai/routing.ts's switch picks its provider
+// (auto: OpenAI gpt-image-2.6-sunburst when its key is set) and model.
+const TASK = "character_sheet_image";
 const STAGE = "character-generate-from-sketch";
 
 interface GenerateFromSketchRequest {
@@ -41,10 +46,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = imageApiKey(TASK, MODEL);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: imageKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }
@@ -77,13 +82,12 @@ export async function POST(request: NextRequest) {
       // Strict prompt engineering for style transfer
       finalPrompt = characterFromSketchV1.render({ prompt });
       promptVersion = characterFromSketchV1.version;
-      provenance = buildPromptProvenance(characterFromSketchV1, MODEL, STAGE);
+      provenance = buildPromptProvenance(characterFromSketchV1, resolveImageRoute(TASK, MODEL).model, STAGE);
     }
 
     parts.push({ text: finalPrompt });
 
-    const response = await callGeminiImage({
-      apiKey,
+    const { response } = await callImage(TASK, {
       params: {
         model: MODEL,
         contents: {

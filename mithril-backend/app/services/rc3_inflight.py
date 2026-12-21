@@ -13,7 +13,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.core import credit_limit
+from app.services import picture_price
+from app.core import credit_limit, direction_test
 from app.services.firestore import get_db, get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,13 @@ STUCK_AFTER = timedelta(hours=2)
 
 # Seedance's longest request; a clip whose plan cannot be read is counted at this length.
 MAX_CLIP_SEC = 15.0
+
+
+def _narrative_plan_on() -> bool:
+    """12-17: Step 2 makes one more call with the narrative plan on (``credit_limit.NARRATIVE_PLAN_USD``)."""
+    from app.config import get_settings
+
+    return bool(get_settings().rc4_narrative_plan_enabled)
 
 
 def _started(job: dict[str, Any]) -> datetime | None:
@@ -63,11 +71,42 @@ async def _clip_duration(job: dict[str, Any], plans: dict[str, Any]) -> float:
     return MAX_CLIP_SEC
 
 
+async def _chain_pictures(jobs: list[dict[str, Any]]) -> int:
+    """The pictures the live keyframe chains among ``jobs`` will still draw after the ones their own jobs are at. Each
+    shot of a storyboard counts once, however many chains reach it. Unreadable: none, as everything here."""
+    from app.services import rc3_keyframe_start as keyframes
+
+    boards: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    for job in jobs:
+        if job.get("type") == "rc3_frame" and job.get("rc3_chain"):
+            ids = tuple(str(job.get(k) or "") for k in ("project_id", "rc3_run_id", "rc3_direction_id", "rc3_storyboard_id"))
+            boards.setdefault(ids, []).append(job)
+    if not boards:
+        return 0  # no chain: nothing to read (and no store opened)
+    total = 0
+    try:
+        runs = get_rc3_run_service()
+    except Exception:
+        logger.warning("[RC3-SPEND] the keyframe store is unavailable; counting no waiting keyframes", exc_info=True)
+        return 0
+    for ids, chained in boards.items():
+        try:
+            direction = (await runs.get_direction(*ids[:3]) or {}).get("direction")
+            frames = {f["shotId"]: f for f in await runs.list_frames(*ids)}
+        except Exception:
+            logger.warning(f"[RC3-SPEND] the keyframes waiting in {ids[-1]} are unreadable; counting none", exc_info=True)
+            continue
+        ahead = {s for j in chained for s in keyframes.pictures_ahead(
+            direction, frames, str(j.get("rc3_shot_id") or ""), bool(j.get("rc3_chain_redraw")))}
+        total += len(ahead - {j.get("rc3_shot_id") for j in chained})
+    return total
+
+
 async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> float:
     """Sum of the estimates of ``user_id``'s unfinished RC3 jobs, ``exclude_job_id`` left out.
 
-    A storyboard counts its LLM part only: the frames it fans out are their own jobs and count
-    once they exist. A job that books several calls while it runs (script, video request) is
+    A storyboard counts its text only: it starts no keyframe. The keyframes a person started that still wait
+    their turn have no job yet; they are counted with the job their chain is at. A job that books several calls while it runs (script, video request) is
     counted in full on top of what it already booked, so the check errs on the side of refusing.
     """
     try:
@@ -84,18 +123,27 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
 
     total = 0.0
     plans: dict[str, Any] = {}
+    counted: list[dict[str, Any]] = []
     cutoff = datetime.now(UTC) - STUCK_AFTER
     for job_id, job in jobs:
         job_type = str(job.get("type") or "")
-        if job_id == exclude_job_id or not job_type.startswith("rc3_"):
+        is_test = job_type == "video" and job.get("project_id") == direction_test.PROJECT_ID
+        if job_id == exclude_job_id or not (job_type.startswith("rc3_") or is_test):
             continue
         started = _started(job)
         if started is not None and started < cutoff:
             continue
         if job_type in credit_limit.UNCHECKED_JOB_TYPES:
             continue
-        if job_type == "rc3_clip":
+        if is_test:
+            total += credit_limit.estimate_usd("direction_test", {"duration_sec": float(job.get("duration") or 0.0)})
+        elif job_type == "rc3_clip":
             total += credit_limit.estimate_usd(job_type, {"duration_sec": await _clip_duration(job, plans)})
+        elif job_type == "rc3_script":
+            total += credit_limit.estimate_usd(job_type, {"narrative_plan": _narrative_plan_on()})
+        elif job_type == "rc3_frame":
+            total += picture_price.frame_usd()
         else:
             total += credit_limit.estimate_usd(job_type)
+    total += picture_price.frame_usd() * await _chain_pictures(counted)
     return round(total, 6)

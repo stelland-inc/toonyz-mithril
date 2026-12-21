@@ -123,6 +123,10 @@
     "version": "1.0.0",
     "hash": "80f36b563266"
   },
+  "rc3-background-set-v1": {
+    "version": "1.0.0",
+    "hash": "7e6099df829f"
+  },
   "split-start-end-frames-v1": {
     "version": "1.0.0",
     "hash": "b12f10681845"

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable mithril/no-raw-hangul -- test fixtures: Korean labels and story text, not UI strings */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -151,5 +152,47 @@ describe('RenameProjectModal series', () => {
     expect(value).toEqual({ seriesId: 's1', predecessorId: 'p0', continuity: 'recap' });
     expect(value).not.toHaveProperty('episodeNumber');
     expect(onProjectRenamed.mock.calls[0][0]).toMatchObject({ predecessorId: 'p0', continuity: 'recap', episodeNumber: 3 });
+  });
+});
+
+describe('RenameProjectModal content language (#1122 R10)', () => {
+  const rc3 = (overrides: Partial<ProjectMetadata> = {}) => project({ projectType: 'text-to-video-rc3', ...overrides });
+  const pick = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('saves a chosen language with updateProject', async () => {
+    const { onProjectRenamed } = renderModal(rc3());
+    pick('English');
+    save();
+    await waitFor(() => expect(onProjectRenamed).toHaveBeenCalled());
+    expect(updateProject).toHaveBeenCalledWith('p1', { outputLanguage: 'en' }, { id: 'u1', role: 'user' });
+    expect(onProjectRenamed.mock.calls[0][0]).toMatchObject({ outputLanguage: 'en' });
+  });
+
+  it('stores Korean when it is picked on a project with no choice yet', async () => {
+    renderModal(rc3());
+    pick('한국어');
+    save();
+    await waitFor(() => expect(updateProject).toHaveBeenCalled());
+    expect(updateProject.mock.calls[0][1]).toEqual({ outputLanguage: 'ko' });
+  });
+
+  it('leaves the language alone when only the name changes', async () => {
+    renderModal(rc3());
+    fireEvent.change(screen.getByPlaceholderText(t('mithril_projects_settings_placeholder')), {
+      target: { value: 'Ep 2' },
+    });
+    save();
+    await waitFor(() => expect(updateProject).toHaveBeenCalled());
+    expect(updateProject.mock.calls[0][1]).toEqual({ name: 'Ep 2' });
+  });
+
+  it('shows the stored language', () => {
+    renderModal(rc3({ outputLanguage: 'en' }));
+    expect(screen.getByRole('button', { name: 'English' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows no field for a non-RC3 type', () => {
+    renderModal(project());
+    expect(screen.queryByRole('button', { name: 'English' })).toBeNull();
   });
 });

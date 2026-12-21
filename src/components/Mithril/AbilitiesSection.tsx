@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
+import { isPaidGuardRefusal } from '@/lib/paid/paidGuard';
 import {
   callRc3World,
+  Rc3WorldError,
   type Rc3AbilityCandidate,
   type Rc3AbilityProfile,
   type Rc3AbilityProfileInput,
@@ -75,8 +77,9 @@ export default function AbilitiesSection({ projectId }: { projectId: string }) {
       await callRc3World('abilities', fields);
       await load();
       return true;
-    } catch {
-      setError(fail);
+    } catch (err) {
+      // "Not now" in the paid dialog, or the same draw already sent: nothing failed (the Activity panel says which).
+      if (!(err instanceof Rc3WorldError && isPaidGuardRefusal(err.code))) setError(fail);
       return false;
     } finally {
       setBusy(false);

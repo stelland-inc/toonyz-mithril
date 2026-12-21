@@ -68,6 +68,7 @@ import {
   toRc3Storyboard,
   toRc3VideoPlan,
   isRc3ScriptApproved,
+  markRc3ClipVoiceChecked,
   markRc3DirectionApproved,
   markRc3ScriptApproved,
   Rc3ApprovalError,
@@ -91,6 +92,34 @@ import type {
 } from '../types';
 
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
+
+describe('markRc3ClipVoiceChecked (CC-13, owner 2026-12-16: through the server)', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    mockSetDoc.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('asks the server to record the check, never writing the clip itself', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ voiceChecked: {} }) });
+    await markRc3ClipVoiceChecked('p1', 'r1', 'd1', 's1', 'pl1', 'SH1', 'v1', { id: 'u1', name: 'Owner' });
+    expect(mockSetDoc).not.toHaveBeenCalled();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/rc3-approvals/clip-voice-check');
+    expect(JSON.parse(init.body)).toEqual({
+      projectId: 'p1', runId: 'r1', directionId: 'd1', storyboardId: 's1', planId: 'pl1', shotId: 'SH1', videoKey: 'v1',
+      approverName: 'Owner',
+    });
+  });
+
+  it('throws the server refusal with its code', async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ error: 'not yours', code: 'forbidden' }) });
+    await expect(
+      markRc3ClipVoiceChecked('p1', 'r1', 'd1', 's1', 'pl1', 'SH1', 'v1', { id: 'u1', name: 'Owner' })
+    ).rejects.toMatchObject({ message: 'not yours', code: 'forbidden' });
+  });
+});
 
 describe('markRc3ScriptApproved (audit P0.3: through the server)', () => {
   const fetchMock = vi.fn();
@@ -221,8 +250,9 @@ describe('sortRc3Runs / subscribeToRc3Runs', () => {
 
   it('maps snapshot docs to runs and returns the unsubscribe', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((_ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((_ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
           { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
@@ -329,9 +359,10 @@ describe('sortRc3Directions / subscribeToRc3Directions', () => {
 
   it('subscribes to the directions subcollection of the run and maps docs', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions' });
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
           { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
@@ -383,9 +414,10 @@ describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
 
   it('subscribes to the storyboards subcollection of the direction', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards' });
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ status: 'ready', createdAt: ts(1) }) },
           { id: 'b', data: () => ({ status: 'running', createdAt: ts(2) }) },
@@ -402,12 +434,12 @@ describe('subscribeToRc3Storyboards / subscribeToRc3Frames', () => {
 
   it('subscribes to the frames of one storyboard ordered by order', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({
         path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/frames',
         constraints: [{ orderBy: 'order' }],
       });
-      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      next({ metadata: { fromCache: false }, docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
       return unsubscribe;
     });
     const callback = vi.fn();
@@ -639,9 +671,10 @@ describe('video plans and clips (#983)', () => {
 
   it('subscribes to the plans of a storyboard, newest first', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({ path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans' });
       next({
+        metadata: { fromCache: false },
         docs: [
           { id: 'a', data: () => ({ createdAt: ts(1) }) },
           { id: 'b', data: () => ({ createdAt: ts(2) }) },
@@ -657,12 +690,12 @@ describe('video plans and clips (#983)', () => {
 
   it('subscribes to the clips of one plan ordered by order', () => {
     const unsubscribe = vi.fn();
-    mockOnSnapshot.mockImplementation((ref: unknown, next: (s: unknown) => void) => {
+    mockOnSnapshot.mockImplementation((ref: unknown, _options: unknown, next: (s: unknown) => void) => {
       expect(ref).toEqual({
         path: 'projects/p1/rc3Runs/r1/directions/d1/storyboards/s1/videoPlans/plan1/clips',
         constraints: [{ orderBy: 'order' }],
       });
-      next({ docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
+      next({ metadata: { fromCache: false }, docs: [{ id: 'SH1', data: () => ({ order: 0, status: 'done' }) }] });
       return unsubscribe;
     });
     const callback = vi.fn();
@@ -1402,6 +1435,7 @@ describe('per-shot currency, shared fixture (#1027 R10)', () => {
       script: c.script,
       voices: c.voices,
       picks: c.picks,
+      clips: c.clips,
     });
     expect(got).toBe(c.expect);
   });

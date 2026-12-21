@@ -38,7 +38,7 @@ const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | n
 const identityList = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
-  return { ...actual, useRc3Config: () => rc3Config.value };
+  return { ...actual, useRc3Config: () => rc3Config.value, useRc3ProjectConfig: () => rc3Config.value };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
   useRc3Identity: () => ({
@@ -96,7 +96,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     defaultPrompt: () => 'default prompt',
     // M0 CP1.2: the next draw as the card shows it; no identity anchor in these page tests.
     nextDrawing: (row: { referenceImageRefs: string[] }) => ({
-      promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
+      promptText: 'default prompt', edited: false, prompt: (sheetsMock as { defaultPrompt?: () => string }).defaultPrompt?.() ?? 'default prompt', references: row.referenceImageRefs, anchor: null,
       identity: { status: 'none' }, notSent: [],
     }),
     ...sheetsMock,
@@ -287,7 +287,7 @@ describe('sheets step: Step 3 M0 (S3-004 a, S3-005)', () => {
     wrap(<Rc3SheetsStep />);
     // On the card, without opening Edit details.
     const box = screen.getByTestId('look-suggestion-C_MINA');
-    expect(screen.queryByLabelText(t('rc3_sheets_prompt'))).toBeNull();
+    expect(screen.queryByLabelText(t('rc3_sheets_description'))).toBeNull();
     expect(within(box).getByRole('heading').textContent).toBe(t('rc3_sheets_look_suggestion_title'));
     // The whole description, with exactly the suggested parts struck through, in order.
     const preview = screen.getByTestId('look-suggestion-preview-C_MINA');
@@ -438,6 +438,44 @@ describe('RC3 stepper steps', () => {
     expect(goToStage).toHaveBeenCalledWith(41);
   });
 
+  it.each([
+    ['direction', Rc3DirectionStep],
+    ['storyboard', Rc3StoryboardStep],
+    ['video', Rc3VideoStep],
+    ['sheets', Rc3SheetsStep],
+  ])('%s step: scripts still loading or unreadable never ask for a script', (_name, Step) => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runsState: state };
+      wrap(<Step />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_script_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['storyboard', Rc3StoryboardStep],
+    ['video', Rc3VideoStep],
+  ])('%s step: directions still loading or unreadable never ask for a direction', (_name, Step) => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runs: [run], run, runsState: 'ready', directionsState: state };
+      wrap(<Step />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_direction_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('video step: storyboards still loading or unreadable never ask for an approval', () => {
+    for (const [state, testId] of [['loading', 'rc3-picker-loading'], ['error', 'rc3-picker-failed']] as const) {
+      upstream.value = { ...empty, runs: [run], run, directions: [direction], direction, storyboardsState: state };
+      wrap(<Rc3VideoStep />);
+      expect(screen.getByTestId(testId)).toBeTruthy();
+      expect(screen.queryByText(t('rc3_step_approve_storyboard_first'))).toBeNull();
+      cleanup();
+    }
+  });
+
   it('storyboard step: run but no approved direction asks for a direction', () => {
     upstream.value = { ...empty, runs: [run], run };
     wrap(<Rc3StoryboardStep />);
@@ -513,10 +551,130 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 }))).toBeTruthy();
     const draws = screen.getAllByText(t('rc3_sheets_draw')).map((el) => el.closest('button') as HTMLButtonElement);
     expect(draws.map((b) => b.disabled)).toEqual([false, true, false, true]);
-    expect(screen.getByText(t('rc3_sheets_items'))).toBeTruthy();
+    // The tab and the guide's part both name it.
+    expect(screen.getAllByText(t('rc3_sheets_items')).length).toBeGreaterThan(0);
     expect(screen.getByText('Moon Sword')).toBeTruthy();
     // an item no paragraph tags is listed like any other, with no badge
     expect(screen.getByText('Homemade Cake')).toBeTruthy();
+  });
+
+  describe('sheets step prepare box (#1158)', () => {
+    const mock = sheetsMock as Record<string, unknown>;
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+    });
+    afterEach(() => {
+      for (const key of ['rows', 'loading', 'creating', 'createEntries']) delete mock[key];
+    });
+
+    it('says how many entries to prepare, and holds the only Prepare button', () => {
+      const createEntries = vi.fn();
+      mock.createEntries = createEntries;
+      wrap(<Rc3SheetsStep />);
+      const box = screen.getByTestId('sheets-prepare');
+      expect(box.textContent).toContain(t('rc3_sheets_prepare_title'));
+      expect(box.textContent).toContain(interpolate(t('rc3_sheets_prepare_body'), { count: 2 }));
+      const button = screen.getByText(t('rc3_sheets_create'), { selector: 'button, button *' }).closest('button') as HTMLButtonElement;
+      expect(box.contains(button)).toBe(true);
+      fireEvent.click(button);
+      expect(createEntries).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts only the unprepared entries when others are already drawn', () => {
+      mock.rows = [
+        { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1', imageRef: 'https://img/mina.png' },
+        { ...sheetRow, kind: 'character', id: 'C_JUN', label: 'Jun', docId: null, imageRef: null },
+      ];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.getByText(/^1\/2 /)).toBeTruthy();
+      const box = screen.getByTestId('sheets-prepare');
+      expect(box.textContent).toContain(interpolate(t('rc3_sheets_prepare_body'), { count: 1 }));
+      // The box also shows beside finished sheets, so it must not say that nothing is drawn.
+      expect(box.textContent).not.toMatch(/Nothing is drawn yet|아직 그림은 그리지/);
+    });
+
+    it('is gone once every entry is prepared', () => {
+      mock.rows = [{ ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' }];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByTestId('sheets-prepare')).toBeNull();
+    });
+
+    it('does not show while the rows load', () => {
+      mock.loading = true;
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByTestId('sheets-prepare')).toBeNull();
+    });
+
+    it('stays while preparing, with its button disabled', () => {
+      mock.creating = true;
+      wrap(<Rc3SheetsStep />);
+      const button = screen.getByText(t('rc3_sheets_creating')).closest('button') as HTMLButtonElement;
+      expect(screen.getByTestId('sheets-prepare').contains(button)).toBe(true);
+      expect(button.disabled).toBe(true);
+    });
+
+    it('shows the count as drawn/total', () => {
+      wrap(<Rc3SheetsStep />);
+      expect(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 })).toMatch(/^0\/4 /);
+      expect(screen.getByText(/^0\/4 /)).toBeTruthy();
+    });
+  });
+
+  describe('sheets step draw all (#1158)', () => {
+    const mock = sheetsMock as Record<string, unknown>;
+    const draw = vi.fn(async () => {});
+    const prepared = [
+      { ...sheetRow, kind: 'character', id: 'C_MINA', label: 'Mina', docId: 'p1' },
+      { ...sheetRow, kind: 'background', id: 'L_CAFE', label: 'Cafe', docId: 'b1' },
+      { ...sheetRow, kind: 'item', id: 'I_SWORD', label: 'Moon Sword', docId: 'p2' },
+      { ...sheetRow, kind: 'item', id: 'I_CAKE', label: 'Cake', docId: 'p3', imageRef: 'https://cdn/cake.png' },
+    ];
+    const drawAll = (count: number) => interpolate(t('rc3_sheets_draw_all'), { count });
+    beforeEach(() => {
+      upstream.value = { ...empty, runs: [run], run };
+      mock.rows = prepared;
+      mock.draw = draw;
+      sheetsMock.states = {};
+      draw.mockClear();
+    });
+    afterEach(() => {
+      for (const key of ['rows', 'draw', 'styleText']) delete mock[key];
+      sheetsMock.states = {};
+    });
+
+    it('is not offered while an entry still needs preparing, nor when nothing remains', () => {
+      mock.rows = [...prepared, { ...sheetRow, kind: 'item', id: 'I_NEW', label: 'New', docId: null }];
+      const view = wrap(<Rc3SheetsStep />);
+      expect(screen.queryByText(drawAll(3))).toBeNull();
+      view.unmount();
+      mock.rows = [prepared[3]];
+      wrap(<Rc3SheetsStep />);
+      expect(screen.queryByText(drawAll(0))).toBeNull();
+    });
+
+    it('asks first, with the split and the cost, then draws only the entries without a picture', async () => {
+      wrap(<Rc3SheetsStep />);
+      fireEvent.click(screen.getByText(drawAll(3)));
+      const details = await screen.findByTestId('draw-all-details');
+      expect(details.textContent).toContain(interpolate(t('rc3_sheets_draw_all_split'), { characters: 1, places: 1, props: 1 }));
+      expect(details.textContent).toContain(t('rc3_sheets_draw_all_cost'));
+      expect(details.textContent).not.toContain(t('rc3_sheets_draw_all_no_style'));
+      expect(draw).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByText(t('rc3_sheets_draw')));
+      await waitFor(() => expect(draw).toHaveBeenCalledTimes(3));
+      const drawn = (draw.mock.calls as unknown as Array<[{ id: string }]>).map(([r]) => r.id);
+      expect(drawn.sort()).toEqual(['C_MINA', 'I_SWORD', 'L_CAFE']);
+    });
+
+    it('draws nothing when cancelled, and warns when no style is set', async () => {
+      mock.styleText = '';
+      wrap(<Rc3SheetsStep />);
+      fireEvent.click(screen.getByText(drawAll(3)));
+      expect((await screen.findByTestId('draw-all-details')).textContent).toContain(t('rc3_sheets_draw_all_no_style'));
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByText(t('cancel')));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(draw).not.toHaveBeenCalled();
+    });
   });
 
   describe('sheets step room review (RC4 E2-3)', () => {
@@ -544,8 +702,8 @@ describe('RC3 stepper steps', () => {
       expect(mounted).toEqual(['room-review-mock-bgDoc1', 'room-review-mock-bgDoc2']);
       expect(screen.getByTestId('room-review-mock-bgDoc1').getAttribute('data-project')).toBe('proj1');
       // the rest of the rows is unchanged: names, Draw buttons and the drawn count
-      expect(screen.getByText('Cafe')).toBeTruthy();
-      expect(screen.getByText('Park')).toBeTruthy();
+      expect(screen.getByText('Cafe', { selector: 'span' })).toBeTruthy();
+      expect(screen.getByText('Park', { selector: 'span' })).toBeTruthy();
       expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 1, total: 4 }))).toBeTruthy();
     });
   });
@@ -567,27 +725,24 @@ describe('RC3 stepper steps', () => {
       expect(screen.queryByText(t('rc3_sheets_references'))).toBeNull();
       open(1); // background
       expect(screen.getByLabelText(t('rc3_sheets_description'))).toBeTruthy();
-      expect(screen.getByLabelText(t('rc3_sheets_prompt'))).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: /그림 지시문|Drawing instructions/ })).toBeNull();
       expect(screen.queryByText(t('rc3_sheets_references'))).toBeNull();
       fireEvent.click(screen.getByText(t('rc3_sheets_edit_close')));
       open(2); // item
       expect(screen.getByText(t('rc3_sheets_references'))).toBeTruthy();
     });
 
-    it('shows the default prompt, saves a description on blur, and only when it changed', () => {
+    it('has no prompt box, saves a description on blur, and only when it changed (#1097)', () => {
       wrap(<Rc3SheetsStep />);
       open(0);
-      const prompt = screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
-      expect(prompt.value).toBe('default prompt');
+      expect(screen.queryByRole('textbox', { name: /그림 지시문|Drawing instructions/ })).toBeNull();
       const description = screen.getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement;
       fireEvent.blur(description);
       expect(sheetsMock.saveDescription).not.toHaveBeenCalled();
       fireEvent.change(description, { target: { value: 'new text' } });
       fireEvent.blur(description);
       expect(sheetsMock.saveDescription).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'new text');
-      fireEvent.change(prompt, { target: { value: 'my prompt' } });
-      fireEvent.blur(prompt);
-      expect(sheetsMock.savePrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }), 'my prompt');
+      expect(sheetsMock.savePrompt).not.toHaveBeenCalled();
     });
 
     it('lists a character reference with its count and removes it', () => {
@@ -621,6 +776,21 @@ describe('RC3 stepper steps', () => {
       expect(screen.getByText('A man sits there.')).toBeTruthy();
       fireEvent.click(screen.getByText(t('rc3_sheets_person_remove_draw')));
       expect(sheetsMock.removeAndDraw).toHaveBeenCalledWith(expect.objectContaining({ id: 'L_CAFE' }));
+    });
+
+    it('asks for a new description, not Remove and draw, when removing the sentences leaves nothing', () => {
+      sheetsMock.states = {
+        'background:L_CAFE': {
+          status: 'failed',
+          error: 'has a person',
+          personSentences: ['A building, a man sits there.'],
+          personNothingLeft: true,
+        },
+      };
+      wrap(<Rc3SheetsStep />);
+      expect(screen.getByText('A building, a man sits there.')).toBeTruthy();
+      expect(screen.getByText(t('rc3_sheets_person_nothing_left'))).toBeTruthy();
+      expect(screen.queryByText(t('rc3_sheets_person_remove_draw'))).toBeNull();
     });
   });
 
@@ -659,27 +829,14 @@ describe('sheets step: reading layer (#1010 D8)', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('reads the English default prompt in Korean under the box, leaving the box itself as sent', async () => {
+  it('#1097: the card has no Korean reading of the prompt and no show-original toggle', async () => {
     wrap(<Rc3SheetsStep />);
     open(0);
-    const prompt = screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement;
-    expect(prompt.value).toBe('default prompt');
-
     act(() => FakeIntersectionObserver.fireAll());
-
-    await waitFor(() => expect(screen.getByTestId('sheet-reading-C_MINA').textContent).toBe('기본 프롬프트'));
-    expect(prompt.value).toBe('default prompt');
-    expect(screen.getByText(t('rc3_language_reading'))).toBeTruthy();
-  });
-
-  it('Show original hides the reading', async () => {
-    wrap(<Rc3SheetsStep />);
-    open(0);
-    expect(screen.getByTestId('sheet-reading-C_MINA')).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('rc3-show-original'));
-
     expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
+    expect(screen.queryByTestId('rc3-show-original')).toBeNull();
+    expect(screen.queryByText(t('rc3_language_reading'))).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -701,54 +858,47 @@ describe('sheets step: edited prompts and the Korean check (#1010 D5, D8)', () =
     delete sheets.defaultPrompt;
   });
 
-  it('a prompt the PD saved in English still gets a Korean reading under the box', () => {
-    sheets.rows = [mina({ prompt: 'Edited English prompt.', promptBasis: 'a description', promptSourceKo: null })];
+  it('#1097: a prompt the PD edited earlier is not shown; the card says it is still used, with the way back', () => {
+    sheets.rows = [mina({ prompt: 'Edited English prompt.', promptBasis: 'a description', promptSourceKo: '내가 쓴 프롬프트' })];
     wrap(<Rc3SheetsStep />);
     open();
 
-    expect((screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement).value).toBe('Edited English prompt.');
-    expect(screen.getByTestId('sheet-reading-C_MINA')).toBeTruthy();
-  });
-
-  it('a prompt saved with the Korean the PD wrote shows that Korean in the box and no extra reading', () => {
-    sheets.rows = [
-      mina({ prompt: 'English version.', promptBasis: 'a description', promptSourceKo: '내가 쓴 프롬프트' }),
-    ];
-    wrap(<Rc3SheetsStep />);
-    open();
-
-    expect((screen.getByLabelText(t('rc3_sheets_prompt')) as HTMLTextAreaElement).value).toBe('내가 쓴 프롬프트');
+    expect(screen.queryByDisplayValue('Edited English prompt.')).toBeNull();
+    expect(screen.queryByDisplayValue('내가 쓴 프롬프트')).toBeNull();
+    expect(screen.getByTestId('sheet-prompt-in-use-C_MINA')).toBeTruthy();
+    expect(screen.getByText(t('rc3_sheets_prompt_rebuild'))).toBeTruthy();
     expect(screen.queryByTestId('sheet-reading-C_MINA')).toBeNull();
   });
 
-  it('flags a row whose next-draw prompt carries Korean, in the header and by the prompt box', () => {
+  it('#1097: a row whose prompt save was refused offers Rebuild, the only way back without the prompt box', () => {
     sheets.rows = [mina()];
+    (sheets as Record<string, unknown>).unsavedPrompt = () => ({ text: 'stripped prompt', failed: true, refused: true });
+    try {
+      wrap(<Rc3SheetsStep />);
+      open();
+      expect(screen.queryByTestId('sheet-prompt-in-use-C_MINA')).toBeNull();
+      fireEvent.click(screen.getByText(t('rc3_sheets_prompt_rebuild')));
+      expect(sheets.rebuildPrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'C_MINA' }));
+    } finally {
+      delete (sheets as Record<string, unknown>).unsavedPrompt;
+    }
+  });
+
+  it('#1097: an unedited row shows neither the note nor Rebuild', () => {
+    sheets.rows = [mina()];
+    wrap(<Rc3SheetsStep />);
+    open();
+    expect(screen.queryByTestId('sheet-prompt-in-use-C_MINA')).toBeNull();
+    expect(screen.queryByText(t('rc3_sheets_prompt_rebuild'))).toBeNull();
+  });
+
+  it('#1097: no Korean badge on the row or the card, even when the next prompt or a stored edit carries Korean', () => {
+    sheets.rows = [mina(), mina({ id: 'C_JIN', label: 'Jin', prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
     sheets.defaultPrompt = () => 'Character sheet. 은빛 머리카락과 푸른 눈을 가진 소녀.';
     wrap(<Rc3SheetsStep />);
-
-    expect(screen.getByTestId('row-lang-flag-C_MINA').textContent).toMatch(/\d+%/);
     open();
-    expect(screen.getByTestId('sheet-lang-flag-C_MINA')).toBeTruthy();
-  });
-
-  it('flags a prompt the PD saved with Korean because the translation failed', () => {
-    sheets.rows = [mina({ prompt: '은빛 머리카락의 소녀', promptBasis: 'a description', promptSourceKo: null })];
-    wrap(<Rc3SheetsStep />);
-    expect(screen.getByTestId('row-lang-flag-C_MINA')).toBeTruthy();
-  });
-
-  it('shows no flag for an English prompt, or for Korean that is only the row name or quoted text', () => {
-    sheets.rows = [mina({ label: '엘리사 오베른', id: 'C_ELISA' })];
-    sheets.defaultPrompt = () => 'Reference sheet for 엘리사 오베른. The sign reads "출입금지".';
-    wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('row-lang-flag-C_ELISA')).toBeNull();
-  });
-
-  it('shows no flag on a row with no entry yet', () => {
-    sheets.rows = [mina({ docId: null })];
-    sheets.defaultPrompt = () => '은빛 머리카락';
-    wrap(<Rc3SheetsStep />);
-    expect(screen.queryByTestId('row-lang-flag-C_MINA')).toBeNull();
+    expect(screen.queryByText(new RegExp(t('rc3_language_flag').split('(')[0].trim()))).toBeNull();
+    for (const id of ['row-lang-flag-C_MINA', 'sheet-lang-flag-C_MINA', 'row-lang-flag-C_JIN']) expect(screen.queryByTestId(id)).toBeNull();
   });
 });
 /* eslint-enable mithril/no-raw-hangul */
@@ -821,6 +971,70 @@ describe('sheets step: earlier sheets (#1020)', () => {
     expect(screen.getByTestId('sheet-current-older-C_MINA').textContent).toBe(
       t('rc3_sheets_history_current_older_text')
     );
+  });
+
+  it('C-12 (C12-R-M4): a current sheet drawn from the approved record says so and never warns of an older description', () => {
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    sheets.rows = [mina({ currentDraw: { ...draw('https://cdn/cur.webp', 'hair silver; wearing a red coat.'), fromRecord } })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-record-C_MINA').textContent).toBe(
+      interpolate(t('rc3_sheets_history_from_record'), { version: '3' })
+    );
+    expect(screen.queryByTestId('sheet-current-older-C_MINA')).toBeNull();
+    cleanup();
+    // A card-drawn sheet from an older description warns as before, with no record note.
+    sheets.rows = [mina({ currentDraw: draw('https://cdn/cur.webp', 'older text') })];
+    wrap(<Rc3SheetsStep />);
+    expect(screen.getByTestId('sheet-current-older-C_MINA')).toBeTruthy();
+    expect(screen.queryByTestId('sheet-current-record-C_MINA')).toBeNull();
+  });
+
+  it('CC-14: with picture pins on, a sheet drawn from an older approved version than the one approved now says so', async () => {
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    const list = (approvedVersion: number) => ({
+      records: [{ recordKey: 'rec_1', readable: true, changeable: true, content: null, approvedVersion, pendingVersion: null,
+        decisions: 2, waiting: [], approvedParts: [] }],
+      more: false, questions: [], available: { read: true, change: false, approve: false, answer: false, start: false },
+    });
+    const answer = (approvedVersion: number) =>
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (String(url).startsWith('/api/rc3-step3-records') && !String(url).includes('/cast') ? list(approvedVersion) : { pins: [], scenes: [], results: [] }),
+      }));
+    sheets.rows = [mina({ currentDraw: { ...draw('https://cdn/cur.webp', 'x'), fromRecord } })];
+    rc3Config.value = { step3Foundation: true, step3Records: true, picturePins: true };
+    vi.stubGlobal('fetch', answer(4));
+    wrap(<Rc3SheetsStep />);
+    expect((await screen.findByTestId('sheet-current-record-older-C_MINA')).textContent).toBe(
+      interpolate(t('rc3_s3fx_sheet_older_version'), { version: '3', now: '4' })
+    );
+    cleanup();
+    // The same version: no line. Pins off (the switch off): no line either, whatever the record says.
+    vi.stubGlobal('fetch', answer(3));
+    wrap(<Rc3SheetsStep />);
+    await screen.findByTestId('step3-records');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('sheet-current-record-older-C_MINA')).toBeNull();
+    cleanup();
+    rc3Config.value = { step3Foundation: true, step3Records: true };
+    vi.stubGlobal('fetch', answer(4));
+    wrap(<Rc3SheetsStep />);
+    await screen.findByTestId('step3-records');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByTestId('sheet-current-record-older-C_MINA')).toBeNull();
+    expect(screen.getByTestId('sheet-current-record-C_MINA')).toBeTruthy();
   });
 
   it('shows the restore error on its own row only', () => {
@@ -906,11 +1120,12 @@ describe('voices on the character cards (VC P-1..P-3)', () => {
     expect(screen.queryByTestId('character-voice-shared-C_MIN')).toBeNull();
   });
 
-  it('the series section sits above the list and shows only the voices no card shows (P-3)', () => {
+  it('the series section is folded under the cards (owner, 2026-12-19) and shows only the voices no card shows (P-3)', () => {
     wrap(<Rc3SheetsStep />);
     const section = screen.getByTestId('rc3-voice-settings');
     const firstCard = screen.getByTestId('character-voice-C_NARIN_CHILD_DREAM');
-    expect(section.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstCard.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('rc3_card_more_voices') }).getAttribute('aria-expanded')).toBe('false');
     const inSection = within(section);
     expect(inSection.getByTestId('voice-bible-seed')).toBeTruthy();
     expect(inSection.getByTestId('voice-bible-on-cards').textContent).toBe(t('rc3_voice_cards_note'));

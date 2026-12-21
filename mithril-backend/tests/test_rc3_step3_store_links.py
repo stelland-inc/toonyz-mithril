@@ -70,11 +70,13 @@ def twice():
 def test_a1_the_second_run_on_the_first_then_the_owners_answer():
     client, store = a_store()
     first = resolve(store, 1, qa.RUN_1)
-    assert first.answer == {"kind": "resolve", "held": 0, "attached": 0, "new": 4, "questions": 0, "links": 4}
+    assert first.answer == {"kind": "resolve", "held": 0, "attached": 0, "new": 4, "questions": 0, "links": 4,
+                            "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}}
     made = keys(client)
     assert len(made) == 4 and "projects/p1/rc3Step3/scope" in client.docs
     second = resolve(store, 2, qa.RUN_2)
-    assert second.answer == {"kind": "resolve", "held": 1, "attached": 2, "new": 0, "questions": 1, "links": 2}
+    assert second.answer == {"kind": "resolve", "held": 1, "attached": 2, "new": 0, "questions": 1, "links": 2,
+                             "places": {"held": 0, "attached": 0, "new": 0, "questions": 0}}
     assert keys(client) == made
     assert [q["name"] for q in run(store.questions(PROJECT, qa.run(qa.RUN_2)))["questions"]] == ["태오"]
     answered = answer(store, 3, ["C_TAEO"], {"answer": "new"})
@@ -193,12 +195,11 @@ def test_a_link_written_around_the_store_is_refused_and_logged(caplog):
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_a_project_that_names_a_series_is_refused():
+def test_an_episode_of_a_series_links_its_own_records():
     client, store = twice()
     client.docs["projects/p1"] = {"seriesId": "s1"}
-    assert resolve(store, 5, qa.RUN_1).code == "SERIES_GATE_CLOSED"
-    with pytest.raises(P.PlanError):
-        run(store.questions(PROJECT, qa.run(qa.RUN_2)))
+    assert resolve(store, 5, qa.RUN_1).outcome == S.WRITTEN
+    assert run(store.questions(PROJECT, qa.run(qa.RUN_1)))["questions"] == []
 
 
 def test_the_link_request_record_is_the_stores():

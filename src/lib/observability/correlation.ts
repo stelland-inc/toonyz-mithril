@@ -2,6 +2,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 
 export const CORRELATION_HEADER = "X-Correlation-ID";
+export const IDEMPOTENCY_HEADER = "Idempotency-Key";
 
 /**
  * The correlation ID for the current request.
@@ -28,5 +29,11 @@ export const currentCorrelationId = cache((): string => {
  *   }
  */
 export function correlationHeaders(): Record<string, string> {
-  return { [CORRELATION_HEADER]: currentCorrelationId() };
+  // UI/UX handoff P0-2: every proxy spreads these headers, so the browser's Idempotency-Key
+  // (set once per confirmed paid request) reaches the backend's replay guard too.
+  const idempotencyKey = headers().get(IDEMPOTENCY_HEADER);
+  return {
+    [CORRELATION_HEADER]: currentCorrelationId(),
+    ...(idempotencyKey ? { [IDEMPOTENCY_HEADER]: idempotencyKey } : {}),
+  };
 }

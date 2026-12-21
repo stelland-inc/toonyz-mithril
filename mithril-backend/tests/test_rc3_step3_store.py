@@ -116,12 +116,13 @@ def test_a_request_is_read_by_the_planner_as_it_was_received():
 
 def test_the_planner_is_given_no_owner_no_link_no_text_and_no_episode(monkeypatch):
     """Without a decider (phase 5's ``Decider``, made only by ``decider_of`` from the server's word) the planner is given
-    no owner and no marks; no text in any case yet; an episode only for a confirmation; the links only as the store read
+    no owner and no marks; no text unless its caller hands the story's (a quote
+    is checked against it, owner decision 2026-12-19); an episode only for a confirmation; the links only as the store read
     them (phase 3: the project's link to the record, none here)."""
     assert list(inspect.signature(S.planner_inputs).parameters) == ["root", "by", "at", "stored", "repeat", "decider", "kind",
-                                                                    "links"]
+                                                                    "links", "texts"]
     assert list(inspect.signature(S.plan_request).parameters) == ["request", "root", "by", "at", "stored", "repeat",
-                                                                  "decider", "links"]
+                                                                  "decider", "links", "texts"]
     db = approved()
     seen = []
     real = P.plan
@@ -462,8 +463,18 @@ def test_the_store_imports_little_builds_no_client_and_nothing_uses_it():
     # reads through it itself (tests/test_rc3_direction_step3_package.py pins that).
     # C-07 (S3-407A): the render pins make a store for the package's entry point and never read it themselves
     # (tests/test_rc4_render_c07_pins.py pins that they never name ``read_for_package``).
+    # E-04b (S3-110): the readiness gate makes a store for the package's entry point only and never reads it itself
+    # (tests/test_rc3_step3_gate_package.py pins that it never names ``read_for_package``).
+    # First records (M1V-D1, CD-79): the start reads and writes through the store the route gives it, and makes none.
+    # CD-103 fix pass (CD103R-Medium-1): the Voice Bible's script drafts make a store for the package's entry point only
+    # (``build_for_episode``, after the shared switch and opt-in rule) and never read it themselves.
     assert users == {"api/routes/rc3_step3_records.py", "workers/handlers/rc3_direction_generation.py",
-                     "services/rc4_render_pins.py"}
+                     "services/rc4_render_pins.py", "services/rc3_step3_gate.py", "services/rc3_step3_first_records.py",
+                     "workers/handlers/rc3_voices.py",
+                     # Owner decision 2026-12-19: the cards carried from an earlier episode and filled from the story; the
+                     # routes hand both the store, and the fill's worker task makes its own.
+                     "services/rc3_step3_carry.py", "services/rc3_step3_fill.py", "workers/tasks.py",
+                     "services/rc3_place_plan.py"}  # 2026-12-19: the place plan reads heights
     assert named.search("from app.services import rc3_step3_store") and not named.search("import rc3_step3_store_plan")
 
 

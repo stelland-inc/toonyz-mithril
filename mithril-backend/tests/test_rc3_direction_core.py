@@ -75,6 +75,14 @@ def test_duplicate_place_picks_lowest_part_then_name_others_unused():
     assert built["unused"][0]["locationId"] == "L_HALL"
 
 
+def test_a_place_says_which_places_it_opens_onto_and_nothing_without_them():
+    hall = {**bg("b1", "Hall", "L_HALL"), "connectedTo": ["L_KITCHEN", " ", 7, "L_STAIRS"]}
+    built = core.build_assets([], [hall, {**bg("b2", "Roof", "L_ROOF"), "connectedTo": []}])
+    said = {a["entity_ref"]: next(v for v in a.values() if isinstance(v, str) and "desc" in v) for a in built["assets"]}
+    assert said["L_HALL"] == "Hall desc Opens directly onto: L_KITCHEN, L_STAIRS."
+    assert said["L_ROOF"] == "Roof desc"
+
+
 def test_background_without_place_unlinked_and_imageless_ignored():
     built = core.build_assets(
         [],

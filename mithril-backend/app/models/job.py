@@ -130,6 +130,33 @@ class ErrorCode(str, Enum):
     # RC4 SA-P4 P4-C-2: a stamped scene state that cannot be read (no v2 reader, an unwalked scene, a
     # tampered stamp). The value is the runtime's one definition (app/runtime/errors.py), never retyped.
     STATE_UNAVAILABLE = runtime_errors.STATE_UNAVAILABLE
+    # Phase 0 P0C-SW-2 (review P0CSW2-R-M1): every code the app stores on a job is a member, so the status routes and
+    # the project job list, which build ``JobError(code=job.error_code)``, read it back instead of answering 500.
+    # The job's project names a series its user may not use (``rc3_job_access.SERIES_REFUSED_CODE``).
+    SERIES_FORBIDDEN = "series_forbidden"
+    # A direction job abandoned by the Step 3 gate (``rc3_direction_jobs._abandon``; P0CSW2-R-I2).
+    STEP3_GATE = "step3_gate"
+    # The reaper's final failure of a job whose worker died (``firestore`` reaper path).
+    LOST_WORKER = "lost_worker"
+    # RC3 script and semantic review, and story adaptation: the story's glossary or source text could not be read.
+    GLOSSARY_UNAVAILABLE = "glossary_unavailable"
+    SOURCE_TEXT_UNAVAILABLE = "source_text_unavailable"
+    # RC3 semantic review: the review could not be queued.
+    QUEUE_FAILED = "queue_failed"
+    # RC3 script, #1077 (Sandbox only, behind rc3_candidates_enabled): the project's candidate could not be read, or it
+    # names no registered candidate. Added at the 2026-12-05 sandbox sync so P0C-SW-2's rule (every stored code is a
+    # member) holds for sandbox's new codes.
+    CANDIDATE_UNAVAILABLE = "candidate_unavailable"
+    UNKNOWN_CANDIDATE = "unknown_candidate"
+    # The worker-side codes of ``app.core.errors.ErrorCode`` that handlers store as ``error.code.value``.
+    NOT_FOUND = "not_found"
+    STYLE_DRIFT = "style_drift"
+    VALIDATION_ERROR = "validation_error"
+    CONTENT_POLICY = "content_policy"
+    # S-1 (CD-88): a saved result whose job or record write failed after every try (``app/workers/completion_guard``);
+    # the first is stored as ``error_code`` on a failed job, the second as ``post_completion_error_code`` on a completed one.
+    OUTPUT_SAVED_JOB_WRITE_FAILED = "output_saved_job_write_failed"
+    OUTPUT_SAVED_RECORD_WRITE_FAILED = "output_saved_record_write_failed"
 
 
 class CharacterRefFormat(str, Enum):
@@ -226,6 +253,8 @@ class JobSubmitRequest(BaseModel):
     # PD override for the eleven_v3 delivery tag, e.g. "angry" (#1009). Empty/None falls back
     # to the emotion parsed from the dialogue. Hashed into the v3 cache key.
     revoice_delivery: str | None = None
+    # Ask the provider for its own sound (#1165). Default off: every existing caller stays silent.
+    generate_audio: bool = False
 
     @field_validator("character_ref_format", mode="before")
     @classmethod
@@ -240,6 +269,25 @@ class JobSubmitRequest(BaseModel):
         if self.reference_ids and len(self.reference_ids) != len(self.reference_image_urls):
             raise ValueError("reference_ids must be empty or the same length as reference_image_urls")
         return self
+
+
+class DirectionTestSubmitRequest(BaseModel):
+    """Direction test submit (#1165). No project or provider fields: the route fixes both.
+
+    The limits repeat ``core.direction_test`` (importing it here is circular through ``app.core``);
+    a test keeps them equal.
+    """
+
+    start_image_url: str = Field(min_length=1)
+    reference_image_urls: list[str] = Field(default_factory=list, max_length=8)
+    prompt: str = Field(min_length=1, max_length=4000)
+    duration: Literal[5, 8, 10] = 5
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+
+    @field_validator("prompt", mode="before")
+    @classmethod
+    def _strip_prompt(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class JobSubmitResponse(BaseModel):
@@ -343,6 +391,9 @@ class JobDocument(BaseModel):
     edit_after: str | None = None
     style_text: str | None = None
     edit_correction: str | None = None  # style drift of the last edit attempt, for the retry's instruction
+    # 12-17: "text_to_video" when the text-to-video flow (RC3 Steps 1-7) asked for this sheet; only then may OpenAI
+    # draw it (``app.providers.image.openai.TEXT_TO_VIDEO``). Other pages leave it empty and keep Gemini.
+    draw_flow: str | None = None
 
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
@@ -600,6 +651,8 @@ class JobDocument(BaseModel):
     # RC3 music track (for type=RC3_MUSIC, #1044). The track doc id is the job id; the length is
     # the timeline's current length in seconds, rounded and clamped by the handler.
     rc3_music_length_sec: float | None = None
+    # The timeline's clips in order, ``{shot_id, sec}``: sent only with rc4_story_music_enabled.
+    rc3_music_shots: list[dict[str, Any]] | None = None
     # RC3 semantic review (for type=RC3_SEMANTIC_REVIEW, #1059). The review doc id is the job id; the digest is the
     # script's when the review was queued, and `rc3_review_trigger` is "auto" or "manual".
     rc3_script_digest: str | None = None
@@ -834,6 +887,8 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     edit_before: str | None = None
     edit_after: str | None = None
     style_text: str | None = None
+    # 12-17: "text_to_video" from the text-to-video flow's sheets; only those may be drawn by OpenAI.
+    draw_flow: Literal["text_to_video"] | None = None
 
     @model_validator(mode="after")
     def _edit_fields_together(self) -> "PropDesignSheetJobSubmitRequest":
@@ -1991,8 +2046,9 @@ class Rc3DirectionEditResponse(BaseModel):
 class Rc3StoryboardEditRequest(BaseModel):
     """Edit one frame's text, or reset to the model's storyboard (#997 D2).
 
-    ``fields`` may hold ``start_state`` and ``visual_instruction``; the core refuses any
-    other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``; ``reset="all"``
+    ``fields`` may hold ``start_state`` and ``visual_instruction``, and, where the frames show the
+    Direction's own words, ``acting`` (one text per acting entry), ``exit_state`` and ``camera_movement``;
+    the core refuses any other key with ``unknown_field``. ``reset="shot"`` needs ``shot_id``; ``reset="all"``
     needs none. ``base_digest`` is the optimistic lock.
     """
 
@@ -2006,7 +2062,9 @@ class Rc3StoryboardEditRequest(BaseModel):
     # The PD's Korean original per edited field, kept as a reading copy (#1010 D6). Optional.
     source_ko: dict[str, str | None] | None = None
     reason: str | None = None
-    reset: Literal["shot", "all", "keep"] | None = None
+    # Slice 6: "resync" checks one frame's words again against the approved records now (after the recompile, with the
+    # render contract on) and, when they still fit, records the versions it was checked against.
+    reset: Literal["shot", "all", "keep", "recompile", "resync"] | None = None
     editor: Rc3Editor
 
 
@@ -2074,6 +2132,18 @@ class Rc3DirectionJobSubmitRequest(BaseModel):
     project_id: str
     run_id: str  # RC3 run whose script the PD approved
     auto: Rc3AutoStart | None = None  # set when the page starts this right after the approval
+    # E-04b (S3-110): ``{reason, ids}``, a manual start past the readiness gate's stop with a written reason. Read only
+    # while ``rc3_step3_planning_enabled`` is on (``app.core.rc3_step3_gate.override_errors`` checks it then); with the
+    # switch off it is ignored, as any unknown field is today.
+    step3_override: Any = None
+
+
+class Rc3DirectionJobSubmitResponse(JobSubmitResponse):
+    """E-04b (S3-110): a direction submit's answer. ``step3_gate`` is set only when the readiness gate ran (its switch
+    on) and lists records that are not approved yet (a warning, or a stop overridden); the route leaves out a field
+    that is None, so every other answer is exactly today's ``JobSubmitResponse``."""
+
+    step3_gate: dict[str, Any] | None = None
 
 
 class Rc3DirectionJobStatusResponse(BaseModel):
@@ -2102,6 +2172,12 @@ class Rc3StoryboardJobSubmitRequest(BaseModel):
     run_id: str
     direction_id: str  # Direction the PD approved
     auto: Rc3AutoStart | None = None
+    # Partial readiness: write the storyboard although some shots are held by the fact gate. The held shots stay held
+    # (never drawn); with no shot passing the gate, nothing is written. Default: any held shot stops it, at no cost.
+    continue_with_held: bool = False
+    # G7 (audit 2026-12-19): the words of the project's chosen style, which only the page knows. Used for the keyframes
+    # before the run's own style, as the sheets use it; left out when the project chose none.
+    project_style: str | None = Field(default=None, max_length=2000)
 
 
 class Rc3StoryboardJobStatusResponse(BaseModel):
@@ -2137,6 +2213,25 @@ class Rc3FrameJobSubmitRequest(BaseModel):
     # Intent rc3-redraws-run-out-of-order: redraw this shot and then every later shot of its scene,
     # one after another, each from the frame before it, even when they are already drawn.
     redraw_following: bool = False
+    # A first drawing (the start action and its chain): refused when the shot already has a picture, so it can only
+    # ever draw a shot that has none. A redraw is always the person's own request for that shot.
+    only_undrawn: bool = False
+
+
+class Rc3FramesReadinessRequest(BaseModel):
+    """Which shots of a storyboard can be drawn now, and what drawing them would cost. Reads only."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+
+
+class Rc3FramesStartRequest(Rc3FramesReadinessRequest):
+    """Draw the first frames of the shots the person confirmed, from the storyboard text they saw."""
+
+    storyboard_digest: str | None = None
+    shot_ids: list[str] = Field(min_length=1, max_length=500)
 
 
 class Rc3FrameRestoreRequest(BaseModel):
@@ -2153,6 +2248,20 @@ class Rc3FrameRestoreRequest(BaseModel):
     shot_id: str
     image_key: str
     base_image_key: str
+
+
+class Rc3FrameFactsAcceptRequest(BaseModel):
+    """Fact authority, Slice 5: the owner accepts a keyframe that failed its hard fact checks and waits for them
+    (``visualFacts.status`` ``owner_review``), as it is, with a reason. ``image_key`` is the picture as the page saw it
+    (the optimistic lock): a picture drawn since is never accepted by this."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    shot_id: str = Field(min_length=1, max_length=128)
+    image_key: str = Field(min_length=1, max_length=1024)
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class Rc3FrameRestoreResponse(BaseModel):
@@ -2189,6 +2298,21 @@ class Rc3VideoRequestJobSubmitRequest(BaseModel):
     storyboard_id: str  # Storyboard whose frames the PD approved
     budget_usd: float  # Hard cap on the plan's recorded clip cost
     auto: Rc3AutoStart | None = None
+
+
+class Rc3PlanBudgetRequest(BaseModel):
+    """Change the cost limit of a video plan that exists (step 6 check, 2026-12-18).
+
+    A clip stopped at the limit could only go on in a new plan. This changes the number alone: nothing is made, and
+    every clip still asks first.
+    """
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    budget_usd: float = Field(gt=0, le=10_000, allow_inf_nan=False)
 
 
 class Rc3PromptEditRequest(BaseModel):
@@ -2266,6 +2390,64 @@ class Rc3ClipJobSubmitRequest(BaseModel):
     audio_mode: Literal["voiced", "silent_draft"] | None = None
 
 
+class Rc3TimelineEditEntry(BaseModel):
+    """One entry of the PD's Step 7 timeline, as the page stores it (camelCase, as on the plan doc)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=200)
+    shotId: str = Field(min_length=1, max_length=200)  # noqa: N815 (the plan doc's own field names)
+    videoKey: str = Field(min_length=1, max_length=1000)  # noqa: N815
+    trimIn: float = Field(ge=0, le=3600)  # noqa: N815
+    trimOut: float = Field(ge=0, le=3600)  # noqa: N815
+    playbackRate: float | None = Field(default=None, gt=0, le=8)  # noqa: N815
+    volume: float | None = Field(default=None, ge=0, le=4)
+    fadeIn: float | None = Field(default=None, ge=0, le=60)  # noqa: N815
+    fadeOut: float | None = Field(default=None, ge=0, le=60)  # noqa: N815
+    musicMuted: bool | None = None  # noqa: N815
+
+    @model_validator(mode="after")
+    def _trim_order(self) -> "Rc3TimelineEditEntry":
+        if self.trimOut < self.trimIn:
+            raise ValueError("trimOut is before trimIn")
+        return self
+
+
+class Rc3TimelineEditShot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shotId: str = Field(min_length=1, max_length=200)  # noqa: N815
+    videoKey: str = Field(min_length=1, max_length=1000)  # noqa: N815
+
+
+class Rc3TimelineEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1]
+    entries: list[Rc3TimelineEditEntry] = Field(max_length=240)  # 60 clips (RC3_CUT_MAX_CLIPS), each split or copied
+    shots: list[Rc3TimelineEditShot] = Field(max_length=240)  # 60 clips (RC3_CUT_MAX_CLIPS), each split or copied
+
+
+class Rc3TimelineSaveRequest(BaseModel):
+    """Handoff P1 (persistence): the PD's Step 7 timeline, saved by the backend. The page cannot write it itself: the
+    Firestore rules let a page change only a few named fields of a video plan, and ``timelineEdit`` is not one."""
+
+    project_id: str
+    run_id: str
+    direction_id: str
+    storyboard_id: str
+    plan_id: str
+    timeline_edit: Rc3TimelineEdit | None = None
+    # Handoff open item: the PD's choice to burn captions into the export (on unless turned off), kept on the plan.
+    captions_enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def _something_to_save(self) -> "Rc3TimelineSaveRequest":
+        if self.timeline_edit is None and self.captions_enabled is None:
+            raise ValueError("Give timeline_edit, captions_enabled or both")
+        return self
+
+
 class Rc3CutAcceptRequest(BaseModel):
     """Audit P0.4: the PD accepts a cut the export check blocked, as the project's final video."""
 
@@ -2309,7 +2491,11 @@ class Rc3CutCue(BaseModel):
 
 
 class Rc3CutClip(BaseModel):
-    """One clip of the cut, in timeline order. ``video_key`` is checked against the clip doc."""
+    """One entry of the cut, in timeline order. ``video_key`` is checked against the clip doc.
+
+    A shot may have several entries (a split clip's halves, a copy), each with its own trim; all of
+    them name the same draw (``rc3_cut_clips_refusal``).
+    """
 
     shot_id: str
     video_key: str
@@ -2377,6 +2563,13 @@ RC3_MUSIC_MIN_SEC = 10.0
 RC3_MUSIC_MAX_SEC = 180.0
 
 
+class Rc3MusicShot(BaseModel):
+    """One clip of the timeline a track is made for: its shot and how long it is on screen."""
+
+    shot_id: str = Field(min_length=1, max_length=200)
+    sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
+
+
 class Rc3MusicJobSubmitRequest(BaseModel):
     """Request model for making one RC3 music track for a plan's timeline (#1044 D2)."""
 
@@ -2388,6 +2581,7 @@ class Rc3MusicJobSubmitRequest(BaseModel):
     # The timeline's current length. Over the cut limit is refused; the handler rounds up and
     # raises anything under RC3_MUSIC_MIN_SEC.
     length_sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
+    shots: list[Rc3MusicShot] | None = Field(default=None, max_length=500)
 
 
 class Rc3MusicJobStatusResponse(BaseModel):

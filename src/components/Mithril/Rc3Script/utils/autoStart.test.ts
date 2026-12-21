@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { interpolate, translate } from '@/lib/i18n';
 import { rc3FramePrompt, toRc3Frame, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
 import type { Rc3Frame } from '../../services/firestore/types';
 import {
@@ -11,6 +12,7 @@ import {
   rc3HasCurrentStoryboard,
   rc3ApproveLabel,
   isWaitingAutoStartRefusal,
+  rc3AutoStartErrorText,
 } from './autoStart';
 
 const shot = (shot_id: string) => ({ shot_id, start_state: `S ${shot_id}`, visual_instruction: 'V' });
@@ -71,15 +73,14 @@ describe('completesRc3Storyboard', () => {
 });
 
 describe('rc3ApproveLabel', () => {
-  it('says what a script and a direction approval start', () => {
-    expect(rc3ApproveLabel('script')).toEqual({ key: 'rc3_approve_and_start_direction' });
-    expect(rc3ApproveLabel('direction')).toEqual({ key: 'rc3_approve_and_make_storyboard' });
+  it('never promises to start the next step: an approval only saves the decision (handoff 4.9)', () => {
+    expect(rc3ApproveLabel('script')).toEqual({ key: 'rc3_script_approve' });
+    expect(rc3ApproveLabel('direction')).toEqual({ key: 'rc3_direction_approve' });
   });
 
-  it('names the cap on the frame that completes the storyboard', () => {
+  it('keeps the plain label on the frame that completes the storyboard: the plan starts from Video', () => {
     expect(rc3ApproveLabel('frame', { completesStoryboard: true, lastBudgetUsd: 20 })).toEqual({
-      key: 'rc3_approve_and_build_plan',
-      params: { cap: '20' },
+      key: 'rc3_storyboard_frame_approve',
     });
   });
 
@@ -127,7 +128,7 @@ describe('script approve label with missing sheets (#1025 S6)', () => {
   });
 
   it('keeps the #1023 label when nothing is missing or the docs are not loaded', () => {
-    const plain = { key: 'rc3_approve_and_start_direction' };
+    const plain = { key: 'rc3_script_approve' };
     expect(rc3ApproveLabel('script', { missingCount: 0 })).toEqual(plain);
     expect(rc3ApproveLabel('script')).toEqual(plain);
   });
@@ -195,7 +196,26 @@ describe('re-approval covered by a current doc (#1027 S17)', () => {
       key: 'rc3_direction_approve',
     });
     expect(rc3ApproveLabel('direction', { hasCurrentStoryboard: false })).toEqual({
-      key: 'rc3_approve_and_make_storyboard',
+      key: 'rc3_direction_approve',
     });
+  });
+});
+
+describe('rc3AutoStartErrorText, E-04b character approval check', () => {
+  const tr = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
+
+  it('says in plain words that the automatic start waits for main characters to be approved', () => {
+    expect(rc3AutoStartErrorText({ code: 'step3_not_ready', message: 'Direction did not start: …' }, tr, { stage: 's', step: 'x' }))
+      .toBe(tr('rc3_step3_gate_auto_stopped'));
+  });
+
+  it('says the script changed while an automatic start was starting', () => {
+    expect(rc3AutoStartErrorText({ code: 'step3_script_changed', message: 'x' }, tr, { stage: 's', step: 'x' }))
+      .toBe(tr('rc3_step3_gate_script_changed'));
+  });
+
+  it('leaves every other code as it was', () => {
+    expect(rc3AutoStartErrorText({ code: 'script_not_approved', message: 'nope' }, tr, { stage: 's', step: 'x' }))
+      .toBe(interpolate(tr('rc3_auto_start_failed'), { stage: 's', code: 'nope', step: 'x' }));
   });
 });

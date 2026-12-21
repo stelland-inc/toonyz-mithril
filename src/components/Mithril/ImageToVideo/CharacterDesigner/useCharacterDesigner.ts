@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
+import { withAdultHeader } from '@/lib/ai/adultRequest';
 import type { MangaPage, MangaPanel, ReadingDirection } from '../ImageSplitter/types';
 import { getMangaPages, getMangaPanels, saveMangaPanel, recordPromptProvenance } from '../../services/firestore';
 import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
@@ -16,9 +17,11 @@ interface UseCharacterDesignerParams {
   projectId: string | null;
   customApiKey?: string;
   toast: (opts: { title: string; description?: string; variant?: 'default' | 'destructive' }) => void;
+  /** 12-17: the project is adult (NSFW); its page reads stay on Gemini (X-Mithril-Adult header). */
+  isNsfw?: boolean;
 }
 
-export function useCharacterDesigner({ projectId, customApiKey, toast }: UseCharacterDesignerParams) {
+export function useCharacterDesigner({ projectId, customApiKey, toast, isNsfw = false }: UseCharacterDesignerParams) {
   const [pages, setPages] = useState<MangaPage[]>([]);
   const [isLoadingPages, setIsLoadingPages] = useState(false);
   const [isExtractingCharacters, setIsExtractingCharacters] = useState(false);
@@ -91,6 +94,7 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
     cropPanelFromSource,
     customApiKey,
     toast,
+    isNsfw,
   });
   const { reloadRoster } = roster;
 
@@ -209,7 +213,7 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
 
         const response = await fetch('/api/manga/extract-characters', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withAdultHeader({ 'Content-Type': 'application/json' }, isNsfw),
           body: JSON.stringify({
             roster_so_far: extractedRoster,
             panels: window,
@@ -387,7 +391,7 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
           if (paletteCharacters.length > 0) {
             const paletteRes = await fetch('/api/manga/suggest-palette', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: withAdultHeader({ 'Content-Type': 'application/json' }, isNsfw),
               body: JSON.stringify({ characters: paletteCharacters, apiKey: customApiKey, artDirection: opts?.artDirection }),
             });
             if (paletteRes.ok) {
@@ -433,7 +437,7 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
       setIsExtractingCharacters(false);
       setExtractProgress('');
     }
-  }, [isExtractingCharacters, pages, customApiKey, projectId, toast, loadPages, reloadRoster, roster.roster]);
+  }, [isExtractingCharacters, pages, customApiKey, projectId, toast, loadPages, reloadRoster, roster.roster, isNsfw]);
 
   return {
     // Persisted pages

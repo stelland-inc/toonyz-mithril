@@ -60,9 +60,15 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType, isRc3ProjectType, CHARACTER_HUB_PROJECT_TYPES } from "./config/projectTypes";
 import { BalanceChip } from "./shared/BalanceChip";
+import { PaidActionConfirmProvider } from "./shared/PaidActionConfirm";
+import { JobActivity } from "./shared/JobActivity";
+import { WhatsLeft } from "./shared/WhatsLeft";
+import { onFixRequest, requestFix, revealWhenReady } from "@/lib/nav/fixTarget";
 import SidebarAssetSection from "./SidebarAssetSection";
-import StageRail from "./StageRail";
+import StageRail, { type StageRailStatus } from "./StageRail";
 import { rc3NextBlock } from "./storySetup/stageCompletion";
+import { RC3_STEP_STATE_KEYS, rc3FixFor, rc3StepKeyOf } from "./storySetup/stepStatus";
+import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { NextBlockedNote, PanelCard, PrevNextButtons } from "./StudioChrome";
 import LegacyFantasyGenrePrompt from "./shared/LegacyFantasyGenrePrompt";
 
@@ -220,6 +226,8 @@ function MithrilContent() {
     isStageLocked,
     isStageComplete,
     rc3ScriptDone,
+    rc3StepOverview,
+    stagePrerequisite,
   } = useMithril();
   const isDesktop = useIsDesktop();
   const { setSidebarNode } = useStageSidebar();
@@ -298,7 +306,17 @@ function MithrilContent() {
   const hasOwnHeader = currentStageConfig?.component === 'PropDesigner';
 
   // #1053 S13: the live balance chip sits in the title row on every RC3 stage.
-  const balanceChip = isRc3ProjectType(projectType) ? <BalanceChip projectId={currentProjectId} /> : null;
+  const balanceChip = isRc3ProjectType(projectType) ? (
+    <div className="flex items-center gap-2">
+      <WhatsLeft
+        overview={rc3StepOverview}
+        current={rc3StepKeyOf(currentStage)}
+        stepLabel={(stage) => stages.find((s) => s.id === stage)?.label ?? ""}
+      />
+      <JobActivity />
+      <BalanceChip projectId={currentProjectId} />
+    </div>
+  ) : null;
   const isTextToVideo = isTextToVideoType(projectType);
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);
@@ -381,20 +399,70 @@ function MithrilContent() {
   // One gate for Story setup (MithrilContext.storySetupBlock): the rail and Next read the same value.
   const storySetupBlockText = storySetupBlock ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
   const onStorySetup = currentStageConfig?.component === "IdConverter";
+  // RC3: what a step needs first, in words. The rail shows it as a lock, Next is held by it, and the step on screen
+  // says it is a preview while it is missing (MithrilContext.stagePrerequisite, one rule for all three).
+  const prerequisiteHint = (stageId: number): string | undefined => {
+    const prerequisite = stagePrerequisite(stageId);
+    return prerequisite.kind === "missing" ? t(prerequisite.reason) : undefined;
+  };
+  // Every reason the producer can act on is a link to the place where it is done (owner, 18 Dec 2026).
+  const fixAction = (reason: TranslationKey | null | undefined): (() => void) | undefined => {
+    const target = reason ? rc3FixFor(reason, rc3StepOverview) : null;
+    return target ? () => requestFix(target) : undefined;
+  };
+  const missingFirst = (stageId: number | null): TranslationKey | null => {
+    const prerequisite = stageId === null ? null : stagePrerequisite(stageId);
+    return prerequisite?.kind === "missing" ? prerequisite.reason : null;
+  };
+  // RC3: each step's real state (storySetup/stepStatus.ts); nothing while it loads.
+  const stageStatus = (stageId: number): StageRailStatus | undefined => {
+    const key = rc3StepKeyOf(stageId);
+    const status = key && rc3StepOverview ? rc3StepOverview.status[key] : null;
+    if (!status) return undefined;
+    return {
+      state: status.state,
+      label: t(RC3_STEP_STATE_KEYS[status.state]),
+      reason: status.params ? interpolate(t(status.reason), status.params) : t(status.reason),
+      onFix: fixAction(status.reason),
+    };
+  };
+  const currentWaitsFor = prerequisiteHint(currentStage);
+  const currentStatusRaw = stageStatus(currentStage);
+  // A preview (its prerequisite is missing): the state, and what to do first, with a lock.
+  const currentStatus = currentStatusRaw && currentWaitsFor ? { ...currentStatusRaw, reason: "" } : currentStatusRaw;
+  const previewNote = currentWaitsFor ? interpolate(t("rc3_step_preview_note"), { reason: currentWaitsFor }) : undefined;
+  const nextStageId = (() => {
+    const index = stages.findIndex((stage) => stage.id === currentStage);
+    return index >= 0 ? stages.slice(index + 1).find((stage) => !isStageSkipped(stage.id))?.id ?? null : null;
+  })();
   const nextBlockedReason = rc3NextBlock({
     setupText: onStorySetup ? storySetupBlockText : null,
     onRc3ScriptStep: currentStageConfig?.component === "Rc3ScriptStep",
     scriptDone: rc3ScriptDone,
     needsApprovalText: t("rc3_script_next_needs_approval"),
+    nextPrerequisiteText: nextStageId === null ? null : prerequisiteHint(nextStageId) ?? null,
     stageReason: nextStageBlockedReason,
   });
+  // The same order as rc3NextBlock: what holds Next is what its link opens.
+  const onNextFix = !nextBlockedReason
+    ? undefined
+    : onStorySetup && storySetupBlock
+      ? fixAction(STORY_SETUP_BLOCK_KEYS[storySetupBlock])
+      : currentStageConfig?.component === "Rc3ScriptStep" && !rc3ScriptDone
+        ? fixAction("rc3_prereq_script")
+        : fixAction(missingFirst(nextStageId));
   const selectStage = (stageId: number) => {
     if (!isStageLocked(stageId)) setCurrentStage(stageId);
   };
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
-  const finishLabel = phrase(dictionary, "mithril_finish", language);
+  // RC3: "Finish" only for an episode that is truly finished (every part approved as final and current); otherwise the
+  // last button says what it does. The old workflow keeps its label.
+  const finishLabel =
+    isRc3ProjectType(projectType) && !rc3StepOverview?.episodeComplete
+      ? t("mithril_back_to_projects")
+      : phrase(dictionary, "mithril_finish", language);
   const settingsLabel = phrase(dictionary, "mithril_settings", language) || "Settings";
 
   const stageNav = (
@@ -417,10 +485,17 @@ function MithrilContent() {
   const navInHeader = isRc3ProjectType(projectType);
   const headerNav = (
     <div className="flex min-w-0 items-center gap-4">
-      <NextBlockedNote reason={nextBlockedReason} className="max-w-[26rem]" />
+      <NextBlockedNote reason={nextBlockedReason} onFix={onNextFix} className="max-w-[26rem]" />
       {stageNav}
     </div>
   );
+  // RC3 desktop (owner, 18 Dec 2026): the step scrolls with the window, never inside a card. The title row scrolls away
+  // and Previous / Next move into the app header. The old workflow keeps its fixed panels (it has a side panel).
+  const pageScroll = navInHeader && !showSidebar;
+  // Another step starts at its top; a "Fix this" scrolls to its item after this.
+  useEffect(() => {
+    if (navInHeader) window.scrollTo?.({ top: 0 });
+  }, [currentStage, navInHeader]);
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -429,7 +504,55 @@ function MithrilContent() {
       <MithrilHeader />
 
       {/* ── DESKTOP: stage rail over a 2-panel card layout ── */}
-      {isDesktop && (
+      {isDesktop && pageScroll && (
+        <div
+          data-studio-page
+          className="hidden min-h-screen overflow-x-clip bg-[radial-gradient(60%_26rem_at_50%_0%,rgb(var(--m-brand)/0.09),transparent)] pt-16 [--studio-top:4.5rem] md:block"
+        >
+          <div className="mx-auto w-full max-w-[104rem] px-5 pb-24 xl:px-8">
+            <StageRail
+              page
+              steps={stages}
+              currentStage={railCurrentStage}
+              onSelect={selectStage}
+              isStageSkipped={isStageSkipped}
+              skippedHint={t("mithril_stage_skipped_single_chapter")}
+              isStageLocked={isStageLocked}
+              lockedHint={storySetupBlockText ?? undefined}
+              isStageComplete={isStageComplete}
+              stagePrerequisiteHint={prerequisiteHint}
+              stageStatus={stageStatus}
+              currentStatus={currentStatus}
+              previewNote={previewNote}
+              onPreviewFix={fixAction(missingFirst(currentStage))}
+              title={currentStageConfig?.label ?? ""}
+              description={currentStageDescription}
+              nav={stageNav}
+              headerNav={
+                <PrevNextButtons
+                  compact
+                  currentStage={currentStage}
+                  firstStageId={firstStageId}
+                  lastStageId={lastStageId}
+                  onPrev={goToPreviousStage}
+                  onNext={goToNextStage}
+                  onFinish={handleFinish}
+                  prevLabel={prevLabel}
+                  nextLabel={nextLabel}
+                  finishLabel={finishLabel}
+                  nextBlockedReason={nextBlockedReason}
+                />
+              }
+              nextNote={nextBlockedReason ? <NextBlockedNote reason={nextBlockedReason} onFix={onNextFix} /> : undefined}
+              trailing={balanceChip}
+            />
+            {StageComponent ? <StageComponent /> : (
+              <div className="py-12 text-center text-ink-subtle">Stage component not found for: {currentStageConfig?.component}</div>
+            )}
+          </div>
+        </div>
+      )}
+      {isDesktop && !pageScroll && (
       <div className="hidden md:flex flex-col fixed top-16 left-0 right-0 bottom-0 gap-3 p-3 bg-canvas bg-[radial-gradient(60%_40%_at_50%_0%,rgb(var(--m-brand)/0.07),transparent)]">
 
         <StageRail
@@ -441,6 +564,11 @@ function MithrilContent() {
           isStageLocked={isStageLocked}
           lockedHint={storySetupBlockText ?? undefined}
           isStageComplete={isStageComplete}
+          stagePrerequisiteHint={prerequisiteHint}
+          stageStatus={stageStatus}
+          currentStatus={hasOwnHeader ? undefined : currentStatus}
+          previewNote={hasOwnHeader ? undefined : previewNote}
+          onPreviewFix={fixAction(missingFirst(currentStage))}
           title={hasOwnHeader ? "" : (currentStageConfig?.label ?? "")}
           description={hasOwnHeader ? "" : currentStageDescription}
           nav={navInHeader ? headerNav : undefined}
@@ -534,7 +662,7 @@ function MithrilContent() {
             </div>
             {!navInHeader && (
               <div className="shrink-0 border-t border-line bg-surface/80 px-6 py-3 flex items-center justify-end gap-4 backdrop-blur-xl">
-                <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
+                <NextBlockedNote reason={nextBlockedReason} onFix={onNextFix} className="mr-auto" />
                 {stageNav}
               </div>
             )}
@@ -547,7 +675,7 @@ function MithrilContent() {
 
       {/* ── MOBILE: vertical stack (below header) ── */}
       {!isDesktop && (
-      <div className="md:hidden flex flex-col min-h-screen pt-16">
+      <div className="md:hidden flex flex-col min-h-screen pt-16" data-studio-page={navInHeader ? "" : undefined}>
 
         {/* Mobile stepper — same rail, compact single-row variant. Prev/next stays
             at the bottom of the mobile stack rather than in the rail. */}
@@ -562,6 +690,11 @@ function MithrilContent() {
             isStageLocked={isStageLocked}
             lockedHint={storySetupBlockText ?? undefined}
             isStageComplete={isStageComplete}
+            stagePrerequisiteHint={prerequisiteHint}
+            stageStatus={stageStatus}
+            currentStatus={currentStatus}
+            previewNote={previewNote}
+              onPreviewFix={fixAction(missingFirst(currentStage))}
             title={currentStageConfig?.label ?? ""}
             description={currentStageDescription}
             trailing={balanceChip}
@@ -610,7 +743,7 @@ function MithrilContent() {
 
         {/* Mobile nav: pinned to the bottom so Previous/Next stay in reach however long the stage is. */}
         <div className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-canvas/85 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl">
-          <NextBlockedNote reason={nextBlockedReason} />
+          <NextBlockedNote reason={nextBlockedReason} onFix={onNextFix} />
           <PrevNextButtons
             currentStage={currentStage}
             firstStageId={firstStageId}
@@ -656,12 +789,29 @@ function MithrilModeSwitch() {
   );
 }
 
+/** Every paid request on the page waits for the user's yes (handoff §4.1). */
+function PaidGate({ children }: { children: React.ReactNode }) {
+  const { currentProjectId, setCurrentStage } = useMithril();
+  // "Fix this" (handoff §4.4): open the stage that owns the blocker, then show the item itself.
+  useEffect(
+    () =>
+      onFixRequest((target) => {
+        setCurrentStage(target.stage);
+        if (target.id) void revealWhenReady(target.id);
+      }),
+    [setCurrentStage]
+  );
+  return <PaidActionConfirmProvider projectId={currentProjectId}>{children}</PaidActionConfirmProvider>;
+}
+
 export default function Mithril() {
   return (
     <CostProvider>
       <StageSidebarProvider>
         <MithrilProvider>
-          <MithrilModeSwitch />
+          <PaidGate>
+            <MithrilModeSwitch />
+          </PaidGate>
         </MithrilProvider>
       </StageSidebarProvider>
     </CostProvider>

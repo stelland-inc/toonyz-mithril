@@ -5,6 +5,9 @@
 - **Author:** Rafi Ramadhan
 - **Status:** draft
 - **Date:** 2026-12-01
+- **Revised:** 2026-12-04, against `sandbox` at `c3444ef9b`: #1080 removed the workflow-contract and scene-text
+  switches, #1077 added the candidate lookup, and the source checks gained `rc4_adaptation_rules_enabled`. Fact 1, Facts
+  8 and 10, S3, S9 and F1 changed; see section 7.
 
 A production refactor meant to change no behaviour: the script step's logic moves out of
 `app/workers/handlers/rc3_script_generation.py` into `app/core/`, and the handler becomes I/O around it. Replay tests
@@ -30,26 +33,33 @@ and a parity check. The coding is about 10–14 days, in weeks 6–10 of the tim
 5. **Parity first:** replay tests for the code path; then local and sandbox scores must agree within #1075's noise
    before local results count.
 
-## 2. Facts (from code, `sandbox` at `176231808`)
+## 2. Facts (from code, `sandbox` at `c3444ef9b`; first written at `176231808`)
 
-1. **The handler.** `_run_script` (`rc3_script_generation.py:240-494`) does, in order:
+1. **The handler.** `_run_script` (`rc3_script_generation.py:257-537`) does, in order:
    1. download the text from S3; resolve provider and model (`resolve_stage_llm`); set the job to generating;
    2. split paragraphs (`rc3_line_paragraphs_enabled` picks the mode);
    3. read the fidelity contract and choose it (`select_contract`, needs the run doc), if `rc3_fidelity_contract_enabled`;
    4. read the glossary (`load_id_converter_doc`, failing the job if unreadable);
-   5. series canon (`_series_canon`, if `rc3_series_canon_enabled`), which also picks the canon templates;
-   6. voice-over override of the brief; item refs (`rc3_span_tagging_enabled`);
-   7. run doc updates: `seriesCanon`; then `model`, brief fields, `source.*` (s3 key, paragraph count, split mode,
-      glossary digest), `sourceItemRefs`;
-   8. previous state (`_previous_state`), and `previousStateFrom`;
-   9. progress `understanding`; 01 through `call_stage`; blocked → `storyIssues`, done; else `storyPack`,
-      `storyIssues`;
-   10. place remap (`_remap_places`, if `rc3_series_assets_enabled`), which reads earlier runs and backgrounds;
-   11. cancellation check; progress `writing`; 02 through `call_stage`; blocked → `scriptIssues` and source checks;
-   12. progress `checking`; speaker repair; voice-over repair (`rc3_workflow_contract_enabled`); locked-line repair;
-       `check_script` and refs; fidelity; views; speech load (`rc3_duration_planner_enabled`); scene text
-       (`rc3_scene_text_enabled`); source checks (`rc3_source_checks_enabled`, in a thread);
-   13. one final update with every ready field; job completed; `_start_semantic_review`.
+   5. with `rc3_candidates_enabled` (#1077, sandbox only), read the project doc once, failing the job if unreadable;
+   6. series canon (`_series_canon`, if `rc3_series_canon_enabled`, reusing that project doc), which also picks the
+      canon templates; then the project's candidate, if any, replaces the 02 template (an unknown name fails the job);
+   7. voice-over override of the brief; item refs (`rc3_span_tagging_enabled`);
+   8. run doc updates: `seriesCanon`; then `model`, brief fields, `candidate`, `source.*` (s3 key, paragraph count,
+      split mode, glossary digest), `sourceItemRefs`;
+   9. source binding (`rc3_source_binding_enabled`): writes the run's text binding, fail-open, before any model call;
+   10. previous state (`_previous_state`), and `previousStateFrom`. Gated on `rc3_carry_forward_enabled` and
+       `rc3_scene_graph_enabled`; what it reads depends on `rc3_story_timeline_enabled`,
+       `rc3_continuity_fixes_enabled`, `rc3_entity_registry_mode` and the 12 settings of `rc3_derived.FLAGS`, passed
+       whole through `rc3_derived.flags_from(settings)`;
+   11. progress `understanding`; 01 through `call_stage`; blocked → `storyIssues`, done; else `storyPack`,
+       `storyIssues`;
+   12. place remap (`_remap_places`, if `rc3_series_assets_enabled`), which reads earlier runs and backgrounds;
+   13. cancellation check; progress `writing`; 02 through `call_stage`; blocked → `scriptIssues` and source checks;
+   14. progress `checking`; speaker repair; voice-over repair (always, when `voiceover_allowed` says no; its switch
+       went with #1080); locked-line repair; `check_script` and refs; fidelity; views; speech load
+       (`rc3_duration_planner_enabled`); scene text (always, since #1080); source checks
+       (`rc3_source_checks_enabled`, in a thread; with `rc4_adaptation_rules_enabled` they add the adaptation rules);
+   15. one final update with every ready field; job completed; `_start_semantic_review`.
 2. **`call_stage`** (`rc3_calls.py:348`) renders the template, calls the provider, books credits, validates the reply
    against the schema, records the call (request and reply to S3, entry in `calls[]`), and raises `RunStoppedError` on
    failure. Recording isn't optional.
@@ -62,8 +72,15 @@ and a parity check. The coding is about 10–14 days, in weeks 6–10 of the tim
 6. **Context for later chapters** is snapshotted into the case by #1076 S3 (`context/inputs.json`: `previous_state`,
    `series_canon`), which settles this intent's Q3.
 7. **Candidates** are registered templates in `app/prompts/rc3_candidates.py` (#1077 S4).
-8. **Profiles** are named switch sets in `app/core/rc3_profiles.py`; `/config` returns the effective switches.
+8. **Profiles** are named switch sets in `app/core/rc3_profiles.py`. `/config` returns the switches the page needs,
+   not the script's: of S3's seven it has only `durationPlanner` and `seriesAssets`. The run's `qualityProfile`
+   record lists only switches some profile sets, which leaves out `span_tagging`, `voiceover`, `source_checks` and
+   `adaptation_rules`.
 9. **Costs.** `app/services/credits.get_text_cost(model, input, output, thinking)` prices a call.
+10. **Every run records its configuration.** The run doc's `envConfig` (`app/core/rc3_env_config.py`, written at
+    creation) holds every scalar `rc3_*` setting plus `EXTRA_KEYS`, each with its source (env, profile, default). It
+    describes the run itself, not today's deploy. `EXTRA_KEYS` doesn't hold `rc4_adaptation_rules_enabled`, so that
+    one switch is in no record today.
 
 ## 3. Decisions
 
@@ -83,14 +100,23 @@ New here:
   chosen contract and its skip reason, canon rows, previous state, place inputs (earlier runs' known places, sheet
   IDs, same-text known places), the two templates, provider ID and model, and the switches (S3). The handler reads
   each from where it reads it today; the eval reads them from the case.
-- **S3: One typed switch object.** `ScriptSwitches` (frozen dataclass): `line_paragraphs`, `span_tagging`,
-  `series_assets`, `workflow_contract`, `voiceover`, `duration_planner`, `scene_text`, `source_checks`.
-  - `ScriptSwitches.from_settings(settings)` for the worker; `from_config(snapshot)` for a sandbox `/config`
-    snapshot; `from_profile(name)` for a named profile.
-  - The handler-side switches (fidelity contract, series canon, carry-forward, candidates) stay in the handler: they
-    decide what it reads, and their result is already in `ScriptInputs`.
-  - A unit test lists every `settings.rc3_*` read in the handler and fails if one is neither in `ScriptSwitches` nor
-    on a handler-side list, so a new switch can't be added to one place and forgotten in the other.
+- **S3: One typed switch object (revised 2026-12-04).** `ScriptSwitches` (frozen dataclass), the seven switches that
+  change what the functions compute: `line_paragraphs`, `span_tagging`, `series_assets`, `voiceover`,
+  `duration_planner`, `source_checks`, `adaptation_rules` (`rc4_adaptation_rules_enabled`).
+  - `ScriptSwitches.from_settings(settings)` for the worker; `from_env_config(record)` for a run's `envConfig`
+    (Fact 10), so a local run uses the switches of the sandbox run it's compared with; `from_profile(name)` for a
+    named profile, with field defaults for keys the profile doesn't set. `from_env_config` refuses a record missing
+    one of the seven, naming it.
+  - `rc3_env_config.EXTRA_KEYS` gains `rc4_adaptation_rules_enabled`, so every run records all seven (an additive
+    production change to the record; no behaviour changes).
+  - The handler-side switches stay in the handler: they decide what it reads or writes, and their result is already
+    in `ScriptInputs`. They are fidelity contract, candidates, series canon, source binding (a write before 01), and
+    the previous-state reads: carry-forward, scene graph, story timeline, continuity fixes, entity registry mode,
+    and `rc3_derived.FLAGS`.
+  - A unit test lists every `rc3_*` and `rc4_*` setting the handler reads (`settings.X` and `get_settings().X`) and
+    fails if one is neither in `ScriptSwitches` nor on the handler-side list, so a new switch can't be added to one
+    place and forgotten in the other. Settings read by name through `flags_from` are covered by listing
+    `rc3_derived.FLAGS` as handler-side.
 - **S4: Core helpers take the switch.** `voiceover_allowed`, `run_check_script` and `run_check_error_refs` get an
   optional `voiceover_enabled: bool | None = None`; given, it's used; `None` keeps today's settings read for other
   callers. The new functions always pass it. A test runs them with `get_settings` patched to raise.
@@ -112,10 +138,11 @@ New here:
   golden file. After the refactor the same test must produce the same calls, ignoring only timestamps, run and job
   IDs and latency. Fixtures come from recorded sandbox runs of committed eval cases (consent per #1073 S2), covering:
   ready; 01 blocked; 02 blocked; locked-line repair; voice-over repair; fidelity skipped; cancellation; canon.
-- **S9: Local mode.** `run.py --local [--profile NAME | --switches-from FILE] [--candidate NAME] [--no-cache]`:
+- **S9: Local mode.** `run.py --local [--profile NAME | --switches-from RUN_DIR] [--candidate NAME] [--no-cache]`:
   - inputs from the case: `source.txt`, `glossary.json`, `brief`, the contract (applied directly, since there's no
     stamping offline), and `context/inputs.json` for later chapters (Fact 6);
-  - switches from a profile, or by default from the latest sandbox `/config` snapshot, so local and sandbox match;
+  - switches from a profile, or by default from the `envConfig` of the latest sandbox run of the same case (Fact 10),
+    so local and sandbox match;
   - templates from the registry, or a candidate's (#1077), or any `PromptTemplate` passed in by the optimizer's
     in-process API `run_local(cases, templates, …)`;
   - runs `prepare`, `understand`, `adapt`, then the same scoring as today. No sandbox project, priming or polling.
@@ -151,7 +178,8 @@ New here:
 
 ### 4.1 Before the refactor (week 6)
 
-- **F1.** `ScriptSwitches` with the three constructors (S3), and the switch-coverage test.
+- **F1.** `ScriptSwitches` with the three constructors (S3), the switch-coverage test, and
+  `rc4_adaptation_rules_enabled` in `rc3_env_config.EXTRA_KEYS`.
 - **F2.** `voiceover_enabled` parameter on the three helpers (S4), callers unchanged.
 - **F3.** Replay fixtures: a script `scripts/rc3_replay_fixture.py <project>/<run>` reads a sandbox run's recorded
   01 and 02 requests and replies (S3, Fact 2) and the inputs the handler read, and writes a fixture under
@@ -217,3 +245,20 @@ Settled on 2026-12-01: Q1 (S13), Q2 (S1, S2, S7), Q3 (by #1076 S3, Fact 6), Q4 (
   (S11, S13). A data task: look them up in the Google Cloud console for the new project.
 - **Q7:** Does the timeline still need this before the optimizer? #1077's cycle-time numbers (its S13) say whether
   running the eval is the bottleneck for manual trials; the optimizer needs this either way.
+
+## 7. Revisions
+
+- **2026-12-04.** Re-read against `sandbox` at `c3444ef9b` before step 1.
+  - S3's list went from eight switches to seven: `workflow_contract` and `scene_text` were removed by #1080 (both
+    always on), and `adaptation_rules` (`rc4_adaptation_rules_enabled`, F1-02) is new in the source checks.
+  - `from_config` (a `/config` snapshot) became `from_env_config` (the run's `envConfig`): `/config` has two of the
+    seven (Fact 8), while `envConfig` has six and, with the `EXTRA_KEYS` addition, all seven (Fact 10). S9's default
+    switches follow.
+  - The handler-side list grew: candidates and source binding are named, and the previous-state reads now depend on
+    story timeline, continuity fixes, entity registry mode and `rc3_derived.FLAGS`. The coverage test also reads
+    `rc4_*` names.
+  - Fact 1 rewritten for the handler as it is now (candidate lookup, source binding, the removed gates).
+- **2026-12-07.** Weeks 9–10's code (L1–L5). S10's cache stores the 01 reply under a key over the exact 01 request
+  plus S10's fields, rather than `Understood` under S10's fields alone: the same result, and a brief changed by the
+  voice-over switch can't hit a stale entry. S9's default switches are read from `env_config`, which sandbox results
+  now record per run, with the case's sandbox project as the fallback. See the plan's step 14 note.

@@ -138,7 +138,7 @@ describe('readiness', () => {
     fireEvent.click(within(rowOf(card, 'outfit')).getByRole('button', { name: t('rc3_s3rec_save') }));
     await waitFor(() => expect(originOf(rowOf(card, 'outfit'))).toBe(t('rc3_s3rec_origin_design')));
     const sent = store.requests.find((r) => r.path.endsWith('/change'))!.body as Record<string, unknown>;
-    expect(sent).toMatchObject({ projectId: 'proj1', recordKey: 'chr_hayun', decisions: 1, ops: [{ op: 'design', where: 'states.st_now.outfit', text: { en: '교복' } }] });
+    expect(sent).toMatchObject({ projectId: 'proj1', recordKey: 'chr_hayun', decisions: 1, ops: [{ op: 'design', where: 'states.st_now.outfit', text: { ko: '교복' } }] });
     expect(sent).not.toHaveProperty('by');
     expect(String(sent.requestId)).toMatch(/^page_[A-Za-z0-9_-]{8,}$/);
     expect(store.records.get('chr_hayun')!.content.states![0].appearance.outfit).toMatchObject({ origin: 'design', by: 'owner:u1' });
@@ -291,7 +291,8 @@ describe('questions on the page (M1-9; proven against the fake; the real route w
     fireEvent.click(within(first).getByRole('button', { name: t('rc3_s3rec_q_yes') }));
     await waitFor(() => expect(store.links.get('C_HAYUN_CHILD')).toEqual({ recordKey: 'chr_hayun', stateKey: 'st_child' }));
     expect(store.requests.find((r) => r.path.endsWith('/answer'))!.body).toMatchObject({
-      questionIds: ['C_HAYUN_CHILD'], reply: { answer: 'same', recordKey: 'chr_hayun', states: { C_HAYUN_CHILD: 'st_child' } },
+      // FR-F1 (first records): the Store finds the question by all of its IDs; the reply names the one it is about
+      questionIds: ['C_HAYUN_CHILD', 'C_HAYUN_TEEN2'], reply: { answer: 'same', recordKey: 'chr_hayun', states: { C_HAYUN_CHILD: 'st_child' } },
     });
     await waitFor(() => expect(within(screen.getByTestId('step3-questions')).getAllByTestId('step3-question')).toHaveLength(1));
     const child = store.records.get('chr_hayun')!.content.states!.find((s) => s.stateKey === 'st_child')!;
@@ -386,7 +387,8 @@ describe('plain words', () => {
       expect((TRANSLATIONS[key] as Record<string, string>).ko, key).toBeTruthy();
     }
     const same = keys.filter((k) => translate(k, 'ko') === translate(k, 'en'));
-    expect(same.sort()).toEqual(['rc3_s3rec_candidate', 'rc3_s3rec_no_value', 'rc3_s3rec_value_label']);
+    // CC-5: the outfit's name beside its age is a pattern only ("{age} · {outfit}"), the same in both languages.
+    expect(same.sort()).toEqual(['rc3_s3rec_candidate', 'rc3_s3rec_no_value', 'rc3_s3rec_outfit_version', 'rc3_s3rec_value_label']);
   });
 
   it('a record that cannot be read is counted, not shown; with none there is a plain note', async () => {

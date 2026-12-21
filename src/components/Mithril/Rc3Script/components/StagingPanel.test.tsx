@@ -5,8 +5,9 @@ import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate } from '@/lib/i18n';
 
 // RC4 E4a: the review block reads the server's switches; a v1 scene never reaches it.
+const config = vi.hoisted(() => ({ storyMusic: undefined as boolean | undefined }));
 vi.mock('@/lib/rc3/useRc3Config', () => ({
-  useRc3Config: () => ({ stateReview: { enabled: true, accept: true, notAcceptable: [] } }),
+  useRc3Config: () => ({ stateReview: { enabled: true, accept: true, notAcceptable: [] }, ...config }),
 }));
 
 import { StagingPanel } from './StagingPanel';
@@ -173,7 +174,7 @@ describe('StagingPanel (batch 3)', () => {
     };
     show(doc);
     expect(screen.getByTestId('staging-vocal-S03').textContent).toBe(
-      ` — ${interpolate(t('rc3_staging_sound_vocal'), { cues: `S03_SH010 C_NARIN ${t('rc3_vocal_kind_gasp')}` })}`
+      ` — ${interpolate(t('rc3_staging_sound_vocal'), { cues: `${interpolate(t('rc3_shot_label'), { scene: '3', shot: '10' })} Narin ${t('rc3_vocal_kind_gasp')}` })}`
     );
   });
 
@@ -203,11 +204,18 @@ describe('StagingPanel (batch 3)', () => {
     expect(screen.getByTestId('staging-sound-S03').textContent).toBe(
       interpolate(t('rc3_staging_sound'), { where: 'a narrow wet alley, night', music: 'ominous and tense' }) +
         ' — ' +
-        interpolate(t('rc3_staging_sound_foley'), { cues: 'S03_SH010 a rusted back door opening' })
+        interpolate(t('rc3_staging_sound_foley'), { cues: `${interpolate(t('rc3_shot_label'), { scene: '3', shot: '10' })} a rusted back door opening` })
     );
     cleanup();
     show(direction({ soundPlan: sound, sceneGraphDigest: 'old' }));
     expect(screen.queryByTestId('staging-sound-S03')).toBeNull();
+    cleanup();
+    // Step 6 story audit: with the story's music on, the line says what the music follows.
+    config.storyMusic = true;
+    show(direction({ soundPlan: sound, reading: { scenes: [{ scene_id: 'S03', tension: 4 }] } as never }));
+    expect(screen.getByTestId('staging-sound-S03').textContent).toContain(interpolate(t('rc3_staging_sound_music_story'), { n: 4 }));
+    expect(screen.getByTestId('staging-sound-S03').textContent).not.toContain('ominous');
+    config.storyMusic = undefined;
   });
 
   it('lists where this staging disagrees with the approved series facts (batch 16)', () => {

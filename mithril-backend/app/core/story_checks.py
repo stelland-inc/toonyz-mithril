@@ -8,15 +8,17 @@ lasting changes), the scene graphs and the script.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core import rc3_ledger, rc3_state_refs
 from app.core import rc3_scene_graph as sg
 
 WARNING = "warning"
-BLIND_WORDS = ("blind", "실명", "눈이 멀", "앞을 못")
+BLIND_WORDS = (r"blind(?:ed|ness)?", "lost (?:his|her|their) sight", "cannot see", "can't see", "실명", "눈이 멀", "앞을 못")
 SEE_WORDS = (
-    " see ", " sees ", " saw ", "look at", "looks at", "looked at", "watch", " read", "stare",
+    r"(?<!let me )(?<!let's )sees?(?!ing)", "saw", r"(?:look|glanc|star|gaz|peer)(?:s|e|es|ed|ing)? (?:at|into|out at|over at)",
+    r"watch(?:es|ed|ing)?", r"read(?:s|ing)?", r"scans?",
     "바라보", "쳐다보", "지켜보", "들여다보", "훑어보", "읽",
 )
 JOYFUL = frozenset({
@@ -24,7 +26,8 @@ JOYFUL = frozenset({
     "surprise.pleasant", "cry.joy",
 })
 DISTRESS_WORDS = (
-    " die", " dead", "death", " kill", "afraid", "scared", "sorry", "help me", "hurts",
+    r"die(?:d|s)?(?! (?:down|out|away))", "dying", "dead", "death", r"kill(?:s|ed|ing)?", "afraid", "scared", "frightened", "terrified", "sorry",
+    "help me", "save me", r"hurts?", "in pain", "funeral",
     "죽었", "죽어", "죽을", "죽는", "무서", "슬퍼", "슬프", "아파", "아프", "살려", "미안", "장례",
 )
 
@@ -39,12 +42,15 @@ def _text(fact: dict[str, Any]) -> str:
 
 
 def _is_blind(facts: list[dict[str, Any]]) -> bool:
-    return any(f.get("attribute") == "condition" and any(w in _text(f) for w in BLIND_WORDS) for f in facts)
+    return any(f.get("attribute") == "condition" and _has(_text(f), BLIND_WORDS) for f in facts)
 
 
 def _has(text: str, words: tuple[str, ...]) -> bool:
-    padded = f" {text.lower()} "
-    return any(w in padded for w in words)
+    """Korean words as parts of a word, as their endings ask for; English words whole, with the forms of the verb, so
+    "I read", "He watched" and "It’s dead." count, and "already", "helpful" and "died down" do not."""
+    padded = f" {text.lower()} ".replace("’", "'")
+    return any(w in padded for w in words if not w.isascii()) or any(
+        re.search(rf"(?<![a-z]){w}(?![a-z])", padded) for w in words if w.isascii())
 
 
 def _destroyed_before(

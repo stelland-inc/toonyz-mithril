@@ -107,7 +107,19 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize(("root", "project", "pin"), CASES)
+def in_a_series(project):
+    return isinstance(project, dict) and project.get("seriesId") not in (None, "")
+
+
+@pytest.mark.parametrize(("root", "project", "pin"), [c for c in CASES if in_a_series(c[1])])
+def test_an_episode_of_a_series_has_cards_but_no_room_records_yet(root, project, pin):
+    """Owner decision 2026-12-19 opened the character cards to the episodes of a series, not the room records: those still
+    refuse every series, by the rule both stores had."""
+    assert room_verdict(root, project, pin) in ("SERIES_GATE_CLOSED", "SERIES_ID")
+    assert store_a_verdict(root, project, pin) in (None, scope.PIN_STORED)
+
+
+@pytest.mark.parametrize(("root", "project", "pin"), [c for c in CASES if not in_a_series(c[1])])
 def test_the_room_stores_verdict_is_store_as_case_by_case(root, project, pin):
     assert room_verdict(root, project, pin) == store_a_verdict(root, project, pin)
 
@@ -122,8 +134,7 @@ def test_the_mirrored_values_are_store_as():
 
 
 @pytest.mark.parametrize(("project", "pin", "status", "detail"), [
-    (None, None, 404, {"project": "p1"}), ({"seriesId": 3}, None, 409, {"project": "p1"}),
-    ({"seriesId": "s1"}, None, 403, {"root": "series/s1"}), ({}, {**GOOD_PIN, **CLIENT}, 409, {"project": "p1"}),
+    (None, None, 404, {"project": "p1"}), ({}, {**GOOD_PIN, **CLIENT}, 409, {"project": "p1"}),
     ({}, scope.pin_doc("series/s1", "p1", by=OWNER, at=AT), 409, {"root": ROOT, "pinned": "series/s1"}),
 ])
 def test_each_refusal_has_its_status_and_store_as_detail(project, pin, status, detail):
@@ -336,3 +347,23 @@ async def test_an_import_reads_only_and_its_write_carries_the_pin():
                           requested_by=OWNER, args={"ops": plan["ops"], "reason": "brought in"})
     assert made["written"][-1] == PIN
     assert db.docs[PIN] == scope.pin_doc(ROOT, "p1", by=IMPORTER, at=AT)
+
+
+def test_the_pins_rules_are_store_as_own_number_read_from_one_place():
+    """Batch gate 14: the room store's pin records Store A's rules, read from ``rc3_step3_rules`` (which the room store may
+    read: it is not Store A's planner or scope), never a copied number; that module imports nothing."""
+    import ast
+    import pathlib
+
+    from app.core import rc3_step3_rules as store_rules
+
+    assert store.PIN_RULES is store_rules.STORE_RULES is planner.RULES
+    assert store.pin_doc(ROOT, "p1", by=IMPORTER, at=AT)["meta"] == scope.pin_doc(ROOT, "p1", by=IMPORTER, at=AT)["meta"]
+    source = pathlib.Path(store_rules.__file__).read_text(encoding="utf-8")
+    assert not [n for n in ast.walk(ast.parse(source)) if isinstance(n, (ast.Import, ast.ImportFrom))
+                and getattr(n, "module", None) != "__future__"]
+    imported = {n.module for n in ast.walk(ast.parse(pathlib.Path(store.__file__).read_text(encoding="utf-8")))
+                if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(ast.parse(pathlib.Path(store.__file__)
+                                                                               .read_text(encoding="utf-8")))
+                                                    if isinstance(n, ast.Import) for a in n.names}
+    assert not imported & {"app.core.rc3_step3_store_plan", "app.core.rc3_step3_scope"}  # still mirrored, not imported

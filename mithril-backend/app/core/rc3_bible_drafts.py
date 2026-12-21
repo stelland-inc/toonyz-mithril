@@ -284,7 +284,7 @@ def group_evidence(room: dict[str, Any], version: dict[str, Any], views_: list[d
 _STANDING_CATEGORIES = {"furniture", "structural"}
 
 
-_DOOR_NAME = re.compile(r"door|문(?![가-힣])|현관")
+_DOOR_NAME = re.compile(r"(?<!in)(?<!out)door(?![- ]?(?:mat|bell|stop|knob|plate))|\b(?:gate|entrance|entryway)s?\b|문(?![가-힣])|현관")
 
 
 def is_door(category: Any, name: Any) -> bool:

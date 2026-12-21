@@ -213,3 +213,30 @@ async def test_without_the_gate_there_is_no_staging_call(env, monkeypatch):  # n
     monkeypatch.setattr(handler.settings, "rc3_scene_graph_enabled", False)
     await _process(env, [direction_reply()])
     assert "sceneGraphs" not in env.runs.doc and len(env.provider.calls) == 1
+
+
+def test_a_close_up_in_which_both_people_speak_keeps_both():
+    """Paid test 2026-12-19: the proposal's close-up two-shot was drawn without the one who answers it."""
+    from app.core import rc3_scene_graph, rc3_staging
+
+    def shot(size="CU", depth="mid", line=True):
+        return {"shot_id": "SH", "camera": {"size": size, "toward": "E"},
+                "in_frame": [{"entity_id": "N", "screen": "left", "depth": depth},
+                             {"entity_id": "E", "screen": "right", "depth": "mid"}],
+                "performances": [{"entity_id": "E", "line": {"addressee": "N"}},
+                                 {"entity_id": "N", "line": {"addressee": "E"} if line else None}]}
+
+    def sizes(*shots):
+        given = {"scene": {"shots": list(shots)}}
+        before = repr(given)
+        out = [s["camera"]["size"] for s in rc3_staging.speaking_two_shots(given)["scene"]["shots"]]
+        assert repr(given) == before
+        return out
+
+    assert sizes(shot(), shot("ECU"), shot(depth="fore"), shot(line=False), shot("MS")) == ["MCU", "ECU", "CU", "CU", "MS"]
+    state = {"characters": {i: {"present": True} for i in "NE"}}
+    kept = rc3_staging.speaking_two_shots({"scene": {"shots": [shot()]}})["scene"]["shots"][0]
+    assert [i["entity_id"] for i in rc3_scene_graph.first_frame_cast(state, kept)] == ["N", "E"]
+    assert [i["entity_id"] for i in rc3_scene_graph.first_frame_cast(state, shot())] == ["E"]
+    for odd in (None, [], {}, {"scene": None}, {"scene": {"shots": [None, {}]}}):
+        assert rc3_staging.speaking_two_shots(odd) == odd

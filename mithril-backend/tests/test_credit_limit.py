@@ -63,15 +63,16 @@ def test_estimates():
     assert estimate_usd("rc3_frame") == FRAME_USD
     assert estimate_usd("rc3_frame", {"count": 3}) == pytest.approx(3 * FRAME_USD)
     assert estimate_usd("rc3_script") == JOB_ESTIMATE_USD["rc3_script"]
-    assert estimate_usd("rc3_storyboard", {"shot_count": 10}) == pytest.approx(
-        JOB_ESTIMATE_USD["rc3_storyboard"] + 10 * FRAME_USD
-    )
+    # 2026-12-17: its text alone (it added one frame per shot while a ready storyboard drew them itself)
+    assert estimate_usd("rc3_storyboard", {"shot_count": 10}) == JOB_ESTIMATE_USD["rc3_storyboard"] == 0.09
     assert estimate_usd("rc3_clip", {"duration_sec": 5}) == pytest.approx(
         5 * SEEDANCE_ESTIMATE_PER_SECOND
     )
     assert estimate_usd("rc3_clip", {"duration_sec": 5, "dialogue_chars": 100}) == pytest.approx(
         5 * SEEDANCE_ESTIMATE_PER_SECOND + get_tts_cost(100)
     )
+    assert estimate_usd("direction_test", {"duration_sec": 8}) == pytest.approx(8 * SEEDANCE_ESTIMATE_PER_SECOND)
+    assert estimate_usd("direction_test") == 0.0
     assert estimate_usd("rc3_cut") == 0.0
     assert clip_estimate_usd(-1) == 0.0
 

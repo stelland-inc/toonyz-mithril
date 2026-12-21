@@ -1,0 +1,535 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Kiln Opening",
+ "brief": {
+  "target_duration_sec": 60,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Hana runs her late father's pottery kiln alone. The village says the kiln died with him."
+   },
+   {
+    "id": "P0002",
+    "text": "A buyer from the city offers to purchase the kiln site. Hana has one firing left before the loan is due."
+   },
+   {
+    "id": "P0003",
+    "text": "She loads the kiln with her father's last unglazed bowls. Her brother Ilsu arrives and says he has signed the buyer's papers."
+   },
+   {
+    "id": "P0004",
+    "text": "They argue through the night while the fire climbs. Ilsu admits he signed because he cannot watch her fail the way their father did."
+   },
+   {
+    "id": "P0005",
+    "text": "At dawn Hana opens the kiln. Every bowl has cracked except one, glazed with the ash of their father's old shed."
+   },
+   {
+    "id": "P0006",
+    "text": "Hana hands the one bowl to Ilsu instead of the buyer. Ilsu tears up the papers. They agree to fire again in spring."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "hana",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A potter who runs her father's kiln.",
+     "display_name": "Hana"
+    },
+    {
+     "entity_id": "ilsu",
+     "source_refs": [
+      "P0003"
+     ],
+     "facts": "Hana's brother.",
+     "display_name": "Ilsu"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "The kiln is failing.",
+     "result": "A buyer wants the site.",
+     "knowledge_state": "Hana has one firing left."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003"
+     ],
+     "cause": "Hana loads the last bowls.",
+     "result": "The firing begins.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0003"
+     ],
+     "cause": "Ilsu signs the papers.",
+     "result": "The sale is nearly done.",
+     "knowledge_state": "Hana learns Ilsu signed."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0004"
+     ],
+     "cause": "They argue.",
+     "result": "Ilsu admits his fear.",
+     "knowledge_state": "Hana learns why he signed."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0005"
+     ],
+     "cause": "The kiln is opened.",
+     "result": "One bowl survives.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E06",
+     "source_refs": [
+      "P0006"
+     ],
+     "cause": "Hana gives Ilsu the bowl.",
+     "result": "The sale is torn up.",
+     "knowledge_state": "Both choose the kiln."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A potter's last firing and her brother's signed sale meet at dawn, when one surviving bowl decides whether the family kiln lives.",
+  "central_conflict": "Hana will not give up her father's kiln; Ilsu has signed it away to spare her his father's failure.",
+  "protagonist_ids": [
+   "hana"
+  ],
+  "characters": [
+   {
+    "id": "hana",
+    "name": "Hana",
+    "motivation": "She wants to keep her father's kiln alive.",
+    "relationships": [
+     {
+      "with_id": "ilsu",
+      "relation": "brother"
+     }
+    ],
+    "arc": "From working alone to sharing the kiln."
+   },
+   {
+    "id": "ilsu",
+    "name": "Ilsu",
+    "motivation": "He wants to stop his sister repeating their father's failure.",
+    "relationships": [
+     {
+      "with_id": "hana",
+      "relation": "sister"
+     }
+    ],
+    "arc": "From selling the kiln to keeping it."
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Hana runs her father's dying kiln alone.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "One image of the empty yard.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "A buyer wants the site; Hana has one firing left.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "The stakes need one clear line.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Hana loads her father's last bowls into the kiln.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The bowls are the climax's object.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Ilsu arrives and says he has signed the buyer's papers.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "ilsu"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "hana",
+      "learns": "Ilsu signed the sale papers."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The betrayal needs his face and hers.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Through the night Ilsu admits he signed because he cannot watch her fail like their father.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "ilsu"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "hana",
+      "learns": "Ilsu signed out of fear for her."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The confession turns the conflict.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "At dawn every bowl has cracked but one, glazed with ash from their father's shed.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "ilsu"
+    ],
+    "causal_dependencies": [
+     "B003",
+     "B005"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "The one bowl needs time in the light.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Smoke drifts over the yard as the kiln door swings open.",
+    "narrative_role": "falling_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 0,
+     "emotion": 2,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 1,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "hana"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Description inside the climax.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Hana hands the bowl to Ilsu; he tears up the papers and they plan a spring firing.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 2,
+     "climax_relevance": 4,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "hana",
+     "ilsu"
+    ],
+    "causal_dependencies": [
+     "B006"
+    ],
+    "pays_off": [
+     "B002",
+     "B004"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 11,
+    "reason_for_duration": "The choice and its answer close the story.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E06"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B003"
+   ],
+   "turning_points": [
+    "B004",
+    "B005"
+   ],
+   "climax": "B006",
+   "falling_action": [
+    "B007"
+   ],
+   "resolution": [
+    "B008"
+   ]
+  },
+  "climax": {
+   "beat_id": "B006",
+   "kind": "revelation",
+   "reason": "The fire is not the turn; the one surviving bowl shows both of them that their father's kiln can still make something."
+  },
+  "adaptation": {
+   "target_duration_sec": 60,
+   "strategy": "Keep the loading and the signing as two beats of the same evening, give the confession room, and let the single bowl and the torn papers close it.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B004",
+    "B005",
+    "B006",
+    "B008"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B007",
+     "reason": "Smoke over the yard is description already in the dawn shot.",
+     "function_carried_by": null
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 6,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 7,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 24,
+     "beat_ids": [
+      "B003",
+      "B004",
+      "B005"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 12,
+     "beat_ids": [
+      "B006"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 11,
+     "beat_ids": [
+      "B008"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 60,
+   "tradeoffs": []
+  }
+ }
+}

@@ -1,6 +1,6 @@
 import { variantAnchorDetails, type Rc3IdentityList, type Rc3VariantAnchorDetails } from '@/lib/rc3/rc3Identity';
 import { spellId } from './entityLabels';
-import type { Rc3SheetRow } from './sheets';
+import { promptDescription, type Rc3SheetRow } from './sheets';
 
 /**
  * M0 CP1.2: what the next Draw of a character or item sheet sends, built once for both the prompt box and the draw,
@@ -115,8 +115,12 @@ const STYLE_CORRECTION_MARK = '\n\nSTYLE CORRECTION:';
 function editOf(row: Rc3SheetRow, edited: boolean, sends: string[]): Rc3SheetEdit | null {
   const current = row.currentDraw;
   if (row.kind === 'background' || !current) return null;
-  const before = (edited ? current.prompt?.split(STYLE_CORRECTION_MARK)[0] : current.description)?.trim();
-  const after = (edited ? sends[sends.length - 1] : row.description)?.trim();
+  // #1097 D12: the instruction goes to the image model, so the descriptions compared are the English copies (the
+  // current picture's own, else its description as before). The same Korean description is no change, whatever copy
+  // either side has (a record made before copies existed would otherwise read as changed by the language alone).
+  if (!edited && current.description?.trim() === row.description.trim()) return null;
+  const before = (edited ? current.prompt?.split(STYLE_CORRECTION_MARK)[0] : current.descriptionEn ?? current.description)?.trim();
+  const after = (edited ? sends[sends.length - 1] : promptDescription(row))?.trim();
   if (!before || !after || before === after) return null;
   if (edited && sends.some((sent) => sent.trim() === before)) return null;
   return { baseUrl: current.imageRef, before, after };
@@ -155,7 +159,11 @@ function identityOf(
     const anchor = variantAnchorDetails(entityId, list, ctx.baseNames);
     if (anchor) return { anchor, link: { status: 'used' } };
     const record: unknown = list.records[entityId];
-    const baseId = isRecordMap(record) ? record.inheritsFrom : null;
+    // CC-12: with the server's age switch the base is the record's (`variantBases`), never `inheritsFrom`
+    const variant: unknown = isRecordMap(list.variantBases) ? list.variantBases[entityId] : undefined;
+    const baseId = list.variantBases !== undefined
+      ? (isRecordMap(variant) ? variant.baseId : null)
+      : isRecordMap(record) ? record.inheritsFrom : null;
     if (baseId === null || baseId === undefined || baseId === '') return { anchor: null, link: NONE };
     if (typeof baseId !== 'string') return UNREADABLE;
     const base = list.rows.find((r) => r?.entityId === baseId);

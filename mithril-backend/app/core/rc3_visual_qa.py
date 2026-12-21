@@ -67,6 +67,80 @@ def _numbered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"id": f"q{i + 1}", **item} for i, item in enumerate(items)]
 
 
+IN_VIEW_ONLY = " (judge only the clothes that are in view)"
+
+
+def for_a_detail(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The checklist of a frame that shows only a part of someone and no face (a shoe in a door:
+    ``rc3_frame_prompt.on_a_detail``, whose request says so). Hair and expression cannot be seen in it, so they are not
+    asked about; clothes are judged by what is in view. The rest is kept, and numbered again."""
+    out = []
+    for it in items or []:
+        question = str(it.get("question") or "")
+        if it.get("kind") in ("record_hair", "expression") or (it.get("kind") == "identity" and it.get("report") != "garments" and (
+                it.get("hair") or "'s hair " in question)):
+            continue
+        it = {k: v for k, v in it.items() if k != "id"}
+        if it.get("kind") in ("outfit", "record_outfit") or (it.get("kind") == "identity" and "wearing the costume" in question):
+            it["question"] = question[:-1] + IN_VIEW_ONLY + "?" if question.endswith("?") else question + IN_VIEW_ONLY
+        out.append(it)
+    return _numbered(out) if items else items
+
+
+HAIR_IN_VIEW_ONLY = " (judge only the hair that is in view: from behind no fringe shows)"
+IF_SEEN = " (unsure if what tells it is not in view)"
+_SOMEBODY = re.compile(r"^(?:Is|Does) (.+?)(?:'s | (?:wearing|on the|visible|holding|show|in |inside |looking|facing))")
+
+
+def for_what_shows(items: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The checklist of a planned place's picture asked only of what its frame shows (2026-12-20: every waist-up picture of the
+    demo was a "fail" for shoes, a fringe or a door outside it, and nobody could see the two that were wrong). Where the approved
+    record says somebody's outfit, the words once read off their sheet do not ask about it again (sneakers were "strap shoes").
+    And who must not be there is told from somebody here with the same name in theirs ("Narin", "Young Narin")."""
+    told = [str(it.get("question") or "") for it in items or []]
+    names = {m.group(1) for q in told if (m := _SOMEBODY.match(q))}
+    dressed = {q[3:].split(" wearing this: ")[0] for it, q in zip(items or [], told, strict=True) if it.get("kind") == "record_outfit" and " wearing this: " in q}
+    out = []
+    for it, question in zip(items or [], told, strict=True):
+        it, kind = {k: v for k, v in it.items() if k != "id"}, it.get("kind")
+        add = ""
+        if kind == "identity" and " wearing the costume from " in question and question[3:].split(" wearing the costume from ")[0] in dressed:
+            continue
+        if kind in ("outfit", "record_outfit") or (kind == "identity" and "wearing the costume" in question):
+            add = IN_VIEW_ONLY
+        elif kind == "record_hair" or (kind == "identity" and "'s hair " in question):
+            add = HAIR_IN_VIEW_ONLY
+        elif kind in ("opening", "side"):
+            add, it["unsure_ok"] = IF_SEEN, True
+        elif kind == "absent" and (like := sorted(n for n in names if n != (who := question[3:].removesuffix(" visible?")) and re.search(
+                rf"\b{re.escape(who)}\b", n))):
+            add = f" ({' and '.join(like)} {'is' if len(like) == 1 else 'are'} somebody else and may be there)"
+        if add and add not in question and "(unsure if" not in question:
+            it["question"] = question[:-1] + add + "?" if question.endswith("?") else question + add
+        out.append(it)
+    return _numbered(out) if items else items
+
+
+def with_effect_marks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist of a planned place's picture with the comic's drawn effects asked about too (owner, 2026-12-20: never in
+    a picture a clip opens on; the request says so, ``rc3_frame_prompt.NO_EFFECT_MARKS``). Last, so no other question moves."""
+    return [*items, {"id": f"q{len(items) + 1}", **_item(
+        "effects", HARD, "Is any comic effect mark drawn in: shake or vibration lines beside a thing, speed, impact or focus lines, or a "
+        "symbol for a feeling or a sound (an anger mark, a floating sweat drop, music notes)? Light, rays, smoke, water, tears, sparks and "
+        "power that are part of the scene are not such marks.", "no",
+        "redraw without the drawn effect marks; the thing itself stays as it is")}]
+
+
+def with_natural(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checklist with one plain look as a viewer (owner, 2026-12-20: what the script leaves open must come out natural; a
+    woman slept calmly with a phone held up in her hand, and every question about the words was answered yes). A note only."""
+    return [*items, {"id": f"q{len(items) + 1}", **_item(
+        "natural", SOFT, "Look at it as a viewer who knows no script: is anything in how a person lies, sits, stands, reaches or holds something "
+        "plainly odd for a real person in that moment (asleep and calm with a thing held up in the air, a thing held the wrong way round, a body "
+        "that could not stay up like that)? A strong feeling, a chase, a fight, a dream or magic is not odd by itself. Say what is odd.", "no",
+        "redraw with the pose a real person would have in that moment")}]
+
+
 def _people(count: int) -> str:
     return "1 person" if count == 1 else f"{count} people"
 
@@ -211,6 +285,7 @@ def keyframe_checklist(
     place_record: dict[str, Any] | None = None,
     structured: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's keyframe from the state at the start of the shot, or None.
 
@@ -240,6 +315,11 @@ def keyframe_checklist(
     names who should be there, so its correction can say who to add or that someone must go.
     ``no_expression`` (C-01, PC-12, ``RC4_HIDDEN_FACE_RULES_ENABLED``): characters whose face the source never shows
     are not asked about an expression. None or empty leaves the checklist byte-identical.
+    ``record_looks`` (D-04, S3-316, ``RC4_RECORD_CHECK_QUESTIONS_ENABLED``): entity id → the approved Step 3 look
+    (C-06's ``look_of``). Each character in frame with one, whose look no sourced event changed, is also asked the
+    record's soft questions (``rc4_record_check_questions.items``: hair, the outfit where LOOK prints the costume,
+    marks, a hidden face), and a face the record hides gets no expression question. None or empty leaves the checklist
+    byte-identical.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -259,11 +339,19 @@ def keyframe_checklist(
                       abilities=abilities, sheet_look=sheet_look, keyframe_fixes=keyframe_fixes, sheet_ids=sheet_ids,
                       background=background, cards=cards, place_card=place_card, face_hidden=face_hidden,
                       place_record=place_record, structured=structured,
-                      **({"no_expression": no_expression} if no_expression else {}))
+                      **({"no_expression": no_expression} if no_expression else {}),
+                      **({"record_looks": record_looks} if record_looks else {}))
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        # D-04: a face the approved record hides gets no face question, its expression included (as C-01).
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
     state = states[index]
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, state)  # PV12-F1: what the LOOK line says here
     names = _names(scene, state)
     name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
     in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
@@ -346,6 +434,12 @@ def keyframe_checklist(
                 _item("condition", SOFT, f"Does {who} visibly show this condition: {condition}?", "yes",
                       f"redraw; {who} should visibly show: {condition}")
             )
+        if record_looks and entity_id in record_looks and not c.get("appearance"):
+            # D-04: the approved record's questions, soft (warn-only); the costume exactly where LOOK prints it.
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=False, structured=structured,
+                costume=not sg.changes_outfit_from_source(graph, entity_id),
+                face_asked=entity_id in (face_hidden or set())))
     for entity_id, c in state["characters"].items():
         if c["present"] and entity_id not in frame_ids:
             who = name(entity_id)
@@ -423,6 +517,8 @@ def clip_checklist(
     abilities: bool = False,
     sheet_look: bool = False,
     no_expression: set[str] | None = None,
+    record_looks: dict[str, dict[str, Any]] | None = None,
+    structured: bool = False,
 ) -> list[dict[str, Any]] | None:
     """Questions for a shot's clip from the change across the shot, or None.
 
@@ -433,6 +529,11 @@ def clip_checklist(
     should move and nobody else's; with no speaker, no mouth should move.
 
     ``no_expression`` (C-01, PC-12): as in ``keyframe_checklist``, no expression question for these characters.
+
+    ``record_looks`` (D-04, S3-316): as in ``keyframe_checklist``, for each character of the cast still there at the end
+    of the clip, asked throughout the clip; the outfit only where the clip's LOOK prints the costume and the shot does
+    not change it. ``structured`` asks those questions' structured answers (the check's calibration switch); it changes
+    nothing else, and nothing at all without ``record_looks``.
     """
     from app.prompts.rc3_performance_lexicon import describe
 
@@ -445,11 +546,18 @@ def clip_checklist(
         # fails closed until then), never from v1's next-shot state. Unstamped graphs never reach this branch.
         return sg._v2("clip_checklist", direction_doc, shot_id, speaker, timing=timing, conditions=conditions,
                       lasting=lasting, abilities=abilities, sheet_look=sheet_look,
-                      **({"no_expression": no_expression} if no_expression else {}))
+                      **({"no_expression": no_expression} if no_expression else {}),
+                      **({"record_looks": record_looks, "structured": structured} if record_looks else {}))
+    if record_looks:
+        from app.core import rc4_record_check_questions as record_questions
+
+        no_expression = set(no_expression or ()) | record_questions.hidden_ids(record_looks)  # D-04, as the keyframe
     scene = _scene(graph)
     shot = (scene.get("shots") or [])[index]
     states, _ = sg.walk(graph)
     start, end = states[index], states[index + 1]
+    if record_looks:
+        record_looks = record_questions.follow(record_looks, start, end)  # PV12-F1: held throughout the clip
     names = _names(scene, end)
     name = lambda entity_id: names.get(entity_id) or str(entity_id)  # noqa: E731
     arriving = [e.get("actor") for e in shot.get("events") or [] if e.get("verb") in ("enter", "appear")]
@@ -514,6 +622,11 @@ def clip_checklist(
                 _item("posture", SOFT, f"At the end of the clip, is {who} {after['posture']}?", "yes",
                       f"regenerate; {who} ends the shot {after['posture']}")
             )
+        if record_looks and entity_id in record_looks and not (before.get("appearance") or after.get("appearance")):
+            # D-04: the approved record's questions, soft, throughout the clip.
+            items.extend(record_questions.items(
+                entity_id, who, record_looks[entity_id], clip=True, structured=structured, face_asked=False,
+                costume=not sg.changes_outfit_from_source(graph, entity_id) and after["outfit"] == before["outfit"]))
     for opening_id, value in end["openings"].items():
         if start["openings"].get(opening_id) != value:
             what = _clean(name(opening_id))
@@ -648,9 +761,11 @@ def reply_errors(reply: Any, structured: bool = False) -> list[str]:
 
 # Audit P2.3 (VIS-19): garment families the card and the model's three garments are compared on.
 _GARMENTS = {
-    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "셔츠", "블라우스", "티셔츠",
+    "top": ("shirt", "blouse", "tee", "top", "sweater", "hoodie", "knit", "jumper", "sweatshirt", "tshirt", "pullover",
+            "shirts", "셔츠", "블라우스", "티셔츠",
             "니트", "스웨터", "후드"),
-    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "재킷", "자켓", "코트", "점퍼",
+    "outer": ("jacket", "blazer", "coat", "parka", "cardigan", "windbreaker", "overcoat", "raincoat", "trenchcoat",
+              "재킷", "자켓", "코트", "점퍼",
               "가디건", "카디건"),
     "dress": ("dress", "gown", "원피스", "드레스"),
     "skirt": ("skirt", "치마", "스커트"),
@@ -924,11 +1039,31 @@ def acting_kinds(
     return {k for k in configured if kind_ready(scores.get(k))}
 
 
-def blocking_findings(check: dict[str, Any] | None, kinds: set[str]) -> list[dict[str, Any]]:
-    """Hard findings of a kind calibrated to act (design §11.1: extra or missing people, text)."""
+def blocking_findings(
+    check: dict[str, Any] | None, kinds: set[str], guard: bool = False
+) -> list[dict[str, Any]]:
+    """Hard findings of a kind calibrated to act (design §11.1: extra or missing people, text).
+
+    12-18 (story severity, ``guard``: the caller passes ``rc4_qa_story_severity_enabled``; this module reads no
+    settings, test_rc3_derived): a finding whose ``likelySource``
+    is upstream (the Direction, the storyboard, the reference delivery or the prompt already says the wrong thing)
+    never redraws: the same instructions would be paid for again. With the switch off (review 12) every hard finding
+    of an acting kind acts as before, also one stored while the switch was on."""
     if not check or not kinds:
         return []
-    return [f for f in check.get("findings") or [] if f.get("severity") == HARD and f.get("kind") in kinds]
+    return [f for f in check.get("findings") or [] if f.get("severity") == HARD and f.get("kind") in kinds
+            and not (guard and f.get("likelySource") in UPSTREAM_SOURCES)]
+
+
+def story_broken(check: dict[str, Any] | None) -> str | None:
+    """The question a kept picture fails so plainly that the shots after it would go on from a wrong one: hard, answered
+    (never "unsure"), and critical to the story or one of the planned place's (a door, a landmark, a face kept hidden).
+    None when there is none."""
+    for f in (check or {}).get("findings") or []:
+        if f.get("severity") == HARD and not f.get("unsure") and (
+                f.get("kind") == "place_plan" or impact_of(f) == (STORY, CRITICAL)):
+            return str(f.get("question") or f.get("kind"))
+    return None
 
 
 def correction_block(corrections: list[str]) -> str:
@@ -937,6 +1072,294 @@ def correction_block(corrections: list[str]) -> str:
     lines += [f"- {c.rstrip('.')}." for c in corrections]
     return "\n".join(lines)
 
+
+
+# --- 12-18: story severity, separate from how good the picture looks (``rc4_qa_story_severity_enabled``) ----------
+#
+# HARD/SOFT says whether a finding may act; ``impact`` says how much it breaks the story (or, for ``dimension``
+# "picture", the picture). A beautiful but wrong picture is never "ok": a critical story finding is shown hard, stands
+# unless the escalation answers that very question as planned, and sends the frame to the owner (or to a redraw where
+# the calibrated kinds already allow one, and the instruction itself was not already wrong).
+
+CRITICAL = "critical"
+MAJOR = "major"
+MINOR = "minor"
+ACCEPTABLE = "acceptable"
+IMPACTS = (CRITICAL, MAJOR, MINOR, ACCEPTABLE)  # worst first
+STORY = "story"
+PICTURE = "picture"
+UNVERIFIED = "unverified"  # a critical question answered unsure or not at all: never a pass
+NOT_CHECKED = "unchecked"  # review 10: the check could not run: never "OK"
+
+# Where a critical or major finding most likely comes from. Every source but ``image`` is upstream of the draw: the
+# instruction already says the wrong thing (or the reference was never sent), so the same draw would fail again.
+SOURCE_DIRECTION = "direction"
+SOURCE_STORYBOARD = "storyboard"
+SOURCE_REFERENCE = "reference_delivery"
+SOURCE_PROMPT = "prompt"
+SOURCE_IMAGE = "image"
+SOURCES = (SOURCE_DIRECTION, SOURCE_STORYBOARD, SOURCE_REFERENCE, SOURCE_PROMPT, SOURCE_IMAGE)
+UPSTREAM_SOURCES = frozenset((SOURCE_DIRECTION, SOURCE_STORYBOARD, SOURCE_REFERENCE, SOURCE_PROMPT))
+
+# Batch 6 check kinds → (dimension, impact). Context rules in ``impact_of`` refine ``identity`` and ``place``.
+KIND_IMPACT: dict[str, tuple[str, str]] = {
+    # critical: wrong identity, wrong place, wrong side of a door, an essential action missing or reversed, an
+    # important object in the wrong state
+    "crowd": (STORY, CRITICAL), "cast": (STORY, CRITICAL), "absent": (STORY, CRITICAL),
+    "identity": (STORY, CRITICAL), "place": (STORY, CRITICAL), "opening": (STORY, CRITICAL),
+    "side": (STORY, CRITICAL), "destroyed": (STORY, CRITICAL), "timing": (STORY, CRITICAL),
+    "record_hair": (STORY, CRITICAL),
+    # major: an object in the wrong hand, a position or expression that contradicts the moment, a required reference
+    # not followed
+    "holding": (STORY, MAJOR), "screen": (STORY, MAJOR), "expression": (STORY, MAJOR), "outfit": (STORY, MAJOR),
+    "condition": (STORY, MAJOR), "posture": (STORY, MAJOR), "lasting": (STORY, MAJOR),
+    "lasting_place": (STORY, MAJOR), "ability": (STORY, MAJOR), "mouth": (STORY, MAJOR), "edge": (STORY, MAJOR),
+    "story": (STORY, MAJOR), "record_outfit": (STORY, MAJOR), "record_marks": (STORY, MAJOR),
+    "record_face_hidden": (STORY, MAJOR),
+    # the picture itself: lettering or a comic's effect marks drawn in, a clip that cuts
+    "text": (PICTURE, MAJOR), "cut": (PICTURE, MAJOR), "effects": (PICTURE, MAJOR),
+    "natural": (PICTURE, MAJOR),
+}
+# A kind no table knows is a story problem of unknown weight: major, never minor (a wrong picture is never "fine").
+UNKNOWN_IMPACT = (STORY, MAJOR)
+
+# The place questions' own openings (this module's ``keyframe_checklist`` and the v2 reader write them).
+_PLACE_INVENTED = ("This place has these fixed elements:", "Compare the place with the image labelled")
+_PLACE_DOOR_LOOK = "If a door of this place is visible"
+
+
+def impact_of(item: dict[str, Any] | None, kind: str | None = None) -> tuple[str, str]:
+    """``(dimension, impact)`` of a question by its kind and context. An item may say its own (``dimension``,
+    ``impact``). ``identity``: a face that should stay hidden is a reference not followed (major); hair or costume is
+    who the person is (critical). ``place``: an invented door, window or furniture is the wrong place (critical); a door
+    that does not look like the place card's (a card read from a picture, not an approved fact) is major; layout, scale
+    and what shows through a doorway (the world model's questions) are background placement (minor)."""
+    item = item or {}
+    kind = str(kind or item.get("kind") or "")
+    if item.get("impact") in IMPACTS and item.get("dimension") in (STORY, PICTURE):
+        return item["dimension"], item["impact"]
+    question = str(item.get("question") or "")
+    if kind == "identity" and "face hidden" in question.lower():
+        return STORY, MAJOR
+    if kind == "place":
+        if question.startswith(_PLACE_INVENTED):
+            return STORY, CRITICAL
+        if question.startswith(_PLACE_DOOR_LOOK):
+            return STORY, MAJOR
+        return STORY, MINOR
+    return KIND_IMPACT.get(kind, UNKNOWN_IMPACT)
+
+
+def worst(impacts: list[str]) -> str:
+    """The worst of ``impacts`` (``IMPACTS`` order); ``acceptable`` when there is none."""
+    return next((i for i in IMPACTS if i in impacts), ACCEPTABLE)
+
+
+# --- likely source: does the instruction itself already say the wrong thing? ---------------------------------------
+
+_SENTENCE = re.compile(r"[.\n;!?]+")
+_OPEN_WORDS = ("open", "opens", "opened", "ajar", "열린", "열려", "열어", "열림", "연다", "열고")
+_CLOSED_WORDS = ("closed", "closes", "shut", "shuts", "locked", "닫힌", "닫혀", "닫아", "닫힘", "닫는다", "닫고", "잠긴",
+                 "잠겨")
+_CLAUSE = re.compile(r"[,:—–]|\bbut\b|\bwhile\b|\bthough\b|지만|는데")
+_ARTICLE = r"(?:^|(?<![a-z])(?:the|a|an|this|that|its|his|her|their|our|my|your)\s+)"
+# A person's place on the screen, never a hand, a side of the body or a direction they face
+_SCREEN_SIDE = re.compile(r"\bscreen[- ](left|right)\b|\bframe[- ](left|right)\b|\b(?:on|at|to) the (left|right)"
+                          r"(?!\s*(?:hand|arm|leg|foot|shoulder|eye|ear|cheek|wrist))\b|\b(left|right) (?:side of the "
+                          r"(?:frame|image|picture|screen)|half|of (?:the )?frame)\b|화면 (왼|오른)쪽", re.I)
+_STATE_OF = re.compile(r"^Is (?:the )?(?P<what>.+?) (?P<value>open|closed|ajar|shut|locked)\?$", re.I)
+_WHO = re.compile(r"^(?:Is|Does|By the end of the clip, does|At the end of the clip, is|During the clip, does) "
+                  r"(?P<who>[^?':,]+?)(?:'s\b| on the | holding | wearing | wears? | looks? | visible| shows?\b| uses? |"
+                  r" stays? | ha(?:s|ve) )", re.I)
+_SIDE_OF = re.compile(r" on the (left|right) half of the image\?$")
+_LETTERING_ASKED = re.compile(r"\b(?:caption|speech bubble|sound[- ]effect text|onomatopoeia|written text|text reading|"
+                              r"lettering|title card|subtitle)s?\b", re.I)
+# A sentence that forbids or denies something (the no-lettering rule itself: "No lettering anywhere in the picture: no
+# captions, speech bubbles …") never asks for it. English and Korean.
+_FORBIDS = re.compile(r"\b(?:no|not|never|nor|without|avoid|none|free of|leave out|remove|don't|do not|must not|"
+                      r"isn't|aren't|doesn't|won't)\b|n't\b|없|금지|않|말 것|말고|빼", re.I)
+
+
+def _sentences(text: str | None) -> list[str]:
+    return [s.strip() for s in _SENTENCE.split(str(text or "")) if s.strip()]
+
+
+def _has(sentence: str, words: tuple[str, ...] | list[str]) -> bool:
+    low = sentence.lower()
+    return any(re.search(rf"(?<![a-z]){re.escape(w.lower())}(?![a-z])", low) for w in words)
+
+
+def _clauses(sentence: str) -> list[str]:
+    return [c.strip() for c in _CLAUSE.split(sentence) if c.strip()]
+
+
+def _says(clause: str, words: tuple[str, ...] | list[str]) -> bool:
+    """``clause`` says one of ``words`` and does not deny it ("is not closed", "닫혀 있지 않다", "does not open yet")."""
+    return _has(clause, words) and not _FORBIDS.search(clause)
+
+
+def _names_opening(clause: str, label: str) -> bool:
+    """The clause names this very opening: its whole label ("front door"), never another one ("the bathroom door");
+    a one-word label ("door") only with nothing but an article before it; a Korean label as written."""
+    label = re.sub(r"^(?:the|a|an)\s+", "", label.strip(), flags=re.I)
+    if not label:
+        return False
+    if not label.isascii():
+        return label in clause
+    words = label.split()
+    if len(words) > 1:
+        return re.search(rf"(?<![a-z]){re.escape(label.lower())}(?![a-z])", clause.lower()) is not None
+    return re.search(rf"{_ARTICLE}{re.escape(label.lower())}(?![a-z])", clause.lower()) is not None
+
+
+def who_of(item: dict[str, Any] | None) -> str | None:
+    """The person a question is about, from its own words ("Is Mira's hair …", "Is Mira holding …"), or None."""
+    m = _WHO.match(str((item or {}).get("question") or ""))
+    who = m.group("who").strip() if m else ""
+    # review 9: a name is a few words; anything longer was read past the name (unsure: no person, no source rule)
+    return who if who and len(who.split()) <= 4 else None
+
+
+def contradicts(item: dict[str, Any] | None, text: str | None) -> bool:
+    """True when ``text`` (an instruction) already says the opposite of the question's planned answer. Only plain
+    cases are read, sentence by sentence, from the question's own words: a door said to be in the other state, a person
+    put on the other screen side, hair words of another colour or length, lettering asked for. Anything else is False
+    (the instruction is taken to be right, so the picture is the likely source)."""
+    item = item or {}
+    if not text:
+        return False
+    question, kind, sentences = str(item.get("question") or ""), str(item.get("kind") or ""), _sentences(text)
+    if kind == "opening":
+        m = _STATE_OF.match(question)
+        if not m:
+            return False
+        closed = m.group("value").lower() in ("closed", "shut", "locked")
+        right, wrong = (_CLOSED_WORDS, _OPEN_WORDS) if closed else (_OPEN_WORDS, _CLOSED_WORDS)
+        # review 8: this very opening, said (not denied) to be in the other state, in one clause; anything unsure: no
+        return any(_names_opening(c, m.group("what")) and _says(c, wrong) and not _says(c, right)
+                   for s in sentences for c in _clauses(s))
+    if kind == "screen":
+        m, who = _SIDE_OF.search(question), who_of(item)
+        if not m or not who:
+            return False
+        for s in sentences:
+            for c in _clauses(s):
+                if who.lower() not in c.lower() or _FORBIDS.search(c):
+                    continue
+                sides = {next(g for g in p.groups() if g) for p in _SCREEN_SIDE.finditer(c)}
+                sides = {"left" if x in ("left", "왼") else "right" for x in sides}
+                if sides == {"right" if m.group(1) == "left" else "left"}:
+                    return True
+        return False
+    if item.get("hair"):
+        who = who_of(item)
+        return any(who and who.lower() in s.lower() and hair_contradicts(item["hair"], s) for s in sentences)
+    if kind == "text":
+        return any(_LETTERING_ASKED.search(s) and not _FORBIDS.search(s) for s in sentences)
+    return False
+
+
+def likely_source(finding: dict[str, Any], item: dict[str, Any] | None, *, direction: str | None = None,
+                  storyboard: str | None = None, prompt: str | None = None,
+                  references: list[str] | None = None) -> str:
+    """Where a finding most likely comes from, by simple rules, first match wins:
+
+    1. ``reference_delivery``: an identity question about a person no reference picture was sent for (``references``,
+       the labels of the pictures sent; None: not known, rule skipped);
+    2. ``direction``: the Direction's own text for the shot (its staging) already says the wrong thing;
+    3. ``storyboard``: the storyboard's shot prompt already says it;
+    4. ``prompt``: only the text sent to the image model (the blocks added to the storyboard prompt) says it;
+    5. ``image``: the instruction is right (or says nothing against it): the picture is wrong.
+
+    Every source but ``image`` is upstream: redrawing the same instructions would pay for the same mistake."""
+    kind = str(finding.get("kind") or (item or {}).get("kind") or "")
+    if references is not None and (kind == "identity" or kind in ("record_hair", "record_outfit")):
+        who = who_of(item)
+        if who and not any(str(label).lower().startswith(who.lower()) for label in references):
+            return SOURCE_REFERENCE
+    for source, text in ((SOURCE_DIRECTION, direction), (SOURCE_STORYBOARD, storyboard), (SOURCE_PROMPT, prompt)):
+        if contradicts(item, text):
+            return source
+    return SOURCE_IMAGE
+
+
+def grade(items: list[dict[str, Any]], verdict: dict[str, Any], reply: dict[str, Any] | None, *,
+          texts: dict[str, str | None] | None = None, references: list[str] | None = None) -> dict[str, Any]:
+    """12-18: each finding of ``judge``'s verdict gets ``impact`` and ``dimension``; a critical story finding is shown
+    hard (``raisedFrom`` soft: never soft or ok); a critical or major one gets ``likelySource`` (``texts``: the
+    ``direction``, ``storyboard`` and ``prompt`` text of the draw; ``references``: the labels of the pictures sent). A
+    critical story question answered unsure or not at all becomes an ``unverified`` finding (soft: nothing to redraw
+    on, but never a pass), unless it may be unsure (``unsure_ok``). Changes ``verdict`` in place and returns it."""
+    texts = texts or {}
+    by_id = {it["id"]: it for it in items}
+    answers = {a.get("id"): a for a in (reply or {}).get("answers") or [] if isinstance(a, dict)}
+    found = {f["id"] for f in verdict["findings"]}
+    for f in verdict["findings"]:
+        item = by_id.get(f["id"]) or {}
+        f["dimension"], f["impact"] = impact_of(item, f.get("kind"))
+        if f.get("unsure"):  # nothing seen wrong: only a critical story question left open matters (unverified)
+            if f["dimension"] == STORY and f["impact"] == CRITICAL:
+                f["unverified"] = True
+            continue
+        if f["dimension"] == STORY and f["impact"] == CRITICAL and f.get("severity") != HARD:
+            f["raisedFrom"], f["severity"] = f.get("severity"), HARD
+        if f["impact"] in (CRITICAL, MAJOR):
+            f["likelySource"] = likely_source(f, item, direction=texts.get("direction"),
+                                              storyboard=texts.get("storyboard"), prompt=texts.get("prompt"),
+                                              references=references)
+    for it in items:
+        dimension, impact = impact_of(it)
+        if it["id"] in found or dimension != STORY or impact != CRITICAL or it.get("unsure_ok"):
+            continue
+        answer = answers.get(it["id"]) or {}
+        # review 11: the structured answer decides as in ``judge`` (a crowd question answered with its count alone)
+        value = _structured_value(it, answer, answer.get("answer"))
+        if value in ("yes", "no"):
+            continue
+        verdict["findings"].append({
+            "id": it["id"], "kind": it["kind"], "severity": SOFT, "unsure": True, "unverified": True,
+            "question": it["question"], "expected": it["expect"],
+            "seen": (answer.get("seen") or "").strip() or (value if value in ANSWERS else "no answer"),
+            "correction": it["correction"], "dimension": STORY, "impact": CRITICAL})
+    order = {it["id"]: n for n, it in enumerate(items)}
+    verdict["findings"].sort(key=lambda f: order.get(f["id"], len(order)))
+    verdict["level"] = level_of(verdict["findings"])
+    return verdict
+
+
+def overrules(item: dict[str, Any], answer: dict[str, Any] | None) -> bool:
+    """12-18: the escalation clearly overrules a critical finding only by answering that question as planned (a
+    structured answer compared in code, as ``judge`` does); unsure, missing or another answer keeps it."""
+    answer = answer or {}
+    value = _structured_value(item, answer, answer.get("answer"))
+    return value in ("yes", "no") and value == item["expect"]
+
+
+def not_checked_summary() -> dict[str, Any]:
+    """Review 10: the story verdict of a check that could not run (an error, no key, too large, nothing answered):
+    not checked, so the owner looks; never "acceptable"."""
+    return {"storySeverity": NOT_CHECKED, "storyReview": True, "storyUnverified": [], "pictureNotes": []}
+
+
+def story_summary(findings: list[dict[str, Any]]) -> dict[str, Any]:
+    """The frame's story verdict, apart from the picture: ``storySeverity`` (the worst standing story finding's impact,
+    ``unverified`` when only a critical question could not be confirmed, ``acceptable`` with none), ``storyReview``
+    (the owner must look: a critical finding or an unverified critical question), ``storyUnverified`` (those questions'
+    ids) and ``pictureNotes`` (the picture's own findings, never mixed into the story verdict). An overruled finding
+    (``overruledBy``) counts for neither."""
+    standing = [f for f in findings if not f.get("overruledBy")]
+    story = [f for f in standing if f.get("dimension") == STORY and not f.get("unsure")]
+    unverified = [str(f["id"]) for f in standing if f.get("unverified")]
+    severity = worst([str(f.get("impact")) for f in story])
+    if severity != CRITICAL and unverified:
+        severity = UNVERIFIED
+    return {
+        "storySeverity": severity,
+        "storyReview": severity in (CRITICAL, UNVERIFIED),
+        "storyUnverified": unverified,
+        "pictureNotes": [{k: f.get(k) for k in ("id", "kind", "impact", "seen", "correction", "likelySource")
+                          if f.get(k) is not None} for f in standing if f.get("dimension") == PICTURE],
+    }
 
 
 def event_times(check: dict[str, Any] | None) -> dict[str, float]:

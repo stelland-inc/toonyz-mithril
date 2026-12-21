@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.bg_sheet_qa import build_bg_sheet_qa_report
@@ -13,6 +14,15 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_record,
+)
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -113,8 +123,9 @@ async def process_bg_generation(
         # === Stage 2: Generate image ===
         image_bytes = await _stage_generate(job, reference_images, api_key, state_machine)
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
@@ -157,7 +168,9 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     if custom_api_key:
         return custom_api_key
 
-    if not settings.gemini_api_key:
+    from app.providers.image.openai import draw_provider_id
+
+    if not settings.gemini_api_key and draw_provider_id(task="background_image") != "openai":
         raise VideoJobError.invalid_request("No Gemini API key configured")
     return settings.gemini_api_key
 
@@ -238,8 +251,17 @@ async def _stage_generate(
     )
     logger.info(f"[BG-GEN] {job.id} - Request built: prompt_len={len(job.prompt)}, refs={len(reference_images)}, ratio={job.aspect_ratio}")
 
+    # 12-17 (OpenAI migration): task background_image (``app.core.model_routing``): OpenAI under AI_DEFAULT_PROVIDER=auto with a
+    # key, Gemini otherwise (IMAGE_DRAW_PROVIDER "openai"/"gemini" pins it).
+    from app.providers.image.openai import draw_provider, draw_provider_id
+
+    # A job that brought its own Gemini key pays Gemini with it: it stays on Gemini.
+    own_key = bool(api_key) and api_key != (settings.gemini_api_key or "")
+    drawer = gemini_image_provider if own_key else draw_provider(gemini_image_provider, task="background_image")
+    drawn_by = "gemini" if own_key else draw_provider_id(task="background_image")
+
     # Validate
-    validation_error = gemini_image_provider.validate_request(request)
+    validation_error = drawer.validate_request(request)
     if validation_error:
         logger.error(f"[BG-GEN] {job.id} - Validation failed: {validation_error}")
         raise VideoJobError.invalid_request(validation_error)
@@ -248,24 +270,39 @@ async def _stage_generate(
     # Generate image
     logger.info(f"[BG-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await gemini_image_provider.generate_image(request, api_key)
+        image_bytes = await drawer.generate_image(request, api_key)
         logger.info(f"[BG-GEN] {job.id} - Image generated successfully: {len(image_bytes)} bytes")
     except Exception as e:
         logger.error(f"[BG-GEN] {job.id} - Gemini API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay Gemini again).
+    mark_paid_output(state_machine, provider=drawn_by, image_bytes=len(image_bytes))
 
     try:
+        import uuid
+
         from app.services.credits import get_credit_cost, get_credits_service
-        _cost = get_credit_cost(job.type.value, "gemini")
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id,
-            job_id=job.id, job_type=job.type.value,
-            provider_id="gemini", cost_usd=_cost,
-        )
+        from app.workers.handlers.rc3_calls import image_ledger, ledger_scope
+        # The provider that drew it (Stream A); its own usage prices the draw when reported (Stream D).
+        _cost = get_credit_cost(job.type.value, drawn_by)
+        # 12-17 (cost ledger): the draw's own usage when the provider reported it (its real cost, not the flat
+        # per-image price); the flat price and a plain record otherwise, as before.
+        _ledger = image_ledger(job, drawn_by, task="background_image", call_key=uuid.uuid4().hex)
+        if _ledger is not None and _ledger.actual_cost_usd is not None:
+            _cost = _ledger.cost_usd
+        else:
+            _ledger = None
+        with ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id=drawn_by, cost_usd=_cost,
+            )
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -280,7 +317,8 @@ async def _stage_upload(
     logger.info(f"[BG-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
     logger.debug(f"[BG-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename for background
@@ -291,12 +329,14 @@ async def _stage_upload(
     # Upload to S3
     logger.info(f"[BG-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the background image")
         logger.info(f"[BG-GEN] {job.id} - Uploaded to S3: {s3_file_name}")
         logger.debug(f"[BG-GEN] {job.id} - Image URL: {image_url}")
     except Exception as e:
         logger.error(f"[BG-GEN] {job.id} - S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,
@@ -315,7 +355,8 @@ async def _stage_complete(
 
     logger.info(f"[BG-GEN] {job.id} - Stage 4: COMPLETING")
 
-    state_machine.transition_to(JobStatus.COMPLETED)
+    # S-1: COMPLETED in memory only once the write below lands (complete_job).
+    output = {"image_url": result["image_url"], "s3_file_name": result["s3_file_name"]}
 
     # Deterministic rule-check QA harness (#662): non-blocking, observability-only.
     # A single bg job only has its own angle's prompt, so the multi-angle checks
@@ -355,30 +396,33 @@ async def _stage_complete(
         logger.warning(f"[BG-GEN] {job.id} - QA harness failed to build report", exc_info=True)
         qa_report = None
 
+    # The angle as on success, and its failed form carrying the saved image: if the job's write never lands, the angle
+    # still shows the result (S1R-M-2).
+    record = record_failed = None
+    if job.bg_id and job.bg_angle:
+        angle = {"project_id": job.project_id, "bg_id": job.bg_id, "angle": job.bg_angle}
+        saved = {"imageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id}
+        record = partial(bg_angle_service.update_angle_status, **angle, status="completed", **saved)
+        record_failed = partial(bg_angle_service.update_angle_status, **angle, status="failed", **saved)
+    what = f"background {job.bg_id} angle {job.bg_angle}"
+
     # Update job queue
     logger.debug(f"[BG-GEN] {job.id} - Updating job_queue status to COMPLETED")
-    await job_queue_service.update_job_status(
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
         qa_report=qa_report,
-    )
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[BG-GEN] {job.id} - Job queue updated")
 
     # Update background angle in project Firestore
     if job.bg_id and job.bg_angle:
         logger.debug(f"[BG-GEN] {job.id} - Updating background angle in project/{job.project_id}/bgSheet/backgrounds/{job.bg_id}")
-        await bg_angle_service.update_angle_status(
-            project_id=job.project_id,
-            bg_id=job.bg_id,
-            angle=job.bg_angle,
-            status="completed",
-            imageRef=result["image_url"],
-            s3FileName=result["s3_file_name"],
-            jobId=job.id,
-        )
+        await write_record(job.id, record, output=output, what=what)
         logger.info(f"[BG-GEN] {job.id} - Background angle updated")
     else:
         logger.warning(f"[BG-GEN] {job.id} - No bg_id/bg_angle, skipping angle update")
@@ -414,6 +458,16 @@ async def _handle_error(
     bg_angle_service = get_bg_angle_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises. CD-102: an error
+    # after the paid output fails the job with it (the angle failed), never retried.
+    angle = (partial(bg_angle_service.update_angle_status, project_id=job.project_id, bg_id=job.bg_id,
+                     angle=job.bg_angle, status="failed") if job.bg_id and job.bg_angle else None)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=angle,
+                                 record_fields={"image_url": "imageRef", "s3_file_name": "s3FileName"})
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(

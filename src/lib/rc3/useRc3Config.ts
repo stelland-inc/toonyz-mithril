@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 /** Owner decision R3: the server's rates for estimating what a clip action may cost. */
 export interface Rc3ClipCostRates {
@@ -47,6 +47,40 @@ export interface Rc3ServerConfig {
    */
   step3Records?: boolean;
   /**
+   * C-12 (S3-202): character sheets are drawn from their approved Step 3 record versions (`/api/rc4-sheet-looks`).
+   * The server sends its switch ANDed with the foundation and the Step 3 records switches. In no profile.
+   */
+  sheetFromRecord?: boolean;
+  /**
+   * CC-1: the owner pins the picture of each approved look (`/api/rc4-picture-pins`). The server sends its switch ANDed
+   * with the foundation and Step 3 records switches. In no profile.
+   */
+  picturePins?: boolean;
+  /** CC-2: the owner cuts and approves the crops of pinned pictures (Step 3). */
+  approvedCrops?: boolean;
+  /** CC-5 (D-CC-1): the owner may add outfits to an age, and approval asks for every field a drawing needs (Step 3). */
+  outfitStates?: boolean;
+  /** CC-12: the server's age switch (`rc4_age_variants_enabled`): variants anchored on their record's base. */
+  ageVariants?: boolean;
+  /**
+   * CC-14: the character-identity switches that run, with the Step 3 records page on, so that page can say what an
+   * approval there changes later (`step3Impact.ts`). Each name is sent only while its switch is on; the whole field only
+   * while one is.
+   */
+  step3Effects?: { staleness?: boolean; voices?: boolean; videoPlanLook?: boolean; labels?: boolean; castIntegrity?: boolean };
+  /** Slice 4: the render contract runs (with the fact gate); a frame can be rewritten from the Direction. Sent only
+   * while on. */
+  renderContract?: boolean;
+  /** Slice 6: fact synchronisation runs (with the fact gate): the episode's out-of-date outputs are listed and a
+   * finished video made from them is refused. Sent only while on. */
+  factSync?: boolean;
+  /**
+   * E-04c (E04B-D3): the Step 3 planning switch (`rc3_step3_planning_enabled`). The server sends it only while it is
+   * on. On, a direction started past the character approval check and a storyboard whose characters changed since its
+   * direction are marked. In no profile.
+   */
+  step3Planning?: boolean;
+  /**
    * Sandbox's #1027 per-shot currency (merge of integration/rc4-redesign, owner decision 2026-11-24; off by default).
    * Off: no frame or clip is copied from an earlier storyboard or plan, so the page does not say they carry over.
    */
@@ -62,6 +96,12 @@ export interface Rc3ServerConfig {
    * place of the room review, views and place-set panels. In no profile.
    */
   roomRecords?: boolean;
+  /** The place plan's card (what is in each place, and what its doors open onto). Sent only while on. */
+  placePlan?: boolean;
+  /** Step 6 story audit: the music follows the approved direction's tension and sound notes. Sent only while on. */
+  storyMusic?: boolean;
+  /** Step 6 story audit, part 4: a finished cut can be shown to a first viewer. Sent only while on. */
+  firstViewer?: boolean;
   /** Audit P1.5: the speech-first duration planner; speed stays 1x (rc3.v2). */
   durationPlanner?: boolean;
   /** Audit P1.6: voice identity enforced (Voice Bible approval or acknowledgement) (rc3.v2). */
@@ -80,6 +120,14 @@ export interface Rc3ServerConfig {
   sequentialKeyframes?: boolean;
   /** R-2: a redraw is sent its scene neighbours, so it waits while a neighbour is being drawn. */
   neighbourRedraw?: boolean;
+  /** #1120: the frame check's judgements are reasons the director accepts by approving. Sent only while on. */
+  keyframeWarn?: boolean;
+  /** #1121: a background's English copy is a set-only rewrite (no people or story). Absent reads false. */
+  backgroundSetText?: boolean;
+  /** What writing one storyboard's text is estimated at (it draws no picture). */
+  storyboardUsd?: number;
+  /** What drawing one keyframe is estimated at. */
+  frameUsd?: number;
   /** Owner decision R3: the rates Make again and Re-voice are estimated with. */
   clipCost?: Rc3ClipCostRates;
 }
@@ -147,4 +195,29 @@ export function useRc3Config(): Rc3ServerConfig | null {
     };
   }, []);
   return config;
+}
+
+/**
+ * The server's switches with the room page answered for this project: it is opened project by project, and where it is not,
+ * the place tools stay. Until the answer is here (or when it cannot be read) the room page counts as off.
+ */
+export function useRc3ProjectConfig(projectId: string | null | undefined): Rc3ServerConfig | null {
+  const config = useRc3Config();
+  const [answer, setAnswer] = useState<{ projectId: string; rooms: boolean } | null>(null);
+  const ask = Boolean(config?.roomRecords && projectId);
+  useEffect(() => {
+    if (!ask || !projectId) return;
+    let live = true;
+    fetch(`/api/rc3-config?projectId=${encodeURIComponent(projectId)}`)
+      .then((response) => (response.ok ? (response.json() as Promise<Rc3ServerConfig>) : null))
+      .catch(() => null)
+      .then((value) => {
+        if (live) setAnswer({ projectId, rooms: value?.roomRecords === true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [ask, projectId]);
+  const rooms = answer?.projectId === projectId && answer?.rooms === true;
+  return useMemo(() => (config?.roomRecords ? { ...config, roomRecords: rooms } : config), [config, rooms]);
 }

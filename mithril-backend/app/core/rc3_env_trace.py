@@ -20,6 +20,9 @@ BACKGROUND_PEOPLE_CHECK_FAILED = "BACKGROUND_PEOPLE_CHECK_FAILED"
 PLACE_RECORD_FROM_OLD_PICTURE = "PLACE_RECORD_FROM_OLD_PICTURE"
 STATE_SHEET_REPLACED = "STATE_SHEET_REPLACED"
 STAGING_NOT_SENT = "STAGING_NOT_SENT"
+# CD-105 F-5a: a roomless place's shot shows, or looks through a door into, a space beyond the place that has no
+# picture of its own (``rc3_handoff_carry.facts_for_shot``'s ``farSide``).
+FAR_SIDE_HAS_NO_PICTURE = "FAR_SIDE_HAS_NO_PICTURE"
 
 
 def room_resolution(rooms: dict[str, dict[str, Any]] | None, *, read: bool, failed: bool | None,
@@ -74,9 +77,11 @@ def _warnings(staging: dict[str, Any] | None, backgrounds: list[dict[str, Any]])
 def frame_trace(*, staging: dict[str, Any] | None, camera_shadow: dict[str, Any] | None,
                 backgrounds: list[dict[str, Any]], set_kind: str | None, set_record: dict[str, Any] | None,
                 binding: dict[str, Any] | None, references: dict[str, Any] | None,
-                error: str | None = None) -> dict[str, Any]:
+                error: str | None = None, far_side: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The keyframe's ``envTrace``. ``backgrounds`` are ``background_entry`` results; ``references`` is the budget's
-    record (``rc3_reference_budget.record``)."""
+    record (``rc3_reference_budget.record``). ``far_side`` (CD-105 F-5a): each door whose far side the shot shows or
+    looks into with no picture of it (``[{door, zone}]``): ``FAR_SIDE_HAS_NO_PICTURE`` and ``farSide``; None or empty,
+    as before."""
     return {
         "schema": SCHEMA,
         "staging": staging,
@@ -85,7 +90,8 @@ def frame_trace(*, staging: dict[str, Any] | None, camera_shadow: dict[str, Any]
         "set": {"kind": set_kind, **(set_record or {})} if set_kind or set_record else {"kind": None},
         "binding": binding,
         "references": references,
-        "warnings": _warnings(staging, backgrounds),
+        "warnings": _warnings(staging, backgrounds) + ([FAR_SIDE_HAS_NO_PICTURE] if far_side else []),
+        **({"farSide": far_side} if far_side else {}),
         **({"error": error[:300]} if error else {}),
     }
 
@@ -129,8 +135,8 @@ def background_entry(asset_id: str, source: dict[str, Any] | None, *, scene_plac
 
 
 # The steps that may change a background's picture, in the order the keyframe runs them.
-DIRECTION_PIN, STATE_SHEET, ZONE_VIEW, PLATE, MASTER_FALLBACK, KEYFRAME = (
-    "direction_pin", "state_sheet", "zone_view", "plate", "master_fallback", "keyframe")
+DIRECTION_PIN, STATE_SHEET, APPROVED_PLACE, ZONE_VIEW, PLATE, MASTER_FALLBACK, KEYFRAME = (
+    "direction_pin", "state_sheet", "approved_place", "zone_view", "plate", "master_fallback", "keyframe")
 
 
 def state_locked(sources: dict[str, dict[str, Any]]) -> frozenset[str]:

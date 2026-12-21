@@ -17,9 +17,10 @@ import {
   type StorySetupSaveState,
 } from "./storySetup/gate";
 import { newSettingsWriteCounter, writePipelineSettings } from "./storySetup/settingsWrite";
-import { stageCompletionRule } from "./storySetup/stageCompletion";
+import { rc3StepKeyOf, type Rc3Prerequisite, type Rc3StepOverview } from "./storySetup/stepStatus";
+import { useRc3StepOverview } from "./storySetup/useRc3StepOverview";
+import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { followsSavedSettingsLive, settingsFromServer } from "./storySetup/settingsLive";
-import { useRc3ScriptDone } from "./Rc3Script/hooks/useRc3ScriptDone";
 import { subscribeStorySetupStatus, type StorySetupStatus } from "./services/firestore/storyDraft";
 import { useConversionOutputsRebuild } from "./storySetup/useConversionOutputsRebuild";
 import { canonicalJson, type SourceState } from "./Rc3Script/utils/sourceVersion";
@@ -344,10 +345,20 @@ interface MithrilContextProps {
   storySetupBlock: StorySetupBlock | null;
   /** True when Story setup is not finished enough to open this stage. Rail and Next both ask this. */
   isStageLocked: (stageId: number) => boolean;
-  /** Audit F9: the step bar's done rule (see storySetup/stageCompletion.ts); undefined for the old workflow. */
+  /**
+   * The step bar's done rule: RC3 steps are done only by their own status (storySetup/stepStatus.ts), never by
+   * position or a visit. Undefined for the old workflow, which keeps its position rule.
+   */
   isStageComplete: ((stageId: number) => boolean | undefined) | undefined;
   /** #1070: the project has an approved RC3 script that is not outdated; the Script step holds Next without it. */
   rc3ScriptDone: boolean;
+  /** RC3: the real state of every step and what each one needs first (null for the old workflow). */
+  rc3StepOverview: Rc3StepOverview | null;
+  /**
+   * What a stage needs from the steps before it. The rail shows a lock with the reason when it is missing (the stage
+   * still opens as a preview), and Next is held by the same rule. Always met for the old workflow.
+   */
+  stagePrerequisite: (stageId: number) => Rc3Prerequisite;
   /** Audit F8 (RC3): RC3 Story setup reports whether a settings change is saving or failed; the gate reads it. */
   setStorySetupSaveState: (state: StorySetupSaveState) => void;
   /** Live status of the applied story (`idConverter/data`), or null when there is none. */
@@ -2925,16 +2936,36 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     [pipelineStageIds, storySetupStageId, currentStage, storySetupBlock]
   );
 
-  // Audit F9: RC3 marks Story setup and Script done from their own state (gate passed, a usable approved script).
-  const rc3ScriptDone = useRc3ScriptDone(currentProjectId, isRc3ProjectType(projectType), storySourceState);
-  const isStageComplete = useMemo(
-    () =>
-      stageCompletionRule(projectType, {
-        setupStageId: storySetupStageId,
-        storySetupBlock,
-        scriptDone: rc3ScriptDone,
-      }),
-    [projectType, storySetupStageId, storySetupBlock, rc3ScriptDone]
+  // The real state of every RC3 step, read once here for the rail, Next and Finish (one set of subscriptions).
+  const isRc3Project = isRc3ProjectType(projectType);
+  const rc3StepOverview = useRc3StepOverview({
+    projectId: currentProjectId,
+    enabled: isRc3Project && isRc3Enabled(),
+    selection: rc3Selection,
+    story: storySourceState,
+    setupBlock: storySetupBlock,
+  });
+  // Audit F9: false while loading, as before.
+  const rc3ScriptDone = rc3StepOverview?.status.script?.state === "complete";
+  const isStageComplete = useMemo(() => {
+    if (!isRc3Project) return undefined;
+    // Done only by the step's own status; a step without one (still loading) is not done.
+    return (stageId: number) => {
+      const key = rc3StepKeyOf(stageId);
+      // Characters & Places has no "complete" of its own: it is done once a direction was approved on what it holds now.
+      if (key === "sheets" && rc3StepOverview?.status.sheets?.state === "ready") {
+        return rc3StepOverview.status.direction?.state === "complete";
+      }
+      return key ? rc3StepOverview?.status[key]?.state === "complete" : undefined;
+    };
+  }, [isRc3Project, rc3StepOverview]);
+  const stagePrerequisite = useCallback(
+    (stageId: number): Rc3Prerequisite => {
+      const key = rc3StepKeyOf(stageId);
+      if (!isRc3Project || !key || !rc3StepOverview) return { kind: "met" };
+      return rc3StepOverview.prerequisite[key];
+    },
+    [isRc3Project, rc3StepOverview]
   );
 
   // Navigation methods (follow pipeline order, skipping tool-only and skipped stages)
@@ -2943,6 +2974,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (currentStage === storySetupStageId && storySetupBlock !== null) return;
     // #1070: the Script step is left only with an approved script.
     if (getStageConfig(projectType, currentStage, uiMode)?.component === "Rc3ScriptStep" && !rc3ScriptDone) return;
+    // RC3: Next never moves to a step whose prerequisite is missing (the rail shows the same lock and reason).
+    const nextIdx = pipelineStageIds.indexOf(currentStage);
+    if (nextIdx !== -1 && nextIdx < pipelineStageIds.length - 1 && stagePrerequisite(pipelineStageIds[nextIdx + 1]).kind === "missing") return;
     // Character (3, tool-only — see CHARACTER_HUB_PROJECT_TYPES) gets a
     // dedicated Next behavior instead of the generic raw-array-walk fallback
     // below: first visit, detour through Item (5) then Background (6) before
@@ -2978,7 +3012,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (rawIdx === -1) return;
     const next = allStages.slice(rawIdx + 1).find(s => pipelineStageIds.includes(s.id));
     if (next) setCurrentStage(next.id);
-  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode, storySetupStageId, storySetupBlock, rc3ScriptDone]);
+  }, [currentStage, pipelineStageIds, setCurrentStage, projectType, uiMode, storySetupStageId, storySetupBlock, rc3ScriptDone, stagePrerequisite]);
 
   const goToPreviousStage = useCallback(() => {
     const idx = pipelineStageIds.indexOf(currentStage);
@@ -3059,6 +3093,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         isStageLocked,
         isStageComplete,
         rc3ScriptDone,
+        rc3StepOverview,
+        stagePrerequisite,
         setStorySetupSaveState,
         storySetupStatus: storySetupSnapshot.status,
         storySourceDigests,

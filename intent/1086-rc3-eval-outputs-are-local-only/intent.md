@@ -91,6 +91,8 @@ person running the eval that was fine. Later issues now build on those files:
 
 ## Open questions
 
+Q1–Q6 settled in [spec.md](spec.md) §6 on 2026-12-07.
+
 - **Q1: Where run results go.** Options: (A) a prefix in the sandbox S3 bucket, `rc3-eval/runs/<run_id>/`;
   (B) the team's Drive folder; (C) a separate bucket. Suggested: A. The sandbox bucket already holds the source texts
   and #1076's held-out cases, the helpers exist, and the scripts already hold its credentials.

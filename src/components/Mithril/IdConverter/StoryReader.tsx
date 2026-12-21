@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BookOpenText, Maximize2, Minus, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BookOpenText, ChevronDown, Maximize2, Minus, Plus } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, IconButton, cn } from "@/ui";
 import { SegmentTabs } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -83,6 +83,7 @@ export function StoryReader({
   activeKey,
   onActiveKeyChange,
   analysis,
+  analysisWaits,
   meta,
   banner,
   emptyState,
@@ -92,6 +93,8 @@ export function StoryReader({
   activeKey?: string;
   onActiveKeyChange?: (key: string) => void;
   analysis: ReactNode;
+  /** Nothing found yet and nothing running: the Analysis tab waits, with this reason. */
+  analysisWaits?: string;
   /** Short facts under the text ("8,268 characters · 1 episode"). */
   meta?: ReactNode;
   /** A notice above the text (e.g. "you are viewing the new draft"). */
@@ -123,33 +126,82 @@ export function StoryReader({
     setLocalKey(key);
     onActiveKeyChange?.(key);
   };
-  useEffect(() => setLimit(PARAGRAPH_BATCH), [current?.key, current?.text]);
+  // The text starts as one screen's worth with a soft end, so the settings beside it stay in balance; "Read the whole
+  // story" opens it in place. It never scrolls inside the card.
+  const [whole, setWhole] = useState(false);
+  const [cut, setCut] = useState(false);
+  const textRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setLimit(PARAGRAPH_BATCH);
+    setWhole(false);
+  }, [current?.key, current?.text]);
+  useEffect(() => {
+    const el = textRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 4);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [current?.key, current?.text, size, whole, view]);
+  const shownView = analysisWaits ? "story" : view;
 
   return (
     <section
       className={cn("flex min-w-0 flex-col overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card", className)}
       aria-label={t("story_reader_title")}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-        <h3 className="flex min-w-0 items-center gap-2 text-small font-semibold text-ink">
-          <BookOpenText className="size-4 shrink-0 text-brand-strong" aria-hidden />
-          <span className="truncate">{t("story_reader_title")}</span>
-        </h3>
-        <SegmentTabs<ReaderView>
-          label={t("story_reader_title")}
-          value={view}
-          onChange={setView}
-          items={[
-            { id: "story", label: t("story_reader_view_story") },
-            { id: "analysis", label: t("story_reader_view_analysis") },
-          ]}
-        />
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b border-line px-5 py-3">
+        <div className="min-w-0">
+          <h3 className="flex min-w-0 items-center gap-2 text-small font-semibold text-ink">
+            <BookOpenText className="size-4 shrink-0 text-brand-strong" aria-hidden />
+            <span className="truncate">{t("story_reader_title")}</span>
+          </h3>
+          {meta && <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 pl-6 text-[12px] tabular-nums text-ink-subtle">{meta}</div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {shownView === "story" && current && (
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-white/[0.03] p-0.5" role="group" aria-label={t("story_reader_text_size")}>
+              <IconButton
+                size="icon-sm"
+                label={t("story_reader_smaller")}
+                onClick={() => changeSize(READER_SIZES[Math.max(0, sizeIndex - 1)])}
+                disabled={sizeIndex <= 0}
+                className="rounded-full"
+              >
+                <Minus aria-hidden />
+              </IconButton>
+              <span aria-hidden className="px-0.5 font-display text-[13px] text-ink-subtle">Aa</span>
+              <IconButton
+                size="icon-sm"
+                label={t("story_reader_larger")}
+                onClick={() => changeSize(READER_SIZES[Math.min(READER_SIZES.length - 1, sizeIndex + 1)])}
+                disabled={sizeIndex === READER_SIZES.length - 1}
+                className="rounded-full"
+              >
+                <Plus aria-hidden />
+              </IconButton>
+            </div>
+          )}
+          <SegmentTabs<ReaderView>
+            label={t("story_reader_title")}
+            value={shownView}
+            onChange={setView}
+            items={[
+              { id: "story", label: t("story_reader_view_story") },
+              { id: "analysis", label: t("story_reader_view_analysis"), disabled: !!analysisWaits, hint: analysisWaits },
+            ]}
+          />
+          <IconButton size="icon-sm" label={t("story_reader_expand")} onClick={() => setExpanded(true)} disabled={!current || shownView !== "story"} className="rounded-full border border-line">
+            <Maximize2 aria-hidden />
+          </IconButton>
+        </div>
       </header>
 
       {banner}
 
-      {view === "analysis" ? (
-        <div className="max-h-[min(72vh,52rem)] min-h-[18rem] overflow-y-auto px-5 py-5 [scrollbar-color:rgb(255_255_255/0.15)_transparent]">
+      {shownView === "analysis" ? (
+        <div className="min-h-[18rem] px-5 py-5">
           {analysis}
         </div>
       ) : !current ? (
@@ -181,9 +233,12 @@ export function StoryReader({
             </div>
           )}
           <div
-            className="max-h-[min(72vh,52rem)] min-h-[18rem] overflow-y-auto px-5 pb-8 pt-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-strong/50 sm:px-8 [scrollbar-color:rgb(255_255_255/0.15)_transparent]"
-            tabIndex={0}
-            aria-label={current.label}
+            ref={textRef}
+            className={cn(
+              "min-h-[18rem] px-5 pb-8 pt-6 sm:px-8",
+              !whole && "max-h-[46rem] overflow-hidden",
+              !whole && cut && "[mask-image:linear-gradient(180deg,#000_calc(100%-9rem),transparent)]"
+            )}
           >
             <div className="mx-auto mb-6 max-w-[68ch] space-y-1.5">
               <h4 className="font-display text-[1.35rem] font-medium leading-tight text-ink">{current.label}</h4>
@@ -193,37 +248,16 @@ export function StoryReader({
             </div>
             <ReadingColumn text={current.text} size={size} limit={limit} onShowMore={() => setLimit((n) => n + PARAGRAPH_BATCH)} />
           </div>
+          {(whole || cut) && (
+            <div className="flex justify-center border-t border-line px-5 py-3">
+              <Button variant="ghost" size="sm" onClick={() => setWhole((v) => !v)} aria-expanded={whole}>
+                {t(whole ? "story_reader_less" : "story_reader_whole")}
+                <ChevronDown aria-hidden className={cn("transition-transform duration-300", whole && "rotate-180")} />
+              </Button>
+            </div>
+          )}
         </>
       )}
-
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5">
-        <div className="inline-flex items-center gap-0.5 rounded-full border border-line bg-white/[0.03] p-0.5" role="group" aria-label={t("story_reader_text_size")}>
-          <span aria-hidden className="px-2 font-display text-[13px] text-ink-subtle">Aa</span>
-          <IconButton
-            size="icon-sm"
-            label={t("story_reader_smaller")}
-            onClick={() => changeSize(READER_SIZES[Math.max(0, sizeIndex - 1)])}
-            disabled={sizeIndex <= 0}
-            className="rounded-full"
-          >
-            <Minus aria-hidden />
-          </IconButton>
-          <IconButton
-            size="icon-sm"
-            label={t("story_reader_larger")}
-            onClick={() => changeSize(READER_SIZES[Math.min(READER_SIZES.length - 1, sizeIndex + 1)])}
-            disabled={sizeIndex === READER_SIZES.length - 1}
-            className="rounded-full"
-          >
-            <Plus aria-hidden />
-          </IconButton>
-        </div>
-        {meta && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[12px] tabular-nums text-ink-subtle">{meta}</div>}
-        <Button variant="ghost" size="sm" onClick={() => setExpanded(true)} disabled={!current || view !== "story"}>
-          <Maximize2 aria-hidden />
-          {t("story_reader_expand")}
-        </Button>
-      </footer>
 
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="flex max-h-[92vh] w-[calc(100vw-2rem)] max-w-4xl flex-col">

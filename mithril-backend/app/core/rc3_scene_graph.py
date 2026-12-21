@@ -609,17 +609,20 @@ _CLOSE_UP = {"ECU", "CU"}
 def first_frame_cast(state: dict[str, Any], shot: dict[str, Any]) -> list[dict[str, Any]]:
     """The shot's ``in_frame`` entries as its first frame (a keyframe) shows them.
 
-    Only characters present at the start (intent rc3-keyframe-draws-every-step). In a close-up
+    Only characters present at the start (intent rc3-keyframe-draws-every-step), and not those a door the shot opens
+    still hides then (``unseenBehind``, set by the v2 walk). In a close-up
     (camera ``ECU`` or ``CU``) facing one of them, only that one (intent
     rc3-keyframe-strays-from-the-plan): QA Q2's SH011, an extreme close-up of the visitor's eye
     through the door crack, listed Narin in the foreground as well, and was drawn as a medium shot
-    of both with the door wide open.
+    of both with the door wide open. Not where the approved Direction's own words call it a two-shot
+    (``camera.both``, put on by ``with_stands``): a close two-shot was drawn of one of them.
     """
     in_frame = [i for i in shot.get("in_frame") or []
-                if i.get("entity_id") in state["characters"] and state["characters"][i.get("entity_id")]["present"]]
+                if i.get("entity_id") in state["characters"] and state["characters"][i.get("entity_id")]["present"]
+                and not state["characters"][i.get("entity_id")].get("unseenBehind")]
     camera = shot.get("camera") or {}
     toward = camera.get("toward")
-    if camera.get("size") in _CLOSE_UP and any(i.get("entity_id") == toward for i in in_frame):
+    if camera.get("size") in _CLOSE_UP and not camera.get("both") and any(i.get("entity_id") == toward for i in in_frame):
         in_frame = [i for i in in_frame if i.get("entity_id") == toward]
     return in_frame
 
@@ -635,7 +638,17 @@ def _on_screen(
         in_frame = [i for i in shot.get("in_frame") or [] if i.get("entity_id") in state["characters"]]
     shown = [state["characters"][i.get("entity_id")]["zone"] for i in in_frame
              if state["characters"][i.get("entity_id")]["zone"]]
-    return in_frame, shown, shown[0] if shown else next(iter(zones), None)
+    if shown:
+        return in_frame, shown, shown[0]
+    if first_frame and any((state["characters"].get(i.get("entity_id")) or {}).get("unseenBehind")
+                           for i in shot.get("in_frame") or []):
+        # Everyone in the frame is still hidden by the door the shot opens: the place is the camera's side of it.
+        # The stand is a zone, or a person whose place the camera takes (their zone).
+        stand = (shot.get("camera") or {}).get("stand")
+        side = stand if stand in zones else (state["characters"].get(stand) or {}).get("zone")
+        if side in zones:
+            return in_frame, shown, side
+    return in_frame, shown, next(iter(zones), None)
 
 
 def places_for_shot(direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False) -> list[str]:
@@ -685,7 +698,8 @@ def _split_place(state: dict[str, Any], in_frame: list[dict[str, Any]], zones: d
 
 def compile_staging(
     graph: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,
+    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False, handoff: bool = False,
+    partners: bool = False,
 ) -> str | None:
     """The STAGING block for one shot, or None when the graph has no such shot.
 
@@ -709,10 +723,18 @@ def compile_staging(
     ``split_place`` (``RC3_ZONE_VIEWS_ENABLED``, intent rc3-one-background-for-every-zone): when the
     characters in frame stand in different zones, the place says who is where and names the
     opening between them, instead of only the first character's zone.
+
+    ``handoff`` (``RC3_HANDOFF_CARRY_ENABLED``, CD-105): for a stamped graph, each person's side of the door, what lies
+    through an open door and the size of "ajar" (``rc3_state_v2.compile_staging_v2``); passed only when on, so the
+    reader is called exactly as before with it off. An unstamped (v1) graph is compiled as before.
+
+    ``partners`` (``RC3_HANDOFF_CARRY_ENABLED``, CD-106 F-4b): for a stamped graph's keyframe, a close-up's
+    over-the-shoulder partner stays at the frame edge (``rc3_state_v2.compile_staging_v2``); passed only when on.
     """
     if _stamped(graph):
         return _v2("compile_staging", graph, shot_id, names, continuity=continuity, sheet_look=sheet_look,
-                   first_frame=first_frame, split_place=split_place)
+                   first_frame=first_frame, split_place=split_place, **({"handoff": True} if handoff else {}),
+                   **({"partners": True} if partners else {}))
     scene = _scene(graph)
     shots = scene.get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
@@ -800,6 +822,24 @@ def graph_is_current(direction_doc: dict[str, Any] | None) -> bool:
     return bool(doc.get("sceneGraphs")) and doc.get("sceneGraphDigest") == doc.get("directionDigest")
 
 
+def scene_states(direction_doc: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+    """PV12-F1: each scene's walked staging states (``walk``: each shot's start, then the scene's end), by the scene
+    graph's key, for the current graphs only (``graph_is_current``). A graph with an error, or one that cannot be walked
+    (a stamped graph without its v2 reader included), is left out, never raised: its scene is read as without staging."""
+    if not graph_is_current(direction_doc):
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for scene_id, entry in ((direction_doc or {}).get("sceneGraphs") or {}).items():
+        graph = (entry or {}).get("graph")
+        if not graph or (entry or {}).get("error"):
+            continue
+        try:
+            out[scene_id] = walk(graph)[0]
+        except Exception:  # noqa: BLE001 - a scene that cannot be walked has no staging to follow
+            continue
+    return out
+
+
 # R0.2 of the room audit (owner 2026-11-19): why a shot's STAGING would not be sent. Every staging reader returns None for
 # a stale or missing graph, and the frame stored ``stagingBlock: None`` with no reason.
 STAGING_OFF, STAGING_CURRENT, STAGING_SENT, STAGING_DROPPED = "off", "current", "sent", "dropped"
@@ -845,18 +885,22 @@ def staging_record(status: dict[str, Any], block: str | None) -> dict[str, Any]:
 
 def staging_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, names: dict[str, str], continuity: bool = False,
-    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False,
+    sheet_look: bool = False, first_frame: bool = False, split_place: bool = False, handoff: bool = False,
+    partners: bool = False,
 ) -> str | None:
-    """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed)."""
+    """The STAGING block for a shot from a current direction doc, or None (missing, stale, failed). ``handoff``:
+    ``compile_staging``'s (CD-105); ``partners``: ``compile_staging``'s (CD-106)."""
     if not graph_is_current(direction_doc):
         return None
     for entry in (direction_doc or {}).get("sceneGraphs", {}).values():
         graph = (entry or {}).get("graph")
         if not graph or (entry or {}).get("error"):
             continue
+        # The camera's side is the owner's where they chose one, as for every other reader of this graph: STAGING said the
+        # camera stood in the corridor while WORLD and the guide stood it inside the flat (Guardians ep.1 S03_SH11).
         block = compile_staging(
-            graph, shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame,
-            split_place=split_place,
+            _as_decided(graph, direction_doc), shot_id, names, continuity=continuity, sheet_look=sheet_look, first_frame=first_frame,
+            split_place=split_place, **({"handoff": True} if handoff else {}), **({"partners": True} if partners else {}),
         )
         if block:
             return block
@@ -1186,18 +1230,108 @@ def _current_graph_with(direction_doc: dict[str, Any] | None, shot_id: str) -> d
         if not graph or (entry or {}).get("error"):
             continue
         if any(s.get("shot_id") == shot_id for s in _scene(graph).get("shots") or []):
-            return graph
+            return _as_decided(graph, direction_doc)
     return None
+
+
+def _as_decided(graph: dict[str, Any], direction_doc: dict[str, Any] | None) -> dict[str, Any]:
+    """The graph with what the owner decided over staging's own words: the camera's stand and the places' names."""
+    decided = with_stands(graph, viewpoint_stands(direction_doc), (direction_doc or {}).get("directionTwoShots"))
+    return with_place_names(decided, (direction_doc or {}).get(PLACE_NAMES))
+
+
+PLACE_NAMES = "placeZoneNames"
+
+
+def with_place_names(graph: dict[str, Any], names: Any) -> dict[str, Any]:
+    """``graph`` with each zone named as the approved place record names it (``names``: ``{scene_id: {zone_id: name}}``,
+    put on the loaded document by the step that builds a request, ``rc4_place_names``; never stored). Staging writes its
+    own description of a zone, and one named a shoe cabinet no approved record has (Guardians ep.1 scene 3), which
+    STAGING then told the image model to keep exactly. A copy along the changed path; no name: the graph itself.
+
+    A name that would move the zone to the other side of its door (staging says it lies outside the place, the name
+    does not, or the reverse) is not used: STAGING's "on the outside of the door" reads those words."""
+    scene = _scene(graph)
+    mine = names.get(scene.get("scene_id")) if isinstance(names, dict) else None
+    zones = _zones(scene)
+    if not mine:
+        return graph
+    from app.core import rc3_handoff_carry as carry
+
+    new = {z: str(n).strip() for z, n in mine.items() if z in zones and str(n or "").strip() and carry.places_outside(n)
+           == carry.places_outside(zones[z].get("description")) and n != zones[z].get("description")}
+    if not new:
+        return graph
+    geography = scene.get("geography") or {}
+    out = {**graph, "scene": {**scene, "geography": {**geography, "zones": [
+        {**z, "description": new[z["zone_id"]]} if z.get("zone_id") in new else z for z in geography.get("zones") or []]}}}
+    stamp = graph.get("stamp")
+    geo = ((stamp or {}).get("reader") or {}).get("geo") or {}
+    labels = geo.get("zones") or {}
+    if any(z in labels for z in new):  # the stamped reader's own copy of the same words
+        out["stamp"] = {**stamp, "reader": {**stamp["reader"], "geo": {**geo, "zones": {
+            z: ({**v, "label": new[z]} if z in new and "label" in v else v) for z, v in labels.items()}}}}
+    return out
+
+
+def viewpoint_stands(direction_doc: dict[str, Any] | None) -> dict[str, str]:
+    """Slice 3: where the owner said the camera stands, by shot (``viewpoints[shot] = {stand}``). Only the viewpoint
+    route writes them, and only with ``rc4_fact_gate_enabled``; a Direction without any reads exactly as before. This
+    module reads no settings (the derivation's closure, ``test_rc3_derived``): a stand chosen while the switch was on
+    stays the owner's decision if it is turned off later (a recorded limitation, L3-11). Under them, the side the approved
+    Direction's own words give (``directionStands``, put on the loaded document by ``rc3_camera_side.with_stands``, never
+    stored)."""
+    out: dict[str, str] = {}
+    for key in ("directionStands", "viewpoints"):
+        raw = (direction_doc or {}).get(key)
+        out.update({k: v["stand"] for k, v in raw.items()
+                    if isinstance(v, dict) and isinstance(v.get("stand"), str) and v["stand"]}
+                   if isinstance(raw, dict) else {})
+    return out
+
+
+def with_stands(graph: dict[str, Any], stands: dict[str, str], both: list[str] | None = None) -> dict[str, Any]:
+    """Slice 3: ``graph`` with each listed shot's ``camera.stand`` set (a copy along the changed path only; the stored
+    graph is never changed). Every reader of the graph (the hand-off's camera, STAGING's through lines, the 05/06 shot
+    facts, the solver's camera zone) then reads the one stand. ``both``: the close shots the Direction's words call a
+    two-shot (``rc3_camera_side.with_stands``), marked ``camera.both`` for ``first_frame_cast``. Neither: the graph itself."""
+    shots = _scene(graph).get("shots") or []
+    added = [{**({"stand": stands[s["shot_id"]]} if s.get("shot_id") in stands else {}),
+              **({"both": True} if s.get("shot_id") in (both or []) else {})} for s in shots]
+    if not any(added):
+        return graph
+    new_shots = [{**s, "camera": {**(s.get("camera") or {}), **more}} if more else s
+                 for s, more in zip(shots, added, strict=True)]
+    return {**graph, "scene": {**_scene(graph), "shots": new_shots}}
 
 
 # Intent rc3-keyframe-does-not-name-the-look: the parts of a sheet's description that say who a
 # character is (hair, eyes, face, marks) rather than what they wear, which may change in a scene.
+# An English word stands alone ("chairman" and "wheelchair" are no hair, "scared" no scar); Hangul may follow it ("hair의").
+# A word that only holds the hair's or is said of something else is left out in both languages: the head of a gang
+# (우두머리), a clever head (머리가 좋은), the bedside (머리맡), somebody caught (적발된), a hairdresser.
+_HAIR_EN = (
+    r"(?<![a-z])(?:"
+    r"hair(?:s|styles?|cuts?|dos?|lines?|less|ed|pins?|bands?|ties?)?(?![a-z])(?![\s-]+(?:raising|triggers?|salons?|dressers?|stylists?|dryers?|brush|spray|care|products?)(?![a-z]))|"
+    r"blonde?s?(?![a-z])|brunettes?(?![a-z])|red-?head(?:s|ed)?(?![a-z])|(?:pony|pig)tail(?:s|ed)?(?![a-z])|"
+    r"braid(?:s|ed)?(?![a-z])(?!\s+(?:belts?|ropes?|cords?|trims?|leather|straps?|bracelets?)(?![a-z]))|"
+    r"bangs(?![a-z])(?!\s+(?:on|at|into|against|the|a|his|her|their)(?![a-z]))|dreadlocks|cornrows|mohawk|pompadour|topknot|"
+    r"bald(?:ing|ness)?(?![a-z])|shaved\s+head(?![a-z])|(?:buzz|crew|pixie|bowl|bob)[\s-]cut(?![a-z])|undercut(?![a-z])|"
+    r"(?:chin-length|shoulder-length|short|long|sleek|blunt|black|brown|dark)\s+bob(?![a-z])|(?:in|into)\s+a\s+(?:\w+\s+){0,2}bun(?![a-z])|"
+    r"(?:dark|long|golden|silver|black|brown|red|curly|wavy|flowing)\s+(?:locks|curls)(?![a-z]))")
+_HAIR_KO = (
+    r"(?<!우두)머리(?!맡|\s*회전)(?!(?:가|도|는|은)?\s*(?:아주\s*|매우\s*|정말\s*)?(?:좋|나쁘|나쁜|비상|명석|영리|아프|아픈))(?!를\s*(?:굴리|굴려|쓰))|"
+    r"[은흑금백갈]발(?!백중)|적발(?!\s*(?:되|된|될|됐|하|한|할|했|당|시))|(?<![가-힣])(?:단발|장발|삭발|포니테일|양갈래|숏컷|쇼트커트)(?!\s*(?:마|성|적|로))")
+# The colour or the shape of the eyes as the two languages say it beside "eyes" and 눈동자: "blue-eyed", 파란 눈 (never snow).
+_EYES = (
+    r"(?<![a-z])(?:blue|green|brown|hazel|gr[ae]y|black|dark|amber|golden|violet|red|bright|pale|light|almond|round|narrow|doe|one)-eyed(?![a-z])|"
+    r"(?:파란|푸른|검은|까만|새까만|갈색|회색|초록색?|녹색|붉은|빨간|금색|은색|보라색|호박색)\s*눈(?=$|[^가-힣]|[을은에의과]|이(?!\s*(?:내|오|온|쌓|녹))|이며|이고)")
 _IDENTITY = re.compile(
-    r"hair|\beyes?\b|eyebrow|\bfaces?\b|scar|glasses|beard|freckle|tattoo|"
-    r"머리|[은흑금백적갈]발|눈동자|눈매|눈빛|얼굴|흉터|안경|수염|주근깨|문신",
+    r"\beyes?\b|eyebrow|\bfaces?\b|(?<![a-z])scar(?:s|red|ring)?(?![a-z])|glasses|beard|freckle|tattoo|(?<![a-z])hairy(?![a-z])|"
+    r"눈동자|눈매|눈빛|얼굴|흉터|안경|수염|주근깨|문신|" + _HAIR_EN + "|" + _HAIR_KO + "|" + _EYES,
     re.IGNORECASE,
 )
-HAIR = re.compile(r"hair|머리|[은흑금백적갈]발", re.IGNORECASE)
+HAIR = re.compile(_HAIR_EN + "|" + _HAIR_KO, re.IGNORECASE)
 
 
 def identity_text(description: Any, only: re.Pattern[str] | None = None) -> str:
@@ -1229,7 +1363,8 @@ def changes_outfit_from_source(graph: dict[str, Any] | None, entity_id: str) -> 
 
 def look_for_shot(
     direction_doc: dict[str, Any] | None, shot_id: str, first_frame: bool = False,
-    cards: dict[str, dict[str, Any]] | None = None,
+    cards: dict[str, dict[str, Any]] | None = None, approved: dict[str, dict[str, Any]] | None = None,
+    only_approved: bool = False,
 ) -> str | None:
     """The LOOK block for a keyframe: each character in frame and their sheet's identity phrases.
 
@@ -1243,18 +1378,27 @@ def look_for_shot(
     face, build and costume, read from the sheet image; QA Q2 drew Baek Eunho's hanbok coat as a
     bathrobe when nothing named it. The costume is left out when the scene changes the character's
     outfit from a source: before the change they wear something else, after it STAGING prints it.
+
+    ``approved`` (entity id → approved look, C-06 / S3-205, ``RC4_APPROVED_LOOK_TEXT_ENABLED``): a character with one
+    gets its approved record's line (``rc4_approved_look.line``) in place of its card or sheet line, the costume left
+    out exactly where a card's is. ``only_approved`` (the clip) gives only those lines. Without them, as before.
     """
     from app.core import rc3_sheet_cards
 
     graph = _current_graph_with(direction_doc, shot_id)
     if _stamped(graph):
-        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards)
+        extra = {"approved": approved, "only_approved": only_approved} if approved or only_approved else {}
+        return _v2("look_for_shot", direction_doc, shot_id, first_frame=first_frame, cards=cards, **extra)
     shots = _scene(graph).get("shots") or []
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if graph is None or index is None:
         return None
     states, _ = walk(graph)
     state = states[index]
+    if approved:
+        from app.core import rc4_approved_look
+
+        approved = rc4_approved_look.follow_staging(approved, state)  # PV12-F1: carried things as staged here
     described = sheet_descriptions(direction_doc)
     shown = first_frame_cast(state, shots[index]) if first_frame else shots[index].get("in_frame") or []
     lines = []
@@ -1264,6 +1408,16 @@ def look_for_shot(
         if not c or c.get("appearance"):
             continue
         name = c.get("name") or entity_id
+        look = (approved or {}).get(entity_id)
+        if look is not None:
+            from app.core import rc4_approved_look
+
+            line = rc4_approved_look.line(name, look, costume=not changes_outfit_from_source(graph, entity_id))
+            if line:
+                lines.append(line)
+            continue
+        if only_approved:
+            continue
         card = (cards or {}).get(entity_id)
         if card:
             line = rc3_sheet_cards.look_line(name, card, costume=not changes_outfit_from_source(graph, entity_id))

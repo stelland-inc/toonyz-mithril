@@ -16,6 +16,7 @@ from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_craft import RC3_DIRECTION_CRAFT_RULES
 from app.prompts.rc3_direction_editor import EDITOR_VERSION, PROBLEMS, RC3_DIRECTION_EDITOR_RULES, extend_editor_schema
 from app.prompts.rc3_direction_reading import READING_VERSION, RC3_TAKE_RULES, add_takes
+from app.prompts.rc4_start_state import RC4_START_STATE_RULES
 from app.prompts.registry import ALL_PROMPT_TEMPLATES
 from app.workers.handlers import rc3_direction_generation as handler
 from tests.test_rc3_direction_handler import DIRECTION, _process, direction_reply, env  # noqa: F401 - env is the fixture
@@ -92,6 +93,21 @@ def test_a_full_editor_reply_validates_with_and_without_takes():
 
 def _facts(direction, script=SCRIPT, reading=None, notes=None, brief=BRIEF):
     return [(f["shot_id"], f["code"]) for f in editor.code_facts(direction, script, brief, reading, notes)]
+
+
+def test_a_split_asked_for_at_the_most_shots_says_the_number():
+    """Paid test 2026-12-19: the editor split a long line, made one shot too many, and the paid edit was thrown away."""
+    script = copy.deepcopy(SCRIPT)
+    script["scenes"][2]["beats"][0]["text"] = "가" * 60
+
+    def detail(seconds):
+        return editor.code_facts(_direction(), script, {**BRIEF, "target_duration_sec": seconds}, None, None)[0]["detail"]
+
+    shots = len(_direction()["shots"])
+    full = next(sec for sec in range(5, 60) if editor.budget_report(_direction(), sec)["high"] == shots)
+    assert f"지금 샷은 {shots}개이고 최대 {shots}개다" in detail(full)
+    roomy = next(sec for sec in range(5, 60) if editor.budget_report(_direction(), sec)["high"] == shots + 1)
+    assert "최대 " + str(shots) + "개다" not in detail(roomy)
 
 
 def test_a_clean_draft_has_no_facts():
@@ -288,6 +304,23 @@ async def test_with_the_reading_the_editor_gets_it_and_its_takes_are_stored(env)
     assert doc["reading"]["viewer_question"] == "누가 구하는가?"  # the reading is the draft's
     assert doc["reading"]["shots"][0]["take"]["path"] == "push_in"  # the takes are the edit's
     assert "take" not in doc["direction"]["shots"][0] and "review" not in doc["direction"]
+
+
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.asyncio
+async def test_how_a_shot_starts_is_told_and_measured_only_with_one_truth_per_shot(env, monkeypatch, on):  # noqa: F811
+    for name in ("rc3_place_plan_enabled", "rc4_shot_agreement_enabled"):
+        monkeypatch.setattr(handler.settings, name, on)
+    draft = copy.deepcopy(direction_reply())
+    shot = draft["payload"]["shots"][0]
+    shot["acting"] = [{**shot["acting"][0], "instruction": "감고 있던 눈을 번쩍 뜬다."}]
+    shot["entry_state"], shot["asset_ids"] = "침대에 누워 눈을 번쩍 뜨고 있다.", []
+    env.runs.doc["directionEditor"] = EDITOR_VERSION
+    await _process(env, [draft, _edited()])
+    first, second = env.provider.calls
+    assert all((RC4_START_STATE_RULES in call["system_instruction"]) is on for call in (first, second))
+    told = [f for f in json.loads(second["prompt"])["code_found"] if f["code"] == "START_AFTER_CHANGE"]
+    assert bool(told) is on
 
 
 @pytest.mark.asyncio

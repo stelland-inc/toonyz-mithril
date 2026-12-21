@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../rc3-script/orchestrator/rc3Session";
 
@@ -10,12 +11,14 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 /**
  * Audit P0.3: approvals are applied by the server. Forwards `body` (already snake_case) to
  * `/api/v1/rc3-approvals/{kind}` and passes a refusal through as
- * `{error, code, errors, repairs}` (plus `sheets` for a `sheets_changed` refusal) with its status. A success answers `{approval}`, or what
+ * `{error, code, errors, repairs}` (plus `sheets` for a `sheets_changed` refusal, and `frames` for #1120's
+ * `reasons_changed`) with its status. A success answers `{approval}`, or what
  * `respond` makes of the backend's body (RC4 E4a: the state-review answer returns it whole).
  */
 export async function forwardApproval(
   request: NextRequest,
-  kind: "script" | "direction" | "direction/state-review",
+  kind: "script" | "direction" | "direction/state-review" | "clip-voice-check" | "final" | "final/withdraw" | "frames"
+    | "frames/reasons",
   toBackend: (body: Record<string, unknown>) => Record<string, unknown>,
   respond: (data: Record<string, unknown>) => Record<string, unknown> = (data) => ({ approval: data.approval })
 ) {
@@ -44,7 +47,7 @@ export async function forwardApproval(
       data = JSON.parse(text);
     } catch (error) {
       Sentry.captureException(error);
-      return NextResponse.json({ error: `Backend returned invalid JSON: ${text.substring(0, 200)}` }, { status: 502 });
+      return NextResponse.json(unreadableBackend(text), { status: 502 });
     }
     if (!response.ok) {
       const detail = data.detail;
@@ -57,6 +60,10 @@ export async function forwardApproval(
           repairs: typed?.repairs ?? {},
           // S3-007 R-M1: a direction refused because its sheets changed names them (asset ids; the page shows names).
           ...(Array.isArray(typed?.sheets) ? { sheets: typed.sheets } : {}),
+          // #1105: an `inputs_changed` refusal of a final approval names what changed ({kind, id?}).
+          ...(Array.isArray(typed?.changes) ? { changes: typed.changes } : {}),
+          // #1120: a frame approval refused because a check finished since the page read it names the reasons now.
+          ...(Array.isArray(typed?.frames) ? { frames: typed.frames } : {}),
         },
         { status: response.status }
       );

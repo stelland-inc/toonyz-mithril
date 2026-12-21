@@ -44,8 +44,14 @@ export function useRc3SheetDocs(projectId: string | null, enabled = true): Rc3Sh
     setProps(null);
     setBackgrounds(null);
     if (!live) return;
-    const stopProps = subscribeToProps(projectId, setProps);
-    const stopBackgrounds = subscribeToBackgrounds(projectId, setBackgrounds);
+    // A list the server has not answered for yet may lack sheets that exist: it is not "arrived", or every direction
+    // would be said to have changed sheets.
+    const stopProps = subscribeToProps(projectId, (read, answered) => {
+      if (answered !== false) setProps(read);
+    });
+    const stopBackgrounds = subscribeToBackgrounds(projectId, (read, answered) => {
+      if (answered !== false) setBackgrounds(read);
+    });
     return () => {
       stopProps();
       stopBackgrounds();

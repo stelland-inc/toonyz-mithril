@@ -51,6 +51,21 @@ describe('useRc3StoryboardEdit', () => {
     expect(result.current.pending).toBe(false);
   });
 
+  it('sends what was typed, untranslated, when the frames carry the approved words themselves', async () => {
+    translateMock.mockResolvedValue({ finalValue: 'The door stands open.', sourceKo: '문이 열려 있다.', translated: true });
+    for (const [asTyped, sent] of [[true, '문이 열려 있다.'], [false, 'The door stands open.']] as const) {
+      reply(true, 200, { storyboardDigest: 'sd2', editsAppended: 1 });
+      const { result } = renderHook(() =>
+        useRc3StoryboardEdit({ projectId: 'p1', runId: 'r1', directionId: 'd1', storyboardId: 's1', baseDigest: 'sd1', asTyped })
+      );
+      await act(() => result.current.save('SH1', { start_state: '문이 열려 있다.' }));
+      const body = JSON.parse(fetchMock.mock.calls.at(-1)![1].body);
+      expect(body.fields).toEqual({ start_state: sent });
+      expect(body.sourceKo).toEqual(asTyped ? undefined : { start_state: '문이 열려 있다.' });
+    }
+    expect(translateMock).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the check codes and the frame they belong to on a 422', async () => {
     reply(false, 422, { error: 'x', code: 'check_failed', errors: ['SCHEMA_INVALID'] });
     const { result } = setup();
@@ -114,6 +129,28 @@ describe('useRc3StoryboardEdit', () => {
     const all = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(all).toMatchObject({ reset: 'all' });
     expect(all).not.toHaveProperty('shotId');
+  });
+
+  it('recompile sends reset=recompile with the shot id and no fields (Slice 4)', async () => {
+    reply(true, 200, { storyboardDigest: 'sd1' });
+    const { result } = setup();
+
+    await act(() => result.current.recompile('SH1'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shotId: 'SH1', reset: 'recompile' });
+    expect(body).not.toHaveProperty('fields');
+  });
+
+  it('resync sends reset=resync with the shot id and no fields (Slice 6)', async () => {
+    reply(true, 200, { storyboardDigest: 'sd1' });
+    const { result } = setup();
+
+    await act(() => result.current.resync('SH1'));
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shotId: 'SH1', reset: 'resync' });
+    expect(body).not.toHaveProperty('fields');
   });
 
   it('keep sends reset=keep with the shot id and no translation (#1027 R5)', async () => {

@@ -30,7 +30,7 @@ from app.core.rc3_profiles import PROFILES
 from app.services import rc3_step3_store as S
 from tests import test_rc3_step3_store_links as links
 from tests.fixtures.rc3_step3_links import qa_s1_runs as qa
-from tests.test_rc3_step3_store import NOW, Memory
+from tests.test_rc3_step3_store import NOW, Memory, _Collection
 from tests.test_rc3_step3_store_plan import (
     KEY,
     MODEL,
@@ -65,19 +65,20 @@ class _DocRef:
 
 
 class Listing(Memory):
-    """The Store tests' in-memory client, with the one listing the routes make: the documents of a collection."""
+    """The Store tests' in-memory client, with the one listing the routes make (the documents of a collection) beside the
+    collection reads the Store's episode read makes (the questions, first records)."""
 
     def collection(self, path):
         client = self
 
-        class _Collection:
+        class _Listed(_Collection):
             async def list_documents(self):
                 prefix = f"{path}/"
                 seen = sorted({p[len(prefix):].split("/")[0] for p in client.docs if p.startswith(prefix)})
                 for doc_id in seen:
                     yield _DocRef(doc_id)
 
-        return _Collection()
+        return _Listed(client, path)
 
 
 class Projects:
@@ -105,6 +106,10 @@ def on(monkeypatch):
     from app.services import credits
 
     monkeypatch.setattr(credits, "get_credits_service", lambda: Credits())
+    # First records (CD-79): the list reads the glossary for its questions; the project has none unless a test gives one.
+    from app.services import firestore
+
+    monkeypatch.setattr(firestore, "get_id_converter_service", lambda: Glossaries(None))
     return use(monkeypatch, Db())
 
 
@@ -158,9 +163,15 @@ def test_the_page_switch_is_off_by_default_and_in_no_profile(name):
         assert getattr(Settings(_env_file=None, rc3_quality_profile=profile), name) is False
 
 
-def test_no_project_is_opted_in_by_default():
-    assert Settings.model_fields["rc3_step3_records_projects_csv"].default == ""
-    assert Settings(_env_file=None).rc3_step3_records_projects == frozenset()
+def test_every_project_is_opted_in_by_default_but_the_frozen_one():
+    from app.core import rc3_step3_access as access
+
+    defaults = Settings(_env_file=None, rc3_step3_foundation_enabled=True, rc3_step3_records_enabled=True)
+    assert Settings.model_fields["rc3_step3_records_projects_csv"].default == access.EVERY_PROJECT == "*"
+    assert access.opted_in("any_project", defaults) and not access.opted_in("IvPqLgt2BOLTYtxQHMAu", defaults)
+    named = Settings(_env_file=None, rc3_step3_records_projects_csv="a", rc3_step3_foundation_enabled=True,
+                     rc3_step3_records_enabled=True)
+    assert access.opted_in("a", named) and not access.opted_in("b", named)
     assert Settings(_env_file=None, rc3_step3_records_projects_csv=" a, ,b ").rc3_step3_records_projects == {"a", "b"}
 
 
@@ -182,7 +193,8 @@ def test_every_route_is_not_found_while_a_switch_is_off(on, monkeypatch, which):
     monkeypatch.setattr(get_settings(), which, False)
     calls = [route.list_records(PROJECT_ID, OWNER_USER), route.read_record(PROJECT_ID, KEY, OWNER_USER),
              route.change_record(change_body(db, design("shared.build", "큰 키")), OWNER_USER),
-             route.approve_record(approve_body(), OWNER_USER, REF), route.answer_question(answer_body(), OWNER_USER, REF)]
+             route.approve_record(approve_body(), OWNER_USER, REF), route.answer_question(answer_body(), OWNER_USER, REF),
+             route.start_records(route.Step3StartRequest(project_id=PROJECT_ID), OWNER_USER)]  # first records (CD-79)
     for call in calls:
         assert status_of(call) == (404, "step3_records_disabled")
     assert db.docs == before
@@ -195,7 +207,12 @@ def test_the_routes_are_mounted_behind_the_rc3_gate():
     paths = {(r.path, tuple(sorted(r.methods))) for r in route.router.routes}
     assert paths == {("/rc3-step3-records", ("GET",)), ("/rc3-step3-records/record", ("GET",)),
                      ("/rc3-step3-records/change", ("POST",)), ("/rc3-step3-records/approve", ("POST",)),
-                     ("/rc3-step3-records/answer", ("POST",))}
+                     ("/rc3-step3-records/answer", ("POST",)), ("/rc3-step3-records/cast", ("GET",)),
+                     ("/rc3-step3-records/start", ("POST",)),  # first records (CD-79)
+                     # owner decision 2026-12-19
+                     ("/rc3-step3-records/use", ("POST",)), ("/rc3-step3-records/carry", ("GET",)),
+                     ("/rc3-step3-records/carry", ("POST",)), ("/rc3-step3-records/fill", ("POST",)),
+                     ("/rc3-step3-records/guesses", ("POST",))}
 
 
 # --- Question C and who may ---------------------------------------------------------------------------------------
@@ -289,7 +306,8 @@ def test_the_list_is_each_record_as_it_stands_with_what_is_approved_and_what_wai
     db.change(suggest("states.st_adult.hairColour", "검은 머리"), design("states.st_adult.build", "마른 체형"))
     listed = run(route.list_records(PROJECT_ID, OWNER_USER))
     assert listed["more"] is False and listed["questions"] == []
-    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False}
+    assert listed["available"] == {"read": True, "change": True, "approve": False, "answer": False,
+                                   "start": True}  # FRR-5: the owner, a writer and an approver
     (record,) = listed["records"]
     history = db.history()
     assert record == {"recordKey": KEY, "readable": True, "changeable": True, "content": versions.current(history),
@@ -545,13 +563,13 @@ def test_a_caller_without_the_internal_secret_decides_nothing(decides, given):
 def test_with_no_key_configured_nothing_is_approved_and_the_page_is_not_offered_it(decides, monkeypatch):
     db = decides
     db.create()
-    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True}
+    assert route.available() == {"read": True, "change": True, "approve": True, "answer": True, "start": False}
     # review L1: a key that is set but too short makes no reference either, so the page is not offered decisions
     monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "k" * 31)
-    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False, "start": False}
     assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
     monkeypatch.setattr(get_settings(), "rc3_step3_session_ref_key", "")
-    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False}
+    assert route.available() == {"read": True, "change": True, "approve": False, "answer": False, "start": False}
     before = copy.deepcopy(db.docs)
     assert status_of(route.approve_record(waiting_approval(db), OWNER_USER, proxied())) == (409, "session_ref")
     assert db.docs == before
@@ -742,13 +760,15 @@ def test_the_store_is_made_once_on_the_servers_client(monkeypatch):
 
 
 def test_nothing_here_builds_a_request_for_a_model_or_a_picture():
+    """The fill (owner decision 2026-12-19) is checked, counted and queued here; its call is the worker's."""
     import ast
     from pathlib import Path
 
     source = Path(route.__file__).read_text(encoding="utf-8")
     imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
     assert imported <= {"__future__", "typing", "fastapi", "pydantic", "app.api.deps", "app.api.rc3_access",
-                        "app.api.rc3_session_ref", "app.config", "app.core", "app.services", "app.services.firestore"}
+                        "app.api.rc3_session_ref", "app.api.rc3_spend", "app.config", "app.core", "app.services",
+                        "app.services.firestore", "app.workers.tasks"}
     assert "rc3_step3_import" not in source and "rc3_step3_store_plan" not in source
     for word in ("prompt", "gemini", "openai", "image_request", "ledger"):
         assert word not in source.lower()
@@ -900,7 +920,8 @@ def test_the_k2_request_shapes_and_their_limits():
         "answer": {"enum": ["same", "new", "not_same"]}, "record_key": {"pattern": rk, "default": None},
         "states": {"default": None}, "ids": {"maxItems": 100, "default": None}, "name": {"default": None}}
     assert _constraints(route.Step3AnswerRequest) == {
-        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {}}
+        "project_id": {}, "request_id": {"pattern": rid}, "question_ids": {"minItems": 1, "maxItems": 100}, "reply": {},
+        "run_id": {"pattern": route._RUN_ID, "default": None}}  # CD-103: the page's run
 
 
 # --- after the rebuild on Store A (eb096c1b, CD-27) ------------------------------------------------------------------
@@ -925,15 +946,12 @@ def test_the_store_is_built_with_the_servers_approver_configuration_and_never_gi
     assert len(built) == 1 and [k.arg for k in built[0].keywords] == [] and len(built[0].args) == 1
 
 
-@pytest.mark.parametrize(("project", "code"), [(None, "no_project"), ({"seriesId": "s1"}, "series_gate_closed")])
+@pytest.mark.parametrize(("project", "code"), [(None, "no_project")])
 def test_a_read_the_projects_scope_does_not_allow_is_refused_and_never_a_server_error(on, project, code):
     db = on
     db.create()
     place = SC.project_root(PROJECT_ID)
-    if project is None:
-        db.docs.pop(place, None)
-    else:
-        db.docs[place] = project
+    db.docs.pop(place, None)
     status, got = status_of(route.list_records(PROJECT_ID, OWNER_USER))
     assert (status, got) == (409, code)
     assert status_of(route.read_record(PROJECT_ID, KEY, OWNER_USER))[0] == 409

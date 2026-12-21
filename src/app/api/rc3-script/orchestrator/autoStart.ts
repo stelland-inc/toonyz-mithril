@@ -29,9 +29,14 @@ export function submitError(
   balanceUsd?: number | null;
   estimateUsd?: number;
   committedUsd?: number;
+  step3?: unknown;
+  notReady?: unknown;
+  review?: unknown;
+  readiness?: unknown;
 } {
   if (detail && typeof detail === "object") {
-    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd } = detail as Record<string, unknown>;
+    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd, step3, notReady, review, readiness } =
+      detail as Record<string, unknown>;
     return {
       error: typeof message === "string" && message ? message : fallback,
       ...(typeof code === "string" ? { code } : {}),
@@ -43,6 +48,13 @@ export function submitError(
       ...(typeof estimateUsd === "number" ? { estimateUsd } : {}),
       // What the account's unfinished jobs still hold against the balance (#1053 step 16).
       ...(typeof committedUsd === "number" ? { committedUsd } : {}),
+      // `step3_not_ready` (E-04b): the characters the approval check found not approved yet.
+      ...(step3 && typeof step3 === "object" ? { step3 } : {}),
+      // `storyboard_not_approved` (#1120) lists the shots that block and the reasons to look at.
+      ...(Array.isArray(notReady) ? { notReady } : {}),
+      ...(Array.isArray(review) ? { review } : {}),
+      // `readiness_changed`: which shots can be drawn now, and their price, to confirm again.
+      ...(readiness && typeof readiness === "object" ? { readiness } : {}),
     };
   }
   return { error: typeof detail === "string" && detail ? detail : fallback };

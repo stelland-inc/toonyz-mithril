@@ -16,17 +16,34 @@
  *   whatever else waits goes on as the next pending version. A version is approved with its record's own part, or after
  *   it (`RECORD_FIRST`; found by the browser check against the real planner);
  * - an answer settles the question of one ID: `same` attaches it (a new version where none was named), `new` makes a
- *   person, `not_same` takes that person off the question and the question stays.
+ *   person, `not_same` takes that person off the question and the question stays. As the Store does, the question is
+ *   found by all of its IDs (`questionIds`), and the reply names the one ID it is about (FR-F1, first records);
+ * - first records (`start`, CD-79): the records and questions a test gives (`toStart`) are made, once; a second start
+ *   makes nothing new.
  */
 
 import type {
+  Step3CastScene,
   Step3Fact,
+  Step3CarryOffer,
+  Step3Fill,
   Step3PageRecord,
   Step3Question,
   Step3Record,
+  Step3StartResult,
   Step3State,
   Step3Text,
 } from './step3RecordsApi';
+
+const NOTHING_LEFT: Step3StartResult['answer']['notWritten'] = {
+  records: 0,
+  links: 0,
+  linksRefused: 0,
+  questions: 0,
+  places: 0,
+  otherKind: 0,
+  unmatched: 0,
+};
 
 export interface FakeApproval {
   recordKey: string;
@@ -118,6 +135,24 @@ export class FakeStep3Store {
   readonly newerRules = new Set<string>();
   /** Writes refused with 403 `not_a_writer` (the server's writers list, K-2). */
   notAWriter = false;
+  /** S3-207: what `GET /cast` answers, as the route builds it from the run's script (a refusal when set). */
+  castScenes: Step3CastScene[] = [];
+  castRefusal: { status: number; code: string } | null = null;
+  /** First records (CD-79): what `POST /start` makes, and the questions it leaves; a refusal when set. */
+  toStart: { records: Step3Record[]; questions: Step3Question[] } = { records: [], questions: [] };
+  startRefusal: { status: number; code: string } | null = null;
+  /** FRR-5: what the list says of the start (`available.start`); FRR-2: what the next start leaves not written. */
+  startAllowed = true;
+  startLeaves: Step3StartResult['answer']['notWritten'] = { ...NOTHING_LEFT };
+  /** CC-5: approvals refused with 409 `not_ready` (the server's outfit switch: a version that needs information). */
+  refuseNotReady = false;
+  /** CC-5: the keys the server gave the outfits the page added, in order. */
+  readonly outfitKeys: string[] = [];
+  /** Owner decisions 2026-12-19: which version each script ID uses, the fill (and its guesses), and the carry offers. */
+  uses: Record<string, Record<string, string[]>> | undefined;
+  fill: Step3Fill | null = null;
+  carried: Record<string, { title?: string | null; episodeNumber?: number | null }> = {};
+  carryOffers: Step3CarryOffer[] = [];
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -158,7 +193,8 @@ export class FakeStep3Store {
       records: [...this.records.keys()].sort().map((k) => this.pageRecord(k)),
       more: false,
       questions: clone(this.questions),
-      available: { read: true, change: true, approve: this.phase5, answer: this.phase3 },
+      ...(this.uses ? { uses: clone(this.uses), fill: clone(this.fill), carried: clone(this.carried) } : {}),
+      available: { read: true, change: true, approve: this.phase5, answer: this.phase3, start: this.startAllowed },
     };
   }
 
@@ -174,6 +210,12 @@ export class FakeStep3Store {
       if (!url.pathname.startsWith('/api/rc3-step3-records')) throw new Refusal(404, 'unknown');
       const action = url.pathname.replace('/api/rc3-step3-records', '').replace(/^\//, '');
       if (method === 'GET' && action === '') return reply(200, this.list());
+      if (method === 'GET' && action === 'cast') {
+        if (!url.searchParams.get('runId')) throw new Refusal(404, 'run_unknown');
+        if (this.castRefusal) throw new Refusal(this.castRefusal.status, this.castRefusal.code);
+        return reply(200, { scenes: clone(this.castScenes) });
+      }
+      if (method === 'GET' && action === 'carry') return reply(200, { offers: clone(this.carryOffers) });
       if (method !== 'POST') throw new Refusal(404, 'unknown');
       if (this.notAWriter) throw new Refusal(403, 'not_a_writer');
       const repeated = body?.requestId && this.done.get(body.requestId);
@@ -182,6 +224,16 @@ export class FakeStep3Store {
       if (action === 'change') out = this.change(body);
       else if (action === 'approve') out = this.approve(body);
       else if (action === 'answer') out = this.answer(body);
+      else if (action === 'start') out = this.start();
+      else if (action === 'use') out = this.use(body);
+      else if (action === 'guesses') out = this.takeGuesses(body);
+      else if (action === 'carry') {
+        this.carryOffers = [];
+        out = { carried: {}, notWritten: {} };
+      } else if (action === 'fill') {
+        this.fill = { fillId: 'f1', status: 'done', startedAt: AT, error: null, stated: 0, guessed: 0, guesses: {} };
+        out = { outcome: 'started', fillId: 'f1', people: this.records.size };
+      }
       else throw new Refusal(404, 'unknown');
       if (body?.requestId) this.done.set(body.requestId, out);
       return reply(200, out);
@@ -203,7 +255,27 @@ export class FakeStep3Store {
     const held = this.held(body.recordKey, body.decisions);
     const content = clone(held.content);
     const touched = new Set<string>();
-    for (const op of body.ops) touched.add(this.apply(content, op));
+    for (const op of body.ops) {
+      if (op.op === 'addState') {
+        // CC-5: as the route does it: the server names the outfit, and its outfit words are the owner's design.
+        const key = `out_fake${this.outfitKeys.length + 1}`;
+        this.outfitKeys.push(key);
+        content.states = [
+          ...(content.states ?? []),
+          { stateKey: key, kind: 'outfit', label: op.label as Step3Text, ageCategory: null, modifies: String(op.modifies), appearance: {}, appliesTo: 'ids', sheet: null },
+        ];
+        const made = content.states[content.states.length - 1];
+        made.kind = op.kind as Step3State['kind'];
+        for (const [field, text] of Object.entries((op.look ?? {}) as Record<string, Step3Text>)) {
+          const list = field === 'marks' || field === 'accessories';
+          touched.add(this.apply(content, { op: 'design', where: `states.${key}.${field}${list ? '[+]' : ''}`, text }));
+        }
+        if (op.outfit) touched.add(this.apply(content, { op: 'design', where: `states.${key}.outfit`, text: op.outfit }));
+        touched.add(`state_${key}`);
+        continue;
+      }
+      touched.add(this.apply(content, op));
+    }
     held.content = content;
     if (held.pendingVersion === null) held.pendingVersion = held.lastVersion = held.lastVersion + 1;
     touched.forEach((part) => held.waiting.add(part));
@@ -282,8 +354,32 @@ export class FakeStep3Store {
     return part;
   }
 
+  /** The version this episode uses: every script ID of the person goes to it, as the route does for one age. */
+  private use(body: { recordKey: string; stateKey: string }) {
+    const held = this.records.get(body.recordKey);
+    if (!held?.content.states?.some((s) => s.stateKey === body.stateKey)) throw new Refusal(409, 'unknown');
+    const ids = Object.values(this.uses?.[body.recordKey] ?? {}).flat();
+    this.uses = { ...this.uses, [body.recordKey]: { [body.stateKey]: ids } };
+    return { outcome: 'written' };
+  }
+
+  private takeGuesses(body: { recordKey?: string; stateKey?: string }) {
+    for (const [key, states] of Object.entries(this.fill?.guesses ?? {})) {
+      if (body.recordKey && body.recordKey !== key) continue;
+      const held = this.records.get(key)!;
+      for (const [stateKey, fields] of Object.entries(states)) {
+        const look = held.content.states!.find((s) => s.stateKey === stateKey)!.appearance as Record<string, unknown>;
+        fields.forEach((field) => (look[field] = fact('suggested', { en: `guessed ${field}` }, { by: 'model:proposal' })));
+        delete states[stateKey];
+      }
+      held.decisions += 1;
+    }
+    return { outcome: 'written' };
+  }
+
   private approve(body: { recordKey: string; decisions: number; version: number; named: string[] }) {
     if (!this.phase5) throw new Refusal(409, 'not_available_yet');
+    if (this.refuseNotReady) throw new Refusal(409, 'not_ready');
     const held = this.held(body.recordKey, body.decisions);
     if (held.pendingVersion === null || body.version !== held.pendingVersion) throw new Refusal(409, 'not_pending');
     if (body.named.length === 0 || body.named.some((p) => !held.waiting.has(p))) throw new Refusal(409, 'not_waiting');
@@ -302,11 +398,34 @@ export class FakeStep3Store {
     return { outcome: 'written', answer: { version, decisions: held.decisions } };
   }
 
-  private answer(body: { questionIds: string[]; reply: { answer: string; recordKey?: string; states?: Record<string, string | null>; name?: Step3Text } }) {
+  private start() {
+    if (this.startRefusal) throw new Refusal(this.startRefusal.status, this.startRefusal.code);
+    const made = this.toStart.records.filter((r) => !this.records.has(r.recordKey));
+    made.forEach((r) => this.add(r));
+    if (made.length > 0) this.questions = clone(this.toStart.questions);
+    // PLR-5: a test may leave the counts out (a server of another version); the page reads that as none
+    const notWritten = this.startLeaves === undefined ? undefined : { ...this.startLeaves };
+    this.startLeaves = { ...NOTHING_LEFT };
+    const partial = Object.values(notWritten ?? {}).some((n) => (n as number) > 0);
+    const counts = notWritten ? { notWritten } : {};
+    return {
+      outcome: partial ? 'partial' : made.length > 0 ? 'written' : 'nothing_new',
+      answer: { made: made.length, attached: 0, linked: 0, questions: this.questions.length, filled: 0, ...counts },
+    };
+  }
+
+  private answer(body: {
+    questionIds: string[];
+    reply: { answer: string; recordKey?: string; states?: Record<string, string | null>; ids?: string[]; name?: Step3Text };
+  }) {
     if (!this.phase3) throw new Refusal(409, 'not_available_yet');
-    const [id] = body.questionIds;
-    const question = this.questions.find((q) => q.ids.some((i) => i.id === id));
-    if (!question || body.questionIds.length !== 1) throw new Refusal(409, 'ids');
+    // The Store's rule: a question is found by exactly its IDs, and the reply names the ones it is about.
+    const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+    const question = this.questions.find((q) => same(q.ids.map((i) => i.id), body.questionIds ?? []));
+    if (!question) throw new Refusal(409, 'question_gone');
+    const about = body.reply.answer === 'same' ? Object.keys(body.reply.states ?? {}) : body.reply.ids ?? body.questionIds;
+    if (about.length !== 1 || !question.ids.some((i) => i.id === about[0])) throw new Refusal(409, 'ids');
+    const [id] = about;
     const asked = question.ids.find((i) => i.id === id)!;
     const { reply } = body;
     const drop = () => {

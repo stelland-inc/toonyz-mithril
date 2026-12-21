@@ -73,3 +73,17 @@ describe("PUT /api/rc3-identity/record", () => {
     });
   });
 });
+
+describe("GET /api/rc3-identity (CC-12)", () => {
+  it.each([
+    ["with a run", "?projectId=p1&runId=run00001", "project_id=p1&run_id=run00001"],
+    ["without one", "?projectId=p1", "project_id=p1"],
+  ])("forwards the page's run %s", async (_name, query, sent) => {
+    vi.stubGlobal("fetch", backend);
+    backend.mockResolvedValue(new Response(JSON.stringify({ rows: [], records: {}, findings: [] }), { status: 200 }));
+    const { GET } = await import("./route");
+    const response = await GET(new NextRequest(`http://localhost/api/rc3-identity${query}`));
+    expect(response.status).toBe(200);
+    expect(String(backend.mock.calls[0][0])).toMatch(new RegExp(`/api/v1/rc3-identity\\?${sent}$`));
+  });
+});

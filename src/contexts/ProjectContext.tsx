@@ -9,7 +9,7 @@ interface ProjectContextProps {
   clearCurrentProject: () => void;
 }
 
-const projectContext = createContext<ProjectContextProps | undefined>(undefined);
+export const projectContext = createContext<ProjectContextProps | undefined>(undefined);
 
 interface ProjectProviderProps {
   children: ReactNode;

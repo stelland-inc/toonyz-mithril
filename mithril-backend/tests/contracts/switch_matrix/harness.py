@@ -81,8 +81,13 @@ def build_settings(values: dict[str, Any]) -> Settings:
     """``Settings`` exactly as the stack would build them from ``values`` (explicit, so the profile fills the rest).
 
     Review M-2: only ``values`` count. Neither the OS environment nor an env file is read, so an exported
-    ``RC3_*`` or ``VIDEOS_BUCKET`` in the shell running the tests cannot change the baseline."""
-    return _Hermetic(**values)
+    ``RC3_*`` or ``VIDEOS_BUCKET`` in the shell running the tests cannot change the baseline.
+
+    12-17: pictures draw with OpenAI by default whenever an OpenAI key is set, and every key here is set (``FAKE_KEY``).
+    The recorded requests are Gemini's, so the matrix draws with Gemini unless ``values`` says otherwise; OpenAI's
+    request is checked in tests/test_openai_image_provider_1217.py. The same for text and vision (12-17 migration):
+    every routed task stays on Gemini (``ai_default_provider``) unless ``values`` says otherwise."""
+    return _Hermetic(**{"image_draw_provider": "gemini", "ai_default_provider": "gemini", **values})
 
 
 class _Hermetic(Settings):
@@ -131,7 +136,28 @@ def _settings_objects() -> list[Settings]:
 # --- canonical text -------------------------------------------------------------------------------------------------
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
 def _digest_bytes(data: bytes) -> str:
+    """``sha256:<hex>`` of the bytes; a PNG as ``png:<hex>`` of its decoded pixels (mode, size, pixel bytes).
+
+    L5-15 (2026-12-16): the stages re-encode pictures before they send them, and two zlib builds (the 3.12 venv's
+    1.2.12, the 3.11 image's 1.3.1) compress the same pixels to other bytes; a PNG encoded at another compression level
+    broke 27 matrix tests while every pixel was the same. PNG is lossless, so the pixels are what was sent: any change
+    of the picture still changes the digest. JPEG stays by its bytes: it is lossy, so another encoder changes the
+    pixels too, and decoding would hide nothing it can tell apart. Bytes that only start like a PNG stay by their
+    bytes."""
+    if data[:8] == PNG_SIGNATURE:
+        from PIL import Image, UnidentifiedImageError
+
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.load()
+                return "png:" + hashlib.sha256(
+                    f"{image.mode}|{image.size[0]}x{image.size[1]}|".encode() + image.tobytes()).hexdigest()
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+            pass  # a fake's stand-in that only starts like a PNG: by its bytes
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
@@ -362,6 +388,10 @@ class FakeRuns:
 
     async def upsert_clip(self, project_id, run_id, direction_id, storyboard_id, plan_id, shot_id, fields) -> None:
         self.clips.setdefault(shot_id, {"shotId": shot_id, "order": 0}).update(fields)
+
+    async def get_project(self, project_id: str) -> Any:
+        # #1122: ``call_stage`` reads the project's ``outputLanguage``; the golden was recorded on a Korean project.
+        return {}
 
     def __getattr__(self, name: str) -> Any:
         async def unknown(*a: Any, **k: Any) -> Any:

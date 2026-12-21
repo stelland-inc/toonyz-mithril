@@ -15,7 +15,7 @@ const MIN_REASON_CHARS = 5;
 export interface ReviewContinueProps {
   kind: "direction" | "storyboard" | "video";
   status: string;
-  /** Deterministic check errors on the document; any of them makes it not continuable. */
+  /** Check errors that make it not continuable (for a direction, those an approval cannot clear with a reason). */
   checkErrorCount: number;
   /** True when the document holds a result (direction, storyboard, or plan + generation). */
   hasResult: boolean;
@@ -106,6 +106,9 @@ export function ReviewContinue(props: ReviewContinueProps) {
   return (
     <div className="space-y-3 rounded-2xl border border-status-draft/30 bg-status-draft/[0.08] p-4" data-testid={props.testId}>
       <p className="text-small leading-relaxed text-status-draft">{t("rc3_review_continue_hint")}</p>
+      {props.kind === "storyboard" && (
+        <p className="text-xs text-ink-muted" data-testid={`${props.testId}-no-pictures`}>{t("rc3_review_storyboard_no_pictures")}</p>
+      )}
       {!open ? (
         <Button variant="secondary" size="sm" onClick={() => setOpen(true)} data-testid={`${props.testId}-open`}>
           {t("rc3_review_continue")}

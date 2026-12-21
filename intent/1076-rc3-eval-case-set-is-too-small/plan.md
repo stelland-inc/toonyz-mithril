@@ -211,7 +211,8 @@ without context (S6).
     - Creates `eval-<case_id>-prev` (a project owned by the eval admin) with `rc3EndState` and the ledger facts, and
       `eval-<case_id>-series` with the masters, from `raw/`.
     - Sets the case project's `predecessorId` and `seriesId` to them; never writes an episode order.
-    - Records the context digest in `projects.json`; rewrites only when it changes.
+    - Records the context digest in the case project's `rc3Eval` map (`rc3Eval.context_digest`, by field path, like
+      the priming state since #1086 S4; `projects.json` is retired); rewrites only when it changes.
 
     Done when: a later-chapter case runs on sandbox with the switches on, and its 01 request's context equals
     `inputs.json`.

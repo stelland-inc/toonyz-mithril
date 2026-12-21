@@ -70,6 +70,10 @@ def timeline(
 
     ``timings`` is parallel to ``shot_ids``: each clip's ``dialogueTiming`` ({beatId, startSec,
     endSec} in source seconds). A line is placed by its visible part after trim and rate.
+
+    A shot can be in the cut more than once (a split clip, a copy). A line that a split cuts in two
+    and that plays on without a gap (the second entry starts in the export and in the source where
+    the first ended) is one placement, not two truncated ones. A copy places its lines again.
     """
     cursor = 0.0
     clips: list[dict[str, Any]] = []
@@ -77,6 +81,8 @@ def timeline(
     audio_frames: dict[str, int] = {}
     media_frames: dict[str, int] = {}
     placements: list[Placement] = []
+    # The last placed line: (beat, shot, its visible end in source seconds, its start frame).
+    last: tuple[str, str, float, int] | None = None
     for shot_id, clip, lines in zip(shot_ids, cut_clips, timings, strict=True):
         start, end = clamp_trim(clip.trim_in, clip.trim_out, clip.source_duration)
         rate = clamp_rate(clip.playback_rate)
@@ -102,9 +108,19 @@ def timeline(
                 continue  # trimmed away entirely: the beat is missing from the export
             full = _f(at(float(line_end))) - _f(at(float(line_start)))
             a, b = _f(at(visible_start)), _f(at(visible_end))
-            dialogue.append({"beat_id": beat_id, "start_frame": a, "end_frame": b})
             audio_frames[beat_id] = full
-            placements.append(Placement(beat_id, shot_id, a / FPS, b / FPS, full, b - a < full))
+            if (
+                last is not None and dialogue and last[0] == beat_id and last[1] == shot_id
+                and abs(last[2] - visible_start) < 1e-6 and abs(dialogue[-1]["end_frame"] - a) <= 1
+            ):
+                # The rest of the line, right after its first part: one placement.
+                a = last[3]
+                dialogue[-1]["end_frame"] = b
+                placements[-1] = Placement(beat_id, shot_id, a / FPS, b / FPS, full, b - a < full)
+            else:
+                dialogue.append({"beat_id": beat_id, "start_frame": a, "end_frame": b})
+                placements.append(Placement(beat_id, shot_id, a / FPS, b / FPS, full, b - a < full))
+            last = (beat_id, shot_id, visible_end, a)
         cursor += out_sec
     t = {"script_hash": script_hash, "clips": clips, "dialogue": dialogue, "overlays": []}
     return t, audio_frames, media_frames, placements

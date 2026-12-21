@@ -71,6 +71,14 @@ describe('ReviewContinue (batch 1: review is advisory)', () => {
     }
   });
 
+  it('says that continuing a storyboard draws no pictures', () => {
+    show({ kind: 'storyboard' });
+    expect(screen.getByTestId('plan-review-no-pictures').textContent).toBe(t('rc3_review_storyboard_no_pictures'));
+    cleanup();
+    show();
+    expect(screen.queryByTestId('plan-review-no-pictures')).toBeNull();
+  });
+
   it('asks for a reason, then sends it with the document ids', async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ status: 'ready' }) });
     show();

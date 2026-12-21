@@ -9,13 +9,15 @@ from app.core import rc3_env_config as env
 
 STREAM_C = ("rc4_hidden_face_rules_enabled", "rc4_rc3_reference_roles_enabled", "rc4_clip_keyframe_refs_enabled",
             "rc4_request_record_enabled", "rc4_video_request_keyframes_enabled", "rc4_approved_room_text_enabled",
-            "rc4_render_pins_enabled")
+            "rc4_render_pins_enabled", "rc4_approved_look_text_enabled", "rc4_sheet_from_record_enabled")
 
 
 def test_the_four_switches_are_recorded():
     assert set(STREAM_C) <= set(env.EXTRA_KEYS)
     assert set(STREAM_C) <= set(env.recorded_keys(Settings()))
-    assert not [k for k in env.recorded_keys(Settings()) if k.startswith("rc4_") and k not in STREAM_C]
+    # #1078 S3: the script step's source-check rules are recorded too, so a local eval run can read them off a run.
+    others = {"rc4_adaptation_rules_enabled"}
+    assert not [k for k in env.recorded_keys(Settings()) if k.startswith("rc4_") and k not in {*STREAM_C, *others}]
 
 
 def test_a_draw_with_one_switch_on_differs_from_its_stage_record_by_that_switch():

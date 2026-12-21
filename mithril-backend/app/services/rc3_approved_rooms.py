@@ -30,6 +30,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_approved_room_text as room_text
+from app.core.rc3_step3_access import EVERY_PROJECT
 from app.services import rc4_room_background
 
 logger = logging.getLogger(__name__)
@@ -44,11 +45,12 @@ PRODUCTION = True
 
 
 def opted_in(project_id: Any) -> bool:
-    """Question C at the call site: a well-formed project ID on the server's opt-in list, never the frozen one."""
+    """Question C at the call site: a well-formed project ID on the server's opt-in list (or any, when the list is
+    ``*``, as for the Step 3 cards: ``rc3_step3_access``), never the frozen one."""
     if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id) or project_id in FROZEN_PROJECTS:
         return False
     listed = {p.strip() for p in str(get_settings().rc4_room_records_projects or "").split(",")}
-    return project_id in listed
+    return EVERY_PROJECT in listed or project_id in listed
 
 
 async def room_key_for(project_id: str, background: dict[str, Any]) -> Any:

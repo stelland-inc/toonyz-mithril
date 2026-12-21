@@ -12,6 +12,7 @@ gender is unknown). Gender: glossary first, then a deterministic cue match on th
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,6 +24,30 @@ _VOICES_PATH = Path(__file__).with_name("rc3_voices.json")
 
 FEMALE_CUES = ("여성", "여자", "소녀", "아가씨", "영애", "공주", "황후", "여왕", "할머니")
 MALE_CUES = ("남성", "남자", "소년", "왕자", "공자", "도련님", "할아버지")
+
+# #1122 D8: English descriptions have no Korean cue, so these are read when the text has none and is written in English
+# ("나린 is a young woman": the name is Korean, the sentence is not). Whole words, so "man" is not found in "woman" or "manager". ``he`` and ``she`` are
+# read beside the words that say what somebody is; ``his``, ``him`` and ``her`` speak of somebody else as often, so they count
+# only when nothing else does. src/lib/rc3/voices.ts holds the same.
+_HANGUL = re.compile("[가-힣]")
+_EN = re.IGNORECASE | re.ASCII
+_FEMALE_WORDS = re.compile(
+    r"\b(?:woman|women|female|girl|schoolgirl|lady|queen|empress|princess|duchess|countess|baroness|mother|mom|mum|mommy|"
+    r"mama|grandmother|grandma|granny|wife|widow|daughter|sister|aunt|auntie|niece|bride|girlfriend|waitress|actress|"
+    r"heroine|witch|goddess|she)\b", _EN
+)
+_MALE_WORDS = re.compile(
+    r"\b(?:man|men|male|boy|schoolboy|gentleman|king|emperor|prince|duke|baron|father|dad|daddy|papa|grandfather|grandpa|"
+    r"husband|widower|son|brother|uncle|nephew|groom|boyfriend|waiter|he)\b", _EN
+)
+_HER = re.compile(r"\b(?:her|hers)\b", _EN)
+_HIS = re.compile(r"\b(?:him|his)\b", _EN)
+# Whose, not who: "the king's daughter", "the daughter of the king" ("she's" is "she is").
+_OWNER = re.compile(r"(?<![A-Za-z])(?!(?:he|she|it|who|that)['\u2019]s)[A-Za-z\u3131-\ud7a3.-]{1,40}['\u2019]s(?![A-Za-z])", _EN)
+_OF_WHOM = re.compile(
+    r"\b(daughter|son|wife|widow|husband|mother|father|sister|brother|niece|nephew|aunt|uncle|grandmother|grandfather|friend|"
+    r"servant|maid|guard|secretary|student|teacher)\s+of\s+(?:the|a|an|his|her|their|my|our)\s+[A-Za-z-]+", _EN
+)
 
 
 @lru_cache(maxsize=1)
@@ -50,13 +75,36 @@ def character_voices(gender: str | None = None) -> list[dict]:
 
 
 def description_gender(text: str | None) -> str | None:
-    """``female`` / ``male`` when exactly one side's cue appears in ``text``; else None."""
+    """``female`` / ``male`` when exactly one side's cue appears in ``text``; else None. The Korean cues, and where the
+    text has none of them, the English words."""
     body = text or ""
-    female = any(cue in body for cue in FEMALE_CUES)
-    male = any(cue in body for cue in MALE_CUES)
+    female, male = korean_sides(body)
+    if not female and not male and _in_english(body):
+        female, male = english_sides(body)
     if female == male:
         return None
     return "female" if female else "male"
+
+
+def _in_english(text: str) -> bool:
+    """More English words than Korean ones: an English sentence with Korean names, never a Korean one with a gloss."""
+    return len(re.findall(r"[A-Za-z]+", text)) > len(re.findall(r"[가-힣]+", text))
+
+
+def korean_sides(text: str) -> tuple[bool, bool]:
+    """``(female, male)``: which sides' Korean cues the text holds."""
+    if not _HANGUL.search(text):
+        return False, False
+    return any(cue in text for cue in FEMALE_CUES), any(cue in text for cue in MALE_CUES)
+
+
+def english_sides(text: str) -> tuple[bool, bool]:
+    """``(female, male)``: which sides' English words the text says of somebody, not of whom they belong to."""
+    said = _OF_WHOM.sub(r"\1", _OWNER.sub(" ", text))
+    female, male = bool(_FEMALE_WORDS.search(said)), bool(_MALE_WORDS.search(said))
+    if not female and not male:
+        female, male = bool(_HER.search(said)), bool(_HIS.search(said))
+    return female, male
 
 
 ELEVENLABS_VOICE_URL = "https://api.elevenlabs.io/v1/voices/{voice_id}"

@@ -29,8 +29,70 @@ os.environ.setdefault("NO_GCE_CHECK", "true")
 # ``VERTEX_SERVICE_ACCOUNT_JSON``) are used over HTTP, which the guard refuses. Child processes a test starts do not
 # get these settings or the guard.
 os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"] = ""
+# 12-17: pictures default to OpenAI whenever an OpenAI key is set ("auto"), and ``mithril-backend/.env`` may hold one.
+# Tests draw with the Gemini stand-ins they patch, never with OpenAI; a test that needs OpenAI patches the settings.
+os.environ["IMAGE_DRAW_PROVIDER"] = "gemini"
+# 12-17 (OpenAI migration): every routed AI task (``app.core.model_routing``) defaults to OpenAI under "auto" whenever an
+# OpenAI key is set. Tests answer with Gemini stand-ins, never OpenAI; a test that routes to OpenAI patches the settings.
+os.environ["AI_DEFAULT_PROVIDER"] = "gemini"
 os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
 os.environ["CLOUDSDK_CONFIG"] = os.path.join(tempfile.gettempdir(), f"mithril-tests-without-gcloud-login-{os.getpid()}")
+
+
+class MemoryStartClaims:
+    """In-memory start claims (rc3_running_guard): ``create`` semantics, one winner per key."""
+
+    def __init__(self):
+        self.held: set[str] = set()
+
+    async def claim(self, key: str) -> bool:
+        if key in self.held:
+            return False
+        self.held.add(key)
+        return True
+
+    async def release(self, key: str) -> None:
+        self.held.discard(key)
+
+
+@pytest.fixture(autouse=True)
+def rc3_start_guard_in_memory(monkeypatch):
+    """Handoff P0-2: submit routes look for a running job and take a start claim. Here that never reaches a Firestore
+    client: no job is running and claims live in memory. A test that needs running jobs passes its own finder.
+
+    CI's prompt-guard job has no FastAPI, so the module cannot be imported there; nothing that job runs submits a job."""
+    try:
+        from app.services import rc3_running_guard
+    except ImportError:
+        yield None
+        return
+
+    async def no_running_jobs(project_id, job_type):
+        return []
+
+    claims = MemoryStartClaims()
+    monkeypatch.setattr(rc3_running_guard, "_unfinished_jobs", no_running_jobs)
+    monkeypatch.setattr(rc3_running_guard, "_claims", claims)
+    yield claims
+
+
+@pytest.fixture(autouse=True)
+def rc3_project_language(monkeypatch):
+    """#1122: ``call_stage`` reads the project's ``outputLanguage``. Here every project is Korean unless a test
+    replaces ``rc3_calls.get_rc3_run_service`` itself.
+
+    CI's prompt-guard job installs only pytest, pydantic and jsonschema (``.github/workflows/ci.yml``), so
+    ``rc3_calls`` cannot be imported there; no test that job runs calls a stage, so there is nothing to patch."""
+    try:
+        from app.workers.handlers import rc3_calls
+    except ModuleNotFoundError:
+        return
+
+    class Projects:
+        async def get_project(self, project_id):
+            return {}
+
+    monkeypatch.setattr(rc3_calls, "get_rc3_run_service", lambda: Projects())
 
 
 @pytest.fixture
@@ -490,8 +552,15 @@ def rc3_project_access_allowed(monkeypatch):
     async def allowed(project_id, user):
         asked.append((project_id, getattr(user, "uid", None)))
 
+    async def series_allowed(project_id, user):
+        return None
+
     for name in _RC3_JOB_ROUTE_MODULES:
         monkeypatch.setattr(importlib.import_module(f"app.api.routes.{name}"), "require_project_access", allowed)
+        # Phase 0 P0C-SW-2: the job submit routes check the project's series too; tested in
+        # ``test_p0c_sw2_job_series.py``, which never uses this.
+        monkeypatch.setattr(importlib.import_module(f"app.api.routes.{name}"), "require_series_of_project_access",
+                            series_allowed)
 
     async def may_run(job_id):
         return True

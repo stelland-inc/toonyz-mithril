@@ -166,18 +166,18 @@ async def test_a_blocked_cut_is_kept_but_never_becomes_the_final_video(env, monk
 
 
 @pytest.mark.asyncio
-async def test_a_cut_that_passes_becomes_the_final_video(env, monkeypatch):  # noqa: F811
+async def test_a_cut_that_passes_is_still_not_the_final_video_until_approved(env, monkeypatch):  # noqa: F811
     _wire(env, monkeypatch, volume=-20.0, duration=15.0, target=15.0)
     await handler.process_rc3_cut("cut-1234567890")
     assert env.runs.cut()["manifest"]["verdict"] == "pass"
-    assert len(env.runs.final) == 1
+    assert env.runs.final == []  # #1105 R2
 
 
 @pytest.mark.asyncio
-async def test_without_the_gate_every_cut_is_final_as_before(env):  # noqa: F811
+async def test_without_the_gate_a_cut_does_not_write_the_final_video_either(env):  # noqa: F811
     env.install(make_job([item("SH1"), item("SH2"), item("SH3")]))
     await handler.process_rc3_cut("cut-1234567890")
-    assert "manifest" not in env.runs.cut() and len(env.runs.final) == 1
+    assert "manifest" not in env.runs.cut() and env.runs.final == []
 
 
 # --- accepting a blocked cut -------------------------------------------------------------------
@@ -229,7 +229,7 @@ async def test_the_pd_accepts_a_blocked_cut_with_a_reason(accept):
     runs = accept({"status": "completed", "videoUrl": "https://cdn/cut.mp4",
                    "manifest": {"verdict": "blocked", "blocking": ["DIALOGUE_NOT_AUDIBLE"]}})
     out = await cut_route.accept_rc3_cut("cut-1", REASON, USER)
-    assert out["accepted"] and runs.final == ["https://cdn/cut.mp4"]
+    assert out["accepted"] and runs.final == []  # #1105 R2
     assert runs.writes[0]["manifest"]["override"]["codes"] == ["DIALOGUE_NOT_AUDIBLE"]
     assert runs.writes[0]["manifest"]["override"]["by"] == "u1"
 

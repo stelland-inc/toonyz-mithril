@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone
+from functools import partial
 
 from app.config import get_settings
 from app.core.errors import (
@@ -14,9 +16,19 @@ from app.core.head_crop_guard import check_silhouette_intact
 from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.workers.completion_guard import (
+    cancel_check,
+    complete_job,
+    mark_paid_output,
+    settle_error,
+    skippable_write,
+    upload_with_retry,
+    write_record,
+)
 from app.core.style_scorer import StyleScore, not_measured, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
+from app.providers.image.openai import TEXT_TO_VIDEO, draw_provider, draw_provider_id
 from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
@@ -129,14 +141,21 @@ async def process_prop_design_sheet_generation(
             negative_reference_images, api_key, state_machine, edit_base=edit_base,
         )
 
-        # === CHECKPOINT 3: Before upload ===
-        await check_cancellation(job_id)
+        # === CHECKPOINT 3: Before upload (CD-102: after the paid output, a failed read is not a cancellation) ===
+        await cancel_check(state_machine, lambda: check_cancellation(job_id), job_id=job_id,
+                           cancelled=CancellationRequested)
 
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
 
         # === Stage 3.5: Score style consistency ===
-        style_score = await _stage_score(job, image_bytes, api_key)
+        try:
+            style_score = await _stage_score(job, image_bytes, api_key)
+        except Exception:
+            # CD-102 fix pass (CDR Medium-4): the sheet is drawn, paid for and saved; a scorer that fails (another
+            # model call) is not a reason to lose it. The score is "not measured", as for a job without anchors.
+            logger.warning(f"[PROP-GEN] {job_id} - style scorer failed; the sheet is kept, not measured", exc_info=True)
+            style_score = not_measured("scorer_failed", settings.rc3_qa_calibration_enabled)
 
         # === Phase 4: Auto-correction retry ===
         if not style_score.pass_ and job.style_retry_count < job.max_style_retries:
@@ -145,7 +164,7 @@ async def process_prop_design_sheet_generation(
             await _queue_style_retry(job, corrective_prompt, style_score, api_key)
             logger.info(
                 f"[PROP-GEN] {job_id} - Style retry queued "
-                f"(attempt {job.style_attempt + 1}/{job.max_style_retries}, score={style_score.score:.2f})"
+                f"(attempt {job.style_attempt + 1}/{job.max_style_retries}, score={_score_text(style_score)})"
             )
             return {
                 "job_id": job_id,
@@ -190,7 +209,7 @@ async def process_prop_design_sheet_generation(
         logger.info(f"[PROP-GEN] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         logger.info(f"[PROP-GEN] {job_id} - Image URL: {result['image_url']}")
         logger.info(f"[PROP-GEN] {job_id} - S3 File: {result['s3_file_name']}")
-        logger.info(f"[PROP-GEN] {job_id} - Style score: {style_score.score:.2f} (pass={style_score.pass_})")
+        logger.info(f"[PROP-GEN] {job_id} - Style score: {_score_text(style_score)} (pass={style_score.pass_})")
         return {
             "job_id": job_id,
             "status": "completed",
@@ -211,6 +230,13 @@ async def process_prop_design_sheet_generation(
         logger.exception(f"[PROP-GEN] {job_id} - Unexpected error: {type(e).__name__}: {str(e)}")
         video_error = classify_exception(e)
         return await _handle_error(job, video_error, state_machine, custom_api_key)
+
+
+def _score_text(style_score: StyleScore) -> str:
+    """A style score for a log line. ``None`` means the picture was not measured (audit P2.3, VIS-07: a project with no
+    style profile), which passes but is not a number; formatting it with ``:.2f`` raised after the job had completed
+    (PV-1 finding PV1-D1, 2026-12-06)."""
+    return "not measured" if style_score.score is None else f"{style_score.score:.2f}"
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -351,23 +377,41 @@ async def _stage_generate(
             job, anchor_images, identity_anchor_images, reference_images,
             negative_reference_images, api_key, edit_base=edit_base,
         )
+    # 12-17: the Gemini path draws with OpenAI for the text-to-video flow's sheets; book it under that name
+    if provider_id == "gemini":
+        provider_id = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
+    # CD-102: the paid output exists; from here no failure requeues the job (a retry would pay again).
+    mark_paid_output(state_machine, provider=provider_id, image_bytes=len(image_bytes))
 
     try:
+        from app.services import cost_ledger
         from app.services.credits import get_credit_cost, get_credits_service
-        from app.workers.handlers.rc3_calls import image_call
+        from app.workers.handlers.rc3_calls import image_call, image_ledger
 
         # Audit P2.2 (VIS-24): Gemini draws the sheet with its Pro image model; book that model
         # at its price, not the flat 0.039 of the 2.5 Flash Image entry.
-        _cost = image_call()["costUsd"] if provider_id == "gemini" else get_credit_cost(job.type.value, provider_id)
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id,
-            job_id=job.id, job_type=job.type.value,
-            provider_id=provider_id, cost_usd=_cost,
-        )
+        _drawn = provider_id in ("gemini", "openai")
+        _call = image_call() if _drawn else None
+        _cost = _call["costUsd"] if _call is not None else get_credit_cost(job.type.value, provider_id)
+        # 12-17 (cost ledger): the model and usage of the drawn sheet; a vendor sheet at its flat price.
+        # A fresh key per paid draw (a style retry draws again under the same job and prop: a new charge).
+        _ctx = cost_ledger.CostContext.from_job(job, task="character_sheet_image",
+                                                call_key=f"{getattr(job, 'prop_id', None)}#{uuid.uuid4().hex}")
+        _ledger = (image_ledger(job, provider_id, task="character_sheet_image", call=_call, ctx=_ctx) if _drawn
+                   else cost_ledger.priced_record(_ctx, provider=provider_id, model=None, cost_usd=_cost,
+                                                  estimated=True, task="character_sheet_image",
+                                                  cost_source=cost_ledger.FLAT_ESTIMATE, source="flat_image"))
+        with cost_ledger.ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id=provider_id, cost_usd=_cost,
+            )
     except Exception:
         logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
-    await job_queue_service.update_job(job.id, progress=0.7)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job(job.id, progress=0.7), job_id=job.id,
+                          what="the progress")
     return image_bytes
 
 
@@ -397,6 +441,33 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
     except Exception as e:
         logger.error(f"[PROP-GEN] {job.id} - ✗ WaveSpeed error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+
+
+# 12-17: OpenAI reads the object prompt's "product sheet ... character design sheet style" as a sheet with people in it
+# (both prop sheets of the first OpenAI run showed people beside the object). With OpenAI drawing, an object sheet
+# shows the object alone. The Gemini path is unchanged.
+# Worded as what to show: the first wording (no hands, no bodies, not even someone holding it) was refused by OpenAI's
+# safety system for a sword sheet (moderation_blocked, 12-17).
+OBJECT_ONLY = (
+    "Show only the object itself on a plain background, like a museum catalogue page: no people or characters "
+    "appear anywhere on the sheet."
+)
+
+
+def _draw_task(job: JobDocument) -> str:
+    """12-17: the routed picture task of this sheet (``app.core.model_routing``): a character sheet or a prop sheet."""
+    return "character_sheet_image" if getattr(job, "prop_category", None) == "character" else "prop_image"
+
+
+def _text_to_video(job: JobDocument) -> bool:
+    """Whether the text-to-video flow asked for this sheet: only those sheets may be drawn by OpenAI (12-17)."""
+    return getattr(job, "draw_flow", None) == TEXT_TO_VIDEO
+
+
+def object_only(prompt: str) -> str:
+    """``prompt`` for an object sheet drawn by OpenAI: "character design sheet style" becomes "object design sheet
+    layout", and the object-only line is added."""
+    return f"{prompt.replace('character design sheet style', 'object design sheet layout')} {OBJECT_ONLY}"
 
 
 async def _generate_with_gemini(
@@ -433,6 +504,8 @@ async def _generate_with_gemini(
             correction=job.edit_correction or "",
         )
         prompt_version = ACTIVE_RC3_SHEET_EDIT_PROMPT.version
+    elif job.prop_category != "character" and draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job)) == "openai":
+        prompt = object_only(prompt)
 
     request = ImageGenerateRequest(
         prompt=prompt,
@@ -447,13 +520,13 @@ async def _generate_with_gemini(
         aspect_ratio=job.aspect_ratio,
         subject_is_character=job.prop_category == "character",
     )
-    validation_error = gemini_image_provider.validate_request(request)
+    validation_error = draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).validate_request(request)
     if validation_error:
         raise VideoJobError.invalid_request(validation_error)
 
     logger.info(f"[PROP-GEN] {job.id} - Calling Gemini API...")
     try:
-        image_bytes = await gemini_image_provider.generate_image(request, api_key)
+        image_bytes = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).generate_image(request, api_key)
         logger.info(f"[PROP-GEN] {job.id} - ✓ Gemini generated: {len(image_bytes)} bytes")
         return image_bytes
     except Exception as e:
@@ -489,20 +562,26 @@ async def _stage_head_crop(
         stage="prop_head_crop",
     )
     try:
-        edited = await gemini_image_provider.generate_image(request, api_key)
+        edited = await draw_provider(gemini_image_provider, text_to_video=_text_to_video(job), task=_draw_task(job)).generate_image(request, api_key)
     except Exception as e:
         # An optional post-process must never fail the job.
         logger.warning(f"[PROP-GEN] {job.id} - head crop pass failed, keeping original: {type(e).__name__}: {e}")
         return None, f"error: {type(e).__name__}"
     try:
         # Audit P2.2 (VIS-24): this second image call was never booked.
+        from app.services import cost_ledger
         from app.services.credits import get_credits_service
-        from app.workers.handlers.rc3_calls import image_call
+        from app.workers.handlers.rc3_calls import image_call, image_ledger
 
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,
-            provider_id="gemini", cost_usd=image_call()["costUsd"],
-        )
+        _provider = draw_provider_id(text_to_video=_text_to_video(job), task=_draw_task(job))
+        _call = image_call()
+        _ledger = image_ledger(job, _provider, task="character_sheet_head_crop", call=_call,
+                               call_key=f"{getattr(job, 'prop_id', None)}#{uuid.uuid4().hex}")
+        with cost_ledger.ledger_scope(_ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id, job_id=job.id, job_type=job.type.value,
+                provider_id=_provider, cost_usd=_call["costUsd"],
+            )
     except Exception:
         logger.warning(f"Failed to record the head crop credit for job {job.id}", exc_info=True)
 
@@ -538,7 +617,8 @@ async def _stage_upload(
     logger.info(f"[PROP-GEN] {job.id} - Stage 3: UPLOADING to S3")
 
     state_machine.transition_to(JobStatus.UPLOADING)
-    await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.8)
+    await skippable_write(state_machine, lambda: job_queue_service.update_job_status(
+        job.id, JobStatus.UPLOADING, progress=0.8), job_id=job.id, what="the uploading status")
     logger.debug(f"[PROP-GEN] {job.id} - Status updated to UPLOADING in Firestore")
 
     # Generate S3 filename
@@ -548,12 +628,14 @@ async def _stage_upload(
     # Upload to S3
     logger.info(f"[PROP-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
-        image_url = await upload_image(image_bytes, s3_file_name, "image/png")
+        image_url = await upload_with_retry(lambda: upload_image(image_bytes, s3_file_name, "image/png"),
+                                            job_id=job.id, what="the design sheet")
         logger.info(f"[PROP-GEN] {job.id} - ✓ Uploaded to S3: {s3_file_name}")
         logger.debug(f"[PROP-GEN] {job.id} - Image URL: {image_url}")
     except Exception as e:
         logger.error(f"[PROP-GEN] {job.id} - ✗ S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
+    mark_paid_output(state_machine, image_url=image_url, s3_file_name=s3_file_name)
 
     return {
         "image_url": image_url,
@@ -626,7 +708,7 @@ async def _record_style_attempt(
     }
     updated_attempts = list(job.style_attempts or []) + [attempt_entry]
     await job_queue_service.update_job(job.id, style_attempts=updated_attempts)
-    logger.info(f"[PROP-GEN] {job.id} - Recorded style attempt {job.style_attempt} (score={style_score.score:.2f})")
+    logger.info(f"[PROP-GEN] {job.id} - Recorded style attempt {job.style_attempt} (score={_score_text(style_score)})")
 
 
 async def _queue_style_retry(
@@ -670,7 +752,9 @@ async def _stage_complete(
 
     logger.info(f"[PROP-GEN] {job.id} - Stage 4: COMPLETING")
 
-    state_machine.transition_to(JobStatus.COMPLETED)
+    # S-1: COMPLETED in memory only once the write below lands (complete_job).
+    output = {"image_url": result["image_url"], "s3_file_name": result["s3_file_name"],
+              **({"headless_image_url": result["headless_image_url"]} if result.get("headless_image_url") else {})}
 
     # Build style fields for job update
     style_updates: dict = {}
@@ -683,9 +767,23 @@ async def _stage_complete(
             "style_attempt": job.style_attempt,
         }
 
+    # The prop as on success, and its failed form carrying the saved sheet: if the job's write never lands, the prop
+    # still shows the result (S1R-M-2).
+    record = record_failed = None
+    if job.prop_id:
+        prop = {"project_id": job.project_id, "prop_id": job.prop_id}
+        saved = {"designSheetImageRef": result["image_url"], "s3FileName": result["s3_file_name"], "jobId": job.id,
+                 "headlessSheetImageRef": result.get("headless_image_url")}
+        record = partial(prop_design_sheet_service.update_prop_design_sheet, **prop, status="completed",
+                         designSheetPrompt=job.prompt, error=None,  # Clear any previous errors
+                         **saved)
+        record_failed = partial(prop_design_sheet_service.update_prop_design_sheet, **prop, status="failed", **saved)
+    what = f"prop {job.prop_id}"
+
     # Update job queue
     logger.debug(f"[PROP-GEN] {job.id} - Updating job_queue status to COMPLETED")
-    await job_queue_service.update_job_status(
+    await complete_job(job.id, state_machine, partial(
+        job_queue_service.update_job_status,
         job.id,
         JobStatus.COMPLETED,
         image_url=result["image_url"],
@@ -693,23 +791,13 @@ async def _stage_complete(
         progress=1.0,
         **({"headless_image_url": result["headless_image_url"]} if result.get("headless_image_url") else {}),
         **style_updates,
-    )
+    ), output=output, record=record, record_failed=record_failed, record_what=what)
     logger.info(f"[PROP-GEN] {job.id} - ✓ Job queue updated")
 
     # Update prop design sheet in project Firestore
     if job.prop_id:
         logger.debug(f"[PROP-GEN] {job.id} - Updating prop design sheet in project/{job.project_id}/mithril/propDesignerResult")
-        await prop_design_sheet_service.update_prop_design_sheet(
-            project_id=job.project_id,
-            prop_id=job.prop_id,
-            status="completed",
-            designSheetImageRef=result["image_url"],
-            designSheetPrompt=job.prompt,
-            s3FileName=result["s3_file_name"],
-            jobId=job.id,
-            error=None,  # Clear any previous errors
-            headlessSheetImageRef=result.get("headless_image_url"),
-        )
+        await write_record(job.id, record, output=output, what=what)
         logger.info(f"[PROP-GEN] {job.id} - ✓ Prop design sheet updated")
     else:
         logger.warning(f"[PROP-GEN] {job.id} - No prop_id, skipping prop update")
@@ -756,6 +844,17 @@ async def _handle_error(
     prop_design_sheet_service = get_prop_design_sheet_service()
 
     logger.error(f"[{job.id}] Error: {error.code.value} - {error.message}")
+
+    # S-1: an error after the job's completed write (keep it completed, mark it), or a completed write that never
+    # landed (fail it with its saved output, record as on success): never retried, never raises.
+    # CD-102: an error after the paid output (a style drift verdict, a failed style-attempt write, ...) fails the job
+    # with it (the prop failed, keeping the saved sheet), never retried.
+    prop = (partial(prop_design_sheet_service.update_prop_design_sheet, project_id=job.project_id,
+                    prop_id=job.prop_id, status="failed") if job.prop_id else None)
+    settled = await settle_error(job_queue_service, job, error, state_machine, record_failed=prop,
+                                 record_fields={"image_url": "designSheetImageRef", "s3_file_name": "s3FileName"})
+    if settled is not None:
+        return settled
 
     # Create retry state from job
     retry_state = RetryState(

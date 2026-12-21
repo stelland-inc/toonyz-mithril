@@ -26,7 +26,7 @@ export default function Rc3VideoStep() {
   }
   return (
     <div className="mx-auto w-full max-w-[88rem] space-y-5">
-      <WorkspaceToolbar>
+      <WorkspaceToolbar slot>
       <WorkspaceTitle icon={Film} title={t('rc3_video_step_title')} />
       <Rc3UpstreamPicker
         labelKey="rc3_step_pick_run"
@@ -35,6 +35,7 @@ export default function Rc3VideoStep() {
           id: r.id,
           label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
         }))}
+        state={up.runsState}
         selectedId={up.run?.id ?? null}
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}
@@ -46,6 +47,7 @@ export default function Rc3VideoStep() {
           missingKey="rc3_step_approve_direction_first"
           options={directionOptions}
           notice={directionUnavailableNotice(up, directionOptions, t)}
+          state={up.directionsState}
           selectedId={up.direction?.id ?? null}
           onChange={(id) => step.setRc3Selection({ directionId: id, storyboardId: null })}
           approveStageId={step.stageIdOf('rc3-direction')}
@@ -57,6 +59,7 @@ export default function Rc3VideoStep() {
           labelKey="rc3_step_pick_storyboard"
           missingKey="rc3_step_approve_storyboard_first"
           options={up.storyboards.map((s, i) => ({ id: s.id, label: `#${up.storyboardSeq?.[s.id] ?? i + 1}` }))}
+          state={up.storyboardsState}
           selectedId={up.storyboard?.id ?? null}
           onChange={(id) => step.setRc3Selection({ storyboardId: id })}
           approveStageId={step.stageIdOf('rc3-storyboard')}
@@ -75,7 +78,12 @@ export default function Rc3VideoStep() {
           selectedPlanId={step.rc3Selection.planId}
           onSelectPlan={(planId) => step.setRc3Selection({ planId })}
           seriesId={step.seriesId ?? null}
+          approver={step.approver}
           speakerVoices={speakerVoices}
+          onGoStoryboard={() => {
+            const storyboardStage = step.stageIdOf('rc3-storyboard');
+            if (storyboardStage !== undefined) step.goToStage(storyboardStage);
+          }}
           onChangeVoice={(variantId) => {
             // #1033 D12: the Sheets step scrolls to this character's voice picker, then clears the focus.
             step.setRc3Selection({ focusVoice: { variantId } });

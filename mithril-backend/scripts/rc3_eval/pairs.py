@@ -1,6 +1,6 @@
 """Script pairs for the blind PD comparison (#1075 B1, S8, S9).
 
-    python -m scripts.rc3_eval.pairs draw --batch 1 <run dir>... [--cross-version <run dir>...] [--size 20]
+    python -m scripts.rc3_eval.pairs draw --batch 1 <run>... [--cross-version <run>...] [--size 20]
 
 Draws pairs of scored study runs of the same approved case, by their gap on the protocol's objective measured in
 noise SDs (small under 1, medium 1-2, large over 2), and appends them to ``eval/data/rc3/study/pairs.json``: run IDs,
@@ -8,6 +8,8 @@ band, kind and which side is left. No text. Refuses unless the protocol is commi
 
 ``--cross-version`` takes run dirs made with the variant 02 (S9, intent/1077); a cross-version pair has one run of
 each. Without them no cross-version pair is drawn, and the output says so.
+
+Every ``<run>`` is a run dir or a run ID; an ID not on this machine is pulled from the shared store (#1086 R1).
 
     python -m scripts.rc3_eval.pairs page --batch 1
 
@@ -24,7 +26,7 @@ later sitting's file may repeat earlier verdicts: unchanged ones are skipped, ch
 protocol that isn't committed or has changed, a file not from the page as drawn now, unknown or repeated pair IDs,
 a PD label not in the protocol's ``agreed_with``, and a second PD under the same protocol.
 
-    python -m scripts.rc3_eval.pairs grading <run dir>...
+    python -m scripts.rc3_eval.pairs grading <run>...
     python -m scripts.rc3_eval.pairs grading-import <grading-verdicts.json> --pd <label>
 
 ``grading`` (G1, S13) samples the protocol's ``grading_sample`` questions from scored runs of approved cases, spread
@@ -35,7 +37,11 @@ question and the key answer, and correct / partial / wrong. The judge's grade an
 protocol digest per grade. Like ``import``, it skips grades already in, refuses changed ones, and checks the file's
 token and the PD label.
 
-The agreement subcommand comes in a later step of the plan.
+    python -m scripts.rc3_eval.pairs agreement <run>... [--cross-version <run>...]
+
+``agreement`` (A1-A3) reads the pairs, verdicts and grades under the current protocol and the scores of every run in
+the pairs (give the same run dirs as ``draw``, plus the cross-version ones). It refuses a run whose case or script
+changed since the pair was drawn. It writes ``study/agreement.json`` and ``study/agreement.md`` (see ``agreement.py``).
 
 No ``app`` imports at module level (``page`` imports them after the sandbox is prepared).
 """
@@ -54,6 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from scripts.rc3_eval import agreement as agreement_mod
 from scripts.rc3_eval import noise as noise_mod
 from scripts.rc3_eval import objective as objective_mod
 from scripts.rc3_eval import report, stats, study
@@ -64,6 +71,8 @@ NOTES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "notes"
 CHOICES = ("a", "b", "none")
 GRADING_SAMPLE_PATH = study.STUDY_DIR / "grading_sample.json"
 GRADING_PATH = study.STUDY_DIR / "grading.json"
+AGREEMENT_JSON = study.STUDY_DIR / "agreement.json"
+AGREEMENT_MD = study.STUDY_DIR / "agreement.md"
 GRADES = ("correct", "partial", "wrong")
 PAGES_DIR = Path(__file__).resolve().parents[2] / ".rc3_eval" / "pairs"
 Band = Literal["small", "medium", "large"]
@@ -651,6 +660,69 @@ def cmd_grading_import(args: argparse.Namespace) -> None:
     )
 
 
+# --- agreement (A1-A3) ----------------------------------------------------------------------------------------------
+
+
+def pair_run_values(
+    pairs: list[dict[str, Any]], loaded_dirs: list[tuple[str, dict[str, Any], Any]]
+) -> dict[str, dict[str, float | None]]:
+    """Metric values of the runs in ``pairs``, from the run dirs. ``ValueError`` names a run whose case or script
+    changed since the pair was drawn (J2, J4); a run in no dir is named later, by ``agreement.decisive``."""
+    wanted = {
+        r["run_id"]: (p["case_digest"], r["script_digest"]) for p in pairs for r in p["runs"]
+    }
+    values: dict[str, dict[str, float | None]] = {}
+    stale: list[str] = []
+    for _, results, _ in loaded_dirs:
+        for run in results.get("runs") or []:
+            rid = run.get("run_id")
+            if rid not in wanted or run.get("status") != "scored":
+                continue
+            if (run.get("case_digest"), run.get("script_digest")) != wanted[rid]:
+                stale.append(rid)
+                continue
+            values[rid] = agreement_mod.run_values(run["scores"])
+    if stale:
+        raise ValueError(f"case or script changed since the pairs were drawn: {', '.join(sorted(stale))}")
+    return values
+
+
+def cmd_agreement(args: argparse.Namespace) -> None:
+    loaded = study.load_protocol()
+    committed, why = study.protocol_committed(loaded)
+    if not committed:
+        raise SystemExit(f"refusing to measure agreement: the protocol {why} (S2)")
+    pairs_file = load_pairs()
+    if pairs_file.get("protocol_digest") != loaded.digest:
+        raise SystemExit("refusing to measure agreement: pairs.json was drawn under another protocol (S2)")
+    # Verdicts and grades under an earlier protocol stay in their files and are never reused (F1).
+    verdicts = [v for v in load_verdicts(VERDICTS_PATH)["verdicts"] if v.get("protocol_digest") == loaded.digest]
+    if not verdicts:
+        raise SystemExit("refusing to measure agreement: no verdicts imported under this protocol")
+    grades = []
+    if GRADING_PATH.exists():
+        grades = [g for g in json.loads(GRADING_PATH.read_text(encoding="utf-8"))["grades"]
+                  if g.get("protocol_digest") == loaded.digest]
+    sample = sample_for(load_grading_samples(GRADING_SAMPLE_PATH), loaded.digest)
+    dirs = [(Path(d).name, *noise_mod.load_run_dir(Path(d))) for d in [*args.run_dirs, *args.cross_version]]
+    try:
+        values = pair_run_values(pairs_file["pairs"], dirs)
+        doc = agreement_mod.build(
+            loaded, pairs_file["pairs"], verdicts, grades, values, len((sample or {}).get("items") or [])
+        )
+    except ValueError as err:
+        raise SystemExit(f"refusing to measure agreement: {err}") from None
+    AGREEMENT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    AGREEMENT_JSON.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    AGREEMENT_MD.write_text(agreement_mod.render(doc), encoding="utf-8")
+    obj = doc["scorers"][agreement_mod.OBJECTIVE]
+    _say(
+        f"{doc['status']}: objective {doc['objective']['status']}, agreement "
+        f"{agreement_mod.rate_text(obj)} on {doc['decisive']} decisive pairs; grading {doc['grading']['status']}. "
+        f"Wrote {AGREEMENT_JSON} and {AGREEMENT_MD}"
+    )
+
+
 _GRADING_PAGE = """<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><title>Grade the answers</title>
 <style>
@@ -882,10 +954,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     draw = sub.add_parser("draw", help="draw a batch of pairs")
-    draw.add_argument("run_dirs", nargs="+")
+    draw.add_argument("run_dirs", nargs="+", help="run dirs or run IDs")
     draw.add_argument("--batch", type=int, required=True)
     draw.add_argument("--size", type=int, default=20, help="pairs in this batch (default 20: two batches make 40)")
-    draw.add_argument("--cross-version", nargs="*", default=[], metavar="RUN_DIR", help="run dirs of the variant 02")
+    draw.add_argument("--cross-version", nargs="*", default=[], metavar="RUN",
+                      help="run dirs or run IDs of the variant 02")
+    draw.add_argument("--env-file", help="sandbox env, used only to pull a run that isn't here (#1086 R1)")
     draw.set_defaults(func=cmd_draw)
     page = sub.add_parser("page", help="write the comparison page of a batch")
     page.add_argument("--batch", type=int, required=True)
@@ -897,7 +971,7 @@ def main() -> None:
     imp.add_argument("--pd", required=True, help="the PD's label from the protocol, not a name")
     imp.set_defaults(func=cmd_import)
     gr = sub.add_parser("grading", help="sample questions and write the grading page")
-    gr.add_argument("run_dirs", nargs="+")
+    gr.add_argument("run_dirs", nargs="+", help="run dirs or run IDs")
     gr.add_argument("--env-file")
     gr.add_argument("--backend-url")
     gr.set_defaults(func=None, run=cmd_grading)
@@ -905,7 +979,19 @@ def main() -> None:
     gi.add_argument("file")
     gi.add_argument("--pd", required=True)
     gi.set_defaults(func=cmd_grading_import)
+    ag = sub.add_parser("agreement", help="measure how often the objective agrees with the PD")
+    ag.add_argument("run_dirs", nargs="+", help="run dirs or run IDs")
+    ag.add_argument("--cross-version", nargs="*", default=[], metavar="RUN",
+                    help="run dirs or run IDs of the variant 02")
+    ag.add_argument("--env-file", help="sandbox env, used only to pull a run that isn't here (#1086 R1)")
+    ag.set_defaults(func=cmd_agreement)
     args = parser.parse_args()
+    if hasattr(args, "run_dirs"):  # #1086 R1: run IDs become folders, pulled from the shared store when not here
+        from scripts.rc3_eval.store import resolve_runs_cli
+
+        args.run_dirs = resolve_runs_cli(args.run_dirs, args.env_file)
+        if getattr(args, "cross_version", None):
+            args.cross_version = resolve_runs_cli(args.cross_version, args.env_file)
     if args.func is None:
         from scripts import _sandbox
 

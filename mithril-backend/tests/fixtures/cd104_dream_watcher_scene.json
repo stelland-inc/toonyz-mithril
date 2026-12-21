@@ -1,0 +1,1110 @@
+{
+ "_about": "CD-104: a synthetic dream scene with the structure of a real run's scene 1 (ids renamed, every free text replaced; no story text). first_reply is staging's first reply (the watcher out of SH01); stored_reply the accepted repair that put her into SH01. reach_out (CD104R-Medium-1): the dream ending where the watcher reaches out, an action beat of hers added to S01_SH04 after B009.",
+ "scene": {
+  "time_context": "dream",
+  "scene_id": "SCENE_01",
+  "location_ref": "L_DREAM_FIELD",
+  "beats": [
+   {
+    "beat_id": "B001",
+    "kind": "action",
+    "text": "TEXT-B001",
+    "event_refs": [
+     "E0001"
+    ],
+    "source_refs": [
+     "P0009",
+     "P0010",
+     "P0014",
+     "P0020"
+    ],
+    "actor_refs": [
+     "C_DREAM_BOY"
+    ],
+    "delivery": "visual"
+   },
+   {
+    "beat_id": "B002",
+    "kind": "dialogue",
+    "text": "TEXT-B002",
+    "event_refs": [
+     "E0001"
+    ],
+    "source_refs": [
+     "P0013"
+    ],
+    "actor_refs": [
+     "C_DREAM_BOY"
+    ],
+    "delivery": "spoken"
+   },
+   {
+    "beat_id": "B003",
+    "kind": "action",
+    "text": "TEXT-B003",
+    "event_refs": [
+     "E0001"
+    ],
+    "source_refs": [
+     "P0010",
+     "P0014"
+    ],
+    "actor_refs": [
+     "C_MINA_CHILD"
+    ],
+    "delivery": "visual"
+   },
+   {
+    "beat_id": "B004",
+    "kind": "reaction",
+    "text": "TEXT-B004",
+    "event_refs": [
+     "E0001"
+    ],
+    "source_refs": [
+     "P0015",
+     "P0017",
+     "P0019"
+    ],
+    "actor_refs": [
+     "C_MINA_PRESENT"
+    ],
+    "delivery": "visual"
+   },
+   {
+    "beat_id": "B005",
+    "kind": "action",
+    "text": "TEXT-B005",
+    "event_refs": [
+     "E0002"
+    ],
+    "source_refs": [
+     "P0025",
+     "P0028",
+     "P0029"
+    ],
+    "actor_refs": [
+     "C_DREAM_BOY",
+     "C_MINA_CHILD"
+    ],
+    "delivery": "visual"
+   },
+   {
+    "beat_id": "B006",
+    "kind": "dialogue",
+    "text": "TEXT-B006",
+    "event_refs": [
+     "E0002"
+    ],
+    "source_refs": [
+     "P0028",
+     "P0030"
+    ],
+    "actor_refs": [
+     "C_DREAM_BOY"
+    ],
+    "delivery": "spoken"
+   },
+   {
+    "beat_id": "B007",
+    "kind": "action",
+    "text": "TEXT-B007",
+    "event_refs": [
+     "E0002"
+    ],
+    "source_refs": [
+     "P0033"
+    ],
+    "actor_refs": [
+     "C_DREAM_BOY"
+    ],
+    "delivery": "visual"
+   },
+   {
+    "beat_id": "B008",
+    "kind": "reaction",
+    "text": "TEXT-B008",
+    "event_refs": [
+     "E0002"
+    ],
+    "source_refs": [
+     "P0031",
+     "P0034",
+     "P0036"
+    ],
+    "actor_refs": [
+     "C_MINA_PRESENT"
+    ],
+    "delivery": "visual"
+   },
+   {
+    "beat_id": "B009",
+    "kind": "dialogue",
+    "text": "TEXT-B009",
+    "event_refs": [
+     "E0002"
+    ],
+    "source_refs": [
+     "P0034"
+    ],
+    "actor_refs": [
+     "C_MINA_PRESENT"
+    ],
+    "delivery": "spoken"
+   }
+  ],
+  "purpose": "purpose-text",
+  "estimated_duration_sec": 17.0
+ },
+ "shots": [
+  {
+   "primary_beat_ids": [
+    "B001",
+    "B002",
+    "B003"
+   ],
+   "scene_id": "SCENE_01",
+   "asset_ids": [
+    "CHAR:C_DREAM_BOY",
+    "CHAR:C_MINA_CHILD",
+    "BG:L_DREAM_FIELD"
+   ],
+   "composition": "composition-text",
+   "camera_movement": "camera_movement-text",
+   "purpose": "purpose-text",
+   "exit_state": "exit_state-text",
+   "acting": [
+    {
+     "beat_id": "B001",
+     "actor_ref": "C_DREAM_BOY",
+     "instruction": "instruction-text"
+    },
+    {
+     "beat_id": "B002",
+     "actor_ref": "C_DREAM_BOY",
+     "instruction": "instruction-text"
+    },
+    {
+     "beat_id": "B003",
+     "actor_ref": "C_MINA_CHILD",
+     "instruction": "instruction-text"
+    }
+   ],
+   "shot_id": "S01_SH01",
+   "audio_intent": "audio_intent-text",
+   "entry_state": "entry_state-text",
+   "focus": "focus-text"
+  },
+  {
+   "primary_beat_ids": [
+    "B004"
+   ],
+   "scene_id": "SCENE_01",
+   "asset_ids": [
+    "CHAR:C_MINA_PRESENT",
+    "BG:L_DREAM_FIELD"
+   ],
+   "composition": "composition-text",
+   "camera_movement": "camera_movement-text",
+   "purpose": "purpose-text",
+   "exit_state": "exit_state-text",
+   "acting": [
+    {
+     "beat_id": "B004",
+     "actor_ref": "C_MINA_PRESENT",
+     "instruction": "instruction-text"
+    }
+   ],
+   "shot_id": "S01_SH02",
+   "audio_intent": "audio_intent-text",
+   "entry_state": "entry_state-text",
+   "focus": "focus-text"
+  },
+  {
+   "primary_beat_ids": [
+    "B005",
+    "B006"
+   ],
+   "scene_id": "SCENE_01",
+   "asset_ids": [
+    "CHAR:C_DREAM_BOY",
+    "CHAR:C_MINA_CHILD",
+    "BG:L_DREAM_FIELD"
+   ],
+   "composition": "composition-text",
+   "camera_movement": "camera_movement-text",
+   "purpose": "purpose-text",
+   "exit_state": "exit_state-text",
+   "acting": [
+    {
+     "beat_id": "B005",
+     "actor_ref": "C_DREAM_BOY",
+     "instruction": "instruction-text"
+    },
+    {
+     "beat_id": "B005",
+     "actor_ref": "C_MINA_CHILD",
+     "instruction": "instruction-text"
+    },
+    {
+     "beat_id": "B006",
+     "actor_ref": "C_DREAM_BOY",
+     "instruction": "instruction-text"
+    }
+   ],
+   "shot_id": "S01_SH03",
+   "audio_intent": "audio_intent-text",
+   "entry_state": "entry_state-text",
+   "focus": "focus-text"
+  },
+  {
+   "primary_beat_ids": [
+    "B007",
+    "B008",
+    "B009"
+   ],
+   "scene_id": "SCENE_01",
+   "asset_ids": [
+    "CHAR:C_DREAM_BOY",
+    "CHAR:C_MINA_PRESENT",
+    "BG:L_DREAM_FIELD"
+   ],
+   "composition": "composition-text",
+   "camera_movement": "camera_movement-text",
+   "purpose": "purpose-text",
+   "exit_state": "exit_state-text",
+   "acting": [
+    {
+     "beat_id": "B007",
+     "actor_ref": "C_DREAM_BOY",
+     "instruction": "instruction-text"
+    },
+    {
+     "beat_id": "B008",
+     "actor_ref": "C_MINA_PRESENT",
+     "instruction": "instruction-text"
+    },
+    {
+     "beat_id": "B009",
+     "actor_ref": "C_MINA_PRESENT",
+     "instruction": "instruction-text"
+    }
+   ],
+   "shot_id": "S01_SH04",
+   "audio_intent": "audio_intent-text",
+   "entry_state": "entry_state-text",
+   "focus": "focus-text"
+  }
+ ],
+ "takes": [
+  {
+   "take": {
+    "reason": "reason-text",
+    "path": "static",
+    "faces_seen": [
+     "C_MINA_CHILD"
+    ]
+   },
+   "shot_id": "S01_SH01"
+  },
+  {
+   "take": {
+    "reason": "reason-text",
+    "path": "static",
+    "faces_seen": [
+     "C_MINA_PRESENT"
+    ]
+   },
+   "shot_id": "S01_SH02"
+  },
+  {
+   "take": {
+    "reason": "reason-text",
+    "path": "push_in",
+    "faces_seen": [
+     "C_MINA_CHILD",
+     "C_MINA_PRESENT"
+    ]
+   },
+   "shot_id": "S01_SH03"
+  },
+  {
+   "take": {
+    "reason": "reason-text",
+    "path": "pull_out",
+    "faces_seen": [
+     "C_MINA_PRESENT"
+    ]
+   },
+   "shot_id": "S01_SH04"
+  }
+ ],
+ "first_reply": {
+  "issues": [],
+  "scene": {
+   "entry": {
+    "props": [],
+    "characters": [
+     {
+      "conditions": [],
+      "interaction": {
+       "kind": "holding_hands",
+       "with": "C_DREAM_BOY"
+      },
+      "holding": [],
+      "posture": "standing",
+      "facing": "C_DREAM_BOY",
+      "present": true,
+      "name": "Mina (Child)",
+      "outfit": "outfit-text",
+      "entity_id": "C_MINA_CHILD",
+      "condition": "",
+      "zone": "meadow_ground",
+      "movement": "stationary"
+     },
+     {
+      "conditions": [],
+      "interaction": {
+       "kind": "holding_hands",
+       "with": "C_MINA_CHILD"
+      },
+      "holding": [],
+      "posture": "standing",
+      "facing": "C_MINA_CHILD",
+      "present": true,
+      "name": "Dream Boy",
+      "outfit": "outfit-text",
+      "entity_id": "C_DREAM_BOY",
+      "condition": "",
+      "zone": "meadow_ground",
+      "movement": "stationary"
+     },
+     {
+      "conditions": [],
+      "interaction": null,
+      "holding": [],
+      "posture": "standing",
+      "facing": "meadow_ground",
+      "present": true,
+      "name": "Mina (Present)",
+      "outfit": "outfit-text",
+      "entity_id": "C_MINA_PRESENT",
+      "condition": "",
+      "zone": "dream_sky",
+      "movement": "stationary"
+     }
+    ],
+    "place_condition": "",
+    "openings": []
+   },
+   "look": {
+    "time_of_day": "day",
+    "light": "light-text"
+   },
+   "shots": [
+    {
+     "events": [],
+     "in_frame": [
+      {
+       "entity_id": "C_DREAM_BOY",
+       "depth": "fore",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_MINA_CHILD",
+       "depth": "mid",
+       "screen": "right"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_CHILD",
+      "size": "MCU",
+      "move": "static",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH01",
+     "performances": [
+      {
+       "line": {
+        "pace": "normal",
+        "conceal": null,
+        "addressee": "C_MINA_CHILD",
+        "loudness": "normal"
+       },
+       "role": "speaker",
+       "reacts_to": null,
+       "end_nuance": "smile.joyful",
+       "nuance": "smile.joyful",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "smile.joyful",
+       "entity_id": "C_DREAM_BOY",
+       "gaze": "C_MINA_CHILD",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "listener",
+       "reacts_to": null,
+       "end_nuance": "smile.joyful",
+       "nuance": "smile.joyful",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "smile.joyful",
+       "entity_id": "C_MINA_CHILD",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "establishing",
+      "reason": "reason-text"
+     }
+    },
+    {
+     "events": [],
+     "in_frame": [
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "mid",
+       "screen": "center"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_PRESENT",
+      "size": "MS",
+      "move": "static",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH02",
+     "performances": [
+      {
+       "line": null,
+       "role": "reactor",
+       "reacts_to": null,
+       "end_nuance": "smile.sarcastic",
+       "nuance": "smile.sarcastic",
+       "intensity": 3,
+       "intent": "intent-text",
+       "start_nuance": "neutral.calm",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "meadow_ground",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "reaction",
+      "reason": "reason-text"
+     }
+    },
+    {
+     "events": [
+      {
+       "conditions": null,
+       "characters": null,
+       "target": "C_MINA_CHILD",
+       "reason": null,
+       "detail": null,
+       "to": null,
+       "carry": null,
+       "source_refs": [
+        "P0025",
+        "P0028",
+        "P0029"
+       ],
+       "verb": "hug",
+       "outfit": null,
+       "actor": "C_DREAM_BOY",
+       "salience": "high"
+      }
+     ],
+     "in_frame": [
+      {
+       "entity_id": "C_DREAM_BOY",
+       "depth": "fore",
+       "screen": "right"
+      },
+      {
+       "entity_id": "C_MINA_CHILD",
+       "depth": "mid",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "back",
+       "screen": "left"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_CHILD",
+      "size": "MCU",
+      "move": "dolly_in",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH03",
+     "performances": [
+      {
+       "line": {
+        "pace": "slow",
+        "conceal": null,
+        "addressee": "C_MINA_CHILD",
+        "loudness": "whisper"
+       },
+       "role": "speaker",
+       "reacts_to": null,
+       "end_nuance": "social.determination",
+       "nuance": "social.determination",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "social.determination",
+       "entity_id": "C_DREAM_BOY",
+       "gaze": "C_MINA_CHILD",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "listener",
+       "reacts_to": "S01_SH03#0",
+       "end_nuance": "cognition.confusion",
+       "nuance": "cognition.confusion",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_CHILD",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "witness",
+       "reacts_to": "S01_SH03#0",
+       "end_nuance": "surprise.shock",
+       "nuance": "surprise.shock",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "reaction",
+      "reason": "reason-text"
+     }
+    },
+    {
+     "events": [
+      {
+       "conditions": null,
+       "characters": null,
+       "target": null,
+       "reason": null,
+       "detail": null,
+       "to": null,
+       "carry": null,
+       "source_refs": [
+        "P0033"
+       ],
+       "verb": "disappear",
+       "outfit": null,
+       "actor": "C_DREAM_BOY",
+       "salience": "high"
+      }
+     ],
+     "in_frame": [
+      {
+       "entity_id": "C_MINA_CHILD",
+       "depth": "back",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_DREAM_BOY",
+       "depth": "mid",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "fore",
+       "screen": "right"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_PRESENT",
+      "size": "MS",
+      "move": "dolly_out",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH04",
+     "performances": [
+      {
+       "line": null,
+       "role": "actor",
+       "reacts_to": null,
+       "end_nuance": "smile.warm",
+       "nuance": "smile.warm",
+       "intensity": 3,
+       "intent": "intent-text",
+       "start_nuance": "smile.warm",
+       "entity_id": "C_DREAM_BOY",
+       "gaze": "C_MINA_CHILD",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "witness",
+       "reacts_to": "S01_SH04#0",
+       "end_nuance": "cognition.confusion",
+       "nuance": "surprise.shock",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_CHILD",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      },
+      {
+       "line": {
+        "pace": "fast",
+        "conceal": null,
+        "addressee": "C_DREAM_BOY",
+        "loudness": "shout"
+       },
+       "role": "speaker",
+       "reacts_to": "S01_SH04#0",
+       "end_nuance": "fear.panic",
+       "nuance": "fear.panic",
+       "intensity": 5,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "reaction",
+      "reason": "reason-text"
+     }
+    }
+   ],
+   "geography": {
+    "zones": [
+     {
+      "description": "description-text",
+      "zone_id": "meadow_ground"
+     },
+     {
+      "description": "description-text",
+      "zone_id": "dream_sky"
+     }
+    ],
+    "openings": []
+   },
+   "scene_id": "SCENE_01"
+  },
+  "status": "ready"
+ },
+ "stored_reply": {
+  "issues": [],
+  "scene": {
+   "entry": {
+    "props": [],
+    "characters": [
+     {
+      "conditions": [],
+      "interaction": {
+       "kind": "holding_hands",
+       "with": "C_DREAM_BOY"
+      },
+      "holding": [],
+      "posture": "standing",
+      "facing": "C_DREAM_BOY",
+      "present": true,
+      "name": "Mina (Child)",
+      "outfit": "outfit-text",
+      "entity_id": "C_MINA_CHILD",
+      "condition": "",
+      "zone": "meadow_ground",
+      "movement": "stationary"
+     },
+     {
+      "conditions": [],
+      "interaction": {
+       "kind": "holding_hands",
+       "with": "C_MINA_CHILD"
+      },
+      "holding": [],
+      "posture": "standing",
+      "facing": "C_MINA_CHILD",
+      "present": true,
+      "name": "Dream Boy",
+      "outfit": "outfit-text",
+      "entity_id": "C_DREAM_BOY",
+      "condition": "",
+      "zone": "meadow_ground",
+      "movement": "stationary"
+     },
+     {
+      "conditions": [],
+      "interaction": null,
+      "holding": [],
+      "posture": "standing",
+      "facing": "meadow_ground",
+      "present": true,
+      "name": "Mina (Present)",
+      "outfit": "outfit-text",
+      "entity_id": "C_MINA_PRESENT",
+      "condition": "",
+      "zone": "dream_sky",
+      "movement": "stationary"
+     }
+    ],
+    "place_condition": "",
+    "openings": []
+   },
+   "look": {
+    "time_of_day": "day",
+    "light": "light-text"
+   },
+   "shots": [
+    {
+     "events": [],
+     "in_frame": [
+      {
+       "entity_id": "C_DREAM_BOY",
+       "depth": "fore",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_MINA_CHILD",
+       "depth": "mid",
+       "screen": "right"
+      },
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "back",
+       "screen": "center"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_CHILD",
+      "size": "MCU",
+      "move": "static",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH01",
+     "performances": [
+      {
+       "line": {
+        "pace": "normal",
+        "conceal": null,
+        "addressee": "C_MINA_CHILD",
+        "loudness": "normal"
+       },
+       "role": "speaker",
+       "reacts_to": null,
+       "end_nuance": "smile.joyful",
+       "nuance": "smile.joyful",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "smile.joyful",
+       "entity_id": "C_DREAM_BOY",
+       "gaze": "C_MINA_CHILD",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "listener",
+       "reacts_to": null,
+       "end_nuance": "smile.joyful",
+       "nuance": "smile.joyful",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "smile.joyful",
+       "entity_id": "C_MINA_CHILD",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "witness",
+       "reacts_to": null,
+       "end_nuance": "neutral.calm",
+       "nuance": "neutral.calm",
+       "intensity": 2,
+       "intent": "intent-text",
+       "start_nuance": "neutral.calm",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "meadow_ground",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "establishing",
+      "reason": "reason-text"
+     }
+    },
+    {
+     "events": [],
+     "in_frame": [
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "mid",
+       "screen": "center"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_PRESENT",
+      "size": "MS",
+      "move": "static",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH02",
+     "performances": [
+      {
+       "line": null,
+       "role": "reactor",
+       "reacts_to": null,
+       "end_nuance": "smile.sarcastic",
+       "nuance": "smile.sarcastic",
+       "intensity": 3,
+       "intent": "intent-text",
+       "start_nuance": "neutral.calm",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "meadow_ground",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "reaction",
+      "reason": "reason-text"
+     }
+    },
+    {
+     "events": [
+      {
+       "conditions": null,
+       "characters": null,
+       "target": "C_MINA_CHILD",
+       "reason": null,
+       "detail": null,
+       "to": null,
+       "carry": null,
+       "source_refs": [
+        "P0025",
+        "P0028",
+        "P0029"
+       ],
+       "verb": "hug",
+       "outfit": null,
+       "actor": "C_DREAM_BOY",
+       "salience": "high"
+      }
+     ],
+     "in_frame": [
+      {
+       "entity_id": "C_DREAM_BOY",
+       "depth": "fore",
+       "screen": "right"
+      },
+      {
+       "entity_id": "C_MINA_CHILD",
+       "depth": "mid",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "back",
+       "screen": "left"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_CHILD",
+      "size": "MCU",
+      "move": "dolly_in",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH03",
+     "performances": [
+      {
+       "line": {
+        "pace": "slow",
+        "conceal": null,
+        "addressee": "C_MINA_CHILD",
+        "loudness": "whisper"
+       },
+       "role": "speaker",
+       "reacts_to": null,
+       "end_nuance": "social.determination",
+       "nuance": "social.determination",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "social.determination",
+       "entity_id": "C_DREAM_BOY",
+       "gaze": "C_MINA_CHILD",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "listener",
+       "reacts_to": "S01_SH03#0",
+       "end_nuance": "cognition.confusion",
+       "nuance": "cognition.confusion",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_CHILD",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "witness",
+       "reacts_to": "S01_SH03#0",
+       "end_nuance": "surprise.shock",
+       "nuance": "surprise.shock",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "reaction",
+      "reason": "reason-text"
+     }
+    },
+    {
+     "events": [
+      {
+       "conditions": null,
+       "characters": null,
+       "target": null,
+       "reason": null,
+       "detail": null,
+       "to": null,
+       "carry": null,
+       "source_refs": [
+        "P0033"
+       ],
+       "verb": "disappear",
+       "outfit": null,
+       "actor": "C_DREAM_BOY",
+       "salience": "high"
+      }
+     ],
+     "in_frame": [
+      {
+       "entity_id": "C_MINA_CHILD",
+       "depth": "back",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_DREAM_BOY",
+       "depth": "mid",
+       "screen": "left"
+      },
+      {
+       "entity_id": "C_MINA_PRESENT",
+       "depth": "fore",
+       "screen": "right"
+      }
+     ],
+     "camera": {
+      "toward": "C_MINA_PRESENT",
+      "size": "MS",
+      "move": "dolly_out",
+      "angle": "eye"
+     },
+     "shot_id": "S01_SH04",
+     "performances": [
+      {
+       "line": null,
+       "role": "actor",
+       "reacts_to": null,
+       "end_nuance": "smile.warm",
+       "nuance": "smile.warm",
+       "intensity": 3,
+       "intent": "intent-text",
+       "start_nuance": "smile.warm",
+       "entity_id": "C_DREAM_BOY",
+       "gaze": "C_MINA_CHILD",
+       "nuance_path": []
+      },
+      {
+       "line": null,
+       "role": "witness",
+       "reacts_to": "S01_SH04#0",
+       "end_nuance": "cognition.confusion",
+       "nuance": "surprise.shock",
+       "intensity": 4,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_CHILD",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      },
+      {
+       "line": {
+        "pace": "fast",
+        "conceal": null,
+        "addressee": "C_DREAM_BOY",
+        "loudness": "shout"
+       },
+       "role": "speaker",
+       "reacts_to": "S01_SH04#0",
+       "end_nuance": "fear.panic",
+       "nuance": "fear.panic",
+       "intensity": 5,
+       "intent": "intent-text",
+       "start_nuance": "surprise.shock",
+       "entity_id": "C_MINA_PRESENT",
+       "gaze": "C_DREAM_BOY",
+       "nuance_path": []
+      }
+     ],
+     "transition_in": {
+      "kind": "reaction",
+      "reason": "reason-text"
+     }
+    }
+   ],
+   "geography": {
+    "zones": [
+     {
+      "description": "description-text",
+      "zone_id": "meadow_ground"
+     },
+     {
+      "description": "description-text",
+      "zone_id": "dream_sky"
+     }
+    ],
+    "openings": []
+   },
+   "scene_id": "SCENE_01"
+  },
+  "status": "ready"
+ },
+ "reach_out": {
+  "beat": {
+   "beat_id": "B010",
+   "kind": "action",
+   "text": "TEXT-B010",
+   "event_refs": [
+    "E0002"
+   ],
+   "source_refs": [
+    "P0034"
+   ],
+   "actor_refs": [
+    "C_MINA_PRESENT"
+   ],
+   "delivery": "visual"
+  },
+  "shot_id": "S01_SH04"
+ }
+}

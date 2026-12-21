@@ -10,17 +10,30 @@ import { useMithril } from '../../MithrilContext';
 
 /** What every RC3 stepper step needs from the app (#991 D4–D6). */
 export function useRc3Step() {
-  const { projectType, setCurrentStage, rc3Selection, setRc3Selection, storySourceDigests, storySourceState } = useMithril();
+  const {
+    projectType, setCurrentStage, rc3Selection, setRc3Selection, storySourceDigests, storySourceState,
+    pipelineSettings, setPipelineSettings,
+  } = useMithril();
   const { currentProjectId, currentProject } = useProject();
   const { user } = useMithrilAuth();
 
   const approver = user ? { id: user.id, name: user.displayName || user.email } : null;
   const stageIdOf = useCallback((key: string) => getStageIdByKey(projectType, key), [projectType]);
 
+  const saveArtStyle = useCallback(
+    (text: string) => setPipelineSettings({ rc3ArtStyle: text.trim() }),
+    [setPipelineSettings]
+  );
+
   return {
+    /** #1156: the saved drawing style, "" when not set. */
+    artStyle: pipelineSettings?.rc3ArtStyle ?? '',
+    saveArtStyle,
     projectId: currentProjectId,
     /** Batch 11: the project's series, for series-wide data such as the voice cast. */
     seriesId: currentProject?.seriesId ?? null,
+    /** #1105: `finalVideoUrl` as the project doc holds it (the legacy line). */
+    finalVideoUrl: currentProject?.finalVideoUrl ?? null,
     enabled: isRc3Enabled(),
     approver,
     stageIdOf,

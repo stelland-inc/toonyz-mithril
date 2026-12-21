@@ -1,4 +1,4 @@
-"""#982 step 3 — RC3 storyboard handler: 05 → frame check → storyboard doc → frame jobs."""
+"""#982 step 3 — RC3 storyboard handler: 05 → frame check → storyboard doc, and never a frame job."""
 
 import copy
 import json
@@ -90,7 +90,6 @@ class FakeQueue:
         self.statuses = []
         self.failures = []
         self.frame_requests = []
-        self.fail_shots = set()
 
     async def get_job(self, job_id):
         return self.job
@@ -102,8 +101,6 @@ class FakeQueue:
         self.failures.append((code, message))
 
     async def create_rc3_frame_job(self, request, user_id):
-        if request.shot_id in self.fail_shots:
-            raise RuntimeError("no")
         self.frame_requests.append((request, user_id))
         return SimpleNamespace(id=f"frame-{request.shot_id}")
 
@@ -160,13 +157,9 @@ class FakeRuns:
 @pytest.fixture
 def env(monkeypatch):
     uploads = {}
-    enqueued = []
 
     async def fake_upload(key, payload, **_):
         uploads[key] = payload
-
-    async def fake_enqueue(job_id):
-        enqueued.append(job_id)
 
     job = SimpleNamespace(
         id="sb-1",
@@ -180,12 +173,11 @@ def env(monkeypatch):
     queue = FakeQueue(job)
     runs = FakeRuns()
     state = SimpleNamespace(
-        job=job, queue=queue, runs=runs, uploads=uploads, enqueued=enqueued, provider=None
+        job=job, queue=queue, runs=runs, uploads=uploads, provider=None
     )
 
     monkeypatch.setattr(handler, "get_job_queue_service", lambda: queue)
     monkeypatch.setattr(handler, "get_rc3_run_service", lambda: runs)
-    monkeypatch.setattr(handler, "enqueue_frame", fake_enqueue)
     monkeypatch.setattr(rc3_calls, "upload_json_object", fake_upload)
     monkeypatch.setattr(handler, "bind_job_context", lambda job: None)
     monkeypatch.setattr(handler, "get_llm_provider", lambda provider_id: state.provider)
@@ -200,7 +192,7 @@ async def _process(env, replies):
 
 @pytest.mark.asyncio
 @pytest.mark.per_shot_currency  # merge of integration/rc4-redesign: sandbox #1027, off by default
-async def test_ready_clean_stores_digest_and_queues_one_frame_per_shot(env):
+async def test_ready_clean_stores_digest_and_draws_nothing(env):
     result = await _process(env, [frames_reply()])
 
     assert result["status"] == "completed" and result["storyboard_status"] == "ready"
@@ -209,27 +201,20 @@ async def test_ready_clean_stores_digest_and_queues_one_frame_per_shot(env):
     assert doc["storyboardDigest"] == contracts.digest(doc["storyboard"])
     # #1027 S4: one direction-text pin per shot, from the approved direction
     assert doc["shotDirections"] == rc3_storyboard.shot_directions(env.runs.direction["direction"])
-    assert [r.shot_id for r, _ in env.queue.frame_requests] == ["SH1"]
-    request, user_id = env.queue.frame_requests[0]
-    assert (request.project_id, request.run_id, request.direction_id, request.storyboard_id) == (
-        "proj-1",
-        "run-1",
-        "dir-1",
-        "sb-1",
-    )
-    assert user_id == "u1"
-    assert env.enqueued == ["frame-SH1"]
+    # 2026-12-17 (owner): this pinned one frame job per shot. A storyboard is text; a person starts its keyframes
+    # (tests/test_rc3_keyframe_start.py), so a ready one queues nothing and writes no frame.
+    assert env.queue.frame_requests == [] and env.runs.frames == []
+    assert result["frames_queued"] == [] and result["frames_not_queued"] == []
     assert env.queue.statuses == [JobStatus.GENERATING, JobStatus.COMPLETED]
 
 
 @pytest.mark.asyncio
-async def test_sheet_in_direction_but_not_in_shot_is_clean_and_queued(env):
+async def test_sheet_in_direction_but_not_in_shot_is_clean(env):
     # #1004: shot SH1 links P1 and L1 only; 05 also names a sheet the direction holds
     env.runs.direction["assets"] = env.runs.direction["assets"] + [{"asset_id": "CHAR:C_EXTRA"}]
     await _process(env, [frames_reply(asset_ids=["CHAR:P1", "BG:L1", "CHAR:C_EXTRA"])])
 
-    assert env.runs.doc["checkErrors"] == []
-    assert [r.shot_id for r, _ in env.queue.frame_requests] == ["SH1"]
+    assert env.runs.doc["status"] == "ready" and env.runs.doc["checkErrors"] == []
 
 
 @pytest.mark.asyncio
@@ -238,7 +223,7 @@ async def test_check_error_is_stored_and_nothing_is_queued(env):
 
     assert env.runs.doc["status"] == "ready"
     assert env.runs.doc["checkErrors"] == [rc3_storyboard.FRAME_ASSET_NOT_IN_SHOT]
-    assert env.queue.frame_requests == [] and env.enqueued == []
+    assert env.queue.frame_requests == []
 
 
 @pytest.mark.asyncio
@@ -247,7 +232,7 @@ async def test_review_stores_payload_and_issues_but_queues_nothing(env):
 
     assert result["storyboard_status"] == "review"
     assert env.runs.doc["issues"] == [ISSUE] and env.runs.doc["storyboard"] is not None
-    assert env.enqueued == []
+    assert env.queue.frame_requests == []
 
 
 @pytest.mark.asyncio
@@ -257,7 +242,7 @@ async def test_blocked_stores_issues_and_queues_nothing(env):
     assert result["storyboard_status"] == "blocked"
     assert env.runs.doc["status"] == "blocked" and env.runs.doc["issues"] == [ISSUE]
     assert "storyboard" not in env.runs.doc
-    assert env.enqueued == []
+    assert env.queue.frame_requests == []
 
 
 @pytest.mark.asyncio
@@ -273,7 +258,7 @@ async def test_schema_failure_marks_failed_keeps_raw_reply_and_draws_nothing(env
     saved = env.uploads[PREFIX]
     assert saved["response"]["payload"]["frames"][0]["shot_id"] == "SH1" and saved["error"]
     assert env.queue.failures[0][0] == "provider_error"
-    assert env.enqueued == []
+    assert env.queue.frame_requests == []
 
 
 @pytest.mark.asyncio
@@ -310,18 +295,6 @@ async def test_call_recorded_under_storyboard_prefix(env):
 
 
 @pytest.mark.asyncio
-async def test_a_frame_that_cannot_be_queued_is_reported_not_fatal(env):
-    env.queue.fail_shots = {"SH1"}
-    result = await _process(env, [frames_reply()])
-
-    assert result["status"] == "completed"
-    assert result["frames_not_queued"] == ["SH1"] and env.enqueued == []
-    shot_id, fields = env.runs.frames[0]
-    assert shot_id == "SH1" and fields["status"] == "failed" and fields["order"] == 0
-    assert "Could not queue" in fields["error"]
-
-
-@pytest.mark.asyncio
 async def test_missing_documents_fail_before_calling_provider(env):
     env.runs.direction = None
     result = await _process(env, [])
@@ -340,7 +313,8 @@ async def test_missing_run_model_fails_before_calling_provider(env):
 
 @pytest.mark.asyncio
 async def test_unsupported_provider_fails(env):
-    env.runs.run["model"] = {"provider": "openai", "model": "gpt"}
+    # 12-17 (OpenAI migration): OpenAI is an RC3 provider now; a provider outside the list still fails before a call.
+    env.runs.run["model"] = {"provider": "mistral", "model": "m"}
     result = await _process(env, [])
 
     assert result["status"] == "failed" and env.provider.calls == []
@@ -364,7 +338,7 @@ async def test_script_edited_mid_job_fails_closed_and_queues_no_frames(env):
     assert result["status"] == "failed"
     assert env.runs.doc["status"] == "failed" and "script_changed" in env.runs.doc["error"]["message"]
     assert "storyboard" not in env.runs.doc and "storyboardDigest" not in env.runs.doc
-    assert env.queue.frame_requests == [] and env.enqueued == []
+    assert env.queue.frame_requests == []
     assert env.queue.failures[0][0] == "invalid_request"
 
 
@@ -381,7 +355,7 @@ async def test_direction_edited_mid_job_fails_closed_and_queues_no_frames(env):
         and "direction_changed" in env.runs.doc["error"]["message"]
     )
     assert "storyboard" not in env.runs.doc and "storyboardDigest" not in env.runs.doc
-    assert env.queue.frame_requests == [] and env.enqueued == []
+    assert env.queue.frame_requests == []
 
 @pytest.mark.asyncio
 async def test_unexpected_crash_fails_job_and_doc_instead_of_hanging(env, monkeypatch):
@@ -431,7 +405,7 @@ async def test_identical_approved_frame_is_carried_with_no_job(env):
     result = await _process(env, [frames_reply()])
 
     assert result["frames_carried"] == ["SH1"] and result["frames_queued"] == []
-    assert env.queue.frame_requests == [] and env.enqueued == []
+    assert env.queue.frame_requests == []
     (shot_id, doc), = env.runs.carried
     assert doc["imageKey"] == "old.png" and doc["approval"]["imageKey"] == "old.png"
     assert doc["approval"]["storyboardDigest"] == env.runs.doc["storyboardDigest"]
@@ -440,14 +414,26 @@ async def test_identical_approved_frame_is_carried_with_no_job(env):
 
 
 @pytest.mark.asyncio
-async def test_changed_or_unapproved_frame_is_drawn_not_carried(env):
+@pytest.mark.per_shot_currency
+async def test_a_skipped_shot_is_not_carried(env):
+    """2026-12-17: a shot the fact gate holds takes no earlier picture, however identical its inputs are."""
+    from app.workers.handlers import rc3_calls
+
+    _earlier_storyboard(env.runs)
+    new = {"storyboard": {"frames": [frames_reply()["payload"]["frames"][0]]}, "storyboardDigest": "n"}
+    carry = (env.runs, "proj-1", "run-1", "dir-1", "sb-1", new, env.runs.direction["assetSources"])
+    assert await rc3_calls.carry_frames(*carry, skip={"SH1"}) == [] and env.runs.carried == []
+    assert await rc3_calls.carry_frames(*carry) == ["SH1"]
+
+
+@pytest.mark.asyncio
+async def test_changed_or_unapproved_frame_is_not_carried(env):
     _earlier_storyboard(env.runs, prompt="Different. text")
     result = await _process(env, [frames_reply()])
-    assert result["frames_carried"] == [] and result["frames_queued"] == ["SH1"]
+    assert result["frames_carried"] == [] and env.runs.carried == []  # 2026-12-17: left for the person to draw
 
     env.runs.earlier.clear()
     env.runs.carried.clear()
-    env.queue.frame_requests.clear()
     _earlier_storyboard(env.runs, approval=None)
     env.queue.job.status = JobStatus.PENDING
     result = await _process(env, [frames_reply()])

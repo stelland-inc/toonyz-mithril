@@ -103,6 +103,8 @@ class LipsyncParams:
     # Audio V0: a reference transcript that cannot line up renders once for the fallback mux,
     # instead of leaving the caller with no clip.
     render_on_mismatch: bool = False
+    # Owner review 2026-12-20 (rc4_mouth_voice): a warp past the strict check is still laid within the relaxed limits.
+    relaxed: bool = False
 
 
 @dataclass
@@ -400,6 +402,13 @@ async def _check_attempt(
         max_audio_late_ms=params.max_audio_late_ms,
     )
     attempt_report["tempos"] = [s["tempo"] for s in segments]
+    if reasons and params.relaxed:
+        from app.core import rc4_mouth_voice
+
+        if rc4_mouth_voice.relaxed(reasons, segments, shipped_words, seed_words):
+            # Closer to the mouths than the line laid unwarped, which is what a refusal ships.
+            attempt_report["relaxed"] = reasons
+            reasons = []
     if reasons:
         return reasons
 

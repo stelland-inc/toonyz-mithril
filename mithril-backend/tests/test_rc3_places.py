@@ -5,8 +5,11 @@ and people were drawn into backgrounds. The fixture place: a door and a bed on t
 on the left, a window on the right; Mira stands in the alley zone. No provider is called here.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from app.api.routes import rc3_places as places_route
 from app.core import rc3_places, rc3_profiles, rc3_shot_spec, rc3_zone_views
 from app.core import rc3_visual_qa as qa
 from app.models.reference_roles import validate_reference_roles
@@ -113,6 +116,69 @@ def test_a_plate_that_draws_a_fixed_element_twice_fails():
     assert rc3_places.people_key("img", record) != rc3_places.people_key("img")
     assert rc3_places.people_errors({"people": "two"}) == ["SCHEMA:$.people"]
 
+
+# --- #1120: people apart from doubled items -------------------------------------------------------
+
+DOUBLED = {"people": 0, "where": "", "duplicates": [{"element": "window", "count": 12, "expected": 2}],
+           "status": "fail"}
+PEOPLED = {"people": 2, "where": "at the door", "duplicates": [], "status": "fail"}
+
+
+def test_with_warn_only_people_fail_a_picture():
+    assert rc3_places.people_status(None, warn=True) is None and rc3_places.people_status(None, warn=False) is None
+    assert rc3_places.people_status(DOUBLED, warn=True) == "pass"
+    assert rc3_places.people_status(PEOPLED, warn=True) == "fail"
+    assert rc3_places.people_status(DOUBLED, warn=False) == "fail"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("warn, people, sent", [(True, "pass", "desk"), (False, "fail", "master")])
+async def test_the_fallback_to_the_master_does_not_fire_for_doubles_alone(monkeypatch, warn, people, sent):
+    async def check(runs, job, project_id, image_ref, image=None, *, check_now=True, record=None):
+        return DOUBLED
+
+    monkeypatch.setattr(places, "people_check", check)
+    monkeypatch.setattr(places.rc3_video, "_warn_gate", lambda: warn)
+    out, choice, _ = await places.place_sources(PlaceRuns(RECORD, ANGLES), None, "p", SOURCES, spec(), integrity=True)
+    assert choice["BG:L1"]["people"] == people
+    assert out["BG:L1"]["imageRef"] == f"https://cdn/{sent}.png"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("warn", [True, False])
+async def test_a_rechecked_plate_that_only_doubles_items_is_picked_with_warn(monkeypatch, warn):
+    background = {"id": "b1", "angles": [dict(ANGLES[0]), {**ANGLES[1], "peopleCheck": "fail"}]}
+
+    class Runs:
+        async def get_background(self, project_id, background_id):
+            return background
+
+        async def get_place_record(self, project_id, background_id):
+            return RECORD
+
+        async def change_background_angles(self, project_id, background_id, change):
+            background["angles"] = change({**background})
+            return dict(background)
+
+    async def check(runs, job, project_id, image_ref, image=None, *, check_now=True, record=None):
+        return DOUBLED
+
+    async def allowed(*args):
+        return None
+
+    monkeypatch.setattr(places, "people_check", check)
+    monkeypatch.setattr(places_route, "get_rc3_run_service", Runs)
+    monkeypatch.setattr(places_route, "require_project_decider", allowed)
+    monkeypatch.setattr(places_route.rc3_video, "_warn_gate", lambda: warn)
+    monkeypatch.setattr(places_route.get_settings(), "rc3_place_sets_enabled", True)
+    answer = await places_route.post_rc3_place_people(
+        places_route.Rc3PlacePeopleRequest(project_id="p", background_id="b1", view_name="desk"),
+        SimpleNamespace(uid="u1", name="PD", email=None))
+    plate = rc3_places.pick_plate(rc3_zone_views.pd_views(background), "left")
+    assert (plate or {}).get("name") == ("desk" if warn else None)
+    assert answer["check"]["duplicates"] == DOUBLED["duplicates"]
+    assert answer["mediumPeopleCheck"] == ("pass" if warn else "fail")
+    assert answer.get("mediumDuplicates") == (DOUBLED["duplicates"] if warn else None)
 
 # --- plates in the sources ------------------------------------------------------------------------
 

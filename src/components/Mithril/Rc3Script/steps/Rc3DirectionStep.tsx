@@ -34,6 +34,7 @@ export default function Rc3DirectionStep() {
           id: r.id,
           label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
         }))}
+        state={up.runsState}
         selectedId={up.run?.id ?? null}
         onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
         approveStageId={step.stageIdOf('rc3-script')}
@@ -53,8 +54,7 @@ export default function Rc3DirectionStep() {
           nested={false}
           onGoToSheets={sheetsStageId === undefined ? undefined : () => step.goToStage(sheetsStageId)}
           header={(versions, actions) => (
-            // The shadows hide what scrolls past the toolbar while it is pinned: one around it, two for its rounded corners.
-            <WorkspaceToolbar actions={actions} className="py-3 md:shadow-[0_0_0_14px_rgb(var(--m-surface)),-20px_14px_0_0_rgb(var(--m-surface)),20px_14px_0_0_rgb(var(--m-surface))]">
+            <WorkspaceToolbar actions={actions}>
               {title}
               {versions}
             </WorkspaceToolbar>

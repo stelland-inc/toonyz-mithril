@@ -20,10 +20,10 @@ if (
   typeof window !== 'undefined' &&
   !globalThis.__mithrilFirestoreEmulatorConnected
 ) {
-  connectFirestoreEmulator(db, 'localhost', 8080);
+  connectFirestoreEmulator(db, 'localhost', Number(process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT) || 8080);
   globalThis.__mithrilFirestoreEmulatorConnected = true;
   // eslint-disable-next-line no-console
-  console.info('[firestore] Connected to local emulator (localhost:8080) — no writes reach the real project.');
+  console.info('[firestore] Connected to local emulator — no writes reach the real project.');
 }
 
 export { db };

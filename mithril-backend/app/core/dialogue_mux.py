@@ -294,6 +294,41 @@ def build_mux_args(video_path: str, audio_path: str, output_path: str, delay_sec
     ]
 
 
+BED_RATE = 48000
+
+
+def _bed_format(channels: int | None) -> str:
+    """One track in the bed's format (48 kHz stereo), at its own level: a mono track is copied to both sides
+    unchanged (ffmpeg's own upmix would lower it by 3 dB); stereo is kept as it is."""
+    if channels == 1:
+        return f"aformat=sample_rates={BED_RATE},pan=stereo|c0=c0|c1=c0"
+    return f"aformat=sample_rates={BED_RATE}:channel_layouts=stereo"
+
+
+def build_bed_args(voiced_path: str, raw_path: str, output_path: str, bed_volume: str, *,
+                   voice_channels: int | None = None, bed_channels: int | None = None) -> list[str]:
+    """CC-13 (owner, 2026-12-15, Q2): ffmpeg args that put the render's own soundtrack (``raw_path``'s audio, Seedance's
+    effects and ambience) back under a re-voiced clip (``voiced_path``), at ``bed_volume`` (a ``volume`` expression of
+    ``t``, evaluated per frame: ducked while a voice speaks). The voiced clip's picture and its voice track are kept as
+    they are (same timing, same level); the result ends with the video, as ``build_mux_args`` does.
+    ``voice_channels``/``bed_channels``: each track's channel count, so a mono one keeps its level."""
+    return [
+        "-y", "-v", "error",
+        "-i", voiced_path,
+        "-i", raw_path,
+        "-filter_complex",
+        # Both tracks in one format first (review L-2): Seedance's track is 48 kHz stereo, a laid voice may be mono.
+        f"[0:a:0]{_bed_format(voice_channels)}[voice];"
+        f"[1:a:0]{_bed_format(bed_channels)},volume='{bed_volume}':eval=frame[bed];"
+        "[voice][bed]amix=inputs=2:normalize=0:duration=first:dropout_transition=0,apad[a]",
+        "-map", "0:v:0", "-map", "[a]",
+        "-c:v", "copy", "-c:a", "aac",
+        "-shortest",
+        "-movflags", "+faststart",
+        output_path,
+    ]
+
+
 def line_starts(line_secs: list[float], gap_s: float) -> list[float]:
     """Start of each line on the (un-sped) dialogue track: back to back, ``gap_s`` apart."""
     starts, t = [], 0.0
@@ -428,16 +463,22 @@ async def mux_cached_audio(
 
 async def record_tts_credit(job: JobDocument, character_count: int) -> None:
     try:
+        from app.services import cost_ledger
         from app.services.credits import get_credits_service, get_tts_cost
 
-        await get_credits_service().record_credit(
-            user_id=job.user_id,
-            project_id=job.project_id,
-            job_id=job.id,
-            job_type=job.type.value,
-            provider_id="elevenlabs",
-            cost_usd=get_tts_cost(character_count),
-        )
+        cost = get_tts_cost(character_count)
+        # 12-17 (cost ledger): ElevenLabs bills characters; the rate is the plan's blended in-plan price (an estimate).
+        ledger = cost_ledger.job_record(job, provider="elevenlabs", model=None, task="tts", cost_usd=cost,
+                                        estimated=True, characters=character_count, source="tts")
+        with cost_ledger.ledger_scope(ledger):
+            await get_credits_service().record_credit(
+                user_id=job.user_id,
+                project_id=job.project_id,
+                job_id=job.id,
+                job_type=job.type.value,
+                provider_id="elevenlabs",
+                cost_usd=cost,
+            )
     except Exception:
         logger.warning(f"Failed to record TTS credit for job {job.id}", exc_info=True)
 

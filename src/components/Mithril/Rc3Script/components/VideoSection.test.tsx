@@ -14,11 +14,13 @@ const mockSubscribeClips = vi.fn();
 const mockSubmitPlan = vi.fn();
 const mockCancelPlan = vi.fn();
 const mockSubmitClip = vi.fn();
+const mockSaveBudget = vi.fn();
 const mockCancelClip = vi.fn();
 const mockPromptEdit = vi.fn();
 const mockHookOptions = vi.fn();
 const mockSaveDelivery = vi.fn();
 const mockMarkDraw = vi.fn();
+const mockVoiceChecked = vi.fn();
 const revoiceFlag = { on: false };
 
 vi.mock('@/lib/rc3/rc3Audio', () => ({ isRc3RevoiceEnabled: () => revoiceFlag.on }));
@@ -74,6 +76,8 @@ vi.mock('../../services/firestore/rc3Runs', async () => {
     subscribeToRc3Clips: (...args: unknown[]) => mockSubscribeClips(...args),
     saveRc3DialogueDelivery: (...args: unknown[]) => mockSaveDelivery(...args),
     markRc3ClipDraw: (...args: unknown[]) => mockMarkDraw(...args),
+    saveRc3PlanBudget: (...args: unknown[]) => mockSaveBudget(...args),
+    markRc3ClipVoiceChecked: (...args: unknown[]) => mockVoiceChecked(...args),
   };
 });
 vi.mock('../hooks/useRc3VideoRequestOrchestrator', () => ({
@@ -233,18 +237,48 @@ beforeEach(() => {
   mockSubscribeClips.mockReset();
   mockSubmitPlan.mockReset().mockResolvedValue({ success: true, jobId: 'new-plan' });
   mockCancelPlan.mockReset();
+  mockSaveBudget.mockReset().mockResolvedValue(undefined);
   mockSubmitClip.mockReset().mockResolvedValue({ success: true, jobId: 'cj' });
   mockCancelClip.mockReset().mockResolvedValue({ success: true });
   mockPromptEdit.mockReset().mockResolvedValue({ success: true, promptRevision: 1 });
   mockHookOptions.mockReset();
   mockSaveDelivery.mockReset().mockResolvedValue(undefined);
   mockMarkDraw.mockReset().mockResolvedValue(undefined);
+  mockVoiceChecked.mockReset().mockResolvedValue(undefined);
   currentEditApi = editApi();
   show([]);
 });
 afterEach(cleanup);
 
 describe('VideoSection', () => {
+  it('lists out-of-date clips and finished videos of the plan only while fact synchronisation is on (Slice 6)', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL) => new Response(JSON.stringify({
+      status: 'stale',
+      direction: { layer: 'direction', id: 'direction', status: 'current', causes: [], offers: [] },
+      clips: [{ layer: 'clip', id: 'SH1', status: 'stale', causes: [{ kind: 'voice' }], offers: [{ action: 'revoice_clip', paid: true }] }],
+      cuts: [],
+    })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      show([plan()], [clip('SH1'), clip('SH2')]);
+      const off = renderSection();
+      expect(screen.queryByTestId('plan-fact-sync')).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+      off.unmount();
+
+      mockConfig.value = { factSync: true };
+      renderSection();
+      const item = await screen.findByTestId('plan-fact-sync-item');
+      expect(item.dataset.layer).toBe('clip');
+      expect(String(fetchMock.mock.calls[0][0])).toBe(
+        '/api/rc4-fact-sync?projectId=p1&runId=run-1&directionId=dir-1&storyboardId=sb-1&planId=plan-12345678');
+      expect(screen.getByTestId('plan-fact-sync-offer').dataset.paid).toBe('true');
+    } finally {
+      mockConfig.value = null;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('is hidden until every frame is approved, and while no plan exists', () => {
     renderSection([frame('SH1', 0), frame('SH2', 1, false)]);
     expect(screen.queryByTestId('video-section')).toBeNull();
@@ -272,6 +306,56 @@ describe('VideoSection', () => {
     await waitFor(() => expect(mockSubmitPlan).toHaveBeenCalledWith(12.5));
   });
 
+  it('keeps Build plan off until the plans are answered, and says when they cannot be read', () => {
+    let read: (p: Rc3VideoPlan[], answered?: boolean) => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    mockSubscribePlans.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, cb: typeof read, onError: typeof fail) => {
+        read = cb;
+        fail = onError;
+        return () => {};
+      }
+    );
+    renderSection();
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    const build = screen.getByText(t('rc3_video_build')).closest('button') as HTMLButtonElement;
+    for (const unanswered of [false, true]) {
+      if (unanswered) act(() => read([], false));
+      expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_video_loading'));
+      expect(screen.queryByText(t('rc3_video_none'))).toBeNull();
+      expect(build.disabled).toBe(true);
+    }
+    act(() => read([], true));
+    expect(screen.getByText(t('rc3_video_none'))).toBeTruthy();
+    expect(build.disabled).toBe(false);
+    act(() => fail(new Error('denied')));
+    expect(screen.getByTestId('read-state').textContent).toBe(t('rc3_read_failed'));
+    expect(build.disabled).toBe(true);
+  });
+
+  it('keeps Generate off, and counts nothing to make, until the clips are answered', () => {
+    show([plan()]);
+    let read: (c: Rc3Clip[], answered?: boolean) => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    mockSubscribeClips.mockImplementation(
+      (_p: string, _r: string, _d: string, _s: string, _plan: string, cb: typeof read, onError: typeof fail) => {
+        read = cb;
+        fail = onError;
+        return () => {};
+      }
+    );
+    renderSection();
+    const generate = () => screen.getByText(t('rc3_video_generate')).closest('button') as HTMLButtonElement;
+    expect(generate().disabled).toBe(true);
+    expect(screen.queryByTestId('render-count')).toBeNull();
+    act(() => read([], true));
+    expect(generate().disabled).toBe(false);
+    expect(screen.getByTestId('render-count')).toBeTruthy();
+    act(() => fail(new Error('denied')));
+    expect(generate().disabled).toBe(true);
+    expect(screen.getByTestId('clips-unreadable').textContent).toBe(t('rc3_read_failed'));
+  });
+
   it('shows the Build plan refusal', async () => {
     mockSubmitPlan.mockResolvedValue({ success: false, error: 'must be approved' });
     renderSection();
@@ -291,9 +375,17 @@ describe('VideoSection', () => {
     expect(detail.textContent).toContain('16:9');
     expect(detail.textContent).toContain('13s');
     expect(detail.textContent).toContain(`${t('rc3_video_target')} 60s`);
-    expect(within(detail).getByText('AUDIO_MEASUREMENT_MISSING')).toBeTruthy();
+    expect(detail.textContent).not.toContain('AUDIO_MEASUREMENT_MISSING'); // the sentence, never the code
     expect(within(detail).getByText(t('rc3_video_waived_note'))).toBeTruthy();
     expect(within(detail).getByText(t('rc3_video_checks_clean'))).toBeTruthy();
+  });
+
+  it("Phase B review M-4: a plan CC-3 refused in the worker reads in the page's words", () => {
+    show([plan({ status: 'failed', generation: null, errorCode: 'step3_changed',
+                 error: { stage: null, message: 'raw english refusal' } })]);
+    renderSection();
+    expect(document.body.textContent).toContain(t('rc3_job_refused_step3_changed'));
+    expect(screen.queryByText(/raw english refusal/)).toBeNull();
   });
 
   it('shows plan errors and offers no Generate', () => {
@@ -314,7 +406,7 @@ describe('VideoSection', () => {
     ]);
     renderSection();
 
-    expect(screen.getByText('NEEDS_LOOK')).toBeTruthy();
+    expect(screen.getByText(/NEEDS_LOOK/)).toBeTruthy();
     expect(screen.queryByText(t('rc3_video_generate'))).toBeNull();
   });
 
@@ -440,6 +532,14 @@ describe('VideoSection', () => {
       renderSection();
       expect((screen.getByTestId('clip-revoice-SH1') as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByTestId('clip-revoice-status-SH1').textContent).toBe(t('rc3_video_revoice_running'));
+      cleanup();
+      // Phase B review M-4: a re-voice CC-3 refused in the worker reads in the page's words.
+      show([plan()], [withRaw, clip('SH2', { revoice: { status: 'failed',
+                                                         error: { code: 'step3_changed', message: 'raw english' } } })]);
+      renderSection();
+      expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(
+        interpolate(t('rc3_video_revoice_failed'), { error: t('rc3_job_refused_step3_changed') })
+      );
     } finally {
       revoiceFlag.on = false;
     }
@@ -479,7 +579,14 @@ describe('VideoSection', () => {
 
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
 
-    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
+  });
+
+  it('tells the paid dialog how many clips the chain makes: every shot without a clip, a failed one counted again', async () => {
+    show([plan()], []);
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH1', true, undefined, { chainCount: 2 }));
   });
 
   it('offers a silent draft when Generate is refused because the voice provider is not ready (audit P0.1)', async () => {
@@ -496,7 +603,7 @@ describe('VideoSection', () => {
 
     fireEvent.click(screen.getByTestId('clip-generate-silent-draft'));
     await waitFor(() =>
-      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft' })
+      expect(mockSubmitClip).toHaveBeenLastCalledWith('SH2', true, undefined, { audioMode: 'silent_draft', chainCount: 1 })
     );
     await waitFor(() => expect(screen.queryByTestId('clip-audio-blocked')).toBeNull());
   });
@@ -601,6 +708,12 @@ describe('VideoSection', () => {
     );
   });
 
+  it('says when a continued shot went back to its approved picture (Steps 6-7 audit, gap 1)', () => {
+    show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'first_frame', frameModeReason: 'chain_drifted' })]);
+    renderSection();
+    expect(screen.getByTestId('frame-mode-SH2').textContent).toBe(`(${t('rc3_video_chain_drifted')})`);
+  });
+
   it('says which clip a chained clip continues from (batch 5)', () => {
     show([plan()], [clip('SH2', { imageBinding: true, frameMode: 'chain', frameModeReason: null, chainedFrom: 'SH1' })]);
     renderSection();
@@ -608,6 +721,18 @@ describe('VideoSection', () => {
       `(${interpolate(t('rc3_video_chained_from'), { shot: 'SH1' })})`
     );
     expect(screen.getByTestId('sheets-not-sent-SH2')).toBeTruthy();
+  });
+
+  it('says when the clip it continues from was made again', () => {
+    const chained = { frameMode: 'chain' as const, chainedFrom: 'SH1', chainedFromFrameKey: 'sh1-a.last' };
+    show([plan()], [clip('SH1', { lastFrameKey: 'sh1-a.last' }), clip('SH2', chained)]);
+    const { unmount } = renderSection();
+    expect(screen.queryByTestId('clip-before-changed-SH2')).toBeNull();
+    unmount();
+    show([plan()], [clip('SH1', { lastFrameKey: 'sh1-b.last' }), clip('SH2', chained)]);
+    renderSection();
+    expect(screen.getByTestId('clip-before-changed-SH2').textContent).toBe(t('rc3_video_clip_before_changed'));
+    expect(screen.queryByTestId('clip-before-changed-SH1')).toBeNull();
   });
 
   it('lists what the clip checks found, or says they passed (batch 2)', () => {
@@ -635,6 +760,35 @@ describe('VideoSection', () => {
     expect(screen.getByTestId('clip-checks-SH2').textContent).toBe(
       interpolate(t('rc3_video_check_ok'), { value: '0.85' })
     );
+  });
+
+  it('says when the light flickers, and nothing of the light when it was steady or not measured (1-2, 2026-12-20)', () => {
+    show(
+      [plan()],
+      [
+        clip('SH1', {
+          clipChecks: {
+            cuts: [],
+            blackSegments: [],
+            openingSimilarity: 0.9,
+            lightJumps: [[0.38, 0.58, 0.27], [0.75, 1, 0.26]],
+            flags: ['LIGHT_JUMP'],
+          },
+        }),
+        clip('SH2', { clipChecks: { cuts: [], blackSegments: [], openingSimilarity: 0.9, lightJumps: [], flags: [] } }),
+      ]
+    );
+    renderSection();
+    const items = [...screen.getByTestId('clip-checks-SH1').querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toEqual([interpolate(t('rc4_video_check_light'), { times: '0.38–0.58, 0.75–1' })]);
+    const ok = interpolate(t('rc3_video_check_ok'), { value: '0.90' });
+    expect(screen.getByTestId('clip-checks-SH2').textContent).toBe(ok);
+
+    // A flag without its times (an older record) says nothing it cannot back.
+    cleanup();
+    show([plan()], [clip('SH1', { clipChecks: { cuts: [], blackSegments: [], openingSimilarity: 0.9, flags: ['LIGHT_JUMP'] } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-checks-SH1').textContent).toBe(ok);
   });
 
   it('Generate is disabled while a clip is in flight or the plan is stale', () => {
@@ -717,7 +871,7 @@ describe('VideoSection', () => {
       expect(redo('SH2').disabled).toBe(false);
 
       fireEvent.click(screen.getByText(t('rc3_video_generate')));
-      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+      await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
     });
 
     it('Keep prompt on the noted shot calls keep with its id', () => {
@@ -1107,7 +1261,7 @@ describe('VideoSection clip prompts (#998)', () => {
     renderSection();
 
     fireEvent.click(screen.getByText(t('rc3_video_generate')));
-    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledWith('SH2', true, undefined, { chainCount: 1 }));
   });
 
   it('shows the sent text, roster and removed tags only for a bound clip whose text differs (#1005)', () => {
@@ -1507,6 +1661,113 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     expect(voiceBible.calls).toEqual([]); // no clip carries a record: the Voice Bible is not read
   });
 
+  it('says what making every clip once is estimated at, and warns when that is above the limit (handoff P1-6)', () => {
+    mockConfig.value = { clipCost: rates };
+    show([plan()], []);
+    renderSection();
+    // 8 s + 5 s at the server's rate.
+    expect(screen.getByTestId('video-planned-cost').textContent).toBe(
+      interpolate(t('rc3_video_planned'), { amount: '$1.30', cap: '$20.00' })
+    );
+    cleanup();
+
+    show([plan({ budgetUsd: 1 })], []);
+    renderSection();
+    expect(screen.getByTestId('video-planned-cost').textContent).toBe(
+      interpolate(t('rc3_video_planned_over'), { amount: '$1.30', cap: '$1.00' })
+    );
+    cleanup();
+
+    mockConfig.value = {};
+    show([plan()], []);
+    renderSection();
+    expect(screen.queryByTestId('video-planned-cost')).toBeNull(); // no rate from the server: nothing guessed
+  });
+
+  it('a plan that cannot finish under its limit says so and raises it in place (step 6 check)', async () => {
+    mockConfig.value = { clipCost: rates };
+    // SH1 cost $0.90 of $1.00; SH2 (5 s, $0.50) stopped at the limit.
+    show([plan({ budgetUsd: 1 })], [
+      clip('SH1', { costUsd: 0.9 }),
+      clip('SH2', { status: 'failed', videoUrl: null, videoKey: null, costUsd: 0, error: { code: 'BUDGET_REACHED', message: 'Recorded cost $1.00 reached the $1.00 cap' } as never }),
+    ]);
+    renderSection();
+    expect(screen.getByTestId('clip-SH2').textContent).toContain(t('rc3_video_error_budget_reached'));
+    expect(screen.getByTestId('clip-SH2').textContent).not.toContain('Recorded cost');
+    expect(screen.getByTestId('plan-limit-short').textContent).toBe(
+      interpolate(t('rc3_video_limit_short'), { count: 1, need: '$0.50', left: '$0.10' })
+    );
+
+    fireEvent.click(screen.getByText(interpolate(t('rc3_video_limit_raise'), { amount: '$1.50' })));
+    const input = screen.getByLabelText(t('rc3_video_limit_new')) as HTMLInputElement;
+    expect(input.value).toBe('1.5');
+    fireEvent.change(input, { target: { value: '0' } });
+    expect((screen.getByText(t('rc3_video_limit_save')).closest('button') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.click(screen.getByText(t('rc3_video_limit_save')));
+    await waitFor(() => expect(mockSaveBudget).toHaveBeenCalledWith('p1', 'run-1', 'dir-1', 'sb-1', 'plan-12345678', 3));
+    await waitFor(() => expect(screen.queryByLabelText(t('rc3_video_limit_new'))).toBeNull());
+    expect(mockSubmitClip).not.toHaveBeenCalled(); // raising the limit makes nothing
+  });
+
+  it('says why the limit could not be saved, and keeps what was typed', async () => {
+    mockSaveBudget.mockRejectedValueOnce(new Error('This video plan no longer exists. Reload the page.'));
+    show([plan()], [clip('SH1'), clip('SH2')]);
+    renderSection();
+    expect(screen.queryByTestId('plan-limit-short')).toBeNull(); // nothing left to make
+    fireEvent.click(screen.getByText(t('rc3_video_limit_change')));
+    fireEvent.change(screen.getByLabelText(t('rc3_video_limit_new')), { target: { value: '30' } });
+    fireEvent.click(screen.getByText(t('rc3_video_limit_save')));
+    expect((await screen.findByRole('alert')).textContent).toBe('This video plan no longer exists. Reload the page.');
+    expect((screen.getByLabelText(t('rc3_video_limit_new')) as HTMLInputElement).value).toBe('30');
+  });
+
+  it('sends what the clips may cost with the request, for the confirmation', async () => {
+    mockConfig.value = { clipCost: rates };
+    show([plan()], []);
+    renderSection();
+    fireEvent.click(screen.getByText(t('rc3_video_generate')));
+    // SH1 8 s once ($0.80); SH2 5 s, a spoken line: $0.50, or three tries.
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledTimes(1));
+    const sent = mockSubmitClip.mock.calls[0][3] as { chainCount: number; estimate: { low: number; high: number } };
+    expect(sent.chainCount).toBe(2);
+    expect(sent.estimate.low).toBeCloseTo(1.3);
+    expect(sent.estimate.high).toBeCloseTo(2.3);
+  });
+
+  it('a clip started and waiting for its turn cannot be started again, and can be stopped', async () => {
+    const waiting = { status: 'queued', videoUrl: null, videoKey: null } as const;
+    show([plan()], [clip('SH1'), clip('SH2', { ...waiting, jobId: 'cj' })]);
+    renderSection();
+    expect((screen.getByTestId('clip-redo-SH2') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText(t('rc3_video_stop')));
+    await waitFor(() => expect(mockCancelClip).toHaveBeenCalledWith('cj'));
+    cleanup();
+
+    // Queued with no job of its own (a chain that ended): it can be made.
+    show([plan()], [clip('SH1'), clip('SH2', { ...waiting, jobId: null })]);
+    renderSection();
+    expect((screen.getByTestId('clip-redo-SH2') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(t('rc3_video_stop'))).toBeNull();
+  });
+
+  it('"Not now" is no error: nothing is said in red', async () => {
+    mockSubmitClip.mockResolvedValue({ success: false, error: t('paid_cancelled_notice') });
+    show([plan()], [clip('SH1')]);
+    renderSection();
+    fireEvent.click(screen.getByTestId('clip-redo-SH1'));
+    await waitFor(() => expect(mockSubmitClip).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByText(new RegExp(t('paid_cancelled_notice')))).toBeNull();
+  });
+
+  it('with a plan already there, an empty limit is a hint and not an error', () => {
+    show([plan()], []);
+    renderSection();
+    expect(screen.getByTestId('video-cap-reason').textContent).toBe(t('rc3_video_cap_required_again'));
+    expect(screen.getByTestId('video-cap-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('puts the cost on Make again: one render, or every render a spoken line may take', () => {
     mockConfig.value = { clipCost: rates };
     show([plan()], [clip('SH1'), clip('SH2')]);
@@ -1566,6 +1827,27 @@ describe('VideoSection: voice and cost (owner decisions R1, R3)', () => {
     expect(screen.getByTestId('clip-revoice-status-SH2').textContent).toBe(
       interpolate(t('rc3_video_revoice_failed'), { error: t('rc3_video_revoice_error_voice_prepare_failed') })
     );
+  });
+
+  it('2026-12-15: a copyright refusal asks to try again, in amber not red, with a hint and the request id', () => {
+    const refused = {
+      code: 'AUDIO_COPYRIGHT_REFUSED',
+      message:
+        'Native audio produced no clip (The request failed because the output audio may be related to copyright ' +
+        'restrictions. Request id: 02179731798487200000000000000000000ffffc0a8b429b1fe08)',
+    };
+    show([plan()], [clip('SH1', { status: 'failed', videoKey: null, videoUrl: null, error: refused })]);
+    renderSection();
+    const notice = screen.getByTestId('clip-try-again-SH1');
+    expect(notice.textContent).toContain(`${t('rc3_video_error_try_again')} ${t('rc3_video_error_audio_copyright')}`);
+    expect(notice.textContent).toContain(t('rc3_video_error_audio_copyright_hint'));
+    expect(notice.className).toContain('text-status-draft');
+    expect(screen.getByTestId('clip-SH1').querySelector('.text-status-failed')).toBeNull();
+    expect(screen.getByTestId('clip-try-again-SH1-request-id').textContent).toBe(
+      interpolate(t('rc3_video_error_request_id'), { id: '02179731798487200000000000000000000ffffc0a8b429b1fe08' })
+    );
+    // The provider's sentence itself is not shown.
+    expect(screen.getByTestId('clip-SH1').textContent).not.toContain('may be related to copyright restrictions');
   });
 
   it('L-2: a line too long for its shot says how long it is, what the shot can carry, and what to do', () => {
@@ -1761,7 +2043,167 @@ describe('overall progress (#1069)', () => {
     renderSection();
 
     const cost = screen.getByText(t('rc3_video_cost')).parentElement as HTMLElement;
-    expect(cost.children).toHaveLength(2);
+    expect(cost.querySelector('[role="progressbar"]')).toBeNull();
     expect(cost.querySelector('[style]')).toBeNull();
+  });
+});
+
+describe('CC-13 voice after the first frame (owner decisions 2026-12-15)', () => {
+  const mark = (status: 'needed' | 'failed' | 'unavailable' | 'done', videoKey = 'v-SH1') => ({ status, videoKey });
+
+  it('labels the current render: waiting, held after a failed re-voice, or needing a listen', () => {
+    for (const [status, key] of [
+      ['needed', 'rc3_video_voice_waiting'],
+      ['failed', 'rc3_video_voice_held'],
+      ['unavailable', 'rc3_video_voice_listen'],
+    ] as const) {
+      show([plan()], [clip('SH1', { voiceAfter: mark(status) })]);
+      renderSection();
+      expect(screen.getByTestId('clip-voice-after-SH1').textContent).toBe(t(key));
+      cleanup();
+    }
+  });
+
+  it('asks the person to start the re-voice when it could not be started', () => {
+    show([plan()], [clip('SH1', { voiceAfter: { ...mark('needed'), queued: false } })]);
+    renderSection();
+    expect(screen.getByTestId('clip-voice-after-SH1').textContent).toBe(t('rc3_video_voice_waiting_retry'));
+  });
+
+  it('shows no label once voiced, for an older render, or for any other clip', () => {
+    show([plan()], [
+      clip('SH1', { voiceAfter: mark('done') }),
+      clip('SH2', { voiceAfter: mark('failed', 'older-SH2') }),
+    ]);
+    renderSection();
+    expect(screen.queryByTestId('clip-voice-after-SH1')).toBeNull();
+    expect(screen.queryByTestId('clip-voice-after-SH2')).toBeNull();
+  });
+
+  it('offers Re-voice on a held clip, to try again', () => {
+    revoiceFlag.on = true;
+    show([plan()], [clip('SH1', { rawVideoKey: 'v-SH1', voiceAfter: mark('failed') })]);
+    renderSection();
+    expect(screen.getByTestId('clip-voice-after-SH1').className).toContain('text-status-failed');
+    expect(screen.getByTestId('clip-revoice-SH1')).toBeTruthy();
+    revoiceFlag.on = false;
+  });
+
+  it('says it in Korean and English', () => {
+    for (const key of ['rc3_video_voice_waiting', 'rc3_video_voice_waiting_retry', 'rc3_video_voice_held', 'rc3_video_voice_listen', 'rc3_video_voice_check', 'rc3_video_voice_checked'] as const) {
+      expect(translate(key, 'ko')).not.toBe(translate(key, 'en'));
+      expect(translate(key, 'ko').length).toBeGreaterThan(10);
+      expect(translate(key, 'en').length).toBeGreaterThan(10);
+    }
+    expect(translate('rc3_video_voice_listen', 'en')).toMatch(/^Needs a listen/);
+    expect(translate('rc3_video_voice_held', 'en')).toMatch(/^Held/);
+    expect(translate('rc3_video_voice_check', 'en')).toBe('Mark voice as checked');
+    expect(translate('rc3_video_voice_checked', 'en')).toBe('Voice checked by {name}');
+    expect(translate('rc3_video_voice_checked', 'ko')).toContain('{name}');
+  });
+
+  // Owner 2026-12-16: a clip that needs a listen waits for its owner to mark the voice checked.
+  const approver = { id: 'owner-1', name: 'Owner Kim' };
+
+  it('lets the owner mark the voice of a clip that needs a listen as checked', async () => {
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    fireEvent.click(screen.getByTestId('clip-voice-check-SH1'));
+    await waitFor(() => expect(mockVoiceChecked).toHaveBeenCalledTimes(1));
+    expect(mockVoiceChecked).toHaveBeenCalledWith('p1', run.id, direction.id, storyboard.id, plan().id, 'SH1', 'v-SH1', approver);
+    expect(screen.getByTestId('clip-voice-check-SH1').textContent).toBe(t('rc3_video_voice_check'));
+  });
+
+  it('shows who checked the voice and offers no second check', () => {
+    show([plan()], [clip('SH1', {
+      voiceAfter: mark('unavailable'),
+      voiceChecked: { videoKey: 'v-SH1', by: approver, at: '2026-12-16T01:00:00Z' },
+    })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    const chip = screen.getByTestId('clip-voice-after-SH1');
+    expect(chip.textContent).toBe(interpolate(t('rc3_video_voice_checked'), { name: 'Owner Kim' }));
+    expect(chip.className).toContain('text-status-completed');
+    expect(screen.queryByTestId('clip-voice-check-SH1')).toBeNull();
+  });
+
+  it('asks for a listen again when the check names an earlier render', () => {
+    show([plan()], [clip('SH1', {
+      voiceAfter: mark('unavailable'),
+      voiceChecked: { videoKey: 'older', by: approver, at: '2026-12-16T01:00:00Z' },
+    })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    expect(screen.getByTestId('clip-voice-after-SH1').textContent).toBe(t('rc3_video_voice_listen'));
+    expect(screen.getByTestId('clip-voice-check-SH1')).toBeTruthy();
+  });
+
+  it('offers no voice check without an approver or on any other clip', () => {
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') }), clip('SH2', { voiceAfter: mark('failed', 'v-SH2') })]);
+    renderSection(approvedFrames, storyboard, { approver: null });
+    expect(screen.queryByTestId('clip-voice-check-SH1')).toBeNull();
+    cleanup();
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') }), clip('SH2', { voiceAfter: mark('failed', 'v-SH2') })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    expect(screen.getByTestId('clip-voice-check-SH1')).toBeTruthy();
+    expect(screen.queryByTestId('clip-voice-check-SH2')).toBeNull();
+  });
+
+  it('shows why the server refused the check', async () => {
+    mockVoiceChecked.mockRejectedValueOnce(new Error('Only the project\'s owner or an admin can make this decision'));
+    show([plan()], [clip('SH1', { voiceAfter: mark('unavailable') })]);
+    renderSection(approvedFrames, storyboard, { approver });
+    fireEvent.click(screen.getByTestId('clip-voice-check-SH1'));
+    await waitFor(() => expect(screen.getByText(/SH1: Only the project's owner or an admin/)).toBeTruthy());
+  });
+});
+
+describe('VideoSection: a refusal for frames that need a look (#1120 R15)', () => {
+  const notReady = [
+    {
+      shotId: 'SH1',
+      acceptance: 'review',
+      reasons: [{ code: 'VISUAL_QA_HARD_FINDING', detail: 'q1', source: 'visualQa', kind: 'crowd' }],
+    },
+    { shotId: 'SH2', acceptance: 'failed', reasons: [{ code: 'KEYFRAME_DRAW_ERROR', detail: 'x', source: 'frame' }] },
+  ];
+
+  const build = async () => {
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: t('rc3_video_build') }));
+    return screen.findByTestId('video-frames-need-look');
+  };
+
+  beforeEach(() => {
+    mockSubmitPlan.mockResolvedValue({ success: false, error: '2 frames need a look before video', notReady });
+  });
+
+  it('lists sentences, not codes, and accepts only the shots that just need a look', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ frames: [] }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const goStoryboard = vi.fn();
+    renderSection(approvedFrames, storyboard, { approver: { id: 'u1', name: 'PD' }, onGoStoryboard: goStoryboard });
+
+    const list = await build();
+    expect(list.textContent).toContain(t('rc3_frame_reason_crowd'));
+    expect(list.textContent).toContain(t('rc3_storyboard_frame_status_failed'));
+    expect(list.textContent).not.toContain('VISUAL_QA_HARD_FINDING');
+    expect(screen.queryByText('2 frames need a look before video')).toBeNull();
+    fireEvent.click(within(list).getByText(t('rc3_step_go_storyboard')));
+    expect(goStoryboard).toHaveBeenCalled();
+    fireEvent.click(within(list).getByText(t('rc3_frames_use_anyway')));
+
+    await waitFor(() => expect(list.textContent).not.toContain(t('rc3_frame_reason_crowd')));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).frames).toEqual([
+      { shotId: 'SH1', imageKey: 'key-SH1', seen: ['VISUAL_QA_HARD_FINDING'] },
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the message alone when the refusal lists no shot, as before', async () => {
+    mockSubmitPlan.mockResolvedValue({ success: false, error: 'must be approved' });
+    renderSection();
+    fireEvent.change(screen.getByTestId('video-cap-input'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: t('rc3_video_build') }));
+    await waitFor(() => expect(screen.getByText('must be approved')).toBeTruthy());
+    expect(screen.queryByTestId('video-frames-need-look')).toBeNull();
   });
 });

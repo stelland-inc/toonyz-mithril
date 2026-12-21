@@ -8,7 +8,8 @@ so the two cannot drift (A-19 review H1). Who the person is (owner, admin, write
   by default and in no quality profile.
 - **Question C (opt-in per existing project, D6; conditions 3, 7 and 9):** only a project on the server's opt-in list
   (``rc3_step3_records_projects``, server configuration only), and never the frozen evidence project, whatever the list
-  says. Asked before any project data is read.
+  says. Asked before any project data is read. Owner decision 2026-12-19: the cards are open to every project, so the list
+  may be ``*`` (``EVERY_PROJECT``, the default): every well-formed project ID but the frozen one.
 """
 
 from __future__ import annotations
@@ -17,8 +18,10 @@ import re
 from typing import Any
 
 # The frozen evidence project: never opted in, whatever the list says. It is the one the M1-5 import planner names; a test
-# keeps the two equal (that planner is read by nothing in app/, so it is not imported here).
+# keeps the two equal (that planner is read only by the first records' start, so it is not imported here).
 FROZEN_PROJECTS = frozenset({"IvPqLgt2BOLTYtxQHMAu"})
+
+EVERY_PROJECT = "*"  # on the list: every project (owner decision 2026-12-19)
 
 _PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -29,9 +32,11 @@ def enabled(settings: Any) -> bool:
 
 
 def opted_in(project_id: Any, settings: Any) -> bool:
-    """Question C: a project ID of the document-ID form, on the server's opt-in list, and never the frozen project."""
+    """Question C: a project ID of the document-ID form, on the server's opt-in list (or any, when the list is open to
+    every project), and never the frozen project."""
     if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id):
         return False
     if project_id in FROZEN_PROJECTS:
         return False
-    return project_id in settings.rc3_step3_records_projects
+    listed = settings.rc3_step3_records_projects
+    return EVERY_PROJECT in listed or project_id in listed

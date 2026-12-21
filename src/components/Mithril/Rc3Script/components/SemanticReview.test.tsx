@@ -32,6 +32,9 @@ vi.mock("@/lib/rc3/useRc3Config", () => ({ useRc3Config: () => config.value }));
 import { RunDetail } from "./RunDetail";
 import { toRc3Run, toRc3SemanticReview } from "../../services/firestore/rc3Runs";
 
+// The length suggestion makes its own read; it is tested on its own (DurationAdviceNote.test.tsx).
+vi.mock("./DurationAdviceNote", () => ({ DurationAdviceNote: () => null }));
+
 const t = (key: Parameters<typeof translate>[0]) => translate(key, "ko");
 const at = (seconds: number) => ({ seconds }) as Rc3SemanticReview["createdAt"];
 const now = () => Math.floor(Date.now() / 1000);
@@ -51,7 +54,7 @@ function show(reviews: Rc3SemanticReview[] | null, run = readyRun(), layout: "wo
   store.reviews = reviews;
   render(
     <LanguageProvider>
-      <RunDetail run={run} onApprove={vi.fn().mockResolvedValue(undefined)} projectId="p1" layout={layout} />
+      <RunDetail run={run} partRuns={[run]} onApprove={vi.fn().mockResolvedValue(undefined)} projectId="p1" layout={layout} />
     </LanguageProvider>
   );
   // #1070: in the workspace the approve button is under the lines.
@@ -169,6 +172,12 @@ describe("meaning review: states", () => {
   it("failed shows its reason", () => {
     show([review({ status: "failed", error: { stage: null, message: "boom" } })]);
     expect(section()?.textContent).toContain(interpolate(t("rc3_semantic_review_failed_why"), { reason: "boom" }));
+  });
+
+  it("failed on the provider's side says so in plain words", () => {
+    show([review({ status: "failed", error: { stage: null, message: "RateLimitError: Error code: 429 - You have no credits remaining." } })]);
+    expect(section()?.textContent).toContain(t("error_provider_quota"));
+    expect(section()?.textContent).not.toContain("429");
   });
 });
 

@@ -1,6 +1,9 @@
 """Story Splitter generation task handler."""
 
 import logging
+import uuid
+from contextvars import ContextVar
+from typing import Any
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -10,7 +13,13 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
-from app.core.episode_slicing import ReadingBatch, next_batch_end
+from app.core.episode_slicing import (
+    ReadingBatch,
+    extend_over_closers,
+    is_whole_cut,
+    nearest_sentence_end,
+    next_batch_end,
+)
 from app.core.episode_splitting import (
     Episode,
     build_episode_split_qa_report,
@@ -39,6 +48,8 @@ from app.prompts.story_splitter import (
     ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT,
     ACTIVE_STORY_SPLITTER_PASS2_PROMPT,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -47,6 +58,21 @@ from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                           legacy=(provider_attr, model_attr))
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
+
+
+def _routed(provider_attr: str = "story_splitter_llm_provider", model_attr: str = "story_splitter_llm_model") -> Any:
+    """12-17: the route of this module's calls (task story_splitting), for what is booked and recorded: the model that answered."""
+    return route_for_call("story_splitting", getattr(settings, provider_attr), getattr(settings, model_attr),
+                          legacy=(provider_attr, model_attr))
 
 # Concurrency cap for Pass-2 parallel analysis calls (one per part).
 # Keeps us safely under QPM rate limits on paid-tier Gemini keys.
@@ -175,6 +201,9 @@ async def process_story_splitter(
         # It is OR'd, never AND'd: a job that asks for episode mode always gets it,
         # rather than silently falling back to a fixed part count.
         use_episode_mode = settings.episode_auto_split_enabled or bool(job.auto_episodes)
+        # 12-17 (cost ledger): the pass-2 analyses and batch summaries keep their usage here; they were never booked.
+        pass_usages: list[tuple[str, object]] = []
+        _PASS_USAGES.set(pass_usages)
 
         episode_outcome: _EpisodeSplitOutcome | None = None
         selection = None
@@ -213,16 +242,21 @@ async def process_story_splitter(
         validate_story_splitter_output(parts)
 
         try:
+            from app.services import cost_ledger
             from app.services.credits import get_credits_service, get_text_cost_from_usage
+            _route = _routed()
             for _usage_entry in usages:
-                _cost = get_text_cost_from_usage(settings.story_splitter_llm_model, _usage_entry)
+                _cost = get_text_cost_from_usage(_route.model, _usage_entry)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
-                    provider_id="gemini_text", cost_usd=_cost,
+                    provider_id=f"{_route.provider}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=_route.provider, model=_route.model,
+                                                       usage=_usage_entry, task="story_splitting"),
                 )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+        await _book_pass_usages(job, pass_usages)
 
         # Check for cancellation after AI call
         await check_cancellation(job_id)
@@ -491,6 +525,15 @@ async def _split_story_with_gemini(
         f"part_event_counts={selection.part_event_counts}"
     )
 
+    for boundary in selection.boundaries:
+        if not is_whole_cut(text, boundary.char_end):
+            # Kept: scripts and lists have lines with no final punctuation (#1141 D5).
+            at = boundary.char_end
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Cut at offset {at} is not at a sentence end: "
+                f"{text[max(0, at - 10):at]!r} | {text[at:at + 10]!r}"
+            )
+
     # Slice the source at each boundary's char_end into num_parts contiguous parts.
     text_parts: list[str] = []
     prev = 0
@@ -627,9 +670,9 @@ async def _extract_candidates(
 
     last_error = "unknown"
     for attempt in range(_CANDIDATE_MAX_RETRIES + 1):
-        provider = get_llm_provider(settings.story_splitter_llm_provider)
+        provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
         result, usage = await provider.generate_structured(
-            settings.story_splitter_llm_model,
+            splitter_model,
             prompt,
             response_schema,
             api_key=api_key,
@@ -642,7 +685,7 @@ async def _extract_candidates(
         try:
             await record_prompt_call(
                 get_job_queue_service(), job_id,
-                ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT, settings.story_splitter_llm_model,
+                ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT, _routed().model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -675,6 +718,37 @@ async def _extract_candidates(
 
     raise ValueError(f"Story splitter Stage 1 failed to produce a usable split: {last_error}")
 
+
+
+# 12-17 (cost ledger): pass 2 (``_analyze_part``) and the batch summaries (``_summarize_batch_end``) return no usage to
+# their callers, so their paid calls were never booked. Each notes its usage in the job's list (set once per job by
+# ``process_story_splitter``; ``asyncio.gather`` copies the context, so concurrent analyses append to the same list),
+# and the job books them after its own calls.
+_PASS_USAGES: ContextVar[list[tuple[str, object]] | None] = ContextVar("story_splitter_pass_usages", default=None)
+
+
+def _note_pass_usage(stage: str, usage: object) -> None:
+    usages = _PASS_USAGES.get()
+    if usages is not None and usage is not None:
+        usages.append((stage, usage))
+
+
+async def _book_pass_usages(job: object, pass_usages: list[tuple[str, object]]) -> None:
+    """Book each noted pass call with its ledger record (``gemini_text``, as the job's other calls). Never raises."""
+    from app.services import cost_ledger
+
+    # The route that answered (Stream A): with OpenAI the pass ran on the routed model, not the legacy setting.
+    route = _routed()
+    provider = route.provider
+    for stage, usage in pass_usages:
+        try:
+            ctx = cost_ledger.CostContext.from_job(job, task=stage)
+            record = cost_ledger.text_record(ctx, provider=provider, model=route.model,
+                                             usage=usage, task=stage, call_key=uuid.uuid4().hex,
+                                             source="story_splitter")
+            await cost_ledger.book(record, booking_provider_id=f"{provider}_text")
+        except Exception:
+            logger.warning(f"[STORY-SPLITTER] could not book a {stage} call", exc_info=True)
 
 
 async def _analyze_part(
@@ -718,9 +792,9 @@ async def _analyze_part(
     }
 
     prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
-    provider = get_llm_provider(settings.story_splitter_llm_provider)
-    result, _usage = await provider.generate_structured(
-        settings.story_splitter_llm_model,
+    provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
+    result, usage = await provider.generate_structured(
+        splitter_model,
         prompt,
         response_schema,
         api_key=api_key,
@@ -730,10 +804,11 @@ async def _analyze_part(
             "prompt_version": ACTIVE_STORY_SPLITTER_PASS2_PROMPT.version,
         },
     )
+    _note_pass_usage("story_splitter_pass2", usage)
     try:
         await record_prompt_call(
             get_job_queue_service(), job_id,
-            ACTIVE_STORY_SPLITTER_PASS2_PROMPT, settings.story_splitter_llm_model,
+            ACTIVE_STORY_SPLITTER_PASS2_PROMPT, _routed().model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -863,7 +938,7 @@ async def _split_story_into_episodes(
         try:
             await record_prompt_call(
                 get_job_queue_service(), job_id,
-                ACTIVE_EPISODE_SPLIT_PROMPT, settings.story_splitter_llm_model,
+                ACTIVE_EPISODE_SPLIT_PROMPT, _routed().model,
             )
         except Exception:
             logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -1024,9 +1099,9 @@ async def _generate_episode_split(
     prompt = (
         f"다음 원고를 읽고 회차를 나누세요:\n\n---\n{batch_text}\n---"
     )
-    provider = get_llm_provider(settings.story_splitter_llm_provider)
+    provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
     result, usage = await provider.generate_structured(
-        settings.story_splitter_llm_model,
+        splitter_model,
         prompt,
         EPISODE_SPLIT_RESPONSE_SCHEMA,
         api_key=api_key,
@@ -1063,9 +1138,9 @@ async def _summarize_batch_end(
     )
     prompt = f"다음은 방금 읽은 배치의 마지막 부분입니다:\n\n---\n{tail_text}\n---"
     try:
-        provider = get_llm_provider(settings.story_splitter_llm_provider)
-        result, _usage = await provider.generate_structured(
-            settings.story_splitter_llm_model,
+        provider, splitter_model = _llm("story_splitting", "story_splitter_llm_provider", "story_splitter_llm_model")
+        result, usage = await provider.generate_structured(
+            splitter_model,
             prompt,
             BATCH_SUMMARY_RESPONSE_SCHEMA,
             api_key=api_key,
@@ -1078,11 +1153,12 @@ async def _summarize_batch_end(
     except Exception:
         logger.warning("[STORY-SPLITTER] Batch continuity summary failed", exc_info=True)
         return previous_summary
+    _note_pass_usage("episode_batch_summary", usage)
 
     try:
         await record_prompt_call(
             get_job_queue_service(), job_id,
-            ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT, settings.story_splitter_llm_model,
+            ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT, _routed().model,
         )
     except Exception:
         logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
@@ -1149,14 +1225,17 @@ def find_split_point(sentence: str, text: str) -> int:
     Locate the end index of a sentence within a larger text.
 
     Tries exact match, then normalized match (tolerates quote/punctuation variants),
-    then fuzzy word-anchor match (handles minor AI rewrites).
+    then a whitespace-free match (tolerates line breaks inside words), then fuzzy
+    word-anchor match (handles minor AI rewrites). Every result is extended over the
+    terminators and closing marks directly after it, so a cut never leaves a final
+    `.` or `”` for the next part (#1141).
     """
     if not sentence or not text:
         return -1
 
     direct_index = text.find(sentence)
     if direct_index != -1:
-        return direct_index + len(sentence)
+        return extend_over_closers(text, direct_index + len(sentence))
 
     normalized_sentence = _normalize_string(sentence)
     if not normalized_sentence:
@@ -1167,9 +1246,47 @@ def find_split_point(sentence: str, text: str) -> int:
     if normalized_index != -1:
         end_normalized_index = normalized_index + len(normalized_sentence) - 1
         if end_normalized_index < len(index_map):
-            return index_map[end_normalized_index] + 1
+            return extend_over_closers(text, index_map[end_normalized_index] + 1)
 
-    return _fuzzy_find_split_point(normalized_sentence, normalized_text, index_map)
+    compact_end = _whitespace_free_find_split_point(normalized_sentence, normalized_text, index_map)
+    if compact_end != -1:
+        return extend_over_closers(text, compact_end)
+
+    fuzzy_end = _fuzzy_find_split_point(normalized_sentence, normalized_text, index_map)
+    if fuzzy_end == -1:
+        return -1
+    fuzzy_end = extend_over_closers(text, fuzzy_end)
+    return extend_over_closers(text, nearest_sentence_end(text, fuzzy_end))
+
+
+# A whitespace-free match must be at least this long, or it could join two words.
+_WHITESPACE_FREE_MIN_CHARS = 6
+
+
+def _whitespace_free_find_split_point(
+    norm_sentence: str, norm_text: str, index_map: list[int]
+) -> int:
+    """Match with all whitespace removed from both sides (line breaks inside words).
+
+    Exact on every character except whitespace. Returns the end offset in the
+    original text, or -1.
+    """
+    compact_sentence = "".join(ch for ch in norm_sentence if not ch.isspace())
+    if len(compact_sentence) < _WHITESPACE_FREE_MIN_CHARS:
+        return -1
+
+    compact_chars: list[str] = []
+    compact_map: list[int] = []
+    for position, ch in enumerate(norm_text):
+        if ch.isspace():
+            continue
+        compact_chars.append(ch)
+        compact_map.append(index_map[position])
+
+    found = "".join(compact_chars).find(compact_sentence)
+    if found == -1:
+        return -1
+    return compact_map[found + len(compact_sentence) - 1] + 1
 
 
 def _fuzzy_find_split_point(norm_sentence: str, norm_text: str, index_map: list[int]) -> int:

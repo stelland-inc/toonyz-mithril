@@ -364,7 +364,11 @@ def _environment_settings(monkeypatch, environment, profile="rc3.v4", **kw):
 
 
 def test_a_request_carries_nothing_that_could_turn_one_off():
-    assert set(Rc3DirectionJobSubmitRequest.model_fields) == {"project_id", "run_id", "auto"}
+    # E-04b (S3-110) added ``step3_override`` (an approver's reason and listed IDs to start past the readiness gate's
+    # stop). It is read by the Direction route's gate only, never by the job creation that marks the Step 4 features,
+    # so it cannot turn either off.
+    assert set(Rc3DirectionJobSubmitRequest.model_fields) == {"project_id", "run_id", "auto", "step3_override"}
+    assert "step3_override" not in (BACKEND / "app/services/firestore.py").read_text(encoding="utf-8")
 
 
 def test_directions_are_created_in_one_place():
@@ -431,8 +435,8 @@ async def test_the_worker_reads_then_edits(monkeypatch, env, booked, environment
     assert first["system_instruction"] == direction_template(True, True, True).render()
     assert second["system_instruction"] == direction_editor_template(True).render()
     assert (first["meta"], second["meta"]) == (
-        {"stage": "rc3_direction", "prompt_version": "v4"},
-        {"stage": "rc3_direction_editor", "prompt_version": "v2"},
+        {"stage": "rc3_direction", "prompt_version": "v5"},
+        {"stage": "rc3_direction_editor", "prompt_version": "v3"},
     )
     assert list(first["schema"]["properties"])[0] == "reading" and list(second["schema"]["properties"])[0] == "review"
     sent = json.loads(second["prompt"])

@@ -54,6 +54,17 @@ describe('shared parity fixture', () => {
   );
 });
 
+// #1122 R9: the same table as mithril-backend/tests/test_rc3_voices.py.
+const genderCases = JSON.parse(
+  readFileSync(join(BACKEND, 'tests', 'fixtures', 'voice_gender_cases.json'), 'utf-8')
+) as Array<{ text: string; gender: string | null }>;
+
+describe('rc3DescriptionGender on English and Korean text', () => {
+  it.each(genderCases)('$text -> $gender', (c) => {
+    expect(rc3DescriptionGender(c.text)).toBe(c.gender);
+  });
+});
+
 describe('rc3ResolveVoice', () => {
   const male = rc3CharacterVoices('male')[0].id;
 

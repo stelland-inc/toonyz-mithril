@@ -48,10 +48,12 @@ NOT_EVALUABLE = [
 # Elapsed time or travel between two scenes, in the script's time_context (Korean and English).
 _SKIP = re.compile(
     r"다음\s*날|다음날|이튿날|다음\s*주|며칠|몇\s*(?:시간|일|주|달)|(?:한참|얼마|잠시)\s*(?:후|뒤)|그\s*후|그\s*뒤|이후|"
-    r"그날\s*(?:밤|저녁|오후)|next\s+(?:day|morning|evening|night|week)|the\s+following|(?:hours?|days?|weeks?)\s+later|"
-    r"later\s+that|that\s+(?:night|evening)|the\s+morning\s+after", re.IGNORECASE)
+    r"그날\s*(?:밤|저녁|오후)|next\s+(?:day|morning|evening|afternoon|night|week|month)|the\s+following|"
+    r"(?:minutes?|hours?|days?|weeks?|months?|years?|a\s+(?:while|little)|some\s+time|much)\s+later|later\s+that|"
+    r"that\s+(?:same\s+)?(?:night|evening|afternoon)|the\s+(?:morning|day|night)\s+after|after\s+(?:a\s+(?:while|time)|some\s+time)|"
+    r"(?:a\s+few|several|many)\s+(?:minutes|hours|days|weeks)\s+(?:on|after|pass)", re.IGNORECASE)
 _CONTINUOUS = re.compile(r"직후|곧바로|바로\s*이어|이어서|이어짐|이어지는|직전\s*장면|same\s+moment|immediately|continuous|"
-                         r"continues|moments?\s+later", re.IGNORECASE)
+                         r"continues|moments?\s+later|right\s+after|straight\s+(?:after|on)|without\s+a\s+break|picks?\s+up\s+(?:from|where)", re.IGNORECASE)
 _RELEASING_KINDS = {"time_skip", "dream_exit", "dream_enter"}
 
 
@@ -148,7 +150,7 @@ def _within_scene(scene_id: str, graph: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _words(text: Any) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+|[가-힣]+", str(text or "").lower())) - {"a", "an", "the", "of", "s"}
+    return set(re.findall(r"[a-z0-9]+|[가-힣]+", str(text or "").lower())) - {"a", "an", "the", "of", "s", "his", "her", "their"}
 
 
 def _same_object(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:

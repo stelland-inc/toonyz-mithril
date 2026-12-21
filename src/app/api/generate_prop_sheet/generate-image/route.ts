@@ -1,7 +1,11 @@
 import { GEMINI_IMAGE_PRO_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callImage, imageApiKey, imageKeyMissingMessage } from "@/lib/ai/imageRouter";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
+
+// 12-17 (OpenAI migration): the picture task this route draws; src/lib/ai/routing.ts's switch picks its provider
+// (auto: OpenAI gpt-image-2.6-sunburst when its key is set) and model.
+const TASK = "prop_image";
 
 interface GenerateImageRequest {
   prompt: string;
@@ -46,16 +50,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Use custom API key if provided, otherwise fall back to environment variable
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = imageApiKey(TASK, GEMINI_IMAGE_PRO_MODEL, customApiKey);
 
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: imageKeyMissingMessage(TASK, GEMINI_IMAGE_PRO_MODEL) },
         { status: 500 }
       );
     }
-
-    const ai = new GoogleGenAI({ apiKey });
 
     // Prepare prompt with suffix
     const finalPrompt = appendSuffix(prompt);
@@ -121,15 +123,19 @@ Maintain consistent proportions, facial features, and outfit details across all 
     // Add final prompt
     parts.push({ text: `Final Request: ${finalPrompt}` });
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_IMAGE_PRO_MODEL,
-      contents: { parts },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio,
-          imageSize: "2K",
+    const { response, route, usage, attempts } = await callImage(TASK, {
+      geminiApiKey: customApiKey,
+      params: {
+        model: GEMINI_IMAGE_PRO_MODEL,
+        contents: { parts },
+        config: {
+          imageConfig: {
+            aspectRatio: aspectRatio,
+            imageSize: "2K",
+          },
         },
       },
+      meta: { stage: "prop-design-sheet", routeKind: "direct" },
     });
 
     // Extract image from response
@@ -137,7 +143,7 @@ Maintain consistent proportions, facial features, and outfit details across all 
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
-          await recordImageCredit({ jobType: "prop_design_sheet", providerId: "gemini" });
+          await recordImageCredit({ jobType: "prop_design_sheet", providerId: route.provider, usage, attempts });
           return NextResponse.json({ imageBase64: part.inlineData.data });
         }
       }

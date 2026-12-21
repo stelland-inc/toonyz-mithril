@@ -210,8 +210,9 @@ def _room_items():
 def test_only_loose_props_in_view_lie_around():
     block = v2.compile_staging_v2(_room_items(), "SH1", {}, first_frame=True, continuity=True)
     lying = next(line for line in block.splitlines() if line.startswith("Also in the place:"))
-    assert lying == ("Also in the place: a chipped cup, cracked (a narrow bed); a satchel (a narrow bed); "
-                     "a shoebox (a narrow bed).")
+    # CD-108: lying props follow their IDs' order (p_box, p_cup, p_satchel), never the stored entry map's key order
+    assert lying == ("Also in the place: a shoebox (a narrow bed); a chipped cup, cracked (a narrow bed); "
+                     "a satchel (a narrow bed).")
     for unseen in ("paperback", "umbrella", "phone", "pouch", "coin", "a key"):  # out of view, held, contained, pocketed
         assert unseen not in block, unseen
 

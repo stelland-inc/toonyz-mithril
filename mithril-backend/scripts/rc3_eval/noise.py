@@ -1,6 +1,6 @@
 """The noise table of the RC3 eval: how far a score moves with nothing changed (#1075 M2-M4, S3, S4, S6).
 
-    python -m scripts.rc3_eval.noise <run dir>... [--include-drafts] [--write]
+    python -m scripts.rc3_eval.noise <run dir or run ID>... [--include-drafts] [--write]
 
 Reads each run dir's ``results.json`` (made by ``run.py --repeats 5``) and, when present, its ``rejudge.json``. The
 first run dir's inputs define the study; a run dir made from other inputs is left out, naming what differs (S4).
@@ -268,14 +268,20 @@ def document(
 
 
 def main() -> None:
+    # The table holds "−" and "–"; a Windows console (cp1252) can't encode them and print() would crash.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run_dirs", nargs="+", help="run directories under .rc3_eval/runs/")
+    parser.add_argument("run_dirs", nargs="+", help="run dirs or run IDs (pulled from the shared store if not here)")
     parser.add_argument("--include-drafts", action="store_true", help="count draft cases (prints only)")
     parser.add_argument("--write", action="store_true", help=f"write {NOISE_PATH.relative_to(REPO_ROOT)}")
     parser.add_argument("--objective", default="v1", help="objective file to add as a row (default v1); the protocol's wins")
     parser.add_argument("--target", type=float, help="detectable-change target for the recommendation when there is no protocol yet")
+    parser.add_argument("--env-file", help="sandbox env, used only to pull a run that isn't here (#1086 R1)")
     args = parser.parse_args()
 
+    from scripts.rc3_eval.store import resolve_runs_cli
+
+    args.run_dirs = resolve_runs_cli(args.run_dirs, args.env_file)  # #1086 R1; the name shown stays the run ID
     loaded = [(Path(d).name, *load_run_dir(Path(d))) for d in args.run_dirs]
     kept, left_out = keep_matching(loaded)
     values, judged, _, runs_left_out = collect(kept, args.include_drafts)

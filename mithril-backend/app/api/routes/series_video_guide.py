@@ -9,6 +9,10 @@ Regeneration never silently overwrites (A.5): it is only ever triggered by an
 explicit call to this route. Staleness propagation to previously-generated
 episodes on regeneration is #566 (artifact provenance/staleness) territory —
 not built here; this route only bumps `version` and returns the new guide.
+
+Spend gate A4 (P4g-O-2): the paid regeneration checks the account's balance (``enforce_spend``, the #1053 spend check;
+nothing while ``credit_limit_enabled`` is off, admins always pass) right after the project and series checks, before
+anything is read, the provider called or the spend booked.
 """
 
 import logging
@@ -17,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import require_project_access, require_series_access
+from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     SeriesVideoGuide,
     SeriesVideoGuideRegenerateRequest,
@@ -30,6 +35,9 @@ from app.services.s3 import download_json_object
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/series-video-guide", tags=["series-video-guide"])
+
+# The regeneration's ledger label (the handler books its call under it) and its spend-check estimate (A4).
+GUIDE_JOB_TYPE = "series_video_guide"
 
 
 async def _load_glossary(project_id: str) -> list[dict]:
@@ -160,6 +168,9 @@ async def regenerate_series_video_guide(
     # owner (or an admin) may regenerate it: checked before anything is read, and before the provider call.
     await require_project_access(request.project_id, user)
     await require_series_access(request.series_id, user)
+    # Spend gate A4 (P4g-O-2): refused (402) when the balance cannot cover one regeneration (booked under this label by
+    # the handler), before any read and the provider call.
+    await enforce_spend(user.uid, GUIDE_JOB_TYPE)
     guide_service = get_series_video_guide_service()
     existing = await guide_service.get(request.series_id)
     previous_version = existing.get("version") if existing else None

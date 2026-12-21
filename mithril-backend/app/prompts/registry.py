@@ -23,6 +23,9 @@ from app.prompts.id_converter import (
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT,
 )
 from app.prompts.id_converter_span import ACTIVE_ID_CONVERTER_SPAN_PROMPT
 from app.prompts.image import ACTIVE_IMAGE_PROMPT, ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT
@@ -72,8 +75,11 @@ from app.prompts.rc3_scene_text import ACTIVE_RC3_SCENE_TEXT_READ_PROMPT
 from app.prompts.rc3_music import ACTIVE_RC3_MUSIC_BRIEF_PROMPT
 from app.prompts.hard_scene import ACTIVE_HARD_SCENE_TAGGING_PROMPT
 from app.prompts.rc3_candidates import CANDIDATE_PROMPTS, REVIEW_CANDIDATE_PROMPTS
+from app.prompts.rc3_english import english_siblings
 from app.prompts.rc3_templates import (
+    ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_MUST_HAVE_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
+    ACTIVE_RC3_ADAPTATION_SCRIPT_MUST_HAVE_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
     ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,
     ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT,
@@ -94,15 +100,47 @@ from app.prompts.rc3_templates import (
     DIRECTION_SOURCE_TEMPLATES,
 )
 from app.prompts.rc3_visual_qa import ACTIVE_RC3_VISUAL_QA_PROMPT, ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
+from app.prompts.rc3_script_narrative import NARRATIVE_SCRIPT_TEMPLATES
+from app.prompts.rc4_narrative_analysis import (
+    ACTIVE_RC4_NARRATIVE_ANALYSIS_PROMPT,
+    ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT,
+)
+from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
+from app.prompts.rc4_close_look import ACTIVE_RC4_CLOSE_LOOK_FIND_PROMPT, ACTIVE_RC4_CLOSE_LOOK_PROMPT
+from app.prompts.rc4_end_picture import ACTIVE_RC4_END_PICTURE_AIM_PROMPT
+from app.prompts.rc4_first_viewer import (
+    ACTIVE_RC4_FIRST_VIEWER_COMPARE_PROMPT,
+    ACTIVE_RC4_FIRST_VIEWER_WATCH_PROMPT,
+)
+from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT
+from app.prompts.rc3_character_cards import ACTIVE_RC3_CHARACTER_CARDS_PROMPT
+from app.prompts.rc3_place_plan import ACTIVE_RC3_PLACE_PLAN_PROMPT
+from app.prompts.rc3_room_check import ACTIVE_RC3_ROOM_CHECK_PROMPT
 from app.prompts.rc3_identity_crop import ACTIVE_RC3_IDENTITY_CROP_PROMPT
 from app.prompts.rc3_place_read import ACTIVE_RC3_PEOPLE_CHECK_PROMPT, ACTIVE_RC3_PLACE_RECORD_PROMPT
 from app.prompts.rc3_eval_answer import ACTIVE_RC3_EVAL_ANSWER_PROMPT
 from app.prompts.rc3_correction_label import ACTIVE_RC3_CORRECTION_LABEL_PROMPT
 from app.prompts.rc3_rule_draft import ACTIVE_RC3_RULE_DRAFT_PROMPT
+from app.prompts.rc3_opt_conflict import ACTIVE_RC3_OPT_CONFLICT_PROMPT
+from app.prompts.rc3_opt_merge import ACTIVE_RC3_OPT_MERGE_PROMPT
+from app.prompts.rc3_opt_reflect import ACTIVE_RC3_OPT_REFLECT_PROMPT
 from app.prompts.rc3_eval_case_draft import ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT
 from app.prompts.rc3_eval_grade import ACTIVE_RC3_EVAL_GRADE_PROMPT
 from app.prompts.rc3_sheet_card import ACTIVE_RC3_SHEET_CARD_PROMPT
 from app.prompts.rc3_sheet_edit import ACTIVE_RC3_SHEET_EDIT_PROMPT
+from app.prompts.rc3_shot_facts import (
+    DOOR_BLOCK_PROMPTS,
+    HANDS_OFF_PROMPTS,
+    STORYBOARD_FACTS_PROMPTS,
+    STORYBOARD_FRAMING_PROMPTS,
+    VIDEO_FACTS_PROMPTS,
+)
+from app.prompts.rc3_step3_planning import (
+    DIRECTION_PLANNING_TEMPLATES,
+    STAGING_CONDITIONS_PROMPTS,
+    STAGING_PLANNING_PROMPTS,
+    STORYBOARD_PLANNING_PROMPTS,
+)
 from app.prompts.rc3_staging import (
     ACTIVE_RC3_STAGING_PERFORMANCE_PROMPT,
     ACTIVE_RC3_STAGING_PERFORMANCE_TRANSITIONS_PROMPT,
@@ -110,13 +148,14 @@ from app.prompts.rc3_staging import (
     ACTIVE_RC3_STAGING_PERFORMANCE_VOICE_PROMPT,
     ACTIVE_RC3_STAGING_PROMPT,
     ACTIVE_RC3_STAGING_TRANSITIONS_PROMPT,
+    BLOCKING_STAGING_PROMPTS,
     CONSTRAINED_STAGING_PROMPTS,
     CONSTRAINED_V4_STAGING_PROMPTS,
     EXPRESSION_STAGING_PROMPTS,
     WORLD_STAGING_PROMPTS,
 )
 
-ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
+_BASE_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_CHARACTER_LABELING_PROMPT,
     ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT,
     ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT,
@@ -130,6 +169,10 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PROMPT,
     ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_PROMPT,
     ACTIVE_ID_CONVERTER_CHUNK_TAG_ONLY_PLACES_PROMPT,
+    # #1122 D7: the glossary siblings for a project that writes in English.
+    ACTIVE_ID_CONVERTER_GLOSSARY_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_EN_PROMPT,
+    ACTIVE_ID_CONVERTER_GLOSSARY_SOURCE_FACTS_PLACES_EN_PROMPT,
     ACTIVE_ID_CONVERTER_SPAN_PROMPT,
     ACTIVE_IMAGE_PROMPT,
     ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT,
@@ -171,6 +214,28 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
     ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
+    # Stream B (2026-12-17): the narrative analysis and its repair, and the 02 templates with the narrative plan block,
+    # sent only with rc4_narrative_plan_enabled and a checked plan.
+    ACTIVE_RC4_NARRATIVE_ANALYSIS_PROMPT,
+    ACTIVE_RC4_NARRATIVE_REPAIR_PROMPT,
+    *NARRATIVE_SCRIPT_TEMPLATES.values(),
+    # Production overhaul (2026-12-18): the Story Reasoning review after Direction, only with rc3_story_reasoning_enabled.
+    ACTIVE_RC4_STORY_REASONING_PROMPT,
+    # Owner decision 2026-12-19: Step 3's character cards filled from the story, only after the person confirmed the cost.
+    ACTIVE_RC3_CHARACTER_CARDS_PROMPT,
+    ACTIVE_RC3_PLACE_PLAN_PROMPT,
+    # 2026-12-20: a drawn picture of a place looked at against its plan (rc3_room_check_enabled, off).
+    ACTIVE_RC3_ROOM_CHECK_PROMPT,
+    # Step 6 story audit (2026-12-19): the first viewer of a finished cut, only after the person confirmed the cost.
+    ACTIVE_RC4_FIRST_VIEWER_WATCH_PROMPT,
+    ACTIVE_RC4_FIRST_VIEWER_COMPARE_PROMPT,
+    # The same audit: the hands and the spots where things meet, looked at enlarged (rc4_close_look_enabled, off).
+    ACTIVE_RC4_CLOSE_LOOK_FIND_PROMPT,
+    ACTIVE_RC4_CLOSE_LOOK_PROMPT,
+    # Owner review of clip 3-4 2026-12-20: what a camera that moves closer ends on (rc4_end_picture_closer_enabled, off).
+    ACTIVE_RC4_END_PICTURE_AIM_PROMPT,
+    ACTIVE_RC3_ADAPTATION_SCRIPT_MUST_HAVE_PROMPT,
+    ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_MUST_HAVE_PROMPT,
     ACTIVE_RC3_DIRECTION_PROMPT,
     ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT,
     ACTIVE_RC3_DIRECTION_BUDGET_PROMPT,
@@ -201,8 +266,28 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     *EXPRESSION_STAGING_PROMPTS.values(),
     *CONSTRAINED_STAGING_PROMPTS.values(),
     *CONSTRAINED_V4_STAGING_PROMPTS.values(),
+    *BLOCKING_STAGING_PROMPTS.values(),  # SC-2 / E-01 (E12): the v4 templates with the BLOCKING rules
+    # E-04 (S3-206): the 03, v4 staging and 05 templates with the Step 3 package's block, chosen only for a request that
+    # carries the package's field (rc3_step3_planning_enabled, off).
+    *DIRECTION_PLANNING_TEMPLATES.values(),
+    *STAGING_PLANNING_PROMPTS.values(),
+    *STORYBOARD_PLANNING_PROMPTS.values(),
+    # PV12-F2b: the v4 staging templates (and their E-04 variants) with the CONDITIONS THAT CONTINUE block, chosen only
+    # for a staging request that carries inherited_conditions (rc3_step3_planning_enabled, off).
+    *STAGING_CONDITIONS_PROMPTS.values(),
+    # CD-106: the 05 and 06 templates with the shot_facts block, chosen only for a request that carries shot_facts.
+    *STORYBOARD_FACTS_PROMPTS.values(),
+    *VIDEO_FACTS_PROMPTS.values(),
+    # CD-110: the 05 facts templates with STAGING's framing block, chosen only with rc3_step45_consistency_enabled.
+    *STORYBOARD_FRAMING_PROMPTS.values(),
+    # S2-A fix pass M-4: the 05 and 06 facts templates with the door-block block, only with rc3_step5_request_fixes_enabled.
+    *DOOR_BLOCK_PROMPTS.values(),
+    # Hands off the door: the door-block templates with the hands-off block, only with rc3_door_hands_off_enabled and
+    # facts that carry blocked_with.
+    *HANDS_OFF_PROMPTS.values(),
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
+    ACTIVE_RC4_VISUAL_FACTS_PROMPT,
     ACTIVE_RC3_SHEET_CARD_PROMPT,
     ACTIVE_RC3_SHEET_EDIT_PROMPT,
     ACTIVE_RC3_IDENTITY_CROP_PROMPT,
@@ -213,7 +298,17 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_RC3_RULE_DRAFT_PROMPT,
     ACTIVE_RC3_EVAL_CASE_DRAFT_PROMPT,
     ACTIVE_RC3_EVAL_GRADE_PROMPT,
+    # #1079 T1: the offline optimizer's reflector, merge and conflict check (scripts/rc3_optimizer).
+    ACTIVE_RC3_OPT_REFLECT_PROMPT,
+    ACTIVE_RC3_OPT_MERGE_PROMPT,
+    ACTIVE_RC3_OPT_CONFLICT_PROMPT,
 ]
+
+# #1122 D4: the English sibling of every RC3 template with a language block, keyed by the base ID. ``call_stage``
+# sends one only for a project whose outputLanguage is "en".
+ENGLISH_TEMPLATES: dict[str, PromptTemplate] = english_siblings(_BASE_TEMPLATES)
+
+ALL_PROMPT_TEMPLATES: list[PromptTemplate] = _BASE_TEMPLATES + list(ENGLISH_TEMPLATES.values())
 
 _ids = [t.id for t in ALL_PROMPT_TEMPLATES]
 assert len(_ids) == len(set(_ids)), f"Duplicate PromptTemplate id in registry: {_ids}"

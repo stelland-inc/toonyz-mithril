@@ -47,3 +47,30 @@ export function revoiceEstimate(
 export function formatUsd(usd: number): string {
   return usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`;
 }
+
+/**
+ * Handoff P1-6: what making every clip of a plan once is estimated at, from the server's per-second rate and each plan
+ * job's length. One render per clip (retries of lip-synced lines can add more); null when the rate is unknown.
+ */
+export function planClipsEstimate(
+  rates: Rc3ClipCostRates | null | undefined,
+  jobs: ReadonlyArray<{ request_duration_sec?: number | null }> | null | undefined
+): number | null {
+  if (!rates || !(rates.usdPerSec > 0) || !jobs || jobs.length === 0) return null;
+  const seconds = jobs.reduce((sum, job) => sum + (job.request_duration_sec && job.request_duration_sec > 0 ? job.request_duration_sec : 0), 0);
+  return seconds > 0 ? seconds * rates.usdPerSec : null;
+}
+
+/** What several clips are estimated at together; null when any of them is unknown. */
+export function sumEstimates(estimates: ReadonlyArray<Rc3RenderEstimate | null>): Rc3RenderEstimate | null {
+  if (estimates.length === 0 || estimates.some((estimate) => estimate === null)) return null;
+  return (estimates as Rc3RenderEstimate[]).reduce(
+    (sum, estimate) => ({ low: sum.low + estimate.low, high: sum.high + estimate.high, renders: sum.renders + estimate.renders }),
+    { low: 0, high: 0, renders: 0 }
+  );
+}
+
+/** The limit offered when the clips left need more than what is left: the need, rounded up to half a dollar. */
+export function suggestedLimit(neededUsd: number): number {
+  return Math.floor(neededUsd * 2 + 1) / 2;
+}

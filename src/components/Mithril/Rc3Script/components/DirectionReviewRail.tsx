@@ -1,5 +1,6 @@
 "use client";
 
+import { jobFailureText } from "@/lib/credits/refusal";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertOctagon,
@@ -28,10 +29,12 @@ import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { fetchRc3PlaceNeeds, type Rc3PlaceNeeds, type Rc3Wall } from "@/lib/rc3/rc3Places";
 import type { Rc3Direction, Rc3DirectionStatus, Rc3Issue, Rc3Run } from "../../services/firestore/types";
 import { adviceLabel, shotIdTest, shotRuleLabel } from "../utils/directionReading";
+import { STORY_REASONING_CODE_WORDS, STORY_REASONING_STAGE_WORDS, readStoryReasoning } from "../utils/storyReasoning";
 import { SHOT_BUDGET } from "../utils/directionReading";
-import { REVIEW_GROUPS, adviceGroup, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
-import { sceneLabel, shotLabel } from "../utils/shotLabels";
+import { AGREE_KIND, FACT_KIND, REVIEW_GROUPS, VIEWPOINT_CHOICE, adviceGroup, canOverride, checkItems, stagingWarnings, type CheckItem, type Readiness, type ReviewGroup, type ReviewSeverity } from "../utils/directionReview";
+import { sceneLabel, shotIdIn, shotLabel, withoutIds } from "../utils/shotLabels";
 import { ReviewContinue } from "./ReviewContinue";
+import { DurationAdviceNote } from "./DurationAdviceNote";
 
 /** The codes and paths behind a sentence, one click away. */
 export function TechnicalDetails({ label, children }: { label: string; children: ReactNode }) {
@@ -43,19 +46,28 @@ export function TechnicalDetails({ label, children }: { label: string; children:
   );
 }
 
-function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
+/** Review notes: the sentence first, the codes and paths folded under "details" (handoff: no raw codes up front). */
+export function IssueList({ title, issues, onOpenShot }: { title: string; issues: Rc3Issue[]; /** Takes the producer to the shot a note is about. */ onOpenShot?: (shotId: string) => void }) {
   const { t } = useLanguage();
   if (issues.length === 0) return null;
   return (
     <section className="space-y-2">
       <h5 className="text-sm font-semibold text-status-draft">{title}</h5>
       <ul className="space-y-2 text-sm">
-        {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3.5 py-2.5">
-            <p className="leading-relaxed text-ink">{issue.message}</p>
-            <TechnicalDetails label={t("rc3_state_review_details")}>{[issue.code, issue.path, issue.repair_owner].filter(Boolean).join(" · ")}</TechnicalDetails>
-          </li>
-        ))}
+        {issues.map((issue, index) => {
+          const shotId = shotIdIn(`${issue.message} ${issue.path ?? ""}`);
+          return (
+            <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3.5 py-2.5">
+              <p className="leading-relaxed text-ink">{withoutIds(t, issue.message)}</p>
+              {onOpenShot && shotId && (
+                <Button size="sm" variant="outline" className="mt-2" onClick={() => onOpenShot(shotId)}>
+                  {interpolate(t("rc3_issue_open_shot"), { shot: shotLabel(t, shotId) })}
+                </Button>
+              )}
+              <TechnicalDetails label={t("rc3_state_review_details")}>{[issue.code, issue.path, issue.repair_owner].filter(Boolean).join(" · ")}</TechnicalDetails>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -349,7 +361,48 @@ export function reviewFindings(t: (key: TranslationKey) => string, ctx: Omit<Rev
       shotId: head && isShot(head) ? head : null,
     });
   });
+  items.push(...storyReasoningItems(t, direction, beatTexts, isShot));
   return items;
+}
+
+/**
+ * Production overhaul (12-18): the Story Reasoning review, read-only. A critical issue is a warning, any other a
+ * suggestion; none ever blocks approval. A review made before the latest Direction edit says so.
+ */
+function storyReasoningItems(
+  t: (key: TranslationKey) => string,
+  direction: Rc3Direction,
+  beatTexts: Record<string, string>,
+  isShot: (id: string) => boolean,
+): ReviewItem[] {
+  const review = readStoryReasoning(direction);
+  if (!review) return [];
+  if (review.status === "failed") {
+    return [{ key: "story-reasoning-failed", severity: "suggestion", group: "story", title: t("rc4_story_reasoning_failed"), testId: "story-reasoning-failed" }];
+  }
+  return review.issues.map((issue, index) => {
+    const shot = issue.refs.find(isShot) ?? null;
+    const beats = issue.refs.filter((ref) => !isShot(ref));
+    const lines = beats.map((id) => (beatTexts[id] ? `${id} “${beatTexts[id]}”` : id)).join(", ");
+    return {
+      key: `story-reasoning-${index}`,
+      severity: issue.severity === "critical" && !review.stale ? "warning" : "suggestion",
+      group: "story",
+      title: interpolate(t("rc4_story_reasoning_title"), { kind: t(STORY_REASONING_CODE_WORDS[issue.code]) }),
+      testId: "story-reasoning-issue",
+      shotId: shot,
+      why: issue.why,
+      action: issue.fix,
+      code: issue.code,
+      body: (
+        <div className="space-y-0.5 text-xs text-ink-muted">
+          {lines && <p>{interpolate(t("rc4_story_reasoning_lines"), { beats: lines })}</p>}
+          <p>{interpolate(t("rc4_story_reasoning_from"), { stage: t(STORY_REASONING_STAGE_WORDS[issue.introducedAt]) })}</p>
+          {review.stale && <p>{t("rc4_story_reasoning_stale")}</p>}
+        </div>
+      ),
+    };
+  });
 }
 
 function checkRow(t: (key: TranslationKey) => string, item: CheckItem, editable: boolean): ReviewItem {
@@ -426,11 +479,110 @@ export function ReadinessCard({ state, counts, children }: { state: Readiness; c
   );
 }
 
+/**
+ * Slice 3: the owner chooses where the camera stands in a shot whose camera side nobody decided. Each side of the door
+ * is offered with who stands there (a proposal from the staging, never applied by itself); the camera can also take one
+ * person's place (their point of view). The direction is approved again afterwards.
+ */
+function ViewpointChoice({ projectId, runId, direction, shotId }: { projectId: string; runId: string; direction: Rc3Direction; shotId: string }) {
+  const { t } = useLanguage();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const finding = (direction.factCheck?.blocking ?? []).find((b) => b.shotId === shotId && VIEWPOINT_CHOICE.has(b.code));
+  const candidates = finding?.candidates ?? [];
+  if (candidates.length === 0 || !direction.directionDigest) return null;
+  const choose = async (stand: string) => {
+    setBusy(stand);
+    setError(null);
+    try {
+      const response = await fetch("/api/rc3-direction/orchestrator/viewpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, runId, directionId: direction.id, baseDigest: direction.directionDigest, shotId, stand }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        // Review L1: the server's sentence names IDs and is English only; the page says it in its own words.
+        setError(body.code === "viewpoint_unknown" ? t("rc4_fact_viewpoint_unknown_title") : t("rc4_fact_viewpoint_failed"));
+      } else {
+        setSaved(true);
+      }
+    } catch {
+      setError(t("rc4_fact_viewpoint_failed"));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const option = (key: string, label: string) => (
+    <li key={key}>
+      <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1.5 text-left" disabled={busy !== null} onClick={() => void choose(key)} data-testid={`viewpoint-${key}`}>
+        {busy === key ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Camera aria-hidden className="size-3.5" />}
+        {label}
+      </Button>
+    </li>
+  );
+  return (
+    <div className="space-y-2 pt-1" data-testid="viewpoint-choice">
+      <p className="text-xs font-medium text-ink-muted">{t("rc4_fact_viewpoint_pick")}</p>
+      <ul className="flex flex-col gap-1.5">
+        {candidates.flatMap((c) => [
+          option(c.zone, interpolate(t("rc4_fact_viewpoint_side"), { place: c.label || t("rc4_fact_viewpoint_unnamed"), people: c.people.join(", ") || "-" })),
+          // Review M2: each person with their own ID, never paired by position in two sorted lists.
+          ...(c.members ?? c.entities.map((entityId) => ({ entityId, name: entityId }))).map((m) =>
+            option(m.entityId, interpolate(t("rc4_fact_viewpoint_eyes"), { name: m.name }))),
+        ])}
+      </ul>
+      {saved && <p role="status" className="text-xs text-status-completed">{t("rc4_fact_viewpoint_saved")}</p>}
+      {error && <p role="alert" className="text-xs text-status-failed">{error}</p>}
+    </div>
+  );
+}
+
+/** Slice 3: the server's own sentence for a fact check row, one click away (it names what was said and what is approved). */
+function factDetail(t: (key: TranslationKey) => string, direction: Rc3Direction, item: CheckItem): ReactNode {
+  const [, code, shot] = item.code.split(":");
+  const found = (direction.factCheck?.blocking ?? []).find((b) => b.code === code && b.shotId === shot);
+  return found ? <TechnicalDetails label={t("rc4_fact_detail_label")}>{found.message}</TechnicalDetails> : null;
+}
+
+/** Who or what a one-truth finding is about, and in which shots. */
+function agreeDetail(t: (key: TranslationKey) => string, direction: Rc3Direction, item: CheckItem) {
+  const found = (direction.shotAgreement?.open ?? []).filter((f) => `${AGREE_KIND}:${f.code}:${f.shotId}` === item.code);
+  if (found.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-[13px] leading-relaxed text-ink-muted">
+      {found.map((f) => (
+        <li key={`${f.who ?? ""}-${f.what ?? ""}`}>
+          {[f.who, f.what].filter(Boolean).join(": ")}
+          {f.shots && f.shots.length > 1 ? ` ${interpolate(t("rc4_agree_in_shots"), { n: f.shots.length })}` : ""}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What stands in the way, then what to look at by kind. Every row says what, where, why and what to do. */
 export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] }) {
   const { t } = useLanguage();
   const { direction, run, projectId, editable, scriptCurrent, changedSheets, findings, onOpenShot } = ctx;
-  const checks = direction.direction ? checkItems(direction).map((item) => checkRow(t, item, editable)) : [];
+  const checks = direction.direction
+    ? checkItems(direction).map((item) => {
+        const row = checkRow(t, item, editable);
+        if (item.kind === AGREE_KIND) return { ...row, body: agreeDetail(t, direction, item) };
+        if (item.kind !== FACT_KIND) return row;
+        const viewpoint = VIEWPOINT_CHOICE.has(item.code.split(":")[1]) && item.shotId;
+        return {
+          ...row,
+          body: (
+            <>
+              {viewpoint ? <ViewpointChoice projectId={projectId} runId={run.id} direction={direction} shotId={item.shotId!} /> : null}
+              {factDetail(t, direction, item)}
+            </>
+          ),
+        };
+      })
+    : [];
   const rows = [...checks, ...findings];
   const placeName = (value: string) => (/^[A-Z][A-Z0-9_]*$/.test(value) ? ctx.nameOf(value) : value);
   return (
@@ -464,16 +616,21 @@ export function DirectionReview(ctx: ReviewContext & { findings: ReviewItem[] })
 
         {direction.error && (
           <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3.5 py-3 text-sm text-status-failed">
-            <span className="font-semibold">{t("rc3_script_error")}</span>
-            {direction.error.stage ? <span className="font-mono text-xs"> ({direction.error.stage})</span> : null}: {direction.error.message}
+            <span className="font-semibold" title={[direction.error.stage, direction.error.message].filter(Boolean).join(": ")}>{t("rc3_script_error")}</span>{": "}
+              {jobFailureText(direction.error.message)}
           </div>
         )}
 
+        {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
+        {direction.direction && (
+          <DurationAdviceNote projectId={projectId} runId={run.id} directionId={direction.id} refreshKey={`${direction.status}:${direction.direction?.shots?.length ?? 0}`} testId="direction-duration-advice" />
+        )}
         <IssueList title={t("rc3_direction_issues")} issues={direction.issues} />
         <ReviewContinue
           kind="direction"
           status={direction.status}
-          checkErrorCount={direction.checkErrors.length}
+          // 12-17: only the errors an approval cannot clear with a reason stop going on past the review.
+          checkErrorCount={direction.checkErrors.filter((code) => !canOverride(code)).length}
           hasResult={Boolean(direction.direction)}
           override={direction.reviewOverride}
           projectId={projectId}

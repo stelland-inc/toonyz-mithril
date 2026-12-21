@@ -10,9 +10,14 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import require_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import clip_ctx, enforce_spend
 from app.config import get_settings
+from app.core import rc3_auto_start, rc3_video
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -20,13 +25,16 @@ from app.models.job import (
     Rc3ClipJobStatusResponse,
     Rc3ClipJobSubmitRequest,
 )
-from app.services import provider_readiness
+from app.services import provider_readiness, rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_clip_job
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/rc3-clip-jobs", tags=["rc3-clip-jobs"])
+# Phase 0 P0C-SW-2: the job submit checks the project's series too (its job reads that series); a link changed after
+# the check is the series' shared 403 (P0-4i, SR-30).
+router = APIRouter(prefix="/rc3-clip-jobs", tags=["rc3-clip-jobs"], route_class=SeriesCheckedRoute)
 
 
 async def _get_owned_job(job_id: str, user: AuthenticatedUser):
@@ -61,13 +69,23 @@ async def submit_rc3_clip_job(
     )
 
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
+    await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
     if get_settings().rc3_provider_readiness_enabled and not request.lane:
         await _require_ready_providers(request, user.uid)
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    await refuse_if_running(
+        request.project_id, "rc3_clip", {"rc3_plan_id": request.plan_id, "rc3_shot_id": request.shot_id}
+    )
     await enforce_spend(user.uid, "rc3_clip", clip_ctx(request))
 
     try:
-        job = await get_job_queue_service().create_rc3_clip_job(request, user.uid)
+        job = await create_once(
+            request.project_id,
+            "rc3_clip",
+            {"rc3_plan_id": request.plan_id, "rc3_shot_id": request.shot_id},
+            lambda: get_job_queue_service().create_rc3_clip_job(request, user.uid),
+        )
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT
@@ -79,11 +97,18 @@ async def submit_rc3_clip_job(
                 "clip_generating",
                 "script_changed",
                 "sheets_changed",
+                "step3_changed",  # CC-3
                 "direction_changed",
             )
             else status.HTTP_404_NOT_FOUND
         )
-        raise HTTPException(status_code=code, detail=str(refused)) from refused
+        # Phase A review M-3: CC-3's refusal as {code, message}, every other as before.
+        detail = rc4_step3_staleness.http_detail(refused.reason, str(refused))
+        if refused.reason == "storyboard_not_approved" and rc3_video._warn_gate():  # #1120
+            detail = rc3_auto_start.refusal_detail(
+                refused.reason, str(refused), None,
+                {"notReady": refused.not_ready or [], "review": refused.review or []})
+        raise HTTPException(status_code=code, detail=detail) from refused
 
     await process_rc3_clip_job.kiq(job.id)
     logger.info(f"[RC3-CLIP-API] Job {job.id} queued")

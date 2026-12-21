@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { toRc3Direction, toRc3Run, toRc3Storyboard, toRc3VideoPlan } from '../../services/firestore/rc3Runs';
-import { frameDiffersFromModel, isRc3StoryboardEditable } from './storyboard';
-import type { Rc3Direction } from '../../services/firestore/types';
+import { toRc3Direction, toRc3Run, toRc3Storyboard, toRc3VideoPlan, rc3FrameTextChanged } from '../../services/firestore/rc3Runs';
+import { frameDiffersFromModel, isRc3StoryboardEditable, shotMovement } from './storyboard';
+import type { Rc3Direction, Rc3Shot } from '../../services/firestore/types';
 
 const run = toRc3Run('r1', { views: { story: '', screenplay: '', scriptDigest: 'sc1' } });
 const direction = toRc3Direction('d1', 'r1', { scriptDigest: 'sc1', directionDigest: 'dd1' });
@@ -98,5 +98,34 @@ describe('frameDiffersFromModel (#997 O8)', () => {
     const model2 = { frames: [{ ...frames[0], visual_instruction: 'original' }] };
     expect(frameDiffersFromModel(storyboard({ modelStoryboard: model2 }), 'SH1')).toBe(true);
     expect(frameDiffersFromModel(storyboard({ modelStoryboard: model }), 'SH9')).toBe(false);
+  });
+});
+
+describe('what happens during a shot, on its card', () => {
+  const shot = {
+    shot_id: 'SH1',
+    exit_state: 'She sits up.',
+    camera_movement: '',
+    acting: [{ actor_ref: 'C_A', beat_id: 'B1', instruction: '휴대폰을  쥔다.' }],
+  } as unknown as Rc3Shot;
+  const acting = { of: ['휴대폰을 쥔다.'], now: ['휴대폰을 집어 든다.'] };
+
+  it("shows the Direction's words, and a person's where they replaced those very words", () => {
+    expect(shotMovement(storyboard(), shot)).toBeNull(); // a retelling's card
+    expect(shotMovement(storyboard({ frameWords: 'direction' }), undefined)).toBeNull();
+    expect(shotMovement(storyboard({ frameWords: 'direction' }), shot)).toEqual({ acting: ['휴대폰을 쥔다.'], exit_state: 'She sits up.' });
+    expect(shotMovement(storyboard({ frameWords: 'direction', frameMovement: { SH1: { acting } } }), shot)?.acting).toEqual(acting.now);
+    const newer = { ...shot, acting: [{ ...shot.acting[0], instruction: '앉는다.' }] };
+    expect(shotMovement(storyboard({ frameWords: 'direction', frameMovement: { SH1: { acting } } }), newer)?.acting).toEqual(['앉는다.']);
+  });
+
+  it('counts as an edit of the card, and makes a request written before it older', () => {
+    const before = storyboard({ frameWords: 'direction' });
+    const after = storyboard({ frameWords: 'direction', frameMovement: { SH1: { acting, exit_state: { of: 'She sits up.', now: 'End.' } } } });
+    expect([frameDiffersFromModel(before, 'SH1'), frameDiffersFromModel(after, 'SH1')]).toEqual([false, true]);
+    const plan = (text: string) => toRc3VideoPlan('v', 'r1', 'd1', 's1', { framePrompts: { SH1: text } });
+    expect(rc3FrameTextChanged(plan('a\n\nb'), before)).toEqual([]);
+    expect(rc3FrameTextChanged(plan('a\n\nb'), after)).toEqual(['SH1']);
+    expect(rc3FrameTextChanged(plan('a\n\nb\n\n휴대폰을 집어 든다.\nEnd.'), after)).toEqual([]); // as the backend pins it
   });
 });

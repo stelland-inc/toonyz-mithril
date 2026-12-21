@@ -15,7 +15,7 @@ import copy
 from typing import Any
 
 from app.core import rc3_direction_reading as reading_rules
-from app.core import rc3_duration
+from app.core import rc3_duration, rc3_key_shots, rc3_watchers, rc4_start_state
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_direction_editor import EDITOR_VERSION
 from app.prompts.rc3_shot_budget import budget_report
@@ -62,43 +62,101 @@ def code_facts(
     brief: dict[str, Any] | None,
     reading: dict[str, Any] | None = None,
     notes: list[dict[str, Any]] | None = None,
+    watchers: Any = None,
+    names: dict[str, str] | None = None,
+    english: bool = False,
 ) -> list[dict[str, Any]]:
     """What code can measure about a draft, in words the editor can act on (``{shot_id, code, detail}``). ``notes`` are
     the shots' takes, when the direction has them.
 
-    ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``, ``SHOT_BUDGET``. The regex cut detector is
-    not one of them: on plans it was not tuned on it named no real cut (STEP4_FINAL_QUALITY_REPORT.md)."""
+    ``LINES_TOO_LONG``, ``REACTION_UNSEEN``, ``WATCHER_SEEN``, ``ON_SCREEN_TEXT``, ``TEXT_CUT_OFF``, ``KEY_CROWDED``,
+    ``KEY_WEAK`` (G4, ``rc3_key_shots.weak``), ``START_AFTER_CHANGE`` (``rc4_start_state``; ``names``: what the story
+    calls each person; None: not measured), ``SHOT_BUDGET``. The regex cut detector is not one of them: on plans it was not tuned on it named no real cut
+    (STEP4_FINAL_QUALITY_REPORT.md). ``watchers`` (CD-104, ``rc3_watchers.Watchers``; the job passes them only with the
+    timelines on): ``WATCHER_SEEN`` is a take that shows a watcher of a dream, memory or vision in a shot that does not
+    place them, and ``REACTION_UNSEEN`` spares such a watcher; None: neither changes. ``english``: the details of a project
+    that writes in English (the same facts; a Korean request is as before)."""
     facts: list[dict[str, Any]] = []
+    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
+    # Paid test 2026-12-19: at the most shots the length allows, an edit that only split a shot was thrown away
+    # (``SHOT_BUDGET``) after it was paid for; so the numbers are said where a split is asked for.
+    full = (f" 지금 샷은 {budget['shots']}개이고 최대 {budget['high']}개다. 한 샷을 나누면 이웃한 다른 두 샷을 하나로 묶어 "
+            f"{budget['high']}개를 넘기지 않는다.") if budget and budget["shots"] >= budget["high"] else ""
+    if full and english:
+        full = (f" There are {budget['shots']} shots now and at most {budget['high']} are allowed. Splitting one shot means "
+                f"joining two other neighbouring shots into one, so that there are never more than {budget['high']}.")
     for shot_id, (count, seconds) in reading_rules.lines_too_long(direction, script).items():
         facts.append({
             "shot_id": shot_id, "code": "LINES_TOO_LONG",
-            "detail": f"대사 {count}개를 말하고 반응하는 데 {seconds}초가 필요하다. 클립은 최대 {rc3_duration.TESTED_MAX}초다. "
-                      "대사 beat를 다른 샷으로 나눈다.",
+            "detail": f"Saying {count} line(s) and reacting needs {seconds} seconds. A clip is at most {rc3_duration.TESTED_MAX} "
+                      "seconds. Move dialogue beats to another shot." + full if english else
+                      f"대사 {count}개를 말하고 반응하는 데 {seconds}초가 필요하다. 클립은 최대 {rc3_duration.TESTED_MAX}초다. "
+                      "대사 beat를 다른 샷으로 나눈다." + full,
         })
-    for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script):
+    for shot_id, beat_id, actor in reading_rules.reactions_unseen(notes or [], direction, script, watchers):
         facts.append({
             "shot_id": shot_id, "code": "REACTION_UNSEEN",
-            "detail": f"{beat_id}는 {actor}의 반응인데 이 샷의 카메라에는 그 얼굴이 보이지 않는다. 얼굴이 보이는 자리로 카메라를 옮기거나 샷을 나눈다.",
+            "detail": f"{beat_id} is the reaction of {actor}, but the camera of this shot does not see that face. Move the camera to "
+                      "where the face is seen, or split the shot." if english else
+                      f"{beat_id}는 {actor}의 반응인데 이 샷의 카메라에는 그 얼굴이 보이지 않는다. 얼굴이 보이는 자리로 카메라를 옮기거나 샷을 나눈다.",
         })
+    for shot_id, who in rc3_watchers.seen(notes or [], direction, script, watchers):
+        facts.append({
+            "shot_id": shot_id, "code": "WATCHER_SEEN",
+            "detail": f"{who} watches their own younger or past self in a dream, a memory or an imagined scene from outside, but is in "
+                      f"this shot's faces_seen. In this shot's script {who} neither does anything (a beat of kind action) nor says "
+                      f"anything aloud. Take {who} out of faces_seen and out of the picture, and put the camera where {who} looks "
+                      "from. Their reaction is heard (where a voice is not allowed: a breath without words, or the music)."
+                      if english else
+                      f"{who}는 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 바깥에서 지켜보는 인물인데 이 샷의 faces_seen에 "
+                      f"있다. 이 샷의 대본에서 {who}는 직접 움직이지도(kind가 action인 beat) 소리 내어 말하지도 않는다. "
+                      f"{who}를 faces_seen과 화면에서 빼고 카메라를 {who}가 보는 시점에 둔다. "
+                      "반응은 소리로 전한다(목소리가 허용되지 않으면 말이 아닌 숨소리나 음악).",
+        })
+    scene_of = {s.get("shot_id"): str(s.get("scene_id")) for s in direction.get("shots") or []}
+    for fact in facts:  # whoever is only the eyes of a dream is not drawn in it, whatever they do (``rc3_watchers``)
+        who = next((w for s, w in getattr(watchers, "eyes", None) or () if fact["code"] == "WATCHER_SEEN"
+                    and s == scene_of.get(fact["shot_id"]) and fact["detail"].startswith(w)), None)
+        if who:
+            fact["detail"] = (f"{who} only looks on at their own younger or past self in this dream, memory or imagined scene; nobody in it "
+                              f"touches or answers them. Take {who} out of faces_seen and out of every picture of this scene: the camera is "
+                              "their eyes. A call is heard from where the camera stands, and of a reach only their own hand and forearm come in "
+                              "from the lower edge of the picture." if english else
+                              f"{who}는 이 꿈·기억·상상 속 자기의 어린 시절이나 과거 모습을 지켜보기만 하고, 장면 속 누구도 {who}를 만지거나 "
+                              f"대답하지 않는다. {who}를 faces_seen과 이 장면의 모든 화면에서 빼고 카메라를 {who}의 눈으로 둔다. 외치는 말은 "
+                              "카메라 자리에서 들리고, 손을 뻗는 동작은 화면 아래에서 들어오는 그 사람의 손과 팔뚝만 보인다.")
     for shot_id in reading_rules.text_policy_breaks(direction, brief, script):
-        facts.append({"shot_id": shot_id, "code": "ON_SCREEN_TEXT", "detail": "이 이야기는 화면 글자를 허용하지 않는다."})
+        facts.append({"shot_id": shot_id, "code": "ON_SCREEN_TEXT",
+                      "detail": "This story allows no text on the screen." if english else "이 이야기는 화면 글자를 허용하지 않는다."})
     for advice in reading_rules.cut_off_advice(direction):
         facts.append({"shot_id": advice["ref"], "code": "TEXT_CUT_OFF",
-                      "detail": "문장이 중간에 끊겼다: " + ", ".join(advice["detail"])})
+                      "detail": ("The sentence breaks off in the middle: " if english else "문장이 중간에 끊겼다: ") + ", ".join(advice["detail"])})
     for beat in dict.fromkeys(_key_beats(reading)):
         shot = next((s for s in direction.get("shots") or [] if beat in (s.get("primary_beat_ids") or [])), None)
         if shot and len(shot["primary_beat_ids"]) >= reading_rules.CROWDED_BEATS:
             facts.append({
                 "shot_id": shot["shot_id"], "code": "KEY_CROWDED",
-                "detail": f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
+                "detail": f"{beat} must land, but it shares its shot with the others: {len(shot['primary_beat_ids'])} beats in one shot."
+                          if english else f"반드시 꽂혀야 하는 {beat}가 beat {len(shot['primary_beat_ids'])}개짜리 샷에 묶여 있다.",
             })
-    budget = budget_report(direction, (brief or {}).get("target_duration_sec"))
+    facts += rc3_key_shots.weak(direction, reading, english)
+    facts += rc4_start_state.facts(direction, names, english) if names is not None else []
     if budget and (budget.get("over") or budget.get("under")):
         facts.append({
             "shot_id": None, "code": "SHOT_BUDGET",
-            "detail": f"샷 {budget['shots']}개. 목표 {budget['targetSec']}초에는 {budget['low']}~{budget['high']}개.",
+            "detail": f"{budget['shots']} shots. A target of {budget['targetSec']} seconds takes {budget['low']} to {budget['high']}."
+                      if english else f"샷 {budget['shots']}개. 목표 {budget['targetSec']}초에는 {budget['low']}~{budget['high']}개.",
         })
     return facts
+
+
+def knowledge_facts(warnings: list[dict[str, Any]], english: bool = False) -> list[dict[str, Any]]:
+    """Direction's own continuity warnings (``rc4_continuity`` ``check_direction``: acting that plays a fact before the
+    character learns it) as facts the editor can act on (audit G6, 2026-12-19)."""
+    return [{"shot_id": w.get("ref"), "code": w["code"],
+             "detail": f"{(w.get('message') or {}).get('en', '')} Write this shot's acting as somebody who does not know it yet."
+                       if english else f"{(w.get('message') or {}).get('ko', '')} 이 샷의 연기를 그 사실을 아직 모르는 사람으로 쓴다."}
+            for w in warnings]
 
 
 # --------------------------------------------------------------------------- the call
@@ -138,6 +196,15 @@ def shots_without_take(direction: dict[str, Any] | None, notes: list[dict[str, A
     """How many shots declare no take. Whose faces such a shot sees cannot be measured (``REACTION_UNSEEN``)."""
     declared = {note.get("shot_id") for note in notes or [] if "take" in note}
     return sum(shot.get("shot_id") not in declared for shot in (direction or {}).get("shots") or [])
+
+
+def shows_a_watcher(draft_facts: list[dict[str, Any]], edited_facts: list[dict[str, Any]]) -> bool:
+    """Whether an edit puts into a dream somebody the draft rightly kept out of it: fewer facts of other kinds do not pay for
+    that (the story repair of 2026-12-19 was kept so)."""
+    def seen(facts: list[dict[str, Any]]) -> set[Any]:
+        return {f.get("shot_id") for f in facts if f.get("code") == "WATCHER_SEEN"}
+
+    return bool(seen(edited_facts) - seen(draft_facts))
 
 
 def choose(

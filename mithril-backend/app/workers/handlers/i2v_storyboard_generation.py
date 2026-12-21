@@ -30,6 +30,8 @@ from app.prompts.i2v_video_prompt import (
     _apply_i2v_video_prompts,
     _build_i2v_video_prompt_prompt,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -37,6 +39,20 @@ from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+def _llm(task: str, provider_attr: str, model_attr: str) -> tuple[Any, str]:
+    """12-17: ``(provider, model)`` of a ``task`` call (``app.core.model_routing``). An explicit legacy setting
+    (``provider_attr``/``model_attr`` set to a non-default value) still wins, and ``AI_DEFAULT_PROVIDER=gemini`` keeps
+    today's call exactly; on OpenAI the provider carries the task's reasoning effort."""
+    route = _route(task, provider_attr, model_attr)
+    return with_effort(get_llm_provider(route.provider), route.reasoning_effort), route.model
+
+
+def _route(task: str, provider_attr: str, model_attr: str) -> Any:
+    """12-17: the route ``_llm`` calls on, for what is booked and recorded: the provider and model that answered."""
+    return route_for_call(task, getattr(settings, provider_attr), getattr(settings, model_attr),
+                          legacy=(provider_attr, model_attr))
 
 MODEL_NAME = "gemini-3.1-pro-preview"
 
@@ -409,8 +425,8 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
     if not any(s.get("clips") for s in scenes):
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        provider, model = _llm("storyboard_writing", "story_adaptation_llm_provider",
+                               "story_adaptation_reasoning_llm_model")
         raw_data, _u = await provider.generate_structured(
             model,
             _build_i2v_action_script_prompt(scenes),
@@ -420,11 +436,16 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
             max_retries=1,
             meta={"stage": "i2v_action_script", "prompt_version": ACTIVE_I2V_ACTION_SCRIPT_PROMPT.version},
         )
+        from app.services import cost_ledger
         from app.services.credits import get_credits_service, get_text_cost_from_usage
+        _route_used = _route("storyboard_writing", "story_adaptation_llm_provider",
+                             "story_adaptation_reasoning_llm_model")
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{_route_used.provider}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=_route_used.provider, model=model, usage=_u,
+                                               task="i2v_action_script"),
         )
         try:
             await record_prompt_call(
@@ -449,8 +470,8 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
     if not any(c.get("clipNarrative") for s in scenes for c in s.get("clips", [])):
         return
     try:
-        provider = get_llm_provider(settings.story_adaptation_llm_provider)
-        model = settings.story_adaptation_reasoning_llm_model
+        provider, model = _llm("storyboard_writing", "story_adaptation_llm_provider",
+                               "story_adaptation_reasoning_llm_model")
         raw_data, _u = await provider.generate_structured(
             model,
             _build_i2v_video_prompt_prompt(scenes),
@@ -460,11 +481,16 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
             max_retries=1,
             meta={"stage": "i2v_video_prompt", "prompt_version": ACTIVE_I2V_VIDEO_PROMPT_PROMPT.version},
         )
+        from app.services import cost_ledger
         from app.services.credits import get_credits_service, get_text_cost_from_usage
+        _route_used = _route("storyboard_writing", "story_adaptation_llm_provider",
+                             "story_adaptation_reasoning_llm_model")
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id,
-            job_type=job.type.value, provider_id="gemini_text",
+            job_type=job.type.value, provider_id=f"{_route_used.provider}_text",
             cost_usd=get_text_cost_from_usage(model, _u),
+            ledger=cost_ledger.job_text_record(job, provider=_route_used.provider, model=model, usage=_u,
+                                               task="i2v_video_prompt"),
         )
         try:
             await record_prompt_call(
@@ -1010,12 +1036,17 @@ async def process_i2v_storyboard(
 
             try:
                 from app.providers.llm.base import Usage
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
-                _cost = get_text_cost_from_usage(MODEL_NAME, Usage.from_gemini(_usage))
+                _main_usage = Usage.from_gemini(_usage)
+                _cost = get_text_cost_from_usage(MODEL_NAME, _main_usage)
+                # 12-17: this call goes to the Gemini SDK directly (not routed), so "gemini" is what answered.
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id="gemini_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider="gemini", model=MODEL_NAME, usage=_main_usage,
+                                                       task="i2v_storyboard"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

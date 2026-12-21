@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   subscribeToRc3StoryboardJobs,
   mapRc3StoryboardJobToUpdate,
@@ -8,7 +8,9 @@ import {
   Rc3StoryboardJobUpdate,
   Rc3ScriptJobStatus,
 } from '../../services/firestore/jobQueue';
+import { projectContext } from '@/contexts/ProjectContext';
 import { submitFailureText } from '@/lib/credits/refusal';
+import { getProjectStylePrompt } from '../../Studio/styleConfig';
 
 export type { Rc3StoryboardJobUpdate };
 
@@ -118,12 +120,25 @@ export function useRc3StoryboardOrchestrator({
     };
   }, [projectId, runId, directionId, enabled]);
 
-  const submitJob = useCallback(async (): Promise<SubmitJobResponse> => {
+  // G7 (audit 2026-12-19): the style chosen for the project, the one its sheets are drawn in; '' when none was chosen.
+  const projectStyle = getProjectStylePrompt(useContext(projectContext)?.currentProject);
+
+  /**
+   * Writes the storyboard text; no picture is drawn. `continueWithHeld`: the person chose to write it although the fact
+   * check holds some shots (the others can then be drawn).
+   */
+  const submitJob = useCallback(async (options?: { continueWithHeld?: boolean }): Promise<SubmitJobResponse> => {
     try {
       const response = await fetch('/api/rc3-storyboard/orchestrator/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, runId, directionId }),
+        body: JSON.stringify({
+          projectId,
+          runId,
+          directionId,
+          ...(options?.continueWithHeld ? { continueWithHeld: true } : {}),
+          ...(projectStyle ? { projectStyle } : {}),
+        }),
       });
 
       const data = await response.json();
@@ -137,7 +152,7 @@ export function useRc3StoryboardOrchestrator({
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }
-  }, [projectId, runId, directionId]);
+  }, [projectId, runId, directionId, projectStyle]);
 
   const cancelJob = useCallback(async (jobId: string): Promise<{ success: boolean; error?: string }> => {
     try {

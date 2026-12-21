@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.core import rc3_camera
+from app.core.series_link import match_checked_series
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,11 @@ async def shadow_for_frame(runs: Any, project_id: str, run_id: str, direction_do
         project = await runs.get_project(project_id) or {}
         run = await runs.get_run(project_id, run_id) or {}
         scene_id, place_id = _scene_place(run.get("script"), direction_doc, shot_id)
-        root = f"series/{project['seriesId']}" if project.get("seriesId") else f"projects/{project_id}"
+        series_id = project.get("seriesId")
+        # Phase 0 P0C-SW-2: the series the job's check recorded (``rc3_job_access.may_run``); a link changed since is
+        # refused before any room is read, and the record says so (``error``), like any other failed read.
+        match_checked_series(project_id, series_id)
+        root = f"series/{series_id}" if series_id else f"projects/{project_id}"
         record["inputs"] = {"sceneId": scene_id, "placeId": place_id}
         entry = (await store.rooms_by_place(root)).get(place_id) if place_id else None
         if not entry:

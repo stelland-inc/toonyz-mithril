@@ -19,7 +19,11 @@ const mockUpdateDoc = vi.fn(async (ref: { path: string }, data: Record<string, u
   write(ref, data, { merge: true });
 });
 
+// C-12 review C12-R-M2: `deleteField()` as a marker the tests can see in a write.
+const DELETE = vi.hoisted(() => ({ __deleteField: true }));
+
 vi.mock('firebase/firestore', () => ({
+  deleteField: () => DELETE,
   doc: vi.fn((_db: unknown, ...segments: string[]) => ({ path: segments.join('/') })),
   setDoc: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
     mockSetDoc(ref, data, opts),
@@ -95,6 +99,20 @@ describe('markPropSheetDrawPending (S3)', () => {
     expect(mockSetDoc).not.toHaveBeenCalled();
   });
 
+  it('C-12: a draw made with sheets from records on records what it drew from; the record is written as given', async () => {
+    store.set(PROP_PATH, propDoc());
+    const fromRecord = {
+      schema: 'rc4.sheet_from_record.v1',
+      source: { recordKey: 'rec_1', stateKey: 'st_age', version: 2, digest: 'd', faceHiddenBy: [] },
+      fallback: null,
+    };
+    await markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: [], fromRecord });
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: PROP_PATH },
+      { sheetDrawPending: { jobId: 'j1', description: 'd', references: [], fromRecord } }
+    );
+  });
+
   it('fails on a deleted prop instead of creating a ghost doc', async () => {
     await expect(
       markPropSheetDrawPending('proj', 'p1', { jobId: 'j1', description: 'd', references: [] })
@@ -146,6 +164,19 @@ describe('applyPropSheetDraw (S4, R6, R8)', () => {
     ]);
     expect(res?.history).toHaveLength(1);
     expect(res?.currentDraw.imageRef).toBe('https://cdn/new1.png');
+  });
+
+  it('C-12: the landed draw keeps what its pending record says it was drawn from, and nothing for another job', async () => {
+    const fromRecord = { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'not_approved' };
+    store.set(PROP_PATH, propDoc({ sheetDrawPending: { jobId: 'j1', description: 'at submit', references: [], fromRecord } }));
+    await applyPropSheetDraw('proj', 'p1', job('j1', 'https://cdn/new1.png', t1), fallback);
+    expect(prop().sheetDraw).toEqual({
+      imageRef: 'https://cdn/new1.png', prompt: 'prompt j1', promptSourceKo: null, promptBasis: null,
+      drawnAt: Date.parse(t1), references: [], description: 'at submit', fromRecord,
+    });
+    store.set(PROP_PATH, propDoc({ sheetDrawPending: { jobId: 'other', description: 'x', references: [], fromRecord } }));
+    await applyPropSheetDraw('proj', 'p1', job('j2', 'https://cdn/new2.png', t2), fallback);
+    expect(prop().sheetDraw).not.toHaveProperty('fromRecord');
   });
 
   it("falls back to the row's values when the pending record is for another job", async () => {
@@ -471,5 +502,154 @@ describe('applyBackgroundSheetDraw / restoreBackgroundSheet', () => {
     await expect(
       restoreBackgroundSheet('proj', 'b1', { entryImageRef: 'https://cdn/x.webp', baseImageRef: 'https://cdn/wide.webp', stamp: 1 })
     ).rejects.toBeInstanceOf(Rc3SheetRestoreError);
+  });
+});
+
+
+// --- C-12 review C12-R-M2: a merge write never leaves another picture's `fromRecord` ----------------------------------
+
+/** Firestore's `set(..., {merge: true})`: maps merged key by key, `deleteField()` removes the key, the rest replaced. */
+function firestoreMerge(stored: unknown, patch: unknown): unknown {
+  const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isMap(stored) || !isMap(patch)) return patch;
+  const out: Record<string, unknown> = { ...stored };
+  for (const [k, v] of Object.entries(patch)) {
+    if (isMap(v) && (v as Record<string, unknown>).__deleteField === true) delete out[k];
+    else out[k] = firestoreMerge(stored[k], v);
+  }
+  return out;
+}
+
+describe('C-12: fromRecord follows its own picture through merge writes', () => {
+  const FROM = {
+    schema: 'rc4.sheet_from_record.v1',
+    source: { recordKey: 'rec_1', stateKey: 'st_age', version: 3, digest: 'd', faceHiddenBy: [] as string[] },
+    fallback: null,
+  };
+  const B = 'https://cdn/b.png';
+  const A = 'https://cdn/a.png';
+  const drawB = { imageRef: B, prompt: 'p', promptSourceKo: null, promptBasis: null, drawnAt: 20, references: [], description: 'card' };
+  const drawA = { imageRef: A, prompt: 'old', promptSourceKo: null, promptBasis: null, drawnAt: 10, references: [], description: 'card' };
+  const t3 = '2026-11-13T12:00:00.000Z';
+  const lastSet = () => mockTxSet.mock.calls[mockTxSet.mock.calls.length - 1][1] as Record<string, any>;
+
+  it('a restore of a picture with none removes the record-drawn picture\'s; its history entry keeps it (P2 case 1, 3)', async () => {
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: { ...drawB, fromRecord: FROM }, sheetHistory: [drawA] });
+    store.set(PROP_PATH, stored);
+    const res = await restorePropSheet('proj', 'p1', { entryImageRef: A, baseImageRef: B, stamp: 30 });
+    const patch = lastSet();
+    expect(patch.sheetDraw.fromRecord).toBe(DELETE);
+    const after = firestoreMerge(stored, patch) as Record<string, any>;
+    expect(after.sheetDraw.imageRef).toBe(A);
+    expect('fromRecord' in after.sheetDraw).toBe(false);
+    expect(after.sheetHistory.find((e: { imageRef: string }) => e.imageRef === B).fromRecord).toEqual(FROM);
+    expect(res.currentDraw).not.toHaveProperty('fromRecord');
+  });
+
+  it('a restore of a picture that was drawn from the record brings back its own', async () => {
+    const own = { ...FROM, source: { ...FROM.source, version: 2 } };
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: { ...drawB, fromRecord: FROM }, sheetHistory: [{ ...drawA, fromRecord: own }] });
+    store.set(PROP_PATH, stored);
+    const res = await restorePropSheet('proj', 'p1', { entryImageRef: A, baseImageRef: B, stamp: 30 });
+    expect(lastSet().sheetDraw.fromRecord).toEqual(own);
+    expect((firestoreMerge(stored, lastSet()) as Record<string, any>).sheetDraw.fromRecord).toEqual(own);
+    expect(res.currentDraw.fromRecord).toEqual(own);
+  });
+
+  it('a draw without one (the switch off, the rollback) after one with it removes the stored one (P2 case 2, on the writer)', async () => {
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: { ...drawB, fromRecord: FROM },
+      sheetDrawPending: { jobId: 'j3', description: 'card', references: [] } });
+    store.set(PROP_PATH, stored);
+    const res = await applyPropSheetDraw('proj', 'p1', job('j3', 'https://cdn/c.png', t3), fallback);
+    const patch = lastSet();
+    expect(patch.sheetDraw.fromRecord).toBe(DELETE);
+    const after = firestoreMerge(stored, patch) as Record<string, any>;
+    expect('fromRecord' in after.sheetDraw).toBe(false);
+    expect(after.sheetHistory.find((e: { imageRef: string }) => e.imageRef === B).fromRecord).toEqual(FROM);
+    expect(res?.currentDraw).not.toHaveProperty('fromRecord');
+  });
+
+  it('a draw with one replaces the stored one whole: every key is written', async () => {
+    const next = { schema: 'rc4.sheet_from_record.v1', source: null, fallback: 'not_approved' };
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: { ...drawB, fromRecord: FROM },
+      sheetDrawPending: { jobId: 'j3', description: 'card', references: [], fromRecord: next } });
+    store.set(PROP_PATH, stored);
+    await applyPropSheetDraw('proj', 'p1', job('j3', 'https://cdn/c.png', t3), fallback);
+    expect((firestoreMerge(stored, lastSet()) as Record<string, any>).sheetDraw.fromRecord).toEqual(next);
+  });
+
+  it('a document that never had one is written exactly as before (the switch-off path)', async () => {
+    store.set(PROP_PATH, propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB, sheetHistory: [drawA],
+      sheetDrawPending: { jobId: 'j3', description: 'card', references: [] } }));
+    await applyPropSheetDraw('proj', 'p1', job('j3', 'https://cdn/c.png', t3), fallback);
+    expect(lastSet().sheetDraw).not.toHaveProperty('fromRecord');
+    store.set(PROP_PATH, propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB, sheetHistory: [drawA] }));
+    await restorePropSheet('proj', 'p1', { entryImageRef: A, baseImageRef: B, stamp: 30 });
+    expect(lastSet().sheetDraw).not.toHaveProperty('fromRecord');
+    expect(JSON.stringify(mockTxSet.mock.calls)).not.toContain('fromRecord');
+  });
+});
+
+// --- #1097 D12: a merge write never leaves another picture's `descriptionEn` ------------------------------------------
+
+describe('#1097 D12: descriptionEn follows its own picture through merge writes', () => {
+  const B = 'https://cdn/b.png';
+  const A = 'https://cdn/a.png';
+  const C = 'https://cdn/c.png';
+  const drawB = { imageRef: B, prompt: 'p', promptSourceKo: null, promptBasis: null, drawnAt: 20, references: [], description: '붉은 머리', descriptionEn: 'Red hair' };
+  const drawA = { imageRef: A, prompt: 'old', promptSourceKo: null, promptBasis: null, drawnAt: 10, references: [], description: 'English desc' };
+  const t3 = '2026-11-13T12:00:00.000Z';
+  const lastSet = () => mockTxSet.mock.calls[mockTxSet.mock.calls.length - 1][1] as Record<string, any>;
+
+  it('a prop draw with no copy after one with a copy removes the stored copy', async () => {
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB,
+      sheetDrawPending: { jobId: 'j3', description: 'English desc', references: [] } });
+    store.set(PROP_PATH, stored);
+    const res = await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
+    expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
+    const after = firestoreMerge(stored, lastSet()) as Record<string, any>;
+    expect('descriptionEn' in after.sheetDraw).toBe(false);
+    expect(after.sheetHistory.find((e: { imageRef: string }) => e.imageRef === B).descriptionEn).toBe('Red hair');
+    expect(res?.currentDraw).not.toHaveProperty('descriptionEn');
+  });
+
+  it('a prop draw with its own copy writes it; a prop restore brings back the entry\'s own, or removes the outgoing one', async () => {
+    const stored = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB,
+      sheetDrawPending: { jobId: 'j3', description: '푸른 머리', descriptionEn: 'Blue hair', references: [] } });
+    store.set(PROP_PATH, stored);
+    await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
+    expect((firestoreMerge(stored, lastSet()) as Record<string, any>).sheetDraw.descriptionEn).toBe('Blue hair');
+
+    const before = propDoc({ designSheetImageRef: B, sheetDrawnAt: 20, sheetDraw: drawB, sheetHistory: [drawA] });
+    store.set(PROP_PATH, before);
+    const res = await restorePropSheet('proj', 'p1', { entryImageRef: A, baseImageRef: B, stamp: 30 });
+    expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
+    const after = firestoreMerge(before, lastSet()) as Record<string, any>;
+    expect('descriptionEn' in after.sheetDraw).toBe(false);
+    expect(after.sheetHistory.find((e: { imageRef: string }) => e.imageRef === B).descriptionEn).toBe('Red hair');
+    expect(res.currentDraw).not.toHaveProperty('descriptionEn');
+  });
+
+  it('a background draw and restore do the same', async () => {
+    const medium = (imageRef: string) => ({ angle: 'medium', imageRef, prompt: 'p' });
+    const stored = { id: 'b1', name: 'Hall', description: '복도', angles: [medium(B)], referenceImageRef: B, sheetDraw: drawB };
+    store.set(BG_PATH, stored);
+    const res = await applyBackgroundSheetDraw('proj', 'b1', { imageRef: C, prompt: 'p2', description: 'Hall', drawnAt: 30 });
+    expect(lastSet().sheetDraw.descriptionEn).toBe(DELETE);
+    const after = firestoreMerge(stored, lastSet()) as Record<string, any>;
+    expect('descriptionEn' in after.sheetDraw).toBe(false);
+    expect(res.currentDraw).not.toHaveProperty('descriptionEn');
+
+    const before = { ...stored, sheetHistory: [drawA] };
+    store.set(BG_PATH, before);
+    await restoreBackgroundSheet('proj', 'b1', { entryImageRef: A, baseImageRef: B, stamp: 40 });
+    expect('descriptionEn' in (firestoreMerge(before, lastSet()) as Record<string, any>).sheetDraw).toBe(false);
+  });
+
+  it('a document that never had one is written exactly as before', async () => {
+    store.set(PROP_PATH, propDoc({ designSheetImageRef: A, sheetDrawnAt: 10, sheetDraw: drawA,
+      sheetDrawPending: { jobId: 'j3', description: 'card', references: [] } }));
+    await applyPropSheetDraw('proj', 'p1', job('j3', C, t3), fallback);
+    expect(JSON.stringify(mockTxSet.mock.calls)).not.toContain('descriptionEn');
   });
 });

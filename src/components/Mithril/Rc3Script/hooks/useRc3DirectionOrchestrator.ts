@@ -20,6 +20,16 @@ interface SubmitJobResponse {
   status?: string;
   createdAt?: string;
   error?: string;
+  /** The backend's refusal code, when it sent one. */
+  code?: string;
+  /** E-04b: `step3_not_ready`'s list, or a started job's not-yet-approved extras (`step3Gate`). Raw; see `parseStep3Gate`. */
+  step3?: unknown;
+}
+
+/** E-04b (S3-110): a manual start past the character approval check, with a written reason. */
+export interface Rc3Step3Override {
+  reason: string;
+  ids: string[];
 }
 
 interface UseRc3DirectionOrchestratorOptions {
@@ -115,22 +125,33 @@ export function useRc3DirectionOrchestrator({
     };
   }, [projectId, runId, enabled]);
 
-  const submitJob = useCallback(async (): Promise<SubmitJobResponse> => {
+  const submitJob = useCallback(async (step3Override?: Rc3Step3Override): Promise<SubmitJobResponse> => {
     try {
       const response = await fetch('/api/rc3-direction/orchestrator/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, runId }),
+        body: JSON.stringify(step3Override ? { projectId, runId, step3Override } : { projectId, runId }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: submitFailureText(data, 'Failed to submit RC3 direction job') };
+        return {
+          success: false,
+          error: submitFailureText(data, 'Failed to submit RC3 direction job'),
+          ...(typeof data.code === 'string' ? { code: data.code } : {}),
+          ...(data.step3 !== undefined ? { step3: data.step3 } : {}),
+        };
       }
 
       activeJobIdsRef.current.add(data.jobId);
-      return { success: true, jobId: data.jobId, status: data.status, createdAt: data.createdAt };
+      return {
+        success: true,
+        jobId: data.jobId,
+        status: data.status,
+        createdAt: data.createdAt,
+        ...(data.step3Gate !== undefined ? { step3: data.step3Gate } : {}),
+      };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }

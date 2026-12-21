@@ -1,0 +1,20 @@
+{
+ "base": "cfbdf2455",
+ "outputs": {
+  "clip S02_SH01 contract=True facts=False": "bdfd24c64b999f5887abe2955f9093c82c372084ca44b7e342ea2e9da31c6dcd",
+  "keyframe S02_SH01 contract=False facts=False": "fb39a0b23262270b3f02ef85cb5c65e7d1986a56726c9998117728a4bb69e705",
+  "keyframe S02_SH01 contract=False facts=True": "fb39a0b23262270b3f02ef85cb5c65e7d1986a56726c9998117728a4bb69e705",
+  "keyframe S02_SH01 contract=True facts=False": "6b68812ac7eac8a173bdc4cc843da76a401e74a87d531d5d7392b28e42233e25",
+  "keyframe S02_SH02 contract=True facts=False": "59f59f01592b1b3b1b38308a72068d8bf80e7b9d5642fed0fae0c4b678844f9f",
+  "world model plans": "417259602343278de83ffc595e8ba64d26ffa872aa92d879731831316ef0739c"
+ },
+ "rerecorded": {
+  "date": "2026-12-17",
+  "keys": [
+   "clip S02_SH01 contract=True facts=False",
+   "keyframe S02_SH01 contract=True facts=False",
+   "keyframe S02_SH02 contract=True facts=False"
+  ],
+  "why": "review C-1: with the render contract on, the request now sends the approved looks in words, the no-labels rule and the WORLD rule naming the layout guide only when it is sent (composed labels may be up to 600 characters). Checked before re-recording: with exactly that wording taken out, the old digests still matched. Every contract-off entry is unchanged from the base."
+ }
+}

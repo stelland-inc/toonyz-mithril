@@ -1,6 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/contexts/LanguageContext";
+import { Button } from "@/ui";
 import { interpolate } from "@/lib/i18n";
 import { mayNotFitAge, stageKey } from "@/lib/rc3/voiceStages";
 import type { Rc3VoiceProfile } from "../../services/firestore/rc3VoiceBible";
@@ -18,6 +19,7 @@ export function CharacterVoice({
   profile,
   sharedNames,
   approver,
+  runId,
 }: {
   projectId: string;
   rowId: string;
@@ -27,6 +29,8 @@ export function CharacterVoice({
   /** The other cards that show this profile (their display names). */
   sharedNames: string[];
   approver: { id: string; name: string } | null;
+  /** The script shown: the draft voices also cover the speakers it adds. */
+  runId?: string | null;
 }) {
   const { t } = useLanguage();
   const { run, busy, error } = useVoiceBibleActions(projectId);
@@ -53,12 +57,21 @@ export function CharacterVoice({
           )}
         </>
       ) : (
-        <p
-          className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-muted"
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-small text-ink-muted"
           data-testid={`character-voice-none-${rowId}`}
         >
           {t("rc3_voice_card_none")}
-        </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!approver || busy !== null}
+            loading={busy === "seed"}
+            onClick={() => void run("seed", "seed", runId ? { runId } : {})}
+          >
+            {t("rc3_voice_card_make")}
+          </Button>
+        </div>
       )}
       {error && (
         <p role="alert" className="text-small text-status-failed">

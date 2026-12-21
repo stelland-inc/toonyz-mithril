@@ -43,6 +43,20 @@ export const RC3_NARRATOR_VOICE_ID = RC3_NARRATOR_VOICE.id;
 const FEMALE_CUES = ['여성', '여자', '소녀', '아가씨', '영애', '공주', '황후', '여왕', '할머니'];
 const MALE_CUES = ['남성', '남자', '소년', '왕자', '공자', '도련님', '할아버지'];
 
+// English descriptions (#1122) have no Korean cue, so these whole words are read when an English text has none ("나린 is a
+// young woman"). `his`, `him` and `her` speak of somebody else as often, so they count only when nothing else does.
+// rc3_voices.py holds the same.
+const FEMALE_WORDS =
+  /\b(?:woman|women|female|girl|schoolgirl|lady|queen|empress|princess|duchess|countess|baroness|mother|mom|mum|mommy|mama|grandmother|grandma|granny|wife|widow|daughter|sister|aunt|auntie|niece|bride|girlfriend|waitress|actress|heroine|witch|goddess|she)\b/i;
+const MALE_WORDS =
+  /\b(?:man|men|male|boy|schoolboy|gentleman|king|emperor|prince|duke|baron|father|dad|daddy|papa|grandfather|grandpa|husband|widower|son|brother|uncle|nephew|groom|boyfriend|waiter|he)\b/i;
+const HER = /\b(?:her|hers)\b/i;
+const HIS = /\b(?:him|his)\b/i;
+// Whose, not who: "the king's daughter", "the daughter of the king" ("she's" is "she is").
+const OWNER = /(?<![A-Za-z])(?!(?:he|she|it|who|that)['\u2019]s)[A-Za-z\u3131-\ud7a3.-]{1,40}['\u2019]s(?![A-Za-z])/gi;
+const OF_WHOM =
+  /\b(daughter|son|wife|widow|husband|mother|father|sister|brother|niece|nephew|aunt|uncle|grandmother|grandfather|friend|servant|maid|guard|secretary|student|teacher)\s+of\s+(?:the|a|an|his|her|their|my|our)\s+[A-Za-z-]+/gi;
+
 /** Non-narrator voices; only those of `gender` when it is female / male. */
 export function rc3CharacterVoices(gender?: string | null): Rc3Voice[] {
   const voices = RC3_VOICES.filter((v) => !v.narrator);
@@ -52,8 +66,19 @@ export function rc3CharacterVoices(gender?: string | null): Rc3Voice[] {
 /** Female / male when exactly one side's cue appears in `text`; else null. */
 export function rc3DescriptionGender(text?: string | null): Rc3VoiceGender | null {
   const body = text ?? '';
-  const female = FEMALE_CUES.some((c) => body.includes(c));
-  const male = MALE_CUES.some((c) => body.includes(c));
+  let female = FEMALE_CUES.some((c) => body.includes(c));
+  let male = MALE_CUES.some((c) => body.includes(c));
+  // An English sentence with Korean names, never a Korean one with an English gloss.
+  const english = (body.match(/[A-Za-z]+/g) ?? []).length > (body.match(/[가-힣]+/g) ?? []).length;
+  if (!female && !male && english) {
+    const said = body.replace(OWNER, ' ').replace(OF_WHOM, '$1');
+    female = FEMALE_WORDS.test(said);
+    male = MALE_WORDS.test(said);
+    if (!female && !male) {
+      female = HER.test(said);
+      male = HIS.test(said);
+    }
+  }
   if (female === male) return null;
   return female ? 'female' : 'male';
 }

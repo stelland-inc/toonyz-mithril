@@ -46,6 +46,7 @@ const OVERRIDABLE = new Set([
   'UNRESOLVED_ISSUES',
   'STATE_REVIEW',
   'STAGING_STALE',
+  'AGREE',
   'SHOT_MULTI_FRAMING',
   SHOT_BUDGET,
   SHOT_TEXT_POLICY,
@@ -73,6 +74,53 @@ const CHECK_WORDS: Record<string, CheckWords> = {
 
 const OTHER_CHECK: CheckWords = { group: 'blockers', title: 'rc3_review_other_title', why: 'rc3_review_other_why', action: 'rc3_review_other_action' };
 
+/**
+ * Slice 3: the direction checked against the approved Step 3 facts. Its check errors are `FACT:<code>:<shot>`; none can
+ * be approved over with a reason (the direction is corrected, or the camera side chosen).
+ */
+export const FACT_KIND = 'FACT';
+export const VIEWPOINT_MISSING = 'FACT_VIEWPOINT_MISSING';
+export const VIEWPOINT_CONFLICT = 'FACT_VIEWPOINT_CONFLICT';
+/** The fact codes whose row offers the camera-side choice. */
+export const VIEWPOINT_CHOICE = new Set([VIEWPOINT_MISSING, VIEWPOINT_CONFLICT]);
+const FACT_WORDS: Record<string, CheckWords> = {
+  FACT_DOOR_CONFLICT: { group: 'blockers', title: 'rc4_fact_door_title', why: 'rc4_fact_door_why', action: 'rc4_fact_door_action' },
+  FACT_OUTFIT_CONFLICT: { group: 'blockers', title: 'rc4_fact_outfit_title', why: 'rc4_fact_outfit_why', action: 'rc4_fact_outfit_action' },
+  FACT_OBJECT_CONFLICT: { group: 'blockers', title: 'rc4_fact_object_title', why: 'rc4_fact_object_why', action: 'rc4_fact_object_action' },
+  FACT_FIRST_MOMENT: { group: 'blockers', title: 'rc4_fact_first_moment_title', why: 'rc4_fact_first_moment_why', action: 'rc4_fact_first_moment_action' },
+  FACT_VIEWPOINT_MISSING: { group: 'blockers', title: 'rc4_fact_viewpoint_title', why: 'rc4_fact_viewpoint_why', action: 'rc4_fact_viewpoint_action' },
+  FACT_VIEWPOINT_UNKNOWN: { group: 'blockers', title: 'rc4_fact_viewpoint_unknown_title', why: 'rc4_fact_viewpoint_why', action: 'rc4_fact_viewpoint_action' },
+  FACT_VIEWPOINT_CONFLICT: { group: 'blockers', title: 'rc4_fact_viewpoint_conflict_title', why: 'rc4_fact_viewpoint_conflict_why', action: 'rc4_fact_viewpoint_action' },
+  FACT_SOURCE_UNAVAILABLE: { group: 'blockers', title: 'rc4_fact_unchecked_title', why: 'rc4_fact_unchecked_why', action: 'rc4_fact_unchecked_action' },
+};
+
+/**
+ * One truth per shot: `AGREE:<code>:<shot>` where a shot's words and its staged scene still differ, or where something
+ * carried through the shots, or clothes, has no Step 3 card. Approved over with a written reason only.
+ */
+export const AGREE_KIND = 'AGREE';
+const AGREE_WORDS: Record<string, CheckWords> = {
+  PERSON_NOT_THERE: { group: 'staging', title: 'rc4_agree_person_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  DOOR_STATE: { group: 'staging', title: 'rc4_agree_door_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  CAMERA_SIDE: { group: 'staging', title: 'rc4_agree_side_title', why: 'rc4_agree_why', action: 'rc4_agree_again_action' },
+  START_STATE: { group: 'staging', title: 'rc4_agree_start_title', why: 'rc4_agree_start_why', action: 'rc4_agree_start_action' },
+  ITEM_NO_CARD: { group: 'sheets', title: 'rc4_agree_item_title', why: 'rc4_agree_item_why', action: 'rc4_agree_item_action' },
+  OUTFIT_UNFIT: { group: 'sheets', title: 'rc4_agree_outfit_title', why: 'rc4_agree_outfit_why', action: 'rc4_agree_outfit_action' },
+};
+
+/** The words of a check code: a fact check's by its own code, any other by its kind. */
+function wordsOf(kind: string, rest: string[]): CheckWords {
+  if (kind === FACT_KIND) {
+    const code = rest[0] ?? '';
+    return Object.prototype.hasOwnProperty.call(FACT_WORDS, code) ? FACT_WORDS[code] : OTHER_CHECK;
+  }
+  if (kind === AGREE_KIND) {
+    const code = rest[0] ?? '';
+    return Object.prototype.hasOwnProperty.call(AGREE_WORDS, code) ? AGREE_WORDS[code] : OTHER_CHECK;
+  }
+  return Object.prototype.hasOwnProperty.call(CHECK_WORDS, kind) ? CHECK_WORDS[kind] : OTHER_CHECK;
+}
+
 export interface CheckItem {
   code: string;
   /** The part before the first colon. */
@@ -97,8 +145,7 @@ export function checkItems(direction: Rc3Direction): CheckItem[] {
     const [kind, ...rest] = code.split(':');
     const shotId = rest.find((part) => shots.has(part)) ?? null;
     const sceneId = shotId ? shots.get(shotId) ?? null : rest.find((part) => scenes.has(part)) ?? null;
-    const known = Object.prototype.hasOwnProperty.call(CHECK_WORDS, kind) ? CHECK_WORDS[kind] : OTHER_CHECK;
-    return { code, kind, severity: canOverride(code) ? 'override' : 'blocker', words: known, shotId, sceneId };
+    return { code, kind, severity: canOverride(code) ? 'override' : 'blocker', words: wordsOf(kind, rest), shotId, sceneId };
   });
 }
 

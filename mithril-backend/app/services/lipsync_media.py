@@ -53,9 +53,9 @@ class FfmpegMedia:
         await _run_ffmpeg(args, label)
 
     async def audio_stream(self, path: str) -> dict[str, Any] | None:
-        """`{"start_time", "duration", "video_duration"}`, or None when there is no audio."""
+        """`{"start_time", "duration", "video_duration", "channels"}`, or None when there is no audio."""
         info = await _ffprobe(
-            ["-show_entries", "stream=codec_type,start_time,duration", path]
+            ["-show_entries", "stream=codec_type,start_time,duration,channels", path]
         )
         streams = (info or {}).get("streams") or []
         audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
@@ -66,4 +66,5 @@ class FfmpegMedia:
             "start_time": _float(audio.get("start_time")),
             "duration": _float(audio.get("duration")),
             "video_duration": _float((video or {}).get("duration")) or 0.0,
+            "channels": int(audio.get("channels") or 0),
         }

@@ -101,5 +101,7 @@ def gate(found: dict[str, dict[str, Any] | None], ack: dict[str, Any] | None) ->
             "docId": (profile or {}).get("docId"),
             "version": (profile or {}).get("version"),
             "voiceId": ((profile or {}).get("voice") or {}).get("providerVoiceId"),
+            # CD-103 fix pass (CD103R-Low-7): the name the page shows ("" for an unnamed draft); None with no profile.
+            "name": None if profile is None else str(profile.get("displayName") or ""),
         })
     return blocked

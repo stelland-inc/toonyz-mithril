@@ -42,7 +42,8 @@ _PERMANENT_TEXT = (
     "invalid_api_key", "api key not valid", "permission denied", "unauthorized", "forbidden",
     "quota_exceeded", "billing", "not found", "invalid argument", "invalid_request",
 )
-_POLICY_TEXT = ("moderation", "safety", "content policy", "blocked by", "sensitive", "prohibited")
+# "copyright": Seedance's audio filter ("the output audio may be related to copyright restrictions").
+_POLICY_TEXT = ("moderation", "safety", "content policy", "blocked by", "sensitive", "prohibited", "copyright")
 _STATUS = re.compile(r"\b(?:error|status|http)[ :=]*([1-5]\d\d)\b", re.IGNORECASE)
 
 
