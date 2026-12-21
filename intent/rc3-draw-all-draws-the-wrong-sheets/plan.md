@@ -1,7 +1,7 @@
 # Plan: "Draw all remaining" reuses the series' own sheets and draws only what the script uses
 
 Source: intent/rc3-draw-all-draws-the-wrong-sheets/intent.md, spec.md
-Issue: none yet (follows #1158)
+Issue: #1182 (follows #1158)
 Status: draft
 Date: 2026-12-21
 

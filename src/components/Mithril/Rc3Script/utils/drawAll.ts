@@ -4,7 +4,7 @@ import type { Rc3SheetRow } from './sheets';
 /** #1158 (spec D9): how many entries of one batch draw at once. The backend allows 6 image calls across all projects. */
 export const DRAW_ALL_LIMIT = 3;
 
-type Row = Pick<Rc3SheetRow, 'kind' | 'id' | 'docId' | 'imageRef'>;
+type Row = Pick<Rc3SheetRow, 'kind' | 'id' | 'docId' | 'imageRef' | 'inScript' | 'reached'>;
 
 /** The same key as `rowKey` (`useRc3Sheets`), which this pure file does not import. */
 const keyOf = (row: Pick<Row, 'kind' | 'id'>) => `${row.kind}:${row.id}`;
@@ -18,14 +18,25 @@ export interface DrawAllView<R extends Row = Row> {
 }
 
 export interface DrawAllPlan<R extends Row = Row> {
+  /** The series' own sheet of the same person at the same age is applied: free (spec D1, D5). */
+  reuse: R[];
+  /** Drawn on the series sheet of the same person at another age as the face reference (spec D2, D4). */
+  reference: R[];
+  /** Drawn with nothing from the series. */
   draw: R[];
-  /** A sheet of another episode can be reused (spec D6). */
-  series: R[];
+  /** The script does not reach it: a story-pack character no beat uses, or a glossary item no beat tags (spec D7). */
+  outside: R[];
   /** With the age switch: the base's face is not approved, so there is nothing to anchor on (spec D12). */
   unapproved: R[];
   /** Linked to a character that has no sheet and gets none here (spec D11). */
   blocked: R[];
 }
+
+/** What the series gives an entry: its own sheet, a face reference, or nothing. */
+export type SeriesKind = 'reuse' | 'reference' | null;
+
+/** Left out of a batch: the script's scenes do not reach it (spec D7). */
+const isOutside = (row: Row): boolean => row.inScript === false || (row.kind === 'item' && row.reached === false);
 
 /**
  * The character whose new picture this row must wait for. Null with the age switch on: the anchor is then the base's
@@ -54,13 +65,22 @@ function baseState(baseId: string, view: DrawAllView): 'ready' | 'drawing' | 'no
   return 'none';
 }
 
-/** What "Draw all remaining" draws, and what it leaves out and why. */
-export function planDrawAll<R extends Row>(view: DrawAllView<R>, reusable: (row: R) => boolean): DrawAllPlan<R> {
+/**
+ * What "Draw all remaining" fills, and what it leaves out and why. Each entry is in exactly one group, the first match
+ * of: outside, reuse, unapproved, reference, draw or blocked (spec D5).
+ */
+export function planDrawAll<R extends Row>(view: DrawAllView<R>, seriesKind: (row: R) => SeriesKind): DrawAllPlan<R> {
   const remaining = view.rows.filter((row) => row.docId && !row.imageRef && !view.drawing(keyOf(row)));
-  const series = remaining.filter(reusable);
-  const unapproved = remaining.filter((row) => !series.includes(row) && faceMissing(row, view.list));
-  const candidates = remaining.filter((row) => !series.includes(row) && !unapproved.includes(row));
+  const outside = remaining.filter(isOutside);
+  const inside = remaining.filter((row) => !isOutside(row));
+  const kinds = new Map(inside.map((row) => [keyOf(row), seriesKind(row)]));
+  const reuse = inside.filter((row) => kinds.get(keyOf(row)) === 'reuse');
+  const rest = inside.filter((row) => !reuse.includes(row));
+  const unapproved = rest.filter((row) => faceMissing(row, view.list));
+  const candidates = rest.filter((row) => !unapproved.includes(row));
 
+  // A reused base gets its picture before the draws start (spec D8), so a row linked to it is not blocked.
+  const reused = new Set(reuse.map(keyOf));
   // Grown from the rows that wait for nothing, so a chain is followed and a loop of links is never let in.
   const accepted = new Set<string>();
   for (let grew = true; grew; ) {
@@ -68,15 +88,19 @@ export function planDrawAll<R extends Row>(view: DrawAllView<R>, reusable: (row:
     for (const row of candidates) {
       if (accepted.has(keyOf(row))) continue;
       const base = baseOf(row, view.list);
-      if (base === null || accepted.has(`character:${base}`) || baseState(base, view) !== 'none') {
+      const baseKey = base === null ? '' : `character:${base}`;
+      if (base === null || accepted.has(baseKey) || reused.has(baseKey) || baseState(base, view) !== 'none') {
         accepted.add(keyOf(row));
         grew = true;
       }
     }
   }
+  const drawn = candidates.filter((row) => accepted.has(keyOf(row)));
   return {
-    draw: candidates.filter((row) => accepted.has(keyOf(row))),
-    series,
+    reuse,
+    reference: drawn.filter((row) => kinds.get(keyOf(row)) === 'reference'),
+    draw: drawn.filter((row) => kinds.get(keyOf(row)) !== 'reference'),
+    outside,
     unapproved,
     blocked: candidates.filter((row) => !accepted.has(keyOf(row))),
   };

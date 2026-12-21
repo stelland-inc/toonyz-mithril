@@ -2,7 +2,7 @@
 
 import { arrayUnion } from 'firebase/firestore';
 import { useRc3Config } from '@/lib/rc3/useRc3Config';
-import { fetchRc3Identity, isFaceHidden, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import { fetchRc3Identity, isFaceHidden, seriesSheetAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import {
   fetchRc3SheetLooks,
   fromRecordOf,
@@ -68,7 +68,7 @@ import {
   rc3RecordSheetPrompt,
   type Rc3LookSuggestion,
 } from '../utils/sheetPrompt';
-import { buildRc3SheetRows, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
+import { buildRc3SheetRows, markCharactersOutsideScript, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
 import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
@@ -300,6 +300,8 @@ export interface UseRc3Sheets {
 export interface Rc3DrawOptions {
   /** #1071: "Draw new": never edit the current picture. */
   fresh?: boolean;
+  /** Draw all: this person's series sheet at another age, used as the anchor when the project has none. */
+  seriesAnchor?: { entityId: string; name: string; imageUrl: string };
 }
 
 export const rowKey = (row: Pick<Rc3SheetRow, 'kind' | 'id'>): string => `${row.kind}:${row.id}`;
@@ -439,7 +441,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     bgMediumImageRef.current = new Map(
       backgrounds.map((b) => [b.id, mediumAngleOf(b)?.imageRef?.trim() || null] as const)
     );
-    return buildRc3SheetRows({
+    const built = buildRc3SheetRows({
       script,
       storyPack,
       glossary: converter?.glossary ?? null,
@@ -448,6 +450,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       sourceItemRefs,
       allStoryCharacters: Boolean(config?.shotSpec),
     });
+    return config?.shotSpec ? markCharactersOutsideScript(built, { script, glossary: converter?.glossary ?? null, sourceItemRefs }) : built;
   }, [projectId, script, storyPack, sourceItemRefs, config?.shotSpec]);
 
   const refresh = useCallback(async () => {
@@ -1007,7 +1010,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
   const nextDrawing = (
     row: Rc3SheetRow,
     identityList: Rc3IdentityList | null,
-    looks: Rc3SheetLooks | null = pageLooksRef.current
+    looks: Rc3SheetLooks | null = pageLooksRef.current,
+    seriesAnchor: Rc3DrawOptions['seriesAnchor'] = undefined
   ): Rc3NextDrawing =>
     // C-12 (S3-202): a row with an approved look is drawn fresh from it, never from the PD's edit or a #1071 edit.
     rc3NextDrawing(recordLookOf(row, looks) ? rc3RecordRow(row) : row, {
@@ -1018,6 +1022,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       maxReferences: MAX_REFERENCES,
       editRedraw: Boolean(configRef.current?.sheetEditRedraw),
       style: stylePrompt(),
+      seriesAnchor: seriesAnchor ? seriesSheetAnchor(seriesAnchor.entityId, seriesAnchor.name, seriesAnchor.imageUrl) : null,
     });
 
   /**
@@ -1087,7 +1092,7 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const looks = drawLooks !== null && typeof drawLooks === 'object' ? drawLooks : null;
     const drawnLook = recordLookOf(row, looks);
     // A reply no anchor can be read from counts as no list (CP1.2 review L-1, in `rc3NextDrawing`).
-    const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList, looks);
+    const { prompt, references: refs, identity, anchor, notSent, edit } = nextDrawing(row, identityList, looks, options.seriesAnchor);
     const notice = !resolved ? null : identityNotice(row, resolved, identity, anchor, notSent);
     const res = await fetch('/api/prop-design/orchestrator/submit', {
       method: 'POST',

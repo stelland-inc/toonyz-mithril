@@ -156,11 +156,44 @@ export default function Rc3SheetsStep() {
     identity: identityOn
       ? { list: identity.listProject === step.projectId ? identity.list : null, forDraw: identity.forDraw }
       : null,
-    reusable: (row) => {
-      const offer = series.offerFor(row.id);
-      return Boolean(offer && offerRowKind(offer) === row.kind);
+    series: {
+      // Canon offers count as references here, not reuse (spec D4): the master sheet's age is not known.
+      kindOf: (row) => {
+        const offer = series.reuseFor(row.id);
+        if (offer && offerRowKind(offer) === row.kind) return 'reuse';
+        return row.kind === 'character' && series.referenceFor(row.id) ? 'reference' : null;
+      },
+      offerFor: (row) => series.reuseFor(row.id),
+      referenceFor: (row) => series.referenceFor(row.id),
+      apply: series.apply,
     },
   });
+  /** What the batch pays for: the draws, with or without a face reference. */
+  const paid = drawAll.asking ? [...drawAll.asking.reference, ...drawAll.asking.draw] : [];
+  /** Reused sheets another episode has not approved yet, by that episode (spec D6). */
+  const unapprovedReuseByEpisode = (reuse: readonly Rc3SheetRow[]): Map<string, Rc3SheetRow[]> => {
+    const byEpisode = new Map<string, Rc3SheetRow[]>();
+    for (const row of reuse) {
+      const offer = series.reuseFor(row.id);
+      if (!offer || offer.approved) continue;
+      const episode = String(offer.fromEpisode ?? '?');
+      byEpisode.set(episode, [...(byEpisode.get(episode) ?? []), row]);
+    }
+    return byEpisode;
+  };
+  /** The groups a batch leaves out, each with its sentence (spec D13). */
+  const leftOutOf = (plan: typeof drawAll.plan): Array<[Parameters<typeof t>[0], Rc3SheetRow[]]> =>
+    ([
+      ['rc3_sheets_draw_all_outside', plan.outside],
+      ['rc3_sheets_draw_all_unapproved', plan.unapproved],
+      ['rc3_sheets_draw_all_skipped', plan.blocked],
+    ] as Array<[Parameters<typeof t>[0], Rc3SheetRow[]]>).filter(([, rows]) => rows.length > 0);
+  const leftOut = drawAll.asking ? leftOutOf(drawAll.asking) : [];
+  /** Reused sheets already approved where they come from; the others have their own line by episode (spec R15). */
+  const approvedReuse = drawAll.asking
+    ? drawAll.asking.reuse.filter((row) => series.reuseFor(row.id)?.approved !== false)
+    : [];
+  const drawAllCount = drawAll.plan.reuse.length + drawAll.plan.reference.length + drawAll.plan.draw.length;
   // VC (P-1..P-3): one listener on the Voice Bible for the step; each character card shows its own
   // profile, and the series section lists the rest.
   const voiceBibleOn = isRc3VoiceBibleEnabled();
@@ -531,10 +564,10 @@ export default function Rc3SheetsStep() {
                 </UiButton>
               ) : (
                 // #1158: one clear action at a time, so not before every entry is prepared.
-                !sheets.loading && !sheets.creating && unprepared === 0 && drawAll.plan.draw.length > 0 && (
+                !sheets.loading && !sheets.creating && unprepared === 0 && drawAllCount > 0 && (
                   <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking}>
                     {drawAll.checking && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {interpolate(t('rc3_sheets_draw_all'), { count: drawAll.plan.draw.length })}
+                    {interpolate(t('rc3_sheets_draw_all'), { count: drawAllCount })}
                   </UiButton>
                 )
               )}
@@ -588,41 +621,60 @@ export default function Rc3SheetsStep() {
                 if (!open) drawAll.cancel();
               }}
               tone="default"
-              title={interpolate(t('rc3_sheets_draw_all_title'), { count: drawAll.asking.draw.length })}
+              title={interpolate(t('rc3_sheets_draw_all_title'), {
+                count: drawAll.asking.reuse.length + drawAll.asking.reference.length + drawAll.asking.draw.length,
+              })}
               description={
                 <span className="block space-y-2" data-testid="draw-all-details">
-                  <span className="block font-medium text-ink">
-                    {interpolate(t('rc3_sheets_draw_all_split'), {
-                      characters: drawAll.asking.draw.filter((row) => row.kind === 'character').length,
-                      places: drawAll.asking.draw.filter((row) => row.kind === 'background').length,
-                      props: drawAll.asking.draw.filter((row) => row.kind === 'item').length,
-                    })}
-                  </span>
-                  <span className="block">{t('rc3_sheets_draw_all_cost')}</span>
-                  {!sheets.styleText && !hasStyleImages && (
-                    <span className="block text-status-draft">{t('rc3_sheets_draw_all_no_style')}</span>
-                  )}
-                  {drawAll.asking.series.length > 0 && (
+                  {approvedReuse.length > 0 && (
                     <span className="block">
-                      {interpolate(t('rc3_sheets_draw_all_series'), { count: drawAll.asking.series.length })}
+                      {interpolate(t('rc3_sheets_draw_all_reuse'), { names: approvedReuse.map(nameOf).join(', ') })}
                     </span>
                   )}
-                  {drawAll.asking.unapproved.length > 0 && (
+                  {[...unapprovedReuseByEpisode(drawAll.asking.reuse)].map(([episode, rows]) => (
+                    <span className="block text-status-draft" key={episode}>
+                      {interpolate(t('rc3_sheets_draw_all_reuse_unapproved'), { episode, names: rows.map(nameOf).join(', ') })}
+                    </span>
+                  ))}
+                  {drawAll.asking.reference.length > 0 && (
                     <span className="block">
-                      {interpolate(t('rc3_sheets_draw_all_unapproved'), { names: drawAll.asking.unapproved.map(nameOf).join(', ') })}
+                      {interpolate(t('rc3_sheets_draw_all_reference'), { names: drawAll.asking.reference.map(nameOf).join(', ') })}
                     </span>
                   )}
-                  {drawAll.asking.blocked.length > 0 && (
-                    <span className="block">
-                      {interpolate(t('rc3_sheets_draw_all_skipped'), { names: drawAll.asking.blocked.map(nameOf).join(', ') })}
-                    </span>
+                  {drawAll.asking.reference.length + drawAll.asking.draw.length > 0 && (
+                    <>
+                      <span className="block font-medium text-ink">
+                        {interpolate(t('rc3_sheets_draw_all_split'), {
+                          characters: paid.filter((row) => row.kind === 'character').length,
+                          places: paid.filter((row) => row.kind === 'background').length,
+                          props: paid.filter((row) => row.kind === 'item').length,
+                        })}
+                      </span>
+                      <span className="block">{t('rc3_sheets_draw_all_cost')}</span>
+                      {!sheets.styleText && !hasStyleImages && (
+                        <span className="block text-status-draft">{t('rc3_sheets_draw_all_no_style')}</span>
+                      )}
+                    </>
                   )}
+                  {leftOut.map(([key, rows]) => (
+                    <span className="block" key={key}>
+                      {interpolate(t(key), { names: rows.map(nameOf).join(', ') })}
+                    </span>
+                  ))}
                 </span>
               }
               confirmLabel={t('rc3_sheets_draw')}
               cancelLabel={t('cancel')}
               onConfirm={drawAll.confirm}
             />
+          )}
+          {!drawAll.running && !sheets.loading && (
+            // Spec D13: what Draw all leaves out, also while its button is hidden.
+            <div data-testid="draw-all-left-out" className="space-y-1 px-1 text-sm text-ink-secondary">
+              {leftOutOf(drawAll.plan).map(([key, rows]) => (
+                <p key={key} role="status">{interpolate(t(key), { names: rows.map(nameOf).join(', ') })}</p>
+              ))}
+            </div>
           )}
           {drawAll.linksFailed && (
             <p role="status" className="px-1 text-sm text-status-failed">{t('rc3_sheets_draw_all_no_links')}</p>

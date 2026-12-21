@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, connectedPlacesOf, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
+import { buildRc3SheetRows, markCharactersOutsideScript, connectedPlacesOf, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
 
 const script = {
   scenes: [
@@ -152,6 +152,14 @@ describe('buildRc3SheetRows', () => {
     expect(without.some((r) => r.id === 'C_GUARD')).toBe(false);
     const rows = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [], allStoryCharacters: true });
     expect(rows.filter((r) => r.kind === 'character').map((r) => r.id)).toEqual(['C_MINA', 'C_JUN', 'C_SORA', 'C_GUARD']);
+  });
+
+  it('marks the characters only the story pack added as outside the script, and changes nothing else (draw all)', () => {
+    const listener = { entities: [{ entity_id: 'C_GUARD' }] } as unknown as Parameters<typeof buildRc3SheetRows>[0]['storyPack'];
+    const rows = buildRc3SheetRows({ script, storyPack: listener, glossary, props: [], backgrounds: [], allStoryCharacters: true });
+    const marked = markCharactersOutsideScript(rows, { script, glossary });
+    expect(marked.filter((r) => r.inScript === false).map((r) => r.id)).toEqual(['C_GUARD']);
+    expect(rows.some((r) => 'inScript' in r)).toBe(false);
   });
 
   it('reuses existing entries by name / matchedLocationId, preferring a drawn one', () => {

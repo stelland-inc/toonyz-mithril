@@ -1,7 +1,7 @@
 # Intent: "Draw all remaining" pays for characters the script never uses and leaves the script's own characters empty
 
 - **Author:** Rafi Isakh
-- **Issue:** none yet (follows #1158)
+- **Issue:** [#1182](https://github.com/stelland-inc/toonyz-mithril/issues/1182) (follows #1158)
 - **Type:** bug
 - **Status:** accepted (2026-12-21)
 - **Date:** 2026-12-21

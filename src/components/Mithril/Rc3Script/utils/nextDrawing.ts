@@ -71,6 +71,8 @@ export interface Rc3NextDrawingContext {
   editRedraw?: boolean;
   /** #1071: the style text a draw uses (the project's, else the run brief's). */
   style?: string;
+  /** Draw all: a series sheet of this person at another age, the anchor when the project links the row to nothing. */
+  seriesAnchor?: Rc3VariantAnchorDetails | null;
 }
 
 /**
@@ -91,8 +93,12 @@ export function rc3NextDrawing(row: Rc3SheetRow, ctx: Rc3NextDrawingContext): Rc
     const prompt = styleSentence ? `${unstyled} ${styleSentence}` : unstyled;
     return { prompt, styleSentence, edit: ctx.editRedraw ? editOf(row, edited, [unstyled, prompt]) : null };
   };
-  const { anchor, link } =
+  const own =
     ctx.identityAssets && row.kind === 'character' ? identityOf(row.id, ctx) : { anchor: null, link: NONE };
+  // A link inside the project wins; the series sheet only stands in when there is no project anchor.
+  const fromSeries = row.kind === 'character' && !own.anchor ? (ctx.seriesAnchor ?? null) : null;
+  const anchor = fromSeries ?? own.anchor;
+  const link: Rc3IdentityLink = fromSeries && (own.link.status === 'none' || own.link.status === 'unknown') ? { status: 'used' } : own.link;
   if (!anchor || references.includes(anchor.imageUrl)) {
     return { promptText: ownPrompt, edited, ...sentAs(ownPrompt, ownPrompt), references, anchor: null, identity: anchor ? NONE : link, notSent: [] };
   }

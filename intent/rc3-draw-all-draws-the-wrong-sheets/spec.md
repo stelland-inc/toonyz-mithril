@@ -1,6 +1,6 @@
 # Spec: "Draw all remaining" reuses the series' own sheets and draws only what the script uses
 
-- **Issue:** none yet (follows #1158)
+- **Issue:** [#1182](https://github.com/stelland-inc/toonyz-mithril/issues/1182) (follows #1158)
 - **Intent:** [intent.md](intent.md)
 - **Author:** Rafi Isakh
 - **Status:** draft
@@ -65,7 +65,7 @@ Supersedes #1158 D5 (intent) and spec D6 ("entries with a series offer are left 
 | D6 | **Unapproved reuse.** A `reuse` entry whose offer has `approved: false` is reused and listed apart in the confirmation. | Intent D1. |
 | D7 | **Outside the script.** A character row added only by `allStoryCharacters` gets `inScript: false`; an item row with `reached: false` is outside too. Their own Draw button is unchanged. | Intent D2, R3. |
 | D8 | **Order.** The batch applies every `reuse` first, one at a time through `applyRc3SeriesSheet`, then refreshes the rows once, then runs the draw queue (#1158 D9–D11) over `reference` and `draw`. A linked character whose base is a `reuse` counts its base as coming. | A reused base gives the linked one its anchor (#1158 D11). Reuses are free and quick. |
-| D9 | **Reference draw.** A `reference` entry is drawn with the series sheet as its anchor, in the slot and with the sentence of `variantAnchorDetails` (`source: "sheet"`, name = the other episode's display name of the person). A link inside the project wins when both exist. | Intent D3, fact 9. No new prompt text. |
+| D9 | **Reference draw.** A `reference` entry is drawn with the series sheet as its anchor, in the slot and with the sentence of `variantAnchorDetails` (`source: "sheet"`, name = this card's display name, which is the same person's name in every episode). A link inside the project wins when both exist. | Intent D3, fact 9. No new prompt text, and no name field on `references`. |
 | D10 | **Failures.** A refused or failed reuse leaves the entry as it was, shows the card's usual Use error, and does not stop the batch. The entry is not drawn instead. | One face per person (intent constraint). |
 | D11 | **Button.** Its number is `reuse + reference + draw`. Hidden when that is 0 or entries need preparing (#1158 D7). | Intent R2. |
 | D12 | **Confirmation.** Title counts all three. Lines: reuse (free) with names, unapproved reuse with names and episode, reference draws with names, the paid split by kind for `reference + draw`, then the left-out groups. The cost line shows only when something is paid. | Intent R2, D1–D3. |

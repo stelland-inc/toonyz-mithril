@@ -256,6 +256,20 @@ export function withoutVariantSentence(prompt: string): string {
   return own;
 }
 
+/**
+ * A series sheet of the same person at another age, as the anchor of a character that has no link in the project:
+ * the sentence of `variantAnchorDetails` without an age note.
+ */
+export function seriesSheetAnchor(entityId: string, name: string, imageUrl: string): Rc3VariantAnchorDetails {
+  return {
+    baseId: entityId,
+    baseName: name,
+    imageUrl,
+    source: "sheet",
+    sentence: `${SAME_PERSON}${name} at another age. ${KEEP_IDENTITY}`,
+  };
+}
+
 /** The anchor picture and sentence of `variantAnchorDetails` (the shape S3-008's golden file pins). */
 export function variantAnchor(
   entityId: string,

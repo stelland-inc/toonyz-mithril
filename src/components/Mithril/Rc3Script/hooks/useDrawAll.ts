@@ -3,13 +3,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { variantAnchorDetails, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
-import { isLinked, nextDrawAll, planDrawAll, type DrawAllPlan, type DrawAllView } from '../utils/drawAll';
+import type { Rc3SeriesSheetOffer, Rc3SeriesSheetReference } from '@/lib/rc3/rc3SeriesAssets';
+import { isLinked, nextDrawAll, planDrawAll, type DrawAllPlan, type DrawAllView, type SeriesKind } from '../utils/drawAll';
 import type { Rc3SheetRow } from '../utils/sheets';
 import type { Rc3DrawIdentity, Rc3IdentityForDraw } from './useRc3Identity';
-import { rowKey, type UseRc3Sheets } from './useRc3Sheets';
+import { rowKey, type Rc3DrawOptions, type UseRc3Sheets } from './useRc3Sheets';
+
+/** What the batch takes from the series, as the page has it (spec D8, D9). */
+export interface DrawAllSeries {
+  /** Whether the series gives the entry its own sheet (reuse), a face reference, or nothing. */
+  kindOf: (row: Rc3SheetRow) => SeriesKind;
+  offerFor: (row: Rc3SheetRow) => Rc3SeriesSheetOffer | null;
+  referenceFor: (row: Rc3SheetRow) => Rc3SeriesSheetReference | null;
+  /** The card's Use: false when refused (its error stays on the card). */
+  apply: (offer: Rc3SeriesSheetOffer) => Promise<boolean>;
+}
 
 interface Batch {
   scope: string;
+  /** 'reusing': the series sheets are being applied, nothing is drawn yet (spec D8). */
+  phase: 'reusing' | 'drawing';
+  /** Face references of the entries to draw with one, by key (spec D9). */
+  references: Map<string, Rc3SeriesSheetReference>;
   /** Not started yet, in page order. */
   pending: string[];
   /** Started and not ended yet. */
@@ -47,12 +62,12 @@ export interface UseDrawAll {
 export function useDrawAll(args: {
   projectId: string | null;
   runId: string | null;
-  sheets: Pick<UseRc3Sheets, 'rows' | 'states' | 'draw'>;
+  sheets: Pick<UseRc3Sheets, 'rows' | 'states' | 'draw' | 'refresh'>;
   /** Absent while identity assets are off: no character is linked. */
   identity: { list: Rc3IdentityList | null; forDraw: Rc3DrawIdentity } | null;
-  reusable: (row: Rc3SheetRow) => boolean;
+  series: DrawAllSeries;
 }): UseDrawAll {
-  const { projectId, runId, sheets, identity, reusable } = args;
+  const { projectId, runId, sheets, identity, series } = args;
   const scope = `${projectId ?? ''}/${runId ?? ''}`;
 
   const [asking, setAsking] = useState<{ scope: string; plan: DrawAllPlan<Rc3SheetRow> } | null>(null);
@@ -68,8 +83,8 @@ export function useDrawAll(args: {
   if (identity?.list) listRef.current = { scope, list: identity.list };
   const knownList = identity && listRef.current?.scope === scope ? listRef.current.list : null;
 
-  const now = useRef({ scope, projectId, sheets, identity, reusable, knownList });
-  now.current = { scope, projectId, sheets, identity, reusable, knownList };
+  const now = useRef({ scope, projectId, sheets, identity, series, knownList });
+  now.current = { scope, projectId, sheets, identity, series, knownList };
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -98,8 +113,12 @@ export function useDrawAll(args: {
   /** Draw one row. A linked character is drawn only with its base's picture, checked on the list its draw then uses. */
   const drawOne = async (batch: Batch, key: string, row: Rc3SheetRow): Promise<void> => {
     const { identity: source, projectId: pid } = now.current;
+    const reference = batch.references.get(key);
+    const options: Rc3DrawOptions = reference
+      ? { seriesAnchor: { entityId: row.id, name: row.label, imageUrl: reference.imageRef } }
+      : {};
     if (row.kind !== 'character' || !source || !pid) {
-      await now.current.sheets.draw(row);
+      await now.current.sheets.draw(row, undefined, options);
       return;
     }
     const known = now.current.knownList;
@@ -114,13 +133,14 @@ export function useDrawAll(args: {
       return;
     }
     const latest = now.current.sheets.rows.find((r) => rowKey(r) === key) ?? row;
-    await now.current.sheets.draw(latest, async () => checked);
+    await now.current.sheets.draw(latest, async () => checked, options);
   };
 
   // The queue moves on after every render that could change it: a picture landed, a draw failed, a call returned.
   useEffect(() => {
     const batch = batchRef.current;
-    if (!batch) return;
+    // Nothing is drawn, nor counted done, before the reuses have landed and the rows are read again (spec D8).
+    if (!batch || batch.phase === 'reusing') return;
     let changed = false;
     for (const key of batch.active) {
       if (batch.returned.has(key) && sheets.states[key]?.status !== 'generating') {
@@ -176,21 +196,52 @@ export function useDrawAll(args: {
       list = checked.list;
       listRef.current = { scope, list };
     }
-    const plan = planDrawAll(viewOf(list), now.current.reusable);
-    if (plan.draw.length > 0) setAsking({ scope, plan });
+    const plan = planDrawAll(viewOf(list), now.current.series.kindOf);
+    if (plan.reuse.length + plan.reference.length + plan.draw.length > 0) setAsking({ scope, plan });
+  };
+
+  /** Apply the series' own sheets one at a time, read the rows again once, then let the queue start. */
+  const reuseAll = async (batch: Batch, offers: Rc3SeriesSheetOffer[]) => {
+    for (const offer of offers) {
+      if (!live(batch) || batch.stopping) break;
+      // A refusal stays on the card; the entry is not drawn instead (spec D10).
+      await now.current.series.apply(offer).catch(() => false);
+    }
+    try {
+      await now.current.sheets.refresh();
+    } catch {
+      // The rows are read again by their own subscription; the draws go on from what the page has.
+    }
+    if (!mounted.current) return;
+    batch.phase = 'drawing';
+    bump();
   };
 
   const confirm = () => {
     if (!asking || asking.scope !== scope || batchRef.current) return;
-    batchRef.current = {
+    const { plan } = asking;
+    const { series: given } = now.current;
+    // Taken now: the page's assets are re-read while the reuses land, and the server checks each offer again anyway.
+    const offers = plan.reuse.flatMap((row) => given.offerFor(row) ?? []);
+    const references = new Map<string, Rc3SeriesSheetReference>();
+    for (const row of plan.reference) {
+      const reference = given.referenceFor(row);
+      if (reference) references.set(rowKey(row), reference);
+    }
+    const toDraw = new Set([...plan.reference, ...plan.draw].map(rowKey));
+    const batch: Batch = {
       scope,
-      pending: asking.plan.draw.map(rowKey),
+      phase: offers.length > 0 ? 'reusing' : 'drawing',
+      references,
+      pending: now.current.sheets.rows.map(rowKey).filter((key) => toDraw.has(key)),
       active: new Set(),
       returned: new Set(),
       skipped: [],
       stopping: false,
     };
+    batchRef.current = batch;
     setAsking(null);
+    if (offers.length > 0) void reuseAll(batch, offers);
     bump();
   };
 
@@ -202,11 +253,11 @@ export function useDrawAll(args: {
 
   const batch = batchRef.current?.scope === scope ? batchRef.current : null;
   return {
-    plan: planDrawAll(viewOf(knownList), reusable),
+    plan: planDrawAll(viewOf(knownList), series.kindOf),
     asking: asking?.scope === scope ? asking.plan : null,
     checking,
     running: batch !== null,
-    finishing: batch !== null && (batch.stopping || batch.pending.length === 0),
+    finishing: batch !== null && batch.phase === 'drawing' && (batch.stopping || batch.pending.length === 0),
     linksFailed,
     skipped,
     ask,

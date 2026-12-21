@@ -78,6 +78,11 @@ export interface Rc3SheetRow {
    */
   reached?: boolean;
   /**
+   * Character rows only: `false` = the row exists only because `allStoryCharacters` adds every story-pack character, and
+   * no beat of the script reaches it. Draw all leaves it out; its own card still draws it. Absent = in the script.
+   */
+  inScript?: boolean;
+  /**
    * #1013: false = the script uses this ID but the glossary has no entry. true when the glossary
    * is empty (nothing to compare). Badge checks `=== false`.
    */
@@ -368,6 +373,18 @@ function firstAngleImage(background: BackgroundDocument): string | null {
     if (text(angle?.imageRef)) return angle.imageRef;
   }
   return null;
+}
+
+/**
+ * Draw all (spec D7): marks the character rows no beat of the script reaches (`inScript: false`), those only
+ * `allStoryCharacters` added. A separate step, so `buildRc3SheetRows` keeps the exact rows the goldens pin.
+ */
+export function markCharactersOutsideScript(
+  rows: Rc3SheetRow[],
+  args: { script: Rc3Run['script']; glossary: IdConverterEntity[] | null | undefined; sourceItemRefs?: Rc3Run['sourceItemRefs'] }
+): Rc3SheetRow[] {
+  const scripted = new Set(withGlossaryItemActors(scriptRefs(args.script, args.sourceItemRefs), args.glossary).characters);
+  return rows.map((row) => (row.kind === 'character' && !scripted.has(row.id) ? { ...row, inScript: false } : row));
 }
 
 /** One row per script actor, then one per script place. */

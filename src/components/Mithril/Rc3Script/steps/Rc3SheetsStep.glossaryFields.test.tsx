@@ -111,7 +111,7 @@ vi.mock('../hooks/useRc3Voices', () => ({
 }));
 vi.mock('../hooks/useRc3StyleProfile', () => ({ useRc3StyleProfile: () => ({ profile: null, save: async () => {} }) }));
 vi.mock('../hooks/useRc3SeriesAssets', () => ({
-  useRc3SeriesAssets: () => ({ assets: null, busy: null, error: null, offerFor: () => null, apply: async () => false }),
+  useRc3SeriesAssets: () => ({ assets: null, busy: null, error: null, offerFor: () => null, reuseFor: () => null, referenceFor: () => null, apply: async () => false }),
 }));
 vi.mock('@/lib/rc3/rc3VoiceBible', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/rc3VoiceBible')>();

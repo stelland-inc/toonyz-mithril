@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
+import { seriesSheetAnchor, variantAnchor, type Rc3IdentityList } from '@/lib/rc3/rc3Identity';
 import { rc3NextDrawing, type Rc3NextDrawingContext } from './nextDrawing';
 import type { Rc3SheetRow } from './sheets';
 
@@ -312,5 +312,28 @@ describe('CC-12: with the server age switch the base is the record, never inheri
     expect(noFace.identity).toEqual({ status: 'unavailable', baseId: 'C_MINA', baseName: 'Mina' });
     // inheritsFrom links C_MINA_CHILD, but the record does not: no anchor and no link
     expect(rc3NextDrawing(child(), ctx({ ...valid, variantBases: {} })).identity).toEqual({ status: 'none' });
+  });
+});
+
+describe('rc3NextDrawing: a series sheet as the anchor (draw all, spec D9)', () => {
+  const SERIES = 'https://cdn/series/mina-adult.webp';
+  const series = seriesSheetAnchor('C_MINA_CHILD', 'Mina', SERIES);
+
+  it('anchors a character the project links to nothing, with the same-person sentence', () => {
+    const next = rc3NextDrawing(child(), { ...ctx({ rows: [], records: {}, findings: [] }), seriesAnchor: series });
+    expect(next.anchor).toMatchObject({ source: 'sheet', imageUrl: SERIES });
+    expect(next.references).toEqual([SERIES, UPLOAD]);
+    expect(next.prompt).toBe(`${WITH_CLAUSE} ${series.sentence}`);
+    expect(series.sentence).toContain('This is the same person as Mina at another age.');
+  });
+
+  it('lets a link inside the project win', () => {
+    const next = rc3NextDrawing(child(), { ...ctx(valid), seriesAnchor: series });
+    expect(next.anchor).toMatchObject({ source: 'face', imageUrl: FACE });
+  });
+
+  it('sends exactly what it sent before when there is none (R14)', () => {
+    const plain = rc3NextDrawing(child(), ctx(valid));
+    expect(rc3NextDrawing(child(), { ...ctx(valid), seriesAnchor: null })).toEqual(plain);
   });
 });
