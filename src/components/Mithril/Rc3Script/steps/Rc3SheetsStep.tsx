@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImageIcon, Loader2, Users, Volume2 } from 'lucide-react';
-import { Button as UiButton, ProgressBar, cn } from '@/ui';
+import { Button as UiButton, ConfirmDialog, ProgressBar, cn } from '@/ui';
 import { Disclosure, FollowColumn, SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
 import { variantWord } from '../components/variantWord';
 import { step3CardNames, step3IdNames, step3SpelledName, step3VersionWord } from '../utils/step3Names';
@@ -14,7 +14,7 @@ import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/fi
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
-import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useRc3ProjectConfig } from '@/lib/rc3/useRc3Config';
 import { useDrawAll } from '../hooks/useDrawAll';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
@@ -524,15 +524,10 @@ export default function Rc3SheetsStep() {
                 </UiButton>
               )}
               {sheets.error && <span className="text-sm text-status-failed">{jobFailureText(sheets.error, language)}</span>}
-              {/* Only offered while some entries still need a sheet slot; otherwise there is nothing to prepare. */}
-              {(missingEntries || sheets.creating) && (
-                <UiButton
-                  size="sm"
-                  onClick={() => void sheets.createEntries()}
-                  disabled={sheets.creating || sheets.loading || !missingEntries}
-                >
-                  {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
+              {drawAll.running ? (
+                <UiButton size="sm" variant="secondary" onClick={drawAll.stop} disabled={drawAll.finishing}>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {drawAll.finishing ? t('rc3_sheets_draw_all_stopping') : t('rc3_sheets_draw_all_stop')}
                 </UiButton>
               ) : (
                 // #1158: one clear action at a time, so not before every entry is prepared.

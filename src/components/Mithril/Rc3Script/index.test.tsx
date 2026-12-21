@@ -32,7 +32,7 @@ const mithrilState = {
     | undefined,
   storySetupStatus: undefined as { sourceRevision?: string; step?: string; batchJobId?: string } | undefined,
   pipelineSettings: undefined as
-    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3ArtStyle?: string; rc3Brief?: Record<string, unknown> }
+    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3ArtStyle?: string; rc3Brief?: Record<string, unknown>; rc3BriefLog?: unknown[] }
     | undefined,
   pipelineSettingsLoaded: false,
   setPipelineSettings: (...args: unknown[]) => mockSetPipelineSettings(...args),

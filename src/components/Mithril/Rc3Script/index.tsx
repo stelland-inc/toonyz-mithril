@@ -463,6 +463,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       brief: buildBrief(form, {
         genre: toWorkGenreId(pipelineSettings?.genreHint),
         artStyle: pipelineSettings?.rc3ArtStyle,
+        projectStyle,
+        language: outputLanguage,
+        story: sourceText,
       }),
       llmProvider: provider === "" ? undefined : provider,
       sourceRevision: storySetupStatus?.sourceRevision ?? null,
