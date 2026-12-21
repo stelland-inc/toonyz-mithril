@@ -12,10 +12,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
-from app.api.rc3_spend import enforce_spend, storyboard_ctx
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
+from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
-from app.core import rc3_auto_start, rc3_storyboard
+from app.core import rc3_auto_start, rc3_storyboard, rc4_frame_words
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -28,13 +32,14 @@ from app.models.job import (
 )
 from app.prompts.rc3 import contracts
 from app.services.firestore import (
-    changed_sheets,
     Rc3StoryboardEditRefused,
     Rc3StoryboardRefused,
+    changed_sheets,
     get_job_queue_service,
     get_rc3_run_service,
     sheets_changed_message,
 )
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_storyboard_job
 
 logger = logging.getLogger(__name__)
@@ -78,10 +83,19 @@ async def submit_rc3_storyboard_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
-    await enforce_spend(user.uid, "rc3_storyboard", storyboard_ctx(request))
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    # An auto-start keeps its own refusals (already_started / already_exists, #1023).
+    if getattr(request, "auto", None) is None:
+        await refuse_if_running(request.project_id, "rc3_storyboard", {"rc3_direction_id": request.direction_id})
+    await enforce_spend(user.uid, "rc3_storyboard")  # its text only: it draws no keyframe
 
     try:
-        job = await get_job_queue_service().create_rc3_storyboard_job(request, user.uid)
+        create = lambda: get_job_queue_service().create_rc3_storyboard_job(request, user.uid)  # noqa: E731
+        job = await (
+            create_once(request.project_id, "rc3_storyboard", {"rc3_direction_id": request.direction_id}, create)
+            if getattr(request, "auto", None) is None
+            else create()
+        )
     except Rc3StoryboardRefused as refused:
         code = (
             status.HTTP_409_CONFLICT
@@ -193,11 +207,18 @@ async def edit_rc3_storyboard(
     storyboard = doc["storyboard"]
     contract_on = get_settings().rc4_fact_gate_enabled and get_settings().rc4_render_contract_enabled
     fact_stamps: dict[str, Any] | None = None  # Slice 6: written only by reset=resync
+    moves = doc.get(rc4_frame_words.MOVEMENT) or {}  # what a person wrote of what happens during the shots
+    new_moves = moves
+    fields = dict(request.fields or {})
+    moved = {k: fields.pop(k) for k in rc4_frame_words.MOVES if k in fields}
     try:
         if request.reset == "all":
-            new_storyboard, records = rc3_storyboard.reset_storyboard(
-                storyboard, doc.get("modelStoryboard")
-            )
+            new_moves = {}
+            if moves and storyboard == (doc.get("modelStoryboard") or storyboard):
+                new_storyboard, records = copy.deepcopy(storyboard), [
+                    {"kind": "reset_all", "shotId": None, "field": None, "before": None, "after": None}]
+            else:
+                new_storyboard, records = rc3_storyboard.reset_storyboard(storyboard, doc.get("modelStoryboard"))
         elif request.reset == "keep":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=keep needs shot_id")
@@ -265,15 +286,31 @@ async def edit_rc3_storyboard(
         elif request.reset == "shot":
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "reset=shot needs shot_id")
-            new_storyboard, records = rc3_storyboard.reset_frame(
-                storyboard, doc.get("modelStoryboard"), request.shot_id
-            )
+            new_moves = {k: v for k, v in moves.items() if k != request.shot_id}
+            try:
+                new_storyboard, records = rc3_storyboard.reset_frame(
+                    storyboard, doc.get("modelStoryboard"), request.shot_id
+                )
+            except rc3_storyboard.Rc3StoryboardEditError as exc:
+                if new_moves == moves or exc.code not in ("nothing_to_change", "no_model_storyboard"):
+                    raise
+                new_storyboard, records = copy.deepcopy(storyboard), [  # only what happens during the shot was edited
+                    {"kind": "reset_shot", "shotId": request.shot_id, "field": None, "before": None, "after": None}]
         else:
             if not request.shot_id:
                 raise _edit_error("shot_not_found", "shot_id is required")
-            new_storyboard, records = rc3_storyboard.apply_frame_edit(
-                storyboard, request.shot_id, request.fields or {}
-            )
+            new_storyboard, records = storyboard, []
+            if fields or not moved:
+                try:
+                    new_storyboard, records = rc3_storyboard.apply_frame_edit(storyboard, request.shot_id, fields)
+                except rc3_storyboard.Rc3StoryboardEditError as exc:
+                    if not moved or exc.code != "nothing_to_change":
+                        raise
+            if moved:
+                new_moves, told = rc4_frame_words.edit_movement(doc, direction, request.shot_id, moved)
+                records = [*records, *told]
+            if not records:
+                raise rc3_storyboard.Rc3StoryboardEditError("nothing_to_change")
     except rc3_storyboard.Rc3StoryboardEditError as exc:
         raise _edit_error(exc.code, str(exc))
 
@@ -295,7 +332,7 @@ async def edit_rc3_storyboard(
         refresh_ids = [request.shot_id]
     shot_directions = rc3_storyboard.refresh_shot_directions(direction, doc, refresh_ids)
 
-    new_digest = rc3_storyboard.storyboard_digest(new_storyboard)
+    new_digest = rc3_storyboard.storyboard_digest(new_storyboard, new_moves)
     try:
         appended = await service.apply_storyboard_edit(
             *args,
@@ -311,13 +348,14 @@ async def edit_rc3_storyboard(
                 "shot_id": request.shot_id,
                 # Slice 4: a recompiled field's Korean reading copy is stale (Slice 6: a resynced one too)
                 "fields": {r["field"]: None for r in records if r.get("field")}
-                if request.reset in ("recompile", "resync") else request.fields,
+                if request.reset in ("recompile", "resync") else fields or None,
                 "source_ko": None if request.reset in ("recompile", "resync") else request.source_ko,
             }
             if request.reset != "keep"
             else None,
             shot_directions=shot_directions,
             **({"fact_stamps": fact_stamps} if fact_stamps else {}),
+            **({"movement": new_moves} if new_moves != moves else {}),
         )
     except Rc3StoryboardEditRefused as exc:
         raise _edit_error(exc.reason, str(exc))
@@ -408,7 +446,7 @@ async def bind_rc3_storyboard_background(
     if others:
         raise _edit_error("check_failed", "The repair fails the storyboard checks", others)
 
-    new_digest = rc3_storyboard.storyboard_digest(new_storyboard)
+    new_digest = rc3_storyboard.storyboard_digest(new_storyboard, doc.get(rc4_frame_words.MOVEMENT))
     try:
         appended = await service.apply_storyboard_edit(
             *args, request.storyboard_id, request.base_digest, new_storyboard, new_digest, records, by,

@@ -1,8 +1,13 @@
 import { GEMINI_IMAGE_FLASH_MODEL } from "@/lib/ai/imageModels";
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callImage, imageApiKey, imageKeyMissingMessage } from '@/lib/ai/imageRouter';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
+
+// 12-17 (OpenAI migration): the picture task this route draws; src/lib/ai/routing.ts's switch picks its provider
+// (auto: OpenAI gpt-image-2.6-sunburst when its key is set) and model. `modelProvider` picks the Gemini model only.
+const TASK = "background_image";
 
 interface GenerateBgRequest {
   prompt: string;
@@ -39,18 +44,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
-        { status: 500 }
-      );
-    }
-
     const model =
       modelProvider === "z-image"
         ? GEMINI_IMAGE_FLASH_MODEL
         : "gemini-2.5-flash-image";
+
+    const apiKey = imageApiKey(TASK, model, customApiKey);
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: imageKeyMissingMessage(TASK, model) },
+        { status: 500 }
+      );
+    }
 
     const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [];
 
@@ -65,8 +70,8 @@ export async function POST(request: NextRequest) {
 
     parts.push({ text: prompt });
 
-    const response = await callGeminiImage({
-      apiKey,
+    const { response } = await callImage(TASK, {
+      geminiApiKey: customApiKey,
       params: {
         model,
         contents: { parts },

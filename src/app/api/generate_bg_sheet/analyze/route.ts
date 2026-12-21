@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { bgAnalyzeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -8,6 +9,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "location_analysis";
 const STAGE = "bg-analyze";
 
 // One canonical location the model can match against.
@@ -69,18 +72,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }
 
     const prompt = bgAnalyzeV1.render({ text, locationGlossary });
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route, usage, attempts } = await callText(TASK, {
       params: {
         model: MODEL,
         contents: prompt,
@@ -93,7 +95,10 @@ export async function POST(request: NextRequest) {
     });
 
     await recordTextCredit({
-      model: MODEL,
+      model: route.model,
+      providerId: route.provider,
+      usage,
+      attempts,
       usageMetadata: response.usageMetadata,
       jobType: "bg_analyze",
     });
@@ -109,7 +114,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ...result,
-      promptProvenance: buildPromptProvenance(bgAnalyzeV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(bgAnalyzeV1, route.model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/analyze API:", error);

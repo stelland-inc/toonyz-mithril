@@ -189,6 +189,20 @@ def gemini_schema(stage: str) -> dict[str, Any]:
     return schema
 
 
+# 12-17: providers whose structured-output API refuses the root conditional blocks (``allOf``). OpenAI answers 400
+# "schema must have type 'object' and not have 'oneOf'/'anyOf'/'allOf'/'enum'/'const'/'not' at the top level".
+_STRIPPED_PROVIDERS = frozenset({"gemini", "openai"})
+
+
+def request_schema(stage: str, provider_id: str | None) -> dict[str, Any]:
+    """The schema sent to ``provider_id`` for ``stage``: without the root conditional blocks for Gemini and OpenAI,
+    exactly as delivered for the others (the Anthropic tool schema). The reply is still checked against the full
+    schema (``validate``), conditions included, whatever was sent."""
+    if str(provider_id or "").lower() in _STRIPPED_PROVIDERS:
+        return gemini_schema(stage)
+    return full_schema(stage)
+
+
 def validate(stage: str, reply: Any) -> list[str]:
     """Full-schema errors (``SCHEMA:<json path>``) for a stage reply."""
     return contracts.schema_errors(stage, reply)

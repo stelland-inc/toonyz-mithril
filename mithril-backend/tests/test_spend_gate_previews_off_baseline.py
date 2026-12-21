@@ -105,6 +105,9 @@ class _Credits:
         return dict(EMPTY_BALANCE)
 
     async def record_credit(self, **kwargs):
+        # 12-17: the cost-ledger detail record (``ledger=``) is new since the base and carries a fresh call key per call;
+        # the booking the base pinned is the rest.
+        kwargs.pop("ledger", None)
         if str(kwargs.get("job_id", "")).startswith("direct-"):
             kwargs["job_id"] = "direct-<uuid>"
         kwargs["cost_usd"] = round(float(kwargs["cost_usd"]), 12)

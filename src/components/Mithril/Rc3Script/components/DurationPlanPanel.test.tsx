@@ -73,13 +73,13 @@ describe('the speed lock (audit P1.5, DUR-05)', () => {
         <VideoTimelineEditor initialClips={clips} speedLocked />
       </LanguageProvider>
     );
-    expect(screen.queryByTitle('Playback speed')).toBeNull();
+    expect(screen.queryByTitle(t('video_timeline_speed'))).toBeNull();
     cleanup();
     render(
       <LanguageProvider>
         <VideoTimelineEditor initialClips={clips} />
       </LanguageProvider>
     );
-    expect(screen.getByTitle('Playback speed')).toBeTruthy();
+    expect(screen.getByTitle(t('video_timeline_speed'))).toBeTruthy();
   });
 });

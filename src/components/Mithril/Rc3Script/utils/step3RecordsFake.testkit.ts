@@ -25,6 +25,8 @@
 import type {
   Step3CastScene,
   Step3Fact,
+  Step3CarryOffer,
+  Step3Fill,
   Step3PageRecord,
   Step3Question,
   Step3Record,
@@ -146,6 +148,11 @@ export class FakeStep3Store {
   refuseNotReady = false;
   /** CC-5: the keys the server gave the outfits the page added, in order. */
   readonly outfitKeys: string[] = [];
+  /** Owner decisions 2026-12-19: which version each script ID uses, the fill (and its guesses), and the carry offers. */
+  uses: Record<string, Record<string, string[]>> | undefined;
+  fill: Step3Fill | null = null;
+  carried: Record<string, { title?: string | null; episodeNumber?: number | null }> = {};
+  carryOffers: Step3CarryOffer[] = [];
   private done = new Map<string, unknown>();
 
   constructor(readonly owner = 'u1') {}
@@ -186,6 +193,7 @@ export class FakeStep3Store {
       records: [...this.records.keys()].sort().map((k) => this.pageRecord(k)),
       more: false,
       questions: clone(this.questions),
+      ...(this.uses ? { uses: clone(this.uses), fill: clone(this.fill), carried: clone(this.carried) } : {}),
       available: { read: true, change: true, approve: this.phase5, answer: this.phase3, start: this.startAllowed },
     };
   }
@@ -207,6 +215,7 @@ export class FakeStep3Store {
         if (this.castRefusal) throw new Refusal(this.castRefusal.status, this.castRefusal.code);
         return reply(200, { scenes: clone(this.castScenes) });
       }
+      if (method === 'GET' && action === 'carry') return reply(200, { offers: clone(this.carryOffers) });
       if (method !== 'POST') throw new Refusal(404, 'unknown');
       if (this.notAWriter) throw new Refusal(403, 'not_a_writer');
       const repeated = body?.requestId && this.done.get(body.requestId);
@@ -216,6 +225,15 @@ export class FakeStep3Store {
       else if (action === 'approve') out = this.approve(body);
       else if (action === 'answer') out = this.answer(body);
       else if (action === 'start') out = this.start();
+      else if (action === 'use') out = this.use(body);
+      else if (action === 'guesses') out = this.takeGuesses(body);
+      else if (action === 'carry') {
+        this.carryOffers = [];
+        out = { carried: {}, notWritten: {} };
+      } else if (action === 'fill') {
+        this.fill = { fillId: 'f1', status: 'done', startedAt: AT, error: null, stated: 0, guessed: 0, guesses: {} };
+        out = { outcome: 'started', fillId: 'f1', people: this.records.size };
+      }
       else throw new Refusal(404, 'unknown');
       if (body?.requestId) this.done.set(body.requestId, out);
       return reply(200, out);
@@ -246,6 +264,12 @@ export class FakeStep3Store {
           ...(content.states ?? []),
           { stateKey: key, kind: 'outfit', label: op.label as Step3Text, ageCategory: null, modifies: String(op.modifies), appearance: {}, appliesTo: 'ids', sheet: null },
         ];
+        const made = content.states[content.states.length - 1];
+        made.kind = op.kind as Step3State['kind'];
+        for (const [field, text] of Object.entries((op.look ?? {}) as Record<string, Step3Text>)) {
+          const list = field === 'marks' || field === 'accessories';
+          touched.add(this.apply(content, { op: 'design', where: `states.${key}.${field}${list ? '[+]' : ''}`, text }));
+        }
         if (op.outfit) touched.add(this.apply(content, { op: 'design', where: `states.${key}.outfit`, text: op.outfit }));
         touched.add(`state_${key}`);
         continue;
@@ -328,6 +352,29 @@ export class FakeStep3Store {
         throw new Refusal(422, 'operation');
     }
     return part;
+  }
+
+  /** The version this episode uses: every script ID of the person goes to it, as the route does for one age. */
+  private use(body: { recordKey: string; stateKey: string }) {
+    const held = this.records.get(body.recordKey);
+    if (!held?.content.states?.some((s) => s.stateKey === body.stateKey)) throw new Refusal(409, 'unknown');
+    const ids = Object.values(this.uses?.[body.recordKey] ?? {}).flat();
+    this.uses = { ...this.uses, [body.recordKey]: { [body.stateKey]: ids } };
+    return { outcome: 'written' };
+  }
+
+  private takeGuesses(body: { recordKey?: string; stateKey?: string }) {
+    for (const [key, states] of Object.entries(this.fill?.guesses ?? {})) {
+      if (body.recordKey && body.recordKey !== key) continue;
+      const held = this.records.get(key)!;
+      for (const [stateKey, fields] of Object.entries(states)) {
+        const look = held.content.states!.find((s) => s.stateKey === stateKey)!.appearance as Record<string, unknown>;
+        fields.forEach((field) => (look[field] = fact('suggested', { en: `guessed ${field}` }, { by: 'model:proposal' })));
+        delete states[stateKey];
+      }
+      held.decisions += 1;
+    }
+    return { outcome: 'written' };
   }
 
   private approve(body: { recordKey: string; decisions: number; version: number; named: string[] }) {

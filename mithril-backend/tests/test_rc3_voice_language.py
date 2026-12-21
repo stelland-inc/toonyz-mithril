@@ -398,3 +398,33 @@ async def test_prepare_gives_the_dictionary_to_the_reference_and_fallback_lines(
     prepared = await rc3_lipsync.prepare(**kwargs)
     assert seen == {"v3": {"language_code": "en", "dictionaries": locator}, "ref": {"dictionaries": locator}}
     assert prepared.v2_options == {"dictionaries": locator} and prepared.language == {"primary": "en", "secondary": []}
+
+
+@pytest.mark.asyncio
+async def test_a_line_laid_on_a_finished_render_only_has_to_fit_into_it(monkeypatch):
+    """2026-12-20: 11.2 s in a 15 s clip was refused by the guess how much slower a render may say it, with the render made."""
+    monkeypatch.setattr(rc3_lipsync.get_settings(), "elevenlabs_api_key", "k")
+    monkeypatch.setattr(rc3_lipsync.rc3_dialogue, "job_line", lambda *a: {"text": "Elysion!", "speaker": "C_A", "beats": []})
+    end = {"sec": 11.24}
+
+    async def none(*a, **kw):
+        return None
+
+    async def choose(*a, **kw):
+        return "v1", None
+
+    async def v3_line(*a, **kw):
+        return SimpleNamespace(words=[{"end": end["sec"]}])
+
+    async def url(*a, **kw):
+        return "https://ref"
+
+    for name, made in {"speaker_gender": none, "choose_voice": choose, "v3_line": v3_line, "reference_url": url,
+                       "take_reference_url": url}.items():
+        monkeypatch.setattr(rc3_lipsync, name, made)
+    kwargs = dict(project_id="p1", plan_doc={}, plan_job={"job_id": "J1", "shot_ids": ["SH1"]}, direction_doc={},
+                  script={}, duration_sec=15, tmpdir="/tmp", media=None)
+    assert (await rc3_lipsync.prepare(**kwargs)).reason == rc3_lipsync.rc3_dialogue.LINE_TOO_LONG
+    assert isinstance(await rc3_lipsync.prepare(**kwargs, rendered=True), rc3_lipsync.Prepared)
+    end["sec"] = 14.5  # no room for it in the render
+    assert (await rc3_lipsync.prepare(**kwargs, rendered=True)).reason == rc3_lipsync.rc3_dialogue.LINE_TOO_LONG

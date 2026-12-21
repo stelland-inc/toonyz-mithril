@@ -90,7 +90,7 @@ describe('SheetHistory (#1020)', () => {
       'https://cdn/d6.webp',
     ]);
     expect(screen.getByTestId('sheet-entry-time-C_MINA-https://cdn/b.webp').textContent).toBe(
-      new Date(Date.parse('2026-11-12T10:00:00Z')).toLocaleString()
+      new Date(Date.parse('2026-11-12T10:00:00Z')).toLocaleString('ko')
     );
     expect(screen.getByTestId('sheet-entry-time-C_MINA-https://cdn/d6.webp').textContent).toBe(
       t('rc3_sheets_history_before_kept')

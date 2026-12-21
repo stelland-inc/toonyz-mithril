@@ -99,9 +99,10 @@ export function completesRc3Storyboard(
 }
 
 /**
- * The approve button's label (S9). Script and direction approvals always say what they start. A
- * frame says so only when this approval completes the storyboard and the run has a cap to reuse
- * (S6); every other frame, and a run without a cap, keeps the plain label.
+ * The approve button's label. Since the guided-flow redesign (handoff §4.9) an approval only
+ * records the decision: it never starts the next paid step, so the label never says it does.
+ * The script label still names the sheets the next step needs, which costs nothing to say.
+ * The other options are kept so the call sites stay unchanged.
  */
 export function rc3ApproveLabel(
   kind: Rc3ApprovalKind,
@@ -110,9 +111,7 @@ export function rc3ApproveLabel(
     lastBudgetUsd?: number | null;
     /** Script characters and places the sheets still lack; 0 or absent while docs load (#1025 S6). */
     missingCount?: number;
-    /** A running or ready direction already fits the script: re-approving starts nothing (#1027 S17). */
     hasCurrentDirection?: boolean;
-    /** A running or ready storyboard already fits the direction: same (#1027 S17). */
     hasCurrentStoryboard?: boolean;
   } = {}
 ): Rc3ApproveLabel {
@@ -121,17 +120,9 @@ export function rc3ApproveLabel(
     const count = options.missingCount;
     return typeof count === 'number' && count > 0
       ? { key: 'rc3_approve_needs_sheets', params: { count } }
-      : { key: 'rc3_approve_and_start_direction' };
+      : { key: 'rc3_script_approve' };
   }
-  if (kind === 'direction') {
-    return options.hasCurrentStoryboard
-      ? { key: 'rc3_direction_approve' }
-      : { key: 'rc3_approve_and_make_storyboard' };
-  }
-  const cap = options.lastBudgetUsd;
-  if (options.completesStoryboard && typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
-    return { key: 'rc3_approve_and_build_plan', params: { cap: formatRc3Cap(cap) } };
-  }
+  if (kind === 'direction') return { key: 'rc3_direction_approve' };
   return { key: 'rc3_storyboard_frame_approve' };
 }
 

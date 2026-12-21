@@ -1,5 +1,14 @@
 import { cropStatus, pinStatus, type PicturePin } from '@/lib/rc4/picturePins';
 import type { PersonView, VersionView } from './step3Records';
+import type { Step3Cast, Step3PageRecord, Step3State } from './step3RecordsApi';
+
+/**
+ * G2 (audit 2026-12-19): the sheet card a version is drawn on: its own, else the card of the age it changes (cut hair and
+ * a bandage are drawn on the person's own sheet). The server's rule is `rc4_picture_pins.sheet_of`.
+ */
+export function sheetCardOf(states: readonly Step3State[], state: Step3State | undefined): string | null {
+  return state?.sheet?.cardId ?? states.find((s) => s.stateKey === state?.modifies)?.sheet?.cardId ?? null;
+}
 
 /**
  * CC-14: the approved looks that still need the writer before later steps can draw them, in the page's order:
@@ -26,7 +35,7 @@ export function lookTodos(
     const { record } = person;
     for (const view of person.versions) {
       if (view.approval === 'notApproved') continue;
-      const cardId = view.state.sheet?.cardId ?? null;
+      const cardId = sheetCardOf(record.content?.states ?? [view.state], view.state);
       const current = cardId && pictureOf ? pictureOf(cardId) : null;
       const status = pinStatus(pins, record.recordKey, view.state.stateKey, record.approvedVersion, current);
       if (status !== 'pinned') {
@@ -66,4 +75,30 @@ export function newerApprovedVersion(
   if (!source || !Number.isInteger(source.version)) return null;
   const now = records.find((r) => r.readable && r.recordKey === source.recordKey)?.approvedVersion ?? null;
   return now !== null && Number.isInteger(now) && now > (source.version as number) ? now : null;
+}
+
+/**
+ * G2 (audit 2026-12-19): the picture on a person's sheet shows another version of them than this episode uses (long hair
+ * on the card, cut hair in the story): `used` is the version the episode uses, `drawn` the one on the picture (null when
+ * it is not known). Null when the picture shows a version the episode uses, when the episode uses none of this record, or
+ * when the picture was drawn before the cards and the episode uses the age itself. The words of the two may still agree;
+ * the server compares them before it holds a shot (`rc4_sheet_version`), so this is the page's reminder, not a hold.
+ */
+export function sheetOfOtherVersion(
+  records: readonly Step3PageRecord[],
+  cast: { scenes: Step3Cast['scenes'] | null } | null,
+  cardId: string,
+  source: { recordKey: string; stateKey: string | null } | null | undefined
+): { used: Step3State; drawn: Step3State | null } | null {
+  for (const record of records) {
+    const states = record.content?.states ?? [];
+    const here = new Set((cast?.scenes ?? []).flatMap((s) => s.cast).filter((c) => c.recordKey === record.recordKey).flatMap((c) => c.stateKeys));
+    const used = states.filter((s) => here.has(s.stateKey) && sheetCardOf(states, s) === cardId);
+    if (used.length === 0) continue;
+    const drawn = source?.recordKey === record.recordKey ? states.find((s) => s.stateKey === source.stateKey) ?? null : null;
+    if (drawn && used.includes(drawn)) return null;
+    if (!source && used.some((s) => s.sheet?.cardId === cardId && !s.modifies)) return null;
+    return { used: used[0], drawn };
+  }
+  return null;
 }

@@ -14,6 +14,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_visual_qa
+from app.core.model_routing import Route, route_for_call
 from app.prompts.rc3_visual_qa import (
     ACTIVE_RC3_VISUAL_QA_PROMPT,
     ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT,
@@ -31,11 +32,31 @@ CALIBRATION_TTL_SEC = 300.0
 _calibration: dict[str, Any] = {"at": None, "doc": None, "reason": None}
 
 
+def check_route(video: bool = False) -> Route:
+    """12-17: the first-pass check's route (task ``visual_qa``: Terra on OpenAI, ``rc3_visual_qa_model`` on Gemini).
+
+    A clip (``video``) stays on Gemini: Chat Completions takes no video. Proposed alternative, not built: check frames
+    taken from the clip on OpenAI."""
+    if video:
+        return Route("visual_qa", "gemini", settings.rc3_visual_qa_model, None, None)
+    return route_for_call("visual_qa", "gemini", settings.rc3_visual_qa_model)
+
+
+def escalation_route(video: bool = False) -> Route | None:
+    """The escalation's route (task ``visual_qa_critical``: 12-18, always Gemini 4 Neon, clips included), or None when
+    escalation is off (``rc3_visual_qa_escalation_model`` empty: the setting is now only the switch; its value no
+    longer picks the model)."""
+    if not settings.rc3_visual_qa_escalation_model:
+        return None
+    return route_for_call("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model)
+
+
 def calibration_expected() -> dict[str, Any]:
     """D-03: what a calibration must have measured to decide for the checks this process makes now. With the
-    calibration switch on, ``run_check`` asks the structured prompt of ``rc3_visual_qa_model``."""
+    calibration switch on, ``run_check`` asks the structured prompt of the check's model (``check_route``; 12-17: a
+    calibration measured on another model lets no kind act until it is measured again)."""
     template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT
-    return {"model": settings.rc3_visual_qa_model, "promptId": template.id, "promptVersion": template.version}
+    return {"model": check_route().model, "promptId": template.id, "promptVersion": template.version}
 
 
 async def acting_kinds() -> set[str]:
@@ -159,6 +180,8 @@ async def run_check(
     s3_prefix: str,
     file_name: str,
     record_questions: dict[str, Any] | None = None,
+    critical: bool = False,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Ask the vision model the questions about ``target`` and judge the answers.
 
@@ -167,8 +190,15 @@ async def run_check(
 
     ``record_questions`` (D-04): the record of the check's questions from approved Step 3 records, kept as
     ``recordQuestions`` whatever the outcome; None (the switch off) stores exactly what is stored today.
-    """
-    model = settings.rc3_visual_qa_model
+
+    ``critical``: asked once, on the critical check's own model (always Gemini 4 Neon), with no first pass.
+
+    ``confirm``: a soft finding is asked again on the escalation model too, and left out when that does not see it (the
+    first model read spoken words as lettering and a moving door as a cut, paid test 2026-12-19)."""
+    video = str(target[1]).startswith("video/")
+    route = route_for_call("visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model) if critical else (
+        check_route(video))
+    model = route.model
     structured = settings.rc3_qa_calibration_enabled
     template = ACTIVE_RC3_VISUAL_QA_STRUCTURED_PROMPT if structured else ACTIVE_RC3_VISUAL_QA_PROMPT
     base: dict[str, Any] = {
@@ -181,12 +211,14 @@ async def run_check(
         "level": None,
         "error": None,
         **({"recordQuestions": record_questions} if record_questions is not None else {}),
+        # review 10: a check that cannot run is "not checked", never OK (replaced by the verdict when it runs)
+        **(rc3_visual_qa.not_checked_summary() if settings.rc4_qa_story_severity_enabled else {}),
     }
     size = len(target[0]) + sum(len(image) for _, image in sheets)
     if size > rc3_visual_qa.MAX_INLINE_BYTES:
         return {**base, "error": f"too large to check inline ({size // (1024 * 1024)} MB)"}
     api_key = settings.gemini_api_key or ""
-    if not api_key:
+    if route.provider == "gemini" and not api_key:
         return {**base, "error": "no Gemini API key configured"}
 
     calls: list[dict[str, Any]] = []
@@ -200,12 +232,13 @@ async def run_check(
     attached = [*((image, rc3_visual_qa.image_mime(image)) for _, image in sheets), target]
     labels = [label for label, _ in sheets]
 
-    async def ask(ask_model: str, ask_items: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    async def ask(ask_route: Route, ask_items: list[dict[str, Any]], name: str) -> dict[str, Any]:
         return await call_stage(
             recorder,
-            provider=get_llm_provider("gemini"),
-            provider_id="gemini",
-            model=ask_model,
+            provider=get_llm_provider(ask_route.provider),
+            provider_id=ask_route.provider,
+            model=ask_route.model,
+            task=ask_route.task,
             api_key=api_key,
             template=template,
             stage="rc3_visual_qa",
@@ -218,21 +251,50 @@ async def run_check(
         )
 
     try:
-        reply = await ask(model, items, file_name)
+        reply = await ask(route, items, file_name)
     except Exception as exc:
         logger.warning(f"[RC3-QA] {media} check failed: {exc}")
         error = str(exc) or type(exc).__name__
         return {**base, "error": error[:300], **_call_fields(calls, model)}
     verdict = rc3_visual_qa.judge(items, reply, structured=structured)
+    severity = settings.rc4_qa_story_severity_enabled
+    if severity:
+        # 12-18: impact and dimension of each finding; a critical story finding is shown hard; likely sources.
+        texts = await instruction_texts(job) if media == "keyframe" else {}
+        rc3_visual_qa.grade(items, verdict, reply, texts=texts,
+                            references=[label for label, _ in sheets] if media == "keyframe" else None)
     fields = _call_fields(calls, model)
     escalation = None
-    escalation_model = settings.rc3_visual_qa_escalation_model
+    second = escalation_route(video)
     hard = [f for f in verdict["findings"] if f["severity"] == rc3_visual_qa.HARD]
-    if structured and hard and escalation_model and escalation_model != model:
+    again = verdict["findings"] if confirm else hard if structured else []
+    if again and second is not None and second.model != model:
         # Audit P2.3 (VIS-19): a hard finding stands only if the escalation model sees it too.
-        escalation = await _escalate(ask, items, verdict, hard, escalation_model, file_name, calls)
+        escalation = await _escalate(ask, items, verdict, again, second, file_name, calls, critical_stands=severity,
+                                     **({"structured": structured} if confirm else {}))
     return {**base, **verdict, "answers": reply.get("answers") or [], **fields,
-            **({"escalation": escalation} if escalation else {})}
+            **({"escalation": escalation} if escalation else {}),
+            **(rc3_visual_qa.story_summary(verdict["findings"]) if severity else {})}
+
+
+async def instruction_texts(job: Any) -> dict[str, str | None]:
+    """12-18: what the keyframe just checked was told, read from its frame (written before the check): ``direction``
+    (the Direction's staging block), ``storyboard`` (the storyboard's shot prompt) and ``prompt`` (the whole text the
+    image model got). {} when the frame cannot be read (every likely source is then the picture: fail open)."""
+    try:
+        from app.services.firestore import get_rc3_run_service
+
+        ids = (getattr(job, "project_id", None), getattr(job, "rc3_run_id", None),
+               getattr(job, "rc3_direction_id", None), getattr(job, "rc3_storyboard_id", None),
+               getattr(job, "rc3_shot_id", None))
+        if not all(isinstance(i, str) and i for i in ids):
+            return {}
+        frame = await get_rc3_run_service().get_frame(*ids) or {}
+    except Exception:  # noqa: BLE001 - no texts: the picture is the likely source, as before
+        logger.warning("[RC3-QA] could not read the frame's instructions for the likely source", exc_info=True)
+        return {}
+    return {"direction": frame.get("stagingBlock"), "storyboard": frame.get("imagePrompt"),
+            "prompt": frame.get("sentPrompt")}
 
 
 async def _escalate(
@@ -240,29 +302,53 @@ async def _escalate(
     items: list[dict[str, Any]],
     verdict: dict[str, Any],
     hard: list[dict[str, Any]],
-    escalation_model: str,
+    escalation: Route,
     file_name: str,
     calls: list[dict[str, Any]],
+    critical_stands: bool = False,
+    structured: bool = True,
 ) -> dict[str, Any]:
-    """Ask the hard findings' questions again of ``escalation_model``; a finding it does not confirm
-    becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings."""
+    """Ask the hard findings' questions again on ``escalation`` (its model); a finding it does not confirm
+    becomes soft (``overruledBy``). Changes ``verdict`` in place. An error keeps the findings.
+
+    ``critical_stands`` (12-18, ``rc4_qa_story_severity_enabled``): a critical story finding is overruled only when the
+    escalation answers that very question as planned (``rc3_visual_qa.overrules``); unsure, missing or another answer
+    keeps it hard (``escalationUnsure`` when it was not answered yes or no).
+
+    A soft finding in ``hard`` (``run_check``'s ``confirm``) that the escalation answers as planned is taken out of the
+    verdict, and kept under ``dropped``."""
+    escalation_model = escalation.model
     ids = {f["id"] for f in hard}
     asked = [it for it in items if it["id"] in ids]
     stem, dot, ext = file_name.rpartition(".")
     try:
-        reply = await ask(escalation_model, asked, f"{stem}_escalated{dot}{ext}" if dot else f"{file_name}_escalated")
+        reply = await ask(escalation, asked, f"{stem}_escalated{dot}{ext}" if dot else f"{file_name}_escalated")
     except Exception as exc:
         logger.warning(f"[RC3-QA] escalation failed; the findings stand: {exc}")
         return {"model": escalation_model, "asked": sorted(ids), "confirmed": None,
                 "error": (str(exc) or type(exc).__name__)[:300], **_call_fields(calls, escalation_model)}
-    again = rc3_visual_qa.judge(asked, reply, structured=True)
+    again = rc3_visual_qa.judge(asked, reply, structured=structured)
     confirmed = {f["id"] for f in again["findings"] if f["severity"] == rc3_visual_qa.HARD}
+    by_item = {it["id"]: it for it in asked}
+    answers = {a.get("id"): a for a in reply.get("answers") or [] if isinstance(a, dict)}
+    dropped = [f for f in verdict["findings"] if f["id"] in ids and f["severity"] == rc3_visual_qa.SOFT
+               and rc3_visual_qa.overrules(by_item[f["id"]], answers.get(f["id"]))]
+    soft = {f["id"] for f in verdict["findings"] if f["id"] in ids and f["severity"] == rc3_visual_qa.SOFT}
+    verdict["findings"] = [f for f in verdict["findings"] if f not in dropped]
     for finding in verdict["findings"]:
-        if finding["id"] in ids and finding["id"] not in confirmed:
+        if finding["id"] in ids - soft and finding["id"] not in confirmed:
+            if critical_stands and finding.get("impact") == rc3_visual_qa.CRITICAL and finding.get(
+                    "dimension") == rc3_visual_qa.STORY and not rc3_visual_qa.overrules(
+                    by_item[finding["id"]], answers.get(finding["id"])):
+                confirmed.add(finding["id"])  # not clearly overruled: the critical finding stands
+                if (answers.get(finding["id"]) or {}).get("answer") not in ("yes", "no"):
+                    finding["escalationUnsure"] = True
+                continue
             finding["severity"] = rc3_visual_qa.SOFT
             finding["overruledBy"] = escalation_model
     verdict["level"] = rc3_visual_qa.level_of(verdict["findings"])
     return {"model": escalation_model, "asked": sorted(ids), "confirmed": sorted(confirmed), "error": None,
+            **({"dropped": dropped} if dropped else {}),
             "answers": reply.get("answers") or [], **_call_fields(calls, escalation_model)}
 
 

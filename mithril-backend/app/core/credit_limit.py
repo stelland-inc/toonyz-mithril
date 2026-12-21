@@ -18,6 +18,16 @@ FRAME_MODEL = GEMINI_IMAGE_PRO_MODEL
 # the real price on sandbox was 0.1687 (2026-11-23, #1053); the old flat 0.039 was the 2.5 Flash
 # Image price, about 4x too low.
 FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
+# One picture OpenAI draws (``image_draw_provider``), its check included. Measured 2026-12-19 on the first two keyframes
+# of gpt-image-2.6-sunburst at 1376x768, high: $0.060 a drawing, $0.064 and $0.089 with the check. Rounded up, so a
+# refusal is never wrong on the low side; re-tune from the ledger's ``keyframe_image`` rows.
+OPENAI_FRAME_USD = 0.10
+
+
+def picture_usd(openai: bool = False) -> float:
+    """The estimate of one picture, by who draws it (the caller reads the route: ``picture_price``)."""
+    return OPENAI_FRAME_USD if openai else FRAME_USD
+
 
 # p90 actual USD per job from scripts/audit_rc3_job_cost.py on sandbox, 2026-11-23
 # (rows summed by job_id). Re-tune here; nothing else holds these numbers.
@@ -26,7 +36,7 @@ FRAME_USD = max(0.17, IMAGE_MODEL_PRICING[FRAME_MODEL][2])
 JOB_ESTIMATE_USD: dict[str, float] = {
     "rc3_script": 0.17,
     "rc3_direction": 0.55,
-    # LLM part only; the frames a storyboard fans out are added per shot (S9).
+    # The text alone: a storyboard draws no keyframe. They are started, and estimated, on their own (rc3_frame).
     "rc3_storyboard": 0.09,
     "rc3_video_request": 0.13,
     # Single sample on sandbox (0.083): rounded up.
@@ -37,7 +47,34 @@ JOB_ESTIMATE_USD: dict[str, float] = {
     # slice per episode. Provisional, not measured: about $0.03 on the default Flash-Lite for a 60-episode series, about
     # $0.12 on 3.8 Flash; re-tune from the ledger's ``series_video_guide`` rows.
     "series_video_guide": 0.10,
+    # Handoff P0: one cut of a pinned picture's crops is one vision read of the picture. Measured 2026-12-18 with
+    # scripts/audit_rc3_job_cost.py on sandbox: rc3_identity_crop, 11 cuts, median = p90 = max $0.0007 (Gemini).
+    # Since 12-17 the read may route to OpenAI (visual_qa_character), so the estimate keeps a wide margin; a refusal
+    # is never wrong on the low side. Re-tune from the same audit once OpenAI cuts are on the ledger.
+    "rc4_picture_crops": 0.01,
+    # Owner decision 2026-12-19: Step 3's cards filled from the story, one Gemini 4 Neon call ($3 / $15 per 1M tokens) over
+    # the story and the people. Provisional, not measured: about $0.10 for a 10,000-word chapter with six people; the top
+    # of the range, so a refusal is never wrong on the low side. Re-tune from the ledger's ``rc3_character_cards`` rows.
+    "rc3_character_cards": 0.15,
+    # Owner decision 2026-12-19: the place plan, one Gemini 4 Neon call over the places, their scenes and the story (and at
+    # most one repair). Provisional, not measured: about $0.06-0.12 for a 10,000-word chapter; the top of the range with
+    # room for the repair. Re-tune from the ledger's ``rc3_place_plan`` rows.
+    "rc3_place_plan": 0.20,
+    # Step 6 story audit (2026-12-19): the first viewer, two Gemini 4 Neon calls: the film (about 300 tokens a second) and
+    # the comparison, which may be asked twice. Provisional, not measured; ``estimate_usd`` adds
+    # ``FIRST_VIEWER_USD_PER_SECOND`` of the film. Re-tune from the ledger's ``rc4_first_viewer`` rows.
+    "rc4_first_viewer": 0.20,
 }
+# 2026-12-20: one look at a drawn picture of a place (``rc3_room_check``), one Gemini 4 Neon call: $0.050-0.079 in the first
+# five (demo stack, 16-19 questions each). Re-tune from the ledger's ``rc3_room_check`` rows.
+ROOM_CHECK_USD = 0.08
+# $3 for a million tokens of input, about 300 tokens a second, rounded up. The page shows the same (paidActions.ts).
+FIRST_VIEWER_USD_PER_SECOND = 0.001
+
+# 12-17 (Stream B): with ``rc4_narrative_plan_enabled`` Step 2 makes one more call, the narrative analysis of the
+# whole story (and at most one repair): about $0.10-0.25 on gemini-3.8-flash / gpt-6.2-sol for a long chapter. The top
+# of that range, so a refusal is never wrong on the low side; re-tune from the ledger's ``narrative_analysis`` records.
+NARRATIVE_PLAN_USD = 0.25
 
 # Spend gate A4 (P4h-SW-3): the TTS preview's ledger label (``audio_tts.PREVIEW_JOB_TYPE``), estimated by characters.
 TTS_PREVIEW_JOB_TYPE = "audio_tts_preview"
@@ -86,14 +123,16 @@ def clip_estimate_usd(duration_sec: float, dialogue_chars: int = 0) -> float:
 def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
     """Pre-flight estimate for one submit.
 
-    ``ctx`` carries ``shot_count`` (storyboard, S9), ``count`` (frames, default 1), or
-    ``duration_sec`` and ``dialogue_chars`` (clip).
+    ``ctx`` carries ``count`` (frames, default 1), or ``duration_sec`` and ``dialogue_chars`` (clip), or
+    ``openai`` (a picture OpenAI draws), or ``narrative_plan`` (Step 2 with ``rc4_narrative_plan_enabled``: one more call). A storyboard is
+    its text alone: it never draws a keyframe; they are started, and estimated, on their own.
     """
     ctx = ctx or {}
     # #1057 stage 7 follow-up: rc4's paid calls made inside a request (no job doc). An image draw
     # (Bible view, state sheet, ability effect, background view) is one Pro image, a frame's price.
     if job_type == "rc3_image_draw":
-        return FRAME_USD * max(int(ctx.get("count", 1)), 1)
+        each = picture_usd(bool(ctx.get("openai"))) + (ROOM_CHECK_USD if ctx.get("room_check") else 0.0)
+        return each * max(int(ctx.get("count", 1)), 1)
     # Voice Design is booked at a flat per-call setting; the route passes it in.
     if job_type == "rc3_voice_design":
         return max(float(ctx.get("usd", 0.0)), 0.0)
@@ -110,10 +149,12 @@ def estimate_usd(job_type: str, ctx: dict[str, Any] | None = None) -> float:
         return clip_estimate_usd(
             float(ctx.get("duration_sec", 0.0)), int(ctx.get("dialogue_chars", 0))
         )
-    base = JOB_ESTIMATE_USD.get(job_type, 0.0)
-    if job_type == "rc3_storyboard":
-        base += FRAME_USD * max(int(ctx.get("shot_count", 0)), 0)
-    return base
+    if job_type == "rc4_first_viewer":
+        return JOB_ESTIMATE_USD[job_type] + FIRST_VIEWER_USD_PER_SECOND * max(float(ctx.get("duration_sec", 0.0)), 0.0)
+    if job_type == "rc3_script" and ctx.get("narrative_plan"):
+        # The caller says whether the narrative plan is on (this module reads no settings).
+        return JOB_ESTIMATE_USD["rc3_script"] + NARRATIVE_PLAN_USD
+    return JOB_ESTIMATE_USD.get(job_type, 0.0)
 
 
 def check(

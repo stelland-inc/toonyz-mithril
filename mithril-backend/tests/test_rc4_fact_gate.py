@@ -461,6 +461,107 @@ def test_the_parts_of_an_approved_outfit_are_no_conflict(monkeypatch, approved, 
     assert _check(frame={"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text})["status"] == g.PASS
 
 
+@pytest.mark.parametrize("approved, text", [
+    # Run 16 Dec: the owner wrote the approved outfits in Korean; read only as English they named no garment
+    ("단순한 셔츠와 반바지", "소년이 셔츠와 반바지 차림으로 서 있다."),
+    ("흰 셔츠 위에 어두운 색 롱코트", "코트 차림 남자가 문 앞에 서 있다."),
+    ("아침 등교 차림: 니트 상의, 청바지, 백팩", "Mina wears jeans."),
+    ("수수한 잠옷 (Scene 2, 잠에서 깨는 장면)", "Mina wears pajamas."),
+    ("하얀 티셔츠", "Mina tugs at her shirt."),
+])
+def test_an_outfit_written_in_korean_names_its_garments(monkeypatch, approved, text):
+    _looks(monkeypatch, {"C_MINA": approved, "C_JUN": approved})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text}
+    assert _check(spec=_spec(cast=("C_MINA", "C_JUN")), frame=frame)["status"] == g.PASS
+
+
+def _outfit_result(monkeypatch, approved, text):
+    """The families the gate holds for one person's outfit against what 05's start says."""
+    _looks(monkeypatch, {"C_MINA": approved})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": text}
+    return [f["family"] for f in _check(frame=frame)["findings"] if f["code"] == g.OUTFIT_CONFLICT]
+
+
+@pytest.mark.parametrize("approved, text", [
+    # independent review 2026-12-17, H-1: common garments the reader did not know
+    ("파자마", "Mina wears pajamas."),
+    ("아침 등교 차림: 니트 상의, 청바지, 백팩", "Mina wears a cream sweater and jeans."),
+    ("회색 후드 집업과 청바지", "Mina wears a grey hoodie."),
+    ("회색 후드 티셔츠", "Mina wears a hoodie."),
+    ("검은 롱패딩", "Mina wears a black padded coat."),
+    ("검은 패딩", "Mina wears a puffer jacket."),
+    ("a puffer jacket", "미나의 패딩이 구겨졌다."),
+    ("검은 코트", "패딩을 입은 미나."),
+    ("데님 팬츠와 티셔츠", "Mina wears jeans."),
+    ("반팔 티와 반바지", "Mina wears a T-shirt."),
+    ("검은 쟈켓", "Mina wears a black jacket."),
+    ("하얀 목욕가운", "Mina wears a robe."),
+    ("하얀 가운", "Mina wears a robe."),
+    ("검은 트렌치코트", "Mina wears a coat."),
+    # L-1: an English garment with a Korean particle written onto it
+    ("검은 coat와 흰 shirt를 입음", "Mina wears a black coat and a shirt."),
+    # what an outfit says is worn after a negation is still worn
+    ("white shirt with no tie and black trousers", "Mina wears trousers."),
+    ("not a suit but jeans", "Mina wears jeans."),
+    ("재킷 없이 흰 셔츠", "Mina wears a white shirt."),
+    # words of the shot's text that are no garment
+    ("흰 셔츠", "미나의 가운데 손가락이 떨린다."),
+    ("흰 셔츠", "미나의 드레스 셔츠가 구겨졌다."),
+    ("흰 셔츠", "미나가 마스코트 차림으로 서 있다."),
+])
+def test_an_outfit_s_garments_are_read_in_korean_and_english(monkeypatch, approved, text):
+    assert _outfit_result(monkeypatch, approved, text) == []
+
+
+@pytest.mark.parametrize("approved, text, family", [
+    # M-1: a garment word inside another word approved a garment nobody approved
+    ("차가운 색 셔츠와 바지", "Mina wears a bathrobe.", "robe"),
+    ("단추가 가운데 달린 셔츠", "Mina wears a robe.", "robe"),
+    ("가죽 글로브와 셔츠", "Mina wears a robe.", "robe"),
+    ("검은 드레스 셔츠와 바지", "Mina wears a long red dress.", "dress"),
+    ("드레스 슈즈와 바지", "Mina wears a long red dress.", "dress"),
+    ("한복판에 로고가 있는 셔츠", "Mina wears a hanbok.", "hanbok"),
+    ("테니스 코트에서 입는 셔츠", "Mina wears a coat.", "coat"),
+    ("마스코트가 그려진 셔츠", "Mina wears a coat.", "coat"),
+    ("수트케이스를 든 셔츠 차림", "Mina wears a suit.", "suit"),
+    ("점프수트", "Mina wears a suit.", "suit"),
+    ("니트 조끼와 셔츠", "Mina wears a sweater.", "sweater"),
+    ("후드가 달린 코트", "Mina wears a hoodie.", "hoodie"),
+    # M-2: what the outfit says is not worn is not approved
+    ("코트 없이 흰 셔츠와 바지", "Mina wears a long coat.", "coat"),
+    ("재킷은 벗은 흰 셔츠 차림", "Mina wears a black jacket.", "jacket"),
+    ("교복 대신 티셔츠와 청바지", "Mina wears a school uniform.", "uniform"),
+    ("정장이 아닌 셔츠", "Mina wears a suit.", "suit"),
+    ("코트를 입지 않은 셔츠 차림", "Mina wears a coat.", "coat"),
+    ("white shirt, no coat", "Mina wears a long coat.", "coat"),
+    ("white shirt without a black jacket", "Mina wears a jacket.", "jacket"),
+    # L-3: Korean predicate clothing of the clause's subject
+    ("흰 셔츠", "미나가 빨간 드레스를 입고 서 있다.", "dress"),
+    ("흰 셔츠", "미나는 잠옷 차림입니다.", "pajamas"),
+    ("흰 셔츠", "미나는 검은 코트를 걸쳤다.", "coat"),
+])
+def test_a_garment_nobody_approved_is_held(monkeypatch, approved, text, family):
+    assert _outfit_result(monkeypatch, approved, text) == [family]
+
+
+@pytest.mark.parametrize("text", [
+    "미나가 드레스를 입고 있는 사람을 본다.",  # the words describe the person after them
+    "미나가 드레스를 입은 손님을 본다.",
+    "미나는 여자가 드레스를 입고 지나가는 것을 본다.",  # another person stands between
+    "미나의 앞에 드레스를 입고 선 마네킹.",  # 미나 is not the clause's subject
+    "미나가 드레스를 입고 있던 때를 떠올린다.",
+])
+def test_korean_clothing_of_someone_else_is_not_the_named_person_s(monkeypatch, text):
+    assert _outfit_result(monkeypatch, "흰 셔츠", text) == []
+
+
+def test_a_korean_outfit_still_holds_a_garment_it_does_not_have(monkeypatch):
+    _looks(monkeypatch, {"C_MINA": "단순한 셔츠와 반바지"})
+    frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears a long red dress."}
+    found = [f for f in _check(frame=frame)["findings"] if f["code"] == g.OUTFIT_CONFLICT]
+    assert [f["family"] for f in found] == ["dress"]
+
+
 def test_a_person_without_an_approved_outfit_is_not_checked(monkeypatch):
     _looks(monkeypatch, {"C_MINA": None})
     frame = {"shot_id": "S1", "asset_ids": ["BG:L1"], "start_state": "Mina wears pajamas."}
@@ -745,6 +846,44 @@ async def test_an_approved_keyframe_is_drawn_with_its_record(monkeypatch, regist
     assert snap["BG:L1"]["source"] == g.STEP3 and g.frame_passed(state.runs.frame)  # Slice 2: the place record
 
 
+@pytest.mark.asyncio
+async def test_a_place_redrawn_after_its_record_was_approved_is_drawn_from_the_approved_picture(monkeypatch, registered):
+    """Guardians ep.1: the corridor's sheet was redrawn after the owner chose the picture for its record. The Direction
+    holds the redrawn one, so every shot there was held, with nothing the owner could approve to release them."""
+    seen = {}
+
+    def redrawn(state):
+        seen["approved"] = state.runs.direction["assetSources"]["BG:L1"]["imageRef"]
+        state.runs.direction["assetSources"]["BG:L1"]["imageRef"] = "https://cdn/flat-redrawn.png"
+
+    state, _asked, result, _reads, _paid = await _keyframe(monkeypatch, "S02_SH01", (SCENE_PACKAGE, None), redrawn)
+    assert result["status"] == "completed", state.queue.failures
+    assert state.runs.frame["factGate"]["snapshot"]["BG:L1"] == {"imageRef": seen["approved"], "source": g.STEP3}
+    assert "flat-redrawn" not in str(state.runs.frame["factGate"])
+
+
+def test_only_a_place_s_own_redrawn_sheet_is_replaced_by_the_approved_picture():
+    flat = {"imageRef": "https://cdn/flat.png", "docId": "b1"}
+    extra = {**ROOMS["room_flat"]["pack"]["views"][0], "viewId": "v2", "imageRef": "https://cdn/flat-2.png", "role": "view"}
+    two = room_read("", views=[ROOMS["room_flat"]["pack"]["views"][0], extra])
+    for ref, rooms, expected in [
+        ("https://cdn/new.png", ROOMS, "https://cdn/flat.png"),  # redrawn since: the approved one
+        ("https://cdn/flat-2.png", two, "https://cdn/flat-2.png"),  # an approved view stays the one chosen
+        ("https://cdn/new.png", room_read("", views=[extra]), "https://cdn/new.png"),  # no approved main picture
+        ("https://cdn/new.png", {**ROOMS, **room_read("https://cdn/other.png", key="room_b")}, "https://cdn/new.png"),
+        ("https://cdn/new.png", room_read("https://cdn/flat.png", asset="BG:L9"), "https://cdn/new.png"),  # not its record
+        ("https://cdn/new.png", {}, "https://cdn/new.png"), ("https://cdn/new.png", None, "https://cdn/new.png"),
+        (None, ROOMS, None),  # a place with no sheet gets none
+    ]:
+        sources = {"BG:L1": {**flat, "imageRef": ref}, "CHAR:C_MINA": {"imageRef": "https://cdn/mina.png"}}
+        before = copy.deepcopy(sources)
+        out = g.with_approved_places(sources, rooms)
+        assert out == {**sources, "BG:L1": {**flat, "imageRef": expected}} and sources == before
+    state = {"BG:L1": {"imageRef": "https://cdn/flat-burnt.png", "stateKey": "burnt"}}
+    assert g.with_approved_places(state, ROOMS) == state  # a state sheet has an approval of its own
+    assert g.with_approved_places(None, ROOMS) == {} and g.with_approved_places({"BG:L1": None}, ROOMS) == {"BG:L1": None}
+
+
 # --- the storyboard (05) job -----------------------------------------------------------------------------------------------
 
 
@@ -782,11 +921,7 @@ def _storyboard(monkeypatch, package, reply_frames=None):
             state.frame_jobs.append(request.shot_id)
             return type("Job", (), {"id": f"frame-{request.shot_id}"})()
 
-        async def enqueue(job_id):
-            pass
-
         monkeypatch.setattr(handler, "call_stage", call_stage)
-        monkeypatch.setattr(handler, "enqueue_frame", enqueue)
         state.queue.create_rc3_frame_job = create_rc3_frame_job
     return state
 
@@ -823,7 +958,7 @@ async def test_without_the_package_the_storyboard_job_stops_before_05(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_05_words_against_an_approved_outfit_join_check_errors(monkeypatch, registered):
+async def test_05_words_against_an_approved_outfit_in_every_shot_join_check_errors(monkeypatch, registered):
     from app.services import rc4_fact_gate as service
     from app.workers.handlers import rc3_storyboard_generation as handler
 
@@ -847,6 +982,80 @@ async def test_05_words_against_an_approved_outfit_join_check_errors(monkeypatch
     found = doc["factGate"]["shots"]["S02_SH01"]["findings"]
     assert [(f["code"], f["step"]) for f in found if f["level"] == g.HOLD] == [(g.OUTFIT_CONFLICT, "step5")]
     assert doc["factGate"]["shots"]["S02_SH01"]["versions"]["records"]
+
+
+def _all_frames(doc: dict, **changed) -> list[dict]:
+    """05's reply for every shot of the Direction; ``changed``: a shot's own start state."""
+    return [{"shot_id": s["shot_id"], "asset_ids": list(s["asset_ids"]),
+             "start_state": changed.get(s["shot_id"], "Mina waits."), "visual_instruction": "Draw the moment."}
+            for s in doc["direction"]["shots"]]
+
+
+async def _partial(monkeypatch, *, on=True, package=(SCENE_PACKAGE, None), status="ready", **changed):
+    """The storyboard job on the scene whose hallway shots are held, with the person's choice to write it anyway."""
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    doc = _scene()
+    state = _storyboard(monkeypatch, package, reply_frames=_all_frames(doc, **changed))
+    state.runs.storyboard["continueWithHeld"] = on
+    return state, await handler.process_rc3_storyboard("sb-1")
+
+
+@pytest.mark.asyncio
+async def test_with_the_persons_choice_05_runs_and_the_held_shots_stay_held(monkeypatch, registered):
+    """2026-12-17: one held shot stopped the whole episode before 05. With ``continueWithHeld`` the text is written; the
+    held shots keep their holds and reasons, the others are clean, and still no keyframe is queued."""
+    state, result = await _partial(monkeypatch)
+    assert len(state.sent) == 1 and result["storyboard_status"] == "ready" and result["check_errors"] == []
+    doc = _final(state)
+    assert doc["status"] == "ready" and doc["checkErrors"] == [] and doc["storyboard"]["frames"]
+    assert set(doc["factGate"]["held"]) == HALLWAY_SHOWN and doc["factGate"]["status"] == g.HELD
+    assert state.frame_jobs == [] and result["frames_queued"] == []
+
+
+@pytest.mark.asyncio
+async def test_without_the_choice_a_held_shot_still_stops_before_05(monkeypatch, registered):
+    state, result = await _partial(monkeypatch, on=False)
+    assert state.sent == [] and result["storyboard_status"] == "review" and g.PLACE_NOT_APPROVED in result["check_errors"]
+
+
+@pytest.mark.asyncio
+async def test_the_choice_never_pays_for_a_storyboard_with_no_shot_to_draw(monkeypatch, registered):
+    state, result = await _partial(monkeypatch, package=(None, "OFF"))
+    assert state.sent == [] and g.SOURCE_UNAVAILABLE in result["check_errors"]
+
+
+@pytest.mark.asyncio
+async def test_a_word_05_got_wrong_in_one_shot_holds_that_shot_and_keeps_the_rest(monkeypatch, registered):
+    """2026-12-17: one shot's outfit words put the code in ``checkErrors``, so the whole paid storyboard could not be
+    used. The hold stays on the shot, with its step and reason; the storyboard is ready for the others."""
+    _looks(monkeypatch, {"C_MINA": "grey hoodie, blue jeans", "C_JUN": "dark coat"})
+    state, result = await _partial(monkeypatch, S02_SH01="Mina wears a long red dress.")
+    doc = _final(state)
+    assert result["check_errors"] == [] and doc["status"] == "ready"
+    assert set(doc["factGate"]["held"]) == HALLWAY_SHOWN | {"S02_SH01"}
+    assert (g.OUTFIT_CONFLICT, "step5") in {(f["code"], f["step"]) for f in
+                                            doc["factGate"]["shots"]["S02_SH01"]["findings"]}
+
+
+@pytest.mark.asyncio
+async def test_a_held_shot_takes_no_earlier_picture(monkeypatch, registered):
+    from app.workers.handlers import rc3_storyboard_generation as handler
+
+    seen = {}
+
+    async def carry(*_args, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(handler.settings, "rc3_per_shot_currency_enabled", True)
+    monkeypatch.setattr(handler, "carry_frames", carry)
+    doc = _scene()
+    state = _storyboard(monkeypatch, (SCENE_PACKAGE, None), reply_frames=_all_frames(doc))
+    monkeypatch.setattr(handler.settings, "rc3_per_shot_currency_enabled", True)  # the harness turns it off
+    state.runs.storyboard["continueWithHeld"] = True
+    await handler.process_rc3_storyboard("sb-1")
+    assert seen["skip"] == HALLWAY_SHOWN
 
 
 @pytest.mark.asyncio
@@ -963,6 +1172,39 @@ def test_the_door_check_reads_05_only_when_there_is_a_frame(monkeypatch):
     assert calls == [{"keyframe_fixes": True}, {"keyframe_fixes": False}]
 
 
+@pytest.mark.parametrize("outfit, has, lacks", [
+    ("알파카 스웨터", {"sweater"}, {"coat", "jacket", "padded"}), ("검은 파카", {"padded", "coat"}, set()),
+    ("정장 구두에 흰 셔츠", {"shirt"}, {"suit", "tie", "trousers"}), ("검은 정장", {"suit", "jacket"}, set()),
+    ("a white shirt, never without a coat", {"shirt", "coat"}, set()),
+    ("a white shirt, never a coat", {"shirt"}, {"coat"}), ("a white shirt without a coat", {"shirt"}, {"coat"}),
+    ("재킷과 넥타이 없이 흰 셔츠", {"shirt"}, {"jacket", "tie"}), ("흰 셔츠에 재킷과 넥타이", {"shirt", "jacket", "tie"}, set()),
+    ("재킷, 넥타이 없이", {"jacket"}, {"tie"}), ("재킷과 흰 셔츠, 넥타이 없이", {"jacket", "shirt"}, {"tie"}),
+])
+def test_an_approved_outfit_names_only_its_own_garments(outfit, has, lacks):
+    families = g._families(outfit)
+    assert has <= families and not lacks & families
+
+
+@pytest.mark.parametrize("text, said", [
+    ("미나는 엄마가 코트를 입고 있다고 느낀다.", set()),  # Mum's coat
+    ("엄마가 미나가 입던 코트를 입고 있다.", set()),
+    ("미나는 코트를 입고 싶어 한다.", set()), ("미나는 코트를 걸치고 싶다.", set()),
+    ("미나가 같이 코트를 입고 나간다.", {("C_MINA", "coat")}),  # an adverb, not another subject
+    ("미나는 코트를 입고 있다.", {("C_MINA", "coat")}),
+    ("미나는 코트를 입고 있지 않다.", set()), ("미나는 코트를 걸치고 있지는 않다.", set()), ("미나는 코트를 입고 있지 못했다.", set()),
+    ("미나는 코트를 입고 가고 싶다.", set()), ("미나는 코트를 입었으면 한다.", set()), ("미나는 코트를 입었다.", {("C_MINA", "coat")}),
+    ("미나는 엄마는 코트를 입고 있다고 느낀다.", set()), ("미나는 민수도 코트를 입고 있다고 느낀다.", set()),
+    ("엄마는 미나가 입던 코트를 입고 있다.", set()), ("민수도 미나가 아끼는 코트를 입고 있다.", set()),
+    ("미나는 아직도 코트를 입고 있다.", {("C_MINA", "coat")}), ("미나가 사 준 코트를 입고 엄마가 웃는다.", set()),
+    # A part of the garment or the body, or the weather, wears nothing.
+    ("미나는 소매가 긴 드레스를 입고 있다.", {("C_MINA", "dress")}),
+    ("미나는 어깨가 드러난 드레스를 입고 있다.", {("C_MINA", "dress")}),
+    ("미나가 날씨가 추워 코트를 입고 있다.", {("C_MINA", "coat")}),
+])
+def test_a_garment_another_subject_wears_or_one_only_wished_for_is_not_hers(text, said):
+    assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said
+
+
 @pytest.mark.parametrize("text, said", [
     ("미나의 낡은 회색빛 후드티가 젖었다.", {("C_MINA", "hoodie")}),  # two words of colour or quality before it
     ("미나의 낡은 짙은 회색빛 후드티가 젖었다.", set()),  # three: too far to be hers
@@ -1045,3 +1287,15 @@ def test_the_hold_message_uses_the_first_hold_not_a_note():
     message = g.hold_message({"findings": [note, hold]})
     assert message == (f"{g.ERROR}: {g.OUTFIT_CONFLICT}. Step 4 (Direction): Mina is in a dress. Nothing was drawn or "
                        "charged.")
+
+
+@pytest.mark.parametrize("text, said", [
+    # mutation triage G (2026-12-17): "garment + 입고 + name" is the subject's; only "입은/걸친/차림의 + name" is the name's
+    ("미나가 코트를 입고 준이 웃는다.", {("C_MINA", "coat")}),
+    # the coat is taken off: only the shirt is put on Jun
+    ("코트를 벗고 셔츠를 입은 준이 들어온다.", {("C_JUN", "shirt")}),
+    ("셔츠를 입은 준이 들어온다.", {("C_JUN", "shirt")}),
+    ("정장 차림의 준이 들어온다.", {("C_JUN", "suit")}),
+])
+def test_a_korean_garment_goes_to_the_one_who_wears_it(text, said):
+    assert {(e, f) for e, f, _ in g.said_garments(text, PEOPLE)} == said

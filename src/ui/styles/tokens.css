@@ -35,6 +35,7 @@
   --m-status-completed: 34 197 94;    /* #22C55E */
   --m-status-failed: 239 68 68;       /* #EF4444 */
   --m-status-info: 96 165 250;        /* #60A5FA */
+  --m-status-pending: 148 141 171;    /* #948DAB not started / waiting (handoff §7) */
 
   /* Motion */
   --m-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -113,4 +114,22 @@
   .m-scroll::-webkit-scrollbar-corner {
     background: transparent;
   }
+}
+
+/*
+ * "Fix this" target (handoff §4.4): the element a blocker sent the user to glows briefly in the
+ * brand colour, then settles. Reduced motion: a steady ring, no pulse.
+ */
+[data-fix-highlight] {
+  outline: 2px solid rgb(var(--m-brand-strong) / 0.9);
+  outline-offset: 4px;
+  border-radius: 1rem;
+  animation: m-fix-pulse 1.2s cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+@keyframes m-fix-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(var(--m-brand) / 0.55); }
+  100% { box-shadow: 0 0 0 14px rgb(var(--m-brand) / 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fix-highlight] { animation: none; }
 }

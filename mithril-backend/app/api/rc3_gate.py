@@ -10,6 +10,7 @@ from app.api.routes import (
     rc3_clip_jobs,
     rc3_cut_jobs,
     rc3_direction_jobs,
+    rc3_duration_advice,
     rc3_fidelity,
     rc3_frame_jobs,
     rc3_health,
@@ -59,6 +60,7 @@ RC3_ROUTERS = (
     rc4_picture_pins.router,
     rc4_step3_impact.router,
     rc4_fact_sync.router,
+    rc3_duration_advice.router,
 )
 
 

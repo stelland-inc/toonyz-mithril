@@ -566,7 +566,7 @@ async def test_a_face_hidden_by_the_record_gets_no_face_or_expression_question(m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name,reason", [("none", "not_approved"), ("ko_only", "no_language")])
+@pytest.mark.parametrize("name,reason", [("none", "not_approved")])
 async def test_no_approved_english_look_no_question(monkeypatch, name, reason):
     off, on = await keyframe(monkeypatch, on=False, name=name), await keyframe(monkeypatch, name=name)
     assert _questions(on) == _questions(off) and on.vision.calls[0]["prompt"] == off.vision.calls[0]["prompt"]

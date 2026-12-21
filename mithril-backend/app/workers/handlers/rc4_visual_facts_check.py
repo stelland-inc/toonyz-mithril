@@ -19,10 +19,11 @@ from typing import Any
 from app.config import get_settings
 from app.core import rc3_visual_qa
 from app.core import rc4_visual_facts as vf
+from app.core.model_routing import Route
 from app.prompts.rc4_visual_facts import ACTIVE_RC4_VISUAL_FACTS_PROMPT
 from app.providers.llm import get_llm_provider
 from app.workers.handlers.rc3_calls import CallRecorder, call_stage
-from app.workers.handlers.rc3_visual_qa_check import _call_fields
+from app.workers.handlers.rc3_visual_qa_check import _call_fields, check_route, escalation_route
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -38,7 +39,7 @@ def enabled() -> bool:
 
 def stamp() -> dict[str, Any]:
     """What a calibration must have measured to let a fact kind act: this check's model and prompt version."""
-    return {"model": settings.rc3_visual_qa_model, "promptId": ACTIVE_RC4_VISUAL_FACTS_PROMPT.id,
+    return {"model": check_route().model, "promptId": ACTIVE_RC4_VISUAL_FACTS_PROMPT.id,
             "promptVersion": ACTIVE_RC4_VISUAL_FACTS_PROMPT.version}
 
 
@@ -81,10 +82,22 @@ def reference_pictures(contract: dict[str, Any], references: list[dict[str, Any]
     return out
 
 
+def _route_of(model: str) -> Route:
+    """The route whose model ``model`` is (12-17: ``check_route`` = task visual_qa, ``escalation_route`` =
+    visual_qa_critical); a model of neither is asked on Gemini, as before."""
+    for route in (check_route(), escalation_route()):
+        if route is not None and route.model == model:
+            return route
+    return Route("visual_qa", "gemini", model, None, None)
+
+
 async def _ask(recorder: Any, model: str, items: list[dict[str, Any]], labels: list[str],
                media: list[tuple[bytes, str]], file_name: str) -> dict[str, Any]:
+    """One call on ``model``'s route (``_route_of``)."""
+    route = _route_of(model)
     return await call_stage(
-        recorder, provider=get_llm_provider("gemini"), provider_id="gemini", model=model,
+        recorder, provider=get_llm_provider(route.provider), provider_id=route.provider, model=route.model,
+        task=route.task,
         api_key=settings.gemini_api_key or "", template=ACTIVE_RC4_VISUAL_FACTS_PROMPT, stage="rc4_visual_facts",
         schema_name="visual_facts", file_name=file_name, payload=vf.payload(items, labels),
         schema=vf.reply_schema(), validator=vf.reply_errors, media=media)
@@ -96,9 +109,10 @@ async def _escalate(recorder: Any, verdict: dict[str, Any], items: list[dict[str
     allowed set or the count): it then moves to ``unverified`` (``overruledBy``). One it confirms, or answers unsure,
     off its options or not at all, stands (review 1: an escalation that cannot see is never a pass). Changes
     ``verdict`` in place. An error keeps the findings (fail closed)."""
-    model = settings.rc3_visual_qa_escalation_model
+    second = escalation_route()
+    model = second.model if second is not None else None
     hard = [f for f in verdict["findings"] if f.get("severity") == rc3_visual_qa.HARD]
-    if not hard or not model or model == settings.rc3_visual_qa_model:
+    if not hard or not model or model == check_route().model:
         return None
     ids = {f["id"] for f in hard}
     asked = [it for it in items if it["id"] in ids]
@@ -128,7 +142,8 @@ async def _escalate(recorder: Any, verdict: dict[str, Any], items: list[dict[str
 async def _queue_redraw(job: Any, ids: tuple, corrections: list[str]) -> str:
     """The automatic redraw, with the corrections on its job: a full draw through the same contract."""
     from app.models.job import Rc3FrameJobSubmitRequest
-    from app.services.firestore import get_job_queue_service
+    from app.services import rc3_keyframe_start as keyframes
+    from app.services.firestore import get_job_queue_service, get_rc3_run_service
     from app.workers.handlers.rc3_frame_generation import enqueue_frame
 
     project_id, run_id, direction_id, storyboard_id, shot_id = ids
@@ -136,10 +151,27 @@ async def _queue_redraw(job: Any, ids: tuple, corrections: list[str]) -> str:
         project_id=project_id, run_id=run_id, direction_id=direction_id, storyboard_id=storyboard_id,
         shot_id=shot_id, chain=bool(getattr(job, "rc3_chain", False)),
         redraw_following=bool(getattr(job, "rc3_chain_redraw", False)))
-    next_job = await get_job_queue_service().create_rc3_frame_job(
+    queue = get_job_queue_service()
+    next_job = await queue.create_rc3_frame_job(
         request, job.user_id, auto_redraw={"of": job.id, "corrections": corrections})
-    await enqueue_frame(next_job.id)
+    # Not queued: the frame shows its picture again, and the caller leaves it to the owner.
+    error = await keyframes.enqueue_or_end(queue, get_rc3_run_service(), ids[:4], shot_id, next_job.id, enqueue_frame)
+    if error is not None:
+        raise error
     return str(next_job.id)
+
+
+async def instruction_texts(runs: Any, ids: tuple) -> dict[str, str | None]:
+    """12-18: what the keyframe just checked was told, from its frame (written before the check): the Direction's
+    staging block, the storyboard's shot prompt and the whole sent prompt. {} when unreadable (fail open: the picture
+    is then every finding's likely source)."""
+    try:
+        frame = await runs.get_frame(*ids) or {}
+    except Exception:  # noqa: BLE001
+        logger.warning("[RC4-VF] could not read the frame's instructions for the likely source", exc_info=True)
+        return {}
+    return {"direction": frame.get("stagingBlock"), "storyboard": frame.get("imagePrompt"),
+            "prompt": frame.get("sentPrompt")}
 
 
 async def write_current(runs: Any, ids: tuple, image_key: str, write_frame: Any, fields: dict[str, Any]) -> bool:
@@ -163,6 +195,7 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
     shot_id = ids[-1]
     attempt = vf.attempt_of(before, bool(getattr(job, "rc3_auto_redraw_of", None)))
     max_redraws = int(settings.rc4_visual_facts_max_redraws)
+    story = bool(settings.rc4_qa_story_severity_enabled)  # 12-18: story severity, apart from the picture
     base = {**stamp(), "checkedAt": datetime.now(UTC).isoformat()}
     items: list[dict[str, Any]] = []
 
@@ -172,7 +205,7 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         return await write_current(runs, ids, image_key, write_frame, {"visualFacts": vf.record(
             contract=contract, image_key=image_key, job_id=job.id, attempt=attempt, items=items, answers=answers,
             verdict=verdict, status=status, error=error, acting=acting or set(), max_redraws=max_redraws, stamp=base,
-            calls=calls_fields, escalation=escalation, redraw_job=redraw_job)})
+            calls=calls_fields, escalation=escalation, redraw_job=redraw_job, story=story)})
 
     try:
         items = vf.checklist(contract)
@@ -184,7 +217,8 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         if size > rc3_visual_qa.MAX_INLINE_BYTES:
             await write(vf.UNCHECKED, error=f"too large to check inline ({size // (1024 * 1024)} MB)")
             return False
-        if not settings.gemini_api_key:
+        route = check_route()
+        if route.provider == "gemini" and not settings.gemini_api_key:
             await write(vf.UNCHECKED, error="no Gemini API key configured")
             return False
         calls: list[dict[str, Any]] = []
@@ -199,7 +233,7 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         media = [*((b, rc3_visual_qa.image_mime(b)) for _, b in pictures),
                  (image_bytes, rc3_visual_qa.image_mime(image_bytes))]
         file_name = f"visual_facts_{shot_id}_{job.id}.json"
-        model = settings.rc3_visual_qa_model
+        model = route.model
         try:
             reply = await _ask(recorder, model, items, labels, media, file_name)
         except Exception as exc:  # noqa: BLE001 - the check could not run: unchecked, never a pass
@@ -210,10 +244,12 @@ async def check_frame(*, runs: Any, job: Any, ids: tuple, contract: dict[str, An
         verdict = vf.judge(items, reply)
         calls_fields = _call_fields(calls, model)
         escalation = await _escalate(recorder, verdict, items, labels, media, file_name, calls)
+        if story:
+            vf.grade(items, verdict, texts=await instruction_texts(runs, ids), references=labels)
         acting = await acting_kinds(runs)
         answered = verdict["passed"] + len(verdict["findings"])
         status = vf.decide(verdict["findings"], error=None, acting=acting, attempt=attempt, max_redraws=max_redraws,
-                           answered=answered, unverified=verdict["unverified"])
+                           answered=answered, unverified=verdict["unverified"], story=story)
         done = dict(error="the check verified no question (every answer unsure or missing)" if not answered
                     else None, answers=reply.get("answers") or [], verdict=verdict, acting=acting,
                     calls_fields=calls_fields, escalation=escalation)

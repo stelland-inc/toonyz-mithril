@@ -24,6 +24,9 @@ The checks (register S5-1..S5-4):
   occlusion, never a failure.
 - ``fact_leaf`` (S5-4): an archway drawn with a door leaf.
 - ``fact_finish`` (S5-4): a structural wall finish (tiles, wood panels, brick, stone) no approved wall finish names.
+- ``fact_beyond_hidden`` / ``fact_door_ahead`` (story-world audit, 2026-12-17): through an open doorway in view, a key
+  thing of the far room that the walls beside the doorway hide from this camera (``facts.beyond``), or a door straight
+  ahead where that room's far wall has none (a side wall's door drawn face on: "a door inside the door").
 
 S5-5: ``decide`` turns a verdict into the frame's status. A redraw is a full draw compiled through the same contract
 (the facts never change) and is checked against every question again; after ``max_redraws`` automatic redraws, or for a
@@ -51,7 +54,11 @@ HAIR_LENGTH = "fact_hair_length"
 OPENINGS = "fact_openings"
 LEAF = "fact_leaf"
 FINISH = "fact_finish"
-KINDS = (DOOR_SWING, DOOR_HINGE, ANGLE, HAIR_COLOUR, HAIR_LENGTH, OPENINGS, LEAF, FINISH)
+# Story-world audit (2026-12-17): the room behind an open doorway is the one the record puts there, from every camera
+BEYOND_HIDDEN = "fact_beyond_hidden"  # a thing of the far room the walls hide from this camera is drawn through the door
+DOOR_AHEAD = "fact_door_ahead"  # a door is drawn straight ahead through the doorway where the far wall has none
+KINDS = (DOOR_SWING, DOOR_HINGE, ANGLE, HAIR_COLOUR, HAIR_LENGTH, OPENINGS, LEAF, FINISH, BEYOND_HIDDEN, DOOR_AHEAD)
+BEYOND_ASKED = 2  # hidden things asked about per doorway, largest first
 
 # The frame's ``visualFacts.status``
 PASSED = "passed"
@@ -134,38 +141,27 @@ def _words(text: Any) -> tuple[str, set[str]]:
     return low, set(re.findall(r"[a-z]+", low))
 
 
-_HANGUL = "가-힣"
-# What may follow a one-syllable Korean mark that starts a word: a head noun it forms a compound with (돌벽, 돌담,
-# 긴머리, 흰색), then particles (돌로, 돌벽으로, 돌이다), and nothing else.
-_HEADS = ("머리카락", "머릿결", "머리", "바닥", "색", "빛", "벽", "담")
-_PARTICLES = ("입니다", "으로", "에서", "처럼", "이나", "이랑", "까지", "이고", "이며", "이다", "이", "가", "을", "를", "은",
-              "는", "의", "도", "만", "로", "과", "와", "에", "나", "랑", "뿐", "인")
-_ONLY_PARTICLES = rf"(?:{'|'.join(_PARTICLES)})*(?![{_HANGUL}])"
-# One-syllable nouns that also end compounds (조약돌, 주춧돌, 맷돌: stone). The other one-syllable marks are adjective
-# forms (긴, 흰), which only start a word: after another syllable they are a verb's (생긴, 숨긴).
-_ENDS_COMPOUNDS = ("돌",)
+# The L5 boundary rule lives in ``korean_marks`` (no app imports), under its old names here.
+from app.core.korean_marks import (  # noqa: E402,F401  (old names; tests read them)
+    ENDS_COMPOUNDS as _ENDS_COMPOUNDS,
+)
+from app.core.korean_marks import (
+    HANGUL as _HANGUL,
+)
+from app.core.korean_marks import (
+    HEADS as _HEADS,
+)
+from app.core.korean_marks import (
+    ONLY_PARTICLES as _ONLY_PARTICLES,
+)
+from app.core.korean_marks import (
+    PARTICLES as _PARTICLES,
+)
+from app.core.korean_marks import korean_pattern as _korean_pattern  # noqa: E402
+
 # Ordinary words that hold a mark and mean something else, masked before any mark is looked for; they name no family
 # (스타일, style, holds 타일; 소용돌이, a whirl, and 돌돌, rolled, end in 돌).
 _NOT_MARKS = ("소용돌이", "스타일", "돌돌")
-
-
-def _korean_pattern(mark: str) -> re.Pattern[str]:
-    """Where a Korean mark counts, by the L5 rule (coordinator, 2026-12-16):
-
-    - a mark of two or more syllables counts anywhere in a word, so compounds and intensifiers keep their family
-      (적벽돌, 노출콘크리트, 진갈색, 새까만, 갈색머리), except a mark that starts with 은, an adjective's ending: it counts
-      only at the start of a word (not 은색 in 짙은색, or in 붉은색, red);
-    - a one-syllable mark hides inside many ordinary words (돌 in 돌출, 긴 in 생긴, 흰 in 흰자), so it counts only as a
-      word's start, followed by nothing, a head noun (``_HEADS``) or particles (돌, 돌이, 돌을, 돌로, 돌벽, 돌벽으로,
-      긴머리, 흰색; not 돌출, 돌아, 돌이켜, 긴장);
-    - or, for a noun of ``_ENDS_COMPOUNDS``, after another syllable, with the same tail (조약돌, 주춧돌로, 조약돌벽)."""
-    if len(mark) > 1:
-        return re.compile((rf"(?<![{_HANGUL}])" if mark.startswith("은") else "") + re.escape(mark))
-    tail = rf"(?=(?:{'|'.join(_HEADS)})?{_ONLY_PARTICLES})"
-    pattern = rf"(?<![{_HANGUL}]){re.escape(mark)}{tail}"
-    if mark in _ENDS_COMPOUNDS:
-        pattern += rf"|(?<=[{_HANGUL}]){re.escape(mark)}{tail}"
-    return re.compile(pattern)
 
 
 def _marks(text: Any, table: dict[str, tuple[str, ...]]) -> set[str]:
@@ -296,6 +292,41 @@ def _angle_item(facts: dict[str, Any], qa: dict[str, Any]) -> dict[str, Any]:
                  "looking_up: from below.", ANGLE_OPTIONS, allowed, fix, pitch=round(-down, 1))
 
 
+# The label's own noun is the door: "the bathroom door", "a door to the roof", never "the intercom by the front door",
+# "a wardrobe with sliding doors" or a door of a piece of furniture. One counted wrongly lets an invented door pass.
+# "inside" right before "door" names the door ("the inside door"), never where it is (mutation triage, 2026-12-17).
+_HEAD_ENDS = re.compile(r"[,;:(/]|(?<![-\w])(?:by|with|near|beside|next\s+to|at|on|of|for|to|into|in|inside(?!\s+doors?\b)|"
+                        r"behind|above|below|under|opposite|that|which|from|leading)\b", re.I)
+_NOTES = re.compile(r"[(\[][^()\[\]]*[)\]]")
+# The label's parts: a place may come before the door ("entrance: front door"), its state or number after ("Door 2").
+_PLACE_THEN_THING = re.compile(r":|\s[-–—]\s")
+_DOOR_HEAD = re.compile(r"\bdoors?(?:\s+(?:lea(?:f|ves)|panels?|unit|no\.?\s*\d+|\d+\w?|[A-Z]))?$", re.I)
+_NOT_A_ROOM_DOOR = re.compile(r"\b(?:fridge|refrigerator|freezer|oven|microwave|washer|washing\s+machine|dishwasher|car|"
+                              r"locker|cabinet|cupboard|wardrobe|dresser|drawer|shelf|safe|stove|bookcase|stand)\s+doors?\b|"
+                              r"(?:냉장고|냉동고|오븐|전자레인지|세탁기|옷장|장롱|찬장|캐비닛|신발장|서랍장|싱크대|책장|자동차|차)\s*문$", re.I)
+_DOOR_KO = re.compile(r"(?:^|\s|현관|방|욕실|화장실|옆|뒷|앞|대|중|쪽|철|유리|나무|출입|미닫이|여닫이|비상|베란다|정|자동|방화)문$")
+
+
+def is_door(label: Any, object_id: Any) -> bool:
+    """An approved object that is a door, by its label (English, or Korean: "욕실 문", "현관문"; 창문 is a window) or its
+    ID's words."""
+    label = " ".join(_NOTES.sub(" ", str(label or "")).split())
+    heads = [next((p for p in _HEAD_ENDS.split(part) if p.strip()), "").strip(" .") for part in _PLACE_THEN_THING.split(label)]
+    if re.search(r"\bdoors?\b", label, re.I) or any(_DOOR_KO.search(h) for h in heads):  # the label says it; an ID only
+        return any(bool(_DOOR_HEAD.search(h) or _DOOR_KO.search(h)) and not _NOT_A_ROOM_DOOR.search(h) for h in heads)
+    words = str(object_id or "").rsplit(".", 1)[-1].replace("_", " ").strip()  # ... where it does not
+    return not _NOT_A_ROOM_DOOR.search(words) and bool(re.search(r"(?:^doors?\b(?!\s*(?:mat|handle|knob|"
+                                                                  r"bell|lock|stop|step))|\bdoors?(?:\s+\d+)?$)", words, re.I))
+
+
+_WINDOW_KO = re.compile(r"(?:창문|유리창|통창|전창|(?:^|\s|큰|작은|긴)창)$")
+
+
+def is_window(label: Any, object_id: Any) -> bool:
+    """An approved object that is a window, by its label (English, or Korean: "큰 창문") or its ID's words."""
+    return "window" in f"{label or ''} {object_id or ''}".lower() or bool(_WINDOW_KO.search(str(label or "").strip()))
+
+
 def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The hard questions of one keyframe, numbered, from its ``renderContract`` (``facts`` and ``qa``) alone; empty
     without a contract or without its basis (the check is then ``unchecked``)."""
@@ -353,8 +384,12 @@ def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
             k = str(kinds[str(it["id"])].get("kind") or "")
             counts["doors" if k == "door" else "windows" if k == "window" else "archways"] += 1
             named.append(str(it.get("label") or it["id"]))
-        elif it.get("kind") == "object" and "window" in f"{it.get('label') or ''} {it.get('id') or ''}".lower():
+        elif it.get("kind") == "object" and is_window(it.get("label"), it.get("id")):
             counts["windows"] += 1
+            named.append(str(it.get("label") or it["id"]))
+        elif it.get("kind") == "object" and not it.get("doorOf") and is_door(it.get("label"), it.get("id")):
+            # a door that leads nowhere here (the neighbour's, a bathroom's) is an object of the layout, and drawn
+            counts["doors"] += 1
             named.append(str(it.get("label") or it["id"]))
     listed = ", ".join(f"the {n}" for n in named) if named else "no door, window or archway"
     items.append(_item(OPENINGS, "room", "Count what is drawn in the checked picture, including anything partly in "
@@ -368,6 +403,29 @@ def checklist(contract: dict[str, Any] | None) -> list[dict[str, Any]]:
         label = str(o.get("label") or "archway")
         items.append(_item(LEAF, str(o.get("openingId")), f"Look at the {label}. Is there a door leaf (a door panel) "
                            "in it?", YES_NO, {"no"}, f"the {label} is an open archway with no door leaf in it"))
+    # Story-world audit: what of the far room shows through each open doorway in view, from the snapshot alone
+    for b in facts.get("beyond") or []:
+        opening = str(b.get("openingId"))
+        if areas.get(opening, 0.0) < MIN_AREA:
+            continue
+        label, room = str(b.get("label") or "doorway"), str(b.get("roomLabel") or "room")
+        shown = [t for t in b.get("seen") or [] if isinstance(t, dict)]
+        seen_words = ", ".join(f"the {t.get('label')}" + (f" on its {t['wall']}-hand wall" if t.get("wall") in
+                                                          ("left", "right") else " on its far wall" if t.get("wall")
+                                                          == "far" else "") for t in shown)
+        fix = (f"through the {label} this camera sees only {seen_words + ' and ' if seen_words else ''}bare walls and "
+               f"floor of the {room}")
+        for thing in (b.get("hidden") or [])[:BEYOND_ASKED]:
+            items.append(_item(BEYOND_HIDDEN, opening, f"Look through the open {label} into the {room}. Can you see "
+                               f"the {thing} through it?", YES_NO, {"no"},
+                               f"{fix}; the {thing} is hidden by the walls beside the doorway: leave it out"))
+        if not any(t.get("wall") == "far" and (t.get("door") is True or is_door(t.get("label"), t.get("id")))
+                   for t in shown):
+            items.append(_item(DOOR_AHEAD, opening, f"Look through the open {label}. Is there another door straight "
+                               "ahead on the far side, facing the camera (not a door on a side wall seen from its "
+                               "edge)?", YES_NO, {"no"},
+                               f"{fix}; there is no door straight ahead: a door on a side wall shows only as a narrow "
+                               "sliver"))
     approved = set(qa.get("finishes") or [])
     allowed = set(FINISH_OPTIONS) - {UNSURE} - (set(STRUCTURAL) - approved)
     finish = ", ".join(sorted(approved)).replace("_", " ")
@@ -463,20 +521,134 @@ def unconfirmed(unverified: list[dict[str, Any]] | None) -> list[dict[str, Any]]
     return [u for u in unverified or [] if u.get("kind") in MUST_VERIFY and not u.get("overruledBy")]
 
 
+# --- 12-18: story severity (``rc4_qa_story_severity_enabled``) -------------------------------------------------------
+
+# Fact kinds → (dimension, impact); ``impact_of`` refines the opening count by what was invented.
+KIND_IMPACT: dict[str, tuple[str, str]] = {
+    DOOR_SWING: (vq.STORY, vq.CRITICAL),  # an approved architectural fact: the leaf swings the other way
+    DOOR_HINGE: (vq.STORY, vq.CRITICAL),  # an approved architectural fact: hinged on the other edge
+    HAIR_COLOUR: (vq.STORY, vq.CRITICAL),  # who the person is
+    HAIR_LENGTH: (vq.STORY, vq.CRITICAL),
+    OPENINGS: (vq.STORY, vq.CRITICAL),  # an invented door: the wrong place (a window or archway alone: major)
+    LEAF: (vq.STORY, vq.MAJOR),  # an archway drawn as a door
+    DOOR_AHEAD: (vq.STORY, vq.MAJOR),  # a door drawn straight ahead through the doorway ("a door inside the door")
+    FINISH: (vq.STORY, vq.MINOR),  # the walls' finish: background
+    BEYOND_HIDDEN: (vq.STORY, vq.MINOR),  # a far-room thing seen through the doorway: non-essential placement
+    ANGLE: (vq.PICTURE, vq.MAJOR),  # the camera's vertical angle: composition, not the story
+}
+
+
+def impact_of(finding: dict[str, Any]) -> tuple[str, str]:
+    """``(dimension, impact)`` of a fact finding: ``KIND_IMPACT``, with the opening count critical only when a door was
+    invented (``over`` names doors), else major."""
+    kind = str(finding.get("kind") or "")
+    if kind == OPENINGS and finding.get("over") and "doors" not in finding["over"]:
+        return vq.STORY, vq.MAJOR
+    return KIND_IMPACT.get(kind, vq.UNKNOWN_IMPACT)
+
+
+_SWING_WORDS = {"toward_camera": ("toward the camera", "towards the camera", "near side"),
+                "away_from_camera": ("away from the camera", "far side")}
+
+
+_HAIR_OF = re.compile(r"\b(?:is|colour is) (?P<who>.+?)'s hair\b")
+
+
+def _who(item: dict[str, Any]) -> str:
+    """The person a hair question is about, from its own words ("What colour is Mira's hair …")."""
+    m = _HAIR_OF.search(str(item.get("question") or ""))
+    return m.group("who").strip() if m else ""
+
+
+def _contradicts(item: dict[str, Any], text: str | None) -> bool:
+    """The instruction already says the opposite of the planned answer, sentence by sentence: a door leaf said to open
+    the other way or hinged on the other edge, or another hair colour or length for the person."""
+    if not text:
+        return False
+    sentences = vq._sentences(text)
+    expect = list(item.get("expect") or [])
+    kind = item.get("kind")
+    if kind == DOOR_SWING and len(expect) == 1:
+        wrong = _SWING_WORDS["away_from_camera" if expect[0] == "toward_camera" else "toward_camera"]
+        right = _SWING_WORDS[expect[0]]
+        return any(vq._has(s, ("door", "leaf")) and vq._has(s, wrong) and not vq._has(s, right) for s in sentences)
+    if kind == DOOR_HINGE and len(expect) == 1:
+        other = "right" if expect[0] == "left" else "left"
+        return any(vq._has(s, ("hinge", "hinged")) and vq._has(s, (other,)) and not vq._has(s, (expect[0],))
+                   for s in sentences)
+    if kind in (HAIR_COLOUR, HAIR_LENGTH):
+        who = _who(item)
+        table = vq._HAIR_COLOURS if kind == HAIR_COLOUR else _LENGTHS
+        for s in sentences:
+            if who and who.lower() in s.lower() and "hair" in s.lower():
+                got = _marks(s, table)
+                if got and not got & set(expect):
+                    return True
+    return False
+
+
+def grade(items: list[dict[str, Any]], verdict: dict[str, Any], *, texts: dict[str, str | None] | None = None,
+          references: list[str] | None = None) -> dict[str, Any]:
+    """12-18: each finding gets ``impact`` and ``dimension`` and, when critical or major, ``likelySource`` (the same
+    rules as ``rc3_visual_qa.likely_source``: a hair question about a person no reference picture was sent for is
+    ``reference_delivery``; the staging, the storyboard prompt or the sent prompt already saying the opposite is
+    ``direction``, ``storyboard`` or ``prompt``; else ``image``). A critical question left unverified is marked
+    ``unverified``. Changes ``verdict`` in place and returns it."""
+    texts = texts or {}
+    by_id = {it["id"]: it for it in items}
+    for f in verdict["findings"]:
+        item = by_id.get(f["id"]) or {}
+        f["dimension"], f["impact"] = impact_of(f)
+        if f["impact"] not in (vq.CRITICAL, vq.MAJOR):
+            continue
+        source = vq.SOURCE_IMAGE
+        who = _who(item)
+        if references is not None and f.get("kind") in (HAIR_COLOUR, HAIR_LENGTH) and who and not any(
+                str(label).lower().startswith(who.lower()) for label in references):
+            source = vq.SOURCE_REFERENCE
+        else:
+            for name in (vq.SOURCE_DIRECTION, vq.SOURCE_STORYBOARD, vq.SOURCE_PROMPT):
+                if _contradicts(item, texts.get(name)):
+                    source = name
+                    break
+        f["likelySource"] = source
+    for u in verdict["unverified"]:
+        dimension, impact = impact_of(u)
+        u["dimension"], u["impact"] = dimension, impact
+        if dimension == vq.STORY and impact == vq.CRITICAL and not u.get("overruledBy"):
+            u["unverified"] = True
+    return verdict
+
+
+def story_summary(verdict: dict[str, Any]) -> dict[str, Any]:
+    """The frame's story verdict apart from the picture (``rc3_visual_qa.story_summary``), over the findings and the
+    critical questions left unverified."""
+    return vq.story_summary([*verdict["findings"], *(
+        {**u, "unsure": True} for u in verdict["unverified"] if u.get("unverified"))])
+
+
 def decide(findings: list[dict[str, Any]], *, error: str | None, acting: set[str], attempt: int,
-           max_redraws: int, answered: int | None = None, unverified: list[dict[str, Any]] | None = None) -> str:
+           max_redraws: int, answered: int | None = None, unverified: list[dict[str, Any]] | None = None,
+           story: bool = False) -> str:
     """S5-5: the frame's status. An error, or a reply that verified no question at all (``answered`` 0: every answer
     unsure, missing or off the options), is ``unchecked``: never a pass. A hard finding redraws when one of the failed
     kinds is calibrated to act (``acting``) and fewer than ``max_redraws`` automatic redraws were drawn (``attempt``:
     this draw's number among them, 0 for a draw the owner asked for); otherwise the owner decides. With no hard
     finding, a ``MUST_VERIFY`` question left unverified also waits for the owner (review 2: never a silent pass; no
-    redraw, nothing failed); other unverified questions stay listed."""
+    redraw, nothing failed); other unverified questions stay listed.
+
+    ``story`` (12-18, ``grade`` run first): a critical question left unverified (``unverified``) waits for the owner
+    too, and only a finding whose ``likelySource`` is the picture may redraw: when the instruction itself already says
+    the wrong thing, the same draw would fail again, so the owner decides."""
     if error or answered == 0:
         return UNCHECKED
     hard = [f for f in findings if f.get("severity") == vq.HARD]
     if not hard:
-        return OWNER_REVIEW if unconfirmed(unverified) else PASSED
-    if attempt < max(0, int(max_redraws)) and any(f.get("kind") in acting for f in hard):
+        open_ = unconfirmed(unverified) or (story and any(u.get("unverified") for u in unverified or []))
+        return OWNER_REVIEW if open_ else PASSED
+    redrawable = [f for f in hard if f.get("kind") in acting
+                  and not (story and f.get("likelySource") in vq.UPSTREAM_SOURCES)]
+    if attempt < max(0, int(max_redraws)) and redrawable:
         return REDRAW
     return OWNER_REVIEW
 
@@ -504,9 +676,12 @@ def attempt_of(before: dict[str, Any] | None, automatic: bool) -> int:
 def record(*, contract: dict[str, Any] | None, image_key: str, job_id: str, attempt: int, items: list[dict[str, Any]],
            answers: list[dict[str, Any]] | None, verdict: dict[str, Any] | None, status: str, error: str | None,
            acting: set[str], max_redraws: int, stamp: dict[str, Any], calls: dict[str, Any] | None = None,
-           escalation: dict[str, Any] | None = None, redraw_job: str | None = None) -> dict[str, Any]:
-    """The frame's ``visualFacts``: every key written (a merge never keeps another draw's)."""
+           escalation: dict[str, Any] | None = None, redraw_job: str | None = None,
+           story: bool = False) -> dict[str, Any]:
+    """The frame's ``visualFacts``: every key written (a merge never keeps another draw's). ``story`` (12-18): also
+    ``storySeverity``, ``storyReview``, ``storyUnverified`` and ``pictureNotes`` (``story_summary``)."""
     verdict = verdict or {"findings": [], "unverified": [], "asked": len(items), "passed": 0}
+    summary = ({} if not story else vq.not_checked_summary() if status == UNCHECKED else story_summary(verdict))
     return {
         "schema": SCHEMA, "imageKey": image_key, "jobId": job_id, "attempt": attempt,
         "contractId": (contract or {}).get("contractId"), "factsDigest": (contract or {}).get("factsDigest"),
@@ -515,7 +690,7 @@ def record(*, contract: dict[str, Any] | None, image_key: str, job_id: str, atte
         "passed": verdict["passed"], "acting": sorted(acting), "maxRedraws": max_redraws,
         "corrections": corrections(verdict["findings"]), "redrawJob": redraw_job, "escalation": escalation,
         "ownerAccepted": None, **{k: stamp.get(k) for k in ("model", "promptId", "promptVersion", "checkedAt")},
-        **(calls or {"callKey": None, "costUsd": None}),
+        **(calls or {"callKey": None, "costUsd": None}), **summary,
     }
 
 

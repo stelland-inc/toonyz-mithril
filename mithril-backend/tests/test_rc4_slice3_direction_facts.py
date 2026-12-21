@@ -499,15 +499,90 @@ def test_only_the_switched_route_writes_a_stand_and_none_reads_as_before(registe
     ({"entry_state": "Wide-eyed, Mina stands up.", "purpose": "In the wake of the crash."}, False),
     ({"entry_state": "Mina, who woke an hour ago, is awake."}, False),
     ({"entry_state": "눈을 크게 뜬 미나.", "purpose": "그 말에 눈이 번쩍 뜨인다."}, False),
+    # The idiom in its polite and other forms is a realisation, never a waking (run 2026-12-16, S02_SH02).
+    ({"entry_state": "침대 위에서 넋이 나간 표정으로 굳어 있던 나린의 눈이 번쩍 뜨입니다."}, False),
+    ({"entry_state": "그 말에 미나의 눈이 번쩍 뜨여 고개를 든다."}, False),
+    ({"entry_state": "눈이 번쩍 뜨일 만큼 놀란 미나."}, False),
 ])
 def test_the_first_moment_reads_the_whole_start_and_only_a_real_waking(fields, held):
     assert bool(dfacts.first_moment(_shot(**fields), "S1")) is held
+
+
+@pytest.mark.parametrize("text", ["침대에 누운 미나가 눈을 번쩍 뜬다.", "누워 있던 미나의 눈이 번쩍 뜨고 숨을 몰아쉰다.",
+                                  "잠든 미나가 눈을 번쩍 떴다."])
+def test_a_waking_written_after_the_idiom_fix_still_holds(text):
+    """The idiom's forms are left out, never the waking itself: an eyes-open start still holds."""
+    assert bool(dfacts.first_moment(_shot(entry_state=text), "S1")) is True
 
 
 def test_a_waking_shot_s_keyframe_request_says_the_instant_before():
     line = dfacts.start_line(_shot(entry_state="침대에 누운 미나.", acting=[{"instruction": "잠에서 깬다."}]))
     assert line.startswith("FIRST MOMENT:") and "asleep, eyes closed" in line and "do not draw them awake" in line
     assert dfacts.start_line(_shot(entry_state="Mina reads at the desk.")) is None
+
+
+@pytest.mark.parametrize("text", [
+    # Independent review 2026-12-17, H-2: the same waking in the 합니다 and 해요 styles, and with how the eyes open
+    "잠든 미나가 눈을 번쩍 뜹니다", "미나가 눈을 뜹니다.", "미나가 눈을 떠요.", "미나가 눈을 떴습니다.", "미나가 눈을 떴어요.",
+    "미나가 눈을 떠 천장을 본다.", "미나가 눈을 떠서 천장을 본다.", "미나가 눈을 뜨자 천장이 보인다.", "미나가 눈을 천천히 뜬다.",
+    "미나의 눈이 스르르 떠진다.", "미나의 눈이 번쩍 떠집니다.", "미나가 잠에서 깨어납니다.", "미나가 깨어났다.", "미나가 깨어납니다.",
+    "미나가 잠에서 깹니다.", "침대에서 막 눈을 뜬 미나",
+])
+def test_a_waking_is_read_in_every_speech_style(text):
+    shot = _shot(entry_state="침대에 누운 미나.", acting=[{"instruction": text}])
+    assert "the person who wakes is asleep" in (dfacts.start_line(shot) or "")  # the act is read on its own (``doing``)
+    late = {"start_state": "Mina sits up, her eyes wide open."}
+    assert [f["change"] for f in dfacts.first_moment(shot, "S1", frame=late)] == ["waking"]
+
+
+@pytest.mark.parametrize("text", ["미나가 눈을 뜹니다.", "미나의 눈이 번쩍 떠집니다.", "미나가 깨어났습니다.", "눈을 천천히 뜬 미나.",
+                                  "미나가 잠에서 깹니다."])
+def test_a_start_that_shows_the_waking_s_result_is_read_in_every_speech_style(text):
+    shot = _shot(entry_state=text, acting=[{"instruction": "미나가 잠에서 깬다."}])  # the act from elsewhere: ``result`` alone
+    assert bool(dfacts.first_moment(shot, "S1")) is True
+
+
+@pytest.mark.parametrize("text", [
+    "그 말에 눈이 번쩍 뜨입니다.", "눈이 번쩍 뜨인다.", "눈이 번쩍 뜨였다.", "눈이 번쩍 뜨임을 느낀다.",  # the idiom
+    "상태창이 번쩍 뜬다.", "조명이 번쩍 떴다.", "귀가 번쩍 떴다.",  # M-4: not an eye
+    "미나가 눈을 보고 떠난다.", "미나가 눈을 뜨지 못한다.", "미나가 눈을 감았다 뜬다.", "미나가 눈을 크게 뜬다.",  # no waking
+    "미나가 첫눈을 떠올린다.", "눈을 뜬 채 누운 미나.",
+])
+def test_what_is_no_waking_says_no_first_moment(text):
+    """Each is read by the act's pattern alone: the start's result words are in the entry state (review M-5)."""
+    shot = _shot(entry_state="눈을 크게 뜬 미나.", purpose=text)
+    assert dfacts.start_line(shot) is None
+    assert dfacts.first_moment(shot, "S1") == []
+
+
+def test_the_idiom_at_the_start_of_a_waking_shot_is_not_its_result():
+    """Review M-5: the result's pattern alone (the act is read from the acting)."""
+    shot = _shot(entry_state="미나의 눈이 번쩍 뜨여 고개를 든다.", acting=[{"instruction": "미나가 잠에서 깬다."}])
+    assert dfacts.first_moment(shot, "S1") == []
+
+
+@pytest.mark.parametrize("text, waking", [
+    ("알람 소리에 미나의 눈이 번쩍 뜨입니다.", True), ("잠들어 있던 미나의 눈이 번쩍 뜨인다.", True),
+    ("악몽에서 벗어난 미나의 눈이 번쩍 뜨였다.", True), ("그 이름에 미나의 눈이 번쩍 뜨입니다.", False)])
+def test_the_idiom_beside_a_word_for_sleep_is_the_waking_itself(text, waking):
+    """Review M-3: "눈이 번쩍 뜨이다" is ambiguous; what wakes a sleeper in the same text settles it."""
+    shot = _shot(acting=[{"instruction": text}])
+    assert bool(dfacts.start_line(shot)) is waking
+    assert bool(dfacts.first_moment(shot, "S1", frame={"start_state": "Mina, her eyes wide open."})) is waking
+
+
+def test_the_idiom_s_cue_in_another_text_does_not_count():
+    shot = _shot(acting=[{"instruction": "그 말에 미나의 눈이 번쩍 뜨인다."}, {"instruction": "잠든 준을 본다."}])
+    assert dfacts.start_line(shot) is None
+
+
+@pytest.mark.parametrize("text", ["미나가 잠듭니다.", "미나가 잠이 듭니다.", "미나가 잠들었다.", "미나가 눈을 감습니다."])
+def test_falling_asleep_is_read_in_every_speech_style(text):
+    assert "the person who falls asleep is awake" in (dfacts.start_line(_shot(acting=[{"instruction": text}])) or "")
+
+
+def test_one_who_had_fallen_asleep_is_not_falling_asleep():
+    assert dfacts.start_line(_shot(acting=[{"instruction": "잠들었던 자리를 본다."}])) is None
 
 
 def test_a_genitive_name_is_no_material():

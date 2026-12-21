@@ -10,11 +10,11 @@ who acted comes from the session.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import AuthenticatedUser
 from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_project_and_series_access
@@ -29,6 +29,7 @@ from app.core import (
     story_state,
 )
 from app.core.series_link import match_checked_series
+from app.providers.image.openai import draw_provider_id
 from app.services.firestore import get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -423,13 +424,14 @@ def _closest_aspect(image: bytes) -> str:
 
 
 async def _book_state_sheet(user_id: str, project_id: str, cost: float) -> None:
-    """Book one image edit. Never fails the request: the sheet exists."""
+    """Book one image edit. Never fails the request: the sheet exists. 12-17: the caller's ``ledger_scope`` gives the
+    cost-ledger record its model and usage."""
     try:
         from app.services.credits import get_credits_service
 
         await get_credits_service().record_credit(
             user_id=user_id, project_id=project_id, job_id="", job_type=STATE_SHEET_JOB_TYPE,
-            provider_id="gemini", cost_usd=cost, update_job_doc=False,
+            provider_id=draw_provider_id(task="character_sheet_image"), cost_usd=cost, update_job_doc=False,
         )
     except Exception:
         logger.warning(f"[RC3-WORLD] could not book a state sheet for {project_id}", exc_info=True)
@@ -440,9 +442,11 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     """One paid Gemini image edit of the base sheet, saved as a draft for the PD."""
     from app.core.validators import validate_image_output
     from app.providers.image import gemini_image_provider
+    from app.providers.image.openai import draw_provider
     from app.providers.image.base import ImageGenerateRequest
     from app.services.credits import get_credit_cost
     from app.services.s3 import download_image, upload_image
+    from app.workers.completion_guard import upload_with_retry
 
     api_key = get_settings().gemini_api_key or ""
     if not api_key:
@@ -455,24 +459,29 @@ async def _draw_state_sheet(request: StateSheetRequest, user: Any, state: dict[s
     image_request = ImageGenerateRequest(
         prompt=prompt, edit_image=base, aspect_ratio=_closest_aspect(base), allow_fallback=False
     )
-    problem = gemini_image_provider.validate_request(image_request)
+    problem = draw_provider(gemini_image_provider, task="character_sheet_image").validate_request(image_request)
     if problem:
         raise _error(422, "invalid_request", problem)
-    cost = get_credit_cost("image", "gemini")
+    cost = get_credit_cost("image", draw_provider_id(task="character_sheet_image"))
     try:
-        image = await gemini_image_provider.generate_image(image_request, api_key)
+        image = await draw_provider(gemini_image_provider, task="character_sheet_image").generate_image(image_request, api_key)
     except Exception as exc:
         logger.warning(f"[RC3-WORLD] state sheet {sheet} failed", exc_info=True)
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
     from app.workers.handlers.rc3_calls import image_call
 
-    cost = image_call()["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
-    await _book_state_sheet(user.uid, request.project_id, cost)
+    call = image_call()
+    cost = call["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
+    from app.services import cost_ledger
+
+    with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, STATE_SHEET_JOB_TYPE,
+                                                "state_sheet_image", call, draw_task="character_sheet_image")):
+        await _book_state_sheet(user.uid, request.project_id, cost)
     validate_image_output(image)
     import uuid
 
     key = f"rc3/{request.project_id}/state-sheets/{sheet}/{uuid.uuid4().hex}.png"
-    url = await upload_image(image, key, "image/png")
+    url = await upload_with_retry(lambda: upload_image(image, key, "image/png"), job_id=key, what="the picture")
     fields = {
         "assetId": state["assetId"], "stateKey": state["stateKey"], "stateText": state["stateText"],
         "kind": kind, "baseImageRef": source["imageRef"], "imageRef": url, "imageKey": key, "prompt": prompt,
@@ -546,7 +555,7 @@ async def state_sheets(request: StateSheetRequest, user: AuthenticatedUser) -> d
                 if sheet else None
             ),
         })
-    return {"states": rows, "costUsd": get_credit_cost("image", "gemini")}
+    return {"states": rows, "costUsd": get_credit_cost("image", draw_provider_id(task="character_sheet_image"))}
 
 
 # --- W7 (intent rc3-abilities-have-no-shape): ability profiles ---------------------------------------
@@ -589,14 +598,31 @@ def _profile_fields(raw: dict[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def _image_ledger(
+    user_id: str, project_id: str, job_type: str, task: str, call: dict[str, Any] | None, *, draw_task: str
+) -> Any:
+    """12-17: the cost-ledger record of a picture this route drew (None without ``call``). ``draw_task`` is the routing
+    task the picture was drawn under, so the record names the provider that really drew it."""
+    if call is None:
+        return None
+    import uuid as _uuid
+
+    from app.services import cost_ledger
+    from app.workers.handlers.rc3_calls import image_ledger
+
+    return image_ledger(None, draw_provider_id(task=draw_task), task=task, call=call, ctx=cost_ledger.CostContext(
+        project_id=project_id, user_id=user_id, job_type=job_type, task=task, call_key=_uuid.uuid4().hex))
+
+
 async def _book_effect(user_id: str, project_id: str, cost: float) -> None:
-    """Book one effect image. Never fails the request: the image exists."""
+    """Book one effect image. Never fails the request: the image exists. 12-17: the caller's ``ledger_scope`` gives
+    the cost-ledger record its model and usage."""
     try:
         from app.services.credits import get_credits_service
 
         await get_credits_service().record_credit(
             user_id=user_id, project_id=project_id, job_id="", job_type=EFFECT_JOB_TYPE,
-            provider_id="gemini", cost_usd=cost, update_job_doc=False,
+            provider_id=draw_provider_id(task="prop_image"), cost_usd=cost, update_job_doc=False,
         )
     except Exception:
         logger.warning(f"[RC3-WORLD] could not book an ability effect for {project_id}", exc_info=True)
@@ -622,7 +648,7 @@ async def abilities(request: AbilityRequest, user: AuthenticatedUser) -> dict[st
     if request.action == "list":
         from app.services.credits import get_credit_cost
 
-        return {"profiles": await runs.list_abilities(request.project_id), "costUsd": get_credit_cost("image", "gemini")}
+        return {"profiles": await runs.list_abilities(request.project_id), "costUsd": get_credit_cost("image", draw_provider_id(task="prop_image"))}
     if request.action == "candidates":
         from app.workers.handlers.rc3_voices import load_masters
 
@@ -655,9 +681,11 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
 
     from app.core.validators import validate_image_output
     from app.providers.image import gemini_image_provider
+    from app.providers.image.openai import draw_provider
     from app.providers.image.base import ImageGenerateRequest
     from app.services.credits import get_credit_cost
     from app.services.s3 import upload_image
+    from app.workers.completion_guard import upload_with_retry
 
     look = str(profile.get("look") or "").strip()
     if not look:
@@ -668,22 +696,27 @@ async def _draw_effect(request: AbilityRequest, user: Any, profile: dict[str, An
     image_request = ImageGenerateRequest(
         prompt=story_abilities.effect_prompt(profile), aspect_ratio="16:9", allow_fallback=False
     )
-    problem = gemini_image_provider.validate_request(image_request)
+    problem = draw_provider(gemini_image_provider, task="prop_image").validate_request(image_request)
     if problem:
         raise _error(422, "invalid_request", problem)
-    cost = get_credit_cost("image", "gemini")
+    cost = get_credit_cost("image", draw_provider_id(task="prop_image"))
     try:
-        image = await gemini_image_provider.generate_image(image_request, api_key)
+        image = await draw_provider(gemini_image_provider, task="prop_image").generate_image(image_request, api_key)
     except Exception as exc:
         logger.warning(f"[RC3-WORLD] effect for {profile['abilityId']} failed", exc_info=True)
         raise _error(status.HTTP_502_BAD_GATEWAY, "provider_error", f"{type(exc).__name__}: {exc}"[:300])
     from app.workers.handlers.rc3_calls import image_call
 
-    cost = image_call()["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
-    await _book_effect(user.uid, request.project_id, cost)
+    call = image_call()
+    cost = call["costUsd"]  # Audit P2.2 (VIS-24): the model that drew it, at its price.
+    from app.services import cost_ledger
+
+    with cost_ledger.ledger_scope(_image_ledger(user.uid, request.project_id, EFFECT_JOB_TYPE, "effect_image", call,
+                                                    draw_task="prop_image")):
+        await _book_effect(user.uid, request.project_id, cost)
     validate_image_output(image)
     key = f"rc3/{request.project_id}/abilities/{profile['abilityId']}/{uuid.uuid4().hex}.png"
-    url = await upload_image(image, key, "image/png")
+    url = await upload_with_retry(lambda: upload_image(image, key, "image/png"), job_id=key, what="the picture")
     fields = {"effectImageRef": url, "effectImageKey": key, "effectLook": look,
               "effectDrawnBy": _editor(request, user), "effectCostUsd": cost}
     await get_rc3_run_service().set_ability(request.project_id, profile["abilityId"], fields)
@@ -822,11 +855,27 @@ async def identity_states(request: IdentityStateRequest, user: AuthenticatedUser
 _VIEW_ACTIONS = ("list", "draw", "describe", "remove")
 
 
+class ViewPose(BaseModel):
+    """Metres and degrees (clockwise from north) in the approved place record's own layout."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    x: float
+    y: float
+    yaw: float
+    z: float | None = None
+    hfov: float | None = None
+    pitch: float | None = None
+
+
 class BackgroundViewRequest(ProjectRequest):
     action: str
     background_id: str | None = None
     view_name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
     description: str | None = Field(default=None, max_length=600)
+    # The exact camera of the place's approved layout to draw from (rc3_posed_view); none: as before, words only.
+    pose: ViewPose | None = None
+    doors: dict[str, Literal["closed", "ajar", "open"]] | None = None
 
 
 def _require_zone_views() -> None:
@@ -860,7 +909,7 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
             "backgroundId": request.background_id,
             "mediumImageRef": (medium or {}).get("imageRef") or None,
             "views": rc3_zone_views.pd_views(background),
-            "costUsd": get_credit_cost("image", "gemini"),
+            "costUsd": get_credit_cost("image", draw_provider_id(task="location_image")),
         }
     if not request.view_name:
         raise _error(422, "missing_fields", "Give the view a name")
@@ -871,7 +920,8 @@ async def background_views(request: BackgroundViewRequest, user: AuthenticatedUs
             # #1057 stage 7 follow-up: a paid image draw is refused when the balance cannot cover it (#1053 gate).
             await enforce_spend(user.uid, "rc3_image_draw")
             return await views.draw_view(runs, request.project_id, request.background_id, request.view_name,
-                                         description, user.uid)
+                                         description, user.uid,
+                                         pose=request.pose.model_dump() if request.pose else None, doors=request.doors)
         return await views.change_view(runs, request.project_id, request.background_id, request.view_name,
                                        description if request.action == "describe" else None)
     except views.BackgroundViewError as refused:

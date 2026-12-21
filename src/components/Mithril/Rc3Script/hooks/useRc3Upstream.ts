@@ -24,6 +24,7 @@ import type {
   Rc3Run,
   Rc3Storyboard,
 } from '../../services/firestore/types';
+import type { ReadState } from '../../services/firestore/liveList';
 import type { Rc3Selection } from '../../hooks/useRc3Selection';
 import { pickApproved } from '../utils/selection';
 import { rc3RunTags, seqById, type Rc3RunTag } from '../utils/runLabel';
@@ -74,11 +75,37 @@ export interface Rc3Upstream {
   /** Frames of `storyboard`; empty until one is selected. */
   frames: Rc3Frame[];
   /**
+   * Whether `runs`, `directions` (of `run`) and `storyboards` (of `direction`, with their frames) have been answered:
+   * an empty list means "there is none" only while its state is `ready`. While `loading` a step says so and asks for
+   * nothing; `error` is a list that cannot be read. Optional so a step's tests may leave them out (then `ready`).
+   */
+  runsState?: ReadState;
+  directionsState?: ReadState;
+  storyboardsState?: ReadState;
+  /**
    * CC-14 review M-1: whether the directions of `run` have been read at least once (so an empty `directions` means
    * none, not "not read yet"). Optional so a step's tests may leave it out.
    */
   directionsLoaded?: boolean;
+  /**
+   * What the step bar's status reads (storySetup/stepStatus.ts), from the same subscriptions: every run (and whether
+   * they were read), the sheet docs, every direction of `run`, every storyboard of `direction` with their frames
+   * (and whether the storyboards were read), and the shots' texts now. Optional so a step's tests may leave them out.
+   */
+  allRuns?: Rc3Run[];
+  runsLoaded?: boolean;
+  sheetDocs?: ReturnType<typeof useRc3SheetDocs>;
+  allDirections?: Rc3Direction[];
+  allStoryboards?: Rc3Storyboard[];
+  framesById?: Record<string, Rc3Frame[]>;
+  storyboardsLoaded?: boolean;
+  sceneTexts?: ReturnType<typeof rc3SceneTextsForRun>;
 }
+
+/** What was heard for the list a key names; nothing heard for the key asked about means it is still loading. */
+type ReadMark = { key: string; state: 'ready' | 'error' } | null;
+const stateFor = (mark: ReadMark, key: string | null): ReadState =>
+  mark !== null && key !== null && mark.key === key ? mark.state : 'loading';
 
 export function useRc3Upstream(
   projectId: string | null,
@@ -91,21 +118,31 @@ export function useRc3Upstream(
   sourceDigests?: SourceState | readonly string[] | null
 ): Rc3Upstream {
   const [allRuns, setAllRuns] = useState<Rc3Run[]>([]);
+  const [runsRead, setRunsRead] = useState<ReadMark>(null);
   const [allDirections, setAllDirections] = useState<Rc3Direction[]>([]);
-  const [directionsFor, setDirectionsFor] = useState<string | null>(null);
+  const [directionsRead, setDirectionsRead] = useState<ReadMark>(null);
   const [allStoryboards, setAllStoryboards] = useState<Rc3Storyboard[]>([]);
+  const [storyboardsRead, setStoryboardsRead] = useState<ReadMark>(null);
   const [framesById, setFramesById] = useState<Record<string, Rc3Frame[]>>({});
+  const [framesRead, setFramesRead] = useState<Record<string, 'ready' | 'error'>>({});
 
   const live = enabled && projectId !== null;
   // #1000 D10: directions need the sheet docs only from depth 2 up (the pickers that list them).
   const sheetDocs = useRc3SheetDocs(projectId, live && depth >= 2);
 
   useEffect(() => {
-    if (!live) {
-      setAllRuns([]);
-      return;
-    }
-    return subscribeToRc3Runs(projectId, setAllRuns);
+    // Another project: never its runs under the last one's name while they load.
+    setAllRuns([]);
+    setRunsRead(null);
+    if (!live) return;
+    return subscribeToRc3Runs(
+      projectId,
+      (read, answered) => {
+        setAllRuns(read);
+        if (answered !== false) setRunsRead({ key: projectId, state: 'ready' });
+      },
+      () => setRunsRead({ key: projectId, state: 'error' })
+    );
   }, [live, projectId]);
 
   const { options: runs, selected: run } = useMemo(() => {
@@ -128,12 +165,17 @@ export function useRc3Upstream(
 
   useEffect(() => {
     setAllDirections([]);
-    setDirectionsFor(null);
+    setDirectionsRead(null);
     if (!live || depth < 2 || !runId) return;
-    return subscribeToRc3Directions(projectId, runId, (read) => {
-      setAllDirections(read);
-      setDirectionsFor(runId);
-    });
+    return subscribeToRc3Directions(
+      projectId,
+      runId,
+      (read, answered) => {
+        setAllDirections(read);
+        if (answered !== false) setDirectionsRead({ key: runId, state: 'ready' });
+      },
+      () => setDirectionsRead({ key: runId, state: 'error' })
+    );
   }, [live, depth, projectId, runId]);
 
   const { options: directions, selected: direction } = useMemo(
@@ -172,18 +214,38 @@ export function useRc3Upstream(
 
   useEffect(() => {
     setAllStoryboards([]);
+    setStoryboardsRead(null);
     if (!live || depth < 3 || !runId || !directionId) return;
-    return subscribeToRc3Storyboards(projectId, runId, directionId, setAllStoryboards);
+    const key = `${runId}/${directionId}`;
+    return subscribeToRc3Storyboards(
+      projectId,
+      runId,
+      directionId,
+      (read, answered) => {
+        setAllStoryboards(read);
+        if (answered !== false) setStoryboardsRead({ key, state: 'ready' });
+      },
+      () => setStoryboardsRead({ key, state: 'error' })
+    );
   }, [live, depth, projectId, runId, directionId]);
 
   // A storyboard counts as approved only with its frames, so every storyboard's frames are read.
   const storyboardKey = allStoryboards.map((s) => s.id).join('|');
   useEffect(() => {
     setFramesById({});
+    setFramesRead({});
     if (!live || depth < 3 || !runId || !directionId) return;
     const stops = allStoryboards.map((storyboard) =>
-      subscribeToRc3Frames(projectId, runId, directionId, storyboard.id, (frames) =>
-        setFramesById((prev) => ({ ...prev, [storyboard.id]: frames }))
+      subscribeToRc3Frames(
+        projectId,
+        runId,
+        directionId,
+        storyboard.id,
+        (frames, answered) => {
+          setFramesById((prev) => ({ ...prev, [storyboard.id]: frames }));
+          if (answered !== false) setFramesRead((prev) => ({ ...prev, [storyboard.id]: 'ready' }));
+        },
+        () => setFramesRead((prev) => ({ ...prev, [storyboard.id]: 'error' }))
       )
     );
     return () => stops.forEach((stop) => stop());
@@ -218,6 +280,19 @@ export function useRc3Upstream(
     [allStoryboards, framesById, selection.storyboardId, direction, assetSources, sceneTexts, sheetDocs.loaded]
   );
 
+  const runsState = stateFor(runsRead, live ? projectId : null);
+  const directionsState = stateFor(directionsRead, runId);
+  const storyboardListState = stateFor(storyboardsRead, runId && directionId ? `${runId}/${directionId}` : null);
+  // Whether a storyboard is approved is in its frames, so "none approved" is known only when all of them are read.
+  const storyboardsState: ReadState =
+    storyboardListState !== 'ready'
+      ? storyboardListState
+      : allStoryboards.some((s) => framesRead[s.id] === 'error')
+        ? 'error'
+        : allStoryboards.every((s) => framesRead[s.id] === 'ready')
+          ? 'ready'
+          : 'loading';
+
   return {
     runs,
     run,
@@ -232,6 +307,17 @@ export function useRc3Upstream(
     unavailableDirections,
     droppedDirectionId,
     frames: storyboard ? framesById[storyboard.id] ?? [] : [],
-    directionsLoaded: runId !== null && directionsFor === runId,
+    runsState,
+    directionsState,
+    storyboardsState,
+    directionsLoaded: directionsState === 'ready',
+    allRuns,
+    runsLoaded: runsState === 'ready',
+    sheetDocs,
+    allDirections,
+    allStoryboards,
+    framesById,
+    storyboardsLoaded: storyboardListState === 'ready',
+    sceneTexts,
   };
 }

@@ -265,7 +265,7 @@ describe("Story setup: replacing the story", () => {
   it("applies the first story of a fresh project directly", async () => {
     svc.getIdConverter.mockResolvedValue(null);
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
 
     await chooseFile(container, textFile("ep1.txt", "first story"));
 
@@ -316,20 +316,39 @@ describe("Story setup: settings", () => {
   });
 });
 
-describe("Story setup: continue and reset", () => {
-  it("Continue follows the shared gate", async () => {
-    const view = renderStage();
-    const blocked = await screen.findByRole("button", { name: new RegExp(t("story_setup_continue")) });
-    expect((blocked as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(t("story_setup_block_settings_missing"))).toBeTruthy();
-    view.unmount();
+describe("Story setup: video length (Stream B)", () => {
+  it("offers 30 to 180 seconds in plain words and saves 120 seconds", async () => {
+    renderStage();
+    const choices = ["30초", "60초", "90초", "120초", "180초"];
+    for (const label of choices) expect(await screen.findByRole("button", { name: label })).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: "120초" }));
+
+    await waitFor(
+      () =>
+        expect(mithril.state.setPipelineSettings as ReturnType<typeof vi.fn>).toHaveBeenCalledWith(
+          expect.objectContaining({ targetDuration: "120s" })
+        ),
+      { timeout: 2000 }
+    );
+  });
+});
+
+describe("Story setup: continue and reset", () => {
+  it("has no second way forward: Next in the step header is the only one", async () => {
     mithril.state = freshMithril({ storySetupBlock: null });
     renderStage();
-    const ready = await screen.findByRole("button", { name: new RegExp(t("story_setup_continue")) });
-    expect((ready as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(ready);
-    expect(mithril.state.goToNextStage).toHaveBeenCalledTimes(1);
+    await screen.findByText(t("story_setup_change_story"));
+    expect(screen.queryByRole("button", { name: new RegExp(t("story_setup_continue")) })).toBeNull();
+  });
+
+  it("without a story there is one column: no preview and no Analysis tab that leads nowhere", async () => {
+    svc.getIdConverter.mockResolvedValue(null);
+    renderStage();
+    await screen.findByText(t("story_setup_start_hint"));
+    expect(screen.getByTestId("story-setup-layout").dataset.preview).toBe("false");
+    expect(screen.queryByText(t("story_reader_title"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("story_reader_view_analysis") })).toBeNull();
   });
 
   it("Start over clears Story setup but keeps the settings and every later output", async () => {
@@ -657,6 +676,43 @@ describe("Story setup: Create episodes waits for the settings to be saved (audit
     expect(split().mock.calls[0][2]).toBe(9);
   });
 
+  it("RC3: the episode count shown (8) counts as chosen: Create episodes works untouched and saves it first", async () => {
+    const setPipelineSettings = vi.fn().mockResolvedValue(undefined);
+    novelReady(setPipelineSettings);
+    // Length and genre were saved; the episode count never was.
+    mithril.state = { ...mithril.state, pipelineSettings: { targetDuration: "90s", genreHint: "romance_fantasy" } };
+    renderStage();
+    const create = await createButton();
+    expect(screen.queryAllByText(t("id_converter_video_config_required"))).toHaveLength(0);
+
+    await act(async () => {
+      fireEvent.click(create);
+    });
+
+    await waitFor(() => expect(split()).toHaveBeenCalledTimes(1));
+    expect(split().mock.calls[0][2]).toBe(8);
+    expect(setPipelineSettings).toHaveBeenCalledWith({ episodeCount: 8 });
+    const saveOrder = setPipelineSettings.mock.invocationCallOrder[setPipelineSettings.mock.calls.findIndex((c) => c[0]?.episodeCount === 8)];
+    expect(saveOrder).toBeLessThan(split().mock.invocationCallOrder[0]);
+  });
+
+  it("RC3: an untouched episode count whose save fails is not split", async () => {
+    const setPipelineSettings = vi.fn().mockRejectedValue(new Error("unavailable"));
+    novelReady(setPipelineSettings);
+    mithril.state = { ...mithril.state, pipelineSettings: { targetDuration: "90s", genreHint: "romance_fantasy" } };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    renderStage();
+    const create = await createButton();
+
+    await act(async () => {
+      fireEvent.click(create);
+    });
+
+    await waitFor(() => expect(setPipelineSettings).toHaveBeenCalledWith({ episodeCount: 8 }));
+    expect(split()).not.toHaveBeenCalled();
+  });
+
   it("the old workflow splits with the typed values even when their save fails, as before", async () => {
     project.type = OLD_WORKFLOW;
     const setPipelineSettings = vi.fn().mockRejectedValue(new Error("offline"));
@@ -715,7 +771,7 @@ describe("Story setup: loading a project file resets the split (audit F10b)", ()
     svc.saveChapter.mockResolvedValue(undefined);
     svc.saveStorySplits.mockResolvedValue(undefined);
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
 
     await chooseFile(container, projectFile);
 
@@ -730,7 +786,7 @@ describe("Story setup: loading a project file resets the split (audit F10b)", ()
     project.type = OLD_WORKFLOW;
     svc.getIdConverter.mockResolvedValue(null);
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
 
     await chooseFile(container, projectFile);
 
@@ -772,7 +828,7 @@ describe("Story setup: a loaded project file keeps its prepared text (audit N6)"
     svc.saveChapter.mockResolvedValue(undefined);
     mithril.state = freshMithril({ uploadType: "novel", storySetupBlock: null });
     const { container } = renderStage();
-    await screen.findByText(t("story_reader_empty_title"));
+    await screen.findByText(t("story_setup_start_hint"));
     await chooseFile(container, file);
   };
 
@@ -1264,5 +1320,30 @@ describe("Story setup: asking the content language of an English story (#1122 R1
 
     expect(await screen.findByText("save refused")).toBeTruthy();
     nothingStarted();
+  });
+});
+
+describe("Story setup: the stored story cannot be read", () => {
+  it("says so instead of 'No story yet', saves no project file without it, and opens it on a second try", async () => {
+    const served = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      broken && String(url).startsWith("/api/mithril/s3/proxy") ? new Response("{}", { status: 502 }) : served(url, init)
+    );
+    (loadConvertedText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("502")).mockRejectedValueOnce(new Error("502"));
+    const createObjectURL = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL }));
+    renderStage();
+
+    await screen.findByText(t("story_reader_unread_title"));
+    expect(screen.queryByText(t("story_reader_empty_title"))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("id_converter_save_project") }));
+    expect(await screen.findByText(t("story_reader_unread_no_file"))).toBeTruthy();
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: t("error_try_again") }));
+    await waitFor(() => expect(screen.queryByText(t("story_reader_unread_title"))).toBeNull());
+    expect(screen.queryByText(t("story_reader_unread_no_file"))).toBeNull();
   });
 });

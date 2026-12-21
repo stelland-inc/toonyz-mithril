@@ -26,9 +26,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core import rc3_presence, rc3_watchers
+from app.core import rc3_place_names, rc3_place_plan, rc3_presence, rc3_watchers, story_state
 from app.core import rc3_scene_graph as sg
-from app.core import story_state
 
 CallPass = Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]
 
@@ -217,6 +216,29 @@ def _staged_shot(shot: dict[str, Any], faces: dict[str, list[str]] | None, cast:
     return out
 
 
+def speaking_two_shots(reply: Any) -> Any:
+    """The staging reply with each ``CU`` in which two or more people speak, side by side at one depth, as an ``MCU``.
+
+    A close-up's keyframe shows only the person it faces (``rc3_scene_graph.first_frame_cast``), so Direction's "close-up
+    two-shot" of the proposal and her bewildered answer was drawn without her, and her line had no face (paid test
+    2026-12-19). ``MCU`` is the size that keeps both. Every other shot, and anything unreadable, is as given; the reply
+    is never changed in place."""
+    scene = reply.get("scene") if isinstance(reply, dict) else None
+    if not isinstance(scene, dict) or not isinstance(scene.get("shots"), list):
+        return reply
+
+    def both_speak(shot: Any) -> bool:
+        if not isinstance(shot, dict) or (shot.get("camera") or {}).get("size") != "CU":
+            return False
+        said = {p.get("entity_id") for p in shot.get("performances") or [] if isinstance(p, dict) and p.get("line")}
+        people = [i for i in shot.get("in_frame") or [] if isinstance(i, dict) and i.get("entity_id") in said]
+        return (len({i["entity_id"] for i in people}) > 1 and len({i.get("depth") for i in people}) == 1
+                and len({i.get("screen") for i in people}) > 1)
+
+    return {**reply, "scene": {**scene, "shots": [
+        {**shot, "camera": {**shot["camera"], "size": "MCU"}} if both_speak(shot) else shot for shot in scene["shots"]]}}
+
+
 def staging_payload(
     scene: dict[str, Any],
     shots: list[dict[str, Any]],
@@ -231,6 +253,7 @@ def staging_payload(
     constrained: dict[str, Any] | None = None,
     faces: dict[str, list[str]] | None = None,
     outfits: list[dict[str, Any]] | None = None,
+    place: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The user JSON for one scene's staging call. ``with_time`` (W0) adds the script's
     ``time_context``, so ``look`` follows the script instead of a guess. ``constrained`` (RC4 D6) is
@@ -239,9 +262,15 @@ def staging_payload(
     some faces of the scene's own characters only (``_wanted_faces``: filtered, deduplicated, capped at the cast size);
     None or empty leaves every shot exactly as it was. ``outfits`` (E-04, S3-206; ``rc3_step3_planning_enabled``): the
     scene's approved outfits from the Step 3 package (``rc3_step3_planning.outfits_block``), sent last as
-    ``approved_outfits``; None or empty adds nothing."""
+    ``approved_outfits``; None or empty adds nothing. ``place`` (``rc3_place_plan_enabled``): the scene's place plan, sent
+    as ``place_plan`` unless the room's zones are fixed already, with the assets of the places its doors open onto; None
+    adds nothing."""
     beats = scene.get("beats") or []
     used = {scene.get("location_ref")}
+    place = rc3_place_names.sent({str(scene.get("location_ref")): place} if place else None, scene,
+                                 (constrained or {}).get("room_context"))
+    if place:
+        used.update(rc3_place_plan.links_of(place["plan"]).get(scene.get("location_ref")) or [])
     for beat in beats:
         used.update(beat.get("actor_refs") or [])
     for shot in shots:
@@ -286,6 +315,8 @@ def staging_payload(
         payload["initial_state"] = constrained.get("initial_state")
     if outfits:
         payload[STEP3_OUTFITS_FIELD] = copy.deepcopy(outfits)
+    if place:
+        payload[rc3_place_names.FIELD] = rc3_place_plan.for_staging(place, scene.get("location_ref"))
     return payload
 
 
@@ -331,8 +362,15 @@ async def stage_scenes(
     outfits: dict[str, list[dict[str, Any]]] | None = None,
     presence: bool = False,
     watchers: rc3_watchers.Watchers | None = None,
+    places_planned: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
+
+    ``places_planned`` (``rc3_place_plan_enabled``): ``{location: its planned record}`` (``rc3_place_names.by_place``). A
+    scene at such a place is sent ``place_plan``, and each zone and opening of its first reply must mean one of the plan's
+    (free, the solver's own rules). What does not rides in the scene's one repair call after everything else; of that
+    repair the names are put into the first reply (``rc3_place_names.adopt``), which is evaluated again and is then the
+    reply the repair is verified against. ``entry["placeNames"]`` records it. None: nothing here changes.
 
     ``watchers`` (CD-104; the job passes them only with the timelines on, ``rc3_watchers.find``): in a scene with
     ``timelines`` that has watchers, the payload's ``timeline`` names them with the shots that place them, and its note
@@ -541,7 +579,10 @@ async def stage_scenes(
         beats = rc3_watchers.beats_of({"scenes": [scene]})
         payload = staging_payload(
             scene, shots, assets, paragraphs, previous, with_time=with_time, world_state=scene_state,
-            timeline=rc3_watchers.staging_timeline(info, seeing.placed_in(scene_id, beats, shots)) if seeing else info,
+            timeline=rc3_watchers.staging_timeline(
+                info, seeing.placed_in(scene_id, beats, shots),
+                {w: seeing.acts_in(scene_id, beats, shots, w) for w in seeing.of(scene_id) if (str(scene_id), w) in seeing.eyes},
+            ) if seeing else info,
             abilities=abilities_for(scene, scene_state) if abilities_for else None,
             extras=extras_for(scene, scene_state) if extras_for else None,
             constrained=(build_v4(scene, v4.opening if opens else inherited, last_scene,
@@ -551,7 +592,9 @@ async def stage_scenes(
                          if constrained_for else None),
             faces=rc3_watchers.faces_without(faces, scene_id, shots, beats, seeing) if v4 is not None else None,
             outfits=(outfits or {}).get(scene_id) if v4 is not None else None,
+            **({"place": planned} if (planned := (places_planned or {}).get(scene.get("location_ref"))) else {}),
         )
+        planned = planned if rc3_place_names.FIELD in payload else None
         # PV12-F2b: with refine, this scene's people's inherited conditions, exact text, from the verified state it
         # inherits; only a scene with something to show is sent the field, evaluated with refinements and marked.
         shown = (v2.inherited_conditions_v2(inherited, _scene_cast(scene, shots), v4.people)
@@ -611,35 +654,59 @@ async def stage_scenes(
             people = {"people": copy.deepcopy(v4.people)} if v4.people else {}
             # PV12-F2b: the refinement rule only for a scene sent inherited_conditions; otherwise no new keyword.
             people.update({"refinements": copy.deepcopy(mentions)} if shown else {})
-            result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": reply}, inherited,
-                                 enforcement=v4.enforcement, facts=scene_facts, previous_camera=camera, **people)
+            def judged(given: dict[str, Any], scene_input: dict[str, Any] = scene_input, inherited: Any = inherited,
+                       facts: Any = scene_facts, camera: Any = camera, people: dict[str, Any] = people,
+                       scene: dict[str, Any] = scene, shots: list[dict[str, Any]] = shots, seeing: Any = seeing
+                       ) -> tuple[Any, ...]:
+                """A first reply's evaluation and what a repair is sent for it."""
+                result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": given}, inherited,
+                                     enforcement=v4.enforcement, facts=facts, previous_camera=camera, **people)
+                brief = [v for v in result["violations"]
+                         if v.get("level") == "error" and v.get("code") in v2.INTEGRITY
+                         and v.get("code") not in V4_NOT_REPAIRED]
+                # C2 (2026-11-18): the findings the brief was built from, for the verifier's structural scope. The brief
+                # sent to the model is unchanged; if the two do not line up, no structure is passed (fail closed).
+                brief_findings = [f for f in result["findings"]
+                                  if f.get("level") == "integrity" and f.get("rule") in v2.INTEGRITY
+                                  and f.get("rule") not in V4_NOT_REPAIRED]
+                if [(v.get("code"), v.get("shot_id"), v.get("message")) for v in brief] != \
+                        [(f.get("rule"), f.get("shot"), f.get("message")) for f in brief_findings]:
+                    brief_findings = None
+                # SC-2c (presence, off by default): the presence findings ride in the same one repair call, after the
+                # engine's own; they never authorize a starting-state change (``findings`` stays the engine's).
+                first = rc3_presence.check(scene, shots, given, result, watchers=seeing) if presence else None
+                sent = [*brief, *rc3_presence.violations(first)] if first is not None else brief
+                return result, brief, brief_findings, first, sent
+
+            result, brief, brief_findings, first_presence, sent = judged(reply)
             kept, rejected = reply, []
             repair: dict[str, Any] = {"attempted": False, "accepted": None, "rejectedFor": None}
-            brief = [v for v in result["violations"]
-                     if v.get("level") == "error" and v.get("code") in v2.INTEGRITY
-                     and v.get("code") not in V4_NOT_REPAIRED]
-            # C2 (2026-11-18): the findings the brief was built from, for the verifier's structural scope. The brief
-            # sent to the model is unchanged; if the two do not line up, no structure is passed (fail closed).
-            brief_findings = [f for f in result["findings"]
-                              if f.get("level") == "integrity" and f.get("rule") in v2.INTEGRITY
-                              and f.get("rule") not in V4_NOT_REPAIRED]
-            if [(v.get("code"), v.get("shot_id"), v.get("message")) for v in brief] != \
-                    [(f.get("rule"), f.get("shot"), f.get("message")) for f in brief_findings]:
-                brief_findings = None
-            # SC-2c (presence, off by default): the presence findings ride in the same one repair call, after the
-            # engine's own; they never authorize a starting-state change (``findings`` stays the engine's).
-            first_presence = rc3_presence.check(scene, shots, reply, result, watchers=seeing) if presence else None
-            sent = [*brief, *rc3_presence.violations(first_presence)] if first_presence is not None else brief
             final_presence = first_presence
-            if sent:
+            # The place plan: the names the reply gave that mean nothing in it, in the same one repair call.
+            strange = rc3_place_names.unresolved(planned, reply) if planned else []
+            if strange:
+                entry["placeNames"] = {"unknown": len(strange), "renamed": {}}
+            if sent or strange:
                 entry["repaired"] = True
                 repair["attempted"] = True
                 try:
-                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": sent}, scene_id, 2)
+                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": [*sent, *strange]},
+                                               scene_id, 2)
                 except Exception as exc:  # noqa: BLE001 - the first reply's evaluation stands
                     entry["repairError"] = f"{type(exc).__name__}: {exc}"
                     repair["accepted"] = False
-                else:
+                    repaired = None
+                if repaired is not None and strange:
+                    renamed, names = rc3_place_names.adopt(planned, reply, repaired)
+                    again = judged(renamed) if names else None
+                    if again is not None and len(again[1]) <= len(brief):  # never a name that breaks the scene
+                        entry["placeNames"]["renamed"] = names
+                        kept = reply = renamed
+                        result, brief, brief_findings, first_presence, sent = again
+                        final_presence = first_presence
+                    if not sent:  # only names were asked for: nothing else of the repair is taken
+                        repair["accepted"] = kept is renamed and bool(names)
+                if repaired is not None and sent:
                     verdict = v2.verify_repair(reply, repaired, sent, room, scene.get("beats"),
                                                findings=brief_findings, paragraphs=payload.get("source"),
                                                inherited=v2.initial_state_prop_ids(payload["initial_state"]),
@@ -723,14 +790,18 @@ async def stage_scenes(
         if door_model_v2:
             reply = _door_stamped(reply)  # P1b: before the check, so validation, repair and the chain see its doors
         violations = sg.check(reply, shot_ids, assets)
-        if sg.errors(violations):
-            retry = {**payload, "previous_reply": sent_reply, "violations": sg.errors(violations)}
+        strange = rc3_place_names.unresolved(planned, reply) if planned else []  # the place plan's names, as on v4
+        if sg.errors(violations) or strange:
+            retry = {**payload, "previous_reply": sent_reply, "violations": [*sg.errors(violations), *strange]}
             entry["repaired"] = True
             try:
                 repaired = await call_pass(retry, scene_id, 2)
                 if door_model_v2:
                     repaired = _door_stamped(repaired)
-                reply, violations = repaired, sg.check(repaired, shot_ids, assets)
+                again = sg.check(repaired, shot_ids, assets)
+                # a repair asked only for names never brings an error in with them
+                if sg.errors(violations) or not sg.errors(again):
+                    reply, violations = repaired, again
             except Exception as exc:  # noqa: BLE001 - keep the first reply and its violations
                 entry["repairError"] = f"{type(exc).__name__}: {exc}"
         entry["graph"] = reply

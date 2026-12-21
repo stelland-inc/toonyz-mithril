@@ -304,9 +304,8 @@ async def test_a_stamped_failure_queues_nothing_and_fails_the_frames_waiting_for
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stop", [{"status": "drawing", "jobId": "job-live"},
                                   {**WAITING, "jobId": "job-live"},
-                                  {**WAITING, "jobId": "job-pending"},
-                                  {"status": "done", "imageUrl": "u7"}])
-async def test_the_walk_stops_at_a_frame_being_drawn_held_by_a_live_job_or_drawn(stamped, monkeypatch, stop):
+                                  {**WAITING, "jobId": "job-pending"}])
+async def test_the_walk_stops_at_a_frame_being_drawn_or_held_by_a_live_job(stamped, monkeypatch, stop):
     stamped.use("unknown state model", "SH005")
     frames, writes, created, _ = _chain(stamped, monkeypatch, {"SH006": WAITING, "SH007": stop, "SH008": WAITING})
 
@@ -315,6 +314,22 @@ async def test_the_walk_stops_at_a_frame_being_drawn_held_by_a_live_job_or_drawn
     message = stamped.failed[0][1]
     assert writes == [("SH006", _failed_with(message))] and created == []
     assert frames["SH007"] == stop and frames["SH008"] == WAITING
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("passed", [{"status": "done", "imageUrl": "u7", "imageKey": "k7"},
+                                    {"status": "queued", "waitingFor": "facts", "jobId": None}])
+async def test_the_walk_goes_past_a_drawn_or_held_frame_as_the_chain_does(stamped, monkeypatch, passed):
+    # 2026-12-17: the walk ended at a drawn frame because the chain did. A start can skip shots that are drawn or held
+    # by their facts, and the chain passes over them, so the ones waiting behind them are failed too, not left waiting.
+    stamped.use("unknown state model", "SH005")
+    frames, writes, created, _ = _chain(stamped, monkeypatch, {"SH006": WAITING, "SH007": passed, "SH008": WAITING})
+
+    await frame_handler.process_rc3_frame("frame-1")
+
+    failed = _failed_with(stamped.failed[0][1])
+    assert writes == [("SH006", failed), ("SH008", failed)] and created == []
+    assert frames["SH007"] == passed
 
 
 @pytest.mark.asyncio
@@ -365,6 +380,51 @@ async def test_every_other_failure_still_starts_the_next_shot(stamped, monkeypat
 
     assert result["status"] == "failed" and stamped.failed[0][0] in ("provider_error", "internal_error")
     assert created == ["SH006"] and enqueued == ["job-SH006"] and writes == []
+
+
+# --- a picture that tells another story stops the shots drawn after it (2026-12-19) ---------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on,finding,stops", [
+    (True, {"kind": "cast", "severity": "hard"}, True),
+    (True, {"kind": "opening", "severity": "hard"}, True),
+    (True, {"kind": "opening", "severity": "hard", "unsure": True}, False),
+    (True, {"kind": "text", "severity": "hard"}, False),
+    (True, None, False),
+    (False, {"kind": "cast", "severity": "hard"}, False),
+])
+async def test_a_wrong_picture_stops_its_chain_and_says_which_picture_and_why(stamped, monkeypatch, on, finding, stops):
+    stamped.runs.direction["direction"] = _doc(("S02_MEETING", s.ref_s02()))["direction"]
+    stamped.job.rc3_shot_id = "SH005"
+    stamped.runs.storyboard["storyboard"]["frames"][0]["shot_id"] = "SH005"
+    frames, writes, created, _ = _chain(stamped, monkeypatch, {"SH006": WAITING, "SH007": {"status": "done", "imageUrl": "u"},
+                                                               "SH008": WAITING, "SH010": WAITING})
+    monkeypatch.setattr(frame_handler.settings, "rc4_shot_agreement_enabled", on)
+    monkeypatch.setattr(frame_handler.settings, "rc3_place_plan_enabled", on)
+    monkeypatch.setattr(frame_handler.settings, "rc3_durable_runtime_enabled", False)
+
+    async def stored(runs, ids):
+        return {"findings": [{"question": "Is the visitor in the picture?", **finding}] if finding else []}
+    monkeypatch.setattr(frame_handler, "_stored_check", stored)
+
+    result = await frame_handler.process_rc3_frame("frame-1")
+
+    assert result["status"] == "completed"  # the picture itself is kept
+    if not stops:
+        assert created == ["SH006"] and writes == []
+        return
+    assert created == [] and [shot for shot, _ in writes] == ["SH006", "SH008"] and frames["SH010"] == WAITING
+    assert all(w["errorCode"] == "previous_shot_wrong" and "SH005" in w["error"] and "Is the visitor in the picture?" in w["error"]
+               for _, w in writes)
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_cannot_be_read_never_stops_the_chain():
+    class Down:
+        async def get_frame(self, *ids):
+            raise RuntimeError("down")
+    assert await frame_handler._stored_check(Down(), ("p", "SH1")) is None
 
 
 # --- the job error code and the status endpoint (QPC2-1) ---------------------------------------------------------

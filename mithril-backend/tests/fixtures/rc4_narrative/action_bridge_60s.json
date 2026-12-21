@@ -1,0 +1,662 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Bridge at Karsk",
+ "brief": {
+  "target_duration_sec": 60,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Ilya, a courier, carries a ceasefire order to the front at the Karsk bridge."
+   },
+   {
+    "id": "P0002",
+    "text": "At the last checkpoint he learns the bridge will be blown at dawn with refugees still crossing."
+   },
+   {
+    "id": "P0003",
+    "text": "He races his motorbike through the burning town, dodging patrols."
+   },
+   {
+    "id": "P0004",
+    "text": "He crashes and fights off two deserters who want his bike."
+   },
+   {
+    "id": "P0005",
+    "text": "He leaps across a collapsed street from rooftop to rooftop."
+   },
+   {
+    "id": "P0006",
+    "text": "At the bridge, Sergeant Oleg takes the order and burns it unread."
+   },
+   {
+    "id": "P0007",
+    "text": "Oleg says he lost his family across the river and wants no ceasefire."
+   },
+   {
+    "id": "P0008",
+    "text": "As the fuse is lit, Ilya fights Oleg on the bridge."
+   },
+   {
+    "id": "P0009",
+    "text": "Ilya cuts the fuse with seconds left. Beaten, Oleg lets the refugees pass."
+   },
+   {
+    "id": "P0010",
+    "text": "At dawn Commander Brask hears Ilya's report and calls the ceasefire."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "ilya",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A courier.",
+     "display_name": "Ilya"
+    },
+    {
+     "entity_id": "oleg",
+     "source_refs": [
+      "P0006"
+     ],
+     "facts": "A sergeant who lost his family.",
+     "display_name": "Oleg"
+    },
+    {
+     "entity_id": "brask",
+     "source_refs": [
+      "P0010"
+     ],
+     "facts": "The commander.",
+     "display_name": "Brask"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "The ceasefire order.",
+     "result": "Ilya rides for the bridge.",
+     "knowledge_state": "Ilya knows of the dawn demolition."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003",
+      "P0004",
+      "P0005"
+     ],
+     "cause": "The town burns.",
+     "result": "Ilya reaches the bridge.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0006",
+      "P0007"
+     ],
+     "cause": "Oleg burns the order.",
+     "result": "Ilya learns Oleg's reason.",
+     "knowledge_state": "Ilya knows Oleg wants the bridge blown."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0008",
+      "P0009"
+     ],
+     "cause": "The fight on the bridge.",
+     "result": "The fuse is cut.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0010"
+     ],
+     "cause": "Ilya reports.",
+     "result": "The ceasefire is called.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A courier racing to stop a bridge demolition must beat the sergeant who burned his ceasefire order.",
+  "central_conflict": "Ilya must save the refugees on the bridge against a sergeant who wants revenge more than peace.",
+  "protagonist_ids": [
+   "ilya"
+  ],
+  "characters": [
+   {
+    "id": "ilya",
+    "name": "Ilya",
+    "motivation": "He wants the refugees to cross alive.",
+    "relationships": [
+     {
+      "with_id": "oleg",
+      "relation": "the sergeant who blocks him"
+     },
+     {
+      "with_id": "brask",
+      "relation": "commander he reports to"
+     }
+    ],
+    "arc": "From messenger to the man who keeps the peace."
+   },
+   {
+    "id": "oleg",
+    "name": "Oleg",
+    "motivation": "He wants revenge for his family.",
+    "relationships": [
+     {
+      "with_id": "ilya",
+      "relation": "enemy of his revenge"
+     }
+    ],
+    "arc": "He lets the refugees pass."
+   },
+   {
+    "id": "brask",
+    "name": "Brask",
+    "motivation": "He wants the order carried out.",
+    "relationships": [
+     {
+      "with_id": "ilya",
+      "relation": "his courier"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Ilya carries a ceasefire order to the Karsk bridge.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 3,
+     "emotion": 2,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "ilya"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "The order is the reason for everything.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Ilya learns the bridge will be blown at dawn with refugees on it.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "ilya"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "ilya",
+      "learns": "The bridge will be blown at dawn with refugees on it."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "Sets the clock.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "A motorbike chase through the burning town.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 1,
+     "emotion": 2,
+     "conflict": 1,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "ilya"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Spectacle; carried by the fight.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Ilya crashes and fights off two deserters who want his bike.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 2,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 2,
+     "climax_relevance": 2,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "ilya"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "One fight stands for the whole dangerous road.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "A rooftop leap across a collapsed street.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 0,
+     "emotion": 2,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "ilya"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Spectacle.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Oleg takes the order and burns it unread.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "ilya",
+     "oleg"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "ilya",
+      "learns": "Oleg will not stop the demolition."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The burning order turns the story.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Oleg says he lost his family across the river and wants no ceasefire.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 3,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "oleg"
+    ],
+    "causal_dependencies": [
+     "B006"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "ilya",
+      "learns": "Oleg lost his family across the river."
+     }
+    ],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "His reason makes the fight more than a brawl.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Ilya fights Oleg on the bridge as the fuse burns.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 4,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "ilya",
+     "oleg"
+    ],
+    "causal_dependencies": [
+     "B006",
+     "B007"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 14,
+    "reason_for_duration": "The decisive fight needs the most time.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "Ilya cuts the fuse; beaten, Oleg lets the refugees pass.",
+    "narrative_role": "falling_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 3,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "ilya",
+     "oleg"
+    ],
+    "causal_dependencies": [
+     "B008"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "Oleg's yielding settles him.",
+    "source_refs": [
+     "P0009"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B010",
+    "scene_id": null,
+    "event": "At dawn Brask hears Ilya's report and calls the ceasefire.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 2,
+     "emotion": 3,
+     "conflict": 3,
+     "causal": 1,
+     "climax_relevance": 2,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "ilya",
+     "brask"
+    ],
+    "causal_dependencies": [
+     "B009"
+    ],
+    "pays_off": [
+     "B001"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 10,
+    "reason_for_duration": "The ceasefire is what the whole ride was for.",
+    "source_refs": [
+     "P0010"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B003",
+    "B004",
+    "B005",
+    "B007"
+   ],
+   "turning_points": [
+    "B006"
+   ],
+   "climax": "B008",
+   "falling_action": [
+    "B009"
+   ],
+   "resolution": [
+    "B010"
+   ]
+  },
+  "climax": {
+   "beat_id": "B008",
+   "kind": "physical_confrontation",
+   "reason": "The chase is louder, but only the fight on the bridge decides whether the refugees live and the ceasefire holds."
+  },
+  "adaptation": {
+   "target_duration_sec": 60,
+   "strategy": "Cut the ride to one fight, then spend the time at the bridge: the burned order, Oleg's reason, the fight against the fuse and the dawn ceasefire.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B004",
+    "B006",
+    "B007",
+    "B008",
+    "B009",
+    "B010"
+   ],
+   "compressed": [
+    {
+     "beat_ids": [
+      "B006",
+      "B007"
+     ],
+     "into": "Oleg burns the order and says why in the same breath.",
+     "reason": "His reason belongs to the act."
+    }
+   ],
+   "dropped": [
+    {
+     "beat_id": "B003",
+     "reason": "Spectacle that changes nothing; the fight shows the road's danger.",
+     "function_carried_by": "B004"
+    },
+    {
+     "beat_id": "B005",
+     "reason": "Spectacle only.",
+     "function_carried_by": null
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 5,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 6,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 19,
+     "beat_ids": [
+      "B004",
+      "B006",
+      "B007"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 14,
+     "beat_ids": [
+      "B008"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 16,
+     "beat_ids": [
+      "B009",
+      "B010"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 60,
+   "tradeoffs": [
+    "The chase through the town, the most visual part of the source, is cut to one fight; it changes nothing in the story."
+   ]
+  }
+ }
+}

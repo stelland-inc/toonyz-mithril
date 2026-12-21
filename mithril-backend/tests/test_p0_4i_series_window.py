@@ -1057,7 +1057,9 @@ ELSEWHERE = {
     ("api/routes/rc3_world.py", "entity_decision"): "the seriesId of the identity index, which entity_index compared",
     ("core/rc3_background_inventory.py", "places"): "a row's own seriesId, in memory; reads no project",
     ("core/rc3_bible_drafts.py", "scope_of"): "a draft row's own seriesId, in memory; reads no project",
-    ("core/rc3_step3_scope.py", "root_of"): "Store A's scope (Q13 D): its callers refuse a series (series gate closed)",
+    ("services/rc3_step3_carry.py", "episodes"): "finds the earlier episodes by their own seriesId; each is read only when "
+                                                 "its ownerId is the very person who asks (earlier_of), never by the "
+                                                 "series' word, and nothing under the series is read",
     ("services/rc3_bible_room_store.py", "scope_check"): "refuses any series (SERIES_GATE_CLOSED, until design A)",
 }
 

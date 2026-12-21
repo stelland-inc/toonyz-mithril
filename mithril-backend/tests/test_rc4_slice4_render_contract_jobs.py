@@ -505,7 +505,9 @@ async def test_the_stored_contract_says_what_was_sent_and_from_what(monkeypatch,
     assert set(c["shot"]) == {"firstMoment", "framing", "prose", "performance"}
     assert c["shot"]["prose"] == "Mina lies on the single bed.\n\nSoft morning light. Render a medium shot."
     assert c["shot"]["framing"].startswith("FRAMING (") and c["shot"]["performance"].startswith("PERFORMANCE (")
-    assert c["facts"]["camera"]["stand"] == "C_MINA" and c["worldExtras"] is None
+    assert c["facts"]["camera"]["stand"] == "C_MINA"
+    assert c["worldExtras"] == ("How these things look (approved; the same in every shot):\n"
+                                "- single bed: pale, wood, pale wood.")
     fr = state.runs.storyboard["storyboard"]["frames"][0]
     assert c["sourcesDigest"] == rc.sources_digest(fr, rc3_direction.shot_text(state.runs.direction["direction"], SHOT),
                                                    state.runs.direction["viewpoints"][SHOT])
@@ -536,9 +538,9 @@ async def test_a_redraw_keeps_two_places_for_its_neighbours_and_a_first_draw_one
     seen: list[int] = []
     real = service.design_references
 
-    async def spy(entries, download, room, shot_id, reserve=0):
+    async def spy(entries, download, room, shot_id, reserve=0, have=()):
         seen.append(reserve)
-        return await real(entries, download, room, shot_id, reserve=reserve)
+        return await real(entries, download, room, shot_id, reserve=reserve, have=have)
 
     monkeypatch.setattr(handler.rc4_render_contract_service, "design_references", spy)
 

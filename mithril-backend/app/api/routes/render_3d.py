@@ -158,7 +158,14 @@ async def render_3d_model_endpoint(
 
     # Optional AI enhancement
     if request.output_mode == "ai_enhanced":
-        png_bytes = await _enhance_single(png_bytes, request.style_prompt, request.api_key)
+        enhanced = await _enhance_single(png_bytes, request.style_prompt, request.api_key)
+        if enhanced is not png_bytes:
+            # 12-17 (cost ledger): this tool charges no credits; its draw is recorded so its cost is known.
+            from app.services import cost_ledger
+
+            await cost_ledger.record_tool_image(user_id=user.uid, job_type="render_3d", task="render_3d_enhance",
+                                                caller_key=bool(request.api_key))
+        png_bytes = enhanced
 
     # Convert to base64 data URI
     b64 = base64.b64encode(png_bytes).decode("ascii")
@@ -201,7 +208,13 @@ async def _enhance_single(
             reference_images=[png_bytes],
             aspect_ratio="16:9",
         )
-        return await gemini_image_provider.generate_image(request, effective_key)
+        if api_key:
+            # The request's own Gemini key pays for it: stays on Gemini.
+            return await gemini_image_provider.generate_image(request, effective_key)
+        # 12-17: task final_asset_image (``app.core.model_routing``): OpenAI under AI_DEFAULT_PROVIDER=auto with a key.
+        from app.providers.image.openai import draw_provider
+
+        return await draw_provider(gemini_image_provider, task="final_asset_image").generate_image(request, effective_key)
     except Exception as e:
         logger.warning(f"[RENDER-3D] Enhancement failed: {e}. Using raw render.")
         return png_bytes

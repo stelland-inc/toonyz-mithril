@@ -15,7 +15,6 @@ from app.api.routes import rc3_review as route
 from app.core import rc3_review as core
 from app.models.job import Rc3ReviewContinueRequest
 from app.services.firestore import Rc3ReviewRefused
-from app.workers.handlers import rc3_storyboard_generation as storyboard_handler
 
 USER = CurrentUser(uid="u1", email="pd@example.com", name="PD")
 ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
@@ -32,6 +31,12 @@ ISSUE = {"code": "C", "path": "p", "message": "m", "repair_owner": "o"}
         ("storyboard", {"status": "review", "storyboard": {"f": 1}, "checkErrors": ["X"]}, core.HAS_CHECK_ERRORS),
         ("storyboard", {"status": "review", "storyboard": {"f": 1}, "checkErrors": []}, None),
         ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["ACTING_SCOPE"]}, core.HAS_CHECK_ERRORS),
+        # 12-17: errors an approval clears with a reason do not stop a direction going on past review.
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET"]}, None),
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET", "STATE_REVIEW:S001:X"]}, None),
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET", "ACTING_SCOPE"]}, core.HAS_CHECK_ERRORS),
+        ("direction", {"status": "review", "direction": {"shots": []}, "checkErrors": ["SHOT_BUDGET", "state_unavailable:viewpoints"]}, core.HAS_CHECK_ERRORS),
+        ("storyboard", {"status": "review", "storyboard": {"f": 1}, "checkErrors": ["SHOT_BUDGET"]}, core.HAS_CHECK_ERRORS),
         ("direction", {"status": "review", "direction": {"shots": [1]}}, None),
         ("video", {"status": "review", "plan": {"jobs": []}}, core.NO_RESULT),
         ("video", {"status": "review", "plan": {"j": 1}, "generation": {"j": 1}, "planChecks": ["NO_JOBS"]}, core.HAS_CHECK_ERRORS),
@@ -77,18 +82,11 @@ class FakeService:
 
 @pytest.fixture
 def env(monkeypatch):
-    state = SimpleNamespace(service=FakeService(), queued=[], enabled=True)
+    state = SimpleNamespace(service=FakeService(), enabled=True)
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: state.service)
-    monkeypatch.setattr(route, "get_job_queue_service", lambda: "queue")
     monkeypatch.setattr(
         route, "get_settings", lambda: SimpleNamespace(rc3_review_override_enabled=state.enabled)
     )
-
-    async def fake_queue(queue, runs, user_id, *ids_and_storyboard):
-        state.queued.append((user_id, ids_and_storyboard))
-        return ["SH1"], []
-
-    monkeypatch.setattr(storyboard_handler, "queue_storyboard_frames", fake_queue)
 
     async def get_project(project_id):
         return {"ownerId": USER.uid}  # the decider check is always on (the workflow contract)
@@ -134,18 +132,26 @@ async def test_refusals_map_to_status_codes(env, reason, code):
     env.service.refuse = reason
     error = await _refusal()
     assert error.status_code == code and error.detail["code"] == reason
-    assert env.queued == []
 
 
 @pytest.mark.asyncio
-async def test_a_continued_storyboard_queues_its_frames_as_the_pd(env):
+async def test_a_continued_storyboard_is_ready_and_draws_nothing(env, monkeypatch):
+    # 2026-12-17 (owner): this pinned that continuing queues every frame and asks for their balance. Reviewing a
+    # storyboard never pays for pictures: a person starts the keyframes on their own (rc3-frame-jobs/start).
+    async def never(*_args, **_kwargs):
+        raise AssertionError("continuing a storyboard touched the keyframe queue or the balance")
+
+    from app.api import rc3_spend
+    from app.services.firestore import JobQueueService
+
+    monkeypatch.setattr(rc3_spend, "enforce_spend", never)
+    monkeypatch.setattr(JobQueueService, "create_rc3_frame_job", never)
+    assert not {"enforce_spend", "get_job_queue_service"} & set(vars(route))
     response = await route.continue_rc3_review(_request(editor_name="Mizan"), USER)
-    assert response.status == "ready" and response.queued_frames == ["SH1"]
+    assert response.status == "ready" and response.queued_frames == [] and response.failed_frames == []
     kind, project, run, direction, storyboard, plan, editor, reason = env.service.calls[0]
     assert (kind, project, run, direction, storyboard, plan) == ("storyboard", "p", "r", "d", "sb", None)
     assert editor == {"id": "u1", "name": "Mizan"} and reason == "Checked the issues; continuing"
-    user_id, (p, r, d, sb, storyboard_doc) = env.queued[0]
-    assert user_id == "u1" and storyboard_doc == env.service.doc["storyboard"]
 
 
 @pytest.mark.asyncio
@@ -153,7 +159,6 @@ async def test_a_continued_video_plan_queues_nothing(env):
     env.service.doc = {"status": "review", "plan": {"j": 1}, "generation": {"j": 1}}
     response = await route.continue_rc3_review(_request(kind="video", plan_id="pl"), USER)
     assert response.kind == "video" and response.queued_frames == []
-    assert env.queued == []
     assert env.service.calls[0][6] == {"id": "u1", "name": "PD"}  # falls back to the token name
 
 

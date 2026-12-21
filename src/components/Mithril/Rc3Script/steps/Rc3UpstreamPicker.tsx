@@ -1,9 +1,10 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { Button, NativeSelect } from '@/ui';
 import type { TranslationKey } from '@/lib/i18n/translations.generated';
+import type { ReadState } from '../../services/firestore/liveList';
 
 export interface Rc3PickerOption {
   id: string;
@@ -36,7 +37,20 @@ interface Rc3UpstreamPickerProps {
    * neither the options nor the selection.
    */
   notice?: Rc3PickerNotice;
+  /**
+   * Whether the options have been answered (by default they have). While `loading` with nothing to show it says so
+   * instead of asking for an approval that may exist; `error` says the list cannot be read.
+   */
+  state?: ReadState;
 }
+
+/** The button that sends the PD to an earlier step says which step and what to do there. */
+const GO_APPROVE_KEYS: Record<number, TranslationKey> = {
+  40: 'rc3_go_approve_script',
+  42: 'rc3_go_approve_direction',
+  43: 'rc3_go_approve_storyboard',
+  44: 'rc3_go_approve_video',
+};
 
 const NOTICE_CLASS =
   'flex flex-wrap items-center gap-3 rounded-2xl border border-status-draft/30 bg-status-draft/10 px-4 py-2.5 text-small text-status-draft';
@@ -54,9 +68,13 @@ export function Rc3UpstreamPicker({
   approveStageId,
   onGoApprove,
   notice,
+  state = 'ready',
 }: Rc3UpstreamPickerProps) {
   const { t } = useLanguage();
 
+  // Handoff §6: name the step and the verb ("Review the script in Script"), never "Go approve it".
+  const specificGoKey: TranslationKey =
+    approveStageId !== undefined && GO_APPROVE_KEYS[approveStageId] ? GO_APPROVE_KEYS[approveStageId] : 'rc3_step_go_approve';
   const goButton = (labelKeyOfButton: TranslationKey) =>
     approveStageId !== undefined && (
       <Button variant="secondary" size="sm" onClick={() => onGoApprove(approveStageId)}>
@@ -71,16 +89,31 @@ export function Rc3UpstreamPicker({
           <p key={i}>{line}</p>
         ))}
       </div>
-      {goButton(box.actionKey ?? 'rc3_step_go_approve')}
+      {goButton(box.actionKey ?? specificGoKey)}
     </div>
   );
 
+  const failedLine = state === 'error' && (
+    <p role="alert" data-testid="rc3-picker-failed" className="text-small text-status-failed">
+      {t(labelKey)}: {t('rc3_read_failed')}
+    </p>
+  );
+
   if (options.length === 0) {
+    if (failedLine) return failedLine;
+    if (state === 'loading') {
+      return (
+        <p role="status" data-testid="rc3-picker-loading" className="flex items-center gap-2 text-small text-ink-muted">
+          <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          {t(labelKey)}: {t('rc3_read_loading')}
+        </p>
+      );
+    }
     if (notice) return noticeBox(notice, false);
     return (
       <div className={NOTICE_CLASS}>
         <span>{t(missingKey)}</span>
-        {goButton('rc3_step_go_approve')}
+        {goButton(specificGoKey)}
       </div>
     );
   }
@@ -109,6 +142,7 @@ export function Rc3UpstreamPicker({
         )}
       </label>
       {notice && noticeBox(notice, true)}
+      {failedLine}
     </>
   );
 }

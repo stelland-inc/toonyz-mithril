@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CircleStop, History, Play, Save, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
+import { Check, History, Play, Save, ScrollText, Settings2, SlidersHorizontal } from "lucide-react";
 import { Button, Checkbox, Field, Input, NativeSelect, Textarea, cn } from "@/ui";
 import {
   Disclosure,
@@ -19,16 +19,21 @@ import type { TranslationKey } from "@/lib/i18n";
 import { approvalLabels, docVersions } from "./utils/revision";
 import { getStorySplits, subscribeToStorySource } from "../services/firestore";
 import { isRc3ScriptApproved, isRc3ScriptApprovedEarlier, markRc3ScriptApproved, subscribeToRc3Runs } from "../services/firestore/rc3Runs";
+import type { ReadState } from "../services/firestore/liveList";
 import { loadStoryParts } from "../loaders/storyParts";
 import type { Rc3Run } from "../services/firestore/types";
 import { useRc3Glossary } from "./hooks/useRc3Glossary";
 import { useRc3ScriptOrchestrator } from "./hooks/useRc3ScriptOrchestrator";
 import { RunDetail } from "./components/RunDetail";
-import { rc3NextBlock } from "../storySetup/stageCompletion";
+import { ReadStateBox } from "./components/ReadStateBox";
+import { Rc3StopJob } from "./components/Rc3StopJob";
+import { saidNotNow } from "@/lib/credits/refusal";
 import {
   applySavedBrief,
   applySetupToForm,
+  briefStyle,
   buildBrief,
+  clampTargetDuration,
   DEFAULT_BRIEF_FORM,
   durationSecondsFromSetting,
   formFromRunBrief,
@@ -38,16 +43,27 @@ import {
   savedBriefDiffers,
   savedBriefOf,
   startingPurpose,
+  submitRefusalKey,
   type BriefEdits,
   type Rc3BriefForm,
   type Rc3Purpose,
+  RC3_MAX_TARGET_DURATION_SEC,
 } from "./utils/brief";
 import { runOutdatedReason, runSourceMatch } from "./utils/sourceVersion";
+import { getProjectStylePrompt } from "../Studio/styleConfig";
+import { projectOutputLanguage } from "@/lib/rc3/outputLanguage";
 import { WORK_GENRES, toWorkGenreId } from "../config/workGenres";
 import { getStageIdByKey } from "../config/projectTypes";
 import { isRc3Enabled } from "@/lib/rc3/rc3Enabled";
 import { formatRc3RunTag, rc3RunTags } from "./utils/runLabel";
 import { runDisplay } from "./utils/runDisplay";
+import { briefOfRun, briefVersions, nextBriefLog, readBriefLog } from "./utils/briefHistory";
+import { ScriptSettings } from "./components/ScriptSettings";
+import { StoryQuestions } from "./components/StoryQuestions";
+import { answerQuestion, openQuestions, type StoryQuestion } from "./utils/storyQuestions";
+import { fetchDurationAdvice, type DurationAdviceView } from "./utils/durationAdvice";
+import { useAutosave } from "../IdConverter/useAutosave";
+import { SaveStatus } from "../IdConverter/StorySetupParts";
 import { formatModelName } from "./utils/modelName";
 import { useRc3ScriptModels } from "./hooks/useRc3ScriptModels";
 import type { Rc3SavedBrief } from "../services/firestore/types";
@@ -86,11 +102,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     storySourceState,
     storySetupStatus,
     projectType,
-    goToNextStage,
-    rc3ScriptDone,
-    nextStageBlockedReason,
   } = useMithril();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
+  const projectStyle = getProjectStylePrompt(currentProject);
+  const outputLanguage = projectOutputLanguage(currentProject);
   const glossary = useRc3Glossary(currentProjectId);
   const { user } = useMithrilAuth();
   // #991: the kill-switch gates every load and subscription, not just the render.
@@ -101,6 +116,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   // Starts from the part picked earlier in this project, so coming back to the step keeps it.
   const [partIndex, setPartIndex] = useState(rc3Selection.partIndex ?? 0);
   const [form, setForm] = useState<Rc3BriefForm>(DEFAULT_BRIEF_FORM);
+  // A cleared Length field is held here and never becomes 1 second: the brief keeps its last length, the field says
+  // a length is needed, and Write script waits until one is typed.
+  const [lengthDraft, setLengthDraft] = useState<string | null>(null);
   // Story setup's video length and extra requests start the brief, so the choice made there is the
   // one the script is written for (they used to be ignored here: the brief always began at 60 s).
   // Audit F7: they keep following Story setup whenever it changes (it used to be once per visit, so a change made
@@ -152,6 +170,36 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   };
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState(false);
+  // The Script step saves these settings by itself, a moment after each change and when the step is left, and keeps
+  // every earlier version (owner, 18 Dec 2026). The old tool page keeps its Apply button.
+  const briefLog = useMemo(() => readBriefLog(pipelineSettings?.rc3BriefLog), [pipelineSettings?.rc3BriefLog]);
+  const runsRef = useRef<Rc3Run[]>([]);
+  const briefAutosave = useAutosave(
+    savedBriefOf(form),
+    async (brief) => {
+      // The fields followed Story setup or the part's last run: nothing the producer chose here, so nothing to save.
+      if (appliedBrief === null || !savedBriefDiffers(brief, appliedBrief)) return;
+      await setPipelineSettings({
+        rc3Brief: brief,
+        rc3BriefLog: nextBriefLog(briefLog, brief, {
+          at: new Date().toISOString(),
+          by: user?.displayName || user?.email || "",
+          previous: appliedBrief,
+          used: (b) => runsRef.current.some((run) => { const was = briefOfRun(run.brief); return !!was && !savedBriefDiffers(was, b); }),
+        }),
+      });
+      setEditBaseline(null);
+    },
+    { enabled: !nested && rc3Allowed && pipelineSettingsLoaded && !!currentProjectId }
+  );
+  const restoreBrief = (brief: Partial<Rc3SavedBrief>) => {
+    briefEditsRef.current = { length: true, conditions: true };
+    briefOtherEditedRef.current = true;
+    setLengthDraft(null);
+    setBriefFromSetup(false);
+    editBrief(brief);
+  };
+  const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
   const handleApply = async () => {
     setApplying(true);
     setApplyError(false);
@@ -180,6 +228,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     return model ? formatModelName(model) : fallback;
   };
   const [runs, setRuns] = useState<Rc3Run[]>([]);
+  // Whether `runs` is the answer: before it, an empty list is not "no script", and writing one could pay twice.
+  const [runsState, setRunsState] = useState<ReadState>("loading");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -243,14 +293,22 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setPartIndex(0);
     setSelectedRunId(null);
     setEditBaseline(null);
+    setLengthDraft(null);
   }, [currentProjectId]);
 
   useEffect(() => {
-    if (!rc3Allowed || !currentProjectId) {
-      setRuns([]);
-      return;
-    }
-    return subscribeToRc3Runs(currentProjectId, setRuns);
+    // Another project: never the last one's scripts while its own load.
+    setRuns([]);
+    setRunsState("loading");
+    if (!rc3Allowed || !currentProjectId) return;
+    return subscribeToRc3Runs(
+      currentProjectId,
+      (read, answered) => {
+        setRuns(read);
+        if (answered !== false) setRunsState("ready");
+      },
+      () => setRunsState("error")
+    );
   }, [rc3Allowed, currentProjectId]);
 
   // #1100 D11: a job that failed or was stopped is said by its run's own panel, so the page reads no job updates; the
@@ -262,6 +320,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
 
   // Numbered against every run so labels match the stepper pickers; listed for the picked part
   // only. A run with no part on its doc (none are written that way today) shows under every part.
+  runsRef.current = runs;
   const runTags = useMemo(() => rc3RunTags(runs), [runs]);
   const partRuns = useMemo(
     () =>
@@ -288,6 +347,13 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setForm((current) => formFromRunBrief(current, last.brief));
   }, [partIndex, partRuns]);
 
+  const versions = useMemo(
+    () =>
+      nested
+        ? []
+        : briefVersions(briefLog, runs.map((run) => ({ id: run.id, brief: run.brief, createdAt: run.createdAt?.toDate?.().toISOString() }))),
+    [nested, briefLog, runs]
+  );
   const selectedRun = partRuns.find((run) => run.id === selectedRunId) ?? partRuns[0] ?? null;
   const selectedRunMatch = selectedRun ? runSourceMatch(selectedRun, storySourceState) : null;
   const selectedRunOutdated = selectedRunMatch === "outdated";
@@ -315,15 +381,79 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     setSelectedRunId(null);
     setRc3Selection({ partIndex: next, runId: null, directionId: null, storyboardId: null });
   };
+  // A part kept from an earlier visit that the story no longer has (it was split again into fewer parts): start at
+  // the first part, as a new choice.
+  useEffect(() => {
+    if (splitParts.length > 0 && partIndex >= splitParts.length) {
+      setPartIndex(0);
+      setSelectedRunId(null);
+      setRc3Selection({ partIndex: 0, runId: null, directionId: null, storyboardId: null });
+    }
+  }, [splitParts.length, partIndex, setRc3Selection]);
   // Running or approving on a part also tells later steps which part is in use, for a user who
   // never touched the dropdown.
   const rememberPart = () => {
     if (rc3Selection.partIndex !== partIndex) setRc3Selection({ partIndex });
   };
   const sourceText = splitParts[partIndex] ?? "";
-  const canRun = !submitting && sourceText.trim().length > 0;
+  const lengthMissing = lengthDraft !== null;
+  const canRun = runsState === "ready" && !submitting && sourceText.trim().length > 0 && !lengthMissing;
+
+  // Asked before anything is paid for (19 Dec 2026): a story told in thoughts with narration off, and a length the story
+  // does not fit in. Shown at once before the part's first script; after it, only when another one is asked for.
+  const writtenRunId =
+    partRuns.find((run) => run.status === "ready" && run.script && runSourceMatch(run, storySourceState) === "current")?.id ?? null;
+  const [advice, setAdvice] = useState<{ runId: string; view: DurationAdviceView } | null>(null);
+  useEffect(() => {
+    if (!currentProjectId || !writtenRunId) return;
+    let live = true;
+    // A failed read leaves the story's own lines to count from.
+    fetchDurationAdvice({ projectId: currentProjectId, runId: writtenRunId })
+      .then((view) => live && setAdvice({ runId: writtenRunId, view }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [currentProjectId, writtenRunId]);
+  const questions = useMemo(
+    () =>
+      openQuestions({
+        text: sourceText,
+        form,
+        narrationAvailable: isRc3VoiceoverEnabled(),
+        advice: advice && advice.runId === writtenRunId ? advice.view : null,
+      }),
+    [sourceText, form, advice, writtenRunId]
+  );
+  // The part whose script was asked for while a question was open.
+  const [askedPart, setAskedPart] = useState<number | null>(null);
+  const questionsRef = useRef<HTMLDivElement>(null);
+  const asked = askedPart === partIndex;
+  useEffect(() => {
+    if (asked) questionsRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [asked]);
+  const answerStory = (question: StoryQuestion, accept: boolean) => {
+    const next = answerQuestion(form, sourceText, question, accept);
+    if (question.kind === "length") briefEditsRef.current.length = true;
+    else briefOtherEditedRef.current = true;
+    const changed = savedBriefDiffers(savedBriefOf(form), savedBriefOf(next));
+    editBrief(next);
+    // A changed setting saves by itself on the Script step; an answer that changes none is saved here.
+    if (!nested && changed) return;
+    setPipelineSettings({ rc3Brief: savedBriefOf(next) }).catch((err) => console.error("Failed to save the answer:", err));
+  };
+  const questionsPanel =
+    questions.length > 0 && !lengthMissing && (asked || (runsState === "ready" && partRuns.length === 0)) ? (
+      <StoryQuestions ref={questionsRef} questions={questions} onAnswer={answerStory} asked={asked} />
+    ) : null;
 
   const handleRun = async () => {
+    if (questions.length > 0) {
+      setAskedPart(partIndex);
+      questionsRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      return;
+    }
+    setAskedPart(null);
     setSubmitting(true);
     setSubmitError(null);
     rememberPart();
@@ -333,6 +463,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       brief: buildBrief(form, {
         genre: toWorkGenreId(pipelineSettings?.genreHint),
         artStyle: pipelineSettings?.rc3ArtStyle,
+        projectStyle,
+        language: outputLanguage,
+        story: sourceText,
       }),
       llmProvider: provider === "" ? undefined : provider,
       sourceRevision: storySetupStatus?.sourceRevision ?? null,
@@ -342,8 +475,10 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
     });
     setSubmitting(false);
     if (!response.success) {
-      // Audit N3: a new story still being prepared is said in the producer's language.
-      setSubmitError(response.code === "source_preparing" ? t("rc3_script_refused_preparing") : response.error ?? "");
+      // Audit N3: a new story still being prepared, or a length beyond what a script may ask for (an older project's
+      // saved length), is said in the producer's language.
+      const refusal = submitRefusalKey(response.code);
+      setSubmitError(refusal ? t(refusal) : saidNotNow(response.error) ? null : response.error ?? "");
       return;
     }
     if (response.jobId) setSelectedRunId(response.jobId);
@@ -371,15 +506,21 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         <>
           {submitError && <span className="text-small text-status-failed">{submitError}</span>}
           {selectedRun?.status === "running" && (
-            <Button variant="ghost" size="sm" onClick={() => cancelJob(selectedRun.jobId)}>
-              <CircleStop aria-hidden />
-              {t("rc3_script_cancel")}
-            </Button>
+            <Rc3StopJob
+              jobId={selectedRun.jobId}
+              status={selectedRun.status}
+              label={t("rc3_script_cancel")}
+              onStop={(jobId) => {
+                setSubmitError(null);
+                return cancelJob(jobId);
+              }}
+              testId="rc3-script-stop"
+            />
           )}
-          {applyError && <span className="text-small text-status-failed">{t("rc3_script_apply_failed")}</span>}
-          {briefDirty && (
+          {nested && applyError && <span className="text-small text-status-failed">{t("rc3_script_apply_failed")}</span>}
+          {nested && briefDirty && (
             // Saves the changed settings for the project without writing a script (no credits).
-            <Button variant="secondary" size="sm" onClick={handleApply} loading={applying} data-testid="rc3-brief-apply">
+            <Button variant="secondary" size="sm" onClick={handleApply} loading={applying} disabled={lengthMissing} data-testid="rc3-brief-apply">
               {!applying && <Save aria-hidden />}
               {t("rc3_script_apply")}
             </Button>
@@ -388,6 +529,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
           <Button
             variant={partRuns.length === 0 ? "primary" : "secondary"}
             size="sm"
+            data-fix-id="script-run"
             onClick={handleRun}
             disabled={!canRun}
             loading={submitting}
@@ -418,21 +560,49 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
       </label>
     </WorkspaceToolbar>
   );
-  const settingsPanel = (className?: string, bodyClassName?: string) => (
-    <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal} className={className} bodyClassName={bodyClassName}>
-      <div className="space-y-5">
+  const setupSeconds = durationSecondsFromSetting(setupDuration) ?? form.targetDurationSec;
+  const setupLengthDiffers = !nested && !!savedBrief && setupSeconds !== form.targetDurationSec;
+  const lengthAndStyle = (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-          <Field label={t("rc3_script_target_duration")} hint={briefFromSetup ? t("rc3_brief_from_setup") : undefined}>
+          <Field
+            label={t("rc3_script_target_duration")}
+            hint={
+                setupLengthDiffers ? (
+                  // Changed here, so Story setup no longer moves it; its own length stays one click away.
+                  <button
+                    type="button"
+                    onClick={() => restoreBrief({ targetDurationSec: setupSeconds })}
+                    className="font-medium text-brand-strong underline-offset-4 outline-none hover:underline focus-visible:underline"
+                  >
+                    {interpolate(t("rc3_settings_use_setup_length"), { n: setupSeconds })}
+                  </button>
+                ) : briefFromSetup ? (
+                  t("rc3_brief_from_setup")
+                ) : undefined
+              }
+            error={lengthMissing ? t("rc3_script_length_required") : undefined}
+          >
             <Input
               type="number"
               min={1}
+              max={RC3_MAX_TARGET_DURATION_SEC}
               className="h-10 px-3.5 text-small tabular-nums"
-              value={form.targetDurationSec}
+              value={lengthDraft ?? form.targetDurationSec}
               onChange={(event) => {
+                const raw = event.target.value;
+                const seconds = Number(raw);
+                if (raw.trim() === "" || !Number.isFinite(seconds) || seconds <= 0) {
+                  // Cleared or not a length: keep the brief's length and say so, never write 1 second.
+                  setLengthDraft(raw);
+                  return;
+                }
+                setLengthDraft(null);
                 briefEditsRef.current.length = true; // audit F7: from now on the producer's length wins
                 setBriefFromSetup(false);
-                editBrief({ targetDurationSec: Math.max(1, Number(event.target.value) || 1) });
+                // Stream B: at most 180 s, the longest the final cut's music can be (the server refuses longer).
+                editBrief({ targetDurationSec: clampTargetDuration(seconds) });
               }}
+              data-testid="rc3-script-length"
             />
           </Field>
 
@@ -449,7 +619,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             </div>
           </div>
         </div>
-
+  );
+  const notesField = (
         <Field label={t("rc3_script_conditions")} hint={t("rc3_script_conditions_hint")}>
           <Textarea
             autoGrow
@@ -463,8 +634,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             }}
           />
         </Field>
-
-        {isRc3VoiceoverEnabled() && (
+  );
+  const narrationField =
+isRc3VoiceoverEnabled() ? (
           // Audio V6: narration is optional per run.
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 transition-colors duration-200 hover:border-line-strong">
             <Checkbox
@@ -481,9 +653,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               <span className="block text-[12px] leading-snug text-ink-subtle">{t("rc3_script_allow_voiceover_hint")}</span>
             </span>
           </label>
-        )}
-
-        {/* Rarely changed: the AI that writes. */}
+        ) : null;
+  const moreSettings = (
         <Disclosure title={t("rc3_ws_more_settings")} icon={Settings2} variant="inline">
           <div className="space-y-4">
             <Field label={t("rc3_script_provider")}>
@@ -503,16 +674,26 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             </Field>
           </div>
         </Disclosure>
-
-        {splitParts.length === 0 && (
+  );
+  const noSource =
+    splitParts.length === 0 ? (
           <p className="rounded-xl border border-status-draft/30 bg-status-draft/10 px-3.5 py-2.5 text-small text-status-draft">
             {t(storyPreparing ? "rc3_script_source_preparing" : "rc3_script_no_source")}
           </p>
-        )}
+        ) : null;
+  const settingsPanel = () => (
+    <Panel title={t("rc3_ws_brief")} icon={SlidersHorizontal}>
+      <div className="space-y-5">
+        {lengthAndStyle}
+        {notesField}
+        {narrationField}
+        {/* Rarely changed: the AI that writes. */}
+        {moreSettings}
+        {noSource}
       </div>
     </Panel>
   );
-  const versionsPanel = (className?: string, bodyClassName?: string) =>
+  const versionsPanel = () =>
     partRuns.length > 0 ? (
       <Panel
         title={t("rc3_script_runs")}
@@ -603,7 +784,8 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         </p>
       </div>
     ) : null;
-  const emptyState = (
+  const readNotice = <ReadStateBox state={runsState} loadingKey="rc3_script_loading" />;
+  const emptyState = runsState !== "ready" ? readNotice : (
     <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-12 text-center">
       <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
         <ScrollText />
@@ -613,32 +795,46 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
   );
 
   if (!nested) {
-    // #1070: the same reason the header Next reads.
-    const nextBlockedReason = rc3NextBlock({
-      setupText: null,
-      onRc3ScriptStep: true,
-      scriptDone: rc3ScriptDone,
-      needsApprovalText: t("rc3_script_next_needs_approval"),
-      stageReason: nextStageBlockedReason,
-    });
     return (
-      <div
-        className={cn(
-          "mx-auto grid w-full max-w-[88rem] items-start gap-5 xl:items-stretch",
-          "[grid-template-areas:'toolbar'_'left'_'center'_'right']",
-          "lg:grid-cols-[minmax(0,1fr)_19rem] lg:[grid-template-areas:'toolbar_toolbar'_'left_left'_'center_right']",
-          // From xl the workspace fills the stage's own scroll area, and each column scrolls inside itself.
-          "xl:h-full xl:min-h-[28rem] xl:grid-cols-[18rem_minmax(0,1fr)_20rem] xl:grid-rows-[auto_minmax(0,1fr)]",
-          "xl:[grid-template-areas:'left_toolbar_right'_'left_center_right']"
-        )}
-        data-testid="rc3-script-workspace"
-      >
-        <div className="min-w-0 [grid-area:toolbar]">{toolbar}</div>
-        <div className="flex min-w-0 flex-col gap-5 [grid-area:left] xl:min-h-0 xl:overflow-y-auto" data-testid="script-settings-column">
-          {settingsPanel("xl:flex xl:min-h-[12rem] xl:shrink xl:flex-col", "xl:min-h-0 xl:flex-1 xl:overflow-y-auto")}
-          {versionsPanel("xl:flex xl:min-h-[7rem] xl:shrink xl:flex-col", "xl:min-h-0 xl:flex-1 xl:overflow-y-auto")}
+      // The script is the page; its settings are one line above it, its review beside it. The page scrolls, no card does.
+      <div className="mx-auto w-full space-y-5" data-testid="rc3-script-workspace">
+        {toolbar}
+        <div className="space-y-3">
+          <ScriptSettings
+            brief={savedBriefOf(form)}
+            versions={versions}
+            runLabel={(id) => formatRc3RunTag(runTags[id], (n) => interpolate(t("rc3_script_source_part"), { n }))}
+            narration={isRc3VoiceoverEnabled()}
+            // Before the first script the settings are the work; after it, the script is.
+            open={settingsOpen ?? (runsState === "ready" && partRuns.length === 0)}
+            onOpenChange={setSettingsOpen}
+            onRestore={restoreBrief}
+            error={lengthMissing ? t("rc3_script_length_required") : undefined}
+            status={
+              // Following Story setup saves nothing here, so it says nothing.
+              savedBrief || briefDirty ? (
+                <SaveStatus state={briefAutosave.state} pending={briefAutosave.pending && briefDirty} onRetry={() => void briefAutosave.retry()} />
+              ) : undefined
+            }
+            fields={
+              <div className="grid gap-x-8 gap-y-5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+                <div className="space-y-5">
+                  {lengthAndStyle}
+                  {narrationField}
+                </div>
+                <div className="space-y-5">
+                  {notesField}
+                  {moreSettings}
+                </div>
+              </div>
+            }
+          />
+          {questionsPanel}
+          {noSource}
         </div>
+        {selectedRun && runsState === "error" && readNotice}
         {selectedRun ? (
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 [grid-template-areas:'center'_'right'] lg:grid-cols-[minmax(0,1fr)_21rem] lg:[grid-template-areas:'center_right']">
           <RunDetail
             key={selectedRun.id}
             run={selectedRun}
@@ -649,18 +845,19 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
             nested={nested}
             approver={user ? { id: user.id, name: user.displayName || user.email } : null}
             sourceMatch={selectedRunMatch ?? undefined}
+            sourceText={selectedRunMatch === "current" ? sourceText : null}
             outdatedReason={selectedRunReason ?? undefined}
             layout="workspace"
             banner={outdatedNotice}
+            drafts={versionsPanel()}
             focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
             onFocusDone={clearFocusBeat}
-            onNext={goToNextStage}
-            nextBlockedReason={nextBlockedReason}
             onRunAgain={handleRun}
             runAgainDisabled={!canRun}
           />
+          </div>
         ) : (
-          <div className="min-w-0 [grid-area:center]">{emptyState}</div>
+          emptyState
         )}
       </div>
     );
@@ -680,7 +877,9 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
         </div>
 
         <div className="min-w-0 space-y-4">
+          {questionsPanel}
           {outdatedNotice}
+          {selectedRun && runsState === "error" && readNotice}
           {selectedRun ? (
             <RunDetail
               key={selectedRun.id}
@@ -692,6 +891,7 @@ export default function Rc3Script({ nested = true }: { nested?: boolean } = {}) 
               nested={nested}
               approver={user ? { id: user.id, name: user.displayName || user.email } : null}
               sourceMatch={selectedRunMatch ?? undefined}
+              sourceText={selectedRunMatch === "current" ? sourceText : null}
               outdatedReason={selectedRunReason ?? undefined}
               focusBeatId={focusBeat?.runId === selectedRun.id ? focusBeat.beatId : null}
               onFocusDone={clearFocusBeat}

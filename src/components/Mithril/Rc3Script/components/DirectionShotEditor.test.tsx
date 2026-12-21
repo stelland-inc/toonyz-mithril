@@ -47,6 +47,9 @@ vi.mock('@/lib/rc3/useRc3Config', () => ({ useRc3Config: () => null }));
 
 import { DirectionSection } from './DirectionSection';
 
+// The length suggestion makes its own read; it is tested on its own (DurationAdviceNote.test.tsx).
+vi.mock('./DurationAdviceNote', () => ({ DurationAdviceNote: () => null }));
+
 const run = {
   id: 'run-1',
   views: { scriptDigest: 'sd' },

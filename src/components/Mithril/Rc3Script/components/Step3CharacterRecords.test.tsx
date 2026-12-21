@@ -138,7 +138,7 @@ describe('readiness', () => {
     fireEvent.click(within(rowOf(card, 'outfit')).getByRole('button', { name: t('rc3_s3rec_save') }));
     await waitFor(() => expect(originOf(rowOf(card, 'outfit'))).toBe(t('rc3_s3rec_origin_design')));
     const sent = store.requests.find((r) => r.path.endsWith('/change'))!.body as Record<string, unknown>;
-    expect(sent).toMatchObject({ projectId: 'proj1', recordKey: 'chr_hayun', decisions: 1, ops: [{ op: 'design', where: 'states.st_now.outfit', text: { en: '교복' } }] });
+    expect(sent).toMatchObject({ projectId: 'proj1', recordKey: 'chr_hayun', decisions: 1, ops: [{ op: 'design', where: 'states.st_now.outfit', text: { ko: '교복' } }] });
     expect(sent).not.toHaveProperty('by');
     expect(String(sent.requestId)).toMatch(/^page_[A-Za-z0-9_-]{8,}$/);
     expect(store.records.get('chr_hayun')!.content.states![0].appearance.outfit).toMatchObject({ origin: 'design', by: 'owner:u1' });

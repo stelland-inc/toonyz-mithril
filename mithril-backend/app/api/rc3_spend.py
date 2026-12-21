@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 
 from app.config import get_settings
 from app.core import credit_limit
+from app.services import picture_price
 from app.services.credits import get_credits_service
 from app.services.firestore import get_rc3_run_service
 from app.services.rc3_inflight import committed_usd
@@ -45,6 +46,10 @@ async def enforce_spend(
     if await service.is_admin(user_id):
         return
     resolved = await ctx() if callable(ctx) else (ctx or {})
+    if job_type == "rc3_script" and "narrative_plan" not in resolved:
+        resolved = {**resolved, "narrative_plan": bool(getattr(get_settings(), "rc4_narrative_plan_enabled", False))}
+    if job_type == "rc3_frame" and "openai" not in resolved:
+        resolved = {**resolved, "openai": picture_price.openai_draws(picture_price.KEYFRAME)}
     estimate = credit_limit.estimate_usd(job_type, resolved)
     doc = await service.get_user_summary(user_id)
     committed = await committed_usd(user_id) if credit_limit.has_grant(doc) else 0.0
@@ -70,32 +75,6 @@ async def enforce_spend(
             "committedUsd": committed,
         },
     )
-
-
-def storyboard_ctx(request: Any) -> CtxLoader:
-    """S9: a storyboard's estimate covers the frames it fans out (one per shot)."""
-
-    async def load() -> dict[str, Any]:
-        direction = await get_rc3_run_service().get_direction(
-            request.project_id, request.run_id, request.direction_id
-        )
-        shots = ((direction or {}).get("direction") or {}).get("shots") or []
-        return {"shot_count": len(shots)}
-
-    return load
-
-
-def frames_ctx(request: Any) -> CtxLoader:
-    """#1057: a storyboard continued past review queues up to one frame per direction shot."""
-
-    async def load() -> dict[str, Any]:
-        direction = await get_rc3_run_service().get_direction(
-            request.project_id, request.run_id, request.direction_id
-        )
-        shots = ((direction or {}).get("direction") or {}).get("shots") or []
-        return {"count": len(shots)}
-
-    return load
 
 
 def clip_ctx(request: Any) -> CtxLoader:

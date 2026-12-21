@@ -109,7 +109,8 @@ export interface RoomPackView {
   imageRef: string;
   role: "master" | "view" | "plate";
   faces: string | null;
-  pose: { x: number; y: number; z: number; yaw: number; hfov: number; pitch?: number };
+  /** `back`: how far behind this camera the picture was drawn from (metres). */
+  pose: { x: number; y: number; z: number; yaw: number; hfov: number; pitch?: number; back?: number };
   peopleCheck: "pass" | "fail" | null;
   lookOnly: boolean;
   size?: number[] | null;

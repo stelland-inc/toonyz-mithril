@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { nanoid } from "nanoid";
-import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, CheckCircle2, Settings2, Replace, ArrowRight, Sparkles, Type, FileUp } from "lucide-react";
+import { Upload, Loader2, Download, RotateCcw, BookOpen, FileText, Check, Replace, Type, FileUp } from "lucide-react";
 import { Button, ConfirmDialog, Field, NumberStepper, SegmentedControl, Select, Spinner, Textarea, cn } from "@/ui";
-import { Panel, SegmentTabs, StatusPill, WorkspaceTitle, WorkspaceToolbar } from "@/features/studio/Workspace";
+import { FollowColumn, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
@@ -53,6 +53,7 @@ import {
   type ChapterRow,
 } from "./IdConverter/chapterRows";
 import { ChapterList } from "./IdConverter/ChapterList";
+import { STORY_SETUP_DURATION_OPTIONS } from "./Rc3Script/utils/brief";
 import { hasDownstreamOutput } from "./services/firestore/downstream";
 import { getIdConverterChapterKey } from "./services/s3/types";
 import { syncChapterOutputs, type ChapterSyncDeps } from "./IdConverter/chapterSync";
@@ -159,7 +160,6 @@ function IdConverterStage() {
     refreshStorySplit,
     storySplitter,
     storyAdaptation,
-    goToNextStage,
     storySetupBlock,
     setStorySetupSaveState,
   } = useMithril();
@@ -204,7 +204,8 @@ function IdConverterStage() {
   // settings/pipeline a moment after each change (useAutosave) and restored on every mount, so
   // leaving the stage, coming back or reloading never loses or hides them. They used to be saved
   // only by the split button, and the panel came back folded.
-  const durationOptions = ["30s", "60s", "90s", "180s"];
+  // Stream B: 30-180 s, with 120 s added (the lengths every later step can finish; see Rc3Script/utils/brief.ts).
+  const durationOptions = STORY_SETUP_DURATION_OPTIONS;
   // Starts unselected (not durationOptions[0]) so the field has a genuine
   // "not chosen yet" state to gate on — see videoConfigComplete below.
   const [targetDuration, setTargetDuration] = useState("");
@@ -237,8 +238,9 @@ function IdConverterStage() {
   // episode mode swaps one for the other) — required only while actually
   // rendered. Custom instruction stays optional per its own copy.
   const episodeCountRequired = uploadType !== 'chapter' && !episodeModeEnabled;
-  const videoConfigComplete =
-    durationTouched && genreTouched && (!episodeCountRequired || episodeCountTouched);
+  // The episode count always shows a valid number (8 until the producer changes it), so it counts as chosen: Create
+  // episodes never waits for the field to be touched. An untouched count is saved when the episodes are created.
+  const videoConfigComplete = durationTouched && genreTouched;
 
   // Restore the saved settings once they are loaded, once per mount. Waiting for the loaded flag,
   // not for a non-empty object: a partial doc (only a migrated genre, say) used to consume the
@@ -272,6 +274,8 @@ function IdConverterStage() {
   // gate keeps Next disabled meanwhile, and while a change is waiting to be saved. The old workflow keeps its
   // "Couldn't save, Try again" status with the typed value on screen.
   const [failedSettings, setFailedSettings] = useState<PipelineSettings | null>(null);
+  // The split waited for its settings and they could not be saved: said next to Create episodes (pressing it again retries).
+  const [splitSaveFailed, setSplitSaveFailed] = useState(false);
   const pipelineSettingsRef = useRef(pipelineSettings);
   pipelineSettingsRef.current = pipelineSettings;
   const showSettings = useCallback((settings: PipelineSettings, { clearMissing }: { clearMissing: boolean }) => {
@@ -368,10 +372,21 @@ function IdConverterStage() {
   // syncConversionOutputs and never show this action.
   const handleGenerateStoryAdaptation = useCallback(async () => {
     if (uploadType === 'chapter' || !convertedText || storySplitter.isLoading) return;
-    const saved = await settingsAutosave.flush();
+    let saved = await settingsAutosave.flush();
+    // The count on screen was never touched (the default): save it with the split, so the saved settings name the
+    // number of episodes the story was cut into.
+    if (saved && !episodeModeEnabled && !episodeCountTouched && pipelineSettingsRef.current.episodeCount !== episodeCount) {
+      try {
+        await setPipelineSettings({ episodeCount });
+      } catch (err) {
+        console.error("[IdConverter] Failed to save the episode count:", err);
+        saved = false;
+      }
+    }
     // Audit N5 (RC3): the split is cut with the genre and episode count on screen, so it waits for them to be saved.
     // A failed save is undone on screen (audit F8) and nothing is split: the episodes never disagree with the saved
     // settings the later steps read. The old workflow keeps its typed values and splits with them, as before.
+    setSplitSaveFailed(!saved);
     if (isRc3Ref.current && !saved) return;
 
     // The panel's 장르 is not StorySplitter's genre picker; map it, never index
@@ -400,8 +415,10 @@ function IdConverterStage() {
     await startStorySplit(convertedText, guidelines, episodeCount);
   }, [
     settingsAutosave,
+    setPipelineSettings,
     genreHint,
     episodeCount,
+    episodeCountTouched,
     uploadType,
     convertedText,
     episodeModeEnabled,
@@ -411,6 +428,10 @@ function IdConverterStage() {
     storySplitter.result,
     storySplitter.isLoading,
   ]);
+
+  // The stored story could not be read (not the same as no story): the reader says so and offers to try again, and the
+  // project file is not saved without its story.
+  const [storyUnread, setStoryUnread] = useState(false);
 
   // Reload data from Firestore with retry for eventual consistency
   const reloadData = useCallback(async (retryCount = 0, clearLoadingOnComplete = false, expectGlossary = false) => {
@@ -430,6 +451,7 @@ function IdConverterStage() {
 
         // Fetch text from S3 if textFileUrl exists, otherwise use legacy originalFullText
         let originalFullText = doc.originalFullText || "";
+        let unread = false;
         if (doc.textFileUrl) {
           try {
             // Use proxy to avoid CORS issues on Vercel deployment
@@ -437,13 +459,17 @@ function IdConverterStage() {
             const textResponse = await readStoredText(proxyUrl);
             if (textResponse.ok) {
               originalFullText = await textResponse.text();
+            } else {
+              unread = true;
             }
           } catch (fetchErr) {
+            unread = true;
             console.error("[IdConverter] reloadData - Error fetching text from S3:", fetchErr);
           }
         }
 
         const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc, preparedTextFetch()) : "";
+        setStoryUnread(unread);
         setState({
           fileName: doc.fileName,
           originalFullText,
@@ -642,6 +668,7 @@ function IdConverterStage() {
         if (doc) {
           // Fetch text from S3 if textFileUrl exists, otherwise use legacy originalFullText
           let originalFullText = doc.originalFullText || "";
+          let unread = false;
           if (doc.textFileUrl) {
             try {
               // Use proxy to avoid CORS issues on Vercel deployment
@@ -650,14 +677,17 @@ function IdConverterStage() {
               if (textResponse.ok) {
                 originalFullText = await textResponse.text();
               } else {
+                unread = true;
                 console.error("[IdConverter] Failed to fetch text from S3:", textResponse.status);
               }
             } catch (fetchErr) {
+              unread = true;
               console.error("[IdConverter] Error fetching text from S3:", fetchErr);
             }
           }
 
           const loadedConvertedText = doc.currentStep === "completed" ? await loadConvertedTextSafe(doc, preparedTextFetch()) : "";
+          setStoryUnread(unread);
           setState({
             fileName: doc.fileName,
             originalFullText,
@@ -1823,8 +1853,23 @@ function IdConverterStage() {
     [currentProjectId]
   );
 
+  const [retryingStory, setRetryingStory] = useState(false);
+  const retryStory = useCallback(async () => {
+    setRetryingStory(true);
+    setError(null);
+    try {
+      await reloadData();
+    } finally {
+      setRetryingStory(false);
+    }
+  }, [reloadData]);
+
   // Save project as JSON
   const saveProject = useCallback(() => {
+    if (storyUnread && !state.originalFullText) {
+      setError(t("story_reader_unread_no_file"));
+      return;
+    }
     const element = document.createElement("a");
     const file = new Blob([JSON.stringify(state, null, 2)], {
       type: "application/json",
@@ -1834,7 +1879,7 @@ function IdConverterStage() {
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
-  }, [state]);
+  }, [state, storyUnread, t]);
 
   // Upload type change handler - save to Firestore
   // Audit RC3-03: switching a novel that has episodes to one chapter replaces them with one part, so ask first.
@@ -1940,6 +1985,19 @@ function IdConverterStage() {
     }, 400);
     return () => clearTimeout(timer);
   }, [pasteKey, pasteDraft]);
+  // Leaving the step within that moment keeps the last words too.
+  const pasteDraftRef = useRef(pasteDraft);
+  pasteDraftRef.current = pasteDraft;
+  useEffect(
+    () => () => {
+      try {
+        if (pasteKey && pasteDraftRef.current) window.localStorage.setItem(pasteKey, pasteDraftRef.current);
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    [pasteKey]
+  );
   const submitPastedText = async () => {
     const used = await submitStoryText(pasteDraft, t("story_setup_pasted_name"), "paste");
     if (used) setPasteDraft("");
@@ -1957,13 +2015,13 @@ function IdConverterStage() {
   const isPreparing = hasAppliedStory && (state.currentStep === "analysis" || state.currentStep === "processing" || (state.currentStep === "upload" && isLoading));
   const isNovel = uploadType !== "chapter";
   const splitPartsCount = splitParts.length;
-  const estimatedEpisodes = !isNovel ? 1 : splitPartsCount > 0 ? splitPartsCount : episodeModeEnabled ? null : episodeCountTouched ? episodeCount : null;
+  const estimatedEpisodes = !isNovel ? 1 : splitPartsCount > 0 ? splitPartsCount : episodeModeEnabled ? null : episodeCount;
   const viewingPending = readerKey === "pending" && !!pending;
   // Some projects keep their story only as the prepared text (no original on this doc); read that then.
   const appliedText = state.originalFullText || convertedText;
   const readingPreparedText = !state.originalFullText && !!convertedText;
+  const showUnread = storyUnread && hasAppliedStory && !appliedText;
   const appliedCharCount = appliedText.length;
-  const blockText = storySetupBlock && storySetupBlock !== "loading" ? t(STORY_SETUP_BLOCK_KEYS[storySetupBlock]) : null;
   const canContinue = storySetupBlock === null;
   const extraLength = customInstruction.length;
 
@@ -1995,6 +2053,8 @@ function IdConverterStage() {
     });
   }
 
+  const showReader = readerParts.length > 0 || showUnread || isPreparing;
+
   const statusPill = isPreparing ? (
     <StatusPill tone="running">{t("story_setup_status_preparing")}</StatusPill>
   ) : canContinue ? (
@@ -2011,35 +2071,6 @@ function IdConverterStage() {
       onDragLeave={handleDrag}
       onDrop={handleDrop}
     >
-      <WorkspaceToolbar
-        actions={
-          <>
-            <span className="hidden sm:inline-flex">
-              {failedSettings ? (
-                <SaveUndoneStatus onTryAgain={tryFailedSaveAgain} onKeepSaved={keepSavedSettings} />
-              ) : (
-                <SaveStatus state={settingsAutosave.state} pending={settingsAutosave.pending} onRetry={() => void settingsAutosave.retry()} />
-              )}
-            </span>
-            {hasAppliedStory && currentProjectId && (
-              <Button variant="secondary" size="sm" onClick={saveProject}>
-                <Download aria-hidden />
-                {t("id_converter_save_project")}
-              </Button>
-            )}
-            {(hasAppliedStory || pending) && (
-              <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} className="hover:bg-status-failed/10 hover:text-status-failed">
-                <RotateCcw aria-hidden />
-                {t("story_setup_reset")}
-              </Button>
-            )}
-          </>
-        }
-      >
-        <WorkspaceTitle icon={BookOpen} title={t("id_converter_title")} />
-        {statusPill}
-      </WorkspaceToolbar>
-
       {pending && (
         <PendingStoryNotice
           fileName={pending.fileName}
@@ -2052,12 +2083,21 @@ function IdConverterStage() {
         />
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
-        {/* Left: the story and the settings it will be adapted with */}
-        <div className="min-w-0 space-y-5">
+      {/* Until there is a story there is nothing to preview: one centred column, no empty tabs. */}
+      <div
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)] items-start gap-5",
+          showReader ? "lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]" : "mx-auto max-w-[46rem]"
+        )}
+        data-testid="story-setup-layout"
+        data-preview={showReader ? "true" : "false"}
+      >
+        {/* Left: the story and the settings it will be adapted with, in the order they are needed */}
+        <FollowColumn className="space-y-5">
           <Panel
+            data-fix-id="setup-story"
             title={t("story_setup_your_story")}
-            icon={BookOpen}
+            step={{ n: 1, done: hasAppliedStory && !isPreparing }}
             aside={
               <SegmentTabs<"text" | "file">
                 label={t("story_setup_your_story")}
@@ -2071,6 +2111,7 @@ function IdConverterStage() {
             }
             bodyClassName="space-y-5"
           >
+            {!showReader && <p className="text-small leading-relaxed text-ink-muted">{t("story_setup_start_hint")}</p>}
             <Field label={t("upload_type_label")}>
               <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
                 {uploadTypes.map(({ id, icon: Icon, title, desc }) => {
@@ -2254,6 +2295,24 @@ function IdConverterStage() {
               </dl>
             )}
 
+            {(hasAppliedStory || pending) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {statusPill}
+                <div className="ml-auto flex flex-wrap items-center gap-1">
+                  {hasAppliedStory && currentProjectId && (
+                    <Button variant="ghost" size="sm" onClick={saveProject}>
+                      <Download aria-hidden />
+                      {t("id_converter_save_project")}
+                    </Button>
+                  )}
+                  <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} className="hover:bg-status-failed/10 hover:text-status-failed">
+                    <RotateCcw aria-hidden />
+                    {t("story_setup_reset")}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {notice && <p role="status" className="rounded-2xl border border-line bg-white/[0.03] px-4 py-3 text-small text-ink-muted">{notice}</p>}
             {error && (
               <div role="alert" className="space-y-2 rounded-2xl border border-status-failed/30 bg-status-failed/10 p-4">
@@ -2288,10 +2347,11 @@ function IdConverterStage() {
           )}
 
           <Panel
+            data-fix-id="setup-settings"
             title={t("id_converter_video_config")}
-            icon={Settings2}
+            step={{ n: 2, done: videoConfigComplete }}
             aside={
-              <span className="sm:hidden">
+              <span className="shrink-0">
                 {failedSettings ? (
                   <SaveUndoneStatus onTryAgain={tryFailedSaveAgain} onKeepSaved={keepSavedSettings} />
                 ) : (
@@ -2309,7 +2369,7 @@ function IdConverterStage() {
                 label={t("id_converter_target_duration")}
                 value={targetDuration}
                 onChange={(value) => { setTargetDuration(value); setDurationTouched(true); }}
-                options={durationOptions.map((opt) => ({ value: opt, label: opt }))}
+                options={durationOptions.map((opt) => ({ value: opt, label: t(`mithril_home_duration_${opt}`) }))}
                 fullWidth
                 className={cn("h-11", !durationTouched && needsChoice)}
               />
@@ -2335,7 +2395,7 @@ function IdConverterStage() {
               {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter uploads (no split)
                   and in episode mode (#679), where the backend decides the count. */}
               {episodeCountRequired && (
-                <Field label={<>{t("id_converter_episode_count")}{requiredMark(episodeCountTouched)}</>}>
+                <Field label={t("id_converter_episode_count")}>
                   <NumberStepper
                     value={episodeCount}
                     min={EPISODE_COUNT_MIN}
@@ -2347,7 +2407,6 @@ function IdConverterStage() {
                     }}
                     decrementLabel={t("mithril_home_quickstart_episode_decrease")}
                     incrementLabel={t("mithril_home_quickstart_episode_increase")}
-                    className={cn(!episodeCountTouched && needsChoice)}
                   />
                 </Field>
               )}
@@ -2378,6 +2437,11 @@ function IdConverterStage() {
               <div className="space-y-3 border-t border-line pt-5">
                 {storySplitter.error && (
                   <p role="alert" className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-small text-status-failed">{storySplitter.error}</p>
+                )}
+                {splitSaveFailed && isRc3 && (
+                  <p role="alert" className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-small text-status-failed" data-testid="split-save-failed">
+                    {t("story_setup_split_save_failed")}
+                  </p>
                 )}
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-small text-ink-subtle">
@@ -2416,11 +2480,11 @@ function IdConverterStage() {
               </div>
             )}
           </Panel>
-        </div>
+        </FollowColumn>
 
         {/* Right: the original story, as a page to read */}
+        {showReader && (
         <StoryReader
-          className="lg:sticky lg:top-[calc(var(--ws-sticky-top,0px)+0.5rem)]"
           parts={readerParts}
           activeKey={readerParts.some((part) => part.key === readerKey) ? readerKey : readerParts[0]?.key}
           onActiveKeyChange={(key) => setReaderKey(key === "pending" ? "pending" : "applied")}
@@ -2439,6 +2503,7 @@ function IdConverterStage() {
               )}
             </>
           }
+          analysisWaits={!isPreparing && state.glossary.length === 0 && splitParts.length === 0 ? t("story_reader_analysis_waits") : undefined}
           analysis={
             <StoryAnalysis
               glossary={state.glossary}
@@ -2455,34 +2520,19 @@ function IdConverterStage() {
               <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong">
                 <FileUp className="size-5" aria-hidden />
               </span>
-              <p className="text-small font-semibold text-ink">{t("story_reader_empty_title")}</p>
-              <p className="text-small text-ink-muted">{t("story_reader_empty_body")}</p>
+              <p className="text-small font-semibold text-ink">{t(showUnread ? "story_reader_unread_title" : "story_reader_empty_title")}</p>
+              <p className="text-small text-ink-muted">{t(showUnread ? "story_reader_unread_body" : "story_reader_empty_body")}</p>
+              {showUnread && (
+                <Button variant="secondary" size="sm" onClick={() => void retryStory()} disabled={retryingStory}>
+                  {retryingStory && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                  {t("error_try_again")}
+                </Button>
+              )}
             </div>
           }
         />
-      </div>
-
-      {/* What happens next: the script is written from the applied story (never from a draft). */}
-      <section
-        className={cn(
-          "flex flex-col gap-4 rounded-3xl border px-5 py-4 sm:flex-row sm:items-center",
-          canContinue ? "border-brand-strong/35 bg-[linear-gradient(135deg,rgb(var(--m-brand)/0.16),rgb(var(--m-brand)/0.03))]" : "border-line bg-surface-raised/40"
         )}
-      >
-        <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-2xl", canContinue ? "bg-brand-gradient text-white shadow-glow" : "bg-white/[0.06] text-ink-muted")}>
-          {canContinue ? <Sparkles className="size-[18px]" aria-hidden /> : <CheckCircle2 className="size-[18px]" aria-hidden />}
-        </span>
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <p className="text-small font-semibold text-ink">{t("story_setup_handoff_title")}</p>
-          <p className="text-small text-ink-muted">
-            {canContinue ? (pending ? t("story_setup_handoff_pending") : t("story_setup_handoff_ready")) : blockText ?? t("story_setup_block_loading")}
-          </p>
-        </div>
-        <Button onClick={goToNextStage} disabled={!canContinue} className="w-full shrink-0 sm:w-auto">
-          {t("story_setup_continue")}
-          <ArrowRight aria-hidden />
-        </Button>
-      </section>
+      </div>
 
       <ConfirmDeleteDialog
         open={!!glossaryWarning && glossaryWarning.canRevert}

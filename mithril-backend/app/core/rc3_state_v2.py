@@ -1238,14 +1238,31 @@ def _cut(state: dict[str, Any], shot: dict[str, Any], shot_index: int, ctx: _Ctx
 
 
 def _cut_time_head(events: list[dict[str, Any]], kind: str | None) -> int:
-    """How many leading events belong to the cut (D8 R1, R8): reblocks, and a change_outfit opening a skip shot."""
+    """How many leading events belong to the cut (D8 R1, R8): reblocks, a change_outfit opening a skip shot, and a door
+    the approved words already have open in the first picture (``rc4_shot_agreement.AT_CUT``, never stored)."""
     n = 0
     for e in events:
-        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS):
+        if e.get("verb") == "reblock" or (e.get("verb") == "change_outfit" and kind in SKIP_KINDS) or e.get("at_cut") is True:
             n += 1
         else:
             break
     return n
+
+
+def _seen_at_start(state: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    """The shot's start as the approved words have it: a door part open in the first picture, which the shot then opens
+    (``rc4_shot_agreement.DOOR_AT_START``), and a thing that lies beside the person who takes it up only during the shot
+    (``LAID_AT_START``); neither is ever stored. The walk itself goes on from ``state``, so only the first picture differs."""
+    seen, laid = shot.get("door_at_start"), shot.get("laid_at_start")
+    if isinstance(seen, dict) and seen:
+        doors = {k: {**v, "position": seen[k]} if k in seen else v for k, v in (state.get("openings") or {}).items()}
+        state = {**state, "openings": doors}
+    if isinstance(laid, list) and laid:
+        people = state.get("characters") or {}
+        props = {k: {**v, "holder": None, "carry": None, "zone": (people.get(v["holder"]) or {}).get("zone")}
+                 if k in laid and v.get("holder") else v for k, v in (state.get("props") or {}).items()}
+        state = {**state, "props": props}
+    return state
 
 
 def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -1265,7 +1282,7 @@ def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple
                 state = _apply_reblock(state, e, shot, j, ctx, i, previous_camera)
             else:
                 state = _apply_event(state, e, shot.get("shot_id"), j, ctx, kind)
-        states.append(state)
+        states.append(_seen_at_start(state, shot))
         for j in range(head, len(events)):
             state = _apply_event(state, events[j], shot.get("shot_id"), j, ctx, kind)
         previous_camera = shot.get("camera")
@@ -2501,12 +2518,47 @@ def end_state_v2(graph: dict[str, Any]) -> dict[str, Any] | None:
     return project_v1(exit_state, None if reader["passthrough"] else reader["geo"])
 
 
+def _unseen_at_start(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, Any],
+                     openings: dict[str, Any], opened: set[Any]) -> dict[str, str]:
+    """``{entity ID: opening ID}``: who, in frame during the shot, its first frame cannot show yet: they stand behind a
+    door that is closed at the start and that the shot itself opens (Guardians ep.1 S03_SH01: Narin runs out of her
+    flat into the man in the corridor; at the first moment the door between them is shut). As someone who arrives during
+    the shot, they are in the shot and not in its first frame.
+
+    Only from staging's structure, never from words: the camera's side is known (the owner's stand, else the one zone
+    everyone in the foreground stands in), the person stands in another zone, every opening between the two zones is
+    closed, and the shot opens one of them (``opened``: the targets of its ``open`` events the verified walk applied). A
+    door the shot does not open is left as it is (the frame's staging is then wrong, and the fact gate holds it)."""
+    characters = state["characters"]
+    present = [i for i in shot.get("in_frame") or [] if isinstance(i, dict)
+               and (characters.get(i.get("entity_id")) or {}).get("present")]
+    stand = (shot.get("camera") or {}).get("stand")
+    if isinstance(stand, str) and stand:
+        side = _declared_zone(stand, characters, zones)
+    else:
+        fore = {characters[i["entity_id"]]["zone"] for i in present if i.get("depth") == "fore"}
+        side = next(iter(fore)) if len(fore) == 1 else None
+    if side is None or not opened:
+        return {}
+    out: dict[str, str] = {}
+    for item in present:
+        zone = characters[item["entity_id"]]["zone"]
+        between = [oid for oid, o in openings.items() if set((o or {}).get("between") or []) == {side, zone}]
+        if zone and zone != side and between \
+                and not any(state["openings"].get(oid) in _carry.OPEN_POSITIONS for oid in between):
+            door = next((oid for oid in between if oid in opened), None)
+            if door is not None:
+                out[item["entity_id"]] = door
+    return out
+
+
 def walk_v2(graph: dict[str, Any], shot_ids: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """``rc3_scene_graph.walk`` for a stamped graph (SA-P4 B2-1; owner decision Q-B2-3): ``(states, violations)`` with
     ``n + 1`` states in the v1 shape (``project_v1``). ``states[i]`` is shot i's **first frame**, after the cut-time
     changes (a cut-time reblock, an outfit change at a skip cut, movement and time-skip conditions ending);
     ``states[n]`` is the verified scene exit. ``states[i + 1]`` is therefore not the end of shot i when shot i + 1 has
-    cut-time changes: the end of a shot is a truncated re-walk, never ``states[i + 1]``.
+    cut-time changes: the end of a shot is a truncated re-walk, never ``states[i + 1]``. A character in frame whom a door
+    the shot opens still hides at its start carries ``unseenBehind`` (the opening's ID; ``_unseen_at_start``).
 
     ``violations`` are the walk's own findings in the v1 shape (``level`` error for an integrity finding, else
     warning), with v1's ``SHOTS_MISMATCH`` first when ``shot_ids`` differ from the graph's shots. The entry, reference
@@ -2516,6 +2568,12 @@ def walk_v2(graph: dict[str, Any], shot_ids: list[str] | None = None) -> tuple[l
     states, exit_state, ctx, reader = _rewalk(graph)
     geo = reader["geo"]
     projected = [project_v1(state, geo) for state in states] + [project_v1(exit_state, geo)]
+    scene = sg._scene(graph)
+    zones, openings = sg._zones(scene), sg._openings(scene)
+    for state, shot in zip(projected, scene.get("shots") or [], strict=False):
+        opened = {e.get("target") for _i, e in _applied_in(ctx, reader, shot) if e.get("verb") == "open"}
+        for entity_id, opening_id in _unseen_at_start(state, shot, zones, openings, opened).items():
+            state["characters"][entity_id]["unseenBehind"] = opening_id
     violations = [{"level": sg.ERROR if f["level"] == "integrity" else sg.WARNING, "code": f["rule"],
                    "shot_id": f.get("shot"), "message": f.get("message")} for f in ctx.findings]
     graph_shots = [s.get("shot_id") for s in sg._scene(graph).get("shots") or []]
@@ -2898,7 +2956,7 @@ _LEADING_ARTICLES = re.compile(r"^(?:(?:the|a|an)\s+|\S+'s\s+)+")
 def _plain(text: Any) -> str:
     """A description for comparing with another: lower case, punctuation and leading articles or possessives dropped
     ("The host's shoulder bag." → "shoulder bag"). Text only: it decides what is printed, never what is true."""
-    words = re.sub(r"[^\w\s']", " ", str(text or "").lower()).strip()
+    words = re.sub(r"[^\w\s']", " ", str(text or "").lower().replace("’", "'")).strip()
     return re.sub(r"\s+", " ", _LEADING_ARTICLES.sub("", words)).strip()
 
 
@@ -2931,7 +2989,7 @@ def _the(text: str) -> str:
     head, _, rest = text.partition(" ")
     if head in ("The", "A", "An") and rest:
         return f"{head.lower()} {rest}"
-    if head.lower() in ("the", "a", "an") or head.endswith("'s"):
+    if head.lower() in ("the", "a", "an") or head.endswith(("'s", "’s")):
         return text
     return f"the {text}"
 
@@ -3285,7 +3343,7 @@ def _carry_the(text: str) -> str:
     head, _, rest = mid.partition(" ")
     if head.lower() in _SIDE_WORDS:
         return f"{head.lower()} {rest}".strip()
-    return mid if head.endswith("'s") else f"the {mid}"
+    return mid if head.endswith(("'s", "’s")) else f"the {mid}"
 
 
 def _carry_at(text: str) -> str:
@@ -3419,7 +3477,7 @@ def _carry_camera(state: dict[str, Any], shot: dict[str, Any], zones: dict[str, 
                 looking = far
             else:
                 bare = _carry_mid(door)
-                looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith("'s") else f"the closed {bare}"
+                looking = f"{bare} (closed)" if bare.split(" ", 1)[0].endswith(("'s", "’s")) else f"the closed {bare}"
             line = f"Camera: {_carry_at(_carry.described(zones, zone))}, {where}, looking toward {looking}."
             return {"zone": zone, "opening": opening_id, "line": line,
                     **({"declared": declared} if declared is not None else {})}
@@ -4045,7 +4103,7 @@ def _carry_threshold(state: dict[str, Any], zones: dict[str, Any], openings: dic
     ordered = sorted(groups, key=lambda z: _SCREEN_ORDER[placed[z]]) if known else list(groups)
     short = _carry.short_door({opening_id: door}).get(opening_id)
     bare = short.removeprefix("the ") if short else _carry_mid(door)
-    possessive = bare.split(" ", 1)[0].endswith("'s")
+    possessive = bare.split(" ", 1)[0].endswith(("'s", "’s"))
     if position == "open":
         words = f"{bare} (open)" if possessive else f"the open {bare}"
     else:
@@ -4477,7 +4535,9 @@ def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
             for item in sg.first_frame_cast(state, shot)]
     toward = camera.get("toward")
     subject = toward if toward in characters else None
-    if subject and subject not in {c["entityId"] for c in cast} and characters[subject].get("present"):
+    unseen_behind = (characters.get(subject) or {}).get("unseenBehind")  # the camera looks at the door that hides them
+    if subject and not unseen_behind and subject not in {c["entityId"] for c in cast} \
+            and characters[subject].get("present"):
         # The camera's subject is seen (a point of view on them) even when staging left them out.
         cast.append(member(subject, characters[subject], None, None, True))
     visible = {c["entityId"] for c in cast}
@@ -4499,7 +4559,9 @@ def shot_spec_v2(direction_doc: dict[str, Any] | None, shot_id: str,
         "shotId": shot_id,
         "framing": {
             "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
-            "toward": (characters.get(toward) or {}).get("name") or toward,
+            **({"detail": True} if camera.get("detail") is True else {}),  # ``rc4_shot_agreement.DETAIL``, never stored
+            "toward": (_door_name(unseen_behind, sg._openings(scene), _reader["geo"]) or "the door") if unseen_behind
+            else (characters.get(toward) or {}).get("name") or toward,
         },
         "visibleCast": cast,
         "props": props,
@@ -5200,7 +5262,8 @@ def _paragraphs_naming(entity: Any, paragraphs: list[dict[str, Any]] | None,
     only where a reference was verified), one of its glossary names at the start of a word."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(str(entity))}(?![A-Za-z0-9_])")
     forms = [str(f) for f in (names or {}).get(str(entity)) or () if f]
-    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) for f in forms) + ")") if forms else None
+    by_name = re.compile(r"(?<![가-힣A-Za-z0-9_])(?:" + "|".join(re.escape(f) + ("(?![A-Za-z])" if f[-1].isascii() and f[-1].isalpha() else "") for f in forms)
+                         + ")") if forms else None  # "Ann" is not named by "Annette"; a Korean name takes particles
 
     def names_it(text: str) -> bool:
         return bool(pattern.search(text)) or (by_name is not None and bool(by_name.search(text)))

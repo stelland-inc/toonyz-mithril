@@ -21,13 +21,38 @@ import os
 from typing import Any
 
 from app.config import get_settings
-from app.core import dialogue_mux, rc4_record_voice
+from app.core import dialogue_mux, rc3_dialogue, rc4_own_voice, rc4_record_voice
 from app.core import rc3_native_audio as native_core
 from app.core import rc4_first_frame_voice as core
 from app.services import rc4_record_voice as record_voice_service
 from app.workers.handlers import rc3_lipsync
 
 logger = logging.getLogger(__name__)
+
+
+def lays_layers() -> bool:
+    """rc4_revoice_layers_enabled: the voice step also lays the lines no visible mouth says. It lays them with Audio V6's
+    layering, so it needs the dialogue director."""
+    settings = get_settings()
+    return bool(settings.rc4_revoice_layers_enabled and settings.rc3_dialogue_director_enabled)
+
+
+def layers_of(prepared: Any) -> list[dict[str, Any]]:
+    """The lines to lay beside the prepared one, or in place of it; none with the switch off."""
+    if not lays_layers():
+        return []
+    if isinstance(prepared, rc3_lipsync.Prepared):
+        return list(prepared.extras or [])
+    if isinstance(prepared, rc3_lipsync.Skipped) and prepared.reason == rc3_dialogue.LAYERED:
+        return list(prepared.layers or [])
+    return []
+
+
+def _layable(lines: dict[str, Any]) -> bool:
+    """Whether the voice step can lay every line besides the lip-synced one: each has a known speaker, and none is said
+    by a mouth in the picture (that mouth would move on its own timing)."""
+    return all(i in lines["main"] or (line["voiceable"] and rc3_dialogue.line_source(line) != rc3_dialogue.MOUTH)
+               for i, line in enumerate(lines["lines"]))
 
 
 async def plan(project_id: str, plan_job: dict[str, Any], direction_doc: dict[str, Any], script: dict[str, Any],
@@ -37,19 +62,42 @@ async def plan(project_id: str, plan_job: dict[str, Any], direction_doc: dict[st
     settings = get_settings()
     found, lines = rc3_lipsync.find_line(plan_job, direction_doc, script)
     speakers = [line.get("speaker") for line in spoken]
+    from app.core import rc4_mouth_voice
+
+    # Owner review 2026-12-20: every mouth in the picture is voiced, chained into one warped line (``chain_mouths``).
+    chain = bool(rc4_mouth_voice.enabled(settings) and lines and rc4_mouth_voice.chained(lines["lines"]))
+    if lays_layers() and lines and not _layable(lines) and not chain:
+        return await _unvoiced(project_id, plan_doc, spoken, core.unavailable(core.LAYERED_LINES, speakers))
+    if (lays_layers() or chain) and lines and lines["layers"]:
+        voiced = dict.fromkeys(line["speaker"] for line in lines["lines"])
+        marks = [await _speaker_mark(project_id, speaker, plan_doc, voice_identity) for speaker in voiced]
+        missing = next((m for m in marks if m["status"] == core.UNAVAILABLE), None)
+        if missing:
+            return await _unvoiced(project_id, plan_doc, spoken, missing)
+        mark = {**marks[0], "voices": [{"speaker": m["speaker"], **m["voice"]} for m in marks]}
+        return await _with_service(mark, settings)
     if "skip" in found:
         return await _unvoiced(project_id, plan_doc, spoken, core.unavailable(found["skip"], speakers))
     if lines and lines.get("layers"):
         # The re-voice lays its one line over the whole soundtrack, so the other lines would be lost.
         return await _unvoiced(project_id, plan_doc, spoken, core.unavailable(core.LAYERED_LINES, speakers))
-    speaker = found["speaker"]
+    mark = await _speaker_mark(project_id, found["speaker"], plan_doc, voice_identity)
+    return mark if mark["status"] == core.UNAVAILABLE else await _with_service(mark, settings)
+
+
+async def _speaker_mark(project_id: str, speaker: str, plan_doc: dict[str, Any], voice_identity: bool) -> dict[str, Any]:
+    """``needed`` with the speaker's voice, gated as the re-voice gates it; ``unavailable`` when none is listed."""
     listed = await rc3_lipsync.listed_voice(project_id, speaker)
     if not listed:
         return core.unavailable(core.NO_VOICE, [speaker])
     gender = await rc3_lipsync.speaker_gender(project_id, speaker)
     ack = {"acknowledged": plan_doc.get("voiceAcknowledged")} if voice_identity else {}
     voice_id, profile = await rc3_lipsync.choose_voice(project_id, speaker, gender, listed, **ack)
-    mark = core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
+    return core.needed(speaker, voice_id, profile, rc4_record_voice.trace(speaker))
+
+
+async def _with_service(mark: dict[str, Any], settings: Any) -> dict[str, Any]:
+    """The mark, held at once when the voice service cannot voice a line now."""
     # Review M-1: the re-voice voices nothing without a key or with the key refused earlier in the run (its own
     # ``_prepare_rc4`` tests, in the same order), so none is queued to fail. The voice is owed all the same: the clip is
     # held from the cut (owner Q4, review M-2) until a re-voice works once the service is back.
@@ -157,15 +205,83 @@ async def lay_bed(previous: dict[str, Any], raw_key: str, raw_path: str, voiced_
         if own_track is None:
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render has no soundtrack")
         duration = float(previous.get("durationSec") or 0.0) or await media.video_duration(raw_path)
-        windows = core.bed_windows(timing, _own_timing(previous, raw_key), duration)
+        gain = core.DUCK_GAIN
+        # Owner review 2026-12-20 ("suara double"): where the render's own track holds a voice, word times or not.
+        voiced = await _own_voice(raw_path, tmpdir, media) if get_settings().rc4_own_voice_duck_enabled else []
+        if mark.get("ownSpeech") == [] and timing:
+            # The render was asked for no speech and made none: its track is room sound only, so it steps back a little
+            # (unless a voice was found in it after all: then it is turned down in full).
+            windows = core.duck_windows(timing, duration=duration)
+            gain = core.DUCK_GAIN if voiced else core.QUIET_GAIN
+        else:
+            windows = core.bed_windows(timing, mark.get("ownSpeech") or _own_timing(previous, raw_key), duration)
+        if get_settings().rc4_own_voice_duck_enabled and windows:
+            windows = rc4_own_voice.merge([*rc4_own_voice.padded(windows, duration), *voiced])
         if not windows:  # review M-1: never a bed at full level under the voice
             return voiced_path, core.bed(mark, core.BED_NONE, error="the render's length is unknown")
         voice = await media.audio_stream(voiced_path) or {}
         out = os.path.join(tmpdir, "voiced_bed.mp4")
         await media.run_ffmpeg(dialogue_mux.build_bed_args(
-            voiced_path, raw_path, out, core.duck_expression(windows),
+            voiced_path, raw_path, out, core.duck_expression(windows, gain),
             voice_channels=voice.get("channels"), bed_channels=own_track.get("channels")), "rc3 bed")
-        return out, core.bed(mark, core.BED_DUCKED, windows)
+        return out, core.bed(mark, core.BED_DUCKED, windows, gain=gain)
     except Exception as exc:  # noqa: BLE001 - the voice is laid; the bed is a refinement
         logger.warning("[RC3-CLIP] the render's own track could not be laid under the new voice", exc_info=True)
         return voiced_path, core.bed(mark, core.BED_NONE, error=f"{type(exc).__name__}: {exc}")
+
+
+async def _own_voice(raw_path: str, tmpdir: str, media: Any) -> list[tuple[float, float]]:
+    """Where the render's own track holds a voice (``rc4_own_voice.voiced_spans``); ``[]`` when it cannot be read."""
+    pcm = os.path.join(tmpdir, "own_voice.pcm")
+    try:
+        await media.run_ffmpeg(rc4_own_voice.pcm_args(raw_path, pcm), "rc4 own voice")
+        with open(pcm, "rb") as f:
+            return rc4_own_voice.voiced_spans(rc4_own_voice.samples_of(f.read()))
+    except Exception:  # noqa: BLE001 - the padded windows still apply
+        logger.warning("[RC3-CLIP] the render's own voice could not be found in its track", exc_info=True)
+        return []
+
+
+async def chain_mouths(prepared: Any, lines: dict[str, Any] | None, project_id: str, direction_doc: dict[str, Any],
+                       plan_job: dict[str, Any], tmpdir: str, media: Any, *, on_tts: Any = None, on_stt: Any = None,
+                       acknowledged: dict[str, Any] | None = None) -> Any:
+    """Owner review 2026-12-20 (``rc4_mouth_voice``): a shot whose lines are all said by mouths in the picture, by two
+    speakers or more, gets one line chained from every speaker's approved take, in order, for the warp to lay on the
+    mouths. ``(chained prepared, [{speaker, voiceId}])``, or ``None`` (nothing changed) when the switch is off, the shot
+    is not such a shot, or a take has no word times. A take that cannot be voiced raises, as the laid lines' voicing does.
+    """
+    import dataclasses
+
+    from app.core import rc4_mouth_voice
+    from app.workers.handlers.lipsync_dialogue import LineAudio
+
+    if not rc4_mouth_voice.enabled(get_settings()) or not isinstance(prepared, rc3_lipsync.Prepared) or not lines:
+        return None
+    every = lines["lines"]
+    if not rc4_mouth_voice.chained(every) or not prepared.line.words or set(lines["main"]) != set(range(len(lines["main"]))):
+        return None
+    rest = every[len(lines["main"]):]
+    voiced = [await rc3_lipsync.voice_layer(project_id, line, direction_doc, plan_job, on_tts=on_tts, on_stt=on_stt,
+                                            acknowledged=acknowledged) for line in rest]
+    if any(not v.get("words") for v in voiced):
+        return None
+    paths: list[str] = []
+    takes: list[tuple[float, list[dict]]] = []
+    for i, (audio, words) in enumerate([(prepared.line.audio, prepared.line.words),
+                                        *((v["audio"], v["words"]) for v in voiced)]):
+        path = os.path.join(tmpdir, f"chain_take_{i}.mp3")
+        with open(path, "wb") as f:
+            f.write(audio)
+        paths.append(path)
+        takes.append((await media.video_duration(path), words))
+    offsets, words = rc4_mouth_voice.chain(takes)
+    out = os.path.join(tmpdir, "chain_line.wav")
+    await media.run_ffmpeg(rc4_mouth_voice.chain_args(paths, offsets, out), "rc4 chain mouths")
+    with open(out, "rb") as f:
+        audio = f.read()
+    beats = [*prepared.beats, *({"id": line["lineId"], "text": line["text"]} for line in rest)]
+    voices = [{"speaker": prepared.speaker, "voiceId": prepared.voice_id},
+              *({"speaker": line["speaker"], "voiceId": v["voiceId"]} for line, v in zip(rest, voiced, strict=True))]
+    chained = dataclasses.replace(prepared, text=" ".join(b["text"] for b in beats), beats=beats,
+                                  line=LineAudio(audio=audio, words=words), extras=[])
+    return chained, voices

@@ -771,3 +771,60 @@ def test_the_three_templates_that_carry_the_rules_are_bumped():
 
 
 
+
+
+# --- only the eyes of the dream (owner, 2026-12-20): nowhere drawn, only their own hand ---------------------------------
+
+
+def _eyes(scene):
+    return _w().find(_script(scene), DREAM, frozenset(), eyes=True)
+
+
+def test_a_watcher_nobody_touches_or_answers_is_nowhere_drawn_not_even_where_she_reaches():
+    scene, shots = _reach_out()
+    found, beats = _eyes(scene), {b["beat_id"]: b for b in scene["beats"]}
+    assert all(found.away("SCENE_01", beats, x) == {NOW} for x in shots)
+    assert found.placed_in("SCENE_01", beats, shots) == ((NOW, ()),)
+    assert found.acts_in("SCENE_01", beats, shots, NOW) == ("S01_SH04",)
+    note = _w().eyes_note(NOW, ("S01_SH04",))
+    assert "hand and forearm" in note and "S01_SH04" in note and "not in in_frame" in note
+    assert _w().eyes_note(NOW, ()) == _w().watcher_note(NOW, ())
+    told = _w().staging_timeline({"timeline": "dream"}, found.placed_in("SCENE_01", beats, shots), {NOW: ("S01_SH04",)})
+    assert note in str(told)
+    assert _w().find(_script(scene), DREAM).eyes == frozenset()  # off: the per-shot rule, as before
+
+
+@pytest.mark.parametrize("more", [
+    [_beat("B020", "action", NOW, CHILD)],  # somebody in the dream does something with her
+    [_beat("B020", "dialogue", NOW), _beat("B021", "dialogue", CHILD)],  # ... or answers her
+])
+def test_a_watcher_who_takes_part_is_placed_as_before(more):
+    scene = copy.deepcopy(F["scene"])
+    scene["beats"] += more
+    assert _eyes(scene).eyes == frozenset()
+
+
+def test_a_call_nobody_answers_is_no_part_in_it():
+    scene = copy.deepcopy(F["scene"])
+    scene["beats"] += [_beat("B020", "dialogue", NOW), _beat("B021", "action", CHILD)]
+    assert _eyes(scene).eyes == {("SCENE_01", NOW)}
+
+
+@pytest.mark.parametrize("english,said", [(False, "카메라를"), (True, "the camera is their eyes")])
+def test_the_editor_is_told_to_take_her_out_everywhere(english, said):
+    facts = [f for f in editor.code_facts(_direction(), _script(), {}, None, _notes(), watchers=_eyes(F["scene"]),
+                                          **({"english": True} if english else {})) if f["code"] == "WATCHER_SEEN"]
+    assert facts and all(said in f["detail"] and NOW in f["detail"] for f in facts)
+    assert editor.shows_a_watcher([], facts) and not editor.shows_a_watcher(facts, facts) and not editor.shows_a_watcher(facts, [])
+
+
+def test_the_story_review_is_told_who_is_rightly_out_of_sight():
+    from app.prompts.rc4_story_reasoning import ACTIVE_RC4_STORY_REASONING_PROMPT as base, WATCHER_RULES, with_watchers
+
+    scene, shots = _reach_out()
+    told = _w().for_review({"shots": shots}, _script(scene), _eyes(scene))
+    assert told == [{"scene_id": "SCENE_01", "person": NOW, "off_screen_in": [x["shot_id"] for x in shots]}]
+    assert _w().for_review({"shots": shots}, _script(scene), None) == []
+    made = with_watchers(base)
+    assert made.render() == base.render() + "\n\n" + WATCHER_RULES and made.content_hash != base.content_hash
+    assert with_watchers(base) is made

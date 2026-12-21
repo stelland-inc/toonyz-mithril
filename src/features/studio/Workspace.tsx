@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Lock } from 'lucide-react';
 import { Collapse, cn } from '@/ui';
 
 /**
@@ -23,13 +24,24 @@ export const fieldClass =
  * stage's main actions are always in reach. It publishes its height as `--ws-sticky-top` on
  * its parent, so lists that stick below it (`top-[var(--ws-sticky-top)]`) clear it.
  */
-export function WorkspaceToolbar({ children, actions, className }: { children: React.ReactNode; actions?: React.ReactNode; className?: string }) {
+export function WorkspaceToolbar({
+  children,
+  actions,
+  className,
+  slot = false,
+}: {
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+  /** Room in the same row for a `ToolbarRow` rendered further down, so a step has one toolbar and not two. */
+  slot?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
     const parent = el?.parentElement;
     if (!el || !parent || typeof ResizeObserver === 'undefined') return;
-    const publish = () => parent.style.setProperty('--ws-sticky-top', `${el.offsetHeight + 16}px`);
+    const publish = () => parent.style.setProperty('--ws-sticky-top', `calc(var(--studio-top, 0px) + ${el.offsetHeight + 16}px)`);
     publish();
     const observer = new ResizeObserver(publish);
     observer.observe(el);
@@ -39,10 +51,12 @@ export function WorkspaceToolbar({ children, actions, className }: { children: R
     <div
       ref={ref}
       className={cn(
-        'z-30 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-3xl border border-line px-5 py-4 shadow-card md:sticky md:top-0',
+        'z-30 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-line px-4 py-2.5 shadow-card md:sticky md:top-[var(--studio-top,0px)]',
         // While pinned, mask the strip of the scroll area's padding above it so content scrolling
         // underneath does not show between the toolbar and the top edge.
         "md:before:pointer-events-none md:before:absolute md:before:-inset-x-6 md:before:-top-7 md:before:h-7 md:before:bg-surface md:before:content-['']",
+        // On a page that scrolls with the window (data-studio-page) a ring of the page colour does that, only while pinned.
+        '[[data-studio-page]_&]:before:hidden [html[data-studio-stuck]_&]:shadow-[0_0_0_0.5rem_rgb(var(--m-canvas)),0_1.25rem_1.5rem_-0.5rem_rgb(var(--m-canvas))]',
         // Opaque enough to read over content scrolling underneath, with the brand wash on top.
         '[background:linear-gradient(135deg,rgb(var(--m-brand)/0.10),rgb(var(--m-surface-raised)/0.55)_45%),rgb(var(--m-surface)/0.92)] md:backdrop-blur-xl',
         className,
@@ -50,6 +64,67 @@ export function WorkspaceToolbar({ children, actions, className }: { children: R
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">{children}</div>
       {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
+      {slot && <div data-toolbar-slot className="contents" />}
+    </div>
+  );
+}
+
+// The steps are drawn in the browser only; the plain effect keeps a server render quiet.
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/** A section's own controls: in the step's toolbar when it has room for them (`slot`), else a row of their own here. */
+export function ToolbarRow({ children }: { children: React.ReactNode }) {
+  const [slot, setSlot] = useState<Element | null>(null);
+  useBrowserLayoutEffect(() => setSlot(document.querySelector('[data-toolbar-slot]')), []);
+  if (slot) return createPortal(<div className="flex min-w-0 max-w-full flex-auto flex-wrap items-center justify-between gap-x-5 gap-y-2.5">{children}</div>, slot);
+  return <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-surface-raised/30 px-5 py-3.5 shadow-card">{children}</div>;
+}
+
+/**
+ * A side column that follows the page without a scroll of its own. When it fits the screen it stays below the pinned
+ * toolbar; when it is taller, it scrolls with the page until its last row shows and stays there, and scrolls back up the
+ * same way. From `from` up; below that it is an ordinary block.
+ */
+export function FollowColumn({ children, className, from = 'lg', ...rest }: { from?: 'lg' | 'xl' } & React.HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const gap = 16;
+    let lastY = window.scrollY;
+    let top = Number.POSITIVE_INFINITY;
+    const place = () => {
+      const pinned = parseFloat(getComputedStyle(el).scrollMarginTop) || gap;
+      const lowest = Math.min(pinned, window.innerHeight - el.offsetHeight - gap);
+      const y = window.scrollY;
+      // Down: move towards the bottom edge; up: back towards the top edge, by as much as the page moved.
+      top = Math.max(lowest, Math.min(pinned, top - (y - lastY)));
+      lastY = y;
+      el.style.setProperty('--follow-top', `${top}px`);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    window.addEventListener('scroll', place, { passive: true });
+    window.addEventListener('resize', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      {...rest}
+      className={cn(
+        // scroll-margin carries the pinned offset (a calc) so the script can read it in pixels.
+        'min-w-0 self-start scroll-mt-[var(--ws-sticky-top,1rem)]',
+        from === 'lg' ? 'lg:sticky lg:top-[var(--follow-top,var(--ws-sticky-top,0px))]' : 'xl:sticky xl:top-[var(--follow-top,var(--ws-sticky-top,0px))]',
+        className,
+      )}
+    >
+      {children}
     </div>
   );
 }
@@ -57,7 +132,8 @@ export function WorkspaceToolbar({ children, actions, className }: { children: R
 /** Title block inside the toolbar. */
 export function WorkspaceTitle({ icon: Icon, title, as: Tag = 'h2' }: { icon?: LucideIcon; title: string; as?: 'h2' | 'h3' }) {
   return (
-    <div className="flex items-center gap-3">
+    // Where the page already shows the step's title above (data-studio-page), this stays for screen readers only.
+    <div className="flex items-center gap-3 [[data-studio-page]_&]:sr-only">
       {Icon && (
         <span aria-hidden className="flex size-10 items-center justify-center rounded-2xl bg-brand-gradient text-white shadow-[0_8px_22px_-10px_rgb(var(--m-brand)/0.95)] [&_svg]:size-[18px]">
           <Icon />
@@ -88,9 +164,15 @@ export function Panel({
   className,
   bodyClassName,
   flush = false,
+  step,
+  ...rest
 }: {
+  /** The place a "fix this" link opens (lib/nav/fixTarget.ts). */
+  'data-fix-id'?: string;
   title?: string;
   icon?: LucideIcon;
+  /** Its place in the step's order, in front of the title; a check once that part is done. */
+  step?: { n: number; done: boolean };
   aside?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -98,11 +180,23 @@ export function Panel({
   flush?: boolean;
 }) {
   return (
-    <section className={cn('overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card', className)}>
+    <section data-fix-id={rest['data-fix-id']} className={cn('overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card scroll-mt-[var(--ws-sticky-top,1rem)]', className)}>
       {title && (
         <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <h3 className="flex min-w-0 items-center gap-2 text-small font-semibold text-ink [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-brand-strong">
-            {Icon && <Icon aria-hidden />}
+            {step ? (
+              <span
+                aria-hidden
+                className={cn(
+                  'flex size-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums transition-colors duration-300 [&_svg]:!size-3.5',
+                  step.done ? 'bg-status-completed/15 [&_svg]:!text-status-completed' : 'bg-brand/20 text-brand-strong',
+                )}
+              >
+                {step.done ? <Check strokeWidth={3} /> : step.n}
+              </span>
+            ) : (
+              Icon && <Icon aria-hidden />
+            )}
             <span className="truncate">{title}</span>
           </h3>
           {aside}
@@ -152,7 +246,8 @@ export function SegmentTabs<T extends string>({
   onChange,
   label,
 }: {
-  items: { id: T; label: string; count?: number }[];
+  /** `disabled` with `hint`: not yet, and why (its tooltip). */
+  items: { id: T; label: string; count?: number | string; /** Nothing left to do there. */ done?: boolean; disabled?: boolean; hint?: string }[];
   value: T;
   onChange: (id: T) => void;
   label?: string;
@@ -166,13 +261,17 @@ export function SegmentTabs<T extends string>({
             key={item.id}
             type="button"
             aria-pressed={active}
+            disabled={item.disabled}
+            title={item.hint}
             onClick={() => onChange(item.id)}
             className={cn(
-              'h-8 rounded-full px-3.5 text-small font-medium outline-none transition-[background-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/60',
+              'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent h-8 rounded-full px-3.5 text-small font-medium outline-none transition-[background-color,color,box-shadow] duration-200 focus-visible:ring-2 focus-visible:ring-brand-strong/60',
               active ? 'bg-brand text-white shadow-[0_6px_16px_-8px_rgb(var(--m-brand)/0.95)]' : 'text-ink-muted hover:bg-white/[0.06] hover:text-ink',
             )}
           >
+            {item.disabled && item.hint && <Lock aria-hidden className="-ml-0.5 mr-1.5 inline size-3.5 align-[-0.15em]" />}
             {item.label}
+            {item.done && <Check aria-hidden strokeWidth={3} className={cn('ml-1.5 inline size-3.5 align-[-0.15em]', active ? 'text-white' : 'text-status-completed')} />}
             {item.count != null && (
               <span className={cn('ml-1.5 font-label text-[11px] tabular-nums', active ? 'text-white/75' : 'text-ink-subtle')}>{item.count}</span>
             )}
@@ -195,6 +294,16 @@ export function DocumentView({ children, className }: { children: React.ReactNod
     >
       {children}
     </pre>
+  );
+}
+
+/** Results of the checks: open while there is something to act on, folded to one line when there is only something to read. */
+export function ReviewPanel({ quiet, title, icon, aside, children }: { quiet: boolean; title: string; icon?: LucideIcon; aside?: React.ReactNode; children: React.ReactNode }) {
+  const [picked, setPicked] = useState<boolean | null>(null);
+  return (
+    <Disclosure title={title} icon={icon} aside={aside} open={picked ?? !quiet} onOpenChange={setPicked} bodyClassName="p-5">
+      {children}
+    </Disclosure>
   );
 }
 

@@ -15,6 +15,7 @@ from typing import Any
 
 MIN_SEC = 0.83
 MAX_CPS = 12.0
+MAX_CPS_LATIN = 17.0  # a Hangul character is a syllable, a Latin letter is not: English is read faster by the letter
 GAP_SEC = 0.04  # between two cues
 
 
@@ -23,7 +24,8 @@ def chars(text: str) -> int:
 
 
 def needed(text: str) -> float:
-    return max(MIN_SEC, chars(text) / MAX_CPS)
+    latin = any(ch.isalpha() for ch in text or "") and not any("가" <= ch <= "힣" for ch in text or "")
+    return max(MIN_SEC, chars(text) / (MAX_CPS_LATIN if latin else MAX_CPS))
 
 
 def fit(cues: list[Any], clip_start: float, clip_end: float) -> tuple[list[Any], list[dict[str, Any]]]:

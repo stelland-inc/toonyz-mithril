@@ -50,6 +50,16 @@ def _hash(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=repr).encode()).hexdigest()
 
 
+def _stored(state) -> dict:
+    """The JSON stored beside the clip, without the word error rate each native report names since 2026-12-19 (Steps 6-7
+    audit, gap 12): a check of what was heard, not a part of what was sent."""
+    out = json.loads(json.dumps(state.json, ensure_ascii=False, default=repr))
+    for report in out.values():
+        for attempt in (report.get("attempts") or []) if isinstance(report, dict) else []:
+            attempt.pop("cer", None)
+    return out
+
+
 def native_env(monkeypatch, found: dict, *, key: bool):
     """The clip handler's harness with native lines ``found`` and fake voice references that follow the real rule:
     one per known speaker, none without an ElevenLabs key. Returns ``(state, reference_calls)``."""
@@ -113,7 +123,7 @@ async def test_clip_submits_equal_the_base(monkeypatch, first, lines, key):
     assert result["status"] == "completed"
     name = f"clip f{first:d} {lines} k{key:d}"
     digest = _hash({"submits": [s.model_dump(mode="json") for inst in ct.FakeSeedance.instances for s, _ in inst.submits],
-                    "json": state.json})
+                    "json": _stored(state)})
     if WRITE:
         OUT[name] = digest
         return

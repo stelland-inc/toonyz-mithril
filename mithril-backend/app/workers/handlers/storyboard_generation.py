@@ -23,7 +23,12 @@ from app.core.clip_provenance import (
 )
 from app.core.direction_grammar import get_pattern
 from app.core.original_dialogue import annotate_glossary_id_leaks
-from app.core.llm_stage_selection import resolve_max_output_tokens, resolve_stage_llm
+from app.core.llm_stage_selection import (
+    resolve_max_output_tokens,
+    resolve_stage_llm,
+    stage_effort,
+    with_effort,
+)
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -1244,7 +1249,8 @@ async def _generate_template_storyboard_with_gemini(
         "storyboard", settings.storyboard_llm_provider,
         settings.storyboard_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_resolved_provider_id)
+    provider = with_effort(get_llm_provider(_resolved_provider_id),
+                           stage_effort("storyboard", _resolved_provider_id, _resolved_model))
     source_text = job.source_text or ""
     genre = job.genre_hint or None
     total_slots = len(template.slots)
@@ -1633,12 +1639,15 @@ async def process_storyboard(
             )
 
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
                 _cost = get_text_cost_from_usage(resolved_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=resolved_model,
+                                                       usage=_usage, task="storyboard_template"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1682,14 +1691,23 @@ async def process_storyboard(
                 )
 
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost
                 _cost = get_text_cost(
                     resolved_model, total_usage_input, total_usage_output, total_usage_thinking
+                )
+                # 12-17: the batches' summed tokens, the same ones the cost above is priced from.
+                _batched_usage = Usage(
+                    input_tokens=total_usage_input, output_tokens=total_usage_output,
+                    total_tokens=total_usage_input + total_usage_output + total_usage_thinking,
+                    thinking_tokens=total_usage_thinking,
                 )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=resolved_model,
+                                                       usage=_batched_usage, task="storyboard_batched"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -1777,12 +1795,15 @@ async def process_storyboard(
                 logger.info(f"[STORYBOARD] {job_id} - Merged {merged} background id field(s) onto canonical locations for duplicate prompts")
 
             try:
+                from app.services import cost_ledger
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
                 _cost = get_text_cost_from_usage(resolved_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
                     provider_id=f"{resolved_provider_id}_text", cost_usd=_cost,
+                    ledger=cost_ledger.job_text_record(job, provider=resolved_provider_id, model=resolved_model,
+                                                       usage=_usage, task="storyboard"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -2133,7 +2154,8 @@ async def _derive_clip_variants(
         "storyboard_derive", settings.storyboard_derive_llm_provider,
         settings.storyboard_derive_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_derive_provider_id)
+    provider = with_effort(get_llm_provider(_derive_provider_id),
+                           stage_effort("storyboard_derive", _derive_provider_id, _derive_model))
 
     derived_list = None
     usage = Usage(0, 0, 0)
@@ -2217,7 +2239,8 @@ async def _generate_storyboard_with_gemini(
         "storyboard", settings.storyboard_llm_provider,
         settings.storyboard_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_resolved_provider_id)
+    provider = with_effort(get_llm_provider(_resolved_provider_id),
+                           stage_effort("storyboard", _resolved_provider_id, _resolved_model))
 
     # Determine exact clip count — adapted_scenes takes priority, then clip_count, then target_time
     adapted_scenes_list = getattr(job, "adapted_scenes", None) or []
@@ -2558,7 +2581,8 @@ async def _generate_trailer_storyboard_with_gemini(
         "storyboard", settings.storyboard_llm_provider,
         settings.storyboard_llm_model, getattr(job, "llm_provider", None),
     )
-    provider = get_llm_provider(_resolved_provider_id)
+    provider = with_effort(get_llm_provider(_resolved_provider_id),
+                           stage_effort("storyboard", _resolved_provider_id, _resolved_model))
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
     common_rules = settings.common_prompt_rules_enabled  # #977: read once per job

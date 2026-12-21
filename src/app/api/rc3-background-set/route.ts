@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText } from "@/lib/ai/gemini";
+import { callText, textApiKey } from "@/lib/ai/textRouter";
+import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { rc3BackgroundSetV1 } from "@/lib/ai/prompts/bg-sheet";
 import {
   characterNames,
@@ -16,6 +17,9 @@ import { getIdConverter } from "@/components/Mithril/services/firestore/idConver
  * of its own: it reads the project's glossary and calls the model, and writes nothing. Every fallback is a 200.
  */
 const STAGE = "rc3_background_set";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model
+// (`rc3BackgroundSetV1.model` stays the Gemini model this route used before the move).
+const TASK = "location_analysis";
 
 type Fallback =
   | SetFallbackReason
@@ -50,8 +54,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return fallback("no_api_key");
+    if (!textApiKey(TASK, rc3BackgroundSetV1.model)) return fallback("no_api_key");
 
     // A glossary that cannot be read means the output cannot be checked for names, so it is not used.
     // No glossary doc is no names.
@@ -64,8 +67,7 @@ export async function POST(req: NextRequest) {
       return fallback("glossary_unavailable");
     }
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route, usage, attempts } = await callText(TASK, {
       params: {
         model: rc3BackgroundSetV1.model,
         contents: [{ role: "user", parts: [{ text: rc3BackgroundSetV1.render({ description }) }] }],
@@ -78,6 +80,18 @@ export async function POST(req: NextRequest) {
         promptVersion: rc3BackgroundSetV1.version,
         projectId,
       },
+    });
+
+    // 12-17 (cost ledger): the call was paid whatever its reply turns out to be, so it is booked before any check.
+    await recordTextCredit({
+      model: route.model,
+      providerId: route.provider,
+      usage,
+      attempts,
+      usageMetadata: response.usageMetadata,
+      jobType: STAGE,
+      taskType: STAGE,
+      projectId,
     });
 
     const raw = response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { assertSafePathSegment, buildInternalServiceUrl } from "@/utils/urlSafety";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../rc3Session";
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
     } catch (error) {
       Sentry.captureException(error);
       return NextResponse.json(
-        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        unreadableBackend(responseText),
         { status: 502 }
       );
     }

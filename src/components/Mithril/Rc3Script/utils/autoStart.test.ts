@@ -73,15 +73,14 @@ describe('completesRc3Storyboard', () => {
 });
 
 describe('rc3ApproveLabel', () => {
-  it('says what a script and a direction approval start', () => {
-    expect(rc3ApproveLabel('script')).toEqual({ key: 'rc3_approve_and_start_direction' });
-    expect(rc3ApproveLabel('direction')).toEqual({ key: 'rc3_approve_and_make_storyboard' });
+  it('never promises to start the next step: an approval only saves the decision (handoff 4.9)', () => {
+    expect(rc3ApproveLabel('script')).toEqual({ key: 'rc3_script_approve' });
+    expect(rc3ApproveLabel('direction')).toEqual({ key: 'rc3_direction_approve' });
   });
 
-  it('names the cap on the frame that completes the storyboard', () => {
+  it('keeps the plain label on the frame that completes the storyboard: the plan starts from Video', () => {
     expect(rc3ApproveLabel('frame', { completesStoryboard: true, lastBudgetUsd: 20 })).toEqual({
-      key: 'rc3_approve_and_build_plan',
-      params: { cap: '20' },
+      key: 'rc3_storyboard_frame_approve',
     });
   });
 
@@ -129,7 +128,7 @@ describe('script approve label with missing sheets (#1025 S6)', () => {
   });
 
   it('keeps the #1023 label when nothing is missing or the docs are not loaded', () => {
-    const plain = { key: 'rc3_approve_and_start_direction' };
+    const plain = { key: 'rc3_script_approve' };
     expect(rc3ApproveLabel('script', { missingCount: 0 })).toEqual(plain);
     expect(rc3ApproveLabel('script')).toEqual(plain);
   });
@@ -197,7 +196,7 @@ describe('re-approval covered by a current doc (#1027 S17)', () => {
       key: 'rc3_direction_approve',
     });
     expect(rc3ApproveLabel('direction', { hasCurrentStoryboard: false })).toEqual({
-      key: 'rc3_approve_and_make_storyboard',
+      key: 'rc3_direction_approve',
     });
   });
 });

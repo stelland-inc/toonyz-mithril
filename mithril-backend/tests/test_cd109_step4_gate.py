@@ -191,6 +191,51 @@ def test_direction_s_entry_state_door_against_the_facts_start(door, entry_state,
     assert _codes(_before(entry_state, door=door)) == expected
 
 
+def _end_before(entry_state, start, end, doors=1):
+    facts = _facts("S1", start)
+    facts["start_frame"]["doors"] *= doors
+    if end is not None:
+        facts["doors_at_end_of_shot"] = [{"door": "front door", "position": end, "held_by": None}] * doors
+    return gate.before_storyboard(_doc(("S1", _cam(), {"entry_state": entry_state})), [facts])
+
+
+LATER = [(gate.DIRECTION_DOOR_STATE_LATER, "warning")]
+HELD = [(gate.DIRECTION_DOOR_STATE, "error")]
+
+
+@pytest.mark.parametrize("entry_state, start, end, expected", [
+    ("활짝 열린 문 앞에 서 있다.", "closed", "open", LATER),  # the shot opens the door its words already have open
+    ("The front door stands wide open.", "closed", AJAR, LATER),  # opened, only not as far: still the same moment
+    ("The front door is closed.", "open", "closed", HELD),  # the reverse stays held: 05 once drew the door closed
+    ("The front door is closed.", AJAR, "closed", HELD),
+    ("활짝 열린 문 앞에 서 있다.", "closed", None, HELD),  # nobody moves the door in this shot
+    ("활짝 열린 문 앞에 서 있다.", "closed", "closed", HELD),
+    ("The front door is closed.", "open", AJAR, HELD),  # it moves, but never to what the words say
+    ("The front door is closed.", "closed", "open", []),
+])
+def test_words_that_only_run_ahead_of_the_shot_s_own_door_are_a_warning(entry_state, start, end, expected):
+    """Demo of 2026-12-19: one such shot stopped a whole storyboard, though the approved script opens the door in it."""
+    found = _end_before(entry_state, start, end)
+    assert _codes(found) == expected
+    assert gate.error_codes(found) == ([gate.DIRECTION_DOOR_STATE] if expected == HELD else [])
+    if expected == LATER:
+        assert "only early" in found[0]["explanation"] and "correct the text" not in found[0]["explanation"]
+
+
+def test_05_s_own_start_state_is_never_only_early():
+    facts = {**_facts("S1", "closed"), "doors_at_end_of_shot": [{"door": "front door", "position": "open"}]}
+    found = gate.after_storyboard(_board(("S1", "Mina stands at the open front door.", "Draw it.")), _doc(("S1", _cam(), {})), [facts])
+    assert _codes(found) == [(gate.STORYBOARD_DOOR_STATE, "error")]
+
+
+def test_two_doors_of_one_name_are_never_told_apart():
+    assert all(not gate._opened_in_shot("front door", f) for f in [
+        {"start_frame": {"doors": [{"door": "front door", "position": "closed"}] * 2},
+         "doors_at_end_of_shot": [{"door": "front door", "position": "open"}] * 2},
+        {"start_frame": {"doors": [{"door": "front door", "position": "closed"}]},
+         "doors_at_end_of_shot": [{"door": "back door", "position": "open"}]}])
+
+
 def test_only_the_entry_state_is_read_for_the_door_state():
     assert _before("", door=AJAR, composition="현관문이 완전히 닫혀 있다.") == []
 
@@ -503,7 +548,7 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
          entry_states: dict[str, str] | None = None):
     """CD-106's storyboard job with the facts on and a ready 05 reply: one frame per shot (``frames`` overrides a
     shot's ``(start_state, visual_instruction)``); ``entry_states`` sets Direction's entry state of a shot. Spies
-    record the gate's calls, the frame jobs and the enqueued frames."""
+    record the gate's calls and any frame job (2026-12-17: a storyboard never creates one)."""
     from app.workers.handlers import rc3_storyboard_generation as handler
     from tests.test_cd106_shot_facts_off_baseline import storyboard_job
 
@@ -518,7 +563,7 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
     shot_ids = [s["shot_id"] for s in state.runs.direction["direction"]["shots"]]
     reply_frames = [{"shot_id": s, "asset_ids": [], "start_state": (frames or {}).get(s, ("Mina waits.", ""))[0],
                      "visual_instruction": (frames or {}).get(s, ("", "Draw the moment."))[1]} for s in shot_ids]
-    state.frame_jobs, state.enqueued, state.gate_calls = [], [], []
+    state.frame_jobs, state.gate_calls = [], []
 
     async def call_stage(recorder, **kwargs):
         state.sent.append({k: copy.deepcopy(v) for k, v in kwargs.items()
@@ -529,9 +574,6 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
         state.frame_jobs.append(request.shot_id)
         return type("Job", (), {"id": f"frame-{request.shot_id}"})()
 
-    async def enqueue(job_id):
-        state.enqueued.append(job_id)
-
     for name in ("before_storyboard", "after_storyboard"):
         real = getattr(gate, name)
 
@@ -541,7 +583,6 @@ def _job(monkeypatch, gate_on: bool, frames: dict[str, tuple[str, str]] | None =
 
         monkeypatch.setattr(gate, name, spy)
     monkeypatch.setattr(handler, "call_stage", call_stage)
-    monkeypatch.setattr(handler, "enqueue_frame", enqueue)
     state.queue.create_rc3_frame_job = create_rc3_frame_job
     state.shot_ids = shot_ids
     return state
@@ -568,7 +609,7 @@ async def test_switch_off_the_job_is_unchanged_and_the_gate_is_never_called(monk
     result = await _run()
     assert off.gate_calls == []
     assert all("consistency" not in w for w in off.runs.writes)
-    assert result["check_errors"] == [] and off.frame_jobs == off.shot_ids  # as before CD-109: nothing blocks
+    assert result["check_errors"] == [] and off.frame_jobs == []  # as before CD-109: nothing blocks
     clean_off = _job(monkeypatch, False)
     await _run()
     clean_on = _job(monkeypatch, True)
@@ -592,7 +633,7 @@ async def test_switch_on_a_direction_contradiction_stops_the_job_before_05(monke
     result = await _run()
     assert state.sent == []  # 05 is never called
     assert state.gate_calls == ["before_storyboard"]
-    assert state.frame_jobs == [] and state.enqueued == []
+    assert state.frame_jobs == []
     assert result == {"job_id": "sb-1", "status": "completed", "storyboard_status": "review",
                       "check_errors": [gate.DIRECTION_DOOR_STATE], "frames_queued": [], "frames_carried": [],
                       "frames_not_queued": []}
@@ -610,7 +651,7 @@ async def test_switch_on_a_storyboard_contradiction_queues_no_frame(monkeypatch,
     state = _job(monkeypatch, True, CONTRADICTING_FRAME)
     result = await _run()
     assert len(state.sent) == 1 and state.gate_calls == ["before_storyboard", "after_storyboard"]
-    assert state.frame_jobs == [] and state.enqueued == [] and result["frames_queued"] == []
+    assert state.frame_jobs == [] and result["frames_queued"] == []
     assert result["check_errors"] == [gate.STORYBOARD_SHOT_SIZE]
     write = next(w for w in state.runs.writes if "storyboard" in w)
     assert write["checkErrors"] == [gate.STORYBOARD_SHOT_SIZE]
@@ -622,11 +663,11 @@ async def test_switch_on_a_storyboard_contradiction_queues_no_frame(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_switch_on_a_clean_storyboard_queues_every_frame_as_before(monkeypatch, registered):
+async def test_switch_on_a_clean_storyboard_is_ready_and_draws_nothing(monkeypatch, registered):
     state = _job(monkeypatch, True, {"S02_SH01": ("Mina wakes.", "Medium shot of Mina.")})  # one class: a warning
     result = await _run()
-    assert result["check_errors"] == [] and state.frame_jobs == state.shot_ids
-    assert state.enqueued == [f"frame-{s}" for s in state.shot_ids]
+    # 2026-12-17: these tests pinned one frame job per shot of a clean storyboard; a person starts them now.
+    assert result["check_errors"] == [] and result["storyboard_status"] == "ready" and state.frame_jobs == []
     record = next(w for w in state.runs.writes if "storyboard" in w)["consistency"]
     assert record["passed"] is True
     assert [(f["shot_id"], f["code"], f["level"]) for f in record["after"]] == [
@@ -641,7 +682,7 @@ async def test_switch_on_without_the_facts_switch_the_gate_does_not_run(monkeypa
     monkeypatch.setattr(handler.settings, CARRY, False)
     result = await _run()
     assert state.gate_calls == [] and all("consistency" not in w for w in state.runs.writes)
-    assert result["check_errors"] == [] and state.frame_jobs == state.shot_ids
+    assert result["check_errors"] == [] and state.frame_jobs == []
 
 
 @pytest.mark.asyncio
@@ -680,7 +721,7 @@ async def test_switch_on_without_any_facts_the_record_lists_every_shot_unchecked
     on = _job(monkeypatch, True)
     monkeypatch.setattr(handler.rc3_handoff_carry, "shot_facts", no_facts)
     result = await _run()
-    assert on.sent == off.sent and result["check_errors"] == [] and on.frame_jobs == on.shot_ids
+    assert on.sent == off.sent and result["check_errors"] == [] and on.frame_jobs == []
     assert _without_consistency(on.runs.writes) == _without_consistency(off.runs.writes)
     record = next(w for w in on.runs.writes if "storyboard" in w)["consistency"]
     assert record["before"] == [] and record["after"] == [] and record["passed"] is True

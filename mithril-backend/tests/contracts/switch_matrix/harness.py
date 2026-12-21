@@ -81,8 +81,13 @@ def build_settings(values: dict[str, Any]) -> Settings:
     """``Settings`` exactly as the stack would build them from ``values`` (explicit, so the profile fills the rest).
 
     Review M-2: only ``values`` count. Neither the OS environment nor an env file is read, so an exported
-    ``RC3_*`` or ``VIDEOS_BUCKET`` in the shell running the tests cannot change the baseline."""
-    return _Hermetic(**values)
+    ``RC3_*`` or ``VIDEOS_BUCKET`` in the shell running the tests cannot change the baseline.
+
+    12-17: pictures draw with OpenAI by default whenever an OpenAI key is set, and every key here is set (``FAKE_KEY``).
+    The recorded requests are Gemini's, so the matrix draws with Gemini unless ``values`` says otherwise; OpenAI's
+    request is checked in tests/test_openai_image_provider_1217.py. The same for text and vision (12-17 migration):
+    every routed task stays on Gemini (``ai_default_provider``) unless ``values`` says otherwise."""
+    return _Hermetic(**{"image_draw_provider": "gemini", "ai_default_provider": "gemini", **values})
 
 
 class _Hermetic(Settings):

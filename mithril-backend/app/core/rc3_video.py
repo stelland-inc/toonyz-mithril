@@ -84,13 +84,15 @@ def _snap(share: float, durations: list[int]) -> int:
 
 
 def shot_lengths(
-    script: dict[str, Any], direction: dict[str, Any], durations: list[int] | None = None
+    script: dict[str, Any], direction: dict[str, Any], durations: list[int] | None = None,
+    shares: dict[str, float] | None = None,
 ) -> dict[str, int]:
     """``request_duration_sec`` per shot: the scene's estimate split equally, snapped (D3).
 
-    Without ``durations`` this is the 5/8/10 grid; with them (batch 2) the nearest allowed length.
+    Without ``durations`` this is the 5/8/10 grid; with them (batch 2) the nearest allowed length. ``shares`` (Stream C,
+    the beat allocation's per-shot seconds) replaces the script's split; None is exactly the split as before.
     """
-    shares = shot_shares(script, direction)
+    shares = shot_shares(script, direction) if shares is None else shares
     if not durations:
         return {shot_id: snap_to_grid(share) for shot_id, share in shares.items()}
     return {shot_id: _snap(share, durations) for shot_id, share in shares.items()}
@@ -398,6 +400,8 @@ def video_payload(
     keyframes: dict[str, Any] | None = None,
     shot_facts: list[dict[str, Any]] | None = None,
     assets: list[dict[str, Any]] | None = None,
+    going_on: dict[str, str] | None = None,
+    shot_intent: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Prompt 06 user payload: the seven inputs (R4).
 
@@ -418,6 +422,9 @@ def video_payload(
 
     CC-6 (``rc4_video_plan_look_enabled``): ``assets`` in place of the Direction's (its characters described by their
     approved Step 3 look, ``rc4_video_plan_look``). None leaves the payload byte-identical.
+
+    Step 6 story audit: ``going_on`` (``rc4_clip_joins.going_on``) makes a neighbour over a scene number the same moment;
+    ``shot_intent`` (``rc3_key_shots.shot_intent``, the plan's shots) another input, last. None: byte-identical.
     """
     shot_ids = [sid for job in plan["jobs"] for sid in job["shot_ids"]]
     direction = direction_doc["direction"]
@@ -431,13 +438,15 @@ def video_payload(
         "generation_plan": plan,
     }
     if neighbours:
-        payload["neighbour_states"] = neighbour_states(plan, direction)
+        payload["neighbour_states"] = neighbour_states(plan, direction, going_on)
     if room_sets:
         payload["room_sets"] = room_sets
     if keyframes:
         payload["approved_keyframes"] = keyframes
     if shot_facts:
         payload["shot_facts"] = shot_facts
+    if shot_intent:
+        payload["shot_intent"] = [x for x in shot_intent if x.get("shot_id") in shot_ids]
     return payload
 
 
@@ -767,7 +776,7 @@ OMNI_REFERENCE = "omni_reference"
 
 
 def frame_mode(
-    request: dict[str, Any], frame: dict[str, Any], reference_audio: bool
+    request: dict[str, Any], frame: dict[str, Any], reference_audio: bool, only_a_part: frozenset[str] | set[str] = frozenset()
 ) -> tuple[str, str | None]:
     """How the approved frame reaches Seedance (batch 2): ``(mode, reason it fell back)``.
 
@@ -775,7 +784,8 @@ def frame_mode(
     staging come from the frame. Seedance cannot mix that mode with reference images or audio, so
     it falls back to ``omni_reference`` (today's mode: the frame and sheets as references) when
     there is no frame image, when lip-sync sends reference audio, or when the clip references a
-    character the frame was not drawn with (it would enter the clip with no sheet at all).
+    character the frame was not drawn with (it would enter the clip with no sheet at all), unless that
+    character is one of ``only_a_part`` (asset IDs): only a part of them ever shows, no face.
     """
     if not (request.get("startImage") or {}).get("imageUrl"):
         return OMNI_REFERENCE, "no_frame"
@@ -784,7 +794,7 @@ def frame_mode(
     drawn = {r.get("assetId") for r in frame.get("references") or []}
     for reference in request.get("references") or []:
         asset_id = reference.get("assetId") or ""
-        if asset_id.startswith("CHAR:") and asset_id not in drawn:
+        if asset_id.startswith("CHAR:") and asset_id not in drawn and asset_id not in only_a_part:
             return OMNI_REFERENCE, "character_not_in_frame"
     return FIRST_FRAME, None
 
@@ -807,12 +817,20 @@ def current_prompt(plan_doc: dict[str, Any], shot_id: Any) -> str | None:
     return None
 
 
+def _moves_text(edits: Any) -> list[str]:
+    """Mirrored by the page's ``rc3MovementText``."""
+    said = [e["now"] for f in ("acting", "exit_state", "camera_movement") if (e := (edits or {}).get(f))]
+    return ["\n".join(t for x in said for t in (x if isinstance(x, list) else [x]))] if said else []
+
+
 def _frame_texts(storyboard_doc: dict[str, Any]) -> dict[str, str]:
-    """Current frame text per shot ID, in storyboard order (``frame_prompt`` of each frame)."""
+    """Current frame text per shot ID, in storyboard order (``frame_prompt`` of each frame), then a person's words for what
+    happens during the shot, where there are any: a clip's request written before them tells the old movement."""
+    moves = storyboard_doc.get("frameMovement") or {}
     texts: dict[str, str] = {}
     for frame in (storyboard_doc.get("storyboard") or {}).get("frames") or []:
         try:
-            texts[frame["shot_id"]] = frame_prompt(frame)
+            texts[frame["shot_id"]] = "\n\n".join([frame_prompt(frame), *_moves_text(moves.get(frame["shot_id"]))])
         except KeyError:
             continue
     return texts
@@ -864,6 +882,18 @@ def refresh_frame_prompts(
     return refreshed
 
 
+def chain_current(clip: dict[str, Any], clips: list[dict[str, Any]]) -> bool:
+    """False when the clip opened on the last frame of the clip before it (``frameMode`` ``chain``) and that clip was
+    made again since, so the two no longer meet. A clip with no recorded frame key, or whose earlier clip is gone, has
+    nothing to compare."""
+    key = clip.get("chainedFromFrameKey")
+    if clip.get("frameMode") != "chain" or not key:
+        return True
+    before = next((c for c in clips if c.get("shotId") == clip.get("chainedFrom")), None)
+    now = (before or {}).get("lastFrameKey")
+    return not now or now == key
+
+
 def clip_is_current(
     clip: dict[str, Any],
     frame: dict[str, Any],
@@ -876,6 +906,7 @@ def clip_is_current(
     picks: dict[str, str] | None = None,
     scene_texts: dict[str, dict[str, str]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
+    clips: list[dict[str, Any]] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
@@ -896,8 +927,13 @@ def clip_is_current(
 
     #1037 D9: with ``scene_texts`` the clip's ``sceneText`` (``{}`` when absent) must equal its
     shot's set now; the pinned frame is checked the same way.
+
+    With ``clips`` (the plan's clips), a clip that opened on the last frame of the clip before must still follow that
+    very frame (``chain_current``).
     """
     recorded = clip.get("providerPrompt")
+    if clips is not None and not chain_current(clip, clips):
+        return False
     if scene_texts is not None and not rc3_scene_text.current(
         clip.get("sceneText"), scene_texts.get(clip.get("shotId"))
     ):
@@ -1135,6 +1171,21 @@ def lipsync_renders(plan_doc: dict[str, Any], most: int):
 
 # --- Batch 13 (intent rc3-unchanged-shots-are-paid-again): clip reuse by input digest ---------
 
+def native_renders(plan_doc: dict[str, Any], frames: list[dict[str, Any]], *, references: bool, voice_after: bool):
+    """Shot id → the Seedance renders it may pay for now that the model makes the sound itself (#1041): one, and two for a
+    dialogue clip sent with voice samples, which is rendered again without them when they are refused.
+
+    ``references``: samples can be made at all (a voice key). ``voice_after`` (CC-13): a clip that opens on its keyframe
+    sends none, so only a clip that falls back to the reference mode (a character its frame was not drawn with) may."""
+    sampled = lipsync_renders(plan_doc, 2)
+    drawn = {f.get("shotId"): {r.get("assetId") for r in f.get("references") or []} for f in frames}
+    enters = {
+        j["shot_ids"][0] for j in (plan_doc.get("plan") or {}).get("jobs") or []
+        if any(a.startswith("CHAR:") and a not in drawn.get(j["shot_ids"][0], set()) for a in j.get("reference_ids") or [])
+    }
+    return lambda shot_id: sampled(shot_id) if references and (not voice_after or shot_id in enters) else 1
+
+
 REUSED_FIELDS = (
     "videoKey", "videoUrl", "dialogueAudio", "lipsyncStatus", "lipsyncReason", "lipsyncFit",
     "lipsyncReportKey", "lipsyncVoice", "dialogueTiming", "rawVideoKey", "lastFrameKey",
@@ -1167,6 +1218,7 @@ def spent_usd(clips: list[dict[str, Any]]) -> float:
     total = 0.0
     for clip in clips:
         total += clip.get("costUsd") or 0
+        total += (clip.get("endPicture") or {}).get("spentUsd") or 0  # the last pictures drawn for it, redos included
         total += sum(h.get("costUsd") or 0 for h in clip.get("history") or [])
     return total
 

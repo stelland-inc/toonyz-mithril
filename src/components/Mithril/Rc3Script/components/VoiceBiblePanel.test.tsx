@@ -112,6 +112,18 @@ describe('VoiceBiblePanel (audio V1)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(t('rc3_voice_bible_shared_voice'));
   });
 
+  it.each([
+    ['child_needs_designed_voice', 'rc3_voice_bible_child_voice'],
+    ['design_blocked', 'rc3_voice_bible_design_blocked'],
+    ['voice_limit', 'rc3_voice_bible_voice_limit'],
+  ] as const)('explains the voice service refusal %s in plain words', async (code, key) => {
+    show();
+    mockCall.mockRejectedValueOnce(new VoiceBibleError('refused', code));
+    fireEvent.click(screen.getByTestId('voice-approve-name:Narin'));
+    await waitFor(() => expect(mockCall).toHaveBeenCalledWith('approve', { projectId: 'p1', docId: 'd-narin' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(t(key));
+  });
+
   it('saves traits with the primary language and lists the history newest first', async () => {
     show();
     fireEvent.change(screen.getByTestId('voice-trait-name:Narin-pitch'), { target: { value: 'mid-high' } });

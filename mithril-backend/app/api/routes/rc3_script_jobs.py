@@ -12,11 +12,16 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.config import get_settings
 from app.core import rc3_corrections, rc3_fidelity, rc3_script, rc3_workflow
 from app.core.llm_stage_selection import resolve_stage_llm
+from app.core.rc3_target_duration import TARGET_DURATION_OUT_OF_RANGE, target_duration_problem
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -34,6 +39,7 @@ from app.services.firestore import (
     get_job_queue_service,
     get_rc3_run_service,
 )
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.services.s3 import download_text_object
 from app.workers.handlers.rc3_calls import SUPPORTED_PROVIDERS
 from app.workers.tasks import process_rc3_script_job
@@ -70,11 +76,13 @@ async def submit_rc3_script_job(
     request: Rc3ScriptJobSubmitRequest,
     user: AuthenticatedUser,
 ) -> JobSubmitResponse:
-    """Submit an RC3 story-understanding (01) + adaptation-script (02) job."""
-    if request.llm_provider == "openai":
+    """Submit an RC3 story-understanding (01) + adaptation-script (02) job.
+
+    12-17 (OpenAI migration): every provider in ``SUPPORTED_PROVIDERS`` (gemini, anthropic, openai) is accepted."""
+    if request.llm_provider and request.llm_provider not in SUPPORTED_PROVIDERS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="RC3 script supports the gemini and anthropic providers only",
+            detail=f"RC3 script supports the {', '.join(SUPPORTED_PROVIDERS)} providers only",
         )
     if not request.text.strip():
         raise HTTPException(
@@ -89,10 +97,26 @@ async def submit_rc3_script_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
+    # Stream B: a length no later step can finish (above the music track's 180 s) or not a number is refused before
+    # anything is paid for, and only to someone who may use the project. ``code`` lets the page word it.
+    length_problem = target_duration_problem(request.brief)
+    if length_problem:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": TARGET_DURATION_OUT_OF_RANGE, "message": length_problem},
+        )
+
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    await refuse_if_running(request.project_id, "rc3_script", {"part_index": request.part_index})
     await enforce_spend(user.uid, "rc3_script")
 
     try:
-        job = await get_job_queue_service().create_rc3_script_job(request, user.uid)
+        job = await create_once(
+            request.project_id,
+            "rc3_script",
+            {"part_index": request.part_index},
+            lambda: get_job_queue_service().create_rc3_script_job(request, user.uid),
+        )
     except Rc3ScriptRefused as refused:
         # Audit RC3-03: a page that read an earlier story. A plain message: the page shows `detail` as is. Audit N3: the
         # reason goes in a header, so a page can word it in the producer's language; `detail` keeps its shape.

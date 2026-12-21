@@ -2,7 +2,7 @@
  "base": "8017223a6+pd-prompts-a20735f0f+adaptation-rules-49532c4a9",
  "cases": {
   "config:closed": {
-   "config": "2f3824ba3a38c51e024511e37825b3725e2ca995c11ff4c699f2b4f0a5a8a0ee",
+   "config": "4db299336849727a59c14108d775a06635c0a7300b45e970ee984b212a94c802",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -10,6 +10,7 @@
     "durationPlanner",
     "exportContract",
     "fidelityContract",
+    "frameUsd",
     "identityAssets",
     "neighbourRedraw",
     "perShotCurrency",
@@ -30,6 +31,7 @@
     "step3Records",
     "step3SheetPin",
     "step3SheetPromptGuard",
+    "storyboardUsd",
     "voiceDelivery",
     "voiceIdentity",
     "voiceStages",
@@ -37,7 +39,7 @@
    ]
   },
   "config:records": {
-   "config": "c1dca54730acdf658fe81cb0decb78079a179d56fab58c0f1fa8e10800ad7847",
+   "config": "b15c9206d76410049a3d36cc904b50d4749af3ff85c4bc3fef4befa5d5c54eba",
    "keys": [
     "backgroundSetText",
     "clipCost",
@@ -45,6 +47,7 @@
     "durationPlanner",
     "exportContract",
     "fidelityContract",
+    "frameUsd",
     "identityAssets",
     "neighbourRedraw",
     "perShotCurrency",
@@ -65,6 +68,7 @@
     "step3Records",
     "step3SheetPin",
     "step3SheetPromptGuard",
+    "storyboardUsd",
     "voiceDelivery",
     "voiceIdentity",
     "voiceStages",
@@ -104,7 +108,7 @@
      "status"
     ]
    ],
-   "writes": "f6877890fe51fd92426d2e137c699f7c514855ca3ee1495a9d917049bd60c446"
+   "writes": "ad1ade1f6f86e6f7310604de1f71d88fb299cadc3528fc32f1e1d63887e2173c"
   },
   "storyboard:storyboard_records_on": {
    "checks": [],
@@ -139,7 +143,7 @@
      "status"
     ]
    ],
-   "writes": "b858dc540548e7d15ceb8d4f70682b5da6d3d80db2d2f81c56c948d339ed97ce"
+   "writes": "0ffbc75b1e3ec65d7fa58ee092c77ee7f767f8fd40cc56be56846a7168bc5c5c"
   },
   "storyboard:storyboard_room_records_on": {
    "checks": [],
@@ -174,7 +178,7 @@
      "status"
     ]
    ],
-   "writes": "05078cfba9262f059893617dd7a419e8173e5ac6e288400e2dc7c4b0370e4486"
+   "writes": "dbf77f562b87695334755fe94076e1cd1985d8bbc25483c289bc3155b6999df0"
   },
   "submit:garbage:auto": {
    "created": 1,

@@ -205,5 +205,7 @@ def test_sa1_a_session_reference_reaches_the_store_only_from_this_dependency():
     assert "api/routes/rc3_step3_records.py" in routes and "api/routes/rc4_room_records.py" in routes
     for relative in routes:
         assert "from app.api.rc3_session_ref import SessionReference" in (APP / relative).read_text(encoding="utf-8")
-    assert set(passing) - set(routes) <= {"services/rc3_step3_store.py", "services/rc3_bible_room_store.py"}
+    assert set(passing) - set(routes) <= {
+        "services/rc3_step3_store.py", "services/rc3_bible_room_store.py",
+        "services/rc3_step3_carry.py"}  # the version an earlier episode used, chosen with the owner's own press
     assert set(making) <= {"core/rc3_step3_approvers.py", "api/rc3_session_ref.py"}

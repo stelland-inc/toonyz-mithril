@@ -242,8 +242,16 @@ async def test_the_first_and_last_shots_have_one_neighbour():
 async def test_busy_neighbours_names_the_neighbours_being_drawn():
     runs = Runs({"SH0": {"status": "drawing"}, "SH2": {"status": "queued", "jobId": "j"}, "SH3": {"status": "drawing"}})
     direction = _direction("SH0", "SH1", "SH2", "SH3")
-    assert await nb.busy_neighbours(runs, IDS, direction, "SH1") == ["SH0", "SH2"]
-    assert await nb.busy_neighbours(Runs({"SH0": _done("SH0")}), IDS, direction, "SH1") == []
+
+    async def live(job_id):
+        return job_id != "gone"
+
+    async def gone(_job_id):
+        return False
+
+    assert await nb.busy_neighbours(runs, IDS, direction, "SH1", live=live) == ["SH0", "SH2"]
+    assert await nb.busy_neighbours(runs, IDS, direction, "SH1", live=gone) == ["SH0"]  # a lost job draws nothing
+    assert await nb.busy_neighbours(Runs({"SH0": _done("SH0")}), IDS, direction, "SH1", live=live) == []
 
 
 def test_ffmpeg_reads_the_clips_last_frame_for_real():
@@ -350,6 +358,11 @@ async def test_a_redraw_waits_while_a_neighbour_is_being_drawn(monkeypatch, neig
     monkeypatch.setattr(route_tests.fs.settings, "rc3_neighbour_redraw_enabled", True)
     runs, request = _lock({"SH0": neighbour, "SH1": _done("SH1"), "SH2": _done("SH2")})
     service, ref = route_tests._service(monkeypatch, runs)
+
+    async def live(job_id):
+        return job_id == "j0"
+
+    monkeypatch.setattr(service, "frame_job_is_live", live)
     with pytest.raises(Rc3StoryboardRefused) as exc:
         await service.create_rc3_frame_job(request, "u1")
     assert exc.value.reason == "neighbour_drawing" and "SH0" in str(exc.value)

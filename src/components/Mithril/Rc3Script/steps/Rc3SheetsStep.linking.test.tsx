@@ -959,7 +959,7 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     await settle();
     held.fail(new Error('offline'));
     // The save's error is on the card; the suggestion is withdrawn until the PD's text is saved; nothing else written.
-    await waitFor(() => expect(inCard().getByText(/offline/)).toBeTruthy());
+    await waitFor(() => expect(inCard().getByText(new RegExp(t('rc3_sheet_err_save_description').slice(0, 12)))).toBeTruthy());
     await waitFor(() => expect(box()).toBeNull());
     expect(descriptionWrites()).toEqual([TYPED]);
     expect((inCard().getByLabelText(t('rc3_sheets_description')) as HTMLTextAreaElement).value).toBe(TYPED);
@@ -983,7 +983,7 @@ describe('S3-004b CP4.2 and CP4.3 on the real Step 3 page (the guard switched on
     fs.updateProp.mockImplementationOnce(() => Promise.reject(new Error('offline')));
     fireEvent.change(description, { target: { value: TYPED } });
     fireEvent.blur(description);
-    await waitFor(() => expect(inCard().getByText(/offline/)).toBeTruthy());
+    await waitFor(() => expect(inCard().getByText(new RegExp(t('rc3_sheet_err_save_description').slice(0, 12)))).toBeTruthy());
     // The suggestion is withdrawn while the PD's edit is unsaved: no Accept can replace their text.
     await waitFor(() => expect(box()).toBeNull());
     expect(descriptionWrites()).toEqual([TYPED]);

@@ -5,6 +5,7 @@ import base64
 import copy
 import difflib
 import hashlib
+import functools
 import json
 import logging
 import math
@@ -13,16 +14,24 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 
+from google.api_core.exceptions import AlreadyExists
 from google.cloud import firestore
 from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
-from app.core import rc3_auto_start, rc3_semantic_review, story_entities, story_position
+from app.core import (
+    rc3_auto_start,
+    rc3_place_plan,
+    rc3_semantic_review,
+    rc3_world_model,
+    story_entities,
+    story_position,
+)
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
 from app.core.judge_rollup import rollup_judge_verdicts
@@ -453,23 +462,11 @@ class Rc3PromptEditRefused(Exception):
         super().__init__(message)
 
 
-async def _refuse_frame_change(
-    runs: "Rc3RunService",
-    project_id: str,
-    run_id: str,
-    direction_id: str,
-    storyboard_id: str,
-    shot_id: str,
-    drawing: bool = False,
-) -> tuple[dict, dict, dict, int]:
-    """The refusals every change to a shot's first frame shares (#982, #1019). A new draw (``drawing``) is also refused
-    when it would lose its staging or use the wrong background (R0.2/R0.3, each behind its own switch); a restore of an
-    earlier image is not.
-
-    A draw and a restore both need: a current direction and sheets, a storyboard that is
-    current, ``ready`` and clean, and a shot that is one of its frames. Returns
-    ``(run, direction, storyboard, order)`` where ``order`` is the shot's index.
-    """
+async def storyboard_to_draw(
+    runs: "Rc3RunService", project_id: str, run_id: str, direction_id: str, storyboard_id: str
+) -> tuple[dict, dict, dict]:
+    """``(run, direction, storyboard)`` when the storyboard's frames may change at all: a current direction and sheets,
+    and a storyboard that is current, ``ready`` and clean. Raises ``Rc3StoryboardRefused`` otherwise."""
     run = await runs.get_run(project_id, run_id)
     direction = await runs.get_direction(project_id, run_id, direction_id)
     if not run or not direction:
@@ -489,6 +486,27 @@ async def _refuse_frame_change(
         raise Rc3StoryboardRefused(
             "storyboard_not_ready", "The storyboard is not ready or failed its frame check"
         )
+    return run, direction, storyboard
+
+
+async def _refuse_frame_change(
+    runs: "Rc3RunService",
+    project_id: str,
+    run_id: str,
+    direction_id: str,
+    storyboard_id: str,
+    shot_id: str,
+    drawing: bool = False,
+) -> tuple[dict, dict, dict, int]:
+    """The refusals every change to a shot's first frame shares (#982, #1019). A new draw (``drawing``) is also refused
+    when it would lose its staging or use the wrong background (R0.2/R0.3, each behind its own switch); a restore of an
+    earlier image is not.
+
+    A draw and a restore both need: a current direction and sheets, a storyboard that is
+    current, ``ready`` and clean, and a shot that is one of its frames. Returns
+    ``(run, direction, storyboard, order)`` where ``order`` is the shot's index.
+    """
+    run, direction, storyboard = await storyboard_to_draw(runs, project_id, run_id, direction_id, storyboard_id)
     shots = (direction.get("direction") or {}).get("shots") or []
     order = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     frame_ids = [f.get("shot_id") for f in storyboard["storyboard"].get("frames") or []]
@@ -496,7 +514,48 @@ async def _refuse_frame_change(
         raise Rc3StoryboardRefused("shot_not_found", f"Shot {shot_id} is not in this storyboard")
     if drawing:
         _refuse_unsafe_draw(run, direction, storyboard, shot_id)
+        _refuse_changed_shot(direction, storyboard, shot_id)
     return run, direction, storyboard, order
+
+
+def _refuse_changed_shot(direction: dict, storyboard: dict, shot_id: str) -> None:
+    """#1027 S5 (block): a frame written from direction text that has since changed waits for the PD to edit, reset or
+    keep it. Audit: the frames follow their direction shot."""
+    from app.core import rc3_storyboard
+
+    if shot_id in rc3_storyboard.direction_changed_shots(direction, storyboard):
+        raise Rc3StoryboardRefused(
+            "shot_input_changed",
+            "The direction shot changed after this frame was written; edit, reset or keep it",
+        )
+
+
+def rc3_cut_clips_refusal(plan_shots: set[str], clips: list[Any]) -> str | None:
+    """Why a cut request's clips are refused, else None (pure; #1017, final-cut timeline fix 2026-12-18).
+
+    Every entry's shot must be one of the plan's. A shot may appear more than once (the timeline's split halves
+    and copies), each entry with its own trim, but always with one draw: the cut and its final approval name one
+    take per shot. The 60-entry cap is the request model's.
+    """
+    draw_of: dict[str, str] = {}
+    for clip in clips:
+        shot_id, video_key = clip.shot_id, clip.video_key
+        if shot_id not in plan_shots:
+            return f"Shot {shot_id} is not in this plan"
+        if draw_of.setdefault(shot_id, video_key) != video_key:
+            return f"Shot {shot_id} is listed with two different draws"
+    return None
+
+
+def shot_refusal(run: dict, direction: dict, storyboard: dict, shot_id: str) -> Rc3StoryboardRefused | None:
+    """Why this shot alone may not be drawn now (its staging, its background, its changed direction text), as
+    ``create_rc3_frame_job`` would refuse it; None when nothing about the shot itself refuses. Reads nothing."""
+    try:
+        _refuse_unsafe_draw(run, direction, storyboard, shot_id)
+        _refuse_changed_shot(direction, storyboard, shot_id)
+    except Rc3StoryboardRefused as refused:
+        return refused
+    return None
 
 
 def _refuse_unsafe_draw(run: dict, direction: dict, storyboard: dict, shot_id: str) -> None:
@@ -932,7 +991,7 @@ class JobQueueService:
         # #1071: a redraw after a text change edits the current picture.
         edit_fields = {
             name: value
-            for name in ("edit_base_url", "edit_before", "edit_after", "style_text")
+            for name in ("edit_base_url", "edit_before", "edit_after", "style_text", "draw_flow")
             if (value := getattr(request, name))
         }
 
@@ -2891,11 +2950,22 @@ class JobQueueService:
         )
 
     LIVE_FRAME = ("queued", "drawing")
+    FRAME_JOB_LOST_AFTER = timedelta(hours=2)  # as rc3_inflight.STUCK_AFTER; a keyframe takes minutes
     DONE_JOB = (JobStatus.COMPLETED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value)
 
-    async def _claim_frame(self, frame_ref: DocumentReference, job: JobDocument, frame_fields: dict) -> None:
+    @staticmethod
+    def refuse_drawn(frame: dict | None) -> None:
+        """A first drawing never replaces a picture: only a person's own redraw does."""
+        if frame and frame.get("imageKey"):
+            raise Rc3StoryboardRefused("frame_drawn", "This shot already has a picture")
+
+    async def _claim_frame(
+        self, frame_ref: DocumentReference, job: JobDocument, frame_fields: dict, only_undrawn: bool = False
+    ) -> None:
         """Audit P2.3 (PERF-13): create the job and queue the frame in one transaction, refusing a
-        frame that a live job already holds. A frame held by a missing or finished job is free."""
+        frame that a live job already holds. A frame held by a missing or finished job is free.
+        ``only_undrawn``: also refuse a frame that got its picture meanwhile. A frame that does not exist yet
+        is created, not set, so a second claim made at the same moment fails instead of replacing the first."""
         job_ref = self._job_ref(job.id)
         transaction = self.db.transaction()
 
@@ -2909,10 +2979,42 @@ class JobQueueService:
                 holder_job = (held.to_dict() or {}) if held.exists else None
             if self.frame_is_held(current, holder_job, job.id):
                 raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn")
+            if only_undrawn:
+                self.refuse_drawn(current)
             transaction.set(job_ref, job.model_dump(mode="json"))
-            transaction.set(frame_ref, frame_fields, merge=True)
+            if snapshot.exists:
+                transaction.set(frame_ref, frame_fields, merge=True)
+            else:
+                transaction.create(frame_ref, frame_fields)
 
-        await _txn(transaction)
+        try:
+            await _txn(transaction)
+        except AlreadyExists as exc:
+            raise Rc3StoryboardRefused("frame_drawing", "This shot is already queued or being drawn") from exc
+
+    @classmethod
+    def job_is_live(cls, job: dict | None, now: datetime | None = None) -> bool:
+        """Whether a frame job still holds its frame: it exists, is not finished, and is not lost. A job whose worker
+        died stays unfinished for ever when nothing reaps it (``rc3_durable_runtime_enabled`` off), so one that has not
+        moved for ``FRAME_JOB_LOST_AFTER`` holds nothing: its shot can be drawn again. A worker under a lease moves its
+        job at every heartbeat."""
+        if not job or job.get("status") in cls.DONE_JOB:
+            return False
+        moved = job.get("updated_at") or job.get("created_at")
+        if isinstance(moved, str):
+            try:
+                moved = datetime.fromisoformat(moved.replace("Z", "+00:00"))
+            except ValueError:
+                return True
+        if not isinstance(moved, datetime):
+            return True
+        moved = moved if moved.tzinfo else moved.replace(tzinfo=timezone.utc)
+        return moved >= (now or datetime.now(timezone.utc)) - cls.FRAME_JOB_LOST_AFTER
+
+    async def frame_job_is_live(self, job_id: str) -> bool:
+        """Whether this job still holds its frame, read now."""
+        snapshot = await self._job_ref(job_id).get()
+        return self.job_is_live((snapshot.to_dict() or {}) if snapshot.exists else None)
 
     @classmethod
     def frame_holder(cls, frame: dict, job_id: str) -> bool:
@@ -2922,10 +3024,72 @@ class JobQueueService:
 
     @classmethod
     def frame_is_held(cls, frame: dict, holder_job: dict | None, job_id: str) -> bool:
-        """Audit P2.3 (PERF-13): a live job holds the frame; a missing or finished one does not."""
-        return cls.frame_holder(frame, job_id) and holder_job is not None and (
-            holder_job.get("status") not in cls.DONE_JOB
-        )
+        """Audit P2.3 (PERF-13): a live job holds the frame; a missing, finished or lost one does not."""
+        return cls.frame_holder(frame, job_id) and cls.job_is_live(holder_job)
+
+    FRAME_RUN, FRAME_DRAWN, FRAME_SKIP = "run", "drawn", "skip"  # what ``begin_frame_job`` answers
+
+    async def begin_frame_job(self, job_id: str) -> str:
+        """The worker takes a delivered frame job, once: ``pending`` becomes ``preparing`` in one transaction
+        (``run``). ``skip`` when there is nothing to run: the job was taken by another delivery, has ended, or its frame
+        is another job's now (a lost job whose shot was started again; it is ended here). A queue can deliver a message
+        twice, and each run is a paid picture. A retry the runtime schedules puts the job back to ``pending`` first; when
+        its worker died after the picture was stored, that picture is the job's result: the job is completed here, once
+        (``drawn``), and only its chain is left to go on. A job that does not exist is left to its handler."""
+        job_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> str:
+            snapshot = await job_ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return self.FRAME_RUN
+            job = snapshot.to_dict() or {}
+            if job.get("status") != JobStatus.PENDING.value:
+                return self.FRAME_SKIP
+            path = [job.get(k) for k in ("project_id", "rc3_run_id", "rc3_direction_id", "rc3_storyboard_id",
+                                         "rc3_shot_id")]
+            stamp = datetime.now(timezone.utc).isoformat()
+            if all(path):
+                snapshot = await get_rc3_run_service()._frame_ref(*path).get(transaction=transaction)
+                frame = (snapshot.to_dict() or {}) if snapshot.exists else {}
+                owner = frame.get("jobId")
+                if owner and owner != job_id:
+                    transaction.update(job_ref, {
+                        "status": JobStatus.FAILED.value, "error_code": "invalid_request", "error_retryable": False,
+                        "error_message": "Another job draws this shot now", "updated_at": stamp, "completed_at": stamp})
+                    return self.FRAME_SKIP
+                if frame.get("status") == "done" and str(frame.get("imageKey") or "").endswith(f"/{job_id}.png"):
+                    transaction.update(job_ref, {"status": JobStatus.COMPLETED.value, "updated_at": stamp,
+                                                 "completed_at": stamp})
+                    return self.FRAME_DRAWN
+            transaction.update(job_ref, {"status": JobStatus.PREPARING.value, "updated_at": stamp})
+            return self.FRAME_RUN
+
+        taken = await _txn(transaction)
+        if taken != self.FRAME_RUN:
+            logger.info(f"[RC3-FRAME] job {job_id} is not run ({taken}): it was taken, has ended, lost its frame, or "
+                        "its picture is stored")
+        return taken
+
+    async def end_unstarted_job(self, job_id: str, message: str) -> bool:
+        """Fail a job that could not be queued, only while no worker has taken it. False when one has: the queue took the
+        message although it answered with an error, and the job runs."""
+        job_ref = self._job_ref(job_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await job_ref.get(transaction=transaction)
+            if not snapshot.exists or (snapshot.to_dict() or {}).get("status") != JobStatus.PENDING.value:
+                return False
+            stamp = datetime.now(timezone.utc).isoformat()
+            transaction.update(job_ref, {"status": JobStatus.FAILED.value, "error_code": "internal_error",
+                                         "error_message": message, "error_retryable": False, "updated_at": stamp,
+                                         "completed_at": stamp})
+            return True
+
+        return await _txn(transaction)
 
     async def create_rc3_storyboard_job(
         self,
@@ -2988,6 +3152,7 @@ class JobQueueService:
             await runs.get_image_gen_settings(request.project_id),
             await runs.get_project(request.project_id),
             run.get("brief"),
+            request.project_style,
             art_style=await runs.get_rc3_art_style(request.project_id),
         )
         # #1023: an auto-start claims its per-version lock last, after every refusal and read.
@@ -3035,6 +3200,8 @@ class JobQueueService:
                 "jobId": job.id,
                 "createdBy": user_id,
                 **({"autoStart": auto_start} if auto_start else {}),
+                # Partial readiness: the person chose to write it with some shots held (read by the handler).
+                **({"continueWithHeld": True} if request.continue_with_held else {}),
             },
         )
         if lock_key:
@@ -3057,10 +3224,10 @@ class JobQueueService:
         its frames, and the frame is not being drawn. Upserts the frame doc ``queued`` (its
         ``approval`` is never touched); the job id is recorded on it.
 
-        Audit P2.3 (PERF-13), with ``RC3_QA_CALIBRATION_ENABLED``: the check and the claim are one
-        transaction, and a frame ``queued`` or ``drawing`` for a job that is still live refuses, so a
-        double click cannot buy two draws. ``auto_redraw`` (``{of, corrections}``) is the vision
-        check's own redraw: the corrections ride on the job, not on the frame.
+        Audit P2.3 (PERF-13): the check and the claim are one transaction, and a frame ``queued`` or
+        ``drawing`` for a job that is still live refuses, so a double click or two people starting at once
+        cannot buy two draws (always, whatever ``RC3_QA_CALIBRATION_ENABLED`` says). ``auto_redraw``
+        (``{of, corrections}``) is the vision check's own redraw: the corrections ride on the job, not on the frame.
         """
         from app.core import rc3_storyboard
 
@@ -3070,17 +3237,10 @@ class JobQueueService:
             runs, request.project_id, request.run_id, request.direction_id,
             request.storyboard_id, request.shot_id, drawing=True,
         )
-        # #1027 S5 (block): a frame written from direction text that has since changed waits for
-        # the PD to edit, reset or keep it. Audit: the frames follow their direction shot.
-        if request.shot_id in rc3_storyboard.direction_changed_shots(direction, storyboard):
-            raise Rc3StoryboardRefused(
-                "shot_input_changed",
-                "The direction shot changed after this frame was written; edit, reset or keep it",
-            )
         shots = (direction.get("direction") or {}).get("shots") or []
         existing = await runs.get_frame(*args, request.storyboard_id, request.shot_id)
-        if existing and existing.get("status") == "drawing":
-            raise Rc3StoryboardRefused("frame_drawing", "This shot is already being drawn")
+        if request.only_undrawn:
+            self.refuse_drawn(existing)
         if (
             settings.rc3_neighbour_redraw_enabled and not auto_redraw and not request.chain
             and not request.redraw_following and existing and existing.get("imageKey")
@@ -3090,7 +3250,7 @@ class JobQueueService:
             from app.services import rc3_neighbours
 
             drawing = await rc3_neighbours.busy_neighbours(
-                runs, (*args, request.storyboard_id), direction, request.shot_id
+                runs, (*args, request.storyboard_id), direction, request.shot_id, live=self.frame_job_is_live
             )
             if drawing:
                 raise Rc3StoryboardRefused(
@@ -3128,14 +3288,13 @@ class JobQueueService:
             ),
             "jobId": job.id,
             "error": None,
+            # It waits for nothing any more: not for the shot before it, and not for its facts.
+            **({"waitingFor": None} if existing and existing.get("waitingFor") else {}),
         }
-        if settings.rc3_qa_calibration_enabled:
-            await self._claim_frame(
-                runs._frame_ref(*args, request.storyboard_id, request.shot_id), job, frame_fields
-            )
-        else:
-            await self._job_ref(job.id).set(job.model_dump(mode="json"))
-            await runs.upsert_frame(*args, request.storyboard_id, request.shot_id, frame_fields)
+        await self._claim_frame(
+            runs._frame_ref(*args, request.storyboard_id, request.shot_id), job, frame_fields,
+            only_undrawn=request.only_undrawn,
+        )
         logger.info(
             f"Created RC3 frame job {job.id} for shot {request.shot_id} "
             f"of storyboard {request.storyboard_id}"
@@ -3431,8 +3590,9 @@ class JobQueueService:
     ) -> JobDocument:
         """Create a job that exports one RC3 plan's clips as a single video (#1017).
 
-        Refuses only what it can see without reading media: the plan must exist and every shot
-        must be in it, once. The clip keys are checked against the clip docs by the handler
+        Refuses only what it can see without reading media: the plan must exist and every entry's
+        shot must be in it (``rc3_cut_clips_refusal``). A shot may be listed more than once (a split
+        clip, or a copy), each entry with its own trim, always with the same draw. The clip keys are checked against the clip docs by the handler
         (D14), so a bad key fails the job with ``invalid_request`` and uploads nothing. The cut
         doc ``.../videoPlans/{planId}/cuts/{jobId}`` is created ``pending`` so the page sees
         the export at once.
@@ -3457,13 +3617,9 @@ class JobQueueService:
             if direction:
                 await _refuse_stale_step3(runs, request.project_id, request.run_id, request.direction_id, direction)
         plan_shots = {j["shot_ids"][0] for j in plan_doc["plan"].get("jobs", [])}
-        seen: set[str] = set()
-        for clip in request.clips:
-            if clip.shot_id not in plan_shots or clip.shot_id in seen:
-                raise Rc3StoryboardRefused(
-                    "shot_not_found", f"Shot {clip.shot_id} is not in this plan, or is listed twice"
-                )
-            seen.add(clip.shot_id)
+        refusal = rc3_cut_clips_refusal(plan_shots, request.clips)
+        if refusal:
+            raise Rc3StoryboardRefused("shot_not_found", refusal)
 
         job = self._rc3_job(
             JobType.RC3_CUT,
@@ -3509,6 +3665,7 @@ class JobQueueService:
             rc3_storyboard_id=request.storyboard_id,
             rc3_plan_id=request.plan_id,
             rc3_music_length_sec=request.length_sec,
+            **({"rc3_music_shots": [s.model_dump() for s in request.shots]} if request.shots else {}),
         )
         await self._job_ref(job.id).set(job.model_dump(mode="json"))
         await runs.create_music_track(
@@ -7055,6 +7212,7 @@ class Rc3RunService:
         binding: dict | None = None,
         shot_directions: dict[str, str] | None = None,
         fact_stamps: dict[str, dict] | None = None,
+        movement: dict[str, dict] | None = None,
     ) -> int:
         """Write one accepted PD storyboard edit atomically (#997 D1, D5).
 
@@ -7069,6 +7227,9 @@ class Rc3RunService:
         ``fact_stamps`` (Slice 6, ``reset=resync``): shot IDs to the fact gate entry 05's words were
         checked against now (``rc4_fact_sync.restamped``), merged into ``factGate.shots`` in the
         same write. None: ``factGate`` is left alone.
+
+        ``movement``: every edit of what happens during the shots, as it is now (``rc4_frame_words.MOVEMENT``; empty:
+        none are left). It is outside ``storyboard`` and inside ``new_digest``. None: the field is left alone.
 
         ``source_ko_change`` (#1010 D6) updates ``textSourceKo``, the Korean reading copies, in
         the same write. It is outside ``storyboard``, so it never moves ``storyboardDigest``.
@@ -7161,6 +7322,8 @@ class Rc3RunService:
                     fields["modelStoryboard"] = doc.get("storyboard")
             if shot_directions and isinstance(doc.get("shotDirections"), dict):
                 fields["shotDirections"] = {**doc["shotDirections"], **shot_directions}
+            if movement is not None:
+                fields["frameMovement"] = movement or firestore.DELETE_FIELD
             if fact_stamps:
                 gate_record = doc.get("factGate") if isinstance(doc.get("factGate"), dict) else {}
                 shots = gate_record.get("shots") if isinstance(gate_record.get("shots"), dict) else {}
@@ -7225,7 +7388,10 @@ class Rc3RunService:
                     "shot_not_found", f"Shot {shot_id} is not in this storyboard"
                 )
             if frame.get("status") in ("queued", "drawing"):
-                raise Rc3StoryboardRefused("frame_busy", "This shot is being drawn")
+                held = (await self.db.collection("job_queue").document(frame["jobId"]).get(transaction=transaction)
+                        if frame.get("jobId") else None)
+                if held is None or JobQueueService.job_is_live((held.to_dict() or {}) if held.exists else None):
+                    raise Rc3StoryboardRefused("frame_busy", "This shot is being drawn")
             if frame.get("imageKey") != base_image_key:
                 raise Rc3StoryboardRefused(
                     "frame_changed", "The first frame changed since it was loaded"
@@ -8229,12 +8395,46 @@ class Rc3RunService:
         """The world model prototype: the ``rc4.world.v1`` record of one place (``BG:<id>``), or None."""
         snapshot = await (self.db.collection("projects").document(project_id).collection("rc3WorldModels")
                           .document(place_key).get())
-        return snapshot.to_dict() if snapshot.exists else None
+        return rc3_place_plan.unpacked(snapshot.to_dict()) if snapshot.exists else None
 
-    async def list_world_records(self, project_id: str) -> list[dict]:
-        """Fact authority (review H5): every measured layout (``rc4.world.v1``) of the project, for a place pack import."""
+    async def list_world_records(self, project_id: str, planned: bool = False) -> list[dict]:
+        """Fact authority (review H5): every measured layout (``rc4.world.v1``) of the project, for a place pack import.
+        ``planned``: the ones worked out from the script (``rc3_place_plan``) instead, which nobody measured."""
         docs = self.db.collection("projects").document(project_id).collection("rc3WorldModels").stream()
-        return [d.to_dict() async for d in docs]
+        records = [rc3_place_plan.unpacked(d.to_dict()) async for d in docs]
+        return [r for r in records if rc3_world_model.planned(r or {}) == planned]
+
+    async def change_world_records(self, project_id: str, place_keys: list[str], change, editor: dict) -> dict | None:
+        """The place plan: one record written under each of its places' keys (``BG:<id>``) in one transaction.
+        ``change(record now, or None) -> record``, or None to leave everything as it is. The version goes up by one; a
+        record a person measured is never written over. Returns the record as written (``placeKey``: the first key)."""
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        col = self.db.collection("projects").document(project_id).collection("rc3WorldModels")
+        refs = [col.document(key) for key in place_keys]
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict | None:
+            now = []
+            for ref in refs:
+                snapshot = await ref.get(transaction=transaction)
+                now.append(rc3_place_plan.unpacked(snapshot.to_dict()) if snapshot.exists else None)
+            if any(r is not None and not rc3_world_model.planned(r) for r in now):
+                return None
+            made = change(next((r for r in now if r), None))
+            if made is None:
+                return None
+            version = max([int((r or {}).get("version") or 0) for r in now], default=0) + 1
+            for key, ref in zip(place_keys, refs, strict=True):
+                stored = rc3_place_plan.packed({**made, "placeKey": key, "version": version, "updatedBy": editor})
+                transaction.set(ref, {**stored, "updatedAt": SERVER_TIMESTAMP})
+            return {**made, "placeKey": place_keys[0], "version": version, "updatedBy": editor}
+
+        return await _txn(self.db.transaction())
+
+    async def set_world_record(self, project_id: str, place_key: str, record: dict, editor: dict) -> dict | None:
+        """One place's record, its version one more than the one it replaces (``change_world_records``)."""
+        return await self.change_world_records(project_id, [place_key], lambda _: record, editor)
 
     async def get_place_record(self, project_id: str, background_id: str) -> dict | None:
         """Audit P1.4: the camera-independent record of one background's place, or None."""
@@ -9485,6 +9685,52 @@ class Rc3RunService:
         """One BgSheet background with its doc ``id``, or None."""
         snapshot = await self._background(project_id, background_id).get()
         return {**(snapshot.to_dict() or {}), "id": background_id} if snapshot.exists else None
+
+    async def set_planned_links(self, project_id: str, background_id: str, links: list[str]) -> bool:
+        """The place plan (G6): the places this one opens onto, worked out from the script. Never over a person's own
+        list: ``connectedToPlan`` keeps what was written here, and a list that differs from it is theirs, also an empty
+        one. Returns whether it was written."""
+        ref = self._background(project_id, background_id)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await ref.get(transaction=transaction)
+            doc = (snapshot.to_dict() or {}) if snapshot.exists else None
+            if doc is None or not rc3_place_plan.links_are_ours(doc) or doc.get("connectedTo") == links:
+                return False
+            transaction.update(ref, {"connectedTo": links, "connectedToPlan": links})
+            return True
+
+        return await _txn(self.db.transaction())
+
+    async def set_planned_picture(self, project_id: str, background_id: str, image: str, words: str, drawn_at: int) -> bool:
+        """The place plan: its picture becomes the place's own main picture, the one it replaces goes to the history
+        (``rc3_place_plan.as_sheet``). Returns whether it was written."""
+        ref = self._background(project_id, background_id)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            snapshot = await ref.get(transaction=transaction)
+            if not snapshot.exists:
+                return False
+            transaction.update(ref, rc3_place_plan.as_sheet(snapshot.to_dict() or {}, image, words, drawn_at))
+            return True
+
+        return await _txn(self.db.transaction())
+
+    async def repin_planned_picture(self, project_id: str, background: dict, place: str, digest: str) -> list[str]:
+        """The place plan: every direction that was told exactly this list of ``place`` goes on with the place's new
+        picture (``rc3_direction.repinned``), each in its own transaction. Returns the directions changed."""
+        from app.core import rc3_direction
+
+        at, changed = datetime.now(timezone.utc).isoformat(), []
+        runs = self.db.collection("projects").document(project_id).collection("rc3Runs")
+        for run_id in [doc.id async for doc in runs.select([]).stream()]:
+            for direction in await self.list_directions(project_id, run_id):
+                decide = functools.partial(rc3_direction.repinned, background=background, place=place, digest=digest, at=at)
+                if decide(direction) and await self.transact_direction(project_id, run_id, direction["id"], decide):
+                    changed.append(direction["id"])
+        return changed
 
     async def change_background_angles(self, project_id: str, background_id: str, change) -> dict | None:
         """Intent rc3-one-background-for-every-zone: rewrite a background's ``angles`` in one

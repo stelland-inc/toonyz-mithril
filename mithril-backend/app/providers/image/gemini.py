@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from contextvars import ContextVar
 from typing import Any
@@ -12,7 +13,7 @@ from google.genai import types
 from app.config import get_settings
 from app.core.errors import ContentPolicyBlockedError
 from app.core.image_models import GEMINI_IMAGE_PRO_MODEL
-from app.models.reference_roles import sanitize_label
+from app.models.reference_roles import MAX_COMPOSED_LABEL_CHARS, MAX_LABEL_CHARS, sanitize_label
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT, ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT
 from app.providers.image.base import (
@@ -20,6 +21,7 @@ from app.providers.image.base import (
     ImageProvider,
     ImageProviderConstraints,
 )
+from app.providers.llm.base import now_iso
 from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
@@ -78,6 +80,11 @@ def reference_intro(index: int, label: str) -> str:
     """The line that names one reference image to the model."""
     text = label.strip() or "reference"
     return f"Reference image {index + 1} — {text}:"
+
+
+def without_number(intro: str) -> str:
+    """A reference's line without its number ("Reference 5 — how the door looks:" -> "Reference — how the door looks:")."""
+    return re.sub(r"^(Reference(?: image)?) \d+ — ", r"\1 — ", intro)
 
 
 def _handle_common_errors(error: Exception) -> None:
@@ -213,9 +220,14 @@ def build_parts(request: Any, full_prompt: str, part: Any, log: Any = logger) ->
         for i, img_bytes in enumerate(request.reference_images):
             mime_type = _detect_mime_type(img_bytes)
             if use_roles:
-                label = sanitize_label(request.reference_labels[i]) if i < len(request.reference_labels) else ""
-                parts.append(part.from_text(text=ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
-                    part="intro", index=i, label=label, role=request.reference_roles[i])))
+                # labels the render contract composed may be longer (``reference_label_limit``), never a user's
+                limit = min(int(getattr(request, "reference_label_limit", None) or MAX_LABEL_CHARS),
+                            MAX_COMPOSED_LABEL_CHARS)
+                label = sanitize_label(request.reference_labels[i], limit) if i < len(request.reference_labels) else ""
+                intro = ACTIVE_IMAGE_REFERENCE_ROLES_PROMPT.render(
+                    part="intro", index=i, label=label, role=request.reference_roles[i])
+                parts.append(part.from_text(
+                    text=without_number(intro) if getattr(request, "reference_unnumbered", False) else intro))
             elif named_references(request) and not request.subject_is_character:
                 parts.append(part.from_text(text=reference_intro(i, request.reference_labels[i])))
             parts.append(part.from_bytes(data=img_bytes, mime_type=mime_type))
@@ -353,6 +365,8 @@ class GeminiImageProvider(ImageProvider):
         # Build parts array (``build_parts``: also what ``sent_text`` reads, so the request record digests exactly this)
         parts = build_parts(request, full_prompt, types.Part)
 
+        response = None
+        started_at = now_iso()
         try:
             # The only attempt: request.model, else the provider's Pro image model
             # This model supports both text-to-image and image-to-image (editing)
@@ -449,12 +463,14 @@ class GeminiImageProvider(ImageProvider):
             logger.error(f"[GEMINI-IMAGE] No image data found in response (finish_reason={finish_reason})")
             raise RuntimeError(f"No image returned from {model_name}")
 
-        except ContentPolicyBlockedError:
+        except ContentPolicyBlockedError as e:
             # Already a clear, typed error — don't let the string-matching fallback
             # logic below reclassify it as a generic retryable RuntimeError.
+            _record_failure(model_name, started_at, e, response, refused=True)
             raise
 
         except Exception as e:
+            _record_failure(model_name, started_at, e, response)
             error_msg = str(e)
             logger.error(f"[GEMINI-IMAGE] ✗✗✗ Model error ({model_name}): {type(e).__name__}: {error_msg}")
 
@@ -463,6 +479,33 @@ class GeminiImageProvider(ImageProvider):
             # raised like any other error.
             _handle_common_errors(e)
             raise
+
+
+def _record_failure(model_name: str, started_at: str, error: BaseException, response: Any, *,
+                    refused: bool = False) -> None:
+    """12-17 (cost ledger, CONTRACTS §6): a failed draw's attempt in ``IMAGE_USAGE["attempts"]``, the shape the OpenAI
+    image provider writes, so ``book_rc3_image_failures`` records it. The usage Gemini returned with a reply it then
+    refused or that held no picture is kept (it billed those tokens); a refusal with no usage is uncharged. Only on
+    failure: a drawn picture's ``IMAGE_USAGE`` keeps its shape. Never raises."""
+    try:
+        from app.providers.llm.base import Usage, record_attempt
+
+        meta = getattr(response, "usage_metadata", None) if response is not None else None
+        prompt = getattr(meta, "prompt_token_count", None)
+        output = getattr(meta, "candidates_token_count", None)
+        thoughts = getattr(meta, "thoughts_token_count", None)
+        counts = [c if isinstance(c, int) and not isinstance(c, bool) else 0 for c in (prompt, output, thoughts)]
+        usage = (Usage(input_tokens=counts[0], output_tokens=counts[1], total_tokens=sum(counts),
+                       thinking_tokens=counts[2], provider="gemini", model=model_name)
+                 if any(counts) else None)
+        attempts: list[dict[str, Any]] = []
+        record_attempt(attempts, provider="gemini", model=model_name, started_at=started_at, usage=usage, error=error,
+                       error_kind="refused" if refused and usage is None else None)
+        IMAGE_USAGE.set({"model": model_name, "inputTokens": prompt if usage else None,
+                         "outputTokens": output if usage else None, "thoughtTokens": thoughts if usage else None,
+                         "attempts": attempts, "failed": True})
+    except Exception:
+        logger.debug("[GEMINI-IMAGE] could not record the failed attempt", exc_info=True)
 
 
 def _detect_mime_type(image_bytes: bytes) -> str:

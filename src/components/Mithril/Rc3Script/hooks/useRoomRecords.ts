@@ -34,7 +34,7 @@ import {
  * nothing. Any other failure is shown.
  */
 
-export type RoomRecordsStatus = 'loading' | 'ready' | 'off' | 'error';
+export type RoomRecordsStatus = 'loading' | 'ready' | 'off' | 'forbidden' | 'error';
 export type RoomRecordLoad = 'idle' | 'loading' | 'ready' | 'error' | 'gone';
 export type RoomAction =
   | 'import'
@@ -131,7 +131,8 @@ export function useRoomRecords(projectId: string) {
       if (selectedRef.current === null && first) choose(first);
     } catch (error) {
       if (!live.current) return;
-      setStatus(isRoomRecordsOff(error) ? 'off' : 'error');
+      // A project these records are not for: nothing to show, and nothing the producer could do about it.
+      setStatus(isRoomRecordsOff(error) ? 'off' : roomErrorKey(error) === 'rc4_room_err_forbidden' ? 'forbidden' : 'error');
     }
   }, [projectId, choose]);
 

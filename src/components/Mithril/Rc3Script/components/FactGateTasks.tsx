@@ -1,5 +1,8 @@
 "use client";
 
+import { ArrowRight } from "lucide-react";
+
+import { requestFix } from "@/lib/nav/fixTarget";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Rc3FactGate, Rc3FactGateTask } from "../../services/firestore/types";
@@ -31,6 +34,7 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   FACT_REFERENCE_NOT_APPROVED: "rc3_fact_reference_not_approved",
   FACT_REFERENCE_UNTRACED: "rc3_fact_reference_untraced",
   FACT_SHEET_NOT_STEP3_CARD: "rc3_fact_sheet_not_step3_card",
+  FACT_SHEET_OTHER_VERSION: "rc3_fact_sheet_other_version",
   FACT_KEYFRAME_UNCHECKED: "rc3_fact_keyframe_unchecked",
   FACT_KEYFRAME_STALE: "rc3_fact_keyframe_stale",
   FACT_PICTURE_CHANGED: "rc3_fact_picture_changed",
@@ -39,6 +43,14 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   FACT_OUTFIT_LATER: "rc3_fact_outfit_later",
   FACT_ANCHOR_LEFT_OUT: "rc3_fact_anchor_left_out",
   FACT_PLACE_LAYOUT_UNAPPROVED: "rc3_fact_layout_note",
+  FACT_OBJECT_DESIGN_MISSING: "rc3_fact_object_design_missing",
+  FACT_HEIGHT_UNKNOWN: "rc3_fact_height_unknown",
+  // The Direction's own checks, in the words its page uses
+  FACT_VIEWPOINT_MISSING: "rc4_fact_viewpoint_title",
+  FACT_VIEWPOINT_UNKNOWN: "rc4_fact_viewpoint_unknown_title",
+  FACT_VIEWPOINT_CONFLICT: "rc4_fact_viewpoint_conflict_title",
+  FACT_FIRST_MOMENT: "rc4_fact_first_moment_title",
+  FACT_OBJECT_CONFLICT: "rc4_fact_object_title",
   // Slice 4: the render contract
   RC_OBJECT_REFERENCE_MISSING: "rc3_contract_object_reference_missing",
   RC_OBJECT_REFERENCE_STALE: "rc3_contract_object_reference_stale",
@@ -52,9 +64,15 @@ export const FACT_WORDS: Record<string, TranslationKey> = {
   RC_PROSE_FINISH: "rc3_contract_prose_removed",
   RC_PROSE_LOOK: "rc3_contract_prose_removed",
   RC_UNAPPROVED_BLOCK: "rc3_contract_unapproved_block",
+  RC_DESIGN_NOT_SHOWN: "rc3_contract_design_not_shown",
+  RC_NO_STORY: "rc3_contract_no_story",
   // Slice 5: a clip waits for a keyframe that passed its hard fact checks
   VF_KEYFRAME_FAILED: "rc3_facts_keyframe_failed",
   VF_KEYFRAME_UNCHECKED: "rc3_facts_keyframe_unchecked",
+  // A rule about the shot itself that stops its keyframe (``rc3_keyframe_start``)
+  background_binding: "rc3_keyframes_reason_background",
+  shot_input_changed: "rc3_keyframes_reason_direction_changed",
+  staging_stale: "rc3_keyframes_reason_staging",
 };
 
 /** Slice 4: a held frame whose own storyboard text (05) contradicts the corrected Direction or the approved facts can be
@@ -64,6 +82,9 @@ export const RECOMPILE_CODES = new Set(["FACT_FIRST_MOMENT", "FACT_DOOR_CONFLICT
 export function textHeldAtStep5(gate: Rc3FactGate | null | undefined): boolean {
   return (gate?.tasks ?? []).some((t) => t.level === "hold" && t.step === "step5" && RECOMPILE_CODES.has(t.code));
 }
+
+/** What one press on its Step 3 card settles: the row opens that card. */
+const APPROVE_HERE: Record<string, true> = { FACT_PLACE_NOT_APPROVED: true, FACT_CAST_NOT_APPROVED: true, FACT_PROP_NOT_APPROVED: true };
 
 const STEP_WORDS: Record<string, TranslationKey> = {
   step2: "rc3_fact_step_script",
@@ -120,6 +141,16 @@ function TaskRow({ task, onOpenShot }: { task: Rc3FactGateTask; onOpenShot?: (sh
       </div>
       <p className="mt-1 text-sm text-ink">
         {t("rc3_fact_fix_at")} <strong>{t(STEP_WORDS[task.step] ?? "rc3_fact_step_other")}</strong>
+        {APPROVE_HERE[task.code] && task.subject && (
+          <button
+            type="button"
+            onClick={() => requestFix({ stage: 41, id: `sheet:${task.subject.replace(/^(CHAR|BG|ITEM):/, "")}` })}
+            className="ml-2 inline-flex items-center gap-1 rounded-full border border-status-draft/40 bg-status-draft/10 px-2.5 py-0.5 text-xs font-medium text-ink transition-colors hover:border-status-draft hover:bg-status-draft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+          >
+            {t("rc3_src_approve")}
+            <ArrowRight aria-hidden className="size-3" />
+          </button>
+        )}
       </p>
       {task.shots.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1 text-sm">

@@ -16,6 +16,7 @@ Offline and $0: no Firestore client is made.
 from __future__ import annotations
 
 import ast
+import copy
 import inspect
 import logging
 from pathlib import Path
@@ -239,7 +240,7 @@ def _dedent(func) -> str:
 
 
 @pytest.mark.parametrize("creator", [
-    fs._refuse_frame_change,
+    fs.storyboard_to_draw,  # _refuse_frame_change's storyboard-level refusals (2026-12-17: shared with the readiness)
     JobQueueService.create_rc3_storyboard_job,
     JobQueueService.create_rc3_video_request_job,
     JobQueueService.create_rc3_clip_job,
@@ -589,7 +590,7 @@ class _Refusing:
 async def test_m3_each_job_route_answers_409_and_queues_nothing(monkeypatch, module, submit):
     _route_world(monkeypatch, module, _Refusing())
     request = SimpleNamespace(project_id="p", run_id="r", direction_id="d", storyboard_id="s", plan_id="pl",
-                              shot_id="SH1", lane=True)
+                              shot_id="SH1", lane=True, redraw_following=False)
     with pytest.raises(HTTPException) as exc:
         await getattr(module, submit)(request, SimpleNamespace(uid="u1"))
     assert exc.value.status_code == 409
@@ -796,3 +797,63 @@ async def test_m3_the_frame_and_clip_routes_answer_with_the_code(monkeypatch, mo
         await getattr(module, submit)(body, SimpleNamespace(uid="u1"))
     assert exc.value.status_code == 409
     assert exc.value.detail == ({"code": "step3_changed", "message": "words"} if reason == "step3_changed" else "words")
+
+
+# --- a first approval that states nothing (2026-12-19: approving a phone asked for a new, paid direction) -----------------
+
+
+def _first_approval(change=lambda entry, earlier, now: None):
+    """Two packages that differ only in that one record was waiting for its approval and now has a first version with no fact."""
+    now = package()
+    key = next(m["recordKey"] for s in now["scenes"].values() for m in s["cast"] if m["recordKey"] in now["entries"])
+    entry = now["entries"][key]
+    entry.update(version=1, facts={}, states={}, visibility={}, omitted=[], sheet={"cardId": "card1"})
+    for scene in now["scenes"].values():
+        for member in scene["cast"]:
+            if member["recordKey"] == key:
+                member.update(approved=True, states=[], visibility=[])
+    now["notApproved"] = [m for m in now["notApproved"] if m["recordKey"] != key]
+    earlier = copy.deepcopy(now)
+    earlier["entries"].pop(key)
+    earlier["notApproved"].append({"id": None, "paragraph": None, "reason": "NOT_APPROVED", "recordKey": key, "stateKey": None})
+    for held in [v for v in earlier["lookup"].values() if v["recordKey"] == key] + [
+            m for s in earlier["scenes"].values() for m in s["cast"] if m["recordKey"] == key]:
+        held["approved"] = False
+    change(entry, earlier, now)
+    for built in (earlier, now):
+        built["digest"] = K.digest(built)
+    return key, earlier, now
+
+
+def _status(earlier, now, doc=DIRECTION_DOC):
+    return rc4_render_pins.compare_direction_package(stored_doc(earlier), now, RUN, doc, any_stored=True)["status"]
+
+
+def test_an_approval_that_states_nothing_new_keeps_the_direction():
+    key, earlier, now = _first_approval()
+    assert K.changed_records(earlier, now) == [key] and K.only_approved(earlier, now, key)
+    assert _status(earlier, now) == "current"
+
+
+@pytest.mark.parametrize("change", [
+    lambda entry, earlier, now: entry.update(facts={"shared.colour": {"en": "black"}}),
+    lambda entry, earlier, now: entry.update(omitted=["look.colour"]),
+    lambda entry, earlier, now: entry.update(version=2),  # approved, changed and approved again
+    lambda entry, earlier, now: earlier["notApproved"][-1].update(reason="NO_RECORD"),
+    lambda entry, earlier, now: next(m for s in now["scenes"].values() for m in s["cast"]
+                                     if m["recordKey"] == entry["recordKey"]).update(states=["st_1"]),
+])
+def test_an_approval_that_brings_anything_still_asks_for_a_new_direction(change):
+    key, earlier, now = _first_approval(change)
+    assert not K.only_approved(earlier, now, key) and _status(earlier, now) == "changed"
+
+
+def test_an_approval_of_another_sheet_still_asks_for_a_new_direction():
+    key, earlier, now = _first_approval()
+    script_id = next(i for i, v in now["lookup"].items() if v["recordKey"] == key)
+
+    def made_with(card):
+        return {**DIRECTION_DOC, "assetSources": {f"ITEM:{script_id}": {"docId": card}}}
+
+    assert _status(earlier, now, made_with("card1")) == "current"
+    assert _status(earlier, now, made_with("card0")) == "changed"

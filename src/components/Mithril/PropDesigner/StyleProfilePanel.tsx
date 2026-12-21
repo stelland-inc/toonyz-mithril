@@ -3,14 +3,16 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { StyleProfile } from "../services/firestore/types";
-import { ImagePlus, Loader2, Palette, X } from "lucide-react";
-import { Field, Textarea } from "@/ui";
+import { Check, CloudOff, ImagePlus, Loader2, Palette, X } from "lucide-react";
+import { Button, Field, Textarea } from "@/ui";
 import { Disclosure } from "@/features/studio/Workspace";
 
 interface StyleProfilePanelProps {
   projectId: string;
   profile: StyleProfile | null;
   onSave: (anchors: string[], styleRules: string) => Promise<void>;
+  /** Open from the start, where it is a page of its own. */
+  defaultOpen?: boolean;
 }
 
 const MAX_ANCHORS = 4;
@@ -19,9 +21,10 @@ export default function StyleProfilePanel({
   projectId,
   profile,
   onSave,
+  defaultOpen = false,
 }: StyleProfilePanelProps) {
   const { t } = useLanguage();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [anchors, setAnchors] = useState<string[]>(profile?.anchors ?? []);
   const [styleRules, setStyleRules] = useState(profile?.styleRules ?? "");
   const [isSaving, setIsSaving] = useState(false);
@@ -30,31 +33,77 @@ export default function StyleProfilePanel({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync when profile prop changes (e.g. after initial load)
+  // Handoff P1-7: the save's honest state (Saving, Saved, Couldn't save · Try again), the values a failed save keeps
+  // for Try again, and an edit typed just before leaving the step is still written (flushed on unmount).
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const pendingRef = useRef<{ anchors: string[]; rules: string } | null>(null);
+  const failedRef = useRef<{ anchors: string[]; rules: string } | null>(null);
+
+  // Sync when profile prop changes (e.g. after initial load), never over an edit not saved yet.
   useEffect(() => {
+    if (pendingRef.current || failedRef.current) return;
     setAnchors(profile?.anchors ?? []);
     setStyleRules(profile?.styleRules ?? "");
   }, [profile]);
 
+  // Saves can overlap (a typed rule and an image upload): only the newest one decides what the panel says and what
+  // Try again writes, so an older save that fails late never brings back values the person already changed.
+  const saveSeqRef = useRef(0);
   const save = useCallback(
     async (nextAnchors: string[], nextRules: string) => {
+      const seq = ++saveSeqRef.current;
+      pendingRef.current = null;
       setIsSaving(true);
+      setSaveState("saving");
       setError(null);
       try {
         await onSave(nextAnchors, nextRules);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : t("propdesigner_save_failed"));
+        if (seq !== saveSeqRef.current) return;
+        failedRef.current = null;
+        setSaveState("saved");
+      } catch (err) {
+        console.warn("[style profile] save failed", err);
+        if (seq !== saveSeqRef.current) return;
+        // A plain sentence; the field keeps what was typed, and Try again writes it.
+        failedRef.current = { anchors: nextAnchors, rules: nextRules };
+        setSaveState("error");
       } finally {
-        setIsSaving(false);
+        if (seq === saveSeqRef.current) setIsSaving(false);
       }
     },
-    [onSave, t]
+    [onSave]
+  );
+
+  // Leaving the step writes what is not saved yet: an edit still waiting, or one whose save failed (one more try).
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  useEffect(
+    () => () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      const unsaved = pendingRef.current ?? failedRef.current;
+      if (unsaved) {
+        void onSaveRef.current(unsaved.anchors, unsaved.rules).catch((err) =>
+          console.warn("[style profile] the edit left on the page could not be saved", err)
+        );
+      }
+    },
+    []
   );
 
   const handleRulesChange = (value: string) => {
     setStyleRules(value);
+    setSaveState("idle");
+    pendingRef.current = { anchors, rules: value };
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => save(anchors, value), 500);
+    debounceRef.current = setTimeout(() => {
+      const pending = pendingRef.current;
+      if (pending) void save(pending.anchors, pending.rules);
+    }, 500);
+  };
+
+  const retrySave = () => {
+    const failed = failedRef.current;
+    if (failed) void save(failed.anchors, failed.rules);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -85,7 +134,9 @@ export default function StyleProfilePanel({
       setAnchors(nextAnchors);
       await save(nextAnchors, styleRules);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("propdesigner_upload_failed"));
+      // The server's or the browser's own words stay in the console; the panel says what failed in the page language.
+      console.warn("[style profile] upload failed", e);
+      setError(e instanceof Error && /failed to fetch|network/i.test(e.message) ? t("error_network") : t("propdesigner_upload_failed"));
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -110,9 +161,21 @@ export default function StyleProfilePanel({
       aside={
         <span className="flex items-center gap-2">
           {isSaving && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-ink-subtle">
+            <span role="status" className="inline-flex items-center gap-1 text-[11px] text-ink-subtle">
               <Loader2 aria-hidden className="size-3 animate-spin motion-reduce:animate-none" />
               {t("propdesigner_saving")}
+            </span>
+          )}
+          {!isSaving && saveState === "saved" && (
+            <span role="status" className="inline-flex items-center gap-1 text-[11px] text-status-completed" data-testid="style-saved">
+              <Check aria-hidden className="size-3" />
+              {t("story_setup_saved")}
+            </span>
+          )}
+          {!isSaving && saveState === "error" && (
+            <span role="status" className="inline-flex items-center gap-1 text-[11px] text-status-failed" data-testid="style-save-failed">
+              <CloudOff aria-hidden className="size-3" />
+              {t("style_save_failed_short")}
             </span>
           )}
           {anchorCount > 0 && (
@@ -198,6 +261,18 @@ export default function StyleProfilePanel({
 
       {error && (
         <p className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">{error}</p>
+      )}
+      {saveState === "error" && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed"
+        >
+          <CloudOff aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{t("style_save_failed")}</span>
+          <Button size="sm" variant="secondary" onClick={retrySave} data-testid="style-save-retry">
+            {t("error_try_again")}
+          </Button>
+        </div>
       )}
     </Disclosure>
   );

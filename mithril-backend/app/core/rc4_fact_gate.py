@@ -123,6 +123,8 @@ OUTFIT_LATER = "FACT_OUTFIT_LATER"
 REFERENCE_NOT_APPROVED = "FACT_REFERENCE_NOT_APPROVED"
 REFERENCE_UNTRACED = "FACT_REFERENCE_UNTRACED"
 SHEET_NOT_STEP3_CARD = "FACT_SHEET_NOT_STEP3_CARD"
+# G2 (``rc4_sheet_version``): the sheet picture shows another version of the person than this episode uses.
+SHEET_OTHER_VERSION = "FACT_SHEET_OTHER_VERSION"
 KEYFRAME_UNCHECKED = "FACT_KEYFRAME_UNCHECKED"
 KEYFRAME_STALE = "FACT_KEYFRAME_STALE"
 WORLD_UNPLACED = "FACT_WORLD_UNPLACED"
@@ -153,10 +155,23 @@ LEVEL = {SOURCE_UNAVAILABLE: HOLD, PLACE_NOT_APPROVED: HOLD, PLACE_NO_REFERENCE:
          # sent, or a clip whose keyframe was compiled from other facts or instructions, holds.
          "RC_PROSE_CAMERA": NOTE, "RC_PROSE_NOT_IN_VIEW": NOTE, "RC_PROSE_ORIENTATION": NOTE, "RC_PROSE_FINISH": NOTE,
          "RC_PROSE_LOOK": NOTE, "RC_UNAPPROVED_BLOCK": NOTE, "RC_OBJECT_REFERENCE_MISSING": HOLD,
+         # 12-17: a design picture whose own camera does not see the thing is not sent; its look goes in words
+         "RC_DESIGN_NOT_SHOWN": NOTE,
          "RC_OBJECT_REFERENCE_STALE": HOLD, "RC_REFERENCE_BUDGET": HOLD, "RC_KEYFRAME_UNCOMPILED": HOLD,
          "RC_KEYFRAME_STALE": HOLD, "RC_CONTRACT_UNAVAILABLE": HOLD,
+         # Story-world audit (2026-12-17): people in frame with nothing approved saying what they do or why
+         "RC_NO_STORY": NOTE,
          # Slice 5 (``rc4_visual_facts``): a clip whose keyframe did not pass its hard fact checks
-         "VF_KEYFRAME_FAILED": HOLD, "VF_KEYFRAME_UNCHECKED": HOLD}
+         "VF_KEYFRAME_FAILED": HOLD, "VF_KEYFRAME_UNCHECKED": HOLD,
+         SHEET_OTHER_VERSION: HOLD,
+         # Shot contract (``rc4_shot_contract``, 2026-12-18, with ``rc4_shot_contract_enabled``): two instructions of one
+         # shot that cannot both be drawn, a start already out of date, a door swung against the approved place, a
+         # person in frame sent no picture (holds); wording whose moment, side or object is unclear (notes).
+         "SC_MOMENT_CONFLICT": HOLD, "SC_PHYSICAL_CONFLICT": HOLD, "SC_STALE_STATE": HOLD,
+         "SC_DOOR_SWING_CONFLICT": HOLD, "SC_REFERENCE_NOT_SENT": HOLD, "SC_MOMENT_UNCLEAR": NOTE,
+         "SC_STATE_UNCLEAR": NOTE, "SC_DOOR_SWING_UNCLEAR": NOTE,
+         # the shot contract could not read a shot's words: it skipped that shot, the gate's own checks stand
+         "SC_CHECK_FAILED": NOTE}
 STEPS = {"step2": "Step 2 (Script)", "step3": "Step 3 (Characters & Places)", "step4": "Step 4 (Direction)",
          "step5": "Step 5 (Storyboard)"}
 
@@ -291,6 +306,23 @@ def place_pictures(rooms: dict[str, dict[str, Any]] | None, asset_ids: list[str]
     """``{BG asset: normalized addresses of its approved views}``, through the place records that bind it."""
     return {a: {_norm_ref(v["imageRef"]) for k in bound_rooms(rooms, a) for v in room_views(rooms, k)}
             for a in asset_ids}
+
+
+def with_approved_places(sources: dict[str, Any] | None, rooms: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+    """The sources with each place's picture the one the owner approved: the main picture of the Step 3 place record
+    that binds it. A place's sheet is a generated result: redrawn after the record was approved, it is not the approved
+    picture, and the Direction keeps the address it read, so every shot of the place would hold for good (Guardians
+    ep.1). A picture that is an approved view stays, and so does a state sheet (its own approval is checked). With no approved main picture, or more than one, nothing is chosen
+    and the picture check holds the shot as before."""
+    out = dict(sources or {})
+    for asset_id, source in out.items():
+        if not str(asset_id).startswith("BG:") or not (source or {}).get("imageRef") or source.get("stateKey"):
+            continue
+        views = [v for k in bound_rooms(rooms, asset_id) for v in room_views(rooms, k)]
+        main = {v["imageRef"] for v in views if v.get("role") == "master"}
+        if len(main) == 1 and _norm_ref(source["imageRef"]) not in {_norm_ref(v["imageRef"]) for v in views}:
+            out[asset_id] = {**source, "imageRef": main.pop()}
+    return out
 
 
 def _places(direction_doc: dict[str, Any], shot_id: str, frame: dict[str, Any] | None,
@@ -454,47 +486,102 @@ def door_conflicts(direction_doc: dict[str, Any], shot_id: str, frame: dict[str,
 
 # --- outfits -------------------------------------------------------------------------------------------------------------
 
-# A garment family: its English words (a regex; ``(?!...)`` keeps "dress shoes" out of "dress"), its Korean words,
-# and the families an approved outfit may hold instead (a T-shirt is a shirt; jeans are trousers).
+# A garment family: its English words (a regex; ``(?!...)`` keeps "dress shoes" out of "dress"), its Korean words
+# (regexes too: Korean has no word boundary, so each says what it is not: 가운 "gown" is in 차가운 "cold" and 가운데
+# "middle", 코트 in 마스코트 and 테니스 코트), and the families an approved outfit may hold instead (a T-shirt is a
+# shirt; jeans are trousers; a padded coat is called a coat or a jacket, and the reverse).
 _GARMENTS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
-    "suit": (r"suits?\b(?!case)|tuxedos?", ("정장", "양복", "수트", "턱시도"), ()),
+    "suit": (r"suits?\b(?!case)|tuxedos?", (r"정장(?!\s*(?:구두|양말))", "양복", r"(?<!점프)[수슈]트(?!케이스)", "턱시도"), ()),
     "dress": (r"dress(?:es)?\b(?![\s-]+(?:shoes?|shirts?|pants|trousers|code|boots?))|gowns?\b(?![\s-]*dressing)",
-              ("원피스", "드레스"), ()),
-    "pajamas": (r"pajamas?|pyjamas?|sleepwear|nightgowns?|nightwear|nightdress(?:es)?", ("잠옷",), ()),
-    "hoodie": (r"hood(?:ie|y)s?|hooded\s+sweatshirts?|sweatshirts?", ("후드티", "후디", "맨투맨"), ()),
-    "coat": (r"(?:over|trench|rain)?coats?\b", ("코트", "외투"), ()),
-    "jacket": (r"jackets?|blazers?", ("재킷", "자켓", "블레이저", "점퍼"), ()),
+              ("원피스", r"(?<!어)드레스(?!\s*(?:셔츠|슈즈|코드|룸|팬츠))"), ()),
+    "pajamas": (r"pajamas?|pyjamas?|sleepwear|nightgowns?|nightwear|nightdress(?:es)?", ("잠옷", "파자마"), ()),
+    "hoodie": (r"hood(?:ie|y)s?|hooded\s+sweatshirts?|sweatshirts?", (r"후드\s*(?:티셔츠|티|집업)", r"후드(?!\s*(?:가|를|을|이)?\s*(?:달린|있는|쓴|쓰고))",
+                                                                                 "후디", "맨투맨", "스웨트셔츠"), ()),
+    "coat": (r"(?:over|trench|rain)?coats?\b", (r"(?<!마스)(?<!에스)(?<!테니스)(?<!테니스 )(?<!농구)(?<!농구 )(?<!배구)(?<!배구 )코트(?!디부아르)", "외투"),
+             ("padded",)),
+    "jacket": (r"jackets?|blazers?", ("재킷", "자켓", "쟈켓", "블레이저", "점퍼", "잠바", "야상"), ("padded",)),
+    "padded": (r"puffers?|parkas?", ("패딩", "(?<!알)파카"), ("coat", "jacket")),
     "cardigan": (r"cardigans?", ("가디건", "카디건"), ()),
-    "sweater": (r"sweaters?|jumpers?|pullovers?", ("스웨터",), ("cardigan",)),
+    "sweater": (r"sweaters?|jumpers?|pullovers?", ("스웨터", "풀오버", r"니트(?!\s*(?:조끼|베스트|모자|비니|원피스|치마|스커트|가디건|카디건|장갑|목도리|타이))"),
+                ("cardigan",)),
     "shirt": (r"(?<![-\w])shirts?|blouses?", ("셔츠", "블라우스", "와이셔츠"), ("tshirt",)),
-    "tshirt": (r"t-?shirts?|tees?\b", ("티셔츠",), ()),
-    "jeans": (r"jeans|denims?", ("청바지",), ()),
-    "trousers": (r"trousers|pants|slacks", ("바지", "슬랙스"), ("jeans",)),
+    "tshirt": (r"t-?shirts?|tees?\b", ("티셔츠", r"(?:반팔|긴팔|라운드)\s*티(?!셔츠)"), ()),
+    "jeans": (r"jeans|denims?", ("청바지", r"데님\s*(?:팬츠|바지)"), ()),
+    "trousers": (r"trousers|pants|slacks", (r"(?<!이)바지(?!락)", "슬랙스", "팬츠"), ("jeans",)),
     "skirt": (r"skirts?", ("치마", "스커트"), ()),
     "uniform": (r"uniforms?", ("교복", "제복", "유니폼"), ()),
-    "hanbok": (r"hanboks?", ("한복",), ()),
+    "hanbok": (r"hanboks?", (r"한복(?!판)",), ()),
     "tie": (r"neckties?|(?<![-\w])ties?\b(?![\s-]*(?:up|back|down|together|rack))", ("넥타이",), ()),
-    "robe": (r"(?:bath)?robes?", ("가운", "로브"), ()),
+    "robe": (r"(?:bath)?robes?", (r"(?:목욕|샤워|나이트|실크|의사|실험)가운(?!데)", r"(?<![가-힣])가운(?!데)", r"(?<![가-힣])로브(?!스터)"), ()),
     "apron": (r"aprons?", ("앞치마",), ()),
 }
-_EN_GARMENT = re.compile("|".join(f"(?P<{k}>\\b(?:{p}))" for k, (p, _, _) in _GARMENTS.items()), re.IGNORECASE)
-_KO_GARMENT = {w: k for k, (_, words, _) in _GARMENTS.items() for w in words}
-_KO_GARMENT_RE = re.compile("|".join(sorted(_KO_GARMENT, key=len, reverse=True)))
-_EN_WEAR = re.compile(r"\b(?:wears|wearing|wore|worn|dressed\s+in|clad\s+in)\b", re.I)
+# ASCII word boundaries: a Korean particle written onto an English garment ("coat와", "suit에") does not hide it.
+_EN_GARMENT = re.compile("|".join(f"(?P<{k}>\\b(?:{p}))" for k, (p, _, _) in _GARMENTS.items()),
+                         re.IGNORECASE | re.ASCII)
+_KO_GARMENT = [(re.compile(w), k) for k, (_, words, _) in _GARMENTS.items() for w in words]
+
+
+def _ko_garments(text: str) -> list[tuple[int, int, str]]:
+    """``(start, end, family)`` of each Korean garment word of ``text``, the longest at a place ("티셔츠" is no "셔츠",
+    "앞치마" no "치마")."""
+    found = sorted(((m.start(), m.end(), family) for pattern, family in _KO_GARMENT for m in pattern.finditer(text)),
+                   key=lambda g: (g[0], -g[1]))
+    out: list[tuple[int, int, str]] = []
+    for g in found:
+        if not out or g[0] >= out[-1][1]:
+            out.append(g)
+    return out
+
+
+_EN_WEAR = re.compile(r"\b(?:wears|wearing|wore|worn|dressed\s+in|clad\s+in|clothed\s+in|(?:has|have|having)\s+on)\b", re.I)
 # "in a long red dress": "in" names a garment only when the garment is the noun phrase right after it (at most four
 # words between), never "in a small room near the coat rack".
 _EN_IN = re.compile(r"\bin\s+(?:a|an|her|his|their)\s+(?:[\w'-]+[\s,]+){0,4}$", re.I)
+# "in white pajamas", "in uniform": a garment that takes no article, with at most two words of its own before it.
+_EN_IN_BARE = re.compile(r"\bin\s+(?:(?!(?:the|this|that|these|those|front|her|his|their|its|and|or|of|on|at|by|with|to)\b)[\w-]+\s+){0,2}$", re.I)
+_EN_NO_ARTICLE = re.compile(r"(?:pajamas|pyjamas|sleepwear|nightwear|jeans|denims?|trousers|pants|slacks|uniform|hanbok)$", re.I)
+# "picks up Narin's coat", "takes off her coat": a garment handled, as Korean "코트를 집어 든다" is; it is not said to be worn.
+_EN_HANDLES = re.compile(r"\b(?:(?:pick|lift|gather)(?:s|ed|ing)?\s+up|(?:take|took|takes|taking|pull|pulls|pulled|pulling|slip|slips|slipping|strip|"
+                         r"strips|peel|peels|shrug|shrugs)\s+off|remov(?:e|es|ed|ing)|fold(?:s|ed|ing)?|hang(?:s|ing)?(?:\s+up)?|hung(?:\s+up)?|"
+                         r"fetch(?:es|ed|ing)?|toss(?:es|ed|ing)?|drop(?:s|ped|ping)?|carr(?:y|ies|ied|ying)|put(?:s|ting)?\s+away|"
+                         r"brings?|hand(?:s|ed|ing)\s+(?:over|back)|shed(?:s|ding)?|undo(?:es|ing)?|iron(?:s|ed|ing)?|wash(?:es|ed|ing)?)"
+                         r"\s+$", re.I)
 # A garment word used as a modifier of another thing is no garment ("coat rack", "suit bag", "dress code").
 _EN_NOT_WORN = re.compile(r"^[\s-]*(?:racks?|hangers?|hooks?|stands?|closets?|bags?|cases?|shops?|stores?|pockets?)\b",
                           re.I)
-_EN_NEGATION = re.compile(r"\b(?:no|not|without|never|instead\s+of|rather\s+than)\s+(?:[\w'-]+\s+){0,3}$", re.I)
+_EN_NEGATION = re.compile(r"(?:\b(?:no|not|without|never|instead\s+of|rather\s+than)|n['’]t)\s+(?:[\w'-]+\s+){0,3}$", re.I)
+# An approved outfit may name what is not worn ("코트 없이 흰 셔츠", "재킷은 벗은", "no tie"): never an approved garment.
+_KO_NOT_WORN = re.compile(r"^(?:은|는|이|가|을|를|도)?\s*(?:없이|없는|없음|대신|아닌|아니라|말고|벗[은고어]|빼고|제외|"
+                          r"(?:입|걸치)지\s*않)")
+_EN_OUTFIT_NOT = re.compile(r"(?:\b(?:no|not|(?<!never\s)without|never(?!\s+without)|instead\s+of|rather\s+than)|n['’]t)\s+"
+                            r"(?:(?!(?:but|and|with|only|just)\b)[\w'-]+\s+){0,3}$", re.I)
 _EN_GENDER = {"man": "male", "boy": "male", "gentleman": "male", "guy": "male", "he": "male", "his": "male",
               "him": "male", "woman": "female", "girl": "female", "lady": "female", "she": "female", "her": "female"}
 _KO_GENDER = {"남자": "male", "남성": "male", "사내": "male", "소년": "male", "청년": "male", "여자": "female",
               "여성": "female", "소녀": "female", "그녀": "female", "아가씨": "female"}
 _PRONOUNS = frozenset({"he", "his", "him", "she", "her", "그녀"})  # the named person themself; a noun is someone else
 _KO_ADJECTIVE = re.compile(r"^[가-힣]+(?:한|운|은|던|된|란|른|색|빛)$")
-_KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|차림)")
+_KO_WEAR = re.compile(r"(?:입은|입고|입었|걸친|걸치고|걸쳤|차림)")
+# Not "입고 있는/있던" (that describes the word after it), "입고 있지 않다", "입고 (가고) 싶다", "입었으면".
+_KO_PREDICATE = re.compile(r"^(?:을|를)?\s*(?:(?:입|걸치)고(?!\s*(?:있[는던]|있지(?:는|도)?\s*(?:않|못)|(?:[가-힣]+고\s+)?싶))|"
+                           r"(?:입었|걸쳤)(?!던|으면)|"
+                           r"차림(?:이다|입니다|이며|이고|으로|\s*[.,]|$))")
+# Another subject between the name and the garment, or right before the name, wears it ("나린은 엄마가 코트를 입고 있다고
+# 느낀다", "엄마가 나린이 입던 코트를 입고 있다"): whose coat it is cannot be read, so nothing is said of the named person.
+_KO_SUBJECT = re.compile(r"(?<![가-힣])([가-힣]+)(?:가|께서|(?<![같많깊높없굳])이)(?=\s)")
+# ... but not a part of the garment or the body, or the weather ("소매가 긴 드레스", "날씨가 추워 코트를").
+_KO_NO_WEARER = frozenset({"소매", "어깨", "등", "목", "허리", "길이", "기장", "단추", "주머니", "모자", "후드", "무늬", "색", "색깔",
+                           "색상", "품", "깃", "자수", "레이스", "장식", "날씨", "비", "눈", "바람", "몸", "공기", "추위", "밤"})
+# A person marked as the topic, or with "too": "엄마는", "민수도" (not the adverbs "아직도", "오늘도").
+_KO_OTHER = re.compile(r"(?<![가-힣])(?:(?:엄마|아빠|어머니|아버지|할머니|할아버지|언니|오빠|누나|형|동생|친구|선생님?|아저씨|아주머니|아줌마)"
+                       r"(?:은|는|도|의)|(?!(?:아직|오늘|지금|그래|이번에|밤에|낮에|집에서|여기서|거기서|어제|내일|항상)도)[가-힣]{2,}도)(?=\s)")
+# "나린이 사 준 코트": the named person gave it; who wears it is not said of them.
+_KO_GIVEN = re.compile(r"(?:^|\s)(?:준|주신)\s+$")
+# A verb ending between a garment and a wear word: the garment is that verb's object ("코트를 벗고 셔츠를 입은").
+_KO_OTHER_VERB = re.compile(r"[가-힣](?:고|며|면서|지만|서)(?:\s|$)")
+# A verb of its own between a subject and a garment ("미나가 보는 앞에서 정장을"): that subject is the verb's.
+_KO_VERB_WORD = re.compile(r"[가-힣]+(?:는|고)(?=\s)")
+_KO_PERSON = re.compile(r"사람|인물|누군가|남자|여자|남성|여성|소년|소녀|아이|청년|사내|행인|손님")
 _CLAUSES = re.compile(r"[.;!?\n。]+")
 
 
@@ -507,9 +594,42 @@ _EN_POSSESSIVE = re.compile(r"^(?:'s|’s)?\s+(?:(?!(?:a|an|the|on|in|at|of|to|w
                             r"[\w'-]+\s+){0,2}$", re.I)
 
 
+def _someone_else(between: str, before: str) -> bool:
+    """Whether another person than the named one may be the garment's wearer, by the words between the name and the
+    garment, and the word right before the name."""
+    if _KO_PERSON.search(between) or _KO_GIVEN.search(between) or _KO_OTHER.search(between):
+        return True
+    if any(m.group(1) not in _KO_NO_WEARER for m in _KO_SUBJECT.finditer(between)):
+        return True
+    last = re.search(r"\S+\s+$", before)
+    said = last.group(0) if last else ""
+    subject = _KO_SUBJECT.match(said)
+    return bool(subject and subject.group(1) not in _KO_NO_WEARER or _KO_OTHER.match(said))
+
+
+_KO_AND = re.compile(r"^\s*(?:과|와|이나|나|이랑|랑|하고|및)\s*$")
+
+
+def _ko_approved(text: str) -> set[str]:
+    """The Korean garments an approved outfit says are worn: not "코트 없이", nor the first of "재킷과 넥타이 없이"."""
+    worn, refused, found = set(), False, _ko_garments(text)
+    for n in range(len(found) - 1, -1, -1):
+        _start, end, family = found[n]
+        refused = bool(_KO_NOT_WORN.match(text[end:])) or (
+            refused and n + 1 < len(found) and bool(_KO_AND.match(text[end:found[n + 1][0]])))
+        if not refused:
+            worn.add(family)
+    return worn
+
+
 def _families(text: str) -> set[str]:
-    """The garment families an English approved outfit names, with the ones each of them stands for and its parts."""
-    have = {m.lastgroup for m in _EN_GARMENT.finditer(text or "")}
+    """The garment families an approved outfit names, with the ones each of them stands for and its parts. The outfit is
+    read in English and in Korean: an owner may write it in Korean (in the record's ``en`` slot), and a Korean outfit
+    read as English names no garment, so every garment the shot text says would be a conflict. A garment the outfit
+    says is not worn is not approved."""
+    text = text or ""
+    have = {m.lastgroup for m in _EN_GARMENT.finditer(text) if not _EN_OUTFIT_NOT.search(text[:m.start()])}
+    have |= _ko_approved(text)
     have |= {k for k, (_, _, also) in _GARMENTS.items() if set(also) & have}
     return have | {part for k in have for part in _PARTS.get(k, ())}
 
@@ -546,14 +666,15 @@ def _ko_possessed(clause: str, end: int) -> list[str]:
     """The garment families a Korean genitive at ``end`` (just after "X") possesses: "X의 [adjective] garment"."""
     if not clause.startswith("의", end):
         return []
-    words = clause[end + 1:].split()
+    rest = clause[end + 1:]
+    worn = {start: family for start, _end, family in _ko_garments(rest)}  # in the whole text: "드레스 셔츠" is no dress
     out: list[str] = []
-    for n, word in enumerate(words[:3]):
-        found = _KO_GARMENT_RE.search(word)
-        if found and found.start() == 0:
+    for n, at in enumerate(list(re.finditer(r"\S+", rest))[:3]):
+        word = at.group(0)
+        if at.start() in worn:
             # Review M4: "나린의 코트를 집어 든다" (the coat is the object of an action): owned, not worn.
             if not re.search(r"(?:을|를)$", word):
-                out.append(_KO_GARMENT[found.group(0)])
+                out.append(worn[at.start()])
             break
         if n == 2 or not _KO_ADJECTIVE.match(word):
             break
@@ -582,19 +703,40 @@ def said_garments(text: str, people: list[dict[str, Any]]) -> list[tuple[str, st
                 continue  # another person stands between ("Narin looks at the woman in a red dress")
             possessive = _EN_POSSESSIVE.match(between) and (
                 between.startswith(("'s", "’s")) or clause[start:end].lower() in ("his", "her"))
-            if possessive or _EN_WEAR.search(between) or _EN_IN.search(between):
+            if possessive and _EN_HANDLES.search(clause[:start]):
+                continue
+            if possessive or _EN_WEAR.search(between) or _EN_IN.search(between) or (
+                    _EN_NO_ARTICLE.search(m.group(0)) and _EN_IN_BARE.search(between)):
                 out.append((entity, m.lastgroup or "", m.group(0)))
         for start, end, entity in refs:
             out += [(entity, family, clause[start:end + 1 + 20].split("\n")[0]) for family in _ko_possessed(clause, end)]
-        for g in _KO_GARMENT_RE.finditer(clause):
-            tail = clause[g.end():]
+        for g_start, g_end, family in _ko_garments(clause):
+            tail = clause[g_end:]
             wear = _KO_WEAR.search(tail[:12])
-            if not wear:
+            if not wear or _KO_OTHER_VERB.search(tail[:wear.start()]) or _ko_garments(tail[:wear.start()]):
+                # "코트를 벗고 셔츠를 입은 준이": the wear word is another garment's (or another verb's object)
                 continue
-            after = [r for r in refs if r[0] >= g.end() + wear.end() and r[0] - (g.end() + wear.end()) <= 6
-                     and r[0] > g.start()]
+            worn_to = g_end + wear.end()
+            # A word that describes the name after it ("셔츠를 입은 준이", "정장 차림의 나린") puts the garment on that
+            # name; so does "정장을 입고 준이 들어온다" (Jun comes in wearing it), unless the garment's own clause has a
+            # subject: "미나가 코트를 입고 준이 웃는다" is Mina's (below). A subject of another verb ("미나가 보는 앞에서
+            # 정장을 입고 준이") is not the garment's.
+            own = [r for r in refs if r[1] <= g_start and re.match(r"(?:이|가|은|는)(?![가-힣])", clause[r[1]:])
+                   and not _KO_VERB_WORD.search(clause[r[1] + 1:g_start])]
+            describes = wear.group(0) in ("입은", "걸친") or (wear.group(0) == "차림" and tail[wear.end():].startswith("의"))
+            after = [r for r in refs if r[0] >= worn_to and r[0] - worn_to <= 6] if describes or not own else []
             if after:
-                out.append((after[0][2], _KO_GARMENT[g.group(0)], clause[g.start():after[0][1]]))
+                out.append((after[0][2], family, clause[g_start:after[0][1]]))
+                continue
+            # "나린이 빨간 드레스를 입고 서 있다", "나린은 잠옷 차림이다": the clause's subject wears it; not "드레스를
+            # 입은 사람" or "입고 있는 사람" (those words describe the person named after them).
+            subject = [r for r in refs if r[1] <= g_start and re.match(r"(?:이|가|은|는)(?![가-힣])", clause[r[1]:])]
+            if not subject:
+                continue
+            between = re.sub(r"^(?:이|가|은|는)", "", clause[subject[-1][1]:g_start])
+            before = clause[:subject[-1][0]]
+            if _KO_PREDICATE.match(tail) and not _someone_else(between, before):
+                out.append((subject[-1][2], family, clause[subject[-1][0]:worn_to]))
     seen: set[tuple[str, str]] = set()
     unique = []
     for entity, family, phrase in out:
@@ -1046,11 +1188,13 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
                facts: dict[str, Any] | None, package: dict[str, Any] | None, package_refused: Any = None,
                sources: dict[str, Any] | None, approvers: frozenset[str] | set[str] = frozenset(),
                frame: dict[str, Any] | None = None, door: list[dict[str, Any]] | None = None,
-               earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+               earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None,
+               contract: dict[str, Any] | None = None) -> dict[str, Any]:
     """The gate's record for one shot: ``{schema, shotId, status, findings, tasks, versions}``; ``status`` is
     ``hold`` when any finding holds. ``spec`` and ``facts`` are the shot spec and the hand-off facts the caller read
     (None: unreadable); ``door`` the door-material holds (``door_conflicts``); ``earlier`` the record 05 wrote for this
-    shot (the keyframe's stale check)."""
+    shot (the keyframe's stale check). ``contract`` (``rc4_shot_contract.read_inputs``, only with
+    ``rc4_shot_contract_enabled``): the shot's staging and walk, and its contradictions are added; None: as before."""
     doc = direction_doc if isinstance(direction_doc, dict) else {}
     findings: list[dict[str, Any]] = []
     if not owner_approved(doc, approvers):
@@ -1085,6 +1229,11 @@ def check_shot(direction_doc: dict[str, Any] | None, shot_id: str, *, spec: dict
         held = {f["step"] for f in door or [] if f.get("code") == DOOR_CONFLICT}
         findings += [f for f in dfacts.pack_door_conflicts(doc, shot_id, rooms, frame) if f["step"] not in held]
         findings += dfacts.object_conflicts(doc, shot_id, rooms, frame)
+        if contract is not None:
+            from app.core import rc4_shot_contract as shot_contract
+
+            findings += shot_contract.shot_findings(doc, shot_id, frame=frame, inputs=contract, rooms=rooms,
+                                                    spec=spec, package=package)
     findings += door or []
     now = versions(doc, package, sources, cast, props, places, approvers, rooms)
     findings += stale(earlier, now, shot_id)
@@ -1158,6 +1307,12 @@ def episode(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "tasks": tasks({s: r["findings"] for s, r in results.items()}),
             "shots": {s: {"status": r["status"], "findings": r["findings"], "versions": r["versions"]}
                       for s, r in results.items()}}
+
+
+def all_held(record: dict[str, Any]) -> bool:
+    """No shot of a ``factGate`` record passed (a gate that could not run holds every shot): nothing in it is usable."""
+    shots = record.get("shots") or {}
+    return all(r.get("status") != PASS for r in shots.values())
 
 
 def error_codes(record: dict[str, Any]) -> list[str]:

@@ -586,3 +586,108 @@ def test_no_end_is_named_for_a_facing_nobody_approved():
     lines = wm.frame_lines(world, _plan_for(world, {"x": 3.5, "y": 0.5, "z": 1.6, "yaw": 315.0, "hfov": 75.0}))
     line = next(x for x in lines if x.startswith("single bed:"))
     assert "end" not in line.split(":", 1)[1] and "nearer" not in line
+
+
+# --- a doorway's own leaf in the object list (Guardians ep.1, 2026-12-16) ----------------------------------------------------
+
+
+def _two_rooms(door_object="obj_leaf"):
+    """A flat and its corridor, joined by one door whose leaf is also an object with its own design and crop."""
+    def leaf(x):  # the leaf against the wall, on the room's own side of it
+        return {"objectId": "obj_leaf", "box": [x - 0.45, 0.975, x + 0.45, 1.025], "z": [0, 2.1], "designId": None,
+                "rotation": 90.0, "anchor": "floor"}
+
+    side = {"objectId": "obj_side_door", "box": [5.0, 0.0, 5.9, 0.05], "z": [0, 2.1], "designId": None, "rotation": 0.0,
+            "anchor": "floor"}
+    door = {"openingId": "door_front", "objectId": door_object, "kind": "door", "label": "front door",
+            "span": [[4.0, 0.55], [4.0, 1.45]], "height": 2.1, "hinge": [4.0, 1.45], "stagingIds": ["door_front"]}
+    common = {"frameId": FRAME, "bindings": [], "items": [], "designs": [], "zones": [], "views": []}
+    return {"room_flat": {**common, "room": {"polygon": [[0, 0], [4, 0], [4, 5], [0, 5]], "height": 2.5},
+                          "openings": [{**door, "leadsTo": "room_hall", "swingInto": "here"}], "objects": [leaf(3.975)]},
+            "room_hall": {**common, "room": {"polygon": [[4, 0], [8, 0], [8, 2], [4, 2]], "height": 2.5},
+                          "openings": [{**door, "leadsTo": "room_flat", "swingInto": "room_flat"}],
+                          "objects": [leaf(4.025), side]}}
+
+
+WORDS = {k: {"obj_leaf": {"label": "wooden front door"}, "obj_side_door": {"label": "neighbour's door"}}
+         for k in ("room_flat", "room_hall")}
+
+
+def _hall_plan(record, state="open"):
+    shot = {"shotId": "S", "camera": {"size": "WS", "angle": "eye", "toward": "door_front"}, "inFrame": [], "people": [],
+            "doors": {"door_front": state}}
+    plan = wm.shot_plan(record, shot)
+    pose = {"x": 7.5, "y": 1.2, "z": 1.4, "yaw": 262.0, "hfov": 60.0, "pitch": 0.0}
+    plan["camera"] = {**plan["camera"], **pose, "room": "room_hall"}
+    plan["view"] = wm.view(record, pose, {}, plan["doors"], 16 / 9)
+    return plan
+
+
+def test_a_doorway_and_its_own_leaf_are_one_door_to_the_image_model():
+    record = pp.world(_two_rooms(), objects=WORDS)
+    assert {o["objectId"]: o.get("doorOf") for o in record["objects"]} == {
+        "room_flat.obj_leaf": "door_front", "room_hall.obj_leaf": "door_front", "room_hall.obj_side_door": None}
+    plan = _hall_plan(record)
+    in_view = {it["id"] for it in plan["view"]["items"]}
+    assert {"door_front", "room_hall.obj_leaf", "room_hall.obj_side_door"} <= in_view  # still there for its design
+    text = wm.world_block(record, plan)
+    assert "wooden front door" not in text and text.count("front door") >= 1 and "neighbour's door" in text
+    # an object that is no doorway's leaf is named as before
+    apart = pp.world(_two_rooms(door_object=None), objects=WORDS)
+    assert "wooden front door" in wm.world_block(apart, _hall_plan(apart))
+
+
+def test_a_door_to_a_place_with_no_approved_record_is_still_drawn_named_and_counted():
+    """Its doorway is in ``missing``, so nothing else draws it: a closed approved front door had left the picture, and a
+    correct picture showing it failed the count."""
+    from app.core import rc3_posed_view as posed
+    from app.core import rc3_world_guide as guide
+    from app.core import rc4_render_contract as contract
+    from app.core import rc4_visual_facts as vf
+
+    record = pp.world({"room_hall": _two_rooms()["room_hall"]}, objects=WORDS)
+    assert [o["openingId"] for o in record["missing"]] == ["door_front"] and record["openings"] == []
+    assert not any(o.get("doorOf") for o in record["objects"])
+    pose = {"x": 7.5, "y": 1.2, "z": 1.4, "yaw": 262.0, "hfov": 60.0}
+    plan = posed.plan(record, "room_hall", pose)
+    assert "wooden front door" in posed.prompt(record, plan).split("In this picture, left to right: ")[1].split("\n")[0]
+    assert sum(colour == guide.OBJECT_TOP for _f, colour in guide._quads(record, plan)) == 2
+    facts = contract.facts(record, {**_hall_plan(pp.world(_two_rooms(), objects=WORDS)), "view": plan["view"],
+                                    "camera": plan["camera"]}, {}, world_text="w")
+    count = next(i for i in vf.checklist({"facts": facts, "qa": {"people": [], "finishes": [], "rooms": {}}})
+                 if i["kind"] == vf.OPENINGS)
+    assert count["counts"]["doors"] == 2
+
+
+def test_a_doorway_s_leaf_without_an_approved_design_still_holds():
+    from app.services import rc4_fact_gate as service
+
+    record = pp.world(_two_rooms(), objects=WORDS)
+    held = {f["subject"] for f in service.design_findings(_hall_plan(record), record, "S1")
+            if f["code"] == g.OBJECT_DESIGN_MISSING}
+    assert "room_hall.obj_leaf" in held
+
+
+def test_the_guide_draws_the_leaf_once_in_its_staged_state():
+    from app.core import rc3_world_guide as guide
+
+    record = pp.world(_two_rooms(), objects=WORDS)
+    faces = guide._quads(record, _hall_plan(record))
+    assert sum(colour == guide.DOOR for _f, colour in faces) == 1
+    assert sum(colour == guide.OBJECT_TOP for _f, colour in faces) == 1  # the neighbour's door only
+    # a turned thing is drawn at its turned footprint
+    apart = pp.world(_two_rooms(door_object=None), objects=WORDS)
+    tops = [{(round(x, 3), round(y, 3)) for x, y, _z in f} for f, colour in guide._quads(apart, _hall_plan(apart))
+            if colour == guide.OBJECT_TOP]
+    leaf = next(o for o in apart["objects"] if o["objectId"] == "room_hall.obj_leaf")
+    assert {(round(x, 3), round(y, 3)) for x, y in leaf["corners"]} in tops
+
+
+def test_the_contract_s_view_says_which_doorway_a_leaf_belongs_to():
+    from app.core import rc4_render_contract as contract
+
+    record = pp.world(_two_rooms(), objects=WORDS)
+    facts = contract.facts(record, _hall_plan(record), {}, world_text="w")
+    assert {e["id"]: e.get("doorOf") for e in facts["inView"]} == {
+        "door_front": None, "room_hall.obj_leaf": "door_front", "room_flat.obj_leaf": "door_front",
+        "room_hall.obj_side_door": None}

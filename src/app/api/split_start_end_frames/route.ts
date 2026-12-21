@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { resolveTextRoute } from '@/lib/ai/routing';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import type { Scene } from "@/components/Mithril/StoryboardGenerator/types";
 import { splitStartEndFramesV1 } from '@/lib/ai/prompts/misc';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -8,6 +10,8 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "storyboard_writing";
 const STAGE = "split-start-end-frames";
 
 interface SplitRequest {
@@ -37,9 +41,9 @@ async function splitStartEndFramesWithRetry(
   scenes: Scene[],
   clientApiKey?: string
 ): Promise<Scene[]> {
-  const apiKey = clientApiKey || process.env.GEMINI_API_KEY;
+  const apiKey = textApiKey(TASK, MODEL, clientApiKey);
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured. Please provide an API key.");
+    throw new Error(`${textKeyMissingMessage(TASK, MODEL)}. Please provide an API key.`);
   }
 
 
@@ -87,8 +91,8 @@ async function splitStartEndFramesWithRetry(
     attempt++;
     try {
       const promptData = indexedPrompts.map((p) => ({ index: p.index, prompt: p.prompt }));
-      const response = await callGeminiText({
-        apiKey,
+      const { response } = await callText(TASK, {
+        geminiApiKey: clientApiKey,
         params: {
           model: MODEL,
           contents: `${masterPrompt}\n\n**콘티 데이터 (index와 prompt 쌍):**\n${JSON.stringify(promptData)}\n\n각 항목의 index를 결과에 그대로 포함시켜 주세요.`,
@@ -181,7 +185,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       scenes: result,
-      promptProvenance: buildPromptProvenance(splitStartEndFramesV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(splitStartEndFramesV1, resolveTextRoute(TASK, MODEL).model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error in split_start_end_frames API:", error);

@@ -211,8 +211,111 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("OPENAI_API_KEY", "LIVE_EVAL_OPENAI_API_KEY"),
     )
 
+    # 12-17 (owner: "ganti ke openAI khusus untuk generate image untuk keseluruhan step 1-7 hanya untuk alur text to
+    # video"): which model draws the text-to-video flow's pictures (RC3 Steps 1-7: keyframes, character and prop sheets
+    # the flow asks for, place sheets, states and views, effects). "auto" (default): OpenAI
+    # (``app.core.image_models.OPENAI_IMAGE_MODEL``) when ``openai_api_key`` is set, Gemini when it is not; "openai":
+    # always OpenAI; "gemini": always Gemini. 12-17 (migration): it is now the legacy switch of every routed picture
+    # task (``app/core/model_routing.py``: keyframes, sheets, places, props, backgrounds, thumbnails, final assets, the
+    # image and background generators, anime backgrounds, 3D render): "openai"/"gemini" pin them all, "auto" leaves
+    # each to its ``<TASK>_PROVIDER`` and then ``ai_default_provider``. Manga, colorizer, inpaint, storyboard-editor and
+    # webtoon-reframe stay on Gemini. The frontend reads IMAGE_DRAW_PROVIDER for the flow's place sheets.
+    image_draw_provider: str = "auto"
+    # OpenAI image quality when it draws: "low", "medium", "high" (the benchmark's).
+    openai_image_quality: str = "high"
+
     # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
     anthropic_api_key: str = ""
+
+    # 12-17 OpenAI migration (CONTRACTS §1, ``app/core/model_routing.py``): which provider answers each AI task.
+    # "auto" (default): OpenAI when ``openai_api_key`` is set, Gemini when it is not; "openai", "gemini" or "anthropic"
+    # pin every task that has no setting of its own. Never a fallback: a task runs on the provider it resolves to or
+    # fails. An explicit, non-default ``*_LLM_PROVIDER``/``*_LLM_MODEL`` (and a non-"auto" ``image_draw_provider`` for
+    # pictures) still wins over this.
+    ai_default_provider: str = "auto"
+
+    @field_validator("ai_default_provider", mode="before")
+    @classmethod
+    def _known_default_provider(cls, v):
+        # A typo stops the process at startup instead of failing every AI call (auto, openai, gemini, anthropic).
+        from app.core.model_routing import check_default_provider
+
+        return check_default_provider(v) if isinstance(v, str) else v
+    # Per task (env ``<TASK>_PROVIDER``, ``<TASK>_MODEL``, ``<TASK>_REASONING_EFFORT``): empty = the routing default
+    # (the owner's model and effort on OpenAI, today's model on Gemini). The effort applies to OpenAI only and is
+    # checked against what the model accepts; a value it does not accept stops the call before it is sent.
+    story_understanding_provider: str = ""
+    story_understanding_model: str = ""
+    story_understanding_reasoning_effort: str = ""
+    story_adaptation_provider: str = ""
+    story_adaptation_model: str = ""
+    story_adaptation_reasoning_effort: str = ""
+    narrative_analysis_provider: str = ""
+    narrative_analysis_model: str = ""
+    narrative_analysis_reasoning_effort: str = ""
+    storyboard_writing_provider: str = ""
+    storyboard_writing_model: str = ""
+    storyboard_writing_reasoning_effort: str = ""
+    direction_analysis_provider: str = ""
+    direction_analysis_model: str = ""
+    direction_analysis_reasoning_effort: str = ""
+    story_reasoning_provider: str = ""
+    story_reasoning_model: str = ""
+    story_reasoning_reasoning_effort: str = ""
+    visual_qa_provider: str = ""
+    visual_qa_model: str = ""
+    visual_qa_reasoning_effort: str = ""
+    visual_qa_character_provider: str = ""
+    visual_qa_character_model: str = ""
+    visual_qa_character_reasoning_effort: str = ""
+    visual_qa_location_provider: str = ""
+    visual_qa_location_model: str = ""
+    visual_qa_location_reasoning_effort: str = ""
+    visual_qa_critical_provider: str = ""
+    visual_qa_critical_model: str = ""
+    visual_qa_critical_reasoning_effort: str = ""
+    visual_qa_secondary_provider: str = ""
+    visual_qa_secondary_model: str = ""
+    visual_qa_secondary_reasoning_effort: str = ""
+    keyframe_image_provider: str = ""
+    keyframe_image_model: str = ""
+    keyframe_image_reasoning_effort: str = ""
+    character_sheet_image_provider: str = ""
+    character_sheet_image_model: str = ""
+    character_sheet_image_reasoning_effort: str = ""
+    location_image_provider: str = ""
+    location_image_model: str = ""
+    location_image_reasoning_effort: str = ""
+    prop_image_provider: str = ""
+    prop_image_model: str = ""
+    prop_image_reasoning_effort: str = ""
+    background_image_provider: str = ""
+    background_image_model: str = ""
+    background_image_reasoning_effort: str = ""
+    thumbnail_image_provider: str = ""
+    thumbnail_image_model: str = ""
+    thumbnail_image_reasoning_effort: str = ""
+    final_asset_image_provider: str = ""
+    final_asset_image_model: str = ""
+    final_asset_image_reasoning_effort: str = ""
+    id_conversion_provider: str = ""
+    id_conversion_model: str = ""
+    id_conversion_reasoning_effort: str = ""
+    story_splitting_provider: str = ""
+    story_splitting_model: str = ""
+    story_splitting_reasoning_effort: str = ""
+    content_review_provider: str = ""
+    content_review_model: str = ""
+    content_review_reasoning_effort: str = ""
+    judge_provider: str = ""
+    judge_model: str = ""
+    judge_reasoning_effort: str = ""
+    series_guide_provider: str = ""
+    series_guide_model: str = ""
+    series_guide_reasoning_effort: str = ""
+    scene_tagging_provider: str = ""
+    scene_tagging_model: str = ""
+    scene_tagging_reasoning_effort: str = ""
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
@@ -444,8 +547,8 @@ class Settings(BaseSettings):
     # in fields and compared in code; a crowd correction says which way the count is off; an unsure
     # answer to a hard question is soft; hard findings are asked again of the escalation model; a
     # redraw kind acts only once the stored calibration marks it ready (κ ≥ 0.6 on ≥ 50 PD labels);
-    # corrections ride on the redraw job, and a frame never gets two live jobs. Default OFF; ON in
-    # rc3.v3.
+    # corrections ride on the redraw job. (A frame never gets two live jobs, whatever this says.) Default
+    # OFF; ON in rc3.v3.
     rc3_qa_calibration_enabled: bool = False
     rc3_visual_qa_escalation_model: str = "gemini-3.8-flash"
     # Audit P2.5 (SER-01/02/05, STY-10, VIS-22): series identity for assets. After 01, a new place
@@ -1176,8 +1279,10 @@ class Settings(BaseSettings):
     # model. Default OFF; in no quality profile.
     rc3_step3_records_enabled: bool = False
     # Question C (opt-in per existing project, D6): the projects whose Step 3 records the routes read and change, comma
-    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Default: none.
-    rc3_step3_records_projects_csv: str = ""
+    # separated. Server configuration only; the frozen evidence project is refused whatever is listed. Owner decision
+    # 2026-12-19: the cards are open to every project, so the default is "*" (every project). Who may change a card is
+    # still the writers list below.
+    rc3_step3_records_projects_csv: str = "*"
     # K-2 / the D6 approver rule (b): who may change a Step 3 record from the page, comma separated user IDs. Server
     # configuration only, never a browser-writable document; before design A it holds only the owner's user ID. Store
     # Phase 5 (A-08) owns the approver allowlist for approving; this one gates the page's changes until it lands.
@@ -1442,6 +1547,24 @@ class Settings(BaseSettings):
     # (the Step 3 records gate) and the scene graph's stamped readers; without them every shot is held. Off:
     # byte-identical (tests/test_rc4_fact_gate_off_baseline.py). In no quality profile.
     rc4_fact_gate_enabled: bool = False
+    # G1a (Direction and storyboard audit 2026-12-19; app/core/rc4_cast_gate.py): the people part of the gate above, for a
+    # project whose places and objects are not approved yet. Acts only while rc4_fact_gate_enabled is off. A shot is held,
+    # before 05 and before any picture is paid for, while a person in it (not an extra) has no approved Step 3 card, no
+    # sheet picture, or a sheet that shows another version of them than this episode uses (G2, rc4_sheet_version); the
+    # hold is recorded as ``factGate`` with what to do. A project that does not use the Step 3 cards is not held. Off:
+    # nothing is read or written (tests/test_rc4_cast_gate.py).
+    rc4_cast_gate_enabled: bool = False
+
+    # Owner, 2026-12-19 (the storyboard is made from what was approved in Step 3 and Step 4): with the people's check above
+    # on, a shot is held too while a place or an object in it waits for the person's approval in Step 3. A place counts as
+    # approved only as its card showed it; an object without a Step 3 card does not hold. Off: neither is asked for.
+    rc4_source_approvals_enabled: bool = False
+
+    # Direction and storyboard audit G5 (2026-12-19): 05 is sent ``shot_intent``, one line per shot from the reading
+    # Direction already wrote (is this a moment that must land, its effect, the scene's tension, why this camera, what
+    # not to show yet), with its block (app/prompts/rc4_shot_intent.py). No new call. Off, or a direction with no
+    # reading: the 05 request is unchanged (tests/test_rc3_key_shots.py).
+    rc4_shot_intent_enabled: bool = False
 
     # Fact authority, Slice 4 (owner brief 2026-12-13, "structured prompt compiler"): with the fact gate on and the
     # shot's approved layout planned, every keyframe and clip request is compiled as a render contract
@@ -1463,6 +1586,15 @@ class Settings(BaseSettings):
     # rc4_render_contract_enabled. Off: byte-identical (tests/test_rc4_slice5_visual_facts_off_baseline.py).
     rc4_visual_facts_enabled: bool = False
     rc4_visual_facts_max_redraws: int = 2
+    # Production overhaul (2026-12-18): story severity, apart from how good the picture looks. Each finding of the
+    # keyframe/clip plan check (visualQa) and of the fact check (visualFacts) gets an ``impact`` (critical / major /
+    # minor / acceptable) and a ``dimension`` (story or picture); the frame records ``storySeverity``, ``storyReview``,
+    # ``storyUnverified`` and ``pictureNotes``. A critical story finding is shown hard, stands unless the escalation
+    # answers that question as planned, and sends the frame to the owner (or to a redraw the calibrated kinds already
+    # allow); a critical question answered unsure is unverified, never a pass. A critical or major finding gets a
+    # ``likelySource`` (direction / storyboard / reference_delivery / prompt / image), and no automatic redraw is made
+    # when it is upstream (the same instructions would fail again). Off: byte-identical (no new field, no new read).
+    rc4_qa_story_severity_enabled: bool = False
 
     # Fact authority Slice 6 (2026-12-15, owner decision packet item 8): fact synchronisation. When an approved fact
     # changes (a character, gender, voice, outfit, object, place, facing or scale), every storyboard frame, keyframe,
@@ -1501,7 +1633,8 @@ class Settings(BaseSettings):
     # no request sent to a model and writes no existing Background Bible document. Default OFF; in no quality profile.
     rc4_room_records_enabled: bool = False
     # B-03 (S3-302): the projects whose room page reads and writes room records (Question C, the owner's opt-in), as
-    # comma-separated project IDs. Empty (the default): none. The frozen evidence project is refused whatever it says.
+    # comma-separated project IDs, or ``*`` for every project, as for the Step 3 cards. Empty (the default): none. The
+    # frozen evidence project is refused whatever it says.
     rc4_room_records_projects: str = ""
 
     # --- Stream A (M1 Store phases 3-5: A-06, A-07, A-08). Append-only block. ------------------------------------------
@@ -1515,6 +1648,21 @@ class Settings(BaseSettings):
     # Empty (the default): no reference can be made.
     rc3_step3_session_ref_key: str = ""
     rc3_step3_session_ref_key_id: str = "k1"
+
+    # --- OpenAI migration, Stream C · shots, duration and story continuity (2026-12-17). Both read the run's narrative
+    # plan (Stream B, rc4_narrative); a run without one is directed and planned exactly as before. ----------------------
+    # Beat-weighted shot allocation (app/services/rc4_continuity/allocation.py): Direction (03) and its editor are sent
+    # ``beat_plan`` (seconds, shot count and shot lengths per scene from the plan's beat importance; per shot what came
+    # before, what happens, what comes next, why it is needed, and the climax), with a block replacing the flat
+    # "target / 5" guidance; the direction records ``beatAllocation``. Step 6 then sizes shots from it and fills or trims
+    # by importance (minor first; the climax and resolution never cut). Off: byte-identical requests and plans.
+    rc4_beat_shot_allocation_enabled: bool = False
+    # Story continuity (app/services/rc4_continuity/continuity.py): 03 and its editor are sent ``story_continuity``
+    # (who learns what and where, the emotion per beat and its cause, why each scene follows the last, setups and their
+    # pay-offs); the direction records ``continuity`` with warnings (a character knowing a fact before learning it, a
+    # pay-off without its setup, an emotion jump with no cause, a scene with no link to the story). Warnings only, never
+    # a check error. Off: nothing is read, sent or written.
+    rc4_continuity_checks_enabled: bool = False
 
     # --- Stream E · planning and scenes (master plan 2026-11-27 §2, §3). Append-only; every switch off by default, and
     # off sends byte-identical Direction requests (snapshot in tests/test_rc4_direction_source_off.py). ---------------
@@ -1563,6 +1711,222 @@ class Settings(BaseSettings):
     # from (``visualQa.recordQuestions``). Not in rc3_env_config.EXTRA_KEYS: it changes no generation request directly.
     # Off, nothing is read and every check is byte-identical (tests/test_rc4_d04_record_questions_off_baseline.py).
     rc4_record_check_questions_enabled: bool = False
+
+    # --- OpenAI migration Stream B · story intelligence (2026-12-17, CONTRACTS §3, §7). Append-only; off by default, and
+    # off sends byte-identical Step 2 requests and writes no new run field (tests/test_rc4_narrative_step2.py). --------
+    # With it on, the RC3 script job reads the whole story once more after 01, before 02 (``narrative_analysis``,
+    # app/services/rc4_narrative/analysis.py): characters, conflict, beats scored by narrative function, the climax and
+    # how to tell it in brief.target_duration_sec (kept, compressed, dropped with what carries it, seconds per part,
+    # trade-offs). The plan is checked (``validate_plan``), repaired once, and stored on the run
+    # (rc3Runs/{run}/narrative/plan, a summary in ``narrativePlan``). 02 is then sent the plan and its block, and the
+    # script is checked against it (``narrativeCheck``, warn-only). A plan that fails twice, or a failed call, leaves 02
+    # exactly as with the switch off, with the reason recorded; it never stops the run. In no quality profile.
+    rc4_narrative_plan_enabled: bool = False
+    # Legacy pins of the narrative analysis (``analysis.resolve_route``). ``route_for("narrative_analysis")`` decides
+    # (NARRATIVE_ANALYSIS_PROVIDER/_MODEL/_REASONING_EFFORT, else gpt-6.2-sol at medium on OpenAI under
+    # AI_DEFAULT_PROVIDER). A provider set here explicitly, or other than "gemini", pins the call to it, as A treats
+    # *_LLM_PROVIDER; the model is the one used whenever the call runs on Gemini (Step 2's writing model, not the
+    # routing table's smaller story-reasoning helper).
+    narrative_analysis_llm_provider: str = "gemini"
+    narrative_analysis_llm_model: str = "gemini-3.8-flash"
+    # Largest source sent whole to the narrative analysis, in characters: a ceiling over each model family's own limit
+    # (``analysis.max_source_chars``: OpenAI 200K, Gemini 400K, Anthropic 120K, unknown 60K). Korean runs about one token per character on
+    # OpenAI's tokenizer, so 200K characters plus the StoryPack stays under gpt-6.2-sol's 272K-token price step (input
+    # price doubles above it) and far under its 922K-token input limit. A longer source is not cut (a cut story would
+    # lose its ending): the analysis is skipped, the run goes on as with the switch off, and the reason is recorded.
+    narrative_analysis_max_source_chars: int = 200_000
+
+    # Shot contract (production overhaul, 2026-12-18; app/core/rc4_shot_contract.py): with the fact gate on, each shot's
+    # instructions are checked against each other before any paid keyframe draw, as part of the gate (storyboard gate,
+    # start route, keyframe worker): two moments for one person (asleep and looking), a door that must stay closed or
+    # unmoved while the shot embraces through it or moves it, a start already out of date (against the walked start or
+    # the Direction's own start), a door swung against the approved place record (KO and EN), and, on the exact request
+    # text, a person in frame sent no picture. Contradictions hold (SC_* codes, each naming the two instructions and the
+    # stage that wrote each); unclear wording is a note. Acts only with rc4_fact_gate_enabled. Off: nothing is read and
+    # the gate's records are as before. In no quality profile.
+    rc4_shot_contract_enabled: bool = False
+
+    # --- Production overhaul · Story Reasoning review (2026-12-18). Append-only; off by default. -----------------------
+    # With it on, the RC3 Direction job ends with one review call (stage rc3_story_reasoning, task story_reasoning, always
+    # Gemini 4 Neon through FIXED_ROUTES, booked on the cost ledger like every RC3 call) after 03, its editor and staging
+    # have succeeded: it reads the approved script, the StoryPack, the narrative plan when one exists, the approved facts,
+    # the target length and the Direction's shots, and lists material story problems with the stage that caused them
+    # (app/core/rc4_story_reasoning_review.py, prompt rc4_story_reasoning). Stored on the direction doc as
+    # ``storyReasoning``; critical issues show as review warnings, never as blocking errors. It reviews only: no fact,
+    # script line or shot is changed. Fail-open: a failed or timed-out review is recorded and never fails the Direction.
+    # Off: no read, no call, no field.
+    rc3_story_reasoning_enabled: bool = False
+
+    # Direction and storyboard audit G6 (2026-12-19), with rc3_story_reasoning_enabled and the editor pass: the review runs
+    # before staging instead of at the end, and its critical or major issues that Direction itself caused go to the
+    # editor once more (stage rc3_direction_editor, recorded as ``storyRepair``); issues from the script stay notes. At
+    # most one extra paid call. Off: the review runs at the end and changes nothing (tests/test_rc4_story_repair.py).
+    rc3_story_repair_enabled: bool = False
+    # --- The place plan (owner decision 2026-12-19). Append-only; off by default, for every project (no list). ----------
+    # With it on, Step 3 can work out each place from the script in one text call the person says yes to
+    # (POST /rc3-places/plan, stage rc3_place_plan): what stands on each wall, the doors, and the spaces behind them, each
+    # value stated (with a checked quote) or worked out. Code turns it into the place's ``rc4.world.v1`` record, the one
+    # rc3_world_model_enabled reads, so with that switch every shot of the place and of the place beyond its door is
+    # planned from it. Directing and staging are sent the plan's fixed names of spots and doors (staging is checked against
+    # them, one repair inside its own), keyframes keep the place's own picture as the look where the plan has none yet,
+    # a shot that looks across a door the solver cannot place is sent the next place's picture and words (from the plan, or
+    # from the places the person linked), and three layout checks (hinge side, landmark's side, an extra door or window) are
+    # hard: they ask for the one automatic redraw where rc3_visual_qa_redraw_kinds lists "place_plan". Two exact pictures
+    # per place are drawn only when the person asks (POST /rc3-places/plan/pictures). Only that next picture acts for a
+    # place without a plan. In no quality profile. Off: nothing is read and every request is byte-identical.
+    rc3_place_plan_enabled: bool = False
+    # 2026-12-20, acts with the switch above: a picture of a place is looked at right after it is drawn (one Gemini 4 Neon
+    # call, stage rc3_room_check, app/core/rc3_room_check.py), before a person approves it and every keyframe takes its look
+    # from it. Asked from the place's own plan: each thing there and on its side, its front turned the right way, standing
+    # square to its wall, nothing extra, nobody in it. A thing that matters drawn wrong asks for the one second picture there
+    # already was, told what was wrong; what is left is shown on the place's card. It never blocks and never fails a picture.
+    # The price shown and checked before drawing includes it. In no quality profile. Off: no call, no field, byte-identical
+    # (tests/test_rc3_room_check.py).
+    rc3_room_check_enabled: bool = False
+    # --- Steps 6-7 audit · the video as one whole (2026-12-19). Append-only; every switch off by default, in no quality
+    # profile, and off sends and writes what it did before. -------------------------------------------------------------
+    # Who says each line is told to the video model: only the mouth of a person in the picture moves; a voice-over and
+    # someone out of the picture are heard with no mouth moving; and the copy of the line that 06 already wrote into its
+    # own text is taken out, so no line is asked for twice. With rc4_revoice_layers_enabled, a line the voice step lays
+    # afterwards is not asked for at all (the render keeps its room sound without an invented voice).
+    rc4_native_line_wording_enabled: bool = False
+    # The voice step after the render (CC-13) also lays the lines no visible mouth says: voice-overs and people out of the
+    # picture, alone or after the one lip-synced line, each in its approved voice (Audio V6's layering; needs
+    # rc3_dialogue_director_enabled and what CC-13 needs). It also covers a clip drawn from its references in place of
+    # its keyframe. Two people who both speak in the picture still keep "needs a listen". A line that does not fit in the
+    # clip holds the clip; nothing ships with a line missing.
+    rc4_revoice_layers_enabled: bool = False
+    # The final cut's sound where two clips meet (app/core/rc4_cut_joins.py): a fade of 0.08 s at both sides, the picture
+    # untouched; every speaking clip brought to one loudness (at most 6 dB); and, where a shared scene sound runs, each
+    # clip's own background a step lower outside its lines. ffmpeg only, $0.
+    rc4_cut_audio_joins_enabled: bool = False
+    # How two scenes meet in the final cut, from where and when they play: the same place and time is a plain cut, another
+    # place or time a 0.3 s dip through black, into or out of a dream 0.6 s; and one scene's background sound crosses over
+    # into the next (0.5 s either side). Acts with rc3_transitions_enabled and rc3_scene_graph_enabled. $0.
+    rc4_scene_joins_enabled: bool = False
+    # A glance (a detail, a look, a step closer, with nobody speaking) is planned at about 2.5 s on screen: the clip is
+    # still rendered at 4 s, the shortest there is, and the Final cut opens with it cut shorter. The planner counts the
+    # seconds on screen. Acts with rc3_duration_planner_enabled and the scene graph's transitions. $0.
+    rc4_on_screen_length_enabled: bool = False
+    # A shot that goes straight on from the one before opens on that clip's last picture only while it still looks like
+    # the picture approved for this shot (the same limit as the opening check, 0.5); else on the approved picture. Changes
+    # the owner's decision of 2026-12-15 (CC-13 Q3), so it needs the owner's yes. ffmpeg only, $0.
+    rc4_chain_match_enabled: bool = False
+    # Step 6 story audit (2026-12-19), part 1 (app/core/rc4_clip_story.py): a clip is asked for in the approved Direction's
+    # own words (how it opens, what each person does in order, how it ends, its camera, its sound, the effect of a moment
+    # that must land); 06's text stays beside them as the English telling, and 06 is told to leave nothing out
+    # (app/prompts/rc4_clip_story.py). Staging's notes about the opening are put right where the words say otherwise. A
+    # clip whose approved picture already shows what only comes in during the shot is held before it is paid for, and
+    # Step 5 leaves that out of a new picture. A door that moves in the clip is told the edge it hangs on and the side it
+    # opens to, from its approved place, and whether it is ever shut. What the clip's check finds is asked once more on the
+    # escalation model, and left out when that does not see it (one more call for a clip with a finding). Off:
+    # byte-identical (tests/test_rc4_clip_story.py).
+    rc4_story_in_clips_enabled: bool = False
+    # ... and where somebody comes in during a shot, or a door is stopped in it, the picture the approved ending describes is
+    # drawn first (app/core/rc4_end_picture.py: one image call and one Gemini 4 Neon check, at most two of each), and sent as
+    # the clip's last frame. One that does not show the ending stops the clip before it is rendered. Needs the switch above
+    # and rc3_first_frame_mode_enabled. Off: byte-identical (tests/test_rc4_end_picture.py).
+    rc4_end_picture_enabled: bool = False
+    # The close look (app/core/rc4_close_look.py): a drawn keyframe and a clip's last picture are looked at where hands are
+    # and where solid things meet, enlarged (one small call and one Gemini 4 Neon call), and what is drawn wrong is put right
+    # in that same picture, at most twice (one image call each, looked at again). A last picture still wrong stops its clip. Off:
+    # byte-identical (tests/test_rc4_close_look.py).
+    rc4_close_look_enabled: bool = False
+    # One truth per shot (app/core/rc4_shot_agreement.py, rc4_frame_words.py, rc4_unseen_face.py), needs rc3_place_plan_enabled:
+    # who is in the picture, on which side, and a door that stands open when the shot opens follow the approved Direction's
+    # words in every later step; what still differs (and a thing carried through the shots, or clothes, without a Step 3 card)
+    # keeps the Direction from being approved without a written reason. The storyboard's frames show those words, so what is
+    # shown is what is sent. A face the words keep hidden is said, asked hard, and gets no face picture. A keyframe that still
+    # fails a hard question stops the shots chained after it. No model call of its own. Off: byte-identical.
+    rc4_shot_agreement_enabled: bool = False
+    # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
+    # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
+    # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,
+    # which only informs. A shot that comes back to the same people at the same spots, with another between, is planned
+    # to look the same way where nothing asked for is lost, and its picture is sent the earlier one; a picture drawn
+    # before the switch may then be of another camera than its plan. Needs the scene graph. Off: byte-identical
+    # (tests/test_rc4_clip_joins.py, tests/test_rc4_same_view.py).
+    rc4_clip_joins_enabled: bool = False
+    # The music track's brief is told when each scene plays, so the music can turn where the story does, and keeps one
+    # theme. The same two calls as before, made only when the user asks for a track.
+    rc4_music_scene_times_enabled: bool = False
+    # Step 6 story audit (2026-12-19), part 3 (app/core/rc4_story_music.py): the music is read from the approved Direction
+    # (each scene's tension, each shot's sound note): one piece runs for as long as the story stays at one place and time
+    # and changes where the story does, and it is silent where a note says the sound stops. Applies to the sound bed's
+    # music (with rc3_sound_bed_enabled) and to a track made by hand, which then needs no Gemini call. A Direction without
+    # tensions keeps the music it had. Off: byte-identical (tests/test_rc4_story_music.py).
+    rc4_story_music_enabled: bool = False
+    # Owner review of the first exported episode (2026-12-21): its music was flat. With rc4_story_music_enabled, every clip
+    # is a part of the music of its own, read from that shot's sound note, beat and purpose with more words (building,
+    # a sudden accent, hushed, shocked, angry, firm, menacing...), and the music is asked to follow the picture instead of
+    # staying sparse and the same; "배경 음악이 전혀 없는" is read as a stop; under a line the track steps back to half
+    # (-6 dB) instead of a quarter. Off: byte-identical (tests/test_rc4_music_per_clip.py).
+    rc4_music_per_clip_enabled: bool = False
+    # Part 4 (app/core/rc4_first_viewer.py, POST /rc3-cut-jobs/{id}/first-viewer): a person may have a finished cut watched
+    # by a first viewer. One Gemini 4 Neon call is sent the film alone and tells what it understood, a second compares that
+    # with the approved story; the cut then says which scenes and moments came through and at which second the story
+    # breaks. Only on a person's yes to the cost; nothing is made again. Off: the route answers 404 and a cut does not store
+    # its timeline (tests/test_rc4_first_viewer.py).
+    rc4_first_viewer_enabled: bool = False
+    # Owner review 2026-12-20 (app/core/rc4_mouth_voice.py): every mouth in the picture speaks with its approved voice, on
+    # its own mouth's timing. A re-voice chains the takes of a shot whose lines are all said by visible mouths (two
+    # speakers kept the video model's voices before), a warp past the strict check is still laid within 0.5x-2.0x and
+    # 120 ms early / 200 ms late (it was laid unwarped), and an unwarped line starts where its mouth says it and ends
+    # inside the clip. Off: byte-identical (tests/test_rc4_mouth_voice.py).
+    rc4_mouth_voice_enabled: bool = False
+    # Owner review 2026-12-20 (app/core/clip_checks.py ``keep_span``): the final cut keeps one uncut part of a clip the video
+    # model cut inside, when that part holds every line (or, with none, is most of the clip and its opening). A trim the
+    # person set is never changed. Off: byte-identical (tests/test_rc4_inner_cut_trim.py).
+    rc4_inner_cut_trim_enabled: bool = False
+    # Owner review 2026-12-20: a young child or a pre-teen is never approved with a ready-made voice (all are adults');
+    # the Voice Bible asks for a voice designed for that age first. Off: approved as before.
+    rc4_child_voice_enabled: bool = False
+    # Owner review of clips 3-3, 3-4, 3-5 2026-12-20 (app/core/rc4_clip_review_words.py): the long clip text says each door's
+    # look and size, that it is the only door, that it swings once, that whoever pushes it shut from the side it is pulled
+    # shut from pulls it, and that only the speaker's lips move. Off: byte-identical (tests/test_rc4_clip_review_words.py).
+    rc4_clip_review_words_enabled: bool = False
+    # Owner review of clip 1-2 2026-12-20 (app/core/clip_checks.py, light_jumps): the free clip checks also measure the
+    # picture's brightness and flag a flicker (the light leaves its level and comes back within a moment). Warn-only.
+    # Off: the checks are as before.
+    rc4_light_check_enabled: bool = False
+    # Owner review 2026-12-20 ("suara double", app/core/rc4_own_voice.py): under a re-voiced line the render's own track
+    # is turned down from a little before the first word heard to a little after the last, and wherever it holds a voice
+    # the word times missed (a gasp, a hum). Off: the bed is laid as before.
+    rc4_own_voice_duck_enabled: bool = False
+    # Owner review of clip 3-1 2026-12-20 (app/core/rc3_duration.py, action_before_lines): a dialogue shot's length also
+    # holds what is done in it before its line, or between its lines (Narin opens the door and walks into Eunho, then
+    # speaks): the 4 s clip ran out in the middle of her line. Off: a dialogue shot is timed from its speech alone.
+    rc4_action_time_enabled: bool = False
+    # Owner review of clips 3-3 and 3-4 2026-12-20 ("the camera may move, but the room has to stay the same";
+    # app/core/rc4_clip_story.py, place_drawn): a clip that starts from its first picture is also told, word for word,
+    # the PLACE list that picture was drawn from (what stands where), and that all of it stays while the camera moves.
+    # Off: byte-identical.
+    rc4_clip_place_drawn_enabled: bool = False
+    # Owner review of clips 3-3, 3-4, 3-8 2026-12-20 (app/core/rc4_end_picture.py, LONG_SEC): the room held in every clip
+    # sent a last picture and broke in the three longest, sent none. A clip of 10 s or more also gets a last picture drawn
+    # from its first (one image call and one check, at most two of each). Needs rc4_end_picture_enabled. Off:
+    # byte-identical.
+    rc4_end_picture_long_enabled: bool = False
+    # Owner review of clip 3-4 2026-12-20 (app/core/rc4_end_picture.py, closer): an edit of the first picture keeps its
+    # framing, so where the approved camera moves closer (다가간다, push in) the last picture was refused for the missing
+    # move every time. Each drawn last picture is then cut closer around what the camera moves to (one small call finds it)
+    # before it is checked. Needs rc4_end_picture_enabled. Off: byte-identical.
+    rc4_end_picture_closer_enabled: bool = False
+    # Owner review of clip 1-2 2026-12-20 (app/core/rc4_clip_review_words.py, backlight): where the approved words name a
+    # backlight (역광), the clip is told it is glare around the person that hides their face, and that only that glare
+    # swells and fades; the whole picture's brightness never flickers. Off: byte-identical.
+    rc4_backlight_words_enabled: bool = False
+    # Owner decision 2026-12-20 (app/core/rc4_auto_remake.py): a finished clip that cuts to another view partway through,
+    # or whose room changes (the frame measurement's IN_CLIP_CUT, or the AI check's cut / place_stays finding), is made
+    # once more by the same job before the chain goes on; the second take is kept and the first stays in its history. A
+    # remake that fails puts the first take back. Costs one more render for such a clip. Off: byte-identical.
+    rc4_auto_remake_enabled: bool = False
+    # Seedance research 2026-12-20: the clip is sent a short single-language text built from the same approved facts.
+    rc4_compact_prompt_enabled: bool = False
+    # P3 of the Seedance research (2026-12-20): a door that moves, is held, or has somebody on each side of it in a shot is in
+    # that shot's first picture: a camera planned in its doorway is planned again where the door shows, the check asks for
+    # it, and the hand of whoever moves it is on its handle where the picture reaches it. Off: plans and checks as before.
+    rc4_door_in_picture_enabled: bool = False
 
 
 @lru_cache

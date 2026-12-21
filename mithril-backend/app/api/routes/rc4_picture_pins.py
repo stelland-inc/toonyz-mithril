@@ -181,9 +181,7 @@ async def pin_picture(body: PicturePinRequest, user: AuthenticatedUser, session_
     if number != body.version:
         raise _refused(core.RECORD_CHANGED, "This look was approved again since the page was read")
     approved = versions.approved(read.history, number)
-    state = next((s for s in (approved.get("content") or {}).get("states") or []
-                  if isinstance(s, dict) and s.get("stateKey") == body.state_key), None)
-    card = ((state or {}).get("sheet") or {}).get("cardId")
+    card = (core.sheet_of(approved.get("content"), body.state_key) or {}).get("cardId")
     prop = await _sheet_card(body.project_id, card) if isinstance(card, str) and card else None
     image = (prop or {}).get("designSheetImageRef")
     if isinstance(image, str) and image and image != body.image_ref:
@@ -241,6 +239,11 @@ async def cut_crops(body: CropCutRequest, user: AuthenticatedUser, session_ref: 
     image, sha = await _bytes_sha(pin["imageRef"])
     if image is None or sha != pin.get("sha256"):
         raise _refused(core.SHEET_CHANGED, "The pinned picture's file is not the one the owner pinned; pin it again")
+    # Handoff P0 (paid actions): the cut reads the picture with a paid vision call, so the balance is checked first,
+    # as for every other paid start (#1053 gate). The page asks before it sends this.
+    from app.api.rc3_spend import enforce_spend
+
+    await enforce_spend(user.uid, "rc4_picture_crops")
     from app.services import rc3_identity_assets
     from app.services.firestore import get_rc3_run_service
 

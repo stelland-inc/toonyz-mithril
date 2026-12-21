@@ -188,6 +188,46 @@ def test_approval_refuses_a_main_character_sharing_an_approved_voice():
     assert again.value.code == "already_approved"
 
 
+def test_a_child_is_never_approved_with_a_ready_made_adult_voice():
+    """Owner review 2026-12-20: little 백은호 (pre-teen) was approved with the pool's adult male voice and spoke as a man."""
+    boy = profile("name:백은호#age:pre_teen", "v-pool", stage="pre_teen")
+    with pytest.raises(voice_bible.Refused) as refused:
+        voice_bible.approve(boy, [], by="PD", at=AT, child_voice=True)
+    assert refused.value.code == "child_needs_designed_voice"
+    assert voice_bible.approve(boy, [], by="PD", at=AT)["status"] == "approved"  # switch off: as before
+    designed = {**boy, "voice": {**boy["voice"], "origin": "designed"}}
+    assert voice_bible.approve(designed, [], by="PD", at=AT, child_voice=True)["status"] == "approved"
+    for stage in ("young_child", "pre_teen"):
+        assert voice_bible.needs_designed_voice({**boy, "stage": stage})
+    for stage in ("teenager", "young_adult", "elderly"):  # a teenager keeps the VS-9 mark only
+        assert not voice_bible.needs_designed_voice({**boy, "stage": stage})
+        assert voice_bible.approve({**boy, "stage": stage}, [], by="PD", at=AT, child_voice=True)["status"] == "approved"
+    # No life stage: the age its traits say, in either language's story (the traits are written in English).
+    for age, child in (("pre-teen", True), ("Young child", True), ("late teens", False), ("", False)):
+        unstaged = profile("name:아이", "v-pool", traits={"vocalAge": age})
+        assert voice_bible.needs_designed_voice(unstaged) is child
+    assert voice_bible.needs_designed_voice({**boy, "stage": "adult", "traits": {"vocalAge": "pre-teen"}}) is False
+
+
+def test_a_childs_built_design_description_asks_for_a_youthful_adult_actor_never_an_age():
+    """The provider refuses a description naming a child's age (403 blocked_generation, 2026-12-20)."""
+    boy = {**profile("name:백은호#age:pre_teen", stage="pre_teen"), "languages": {"primary": "ko"},
+           "traits": {"vocalAge": "pre-teen", "genderPresentation": "male", "pitch": "high"}}
+    built = voice_bible.design_description(boy, child_voice=True)
+    assert built == ("A light, bright, boyish voice performed by an adult voice actor, as used for the plucky hero of a "
+                     "cartoon, high pitch. Speaks Korean natively.")
+    assert "pre-teen" not in built and "child" not in built
+    girl = {**boy, "traits": {**boy["traits"], "genderPresentation": "female"}}
+    assert "girlish" in voice_bible.design_description(girl, child_voice=True)
+    nobody = {**boy, "traits": {"vocalAge": "pre-teen"}}
+    assert "youthful voice performed by an adult" in voice_bible.design_description(nobody, child_voice=True)
+    assert voice_bible.design_description(boy) == "A pre-teen male voice, high pitch. Speaks Korean natively."  # off
+    man = {**boy, "stage": "young_adult", "traits": {**boy["traits"], "vocalAge": "young adult"}}
+    assert voice_bible.design_description(man, child_voice=True) == "A young adult male voice, high pitch. Speaks Korean natively."
+    written = {**boy, "traits": {"description": "A light, bright, boyish voice of an adult cartoon voice actor."}}
+    assert voice_bible.design_description(written, child_voice=True) == written["traits"]["description"]
+
+
 def test_traits_keep_known_keys_and_languages_are_checked():
     p = profile("name:나린")
     out = voice_bible.with_traits(p, {"pitch": " high ", "bogus": "x", "pace": ""},
@@ -335,10 +375,10 @@ async def test_prepare_keeps_the_profile_that_spoke(monkeypatch):
 # --- routes ------------------------------------------------------------------------------------
 
 
-def flags(monkeypatch, bible=True, design=False):
+def flags(monkeypatch, bible=True, design=False, child=False):
     monkeypatch.setattr(route, "get_settings", lambda: SimpleNamespace(
         rc3_voice_bible_enabled=bible, rc3_voice_design_enabled=design, elevenlabs_api_key="k",
-        rc3_voice_design_model="eleven_ttv_v3", rc3_voice_design_usd_per_call=0.25,
+        rc3_voice_design_model="eleven_ttv_v3", rc3_voice_design_usd_per_call=0.25, rc4_child_voice_enabled=child,
     ))
 
 
@@ -373,6 +413,94 @@ async def test_the_pd_sets_a_voice_and_approval_checks_shared_voices(monkeypatch
     with pytest.raises(HTTPException) as missing:
         await route.approve_profile(route.ProfileRequest(project_id="p1", doc_id="nope"), USER)
     assert missing.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_child_on_a_ready_made_voice_is_asked_for_a_designed_one_before_approval(monkeypatch):
+    boy = {**profile("name:백은호#age:pre_teen", "v-pool", stage="pre_teen"), "languages": {"primary": "ko"},
+           "traits": {"vocalAge": "pre-teen", "genderPresentation": "male"}}
+    store = Store([boy])
+    wire(monkeypatch, store)
+    flags(monkeypatch, design=True, child=True)
+    with pytest.raises(HTTPException) as refused:
+        await route.approve_profile(route.ProfileRequest(project_id="p1", doc_id=boy["docId"]), USER)
+    assert refused.value.status_code == 409 and refused.value.detail["code"] == "child_needs_designed_voice"
+    asked = []
+
+    async def design_previews(description, api_key, *, model, text=None):
+        asked.append(description)
+        return Design([Preview(f"g{i}", b"mp3", "audio/mpeg", 4.0, "ko") for i in range(2)], "안녕")
+
+    async def create_voice(name, description, generated_voice_id, api_key, *, labels=None, not_selected=None):
+        asked.append(description)
+        return "v-child"
+
+    async def upload(data, key, content_type):
+        return f"https://cdn/{key}"
+
+    class Credits:
+        async def record_credit(self, **kwargs):
+            pass
+
+    monkeypatch.setattr(route.voice_design, "design_previews", design_previews)
+    monkeypatch.setattr(route.voice_design, "create_voice", create_voice)
+    monkeypatch.setattr(route, "upload_video", upload)
+    monkeypatch.setattr(credits_module, "get_credits_service", lambda: Credits())
+    await route.design_voice(route.DesignRequest(project_id="p1", doc_id=boy["docId"]), USER)
+    await route.pick_design(route.PickRequest(project_id="p1", doc_id=boy["docId"], generated_voice_id="g0"), USER)
+    assert all("boyish voice performed by an adult voice actor" in d for d in asked)
+    done = await route.approve_profile(route.ProfileRequest(project_id="p1", doc_id=boy["docId"]), USER)
+    assert done["status"] == "approved" and store.by_key(boy["characterKey"])["voice"]["providerVoiceId"] == "v-child"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_description_and_a_full_voice_account_are_said_plainly(monkeypatch):
+    narin = {**profile("name:나린", "v-pool"), "languages": {"primary": "ko"},
+             "traits": {"description": "A young Korean boy around nine years old, clear and bright."}}
+    store = Store([narin])
+    wire(monkeypatch, store)
+    flags(monkeypatch, design=True)
+    booked = []
+
+    class Credits:
+        async def record_credit(self, **kwargs):
+            booked.append(kwargs)
+
+    monkeypatch.setattr(credits_module, "get_credits_service", lambda: Credits())
+
+    async def blocked(*a, **k):
+        raise RuntimeError('ElevenLabs Voice Design error 403: {"detail":{"status":"blocked_generation"}}')
+
+    monkeypatch.setattr(route.voice_design, "design_previews", blocked)
+    with pytest.raises(HTTPException) as refused:
+        await route.design_voice(route.DesignRequest(project_id="p1", doc_id=narin["docId"]), USER)
+    assert (refused.value.status_code, refused.value.detail["code"]) == (422, "design_blocked") and not booked
+
+    async def other(*a, **k):
+        raise RuntimeError("ElevenLabs Voice Design error 500: boom")
+
+    monkeypatch.setattr(route.voice_design, "design_previews", other)
+    with pytest.raises(HTTPException) as failed:
+        await route.design_voice(route.DesignRequest(project_id="p1", doc_id=narin["docId"]), USER)
+    assert (failed.value.status_code, failed.value.detail["code"]) == (502, "design_failed")
+
+    store.by_key("name:나린")["designPreviews"] = [{"generatedVoiceId": "g1"}]
+
+    async def full(*a, **k):
+        raise RuntimeError('ElevenLabs create voice error 400: {"detail":{"status":"voice_limit_reached"}}')
+
+    monkeypatch.setattr(route.voice_design, "create_voice", full)
+    with pytest.raises(HTTPException) as no_room:
+        await route.pick_design(route.PickRequest(project_id="p1", doc_id=narin["docId"], generated_voice_id="g1"), USER)
+    assert (no_room.value.status_code, no_room.value.detail["code"]) == (409, "voice_limit")
+
+    async def broken(*a, **k):
+        raise RuntimeError("ElevenLabs create voice error 500: boom")
+
+    monkeypatch.setattr(route.voice_design, "create_voice", broken)
+    with pytest.raises(HTTPException) as other_fail:
+        await route.pick_design(route.PickRequest(project_id="p1", doc_id=narin["docId"], generated_voice_id="g1"), USER)
+    assert other_fail.value.detail["code"] == "create_failed"
 
 
 @pytest.mark.asyncio

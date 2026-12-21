@@ -34,6 +34,22 @@ def scene_purposes(script: object) -> list[str]:
     return out[:MAX_PURPOSES]
 
 
+def timed_purposes(script: object, length_sec: int) -> list[str]:
+    """``scene_purposes`` with the seconds each scene takes up in a video of ``length_sec``: ``(0-14 s) ...``, from the
+    script's own scene estimates (audit gap 10). A scene without a purpose keeps its time; without estimates the scenes
+    are as in ``scene_purposes``."""
+    scenes = [s for s in (script.get("scenes") if isinstance(script, dict) else None) or [] if isinstance(s, dict)]
+    lengths = [s.get("estimated_duration_sec") for s in scenes]
+    if not all(isinstance(sec, int | float) and not isinstance(sec, bool) and sec > 0 for sec in lengths):
+        return scene_purposes(script)
+    out, at, total = [], 0.0, sum(lengths)
+    for scene, sec in zip(scenes, lengths, strict=True):
+        start, at = at, at + sec
+        for purpose in scene_purposes({"scenes": [scene]}):
+            out.append(f"({round(start / total * length_sec)}-{round(at / total * length_sec)} s) {purpose}")
+    return out[:MAX_PURPOSES]
+
+
 def round_length_sec(length_sec: float | None) -> int:
     """Whole seconds, rounded up, inside the provider's and the cut's limits (D4)."""
     try:
@@ -50,8 +66,11 @@ def music_cost_usd(length_sec: float, cost_per_min: float) -> float:
     return length_sec / 60 * cost_per_min
 
 
-def compose_body(prompt: str, length_sec: float) -> dict:
-    """The ElevenLabs ``POST /v1/music`` body: instrumental, ``music_v2_5``, exact length."""
+def compose_body(prompt: str, length_sec: float, composition_plan: dict | None = None) -> dict:
+    """The ElevenLabs ``POST /v1/music`` body: instrumental, ``music_v2_5``, exact length. ``composition_plan``: the
+    track's parts with their own lengths (``rc4_story_music``), sent in place of the prompt."""
+    if composition_plan is not None:
+        return {"composition_plan": composition_plan, "model_id": MUSIC_MODEL_ID}
     return {
         "prompt": prompt,
         "music_length_ms": round_length_sec(length_sec) * 1000,

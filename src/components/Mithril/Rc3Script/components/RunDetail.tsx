@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BadgeCheck, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
-import { Disclosure, DocumentView, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
+import { BadgeCheck, BookOpen, CheckCircle, ChevronRight, Cpu, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
+import { Disclosure, DocumentView, FollowColumn, Panel, SegmentTabs, StatusPill } from "@/features/studio/Workspace";
 import { cn } from "@/ui";
 import { Button } from "@/features/studio/StudioButton";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -28,48 +28,37 @@ import { approvalLabels, docVersions } from "../utils/revision";
 import { glossaryGaps } from "../utils/sheets";
 import type { OutdatedReason, SourceMatch } from "../utils/sourceVersion";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { requestFix } from "@/lib/nav/fixTarget";
 import { useRc3SheetDocs } from "../hooks/useRc3SheetDocs";
 import { rc3ApproveLabel, rc3HasCurrentDirection, rc3AutoStartErrorText } from "../utils/autoStart";
 import { GlossaryGaps } from "./GlossaryGaps";
 import { SemanticReview } from "./SemanticReview";
 import { SourceChecks, visibleSourceChecks } from "./SourceChecks";
+import { StoryPlanSummary, showsStoryPlanPanel } from "./StoryPlanSummary";
 import { CheckActionButtons, ReviewList, ReviewSummary, checkCardActions, checkTitleKey, useLocationLabel, type CheckCardActions } from "./ReviewPanel";
 import { everyErrorAllowsReason, reasonCanApprove } from "../utils/scriptRepairs";
 import { blockingItems, buildReviewItems, reviewCounts } from "../utils/reviewItems";
 import { blockedReason } from "../utils/blockedRun";
 import { runDisplay, runErrorStage, runErrorText } from "../utils/runDisplay";
 import { DirectionSection } from "./DirectionSection";
+import { DurationAdviceNote } from "./DurationAdviceNote";
 import { ScriptBeatEditor } from "./ScriptBeatEditor";
 import { SceneTextPanel, sceneTextOptions } from "./SceneTextPanel";
-import { NextBlockedNote } from "../../StudioChrome";
 import { scenesOf } from "../utils/screenplay";
+import { IssueList } from "./DirectionReviewRail";
+import { LeftOutConsent, LeftOutPanel } from "./LeftOutPanel";
+import { leftOut } from "../utils/leftOut";
+import { pageDateTime } from "../utils/pageDate";
 
 const CALL_STAGE_KEYS: Record<Rc3Call["stage"], TranslationKey> = {
   rc3_story_understanding: "rc3_script_call_story",
   rc3_adaptation_script: "rc3_script_call_script",
 };
 
-function IssueList({ title, issues }: { title: string; issues: Rc3Issue[] }) {
-  if (issues.length === 0) return null;
-  return (
-    <section className="space-y-2">
-      <h4 className="text-xs font-semibold uppercase tracking-[0.08em] text-status-draft">{title}</h4>
-      <ul className="space-y-2 text-sm text-ink-muted">
-        {issues.map((issue, index) => (
-          <li key={`${issue.code}-${index}`} className="rounded-xl border border-status-draft/25 bg-status-draft/[0.07] px-3 py-2.5">
-            <span className="font-mono text-xs font-semibold text-status-draft">{issue.code}</span>{" "}
-            <span className="font-mono text-xs text-ink-subtle">{issue.path}</span>
-            <div className="mt-1 leading-relaxed text-ink">{issue.message}</div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function approvedAtLabel(run: Rc3Run): string {
   const at = run.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 interface RunDetailProps {
@@ -88,6 +77,8 @@ interface RunDetailProps {
   /** Audit RC3-03: whether the run was written from the applied story. An outdated run cannot be approved, so no
    *  paid Direction starts from it; the backend refuses it too. */
   sourceMatch?: SourceMatch;
+  /** The part's text, when the run was written from it: what the script left out is then quoted from the story. */
+  sourceText?: string | null;
   /** UX follow-up (21 Nov): why the run is outdated, so a glossary-only change is named as such. */
   outdatedReason?: OutdatedReason;
   /**
@@ -101,9 +92,8 @@ interface RunDetailProps {
   /** #1030 R8: open the beat editor on this beat ("Shorten the line" from the video step). */
   focusBeatId?: string | null;
   onFocusDone?: () => void;
-  /** #1070, workspace only: the Next button under the approval, and why it is off. */
-  onNext?: () => void;
-  nextBlockedReason?: string | null;
+  /** The part's drafts, beside the document (workspace layout). */
+  drafts?: ReactNode;
   /**
    * #1091: the toolbar's "Write script" action, offered on checks only a new script clears (workspace), and #1093 on a
    * blocked run's panel (both layouts).
@@ -122,13 +112,13 @@ export function RunDetail({
   nested = true,
   glossary = null,
   sourceMatch,
+  sourceText = null,
   outdatedReason,
   layout = "stacked",
   banner,
   focusBeatId = null,
   onFocusDone,
-  onNext,
-  nextBlockedReason = null,
+  drafts,
   onRunAgain,
   runAgainDisabled = false,
 }: RunDetailProps) {
@@ -154,7 +144,7 @@ export function RunDetail({
   const [focus, setFocus] = useState<{ beatId: string; nonce: number } | null>(null);
   const locationLabel = useLocationLabel();
 
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   const sheetDocs = useRc3SheetDocs(projectId);
   // #1027 S17: a direction that still fits the script covers a re-approval, so the label is plain.
@@ -176,6 +166,11 @@ export function RunDetail({
   // Editing needs a ready run (#995 D8); a run that left ready also drops the tab.
   const canEdit = run.status === "ready" && Boolean(projectId) && run.script !== null;
   const activeView = view === "review" || (view === "edit" && !canEdit) ? "story" : view;
+  // Production overhaul 12-18: an optional length suggestion; read again after an edit (the script's digest).
+  const durationNote =
+    projectId && run.status === "ready" && run.script ? (
+      <DurationAdviceNote projectId={projectId} runId={run.id} refreshKey={run.views?.scriptDigest ?? null} testId="script-duration-advice" />
+    ) : null;
   const outdated = sourceMatch === "outdated";
   const canApprove = run.status === "ready" && run.views !== null && !approved && !outdated;
   const gaps = useMemo(
@@ -186,6 +181,12 @@ export function RunDetail({
     [run.script, run.storyPack, run.sourceItemRefs, glossary]
   );
 
+  // What the script leaves out of the story, said before it is approved; a yes counts for this version of the script only.
+  const missing = useMemo(() => (canApprove ? leftOut(run, sourceText) : null), [canApprove, run, sourceText]);
+  const leftOutPanel = missing && <LeftOutPanel found={missing} />;
+  const [agreedDigest, setAgreedDigest] = useState<string | null>(null);
+  const agreed = !missing?.important || agreedDigest === run.views?.scriptDigest;
+
   const sceneTextChoices = useMemo(
     () => sceneTextOptions({ script: run.script, sourceItemRefs: run.sourceItemRefs, sceneText: run.sceneText }),
     [run.script, run.sourceItemRefs, run.sceneText]
@@ -195,6 +196,10 @@ export function RunDetail({
   const approveLabel = approveSpec.params ? interpolate(t(approveSpec.key), approveSpec.params) : t(approveSpec.key);
 
   const handleApprove = async (reason?: string) => {
+    if (!agreed) {
+      setApproveError(t("rc3_left_out_consent_needed"));
+      return;
+    }
     setApproving(true);
     setApproveError(null);
     clearAutoError();
@@ -203,13 +208,10 @@ export function RunDetail({
       if (reason) await onApprove(run, reason);
       else await onApprove(run);
       setNeedsReason(false);
-      // The approval is saved; starting direction is best effort and never undoes it (#1023 R1, R7).
-      if (projectId) {
-        const result = await startAuto("direction", { runId: run.id });
-        if (result.started === false && result.reason === "waiting") {
-          setWaitingCount(result.missing.characters.length + result.missing.locations.length);
-        }
-      }
+      // Handoff §4.9: approving only saves the decision. Direction is started from its own step,
+      // with its own cost confirmation; nothing paid starts here.
+      // The next step still needs these sheets: say so now, so the way forward is clear.
+      if (typeof missingCount === "number" && missingCount > 0) setWaitingCount(missingCount);
     } catch (error) {
       console.error("Failed to approve RC3 script:", error);
       if (error instanceof Rc3ApprovalError) {
@@ -318,10 +320,21 @@ export function RunDetail({
         </p>
       ) : (
         canApprove && (
-          <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving}>
-            {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-            {projectId ? approveLabel : t("rc3_script_approve")}
-          </Button>
+          <>
+            {missing?.important && (
+              <LeftOutConsent
+                checked={agreed}
+                onChange={(yes) => {
+                  setApproveError(null);
+                  setAgreedDigest(yes ? run.views?.scriptDigest ?? null : null);
+                }}
+              />
+            )}
+            <Button className="h-11 w-full gap-2" onClick={() => handleApprove()} disabled={approving || !agreed}>
+              {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+              {projectId ? approveLabel : t("rc3_script_approve")}
+            </Button>
+          </>
         )
       )}
       {approvedEarlier && approvedKnown && run.approval && (
@@ -366,6 +379,15 @@ export function RunDetail({
           {waitingCount > 0
             ? interpolate(t("rc3_direction_waits_for_sheets"), { count: waitingCount })
             : t("rc3_auto_start_waits_for_sheets")}
+          {/* Handoff §4.4: the way forward, one click away. */}
+          <button
+            type="button"
+            onClick={() => requestFix({ stage: 41, id: "sheets-library" })}
+            className="ml-2 font-medium text-brand-strong underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+            data-testid="direction-waits-open-sheets"
+          >
+            {t("fix_open_characters_places")}
+          </button>
         </span>
       )}
       {autoError && (
@@ -375,15 +397,15 @@ export function RunDetail({
       )}
     </>
   );
-  const callsDisclosure = (className?: string, listClassName?: string) =>
+  const callsDisclosure = () =>
     run.calls.length > 0 || run.model ? (
-      <Disclosure title={t("rc3_script_calls")} icon={Cpu} className={className}>
+      <Disclosure title={t("rc3_script_calls")} icon={Cpu}>
         {run.model && (
           <p className="border-b border-line px-5 py-3 text-xs text-ink-subtle">
             {t("rc3_script_model")}: <span className="font-mono text-ink-muted">{run.model.provider} / {run.model.model}</span>
           </p>
         )}
-        <ul className={cn("divide-y divide-line text-sm text-ink-muted", listClassName)}>
+        <ul className={"divide-y divide-line text-sm text-ink-muted"}>
           {run.calls.map((call) => {
             const url = rc3CallUrl(call.s3Key);
             return (
@@ -457,9 +479,9 @@ export function RunDetail({
 
     return (
       <>
-        {/* The document: header and tabs stay, the text or the lines scroll. */}
+        {/* The document, as long as it is: the page scrolls, never the card. */}
         <section
-          className="flex min-w-0 flex-col rounded-3xl border border-line bg-surface-raised/40 shadow-card [grid-area:center] xl:min-h-0 xl:overflow-hidden"
+          className="flex min-w-0 flex-col rounded-3xl border border-line bg-surface-raised/40 shadow-card [grid-area:center]"
           data-testid="script-editor"
         >
           <div className="shrink-0 space-y-4 border-b border-line px-5 py-4">
@@ -489,18 +511,17 @@ export function RunDetail({
           </div>
           {(blockedPanel || failedPanel) && (
             // #1093, #1100: the "no script" body, for a blocked run's panel and a failed or stopped run's.
-            <div className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none" data-testid="script-blocked-scroll">
+            <div className="flex-1 space-y-4 px-5 py-5" data-testid="script-blocked-scroll">
               {blockedPanel}
               {failedPanel}
             </div>
           )}
           {run.views && (
             <div
-              // One scroll for the document at every width: bounded by the screen below xl too, so a long script never
-              // makes the page itself long; from xl the column's height bounds it.
-              className="max-h-[75dvh] min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 xl:max-h-none"
+              className="flex-1 space-y-4 px-5 py-5"
               data-testid="script-editor-scroll"
             >
+              {leftOutPanel}
               {config?.fidelityContract && projectId && (
                 <FidelityContractPanel
                   projectId={projectId}
@@ -532,11 +553,12 @@ export function RunDetail({
               )}
             </div>
           )}
-          {/* #1070: the decision stays under the document, outside its scroll. */}
+          {/* #1070: the decision belongs to the document and stays in reach while any of it is on screen. */}
           {run.views && (
             <div
-              className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t border-line px-5 py-4"
+              className="sticky bottom-[var(--studio-bottom-inset,0px)] z-20 shrink-0 space-y-3 rounded-b-3xl border-t border-line px-5 py-4 [background:rgb(var(--m-surface)/0.94)] backdrop-blur-xl"
               data-testid="script-approval-footer"
+              data-fix-id="script-approve"
             >
               {workspaceView === "review" ? (
                 <>
@@ -579,15 +601,6 @@ export function RunDetail({
                     </div>
                   )}
                   {approvalBody}
-                  {onNext && (
-                    <div className="flex flex-wrap items-center justify-end gap-3">
-                      <NextBlockedNote reason={nextBlockedReason} className="mr-auto" />
-                      <Button className="h-10 gap-1" variant="secondary" onClick={onNext} disabled={Boolean(nextBlockedReason)}>
-                        {t("mithril_next")}
-                        <ChevronRight className="h-4 w-4" aria-hidden />
-                      </Button>
-                    </div>
-                  )}
                 </>
               ) : (
                 (approvedLine ?? (
@@ -604,10 +617,18 @@ export function RunDetail({
           )}
         </section>
 
-        {/* Review and what the model did: one scroll for the column. */}
-        <aside className="flex min-w-0 flex-col gap-4 [grid-area:right] xl:min-h-0 xl:overflow-y-auto" data-testid="script-review-column">
+        {/* Review, drafts and what the model did: they follow the reading without a scroll of their own. */}
+        <FollowColumn className="flex flex-col gap-4 [grid-area:right]" role="complementary" data-testid="script-review-column">
+          {/* Production overhaul 12-18: the story may need more time than the chosen length; advice only. */}
+          {durationNote}
+          {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
+          {showsStoryPlanPanel(run.narrativePlan) && (
+            <Panel title={t("rc3_story_plan_title")} icon={BookOpen}>
+              <StoryPlanSummary plan={run.narrativePlan} check={run.narrativeCheck} scriptDigest={run.views?.scriptDigest} />
+            </Panel>
+          )}
           {hasChecks && (
-            <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} className="xl:shrink-0" bodyClassName="space-y-4">
+            <Panel title={t("rc3_ws_checks")} icon={ShieldCheck} bodyClassName="space-y-4">
               <ReviewSummary counts={counts} noScript={Boolean(blocked)} />
               <ReviewList items={reviewItems} onGoToBeat={goToBeat} actions={checkCardsActions} />
               {/* Audit RC3-06 / RC3-13: compared with the story text; warn-only. */}
@@ -624,8 +645,9 @@ export function RunDetail({
             </Panel>
           )}
 
-          {callsDisclosure("xl:shrink-0", "max-h-72 overflow-y-auto")}
-        </aside>
+          {drafts}
+          {callsDisclosure()}
+        </FollowColumn>
       </>
     );
   }
@@ -653,6 +675,7 @@ export function RunDetail({
 
           {run.views && (
             <div className="space-y-4">
+              {leftOutPanel}
               <SegmentTabs items={views.map((tab) => ({ id: tab, label: viewLabel(tab) }))} value={activeView} onChange={setView} />
               {config?.fidelityContract && projectId && (
                 <FidelityContractPanel
@@ -675,6 +698,7 @@ export function RunDetail({
 
         {/* Checks, the decision, and what the model did */}
         <aside className="min-w-0 space-y-4">
+          {durationNote}
           {hasChecks && (
             <Panel title={t("rc3_ws_checks")} icon={ShieldCheck}>
               <div className="space-y-4">
@@ -721,6 +745,14 @@ export function RunDetail({
                   script={run.script}
                   storyPack={run.storyPack}
                 />
+
+                {/* Stream B: how the story was planned for its length, or why it has no plan; only on a run of the switch. */}
+                {showsStoryPlanPanel(run.narrativePlan) && (
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-ink">{t("rc3_story_plan_title")}</h3>
+                    <StoryPlanSummary plan={run.narrativePlan} check={run.narrativeCheck} scriptDigest={run.views?.scriptDigest} />
+                  </div>
+                )}
 
                 {/* #1059: advisory. */}
                 <SemanticReview run={run} projectId={projectId} enabled={config?.semanticReview === true} />

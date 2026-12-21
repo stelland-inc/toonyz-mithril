@@ -33,3 +33,19 @@ def extract_frames(video_path: str, timestamps: list[float]) -> list[bytes]:
             with open(out_path, "rb") as fh:
                 frames.append(fh.read())
     return frames
+
+
+def contact_sheet(frames: list[bytes], across: int, width: int = 480) -> bytes:
+    """The stills in one JPEG, in order, left to right and top to bottom, each ``width`` wide."""
+    import io
+
+    from PIL import Image
+
+    stills = [Image.open(io.BytesIO(f)).convert("RGB") for f in frames]
+    height = max(1, round(width * stills[0].height / stills[0].width))
+    sheet = Image.new("RGB", (across * width, -(-len(stills) // across) * height), "white")
+    for i, still in enumerate(stills):
+        sheet.paste(still.resize((width, height)), (i % across * width, i // across * height))
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=88)
+    return out.getvalue()

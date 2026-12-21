@@ -135,8 +135,8 @@ def background_entry(asset_id: str, source: dict[str, Any] | None, *, scene_plac
 
 
 # The steps that may change a background's picture, in the order the keyframe runs them.
-DIRECTION_PIN, STATE_SHEET, ZONE_VIEW, PLATE, MASTER_FALLBACK, KEYFRAME = (
-    "direction_pin", "state_sheet", "zone_view", "plate", "master_fallback", "keyframe")
+DIRECTION_PIN, STATE_SHEET, APPROVED_PLACE, ZONE_VIEW, PLATE, MASTER_FALLBACK, KEYFRAME = (
+    "direction_pin", "state_sheet", "approved_place", "zone_view", "plate", "master_fallback", "keyframe")
 
 
 def state_locked(sources: dict[str, dict[str, Any]]) -> frozenset[str]:

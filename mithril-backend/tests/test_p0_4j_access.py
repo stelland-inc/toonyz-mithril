@@ -208,6 +208,8 @@ OWN_ROUTES = {
     ("GET", "/credits/me"), ("GET", "/credits/project/{project_id}"), ("GET", "/credits/me/stages"),
     ("GET", "/credits/project/{project_id}/stages"), ("GET", "/credits/me/providers"), ("GET", "/credits/me/projects"),
     ("GET", "/credits/me/dashboard"), ("POST", "/credits/record"),
+    # Handoff open item: the caller's own balance check before a draw the page's server makes.
+    ("POST", "/credits/spend-check"),
 }
 
 

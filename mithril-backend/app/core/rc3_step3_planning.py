@@ -342,7 +342,8 @@ def _each_scene(package: dict[str, Any], script: Any, person_of,
     None, notes)`` or ``(None, why, notes)``) for each approved member a line names: once for the member's approved IDs
     together (``per_id`` False: Direction, whose facts are the record's), or once for each of them (``per_id`` True:
     staging and the storyboard, whose outfit and look are the ID's state's, MC-3). Bounded; and the step's part of the
-    record (``sent``, ``leftOut``, and ``notes`` for what an ID was sent without)."""
+    record (``sent``, ``leftOut``, and ``notes`` for what an ID was sent without): lists of maps, since Firestore refuses a
+    list directly inside a list (paid test 2026-12-19: every direction failed on it before its first call)."""
     scenes: list[dict[str, Any]] = []
     left: list[dict[str, Any]] = []
     noted: list[dict[str, Any]] = []
@@ -362,7 +363,7 @@ def _each_scene(package: dict[str, Any], script: Any, person_of,
                     people.append({"ids": group, **fields})
         scenes.append({"scene_id": scene_id, "people": people})
     kept = _bounded(scenes, left)
-    return kept, {"sent": [[s["scene_id"], i] for s in kept for p in s["people"] for i in p["ids"]],
+    return kept, {"sent": [{"scene": s["scene_id"], "id": i} for s in kept for p in s["people"] for i in p["ids"]],
                   "leftOut": left, "notes": noted}
 
 
@@ -405,6 +406,20 @@ def storyboard_block(package: dict[str, Any], script: Any, face_hidden: Any = ()
 
     scenes, part = _each_scene(package, script, person, per_id=True)
     return ({"scenes": scenes} if scenes else None), part
+
+
+def assets_with_looks(assets: list[dict[str, Any]], looks: dict[str, Any]) -> list[dict[str, Any]]:
+    """G9 (audit 2026-12-19): 05's ``assets``, each person whose approved look is sent (``storyboard_block``'s value)
+    described by that look in place of the sheet's older description, so 05 never reads two answers. A person whose look
+    changes between scenes gets an empty description: the scene's look is the one to read. A copy; everyone else and
+    every place and object is as given."""
+    said: dict[str, set[str]] = {}
+    for scene in looks.get("scenes") or []:
+        for person in scene.get("people") or []:
+            for script_id in person.get("ids") or []:
+                said.setdefault(f"CHAR:{script_id}", set()).add(person["look"])
+    return [{**a, "description": next(iter(found)) if len(found) == 1 else ""}
+            if (found := said.get(a.get("asset_id"))) else a for a in assets]
 
 
 def record(package: dict[str, Any] | None, *, refused: str | None = None,

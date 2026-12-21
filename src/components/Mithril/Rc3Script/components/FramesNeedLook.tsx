@@ -99,7 +99,7 @@ export function FramesNeedLook({
         <AlertTriangle className="size-4 shrink-0" aria-hidden />
         {interpolate(t("rc3_video_frames_need_look"), { n: String(notReady.length) })}
       </p>
-      <ul className="space-y-1.5">
+      <ul className="grid gap-x-6 gap-y-1.5 lg:grid-cols-2">
         {notReady.map((shot) => (
           <li key={shot.shotId} className="flex flex-wrap gap-x-2 text-ink">
             <span className="font-medium">{shotLabel(t, shot.shotId)}</span>

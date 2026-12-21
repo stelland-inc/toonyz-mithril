@@ -13,6 +13,7 @@ from app.api.routes import admin, anime_bg, audio_embed_jobs, audio_export_jobs,
 from app.api.pipeline_a import pipeline_a_guard
 from app.api.rc3_gate import include_rc3_routers
 from app.config import get_settings
+from app.core.idempotency import IdempotencyMiddleware
 from app.observability import (
     CorrelationIdMiddleware,
     init_sentry,
@@ -87,6 +88,9 @@ app = FastAPI(
 # including CORS preflight failures, carries the ID back.
 app.add_middleware(CorrelationIdMiddleware)
 
+# UI/UX handoff P0-2: a paid submit with an Idempotency-Key already seen is refused (409).
+app.add_middleware(IdempotencyMiddleware)
+
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
@@ -131,6 +135,7 @@ app.include_router(panorama.router, prefix="/api/v1")
 app.include_router(anime_bg.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
 app.include_router(credits.router, prefix="/api/v1")
+app.include_router(cost_report.router, prefix="/api/v1")  # 12-17: the cost ledger's report
 app.include_router(monitoring.router, prefix="/api/v1")
 app.include_router(qa_review.router, prefix="/api/v1")
 app.include_router(series_video_guide.router, prefix="/api/v1", dependencies=_PIPELINE_A)

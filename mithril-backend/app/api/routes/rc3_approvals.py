@@ -42,10 +42,18 @@ from app.core import (
 from app.core import rc3_source_version as sv
 from app.core import rc4_direction_facts as dfacts
 from app.core import rc4_first_frame_voice as first_frame_voice
+from app.core.credit_limit import JOB_ESTIMATE_USD
 from app.core.rc3_workflow import ApprovalRefusedError
 from app.models.job import JobType
 from app.services import firestore as firestore_service
-from app.services import rc3_derived_inputs, rc3_final_approval_inputs, rc3_places
+from app.services import (
+    picture_price,
+    rc3_approved_rooms,
+    rc3_derived_inputs,
+    rc3_final_approval_inputs,
+    rc3_places,
+    rc4_shot_agreement,
+)
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -140,7 +148,7 @@ def _json(approval: dict[str, Any]) -> dict[str, Any]:
 def _refused(refused: ApprovalRefusedError) -> HTTPException:
     if refused.code == "not_found":
         code = status.HTTP_404_NOT_FOUND
-    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE):
+    elif refused.code in (rc3_workflow.SHEETS_UNREADABLE, rc3_workflow.FACTS_UNREADABLE, rc4_shot_agreement.UNCHECKED):
         # S3-007 R-M1: the sheets could not be read; nothing was approved, and trying again may succeed.
         code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
@@ -296,6 +304,12 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
         if stale is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail={"code": rc4_step3_staleness.STEP3_CHANGED, "message": stale, "errors": []})
+    try:  # one truth per shot (rc4_shot_agreement_enabled): checked as it is now, before it decides; off, nothing is read
+        await rc4_shot_agreement.before_approval(service, request.project_id, request.run_id, request.direction_id, current, run)
+    except Exception as error:  # noqa: BLE001 - fail closed, as the fact check
+        logger.warning(f"[RC3-APPROVAL] the shots of direction {request.direction_id} could not be checked", exc_info=True)
+        raise _refused(ApprovalRefusedError(rc4_shot_agreement.UNCHECKED, "The shots could not be checked, so the Direction was not "
+                                            "approved. Try again.")) from error
     # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
     fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
@@ -612,9 +626,10 @@ def _step3_effects(settings: Any) -> dict[str, bool]:
 
 
 @router.get("/config")
-async def rc3_config(user: AuthenticatedUser) -> dict:
+async def rc3_config(user: AuthenticatedUser, project_id: str | None = None) -> dict:
     """Audit P0.3 (UX-07): what this deployment runs, so the page reads one server-side switch
-    instead of mirroring each one in a NEXT_PUBLIC flag."""
+    instead of mirroring each one in a NEXT_PUBLIC flag. ``project_id``: the room page is on only for the projects it is
+    opened for, so the place tools stay where it is not (2026-12-19); without it, the switch alone, as before."""
     settings = get_settings()
     return {
         "qualityProfile": settings.rc3_quality_profile,
@@ -641,15 +656,19 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "perShotCurrency": settings.rc3_per_shot_currency_enabled,
         "placeSets": settings.rc3_place_sets_enabled,
         # S3-302 (B-03): the room page in place of the three room panels.
-        "roomRecords": settings.rc4_room_records_enabled,
+        "roomRecords": settings.rc4_room_records_enabled and (project_id is None or rc3_approved_rooms.opted_in(project_id)),
+        # The place plan's card in Step 3 (2026-12-19). Sent only while on.
+        **({"placePlan": True} if settings.rc3_place_plan_enabled else {}),
         # C-12 (S3-202): character sheets drawn from approved Step 3 records, only with the records switch and the
         # foundation switch on too (the route it reads asks the opt-in list and the person as well).
         "sheetFromRecord": (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
                             and settings.rc4_sheet_from_record_enabled),
         # CC-1: the owner's picture pins on the character page, only with the records switch, the foundation switch and
-        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so).
+        # the fact gate (review L-3: without the gate no shot waits for a pin, so the page would say what is not so) or
+        # the people-only check (G1a), which holds a shot drawn from another picture than the pinned one.
         **({"picturePins": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
-                                     and settings.rc4_picture_pins_enabled and settings.rc4_fact_gate_enabled)
+                                     and settings.rc4_picture_pins_enabled
+                                     and (settings.rc4_fact_gate_enabled or settings.rc4_cast_gate_enabled))
            else {}),
         # CC-2: the owner's crops of a pinned picture, only where the pins show and the identity crops are used.
         **({"approvedCrops": True} if (settings.rc3_step3_foundation_enabled and settings.rc3_step3_records_enabled
@@ -674,6 +693,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         # Slice 6: fact synchronisation (what was made from an older approved version), only with the fact gate; sent
         # only while on.
         **({"factSync": True} if settings.rc4_fact_gate_enabled and settings.rc4_fact_sync_enabled else {}),
+        # Step 6 story audit, part 3: the music follows the story's tension; sent only while on.
+        **({"storyMusic": True} if settings.rc4_story_music_enabled else {}),
+        # Part 4: a finished cut can be shown to a first viewer; sent only while on.
+        **({"firstViewer": True} if settings.rc4_first_viewer_enabled else {}),
         "durationPlanner": settings.rc3_duration_planner_enabled,
         "voiceIdentity": settings.rc3_voice_bible_enabled and settings.rc3_voice_identity_enabled,
         # VS-8: one Voice Bible profile per life stage.
@@ -692,6 +715,10 @@ async def rc3_config(user: AuthenticatedUser) -> dict:
         "sequentialKeyframes": settings.rc3_sequential_keyframes_enabled,
         # R-2: a redraw is sent its neighbours, so the page holds a redraw while a neighbour is being drawn.
         "neighbourRedraw": settings.rc3_neighbour_redraw_enabled,
+        # What one storyboard's text is estimated at, so the page says it before the person starts it (it draws nothing).
+        "storyboardUsd": JOB_ESTIMATE_USD["rc3_storyboard"],
+        # What one keyframe is estimated at: a redraw button says how many it draws and for how much.
+        "frameUsd": picture_price.frame_usd(),
         # Owner decision R3: what Make again and Re-voice may cost, from the rates the server books and reserves.
         "clipCost": clip_cost(settings),
         # #1120: with the CD-109 gate on, a judgement is a review reason the director accepts, not a block. Sent only

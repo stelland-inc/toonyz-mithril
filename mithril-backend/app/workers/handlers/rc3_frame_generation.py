@@ -15,6 +15,7 @@ on the frame doc. Booking is fail-open and record-only.
 import asyncio
 import copy
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -24,17 +25,22 @@ from app.core import (
     provider_text,
     rc3_approved_room_text,
     rc3_background_binding,
+    rc3_camera_side,
     rc3_door_hands_off,
     rc3_env_config,
     rc3_env_trace,
+    rc3_frame_prompt,
     rc3_handoff_carry,
     rc3_identity,
     rc3_language,
+    rc3_place_names,
     rc3_places,
     rc3_reference_budget,
     rc3_scene_graph,
+    rc3_script,
     rc3_sheet_cards,
     rc3_shot_spec,
+    rc3_step4_words,
     rc3_staging_status,
     rc3_state_refs,
     rc3_step5_request_fixes,
@@ -42,9 +48,19 @@ from app.core import (
     rc3_visual_qa,
     rc3_step3_approvers,
     rc3_world_model,
+    rc4_approved_acting,
+    rc4_background,
+    rc4_clip_story,
+    rc4_close_look,
     rc4_fact_gate,
+    rc4_frame_words,
+    rc4_place_names,
     rc4_identity_drift,
+    rc4_object_look,
     rc4_render_contract,
+    rc4_shot_agreement,
+    rc4_shot_contract,
+    rc4_unseen_face,
     rc4_visual_facts,
     story_abilities,
 )
@@ -52,9 +68,11 @@ from app.core.image_size_qa import repair_image_to_aspect_ratio
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
 from app.models.job import JobStatus, Rc3FrameJobSubmitRequest
+from app.models.reference_roles import MAX_COMPOSED_LABEL_CHARS
 from app.observability import bind_job_context
 from app.prompts.rc3_shot_rules import KEEP_THE_PLACE, NO_LETTERING
 from app.providers.image import gemini_image_provider
+from app.providers.image.openai import draw_provider, draw_provider_id
 from app.providers.image.base import ImageGenerateRequest
 from app.providers.image.gemini import IMAGE_MODEL_USED
 from app.providers.image.gemini import sent_text as gemini_sent_text
@@ -62,25 +80,31 @@ from app.providers.image.gemini import text_templates as gemini_text_templates
 from app.runtime import progress
 from app.runtime.errors import STATE_UNAVAILABLE
 from app.core import rc3_request_record as rc3_request_record_core
+from app.core import rc4_approved_look as rc4_approved_look_core
 from app.core import rc4_record_names
+from app.workers.handlers import rc4_close_look as rc4_close_look_handler
 from app.services import rc3_approved_rooms, rc3_camera_shadow, rc3_identity_assets, rc3_neighbours, rc3_request_record
 from app.services import rc4_age_variants as rc4_age_variants_service
 from app.services import rc4_approved_look, rc4_identity_records, rc4_render_pins
 from app.services import rc4_render_contract as rc4_render_contract_service
 from app.services import rc4_record_names as rc4_record_names_service
+from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_step3_staleness
+from app.services import rc3_place_plan as rc3_place_plan_service
 from app.services import rc3_world_model as rc3_world_model_service
 from app.services import rc3_places as rc3_places_service
 from app.services import rc3_sheet_cards as rc3_sheet_cards_service
 from app.services.firestore import (
     JobQueueService,
+    Rc3StoryboardRefused,
     get_job_queue_service,
     get_rc3_run_service,
     live_asset_sources,
 )
 from app.services.s3 import download_image, upload_image
+from app.workers import completion_guard
 from app.workers.handlers import rc3_visual_qa_check, rc4_visual_facts_check
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -88,7 +112,10 @@ from app.workers.handlers.rc3_calls import (
     ability_parts,
     SHOT_INPUTS_CHANGED_MESSAGE,
     book_rc3_cost,
+    book_rc3_image_failures,
     image_call,
+    image_ledger,
+    ledger_scope,
     direction_changed_since,
     frame_inputs_changed,
     per_shot_storyboard,
@@ -164,6 +191,21 @@ async def process_rc3_frame(job_id: str) -> dict:
         )
         if frame is None:
             return await fail("invalid_request", f"Shot {shot_id} is not in this storyboard")
+        unseen_faces: dict[str, dict[str, str]] = {}
+        faces_named: set[str] = set()
+        if rc4_shot_agreement.enabled(settings):
+            # One truth per shot: the words on the storyboard page, and staging where it differs from them. The run is read
+            # without a fallback, as below: without its names nothing could be followed, and a wrong picture is paid for.
+            shot_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
+            direction_doc = rc4_shot_agreement.loaded(direction_doc, storyboard_doc, shot_names)
+            unseen_faces = rc4_unseen_face.hidden(direction_doc, shot_id, shot_names)
+            faces_named = rc4_unseen_face.face_named(rc3_step4_words.shot_of(direction_doc, shot_id),
+                                                     rc4_shot_agreement.people_of(direction_doc, shot_id, shot_names))
+        if settings.rc3_place_plan_enabled:
+            # The camera stands where the approved Direction's own words put it (put on the loaded document, never stored).
+            direction_doc = rc3_camera_side.with_stands(direction_doc)
+            # Everybody and everything the approved Direction puts in the shot, whatever the storyboard's text left out.
+            frame = rc3_step4_words.as_directed(direction_doc, frame)
         api_key = settings.gemini_api_key or ""
         if not api_key:
             return await fail("invalid_request", "No Gemini API key configured")
@@ -176,6 +218,18 @@ async def process_rc3_frame(job_id: str) -> dict:
         if rc4_step3_staleness.enabled():
             await write_frame({"errorCode": None})  # M-4 review L-a: an earlier refusal's code never outlives this job
         rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
+        comes_later: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
+        said_names: dict[str, str] = {}
+        whole_doc = direction_doc  # every person of the shot, for the approvals: the clip is checked with them too
+        if settings.rc4_story_in_clips_enabled:
+            # Step 6 story audit: the clip opens on this picture, so who or what only comes in during the shot (by the
+            # approved words) is not in it. On the loaded document, never stored; recorded, so the clip can tell.
+            # The run is read here without a fallback: without its names nobody is found, and a wrong picture is paid for.
+            said_names = rc3_script.entity_names((await runs.get_run(project_id, run_id) or {}).get("storyPack") or {})
+            comes_later = rc4_clip_story.later(direction_doc, shot_id, said_names,
+                                               rc3_scene_graph.names_for_shot(direction_doc, shot_id))
+            direction_doc = rc4_clip_story.opening_doc(direction_doc, shot_id, comes_later)
+            rc3_step5_request_fixes.prime(direction_doc)
 
         await progress.mark(job, "references", write_frame)
         image_settings = storyboard_doc.get("imageSettings") or {}
@@ -205,13 +259,27 @@ async def process_rc3_frame(job_id: str) -> dict:
         fact_gate_rooms: dict[str, dict[str, Any]] = {}
         world_early: dict[str, Any] | None = None
         world_record: dict[str, Any] | None = None
+        if rc4_cast_gate_service.enabled():
+            # G1a: with the whole gate off, the people of the shot must still be approved and drawn as approved.
+            people = (await rc4_cast_gate_service.shots(runs, project_id, run_id, whole_doc, sources,
+                                                        {shot_id: frame}, [shot_id]))[shot_id]
+            held = people["status"] == rc4_fact_gate.HELD
+            made_from = await rc4_cast_gate_service.prompt_sources(runs, project_id, run_id, whole_doc, storyboard_doc,
+                                                                  {shot_id: frame})
+            await write_frame({"factGate": people if held else None,
+                               **({"promptSources": made_from[shot_id]} if shot_id in made_from else {})})
+            if held:
+                return await fail("invalid_request", rc4_fact_gate.hold_message(people))
         if fact_gate_on:
             built, refused = await rc4_fact_gate_service.package(runs, project_id, run_id)
             fact_gate_rooms = await rc4_fact_gate_service.approved_places(project_id)  # Slice 2: Step 3 places
+            # The approved place records' own names for staging's zones, in everything below (never stored).
+            direction_doc, whole_doc = (rc4_place_names.named(d, fact_gate_rooms) for d in (direction_doc, whole_doc))
             fact_gate = rc4_fact_gate_service.shot(
-                direction_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
+                whole_doc, shot_id, built=built, refused=refused, sources=sources, frame=frame,
                 keyframe_fixes=settings.rc3_keyframe_fixes_enabled,
-                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=fact_gate_rooms)
+                earlier=((storyboard_doc.get("factGate") or {}).get("shots") or {}).get(shot_id), rooms=fact_gate_rooms,
+                contract=settings.rc4_shot_contract_enabled)  # the shot contract (rc4_shot_contract), with its switch
         live_sources = sources
         # #1027 S13: the frame as #1027 builds it from the live sheets, before the RC4 parts change it; the
         # per-shot input check rebuilds the same shape.
@@ -224,6 +292,11 @@ async def process_rc3_frame(job_id: str) -> dict:
         integrity = settings.rc3_reference_integrity_enabled
         trail = rc3_env_trace.PictureTrail(direction_doc.get("assetSources") or {})
         trail.step(rc3_env_trace.STATE_SHEET, sources)
+        if fact_gate is not None:
+            # A place's own picture is its approved record's, never its sheet as redrawn since. Before the steps below,
+            # so a picture any of them would put in its place is still checked as itself.
+            sources = rc4_fact_gate.with_approved_places(sources, fact_gate_rooms)
+            trail.step(rc3_env_trace.APPROVED_PLACE, sources)
         # Decision D7: with reference integrity on, an active state sheet is never replaced by a view or a plate.
         state_locked = rc3_env_trace.state_locked(sources) if integrity else frozenset()
         # Slice 2 (D6): with the fact gate on, a place picture is never chosen by words (zone views) or by wall (plates,
@@ -250,7 +323,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             if settings.rc4_picture_pins_enabled:
                 fact_gate_pins = await rc4_fact_gate_service.pins_for(project_id, built, picture_candidates)
             fact_gate, fact_gate_approved = rc4_fact_gate_service.pictures(
-                direction_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
+                whole_doc, fact_gate, picture_candidates, built=built, sources=live_sources,
                 state_sheets=fact_gate_sheets, rooms=fact_gate_rooms,
                 **({"pins": fact_gate_pins} if fact_gate_pins is not None else {}))
             if fact_gate["status"] != rc4_fact_gate.HELD:
@@ -271,7 +344,11 @@ async def process_rc3_frame(job_id: str) -> dict:
                         list(dict.fromkeys([*(frame.get("asset_ids") or []), *place_ids])), [],
                         rc3_handoff_carry.facts_for_shot(direction_doc, shot_id,
                                                          first_frame=settings.rc3_keyframe_fixes_enabled),
-                        aspect_ratio, download_image, guide=False, record=world_record)
+                        aspect_ratio, download_image, record=world_record,
+                        # 12-17: the layout guide was never sent here; with the render contract it is (and placed
+                        # early), contract off the request stays as it was
+                        guide=settings.rc3_world_guide_enabled and settings.rc4_render_contract_enabled,
+                        guide_early=settings.rc4_render_contract_enabled)
                     fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_fact_gate_service.world_findings(
                         world_early, fact_gate_rooms, built, shot_id, world_record, aspect_ratio))
                     fact_gate_approved = {**fact_gate_approved, **rc4_fact_gate_service.world_approved(world_early)}
@@ -342,6 +419,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         if settings.rc4_hidden_face_rules_enabled:
             no_expression = face_hidden if identity_on else rc3_identity.face_hidden_ids(
                 await _identity_records(runs, project_id))
+        # The approved words hide a face in this picture: as a face the source never shows, for this shot.
+        face_hidden, no_expression = face_hidden | set(unseen_faces), no_expression | set(unseen_faces)
         # CD-105: who is on which side of a door, where the camera stands, what lies beyond the door (with the switch
         # and the scene graph on; a stamped scene only). A pure read before anything is paid; it fails closed with the
         # stamped readers off, as STAGING does.
@@ -352,8 +431,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         # S2-A (rc3_step5_request_fixes_enabled, with CD-109 on): A1 here; A2 and A3 in the stamped readers, through the
         # context ``process_rc3_frame`` sets around these steps.
         fixes = cd109 and settings.rc3_step5_request_fixes_enabled
+        # One expression per shot: with the place plan on, the picture's and its check's (``rc3_frame_prompt.as_drawn``).
+        acting_doc = rc3_frame_prompt.as_drawn(direction_doc) if settings.rc3_place_plan_enabled else direction_doc
         carry = (rc3_handoff_carry.facts_for_shot(
-            direction_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
+            acting_doc, shot_id, first_frame=settings.rc3_keyframe_fixes_enabled,
             partners=True,  # CD-106 F-4b: a close-up's partners too (R-11)
             # CD-109: the threshold, the doors, the first frame's outfits and (G) its PERFORMANCE block.
             **({"consistency": True, "performance": settings.rc3_performance_enabled, "face_hidden": no_expression}
@@ -367,6 +448,7 @@ async def process_rc3_frame(job_id: str) -> dict:
             # N-5: a failed partner read draws the one-person close-up; never silently.
             logger.warning(f"[RC3-FRAME] {job_id}: the close-up partner read failed, drawn without one: "
                            f"{carry['partnersError']}")
+        not_held: list[str] = []
         shot_spec: dict[str, Any] | None = None
         spec_check: dict[str, Any] | None = None
         # CD-106 F-7: a held Step 3 item's sheet (with the hand-off facts: a stamped graph's shot only, since a v1 spec
@@ -376,6 +458,11 @@ async def process_rc3_frame(job_id: str) -> dict:
             # Audit P1.2: one spec from staging decides who is in frame; the storyboard's references
             # are reconciled with it before anything is paid for.
             shot_spec = rc3_shot_spec.build(direction_doc, shot_id, face_hidden)
+            if settings.rc3_place_plan_enabled:  # an object in a hand only where the Direction has it
+                not_held = [str(p.get("description") or "") for p in rc3_step4_words.unnamed_items(direction_doc, shot_id, shot_spec)]
+                shot_spec = rc3_step4_words.directed_spec(direction_doc, shot_id, shot_spec)
+            shot_spec = rc4_clip_story.without_later(rc4_unseen_face.turned_away(shot_spec, unseen_faces, faces_named), comes_later)
+            not_held += [i["name"] for i in comes_later["items"]]
             links = rc3_handoff_carry.item_links(shot_spec, sources) if carry else {}
             linked = set(links.values())  # by asset ID (fix pass R-8)
             spec_check = rc3_shot_spec.validate(shot_spec, list(frame.get("asset_ids") or []), sources,
@@ -391,7 +478,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                     f"{rc3_shot_spec.VISIBLE_WITHOUT_SHEET}: {who} is in this shot's frame with no drawn "
                     "sheet. Draw the sheet first; nothing was drawn or charged.",
                 )
-            frame = {**frame, "asset_ids": spec_check["assetIds"]}
+            nowhere = rc4_clip_story.not_there(direction_doc, shot_id, shot_spec, said_names) if settings.rc3_place_plan_enabled else set()
+            frame = {**frame, "asset_ids": [a for a in spec_check["assetIds"] if a not in nowhere]}
         # Slice 2 (D6): with the fact gate on, the place step (plates by wall, a paid people check, the vision-read place
         # record as SET) does not run: none of it is an approved fact; the approved place pack replaces it (S2.4).
         place_on = settings.rc3_place_sets_enabled and not fact_gate_on
@@ -456,7 +544,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 runs, job, project_id, references,
                 names=shot_names,
                 face_hidden=face_hidden,
-                outfit_changed={c["entityId"] for c in visible if (c.get("outfit") or {}).get("source") == "event"},
+                outfit_changed=await rc4_approved_look.outfit_changes(
+                    runs, project_id, run_id, direction_doc, shot_id, visible, job_id=job_id),
                 hidden_needs_crops=cd109,
                 **({"pins": crop_pins, "state_sheets": rc4_fact_gate.state_sheet_pictures(fact_gate_approved)}
                    if crop_pins is not None else {}),
@@ -471,7 +560,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 # with; a later reuse of it compares them with the pins as they are then.
                 fact_gate = {**fact_gate, "versions": rc4_fact_gate.with_crops(
                     fact_gate["versions"], rc3_identity_assets.pinned_drawn(identity_refs))}
-            hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden]
+            hidden_names = [c["name"] for c in visible if c.get("entityId") in face_hidden - set(unseen_faces)]
             if cd109:
                 # CD-109 A: an edge partner's hidden face stays a source constraint. A hidden face with no neck-down
                 # crop is sent no image (``choose``; review B2): its hair and outfit reach the prompt as the LOOK line.
@@ -484,6 +573,9 @@ async def process_rc3_frame(job_id: str) -> dict:
 
         threshold = (carry or {}).get("threshold") if cd109 else None
         outside_rule: str | None = None
+        # the partners CD-109 sends no face image, whichever switch read the constraint: the shot contract's last pass
+        # takes them as left out on purpose, never as a missing reference
+        edge_no_face: set[str] = set()
         if cd109:
             if edge:
                 # CD-109 A: a partner's images for hair and outfit only, never the face; a partner whose face the
@@ -491,7 +583,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 edge_hidden = face_hidden | no_expression
                 if not identity_on and not settings.rc4_hidden_face_rules_enabled:
                     edge_hidden = rc3_identity.face_hidden_ids(await _identity_records(runs, project_id))
-                references = rc3_identity.edge_references(references, edge, edge_hidden & set(edge))
+                edge_no_face = edge_hidden & set(edge)
+                references = rc3_identity.edge_references(references, edge, edge_no_face)
                 cd109_trace["edge"] = sorted(edge.values())
             # CD-109 C/D: the interior picture of a shot whose camera stands outside the door, or at a threshold that
             # gets its threshold SET (place sets and room rules on, a place record with elements).
@@ -519,6 +612,20 @@ async def process_rc3_frame(job_id: str) -> dict:
                 carry, aspect_ratio, download_image, guide=settings.rc3_world_guide_enabled)
         if world is not None and world["ok"]:
             references = [r for r in references if r.get("role") != "background"] + world["refs"]
+            if world.get("planned"):
+                references = rc3_frame_prompt.for_cut(references, shot_spec)
+        # The place plan's own fallback ($0): a shot that looks across a door, or stands beyond it, which the layout could
+        # not place, is sent the next place's picture and words. Off, or not known which place: nothing.
+        next_place: dict[str, Any] | None = None
+        if (settings.rc3_place_plan_enabled and carry and not fact_gate_on and not (world is not None and world["ok"])
+                # a zone view picked for this shot already shows the far side
+                and not any(trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
+                            for r in references if r.get("role") == "background")):
+            home = next((str(a)[3:] for a in frame.get("asset_ids") or [] if str(a).startswith("BG:")), None)
+            next_place = await rc3_place_plan_service.next_place(
+                project_id, home, carry, direction_doc.get("assetSources") or {}) if home else None
+            if next_place and (integrity or len(references) + (1 if style_image else 0) < _provider_max()):
+                references = rc3_place_names.with_next(references, next_place, next_place["outside"])
         world_bytes: dict[str, bytes] = dict((world or {}).get("bytes") or {})
         if contract_on:
             # Slice 4 (S4-2): each object in view sent its approved design picture as its own reference, labelled by the
@@ -529,15 +636,41 @@ async def process_rc3_frame(job_id: str) -> dict:
             # re-review Low 3: neighbours only for a redraw (a frame that already has a picture), as R-2 sends them
             redraw = settings.rc3_neighbour_redraw_enabled and bool((await runs.get_frame(*ids) or {}).get("imageKey"))
             continuity_room = (2 if redraw else 1 if settings.rc3_sequential_keyframes_enabled else 0)
-            designed = await rc4_render_contract_service.design_references(
-                rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"]),
-                download_image, _provider_max() - (1 if style_image else 0) - len(references)
-                - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room)
+            design_plan = rc4_render_contract.design_plan(world_record, world["plan"], fact_gate_rooms, world["refs"])
+
+            async def designs() -> dict[str, Any]:
+                return await rc4_render_contract_service.design_references(
+                    design_plan, download_image, _provider_max() - (1 if style_image else 0) - len(references)
+                    - len(request_parts.get("sceneTextRefs") or []), shot_id, reserve=continuity_room,
+                    have=[r.get("imageRef") for r in references])
+
+            designed = await designs()
+            # 12-17 Shot 6: counted as sent (each picture once), not one place per design: the door designs that are
+            # the corridor's own picture take none, so the layout guide is no longer dropped for room never used
+            left = (_provider_max() - (1 if style_image else 0)
+                    - rc4_render_contract.pictures_sent(references + designed["refs"], world_record)
+                    - len(request_parts.get("sceneTextRefs") or []))
+            if any(r.get("world") == "guide" for r in references) and (designed["findings"] or left < continuity_room):
+                # review C-2/C-3: the layout guide is counted, and gives way before a required picture has no room and
+                # before the continuity pictures (the previous shot) lose the places kept for them; WORLD and SCALE
+                # still give the layout in words
+                references = [r for r in references if r.get("world") != "guide"]
+                # the stored plan says what was sent: the guide planned and left out is named, never listed as sent
+                world["trace"] = {**world["trace"], "guideLeftOut": "reference room", "references": [
+                    r for r in world["trace"].get("references") or [] if not str(r.get("assetId")).endswith(":guide")]}
+                designed = await designs()
             if designed["findings"]:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, designed["findings"])
                 await write_frame({"factGate": fact_gate})
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
-            references = references + designed["refs"]
+            not_shown: list[str] = []
+            references = rc4_render_contract.share_pictures(references + designed["refs"], world_record, not_shown)
+            not_shown_found = rc4_render_contract.not_shown_notes(not_shown, world_record, shot_id, fact_gate_rooms)
+            if any(f["level"] == rc4_fact_gate.HOLD for f in not_shown_found):
+                fact_gate = rc4_fact_gate.with_findings(
+                    fact_gate, [f for f in not_shown_found if f["level"] == rc4_fact_gate.HOLD])
+                await write_frame({"factGate": fact_gate})
+                return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
             world_bytes.update(designed["bytes"])
             design_sent = designed["sent"]
             # the design pictures are approved Step 3 pictures (part of the approved place pack's designs)
@@ -551,13 +684,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             # CC-12: a variant (one person at another age than the record's base) gets the base state's approved face
             # crop, labelled as the same person at another age, only in the room left once every other picture, the
             # style anchor, the text cards and the continuity pictures this draw may add have theirs; optional, and the
-            # first left out (``rc3_reference_budget.AGE_ANCHOR``). Sent with the bytes the owner approved.
+            # first left out (``rc3_reference_budget.AGE_ANCHOR``). Sent with the bytes the owner approved. D-1: never for a
+            # variant whose face the source hides (``face_hidden``, read above since the identity parts are on).
             reserve = 2 if settings.rc3_neighbour_redraw_enabled else 1 if settings.rc3_sequential_keyframes_enabled else 0
             aged = await rc4_age_variants_service.base_faces(
                 project_id, built, rc4_cast_context_service.ids_of(references), pins=fact_gate_pins,
                 names=rc3_scene_graph.names_for_shot(direction_doc, shot_id), download=download_image,
                 room=_provider_max() - (1 if style_image else 0) - len(references)
-                - len(request_parts.get("sceneTextRefs") or []) - reserve)
+                - len(request_parts.get("sceneTextRefs") or []) - reserve, face_hidden=face_hidden)
             references = references + aged["refs"]
             world_bytes.update(aged["bytes"])
             # the pinned base picture each face was cut from (what ``final_findings`` traces a crop to)
@@ -582,6 +716,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                                   f"{len(budget_plan['keep'])} reference images ({needed}) and the model takes {budget}")
             references = [e["ref"] for e in budget_plan["keep"]]
             budget_omitted = budget_plan["omitted"]
+        guide_sent = any(r.get("world") == "guide" for r in references)
         kept_entries = budget_plan["keep"] if integrity else rc3_reference_budget.classify(
             references, shot_spec, **({"linked": linked} if linked else {}))
         card_refs = request_parts.get("sceneTextRefs") or []
@@ -739,6 +874,21 @@ async def process_rc3_frame(job_id: str) -> dict:
             labels.append(card["name"])
             roles.append("sheet")
         previous_shot = None
+        placed_now = bool(world and world["ok"] and world.get("planRecord"))
+
+        def _as_planned(doc: dict[str, Any], other_shot: str) -> bool:
+            return rc3_world_model_service.drawn_as_planned(direction_doc, world["planRecord"], doc, other_shot, aspect_ratio)
+
+        otherwise: dict[str, dict[str, Any]] = {}  # drawn as planned but framed otherwise: only for the check of the background
+
+        def _goes_along(doc: dict[str, Any], other_shot: str) -> bool:
+            if not _as_planned(doc, other_shot):
+                return False
+            if rc3_world_model_service.framed_alike(world["plan"], doc):
+                return True
+            otherwise[other_shot] = doc
+            return False
+
         neighbours_sent: dict[str, Any] | None = None
         if neighbour_redraw:
             # R-2: a redraw is sent its scene neighbours for continuity (the end of the previous shot's clip or its
@@ -746,11 +896,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             # R0.4 (D9): with reference integrity on, the style anchor counts against the limit too.
             # Slice 4 (review H2): with the contract the style anchor counts too, so the request never passes the maximum
             limit = budget if integrity else provider_max - (anchors if contract_on else 0)
+            accept = _goes_along if placed_now else None
+            if fact_gate_on:
+                accept = (lambda doc, other: _continuity_ok(doc, other) and _goes_along(doc, other)) if placed_now else _continuity_ok
             neighbours_sent = await rc3_neighbours.gather(
                 runs, ids[:4], direction_doc, storyboard_doc, shot_id,
                 download=download_image, room=max(0, limit - len(images)),
                 # Fact authority: only neighbours whose own picture passed the gate (left out otherwise, as unusable).
-                **({"accept": _continuity_ok, "accept_clip": _continuity_clip_ok} if fact_gate_on else {}),
+                **({"accept": accept} if accept else {}), **({"accept_clip": _continuity_clip_ok} if fact_gate_on else {}),
             )
             images.extend(neighbours_sent["images"])
             labels.extend(neighbours_sent["labels"])
@@ -788,6 +941,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                     f"the previous shot {before}", shot_id,
                     "its picture did not pass the fact check, or its facts changed since"))
                 prior = None
+            if placed_now and prior and prior.get("status") == "done" and not _goes_along(prior, before):
+                prior = None  # taken from another camera than that shot's, or framed otherwise: its layout is not this picture's
             if (
                 prior and prior.get("status") == "done" and prior.get("imageUrl") and room_left
                 and (not settings.rc3_shot_spec_enabled or _anchorable(prior))
@@ -800,6 +955,68 @@ async def process_rc3_frame(job_id: str) -> dict:
                     previous_shot = {"shotId": before, "imageKey": prior.get("imageKey")}
                 except Exception:
                     logger.warning(f"[RC3-FRAME] {job_id} could not fetch the previous shot's frame", exc_info=True)
+
+        seen_before: dict[str, Any] | None = None
+        if settings.rc4_clip_joins_enabled and settings.rc3_scene_graph_enabled:
+            # Step 6 story audit: the film comes back to these people, so the picture they were last drawn in goes along,
+            # only in the room every other picture leaves.
+            earlier = rc3_world_model_service.comes_back_to(direction_doc, shot_id)
+            sent_already = {(previous_shot or {}).get("shotId"), *(
+                (n or {}).get("shotId") for n in ((neighbours_sent or {}).get("record") or {}).values())}
+            moved = bool((((world or {}).get("plan") or {}).get("movedSince") or {}).get("rooms"))
+            if moved and (previous_shot or ((neighbours_sent or {}).get("record") or {}).get("before")):
+                earlier = None  # in another room since: that picture would put them back, and the one before shows their clothes
+            if earlier not in sent_already and len(images) < (budget if integrity else provider_max - anchors):
+                seen_before = await rc3_neighbours.same_view(
+                    runs, ids[:4], storyboard_doc, earlier, download=download_image,
+                    behind=(((world or {}).get("plan") or {}).get("sameViewAs") or {}).get("shotId") == earlier,
+                    **({"moved": True} if moved else {}),
+                    **({"accept": (lambda doc, other: (not fact_gate_on or _continuity_ok(doc, other)) and _as_planned(doc, other))}
+                       if placed_now else {"accept": _continuity_ok} if fact_gate_on else {}))
+            if seen_before:
+                images.append(seen_before["image"])
+                labels.append(seen_before["label"])
+                roles.append(seen_before["role"])
+
+        # The picture of the same place that the check compares this one's background with, thing by thing.
+        earlier_view: tuple[str, bytes] | None = None
+        if settings.rc4_clip_joins_enabled and world and world["ok"] and world.get("planRecord"):
+            near = (((neighbours_sent or {}).get("record") or {}).get("before") or {}).get("shotId")
+            if seen_before:
+                earlier_view = (seen_before["record"]["shotId"], seen_before["image"])
+            elif near and neighbours_sent:
+                earlier_view = (near, neighbours_sent["images"][0])
+            elif previous_shot:
+                earlier_view = (previous_shot["shotId"], images[-1])
+            elif otherwise and (before_now := rc3_storyboard.scene_neighbours(direction_doc.get("direction"), shot_id)[0]) in otherwise:
+                try:
+                    earlier_view = (before_now, await download_image(otherwise[before_now]["imageUrl"]))
+                except Exception:
+                    logger.warning(f"[RC3-FRAME] {job_id} the shot before could not be read for the check", exc_info=True)
+
+        object_looks: list[dict[str, Any]] = []
+        if settings.rc4_clip_joins_enabled and shot_spec:
+            # Step 6 story audit: what Step 3 made no picture of (a bag somebody wears) looks as it did in the first picture
+            # that shows it. Only in the room every other picture leaves, and not when that picture is here already.
+            here = {(previous_shot or {}).get("shotId"), ((seen_before or {}).get("record") or {}).get("shotId"), *(
+                (n or {}).get("shotId") for n in ((neighbours_sent or {}).get("record") or {}).values())}
+            by_shot: dict[str, dict[str, Any]] = {}  # one picture says it for everything it shows
+            for thing in rc4_object_look.without_a_sheet(shot_spec, sources):
+                known = await rc3_neighbours.look_of(
+                    runs, ids[:4], direction_doc, storyboard_doc, shot_id, thing["id"], skip=here,
+                    **({"accept": _continuity_ok} if fact_gate_on else {}))
+                if known:
+                    by_shot.setdefault(known["shotId"], {**known, "things": []})["things"].append(thing)
+            for known in list(by_shot.values())[:max(0, (budget if integrity else provider_max - anchors) - len(images))]:
+                try:
+                    images.append(await download_image(known["imageUrl"]))
+                except Exception:
+                    logger.warning(f"[RC3-FRAME] {job_id} the look of a thing left out", exc_info=True)
+                    continue
+                labels.append(rc4_object_look.only_the_look(" and the ".join(t["name"] for t in known["things"])))
+                roles.append("continuity")
+                object_looks.append({"objects": [t["id"] for t in known["things"]], "shotId": known["shotId"],
+                                     "imageKey": known["imageKey"]})
 
         # Batch 3: the shot's STAGING block goes to the image model only; `prompt` stays the
         # storyboard text, so frame currency (D4) is unchanged.
@@ -815,6 +1032,10 @@ async def process_rc3_frame(job_id: str) -> dict:
             if settings.rc3_scene_graph_enabled
             else None
         )
+        if staging and comes_later["items"]:
+            staging = rc4_clip_story.hands_free(staging, [i["name"] for i in comes_later["items"]])
+        # What is different about each person when the shot opens (a wound, wet clothes, hair cut during the story).
+        now = rc3_frame_prompt.now_is(direction_doc, shot_id) if settings.rc4_story_in_clips_enabled else None
         staging_core = staging  # Slice 4: STAGING alone (the story state, a fact); PERFORMANCE is a shot instruction
         performance_text: str | None = None
         look_text: str | None = None
@@ -824,9 +1045,11 @@ async def process_rc3_frame(job_id: str) -> dict:
             # CD-109 G: at the first frame, the start's gaze and the intent as the whole shot's.
             performance = (carry or {}).get("performance") if cd109 else None
             performance = performance or rc3_scene_graph.performance_for_shot(
-                direction_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
+                acting_doc, shot_id, {}, first_frame=settings.rc3_keyframe_fixes_enabled,
                 **({"face_hidden": no_expression} if no_expression else {}),
             )
+            if performance and settings.rc4_story_in_clips_enabled:
+                performance = rc4_approved_acting.as_approved(performance, acting_doc, shot_id, first=True)
             if performance:
                 performance_text = performance
                 staging = f"{staging}\n\n{performance}"
@@ -863,11 +1086,29 @@ async def process_rc3_frame(job_id: str) -> dict:
                     hairs={e: rc3_scene_graph.identity_text(d, only=rc3_scene_graph.HAIR)
                            for e, d in rc3_scene_graph.sheet_descriptions(direction_doc).items()}))
             look_text = look or None
+            if looks and contract_on:
+                # Story-world audit (2026-12-17): each character's picture says its approved hair beside the name, where
+                # the image is (a picture named only "Narin's face" was drawn with brown hair while LOOK said black).
+                # Only with the render contract, whose labels are sent whole (``reference_label_limit``; else cut at 80).
+                refs = [*references, *([{}] * max(0, len(labels) - len(references)))]
+                labels = [rc4_approved_look_core.label_with_hair(label, looks.get(_entity(r.get("assetId"))))
+                          if str(r.get("assetId") or "").startswith("CHAR:") and not r.get(rc3_identity.EDGE_MARK)
+                          and rc3_frame_prompt.NEW_HAIR not in (now or {}).get(_entity(r.get("assetId")), "")
+                          else label for r, label in zip(refs, labels, strict=False)]
             if look and consistency:
                 head = look
             elif look:
                 staging = f"{staging}\n\n{look}"
         body = request_parts.get("sentPrompt", request_parts["prompt"])
+        # A place made from the place plan: WORLD alone says what shows through a doorway, and the camera's angle is said in
+        # degrees.
+        plan_on = bool(settings.rc3_place_plan_enabled and world and world["ok"] and world.get("planned"))
+        if plan_on and staging:
+            staging = rc3_world_model.without_through(staging)
+        if plan_on and world.get("planRecord"):
+            # A camera in an open doorway: the prose and STAGING ask for no door either (WORLD says it is beside it).
+            body = rc3_world_model.entered_text(body, world["planRecord"], world["plan"])
+            staging = rc3_world_model.entered_text(staging, world["planRecord"], world["plan"]) if staging else staging
         if consistency:
             # Who looks how and where it happens come first. The storyboard text loses its ids at the
             # provider-text boundary below, in every mode.
@@ -916,10 +1157,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         if world_on:
             # World model: WORLD and SCALE, from the place's one record, in place of every SET form above.
             set_text, room_set_how = world["text"], {"source": "world"}
+            # CD-109 E: the doors' swings are read where they are sent now (WORLD prints each door's hinge and swing)
+            swing_text = world["text"] if cd109 else swing_text
         if set_text:
             # Audit P1.4 (VIS-15): what the place is made of, with no positions; FRAMING places it.
             head = "\n\n".join(x for x in (head, set_text) if x)
         constraints = rc3_identity.constraint_block(hidden_names)
+        if unseen_faces:
+            in_picture = {c.get("entityId") for c in (shot_spec or {}).get("visibleCast") or []}
+            constraints = "\n".join(x for x in (constraints, rc4_unseen_face.block(
+                {k: f for k, f in unseen_faces.items() if k in in_picture})) if x) or None
         if constraints:
             # Audit P1.3 (VIS-14): what the source forbids leads, ahead of every look line.
             head = "\n\n".join(x for x in (constraints, head) if x)
@@ -935,7 +1182,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         cd109_rule = rc3_places.THRESHOLD_SET_RULE if threshold_set else outside_rule
         if world_on:
             # World model: the pictures give the look; WORLD, SCALE and the guide give place and size.
-            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_world_model.WORLD_RULE}"
+            rule = rc3_world_model.world_rule(guide_sent) if plan_on else rc3_world_model.WORLD_RULE
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rule}"
         elif cd109_rule and (place_on or settings.rc3_keyframe_fixes_enabled):
             # CD-109 C/D: outside the door, or at its threshold, the background picture is not the set around the camera.
             sent_prompt = f"{sent_prompt.rstrip()}\n{cd109_rule}"
@@ -945,6 +1193,8 @@ async def process_rc3_frame(job_id: str) -> dict:
         elif settings.rc3_keyframe_fixes_enabled and any(r.get("role") == "background" for r in references):
             # Intent rc3-keyframe-strays-from-the-plan: the door and furniture as the background shows them.
             sent_prompt = f"{sent_prompt.rstrip()}\n{KEEP_THE_PLACE}"
+        if next_place:
+            sent_prompt = f"{sent_prompt.rstrip()}\n{rc3_place_names.next_words(next_place, next_place['outside'])}"
         if settings.rc3_no_lettering_enabled:
             sent_prompt = f"{sent_prompt.rstrip()}\n{NO_LETTERING}"
         if corrections:
@@ -974,6 +1224,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                                                     fact_gate_reads._cues(direction_doc, shot_id))
         screened: dict[str, Any] | None = None
         world_extras: str | None = None
+        story_text: str | None = None
+        blocking_text: str | None = None
         if contract_on:
             # Slice 4 (S4-1, S4-3): the request compiled as FACTS (constraints, LOOK, WORLD/SCALE from the approved
             # layout, the story state) and SHOT (the first moment, FRAMING, 05's prose with every sentence that
@@ -988,6 +1240,9 @@ async def process_rc3_frame(job_id: str) -> dict:
                 contract_dropped.append("place card")
             world_extras = rc4_render_contract.extras_line(rc4_render_contract.picture_extras(
                 world_record, world["plan"], aspect_f, sent={str(r.get("assetId")) for r in references}))
+            # the approved look of what is in view, in words; with the extras, so the clip repeats it too
+            world_extras = "\n".join(x for x in (world_extras, rc4_render_contract.design_words(
+                world_record, world["plan"], fact_gate_rooms)) if x) or None
             tail = [rc3_visual_qa.correction_block(corrections) if corrections else None,
                     neighbours_sent["text"] if neighbours_sent and neighbours_sent["text"] else None]
             if vf_on:
@@ -995,21 +1250,77 @@ async def process_rc3_frame(job_id: str) -> dict:
                 cam = (world.get("plan") or {}).get("camera") or {}
                 framing = "\n".join(x for x in (framing, rc4_visual_facts.angle_line(
                     cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))) if x) or framing
+            # Story-world audit (2026-12-17): the Direction's own words for the shot (what it is for, its first moment,
+            # each person's acting, what the audience must see) and how far apart the people stand, with SHOT.
+            story_text = rc4_render_contract.story_block(rc4_fact_gate._shot(direction_doc, shot_id),
+                                                         rc3_scene_graph.names_for_shot(direction_doc, shot_id))
+            blocking_text = rc3_world_model.blocking_block(world_record, world["plan"])
             sent_prompt = rc4_render_contract.keyframe_text(
                 constraints=constraints, look=look_text, world=world["text"],
-                extras=world_extras,
+                extras=world_extras, story=story_text, blocking=blocking_text,
                 staging=staging_core, lasting=lasting, moment=moment, framing=framing, prose=screened["text"],
                 performance=performance_text, abilities=ability_text,
                 rules=[rc3_door_hands_off.wins_line(staging_core, rc3_handoff_carry.STAGING_WINS)
-                       if handoff and staging_core else "", rc3_world_model.WORLD_RULE,
-                       NO_LETTERING if settings.rc3_no_lettering_enabled else ""])
+                       if handoff and staging_core else "", rc3_world_model.world_rule(guide_sent),
+                       f"{NO_LETTERING} {rc4_render_contract.NO_LABELS}" if settings.rc3_no_lettering_enabled
+                       else ""])
             sent_prompt = "\n\n".join([sent_prompt, *(t for t in tail if t)])
         else:
+            if plan_on:
+                cam = (world.get("plan") or {}).get("camera") or {}
+                framing = "\n".join(x for x in (framing, rc4_visual_facts.angle_line(
+                    cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id)),
+                    rc3_world_model.size_line(shot_spec), rc3_world_model.worn_line(shot_spec)) if x) or framing
+                labels = rc3_world_model.item_labels(references, labels, shot_spec, rc3_handoff_carry.item_links(
+                    shot_spec, direction_doc.get("assetSources") or {}))
+            if plan_on and shot_spec and world.get("planRecord"):
+                # Owner, 2026-12-19: every fact once, from one source, the most important first (``rc3_frame_prompt``).
+                cam = (world.get("plan") or {}).get("camera") or {}
+                angle = rc4_visual_facts.angle_line(cam.get("pitch"), cam.get("z"), _shot_angle(direction_doc, shot_id))
+                # what is written on a paper or a sign, one sentence per card ("no other writing on it")
+                written = (request_parts.get("sentPrompt") or "")[len(request_parts["prompt"]):].strip()
+                compiled = rc3_frame_prompt.compile_frame(
+                    spec=shot_spec, record=world["planRecord"], plan=world["plan"],
+                    prose=request_parts["prompt"],
+                    # with the approved words on the page, an edit of them is in ``words`` already
+                    own=[] if rc4_frame_words.shown(storyboard_doc) and rc4_shot_agreement.enabled(settings)
+                    else rc3_frame_prompt.own_words(storyboard_doc, frame),
+                    look=look_text, staging=staging_core,
+                    performance=performance_text, angle=angle, looks_at=world.get("looksAt") or {},
+                    feelings=rc3_frame_prompt.feelings_of(acting_doc, shot_id), references=references,
+                    words=rc3_step4_words.shot_of(direction_doc, shot_id), nobody_yet=bool(comes_later["people"]),
+                    now=now,
+                    acted=(rc4_approved_acting.opening_words(direction_doc, shot_id)
+                           if performance_text and settings.rc4_story_in_clips_enabled else None),
+                    guide_sent=guide_sent, constraints=constraints, moment=moment,
+                    more=[lasting, ability_text,
+                          written,
+                          rc3_visual_qa.correction_block(corrections) if corrections else None],
+                    no_lettering=settings.rc3_no_lettering_enabled and not written)
+                sent_prompt, framing, moment = compiled["text"], None, None
+                labels = [re.sub(r"\bWORLD\b", "the text", label) for label in labels]
+                found = rc3_frame_prompt.conflicts(
+                    spec=shot_spec, record=world["planRecord"], plan=world["plan"], text=sent_prompt, angle=angle)
+                await write_frame({"promptCheck": {"version": compiled["version"], "words": compiled["words"],
+                                                   "removed": compiled["removed"], "conflicts": found}})
+                held = rc3_frame_prompt.hold_message(found)
+                if held:
+                    return await fail("invalid_request", held)
             if framing:
                 # Audit P1.2 (VIS-15/18): the shot's own camera leads; the background is the set, not the frame.
                 sent_prompt = f"{framing}\n\n{sent_prompt}"
             if moment:
                 sent_prompt = f"{moment}\n\n{sent_prompt}"
+        put_away = rc4_clip_story.put_away(direction_doc, shot_id, said_names) if settings.rc4_story_in_clips_enabled else []
+        if not_yet := rc4_clip_story.left_for_later({**comes_later, "items": [*comes_later["items"], *put_away]}):
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{not_yet}"
+        if settings.rc4_story_in_clips_enabled and settings.rc4_shot_agreement_enabled and (
+                reaching := rc4_clip_story.reaching(direction_doc, shot_id, rc3_scene_graph.names_for_shot(direction_doc, shot_id))):
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{reaching}"
+        if settings.rc3_place_plan_enabled:
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc3_frame_prompt.NO_EFFECT_MARKS}"
+        if settings.rc4_close_look_enabled and (cast or rc3_scene_graph.names_for_shot(direction_doc, shot_id)):
+            sent_prompt = f"{sent_prompt.rstrip()}\n\n{rc4_close_look.HANDS}"
         # Audit P0.5 (VIS-03): no ID reaches the image model, in the prompt or in a label.
         names = provider_text.names_for(
             await runs.get_run(project_id, run_id),
@@ -1030,11 +1341,14 @@ async def process_rc3_frame(job_id: str) -> dict:
             reference_roles=roles,
             # C-02: the role legend for RC3 keyframes only (``RC4_RC3_REFERENCE_ROLES_ENABLED``).
             reference_roles_always=consistency or settings.rc4_rc3_reference_roles_enabled,
+            # 12-17: the contract's composed labels (what a picture shows, what never to copy) are sent whole
+            reference_label_limit=MAX_COMPOSED_LABEL_CHARS if contract_on or plan_on else None,
+            reference_unnumbered=plan_on,
             aspect_ratio=aspect_ratio,
             allow_fallback=False,
             anchor_images=[style_image] if style_image else [],
         )
-        validation_error = gemini_image_provider.validate_request(image_request)
+        validation_error = draw_provider(gemini_image_provider, task="keyframe_image").validate_request(image_request)
         if validation_error:
             return await fail("invalid_request", validation_error)
 
@@ -1062,13 +1376,20 @@ async def process_rc3_frame(job_id: str) -> dict:
         if contract_on:
             # Slice 4: the contract this draw is sent, recorded with its picture; what screening removed, as notes.
             fact_gate_notes = [*fact_gate_notes, *rc4_render_contract.removed_notes(contract_removed, shot_id,
-                                                                                      contract_dropped)]
+                                                                                      contract_dropped),
+                               *not_shown_found,
+                               *rc4_render_contract.story_findings(
+                                   rc4_fact_gate._shot(direction_doc, shot_id), performance_text,
+                                   [it["id"] for it in ((world.get("plan") or {}).get("view") or {}).get("items") or []
+                                    if it.get("kind") == "person"], shot_id)]
             render_contract = rc4_render_contract.contract(
                 facts_snapshot=rc4_render_contract.facts(
                     world_record, world["plan"], fact_gate_rooms, world_text=world["text"],
                     stand=((direction_doc.get("viewpoints") or {}).get(shot_id) or {}).get("stand")),
                 shot={"firstMoment": moment, "framing": framing, "prose": (screened or {}).get("text"),
-                      "performance": performance_text},
+                      "performance": performance_text,
+                      **({"story": story_text} if story_text else {}),
+                      **({"blocking": blocking_text} if blocking_text else {})},
                 references=rc4_render_contract.reference_entries(references, {
                     a: {**e, "viewId": e.get("viewId")} for a, e in design_sent.items()}),
                 removed=contract_removed, sources=_contract_sources(shot_id), dropped=contract_dropped)
@@ -1085,8 +1406,17 @@ async def process_rc3_frame(job_id: str) -> dict:
         if fact_gate is not None:
             # Fact authority: the list as sent traces to the pictures checked before anything was paid (a crop by its
             # sheet); a picture that does not holds the frame here, with no image call.
+            contract_last: list[dict[str, Any]] = []
+            if settings.rc4_shot_contract_enabled:
+                # Shot contract: the exact text and pictures about to be sent, one last time (two moments for one named
+                # person, a door swung against the approved place, an approved person in frame with no picture).
+                contract_last = rc4_shot_contract.last_pass(
+                    image_request.prompt, shot_id, direction_doc=direction_doc, frame=frame, rooms=fact_gate_rooms,
+                    spec=shot_spec, package=built, references=references, approvals=fact_gate.get("approvals"),
+                    no_picture=face_hidden | no_expression | edge_no_face, already=fact_gate.get("findings"))
             fact_gate = rc4_fact_gate.with_findings(
-                fact_gate, [*fact_gate_notes, *rc4_fact_gate.final_findings(references, fact_gate_approved, shot_id)])
+                fact_gate, [*fact_gate_notes, *rc4_fact_gate.final_findings(references, fact_gate_approved, shot_id),
+                            *contract_last])
             await write_frame({"factGate": fact_gate})
             if fact_gate["status"] == rc4_fact_gate.HELD:
                 return await fail("invalid_request", rc4_fact_gate.hold_message(fact_gate))
@@ -1104,13 +1434,16 @@ async def process_rc3_frame(job_id: str) -> dict:
         await progress.mark(job, "drawing", write_frame)
         started = time.monotonic()
         try:
-            image_bytes = await gemini_image_provider.generate_image(image_request, api_key)
+            image_bytes = await draw_provider(gemini_image_provider, task="keyframe_image").generate_image(image_request, api_key)
             # Audit P2.2 (VIS-24): the model that drew it, at its price.
             call = image_call()
-            await book_rc3_cost(job, "gemini", call["costUsd"])
+            with ledger_scope(image_ledger(job, draw_provider_id(task="keyframe_image"), task="keyframe_image", call=call)):
+                await book_rc3_cost(job, draw_provider_id(task="keyframe_image"), call["costUsd"])
             validate_image_output(image_bytes)
         except Exception as exc:
             logger.exception(f"[RC3-FRAME] {job_id} image call failed")
+            # 12-17 (cost ledger): the provider's failed attempts, each with its charged/uncharged status.
+            await book_rc3_image_failures(job, draw_provider_id(task="keyframe_image"), task="keyframe_image")
             return await retry_or_fail(
                 "provider_error",
                 f"{type(exc).__name__}: {exc} (prompt length {len(request_parts['prompt'])})",
@@ -1122,14 +1455,24 @@ async def process_rc3_frame(job_id: str) -> dict:
             image_bytes, _ = repair_image_to_aspect_ratio(image_bytes, aspect_ratio)
         except Exception:
             logger.warning(f"[RC3-FRAME] {job_id} aspect-ratio repair failed", exc_info=True)
+        close = None
+        if settings.rc4_close_look_enabled:
+            # Hands and the spots where things meet, enlarged, and put right once, before the picture is stored.
+            image_bytes, close = await rc4_close_look_handler.mended(
+                job, image_bytes, aspect=aspect_ratio, s3_prefix=f"rc3/{project_id}/{run_id}/qa", name=f"close_{shot_id}_{job_id}",
+                must=rc4_close_look.hands_named(direction_doc, shot_id))
 
         image_key = (
             f"rc3/{project_id}/{run_id}/storyboard/{storyboard_id}/frames/{shot_id}/{job_id}.png"
         )
         try:
-            image_url = await upload_image(image_bytes, image_key, "image/png")
+            # The picture is paid for and the upload is free: a short network failure never costs a second draw.
+            image_url = await completion_guard.upload_with_retry(
+                lambda: upload_image(image_bytes, image_key, "image/png"), job_id=job_id, what="the keyframe")
         except Exception as exc:
-            return await retry_or_fail("internal_error", f"S3 upload failed: {exc}", exc)
+            # Never a retry of the whole job: that draws, and pays for, the picture again.
+            logger.exception(f"[RC3-FRAME] {job_id} drew a picture it could not store")
+            return await fail("internal_error", f"The picture was drawn but could not be stored: {exc}")
 
         if await script_changed_since(runs, project_id, run_id, direction_doc):
             return await fail("invalid_request", SCRIPT_CHANGED_MESSAGE)
@@ -1149,9 +1492,12 @@ async def process_rc3_frame(job_id: str) -> dict:
         # CD-105 F-5a: a roomless shot that shows, or looks through a door into, the far side, which has no picture of
         # its own (no zone view was sent for it): a warning on the frame.
         # Review R-5: only a zone view picked for a shot that shows nothing but the far side is a picture of it.
+        # World model: an approved view of the room beyond the doorway, sent as such, is a picture of the far side.
         far_side = (carry["farSide"] if carry and carry["farSide"] and not (carry["farShownOnly"] and any(
             trail.picture(r.get("assetId")).get("source") == rc3_env_trace.ZONE_VIEW
-            for r in references if r.get("role") == "background")) else None)
+            for r in references if r.get("role") == "background")) and not (world_on and any(
+                r.get("world") == "beyond" for r in references)) and not any(
+                    r.get("world") == rc3_place_names.NEXT for r in references) else None)
         if fixes:
             # S2-A A3: each carried description read without its momentary state (a record, never an error).
             cd109_trace["transient"] = rc3_step5_request_fixes.dropped()
@@ -1167,6 +1513,9 @@ async def process_rc3_frame(job_id: str) -> dict:
             {
                 "status": "done",
                 "imageKey": image_key,
+                # Step 6 story audit: who and what this picture was asked to leave for later in the shot.
+                **({rc4_clip_story.DRAWN_WITHOUT: rc4_clip_story.drawn_without(comes_later, image_key)}
+                   if settings.rc4_story_in_clips_enabled else {}),
                 # Fact authority: the picture this gate record passed (``rc4_fact_gate.frame_passed``).
                 **({"factGate": {**fact_gate, "imageKey": image_key}} if fact_gate is not None else {}),
                 # Slice 4: the render contract this picture was drawn from (``rc4_render_contract.current``).
@@ -1203,10 +1552,14 @@ async def process_rc3_frame(job_id: str) -> dict:
                 "previousShot": previous_shot,
                 # R-2: which neighbours a redraw was sent (only with the setting on and a redraw).
                 **({"neighbours": neighbours_sent["record"]} if neighbours_sent is not None else {}),
+                # Step 6 story audit: the earlier picture of the same people that went along (switch on only).
+                **({"seenBefore": (seen_before or {}).get("record"), "objectLooks": object_looks}
+                   if settings.rc4_clip_joins_enabled else {}),
                 "waitingFor": None,
                 "drawnAt": datetime.now(timezone.utc).isoformat(),
                 "history": history,
-                "costUsd": call["costUsd"],
+                "costUsd": call["costUsd"] if close is None else round((call["costUsd"] or 0) + close["costUsd"], 6),
+                **({"closeLook": close} if close is not None else {}),
                 "imageCall": call,
                 "latencyMs": latency_ms,
                 "error": None,
@@ -1239,13 +1592,27 @@ async def process_rc3_frame(job_id: str) -> dict:
             outcome["auto_redrawn"] = fact_redrawn
         if not fact_redrawn and settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
             await progress.mark(job, "checking", write_frame)
+            background = rc3_world_model_service.background_questions(
+                direction_doc, world["planRecord"], world["plan"], earlier_view[0] if earlier_view else None,
+                aspect_ratio, shot_id) if world and world["ok"] and world.get("planRecord") else []
             outcome["auto_redrawn"] = await _check_frame(
-                job, ids, direction_doc, image_bytes, references, images, write_frame,
+                job, ids, acting_doc, image_bytes, references, images, write_frame,
                 cards=cards, place_card=place_card, face_hidden=face_hidden,
                 place_record=next(iter(place_records.values()), None),
                 **({"no_expression": no_expression} if no_expression else {}),
-                handoff_facts=carry,
-                **({"world_questions": world["questions"]} if world and world["ok"] else {}),
+                handoff_facts=carry, **({"close": close} if close is not None else {}),
+                **({"world_questions": asked} if (asked := [*(
+                    [*world["questions"], *background] if world and world["ok"] else []), *rc4_unseen_face.questions(
+                        unseen_faces, {c.get("entityId") for c in (shot_spec or {}).get("visibleCast") or []})])
+                   or (world and world["ok"]) else {}),
+                **({"earlier_view": earlier_view[1]} if earlier_view and any(
+                    rc4_background.EARLIER in q["question"] for q in background) else {}),
+                **({"unseen": [*rc3_world_model.out_of_frame(world["planRecord"], world["plan"]), *not_held],
+                    "words": rc3_step4_words.shot_of(direction_doc, shot_id),
+                    # the same rule, and only where ``compile_frame`` wrote the request ("no face")
+                    "detail": bool(plan_on and shot_spec) and rc3_frame_prompt.on_a_detail(shot_spec)}
+                   if world and world["ok"] and world.get("planRecord") else
+                   {"unseen": [i["name"] for i in comes_later["items"]]} if comes_later["items"] else {}),
             )
         if drift_on and not outcome["auto_redrawn"]:
             # CC-10: the shadow identity drift score of the picture kept. Record only: it never fails, holds or redraws.
@@ -1285,6 +1652,10 @@ async def process_rc3_frame(job_id: str) -> dict:
         elif outcome.get("step3_refused"):
             # M-4 review M-a: every later frame of the chain would be refused too; they are failed with the same words.
             await _stop_chain(job, runs, job_queue_service, result["error"], rc4_step3_staleness.STEP3_CHANGED)
+        elif rc4_shot_agreement.enabled(settings) and (broken := rc3_visual_qa.story_broken(
+                await _stored_check(runs, ids))):
+            # The next shots follow this picture: drawn after one that tells another story, they repeat what is wrong.
+            await _stop_chain(job, runs, job_queue_service, CHAIN_STOPPED.format(shot=shot_id, why=broken), CHAIN_STOPPED_CODE)
         else:
             await _start_next_frame(job, runs, job_queue_service)
     return result
@@ -1466,10 +1837,16 @@ async def _check_frame(
     no_expression: set[str] | None = None,
     handoff_facts: dict[str, Any] | None = None,
     world_questions: list[dict[str, Any]] | None = None,
+    unseen: list[str] | None = None,
+    words: dict[str, Any] | None = None,
+    earlier_view: bytes | None = None,
+    close: dict[str, Any] | None = None,
+    detail: bool = False,
 ) -> bool:
     """Batch 6 (warn-only): check the drawn keyframe against the plan; fail-open. True when the check
     queued an automatic redraw of this frame. ``handoff_facts`` (CD-105 F-8): each person's side of the door is asked
-    in a split shot, and a shot beyond the place is not asked about the interior."""
+    in a split shot, and a shot beyond the place is not asked about the interior. ``detail``: the request asked for a part
+    of someone and no face, so what only a face shows is not asked (``rc3_visual_qa.for_a_detail``)."""
     project_id, run_id, _, _, shot_id = ids
     try:
         # Intent rc3-keyframe-strays-from-the-plan: the background the frame was drawn from goes to
@@ -1505,15 +1882,25 @@ async def _check_frame(
             **({"record_looks": record_looks} if record_looks else {}),
         )
         items = rc3_handoff_carry.checklist(items, handoff_facts)  # CD-105 F-8; no facts: the items as they are
-        if world_questions:
-            items = rc3_world_model_service.qa_items(items, world_questions)  # world model: layout and size, soft
+        if world_questions or unseen:
+            items = rc3_world_model_service.qa_items(items, world_questions, unseen, words)  # world model: layout and size, soft
+        if items and settings.rc4_story_in_clips_enabled:
+            items = rc4_approved_acting.questions(items, direction_doc, shot_id, first=True)
+        if detail:  # last: what a frame with no face cannot answer is asked by nothing above either
+            items = rc3_visual_qa.for_a_detail(items)
         if not items:
             await write_frame({"visualQa": None})
             return False
+        if settings.rc3_place_plan_enabled:
+            items = rc3_visual_qa.with_effect_marks(items)
+            if cards is not None or rc3_visual_qa.cast_names(direction_doc, shot_id):
+                items = rc3_visual_qa.with_natural(items)
         names = rc3_visual_qa.cast_names(direction_doc, shot_id)
         sheets = rc3_visual_qa_check.sheet_references(references, images[: len(references)], names)
         if background:
             sheets.append((background_label, background[1]))
+        if earlier_view:
+            sheets.append((rc4_background.EARLIER, earlier_view))
         # CC-4 slice 3: the cast context of the record questions, before the check is called (None: switch off).
         qa_cast = await rc3_visual_qa_check.record_cast(get_rc3_run_service, project_id, run_id, record_read, items)
         result = await rc3_visual_qa_check.run_check(
@@ -1526,6 +1913,7 @@ async def _check_frame(
             file_name=f"keyframe_{shot_id}_{job.id}.json",
             **rc3_visual_qa_check.record_fields(record_read, items, **({"cast": qa_cast} if qa_cast else {})),
         )
+        result = rc4_close_look.with_findings(result, close)
         await write_frame({"visualQa": result})
         return await _auto_redraw(job, ids, result, write_frame)
     except Exception:
@@ -1537,7 +1925,8 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
     """Batch 15: redraw once, with the corrections, when a calibrated kind failed hard. True when
     queued. A chained frame passes its chain to the redraw (intent rc3-keyframes-drift-from-their-sheets),
     so the next shot follows the redrawn frame."""
-    blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds())
+    blocking = rc3_visual_qa.blocking_findings(check, await rc3_visual_qa_check.acting_kinds(),
+        guard=get_settings().rc4_qa_story_severity_enabled)
     if not blocking:
         return False
     corrections = [f["correction"] for f in blocking]
@@ -1576,8 +1965,10 @@ async def _auto_redraw(job: Any, ids: tuple, check: dict[str, Any], write_frame:
         next_job = await queue.create_rc3_frame_job(request, job.user_id, auto_redraw=auto_redraw)
     else:
         next_job = await queue.create_rc3_frame_job(request, job.user_id)
-    await enqueue_frame(next_job.id)
-    return True
+    from app.services import rc3_keyframe_start as keyframes
+
+    # Not queued: the frame keeps the picture it has, and the chain goes on.
+    return await keyframes.enqueue_or_end(queue, get_rc3_run_service(), ids[:4], shot_id, next_job.id, enqueue_frame) is None
 
 
 async def _identity_records(runs: Any, project_id: str) -> dict[str, dict[str, Any]]:
@@ -1631,43 +2022,93 @@ async def enqueue_frame(job_id: str) -> None:
     await process_rc3_frame_job.kiq(job_id)
 
 
+async def go_on_after_frame(job_id: str) -> None:
+    """The chain after a frame whose picture was stored by a run that ended before it could go on."""
+    queue = get_job_queue_service()
+    job = await queue.get_job(job_id)
+    if job is not None and getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled:
+        await _start_next_frame(job, get_rc3_run_service(), queue)
+
+
 async def _start_next_frame(job: Any, runs: Any, job_queue_service: Any) -> None:
     """Batch 3: queue the next shot of this frame's scene, drawn or failed alike, so a failure
-    never stalls the scene. A next frame already done or drawing is left alone.
+    never stalls the scene.
+
+    A first drawing queues only the shots a person started and that wait their turn (``waitingFor: previous_shot``,
+    ``rc3_keyframe_start``). It passes over the others: a shot that has its picture, one held by its facts, one nobody
+    asked to draw, and one being drawn on its own. Shots another chain is at or will come to are left to that one; it
+    stops there unless shots further on are nobody's.
 
     A redraw chain (``rc3_chain_redraw``, intent rc3-redraws-run-out-of-order) redraws a next frame
     that is done too, so "redraw from here" goes down the scene one shot at a time, each drawn from
     the new frame before it. QA Q2's PD clicked Redraw on each shot in turn, before the one before it
-    had finished, and every frame was drawn with no previous shot to follow."""
+    had finished, and every frame was drawn with no previous shot to follow. It passes over a held shot too, draws no
+    shot nobody asked for (``keyframes.takes``), and ends with its scene, as the button says."""
+    from app.services import rc3_keyframe_start as keyframes
+
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
     redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
-        direction_doc = await runs.get_direction(*ids) or {}
-        if settings.rc3_world_model_enabled:
-            # World model: a scene that goes on in the same place follows the last frame of the scene before.
-            after = rc3_world_model.chain_next(direction_doc.get("direction"), job.rc3_shot_id)
-        else:
-            _, after = rc3_storyboard.scene_neighbours(direction_doc.get("direction"), job.rc3_shot_id)
-        if not after:
-            return
-        existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
-        if existing.get("status") == "drawing" or (existing.get("status") == "done" and not redraw):
-            return
-        next_job = await job_queue_service.create_rc3_frame_job(
-            Rc3FrameJobSubmitRequest(
-                project_id=job.project_id,
-                run_id=job.rc3_run_id,
-                direction_id=job.rc3_direction_id,
-                storyboard_id=job.rc3_storyboard_id,
-                shot_id=after,
-                chain=True,
-                redraw_following=redraw,
-            ),
-            job.user_id,
-        )
-        await enqueue_frame(next_job.id)
+        direction = (await runs.get_direction(*ids) or {}).get("direction")
+        shot_id, seen, others = job.rc3_shot_id, {job.rc3_shot_id}, set()
+        while True:
+            after = keyframes.follower(direction, shot_id, redraw)
+            if not after or after in seen:
+                return
+            seen.add(after)
+            shot_id = after
+            existing = await runs.get_frame(*ids, job.rc3_storyboard_id, after) or {}
+            live = await keyframes.live_job(job_queue_service, existing)
+            if live is not None and getattr(live, "rc3_chain", False):
+                others |= {after, *keyframes.path(direction, after, bool(getattr(live, "rc3_chain_redraw", False)))}
+            if live is not None or after in others or not keyframes.takes(existing, redraw):
+                continue
+            try:
+                await keyframes.refuse_held(runs, *ids, job.rc3_storyboard_id, after)
+                next_job = await job_queue_service.create_rc3_frame_job(
+                    Rc3FrameJobSubmitRequest(
+                        project_id=job.project_id,
+                        run_id=job.rc3_run_id,
+                        direction_id=job.rc3_direction_id,
+                        storyboard_id=job.rc3_storyboard_id,
+                        shot_id=after,
+                        chain=True,
+                        redraw_following=redraw,
+                        only_undrawn=not redraw,
+                    ),
+                    job.user_id,
+                )
+            except Rc3StoryboardRefused as refused:
+                if refused.reason not in keyframes.SHOT_REASONS:
+                    raise
+                # Only this shot cannot be drawn (its facts are held, or its text changed): it says why, the rest go on.
+                logger.info(f"[RC3-FRAME] the chain passes over shot {after}: {refused}")
+                board = (*ids, job.rc3_storyboard_id)
+                if refused.reason == "shot_held":
+                    await keyframes.hold(runs, board, after, existing.get("order") or 0, None, existing.get("jobId"))
+                elif refused.reason != "frame_drawn":
+                    # A shot that has its picture keeps it: only the redraw was refused.
+                    await keyframes.refuse_waiting(runs, board, after, str(refused), existing.get("jobId"))
+                continue
+            if await keyframes.enqueue_or_end(job_queue_service, runs, (*ids, job.rc3_storyboard_id), after, next_job.id,
+                                              enqueue_frame) is None:
+                return
     except Exception:
         logger.exception(f"[RC3-FRAME] could not start the frame after shot {job.rc3_shot_id}")
+
+
+CHAIN_STOPPED_CODE = "previous_shot_wrong"
+CHAIN_STOPPED = ("Not drawn and not charged: the picture of {shot} before it still fails its check ({why}). Redraw or correct "
+                 "that picture, or keep it as it is, and then start the pictures that are left.")
+
+
+async def _stored_check(runs: Any, ids: tuple) -> dict[str, Any] | None:
+    """The check of the picture just drawn, as stored; None when it cannot be read (the chain then goes on)."""
+    try:
+        return (await runs.get_frame(*ids) or {}).get("visualQa")
+    except Exception:  # noqa: BLE001 - as the chain itself: it never fails a drawn picture
+        logger.warning("[RC3-FRAME] the stored check of %s could not be read", ids[-1], exc_info=True)
+        return None
 
 
 async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str, error_code: str | None = None) -> None:
@@ -1676,11 +2117,10 @@ async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str,
     waiting for the shot before it and held by no live job (``_claim_frame``'s rule: a missing or finished job holds
     nothing) is failed with the same message, so the chain's end is visible. Everything else is left as it is: a
     frame drawn, being drawn or held by a live job, the shots before this one, other scenes. The walk ends where the
-    chain would have: at a frame being drawn or held by a live job, or at a drawn one (a redraw chain goes on past
-    it, leaving it drawn). Fail-open, as ``_start_next_frame``. Phase B review M-4 (M-a): a frame CC-3 refused stops its
+    chain would have: at a frame being drawn or held by a live job. Like the chain, it goes on past a drawn frame and a
+    frame held by its facts, leaving both as they are. Fail-open, as ``_start_next_frame``. Phase B review M-4 (M-a): a frame CC-3 refused stops its
     chain the same way, each failed frame given ``error_code`` (``step3_changed``) for the page's words."""
     ids = (job.project_id, job.rc3_run_id or "", job.rc3_direction_id or "")
-    redraw = bool(getattr(job, "rc3_chain_redraw", False))
     try:
         direction = (await runs.get_direction(*ids) or {}).get("direction")
         shot_id, seen = job.rc3_shot_id, {job.rc3_shot_id}
@@ -1698,8 +2138,6 @@ async def _stop_chain(job: Any, runs: Any, job_queue_service: Any, message: str,
                 held = await job_queue_service.get_job(frame["jobId"])
                 holder = {"status": getattr(held.status, "value", held.status)} if held else None
             if frame.get("status") == "drawing" or JobQueueService.frame_is_held(frame, holder, job.id):
-                return
-            if frame.get("status") == "done" and not redraw:
                 return
             if frame.get("status") == "queued" and frame.get("waitingFor") == "previous_shot":
                 await runs.upsert_frame(*ids, job.rc3_storyboard_id, after, {

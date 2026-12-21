@@ -234,14 +234,24 @@ async def test_check_errors_are_stored_not_fixed(env):
 
 
 @pytest.mark.asyncio
-async def test_uses_the_runs_model_and_records_it(env):
+async def test_runs_on_gemini_4_neon_whatever_the_runs_model_and_records_it(env, monkeypatch):
+    """12-18 (2b6443b9d): Direction is fixed on Gemini 4 Neon. A run written on another provider and model still sends
+    its 03 call to gemini-4-neon, and the stored call records that; the doc's ``model`` stays the run's."""
+    import app.providers.llm as llm
+
+    asked = []
+    monkeypatch.setattr(llm, "get_llm_provider", lambda provider_id: asked.append(provider_id) or env.provider)
     env.runs.run["model"] = {"provider": "anthropic", "model": "claude-test"}
     await _process(env, [direction_reply()])
 
+    assert asked == ["gemini"]
     call = env.provider.calls[0]
-    assert call["model"] == "claude-test"
-    assert "schema_format" not in call
-    assert env.runs.doc["model"] == {"provider": "anthropic", "model": "claude-test"}
+    assert call["model"] == "gemini-4-neon"
+    assert call["schema_format"] == "json_schema"  # a Gemini call
+    saved = env.uploads[env.runs.doc["calls"][0]["s3Key"]]
+    assert (saved["request"]["provider"], saved["request"]["model"]) == ("gemini", "gemini-4-neon")
+    # 12-18: the doc records the model the calls ran on (spec 1.5), not the run's.
+    assert env.runs.doc["model"] == {"provider": "gemini", "model": "gemini-4-neon"}
 
 
 @pytest.mark.asyncio
@@ -329,7 +339,8 @@ async def test_missing_run_model_fails_before_calling_provider(env):
 
 @pytest.mark.asyncio
 async def test_unsupported_provider_fails(env):
-    env.runs.run["model"] = {"provider": "openai", "model": "gpt"}
+    # 12-17 (OpenAI migration): OpenAI is an RC3 provider now; a provider outside the list still fails before a call.
+    env.runs.run["model"] = {"provider": "mistral", "model": "m"}
     result = await _process(env, [])
 
     assert result["status"] == "failed"

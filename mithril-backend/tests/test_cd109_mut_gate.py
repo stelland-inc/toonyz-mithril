@@ -75,7 +75,8 @@ def test_codes_levels_schema_and_field_names_are_the_stored_contract():
     assert gate.SCHEMA == "rc4.step45_consistency.v1"
     assert (gate.ERROR, gate.WARNING) == ("error", "warning")
     assert gate.LEVELS == {
-        "STEP45_DIRECTION_DOOR_STATE": "error", "STEP45_DIRECTION_DOOR_OPENING": "warning",
+        "STEP45_DIRECTION_DOOR_STATE": "error", "STEP45_DIRECTION_DOOR_STATE_LATER": "warning",
+        "STEP45_DIRECTION_DOOR_OPENING": "warning",
         "STEP45_DIRECTION_DOOR_MATERIAL": "warning", "STEP45_DIRECTION_EMBRACE_APART": "warning",
         "STEP45_STORYBOARD_SHOT_SIZE": "error", "STEP45_STORYBOARD_SHOT_SIZE_NEAR": "warning",
         "STEP45_STORYBOARD_CAMERA_ANGLE": "error", "STEP45_STORYBOARD_CAMERA_ANGLE_NEAR": "warning",

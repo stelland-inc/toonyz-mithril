@@ -51,7 +51,7 @@ export function sheetJobState(job: JobQueueDocument): Rc3SheetState {
     case 'failed':
       return {
         status: 'failed',
-        error: job.error_message || 'Sheet generation failed.',
+        error: job.error_message || 'failed', // `jobFailureText` says it in the page's language
         ...(job.error_code === STYLE_DRIFT_CODE && { styleDrift: true }),
       };
     case 'completed':

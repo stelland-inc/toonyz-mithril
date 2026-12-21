@@ -29,7 +29,9 @@ from pathlib import Path
 import pytest
 
 from app.core import (
+    rc3_duration,
     rc3_episode_state,
+    rc3_frame_prompt,
     rc3_handoff_carry,
     rc3_ledger,
     rc3_shot_spec,
@@ -38,6 +40,12 @@ from app.core import (
     rc3_vocal_plan,
     rc3_vocal_state,
     rc3_world_model,
+    rc4_approved_acting,
+    rc4_clip_review_words,
+    rc4_clip_story,
+    rc4_door_in_picture,
+    rc4_end_picture,
+    rc4_object_look,
     story_abilities,
     story_checks,
 )
@@ -55,7 +63,13 @@ MONITORING, ORCHESTRATION, OTHER = "monitoring (S0, F2)", "orchestration (P4-C)"
 # Step 4 blocking (ACTOR_STAGING_BLOCKING_AUDIT.md): an advice-only view. State comes from the dispatched walk and entry
 # alone; staging's events are read only to say who did what, less the ones the engine held back (its own review items).
 PLANNING = "planning (Step 4 blocking)"
+# One truth per shot (2026-12-19): the approved words put on the loaded scene before anything else reads it, and what they
+# still disagree on. State comes from the dispatched walk alone; staging's events are read only to find the one that opens a
+# door. A scene that cannot be walked is left exactly as it is, so the reader after it fails closed as before.
+AGREEMENT = "the loaded scene (one truth per shot)"
 C, W = "app/core/", "app/workers/handlers/"
+_PLANNED = {"madeBy": "place_plan", "rooms": [], "openings": []}  # a planned place with no door: only the walk is read
+_SEEN = {"ok": True, "view": {"items": []}, "placed": {}, "camera": {}}
 
 # Every discovered function: (class, how it reaches v2 state, why). ``how`` for a v2 reader: "self" (the stamp check and
 # sg._v2 in the function), "via:<function>" (in that function of the same module), "sg" (only the dispatched functions),
@@ -75,6 +89,48 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_ledger.py::contradictions": (V2, "sg", "initial_state, dispatched"),
     C + "rc3_shot_spec.py::build": (V2, "self", "shot_spec reader (F.d-1)"),
     C + "rc3_shot_spec.py::_shot": (V2, "sg", "v1 body's walk, dispatched; build sends stamped graphs to v2 first"),
+    C + "rc4_clip_story.py::_props_held": (V2, "sg", "walk, dispatched (Step 6 story audit, 2026-12-19)"),
+    C + "rc4_clip_story.py::_unnamed": (V2, "calls", "what _props_held gives; a scene that cannot be walked gives nothing"),
+    C + "rc4_clip_story.py::facts_as_approved": (V2, "sg", "names_for_shot, dispatched, and what later and _unnamed give, on facts the v2 reader made"),
+    C + "rc4_clip_story.py::later": (V2, "calls", "what _props_held gives, and in_frame"),
+    C + "rc4_clip_story.py::put_away": (V2, "calls", "what _props_held gives"),
+    C + "rc4_clip_story.py::eyes_of": (V2, "calls", "what _wears gives, and in_frame"),
+    C + "rc4_clip_story.py::reaching": (V2, "calls", "what eyes_of gives"),
+    C + "rc4_clip_story.py::block": (V2, "calls", "what eyes_of gives"),
+    C + "rc4_clip_story.py::_wears": (V2, "sg", "walk, dispatched: what somebody out of the picture wears (2026-12-20)"),
+    C + "rc4_clip_story.py::brought_out": (V2, "sg", "walk, dispatched: what is out of sight on somebody at the start and in their hand at the end (2026-12-20)"),
+    C + "rc4_clip_story.py::_there_before": (V2, "sg", "walk, dispatched: who still stands where the shot before showed them (2026-12-20)"),
+    C + "rc4_clip_story.py::asked_as_approved": (V2, "calls", "what _unnamed gives"),
+    C + "rc4_clip_story.py::staging": (V2, "calls", "what _unnamed gives"),
+    C + "rc4_clip_story.py::door_facts": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot (2026-12-20)"),
+    C + "rc4_clip_review_words.py::block": (V2, "calls", "what door_facts gives (2026-12-20)"),
+    C + "rc4_clip_review_words.py::pull_lines": (V2, "calls", "what shot_inputs gives"),
+    C + "rc4_clip_review_words.py::held_lines": (V2, "calls", "what who_stops and shot_inputs give"),
+    C + "rc4_clip_story.py::_the_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
+    C + "rc4_clip_story.py::doors_move": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::who_stops": (V2, "sg", "walk, dispatched: who stops a door at the start and the end of the shot"),
+    C + "rc4_clip_story.py::stopped_doors": (V2, "calls", "what who_stops gives"),
+    C + "rc4_clip_story.py::stops_from_beyond": (V2, "calls", "what who_stops gives"),
+    C + "rc4_clip_story.py::beyond_a_door": (V2, "calls", "shot_inputs, whose walk is dispatched"),
+    C + "rc4_clip_story.py::place_stays": (V2, "sg", "walk, dispatched: which doors stand open in the shot"),
+    C + "rc4_clip_story.py::door_facts": (V2, "sg", "walk, dispatched: each door at the start and the end of the shot (2026-12-20)"),
+    C + "rc4_door_in_picture.py::taking_part": (V2, "calls", "what door_facts gives (2026-12-20)"),
+    C + "rc4_door_in_picture.py::keep_in_view": (V2, "calls", "what taking_part gives"),
+    C + "rc4_door_in_picture.py::door_hand": (V2, "calls", "what door_facts gives"),
+    C + "rc4_end_picture.py::needed": (V2, "calls", "what stopped_doors gives"),
+    C + "rc4_clip_story.py::taken_out_in": (V2, "calls", "what later gives"),
+    C + "rc3_frame_prompt.py::now_is": (V2, "sg", "walk, dispatched: conditions and hair when the shot opens (2026-12-19)"),
+    C + "rc4_approved_acting.py::_names": (V2, "sg", "names_for_shot, dispatched (2026-12-19)"),
+    C + "rc4_approved_acting.py::as_approved": (V2, "sg", "names_for_shot, dispatched, and what _names and felt give"),
+    C + "rc4_approved_acting.py::questions": (V2, "sg", "names_for_shot, dispatched, and what _names gives"),
+    C + "rc4_approved_acting.py::opening_words": (V2, "calls", "what later and names_of_items give (2026-12-19)"),
+    C + "rc4_clip_story.py::names_of_items": (V2, "calls", "what _props_held gives"),
+    C + "rc4_end_picture.py::prompt": (V2, "calls", "what must_be gives"),
+    C + "rc4_end_picture.py::questions": (V2, "calls", "what must_be gives"),
+    C + "rc4_end_picture.py::must_be": (V2, "calls", "what stopped_doors gives"),
+    C + "rc3_duration.py::something_happens": (V2, "sg", "walk, dispatched: whether the shot leaves things as it found them"),
+    C + "rc4_object_look.py::sheet_of": (V2, "sg", "names_for_shot, dispatched, and what _props_held gives (2026-12-19)"),
+    C + "rc4_object_look.py::shown_in": (V2, "sg", "walk, dispatched: who holds the thing when each shot opens"),
     C + "rc3_sound_plan.py::plan_from_graphs": (V2, "self", "audio_events reader (F.d-2)"),
     C + "rc3_sound_plan.py::_foley": (V2, "via:plan_from_graphs", "cued from the timed events only (F.d-2)"),
     C + "rc3_sound_plan.py::sound_plan": (V2, "via:plan_from_graphs", "the plan the cut lays (F.d-2)"),
@@ -94,6 +150,14 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- consumers: read state only through v2 readers or dispatched functions -------------------------------------
     W + "rc3_calls.py::zone_view_sources": (CONSUMER, None, "places_for_shot, dispatched"),
     "app/services/rc3_world_model.py::_plan_shot": (CONSUMER, None, "shot_inputs, dispatched (world model)"),
+    "app/services/rc3_world_model.py::drawn_as_planned": (CONSUMER, None, "plan_only, dispatched (was a neighbour drawn from the plan of now, 2026-12-20)"),
+    "app/services/rc3_world_model.py::as_said": (CONSUMER, None, "shot_inputs, dispatched (how far a door stands open, 2026-12-20)"),
+    "app/services/rc3_world_model.py::camera_facts": (CONSUMER, None, "facts_for_shot and plan_only, as prepare "
+                                                                       "(2026-12-19)"),
+    "app/services/rc3_world_model.py::_in_order": (CONSUMER, None, "facts_for_shot and shot_inputs, for plan_only and "
+                                                                    "prepare (2026-12-19)"),
+    "app/services/rc3_world_model.py::comes_back_to": (CONSUMER, None, "facts_for_shot and shot_inputs (2026-12-19)"),
+    "app/services/rc3_world_model.py::background_questions": (CONSUMER, None, "facts_for_shot and shot_inputs (2026-12-19)"),
     "app/services/rc3_world_model.py::plan_only": (CONSUMER, None, "facts_for_shot and shot_inputs, as prepare "
                                                     "plans (review H4: no references made)"),
     "app/services/rc3_world_model.py::prepare": (CONSUMER, None, "facts_for_shot and shot_inputs (world model); a "
@@ -105,7 +169,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_revoice_in": (CONSUMER, None, "lipsync"),
     W + "rc3_clip_generation.py::_revoice_job": (CONSUMER, None, "lipsync"),
     W + "rc3_clip_generation.py::_speaker_name": (CONSUMER, None, "names_for_shot, dispatched"),
+    W + "rc3_clip_generation.py::_compact_prompt": (CONSUMER, None, "in_frame_of and door_facts, dispatched (2026-12-20)"),
     W + "rc3_clip_generation.py::process_rc3_clip": (CONSUMER, None, "clip worker"),
+    W + "rc3_clip_generation.py::_remake_once": (CONSUMER, None, "the clip worker's own make, once more (2026-12-21)"),
     W + "rc3_cut_generation.py::_lay_sound": (CONSUMER, None, "sound plan; ships the cut unmixed on failure (P4-C)"),
     W + "rc3_cut_generation.py::_with_space": (CONSUMER, None, "vocal space"),
     W + "rc3_cut_generation.py::process_rc3_cut": (CONSUMER, None, "cut worker"),
@@ -124,6 +190,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_approved_look.py::looks_for_shot": (CONSUMER, None, "C-06: names_for_shot, dispatched, for the "
                                                                           "characters of the shot's scene; a stamped "
                                                                           "failure uses no approved look (build_failed)"),
+    "app/services/rc4_approved_look.py::outfit_changes": (CONSUMER, None, "C-06's looks_for_shot, with the place plan; a "
+                                                                          "stamped failure finds no look, so nothing changes"),
     W + "rc3_visual_qa_check.py::record_looks": (CONSUMER, None, "D-04: C-06's looks_for_shot, for the record questions "
                                                                  "of a check; a stamped failure asks none "
                                                                  "(build_failed), the check goes on"),
@@ -143,6 +211,17 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_frame_generation.py::_check_frame": (CONSUMER, None, "keyframe checklist"),
     W + "rc3_frame_generation.py::process_rc3_frame": (CONSUMER, None, "STAGING, LOOK, names, shot spec"),
     W + "rc3_frame_generation.py::_shot_angle": (CONSUMER, None, "the camera angle, for Slice 5's limit and check"),
+    W + "rc3_clip_generation.py::_things_taken_out": (CONSUMER, None, "sheet_of, whose walk is dispatched (2026-12-19)"),
+    "app/services/rc3_neighbours.py::look_of": (CONSUMER, None, "shown_in, whose walk is dispatched (2026-12-19)"),
+    W + "rc3_clip_generation.py::_only_a_part": (CONSUMER, None, "the shot spec's framing (2026-12-19)"),
+    "app/core/rc4_clip_story.py::only_faces_seen": (CONSUMER, None, "eyes_of, whose walk is dispatched (2026-12-20)"),
+    "app/core/rc4_clip_story.py::reaching_in": (CONSUMER, None, "eyes_of, whose walk is dispatched (2026-12-20)"),
+    "app/core/rc4_unseen_face.py::in_a_clip": (CONSUMER, None, "hidden, for a whole clip (2026-12-20)"),
+    W + "rc3_clip_generation.py::_needs_no_sheet": (CONSUMER, None, "who is in frame, for the clip's mode (2026-12-20)"),
+    W + "rc3_lipsync.py::_laid_sec": (CONSUMER, None, "voice_layer's line delivery (2026-12-20)"),
+    W + "rc4_voice_after.py::chain_mouths": (CONSUMER, None, "voice_layer's line delivery for every mouth (2026-12-20)"),
+    W + "rc3_clip_generation.py::_check_join": (CONSUMER, None, "names_for_shot for the join questions (2026-12-19); a "
+                                                               "failure is recorded and leaves the finished clip"),
     W + "rc3_lipsync.py::line_delivery": (CONSUMER, None, "condition_of and vocal_states; a failure gives no direction "
                                                           "(caught: P4-C reporting), never v1 state"),
     W + "rc3_lipsync.py::measure_lines": (CONSUMER, None, "line delivery"),
@@ -173,15 +252,33 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     W + "rc3_clip_generation.py::_chain_dependencies": (STRUCTURAL, None, "transition chains"),
     W + "rc3_clip_generation.py::_start_next": (STRUCTURAL, None, "transition chains"),
     W + "rc3_cut_generation.py::_jl_cuts": (STRUCTURAL, None, "transitions"),
+    W + "rc3_cut_generation.py::_seams": (STRUCTURAL, None, "transitions"),
+    C + "rc4_cut_joins.py::scene_dips": (STRUCTURAL, None, "transitions, a scene's place and time of day"),
+    C + "rc3_duration.py::glances": (STRUCTURAL, None, "transitions"),
+    C + "rc4_cut_joins.py::seams": (STRUCTURAL, None, "transitions"),
     W + "rc3_direction_generation.py::_timeline_state": (STRUCTURAL, None, "W1 timelines"),
     W + "rc3_direction_generation.py::_find_watchers": (STRUCTURAL, None, "W1 timelines: the dream watchers (CD-104)"),
     C + "rc3_derived.py::_skip": (STRUCTURAL, None, "W1: the scenes off the main timeline (P4-D-4a)"),
     C + "rc3_derived.py::ledger_args": (STRUCTURAL, None, "W1 skip, W2 by_entity, W3 locations (P4-D-4a)"),
     "app/services/rc3_derived_inputs.py::scene_world": (STRUCTURAL, None, "W1/W6 timelines (P4-D-4a)"),
     W + "rc3_frame_generation.py::_cards": (STRUCTURAL, None, "sheet descriptions"),
+    # Step 6 story audit (2026-12-19).
+    C + "rc4_clip_joins.py::_staged_scene": (STRUCTURAL, None, "a scene's zones and time of day"),
+    C + "rc4_clip_joins.py::going_on": (STRUCTURAL, None, "a scene's place and time of day"),
+    C + "rc4_story_music.py::_runs_on": (STRUCTURAL, None, "a scene's place and time of day, through going_on"),
+    C + "rc4_story_music.py::pieces": (STRUCTURAL, None, "a scene's place and time of day, through going_on"),
+    W + "rc3_music_generation.py::_from_the_story": (STRUCTURAL, None, "the same, for the track of the whole film"),
+    W + "rc3_music_generation.py::process_rc3_music": (STRUCTURAL, None, "music worker: _from_the_story"),
+    "app/workers/tasks.py::process_rc3_music_job": (STRUCTURAL, None, "task wrapper"),
     # --- staging's framing and acting (QFD-8): not state ---------------------------------------------------------
     C + "rc3_dialogue_record.py::_reactions": (ACTING, None, "reacts_to"),
     C + "rc3_dialogue_record.py::build": (ACTING, None, "in_frame and performances"),
+    C + "rc3_frame_prompt.py::as_drawn": (ACTING, None, "performances' start expression (2026-12-19)"),
+    C + "rc4_approved_acting.py::felt": (ACTING, None, "performances' expression names, in their order (2026-12-19)"),
+    C + "rc3_frame_prompt.py::feelings_of": (ACTING, None, "performances' expression names (2026-12-19)"),
+    C + "rc4_clip_joins.py::_in_frame": (ACTING, None, "in_frame (2026-12-19)"),
+    C + "rc4_clip_joins.py::questions": (ACTING, None, "in_frame (2026-12-19)"),
+    C + "rc4_clip_story.py::opening_doc": (ACTING, None, "in_frame of one shot on a loaded copy (2026-12-19)"),
     C + "rc3_sound_plan.py::_music": (ACTING, None, "performance arcs"),
     C + "rc3_vocal_plan.py::_side": (ACTING, None, "pan from in_frame"),
     C + "rc3_voice_performance.py::compile_line": (ACTING, None, "reacts_to"),
@@ -205,12 +302,64 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # Fact authority Slice 1 (rc4_fact_gate_enabled): the gate reads the shot spec and the hand-off facts through their
     # registered readers (shot_spec, handoff_facts), and CD-109's door checks through shot_facts; no walk of its own.
     C + "rc4_fact_gate.py::door_conflicts": (CONSUMER, None, "shot_facts and CD-109's before/after_storyboard"),
+    # Production overhaul 2026-12-18: the Story Reasoning review (rc3_story_reasoning_enabled, off) reads no scene graph
+    # state; only its StoryPack view matches the scan, by the StoryPack's own "events" key.
+    # its "events" are the StoryPack's story events, not a scene graph's state events
+    C + "rc4_story_reasoning_review.py::_story_pack_view": (OTHER, None, "the StoryPack's story events, read for the review"),
     "app/services/rc4_fact_gate.py::shot": (CONSUMER, None, "shot_spec and handoff_facts, dispatched; door_conflicts"),
+    # Shot contract (rc4_shot_contract_enabled, 2026-12-18): one shot's own words compared with each other, inside the
+    # gate. It reads the walked start through shot_facts and CD-109's door mapping, the staging through the scene
+    # graph's shot readers; no walk of its own, and nothing it reads is written back.
+    C + "rc4_fact_gate.py::check_shot": (CONSUMER, None, "the shot contract's findings, when its inputs are given"),
+    C + "rc4_shot_contract.py::read_inputs": (CONSUMER, None, "the scene graph's performances and names, shot_facts"),
+    C + "rc4_shot_contract.py::contract": (CONSUMER, None, "the shot's words, the staging and the walked start"),
+    C + "rc4_shot_contract.py::shot_findings": (CONSUMER, None, "_shot_findings, a failure is one note"),
+    C + "rc4_shot_contract.py::_shot_findings": (CONSUMER, None, "contract, then the four rules"),
+    C + "rc4_shot_contract.py::_people": (CONSUMER, None, "the spec's visible cast and the staged performances"),
+    C + "rc4_shot_contract.py::_walk_door_states": (CONSUMER, None, "shot_facts' doors through CD-109's mapping"),
+    C + "rc4_shot_contract.py::last_pass": (CONSUMER, None, "the scene graph's names, then prompt_findings"),
+    "app/services/rc4_cast_gate.py::shots": (CONSUMER, None, "_spec, per shot (G1a: the people-only check)"),
+    "app/services/rc4_cast_gate.py::prompt_sources": (CONSUMER, None, "_spec, per shot (which objects a picture is made of)"),
+    **{C + f"rc4_shot_agreement.py::{n}": (AGREEMENT, None, why) for n, why in {
+        "agreed": "walk, dispatched: who is there and how the door stands when each shot opens",
+        "findings": "walk, dispatched", "_in_a_hand": "walk, dispatched: what is ever in a hand",
+        "_door_at": "walk, dispatched: the scene walked again with the door opened",
+        "_frame_of": "in_frame, and the walked state it is given", "_opened": "the event that opens the door",
+        "_with_door": "that event, marked as done when the shot opens", "people_of": "names_for_shot, dispatched",
+        "loaded": "agreed", "summary": "agreed and findings",
+        "_looks_at_those_left": "in_frame, and the walked state it is given"}.items()},
+    C + "rc4_shot_agreement.py::_renamed": (AGREEMENT, None, "NAMES_ONLY: the names of things, in both entries"),
+    C + "rc4_card_needed.py::findings": (AGREEMENT, None, "walk, dispatched: who holds and wears what, who lies down"),
+    C + "rc4_unseen_face.py::hidden": (AGREEMENT, None, "names_for_shot, dispatched, and people_of"),
+    "app/services/rc4_shot_agreement.py::check": (CONSUMER, None, "the core's summary"),
+    "app/services/rc4_shot_agreement.py::after_direction": (CONSUMER, None, "check"),
+    "app/services/rc4_shot_agreement.py::before_approval": (CONSUMER, None, "check"),
+    C + "rc3_camera_side.py::with_stands": (CONSUMER, None, "shot_inputs, dispatched (which zone a door's side is)"),
+    "app/services/rc4_cast_gate.py::_spec": (CONSUMER, None, "shot_spec, dispatched (who staging has in the shot)"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
     "app/services/rc4_fact_gate.py::step6_shots": (CONSUMER, None, "shot, per shot of the storyboard (06's gate)"),
     "app/services/rc4_fact_gate.py::plan_shots": (CONSUMER, None, "facts_for_shot per shot, then plan_only (review H4: "
                                                   "every shot planned at 05's gate)"),
+    # Fix B (2026-12-17): the cameras the approved pictures do not serve, from the same plan 05's gate makes.
+    "app/services/rc4_fact_gate.py::view_needs": (CONSUMER, None, "_view_needs, in the gate's own context"),
+    "app/services/rc4_fact_gate.py::_view_needs": (CONSUMER, None, "facts_for_shot per shot, then plan_only"),
+    # The approved place record's own names for staging's zones, put on the loaded Direction; no state is decided.
+    "app/core/rc4_place_names.py::zone_names": (CONSUMER, None, "the graph's zones and its assets"),
+    "app/core/rc4_place_names.py::named": (CONSUMER, None, "zone_names"),
+    # Starting keyframes (2026-12-17): which shots may be drawn is the gate's own answer, read before any job exists.
+    "app/services/rc3_keyframe_start.py::fact_shots": (CONSUMER, None, "the service's storyboard_shots, _with_pictures"),
+    "app/services/rc3_keyframe_start.py::_with_pictures": (CONSUMER, None, "shot_spec (who staging leaves out)"),
+    "app/services/rc3_keyframe_start.py::refuse_held": (CONSUMER, None, "fact_shots, for a shot the storyboard held"),
+    "app/services/rc3_keyframe_start.py::_load": (CONSUMER, None, "fact_shots"),
+    "app/services/rc3_keyframe_start.py::readiness": (CONSUMER, None, "_load"),
+    "app/services/rc3_keyframe_start.py::start": (CONSUMER, None, "_load"),
+    "app/api/routes/rc3_frame_jobs.py::rc3_frames_readiness": (CONSUMER, None, "the service's readiness"),
+    "app/api/routes/rc3_frame_jobs.py::start_rc3_frames": (CONSUMER, None, "the service's start"),
+    "app/api/routes/rc3_frame_jobs.py::submit_rc3_frame_job": (CONSUMER, None, "refuse_held"),
+    W + "rc3_frame_generation.py::_start_next_frame": (CONSUMER, None, "refuse_held, for the next shot of the chain"),
+    W + "rc3_frame_generation.py::go_on_after_frame": (CONSUMER, None,
+                                                        "the chain after a frame stored by a run that ended (via _start_next_frame)"),
     "app/workers/handlers/rc3_clip_generation.py::_fact_gate": (CONSUMER, None, "the service's shot (the clip's gate)"),
     # World builder (section 3): the Step 3 editor's lists of the Direction's spots and doors, read through the scene
     # graph's own readers (_current_graph_with, _scene, _zones, _openings); nothing is planned or written.
@@ -263,6 +412,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    C + "rc3_staging.py::speaking_two_shots": (ORCHESTRATION, None, "2026-12-19: the staging reply's shot sizes and who speaks, "
+                                                            "before any state is computed from it"),
     C + "rc3_staging.py::_engine_shots": (ORCHESTRATION, None, "SC2C-R-M8: the shots whose event change the repair "
                                                                "verifier accepts on the engine's violations alone"),
     C + "rc3_staging.py::_ended_by_walk": (ORCHESTRATION, None, "D9: the fact parts the verified walk ended, from the "
@@ -333,6 +484,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                                               "(engine, via rc3_state_review) and W1 "
                                                                               "skip, read before 03; an unreadable "
                                                                               "stamp fails the job (P4-C-7c-4)"),
+    C + "rc3_place_names.py::_slots": (ORCHESTRATION, None, "the place plan: where a reply holds a zone or opening ID, "
+                                                            "read before the engine judges it (2026-12-19)"),
+    C + "rc3_place_names.py::adopt": (ORCHESTRATION, None, "the place plan: a repair's names put into the first reply, "
+                                                           "which the engine then evaluates (2026-12-19)"),
     C + "rc3_derived.py::staged_fields": (ORCHESTRATION, None, "derived fields, moved from _stage (P4-D-4a); a stamped "
                                                                "failure leaves the field out (P4-C-6)"),
     C + "rc3_derived.py::derive": (ORCHESTRATION, None, "every derived field from one set of inputs (P4-D-4a)"),
@@ -360,6 +515,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_source_checks.py::_texts": (OTHER, None, "the StoryPack's event texts (audit P2)"),
     C + "rc3_source_checks.py::_event_paragraphs": (OTHER, None, "the StoryPack's event citations (audit P2)"),
     C + "rc3_adaptation_rules.py::event_status": (OTHER, None, "the StoryPack's events and citations (F1-02)"),
+    "app/services/rc4_narrative/analysis.py::_known_refs": (OTHER, None, "the StoryPack's event IDs, to clean the "
+                                                                        "narrative plan's refs (Stream B)"),
     "app/prompts/rc3_staging.py::_with_ability_verbs": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_constrained": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_constrained_v4": (OTHER, None, "the reply schema's keys"),
@@ -371,6 +528,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/prompts/rc3_step3_planning.py::with_condition_refinements": (OTHER, None, "the reply schema's keys "
                                                                                    "(PV12-F2b)"),
     "app/services/rc3_background_bible.py::BibleStore": (OTHER, None, "a Bible store's entry"),
+    C + "rc4_shot_contract.py::stale_findings": (CONSUMER, None, "the walked start against the shot's words"),
 }
 OPAQUE = frozenset(k for k, (cls, _how, _why) in CLASSIFICATION.items() if cls == OTHER)
 
@@ -460,6 +618,16 @@ def test_planning_functions_read_state_through_the_dispatched_functions_only(fou
             assert e.sg & DISPATCHED <= {"walk", "initial_state"}, key
 
 
+def test_the_agreement_reads_state_through_the_dispatched_functions_only(found):
+    keys = [k for k, (c, _how, _why) in CLASSIFICATION.items() if c == AGREEMENT]
+    assert keys
+    for key in keys:
+        # NAMES_ONLY: it writes a thing's name in staging's entry and in the verified one alike, and reads no state
+        names_only = CLASSIFICATION[key][2].startswith("NAMES_ONLY") and found[key].sg == {"_scene"} and key.endswith("::_renamed")
+        assert not found[key].sg & V1_ONLY and (names_only or "entry" not in found[key].raw), key
+        assert found[key].sg & DISPATCHED <= {"walk", "names_for_shot"}, key
+
+
 def test_other_namespace_functions_touch_no_scene_graph(found):
     for key in OPAQUE:
         assert other_namespace(found[key]), key
@@ -501,6 +669,20 @@ class _Env:
         self.locations = {"S02_MEETING": "L_HOME", "S03_WARNING": "L_HOME"}
 
 
+def _told(e: _Env) -> dict:
+    """The same document with a shot's approved words, which the clip's story reads (2026-12-19)."""
+    shots = [{**x, "entry_state": "The yard is empty.", "acting": [{"actor_ref": HOST, "beat_id": "B", "instruction": "Waits."}]}
+             for x in e.direction["shots"]]
+    return {**e.doc, "direction": {**e.direction, "shots": shots}}
+
+
+def _watched(e: _Env) -> dict:
+    """The same, with somebody who acts in it only from where the camera stands (2026-12-20)."""
+    act = {"actor_ref": "C_WATCHER", "beat_id": "B", "instruction": "Only her right hand comes into the frame from the lower edge."}
+    doc = _told(e)
+    return {**doc, "direction": {**doc["direction"], "shots": [{**x, "acting": [act]} for x in doc["direction"]["shots"]]}}
+
+
 FACT = {"entryId": "e-1", "projectId": "p-1", "entityId": HOST, "name": HOST, "attribute": "condition",
         "value": "injured", "scope": "arc"}
 PROFILES = [{"abilityId": "AB_FLIGHT", "ownerKey": "host", "name": "flight", "status": "approved"}]
@@ -531,6 +713,68 @@ EXERCISERS = {
         lambda e: [vq.clip_checklist(e.doc, sid, HOST, timing=True, conditions=True, lasting=True, abilities=True)
                    for sid in e.shots],
     C + "rc3_visual_qa.py::cast_names": lambda e: [vq.cast_names(e.doc, sid) for sid in e.shots],
+    C + "rc4_clip_story.py::_props_held": lambda e: [rc4_clip_story._props_held(e.doc, sid) for sid in e.shots],
+    C + "rc4_clip_story.py::_unnamed": lambda e: [rc4_clip_story._unnamed(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::reaching": lambda e: [rc4_clip_story.reaching(_watched(e), sid, {"C_WATCHER": "Mina"}) for sid in e.shots],
+    C + "rc4_clip_story.py::block": lambda e: [rc4_clip_story.block(_watched(e), sid, {"C_WATCHER": "Mina"}, {"C_WATCHER": "Mina"}) for sid in e.shots],
+    C + "rc4_clip_story.py::later": lambda e: [rc4_clip_story.later(_told(e), sid, {HOST: "Host"}, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::put_away": lambda e: [rc4_clip_story.put_away(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::eyes_of": lambda e: [rc4_clip_story.eyes_of(_watched(e), sid, {"C_WATCHER": "Mina"}) for sid in e.shots],
+    C + "rc4_clip_story.py::_wears": lambda e: [rc4_clip_story._wears(_told(e), sid, HOST) for sid in e.shots],
+    C + "rc4_clip_story.py::brought_out": lambda e: [rc4_clip_story.brought_out(_told(e), sid, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::_there_before": lambda e: [rc4_clip_story._there_before(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::asked_as_approved":
+        lambda e: [rc4_clip_story.asked_as_approved([{"kind": "holding", "question": "?"}], _told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::facts_as_approved":
+        lambda e: [rc4_clip_story.facts_as_approved([{"shot_id": sid, "start_frame": {}}], _told(e), {HOST: "Host"}) for sid in e.shots],
+    C + "rc4_clip_story.py::_the_door":
+        lambda e: [rc4_clip_story._the_door({"openings": []}, _told(e), sid, "x", 1) for sid in e.shots],
+    C + "rc4_clip_story.py::doors_move": lambda e: [rc4_clip_story.doors_move(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::who_stops": lambda e: [rc4_clip_story.who_stops(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::stops_from_beyond": lambda e: [rc4_clip_story.stops_from_beyond(_told(e), sid, {}, {}) for sid in e.shots],
+    C + "rc4_clip_story.py::stopped_doors": lambda e: [rc4_clip_story.stopped_doors(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::beyond_a_door": lambda e: [rc4_clip_story.beyond_a_door(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::place_stays":
+        lambda e: [rc4_clip_story.place_stays(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_clip_story.py::door_facts":
+        lambda e: [rc4_clip_story.door_facts(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_door_in_picture.py::taking_part":
+        lambda e: [rc4_door_in_picture.taking_part(_told(e), sid, _PLANNED, _SEEN) for sid in e.shots],
+    C + "rc4_door_in_picture.py::keep_in_view":
+        lambda e: [rc4_door_in_picture.keep_in_view(_PLANNED, _told(e), sid, _SEEN, lambda ids: _SEEN) for sid in e.shots],
+    C + "rc4_door_in_picture.py::door_hand":
+        lambda e: [rc4_door_in_picture.door_hand(_PLANNED, _told(e), sid, _SEEN, []) for sid in e.shots],
+    C + "rc4_end_picture.py::needed":
+        lambda e: [rc4_end_picture.needed({**_told(e), "direction": {**e.direction, "shots": [
+            {**s, "exit_state": "The yard is full."} for s in e.direction["shots"]]}}, sid, {"people": [], "items": []}) for sid in e.shots],
+    C + "rc4_clip_story.py::taken_out_in": lambda e: [rc4_clip_story.taken_out_in(_told(e), sid, "x") for sid in e.shots],
+    C + "rc3_frame_prompt.py::now_is": lambda e: [rc3_frame_prompt.now_is(e.doc, sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::_names": lambda e: [rc4_approved_acting._names(_told(e), sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::as_approved":
+        lambda e: [rc4_approved_acting.as_approved("Host: jaw set.", _told(e), sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::questions": lambda e: [rc4_approved_acting.questions([], _told(e), sid) for sid in e.shots],
+    C + "rc4_approved_acting.py::opening_words": lambda e: [rc4_approved_acting.opening_words(_told(e), sid) for sid in e.shots],
+    C + "rc4_clip_story.py::names_of_items": lambda e: [rc4_clip_story.names_of_items(_told(e), sid) for sid in e.shots],
+    C + "rc4_end_picture.py::must_be":
+        lambda e: [rc4_end_picture.must_be(_told(e), sid, [f"Door: {rc4_clip_story.NEVER_SHUT}."]) for sid in e.shots],
+    C + "rc4_end_picture.py::questions":
+        lambda e: [rc4_end_picture.questions(_told(e), sid, {"people": [], "items": []}, {}, [f"Door: {rc4_clip_story.NEVER_SHUT}"]) for sid in e.shots],
+    C + "rc4_end_picture.py::prompt":
+        lambda e: [rc4_end_picture.prompt(_told(e), sid, names={}, said={}, found={"people": [], "items": []}, beyond={},
+                                          doors=[f"Door: {rc4_clip_story.NEVER_SHUT}."], look=None) for sid in e.shots],
+    C + "rc3_duration.py::something_happens": lambda e: [rc3_duration.something_happens(e.doc, sid) for sid in e.shots],
+    C + "rc4_object_look.py::sheet_of": lambda e: [rc4_object_look.sheet_of(_told(e), sid, "x", {}) for sid in e.shots],
+    C + "rc4_object_look.py::shown_in": lambda e: [rc4_object_look.shown_in(_told(e), "none", "x")],
+    C + "rc4_clip_story.py::staging":
+        lambda e: [rc4_clip_story.staging("STAGING:", _told(e), sid, {"people": [], "items": []}) for sid in e.shots],
+    C + "rc4_clip_story.py::door_facts":
+        lambda e: [rc4_clip_story.door_facts(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_clip_review_words.py::block":
+        lambda e: [rc4_clip_review_words.block(_told(e), sid, {"rooms": [], "openings": []}, {"room": "R"}) for sid in e.shots],
+    C + "rc4_clip_review_words.py::pull_lines":
+        lambda e: [rc4_clip_review_words.pull_lines(_told(e), sid, {"rooms": [], "openings": []}, []) for sid in e.shots],
+    C + "rc4_clip_review_words.py::held_lines":
+        lambda e: [rc4_clip_review_words.held_lines(_told(e), sid, [], 4.0) for sid in e.shots],
     C + "rc3_vocal_plan.py::vocal_cues": lambda e: [rc3_vocal_plan.vocal_cues(g) for g in (e.s02, e.s03)],
     C + "rc3_vocal_plan.py::space": lambda e: [rc3_vocal_plan.space(e.doc, sid, HOST) for sid in e.shots],
     C + "rc3_vocal_state.py::vocal_states": lambda e: [rc3_vocal_state.vocal_states(e.doc, sid, HOST) for sid in e.shots],
@@ -565,6 +809,48 @@ EXPECTED = {
     C + "rc3_visual_qa.py::keyframe_checklist": {"keyframe_checklist"},
     C + "rc3_visual_qa.py::clip_checklist": {"clip_checklist"},
     C + "rc3_visual_qa.py::cast_names": {"names_for_shot"},
+    C + "rc4_clip_story.py::_props_held": {"walk"},
+    C + "rc4_clip_story.py::_unnamed": {"walk"},
+    C + "rc4_clip_story.py::asked_as_approved": {"walk"},
+    C + "rc4_clip_story.py::facts_as_approved": {"walk"},
+    C + "rc4_clip_story.py::later": {"walk"},
+    C + "rc4_clip_story.py::put_away": {"walk"},
+    C + "rc4_clip_story.py::brought_out": {"walk"},
+    C + "rc4_clip_story.py::_there_before": {"walk"},
+    C + "rc4_clip_story.py::_wears": {"walk"},
+    C + "rc4_clip_story.py::eyes_of": {"walk"},
+    C + "rc4_clip_story.py::reaching": {"walk"},
+    C + "rc4_clip_story.py::block": {"walk"},
+    C + "rc4_clip_story.py::staging": {"walk"},
+    C + "rc4_clip_story.py::door_facts": {"walk"},
+    C + "rc4_clip_review_words.py::block": {"walk"},
+    C + "rc4_clip_review_words.py::pull_lines": {"walk"},
+    C + "rc4_clip_review_words.py::held_lines": {"walk"},
+    C + "rc4_clip_story.py::doors_move": {"walk"},
+    C + "rc4_clip_story.py::stopped_doors": {"walk"},
+    C + "rc4_clip_story.py::who_stops": {"walk"},
+    C + "rc4_clip_story.py::stops_from_beyond": {"walk"},
+    C + "rc4_clip_story.py::beyond_a_door": {"walk"},
+    C + "rc4_clip_story.py::place_stays": {"walk"},
+    C + "rc4_clip_story.py::door_facts": {"walk"},
+    C + "rc4_door_in_picture.py::taking_part": {"walk"},
+    C + "rc4_door_in_picture.py::keep_in_view": {"walk"},
+    C + "rc4_door_in_picture.py::door_hand": {"walk"},
+    C + "rc4_end_picture.py::needed": {"walk"},
+    C + "rc4_clip_story.py::taken_out_in": {"walk"},
+    C + "rc3_frame_prompt.py::now_is": {"walk"},
+    C + "rc4_approved_acting.py::_names": {"names_for_shot"},
+    C + "rc4_approved_acting.py::as_approved": {"names_for_shot"},
+    C + "rc4_approved_acting.py::questions": {"names_for_shot"},
+    C + "rc4_approved_acting.py::opening_words": {"walk"},
+    C + "rc4_clip_story.py::names_of_items": {"walk"},
+    C + "rc4_end_picture.py::prompt": {"walk"},
+    C + "rc4_end_picture.py::questions": {"walk"},
+    C + "rc4_end_picture.py::must_be": {"walk"},
+    C + "rc3_duration.py::something_happens": {"walk"},
+    C + "rc4_object_look.py::sheet_of": {"walk", "names_for_shot"},
+    C + "rc4_object_look.py::shown_in": {"walk"},
+    C + "rc4_clip_story.py::_the_door": {"walk"},
     C + "rc3_vocal_plan.py::vocal_cues": {"audio_events"},
     C + "rc3_vocal_plan.py::space": {"walk"},
     C + "rc3_vocal_state.py::vocal_states": {"vocal_events"},

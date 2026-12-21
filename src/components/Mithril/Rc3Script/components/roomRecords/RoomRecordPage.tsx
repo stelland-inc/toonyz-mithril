@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
+import { Disclosure } from '@/features/studio/Workspace';
 import { NativeSelect } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate } from '@/lib/i18n';
@@ -34,7 +35,7 @@ export function RoomRecordPage({ projectId, runId = null }: { projectId: string;
   const { t } = useLanguage();
   const rooms = useRoomRecords(projectId);
   const [open, setOpen] = useState(false);
-  if (rooms.status === 'loading' || rooms.status === 'off') return null;
+  if (rooms.status === 'loading' || rooms.status === 'off' || rooms.status === 'forbidden') return null;
   if (rooms.status === 'error' || !rooms.list) {
     return (
       <div
@@ -179,7 +180,6 @@ function RoomRecordContent({ rooms, page, projectId, runId }: { rooms: RoomRecor
   const busy = rooms.busy !== null;
   return (
     <>
-      <RoomPlan page={page} />
       {page.questions.map((question) => (
         <CountQuestion
           // A fresh reading starts the ticks again.
@@ -203,7 +203,12 @@ function RoomRecordContent({ rooms, page, projectId, runId }: { rooms: RoomRecor
           </ul>
         </section>
       )}
+      {/* Owner, 18 Dec 2026: no room layout to draw any more; a place says which places it opens onto instead. A room
+          whose record already holds a layout keeps it here, folded: its approval still asks about it. */}
       {page.pack && (
+        <Disclosure title={t('rc4_room_old_layout')} variant="inline" bodyClassName="space-y-3">
+        <p className="text-ink-muted">{t('rc4_room_old_layout_hint')}</p>
+        <RoomPlan page={page} />
         <WorldBuilder
           projectId={projectId}
           runId={runId}
@@ -226,25 +231,26 @@ function RoomRecordContent({ rooms, page, projectId, runId }: { rooms: RoomRecor
             />
           }
         />
-      )}
-      {page.available?.approve && (
-        <PackEditor
-          projectId={projectId}
-          page={page}
-          records={rooms.list?.records ?? []}
-          busy={busy}
-          onStart={(joinRoomKey) => void rooms.startPack(joinRoomKey)}
-          onSet={(kind, value) => void rooms.setPack(kind, value)}
-        />
-      )}
-      {page.available?.approve && (
-        <PackImportPanel
-          projectId={projectId}
-          roomKey={page.roomKey}
-          records={rooms.list?.records ?? []}
-          busy={busy}
-          onImport={(placeKey, worldRoomId, linked, create) => void rooms.importPack(placeKey, worldRoomId, linked, create)}
-        />
+        {page.available?.approve && (
+          <PackEditor
+            projectId={projectId}
+            page={page}
+            records={rooms.list?.records ?? []}
+            busy={busy}
+            onStart={(joinRoomKey) => void rooms.startPack(joinRoomKey)}
+            onSet={(kind, value) => void rooms.setPack(kind, value)}
+          />
+        )}
+        {page.available?.approve && (
+          <PackImportPanel
+            projectId={projectId}
+            roomKey={page.roomKey}
+            records={rooms.list?.records ?? []}
+            busy={busy}
+            onImport={(placeKey, worldRoomId, linked, create) => void rooms.importPack(placeKey, worldRoomId, linked, create)}
+          />
+        )}
+        </Disclosure>
       )}
       {page.constraints.length > 0 && (
         <section className="space-y-1" data-testid="room-constraints">

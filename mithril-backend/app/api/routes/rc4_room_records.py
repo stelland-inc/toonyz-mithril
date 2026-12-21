@@ -39,6 +39,7 @@ from app.core import rc3_request_record as request_record
 from app.core import rc3_step3_approvers as guard
 from app.core import rc4_place_pack as place_pack
 from app.core import rc4_room_page as room_page
+from app.core.rc3_step3_access import EVERY_PROJECT
 from app.services import rc3_bible_room_store as store_module
 
 router = APIRouter(prefix="/rc4-room-records")
@@ -58,17 +59,19 @@ def get_store() -> store_module.RoomRecordStore:
     return store_module.RoomRecordStore(get_db())
 
 
-def opted_in_projects() -> frozenset[str]:
+def opted_in_projects(project_id: str | None = None) -> frozenset[str]:
     """Question C: the server's opt-in list (``rc4_room_records_projects``), each ID trimmed. A malformed ID and the
     frozen evidence project are never on it. The store's import is handed this set (review B-3), never one a route
-    makes up."""
-    listed = (p.strip() for p in str(get_settings().rc4_room_records_projects).split(","))
+    makes up. A list open to every project (``*``) holds the ``project_id`` asked about."""
+    listed = [p.strip() for p in str(get_settings().rc4_room_records_projects).split(",")]
+    listed += [project_id] if EVERY_PROJECT in listed and project_id else []
     return frozenset(p for p in listed if _PROJECT_ID.fullmatch(p) and p not in store_module.FROZEN)
 
 
 def opted_in(project_id: str) -> bool:
-    """Question C: only a project on the server's opt-in list, and never the frozen evidence project."""
-    return isinstance(project_id, str) and project_id in opted_in_projects()
+    """Question C: only a project on the server's opt-in list (or any, when the list is ``*``), and never the frozen
+    evidence project."""
+    return isinstance(project_id, str) and project_id in opted_in_projects(project_id)
 
 
 def _forbidden() -> HTTPException:
@@ -598,7 +601,7 @@ async def import_room(body: ImportRoom, user: AuthenticatedUser) -> dict:
     store = get_store()
     at = _now()
     try:
-        plan = await store.plan_import(root, body.envId, body.roomId, at=at, opted_in=opted_in_projects())
+        plan = await store.plan_import(root, body.envId, body.roomId, at=at, opted_in=opted_in_projects(body.projectId))
         result = await store.submit(root, plan["roomKey"], "create", by=room_import.IMPORTER, at=at,
                                     request_id=body.requestId, requested_by=asker,
                                     args={"ops": plan["ops"], "reason": f"brought in from room {body.roomId}"},

@@ -36,7 +36,8 @@ Behind a default-off gate (`RC3_REVIEW_OVERRIDE_ENABLED` / `NEXT_PUBLIC_RC3_REVI
    check errors**. Check errors are never overridable. It then sets `status: "ready"` and records `reviewOverride`:
    who, when, the reason, and the issues accepted.
 3. Every downstream gate works unchanged, because the status is `ready`. A continued storyboard queues its frames
-   exactly as one that landed `ready` (shared `queue_storyboard_frames`).
+   exactly as one that landed `ready` (shared `queue_storyboard_frames`). (Superseded 2026-12-17: neither queues any
+   frame; a person starts the keyframes, see `app/services/rc3_keyframe_start.py`.)
 4. The stage shows the recorded decision ("Continued past review by … : …").
 
 With the gate off, nothing changes: #982's rerun path stays the only path.

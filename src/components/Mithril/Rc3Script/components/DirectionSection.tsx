@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BookOpenText, CheckCircle, Clapperboard, Cpu, ExternalLink, Loader2, Map as MapIcon, PencilLine, Play, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import { NativeSelect, cn } from "@/ui";
-import { Disclosure, StatusDot } from "@/features/studio/Workspace";
+import { Disclosure, FollowColumn, StatusDot } from "@/features/studio/Workspace";
 import { entityLabels, spellId, storyLabels } from "../utils/entityLabels";
 import { sceneLabel } from "../utils/shotLabels";
 import { variantWord } from "./variantWord";
@@ -31,6 +31,8 @@ import {
   subscribeToRc3Directions,
   subscribeToRc3Storyboards,
 } from "../../services/firestore/rc3Runs";
+import type { ReadState } from "../../services/firestore/liveList";
+import { ReadStateBox } from "./ReadStateBox";
 import { ApproveAnyway } from "./ApproveAnyway";
 import type { Rc3Direction, Rc3Run, Rc3Storyboard } from "../../services/firestore/types";
 import { useEditorDraft } from "../hooks/useEditorDraft";
@@ -40,9 +42,12 @@ import { useStage } from "../hooks/useStage";
 import { DirectionEditErrors, DirectionEditLog } from "./DirectionShotEditor";
 import { ApproveButton, DirectionReview, IdList, ReadinessCard, STATUS_TONES, readinessTitle, reviewFindings } from "./DirectionReviewRail";
 import { NavigatorLegend, ShotNavigator } from "./ShotNavigator";
+import { ShotTimePanel, StoryFlowPanel } from "./StoryFlowPanel";
 import { ShotView, shotBeats } from "./ShotView";
 import { StageBoard, stageShotAlerts } from "./StageBoard";
 import { useRc3AutoStart } from "../hooks/useRc3AutoStart";
+import { requestFix } from "@/lib/nav/fixTarget";
+import { useFixReveal } from "@/lib/nav/useFixReveal";
 import { rc3ApproveLabel, rc3HasCurrentStoryboard, rc3AutoStartErrorText } from "../utils/autoStart";
 import { useRc3DirectionOrchestrator, type Rc3DirectionJobUpdate } from "../hooks/useRc3DirectionOrchestrator";
 import { STEP3_NOT_READY, parseStep3Gate, step3OverrideIds, step3RefusalText, type Rc3Step3Gate } from "../utils/step3Gate";
@@ -52,14 +57,17 @@ import { rc3CallUrl } from "../utils/brief";
 import { StoryboardSection } from "./StoryboardSection";
 import { approvalLabels, docVersions } from "../utils/revision";
 import { beatTextById, isRc3DirectionEditable, sheetChangeLabel, sheetDisplayNames } from "../utils/direction";
+import { pageDateTime } from "../utils/pageDate";
 import { useRc3Config } from "@/lib/rc3/useRc3Config";
+import { jobFailureText, saidNotNow } from "@/lib/credits/refusal";
+import { Rc3Progress } from "./Rc3Progress";
 
 /** How many direction versions have a button of their own. */
 const SHOWN_VERSIONS = 3;
 
 function approvedAtLabel(direction: Rc3Direction): string {
   const at = direction.approval?.approvedAt;
-  return at && typeof at.toDate === "function" ? at.toDate().toLocaleString() : "";
+  return at && typeof at.toDate === "function" ? pageDateTime(at.toDate()) : "";
 }
 
 /** #1104: the approved and current version numbers of a direction; each null when the log can't back it. */
@@ -97,7 +105,7 @@ interface ViewTab {
 }
 
 /** The workspace's views, as tabs: arrow keys move between them, and the tab row scrolls sideways on a narrow screen. */
-function ViewTabs({ tabs, value, onChange, children }: { tabs: ViewTab[]; value: View; onChange: (view: View) => void; children?: ReactNode }) {
+function ViewTabs({ tabs, value, onChange, children, className }: { className?: string; tabs: ViewTab[]; value: View; onChange: (view: View) => void; children?: ReactNode }) {
   const { t } = useLanguage();
   const row = useRef<HTMLDivElement>(null);
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -111,7 +119,7 @@ function ViewTabs({ tabs, value, onChange, children }: { tabs: ViewTab[]; value:
     next.click();
   };
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
+    <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line", className)}>
       <div ref={row} role="tablist" aria-label={t("rc3_views")} onKeyDown={move} className="-mb-px flex min-w-0 gap-1 overflow-x-auto">
         {tabs.map((tab) => {
           const active = tab.id === value;
@@ -173,7 +181,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
   const [openShotId, setOpenShotId] = useState<string | null>(null);
   const [view, setView] = useState<View>("shots");
   const top = useRef<HTMLDivElement>(null);
-  const { start: startAuto, error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
+  const { error: autoError, clearError: clearAutoError } = useRc3AutoStart({ projectId });
 
   useEffect(() => {
     setStoryboards([]);
@@ -223,10 +231,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     setApproveErrorCodes([]);
     clearAutoError();
     try {
-      const saved = reason ? await onApprove(direction, reason) : await onApprove(direction);
+      if (reason) await onApprove(direction, reason);
+      else await onApprove(direction);
       setNeedsReason(false);
-      // The approval is saved; starting the storyboard is best effort and never undoes it (#1023 R2, R7).
-      if (saved !== false) await startAuto("storyboard", { runId: run.id, directionId: direction.id });
+      // Handoff §4.9: approving only saves the decision; the storyboard starts from its own step.
     } catch (error) {
       console.error("Failed to approve RC3 direction:", error);
       if (error instanceof Rc3ApprovalError) {
@@ -311,6 +319,10 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
     ...(hasStory ? [{ id: "story" as const, label: t("rc3_view_story"), icon: BookOpenText }] : []),
     { id: "review", label: t("rc3_view_review"), icon: ShieldCheck, count: counts.blocker + counts.override + counts.warning, narrowOnly: true },
   ];
+  useFixReveal((id) => {
+    // Beside the shots from 1280 px; a view of its own on smaller screens.
+    if (id === "direction-approve") setView((now) => (window.innerWidth >= 1280 ? now : "review"));
+  });
   const shown: View = tabs.some((tab) => tab.id === view) ? view : "shots";
   // The review has its own column from 1280 px; below that it is a view, and the shots give way to it.
   const panel = (id: View, className?: string) => ({
@@ -327,7 +339,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
       {/* E-04c (E04B-D3): started past the character approval check; only while its switch is on. */}
       <Step3DirectionMark step3Gate={direction.step3Gate} nameOf={nameOf} />
       {direction.direction && (
-        <ViewTabs tabs={tabs} value={shown} onChange={setView}>
+        // One view is no choice: the row then shows only where the review is the second one.
+        <ViewTabs className={tabs.length <= 2 ? "xl:hidden" : undefined} tabs={tabs} value={shown} onChange={setView}>
           <p className="hidden pb-1 text-sm text-ink-muted sm:block xl:hidden" data-testid="direction-readiness-line">
             {t(readinessTitle(state))}
           </p>
@@ -356,8 +369,13 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               the list slid down over the review results and the approval button.
             */}
             <div className={cn("grid min-w-0 items-start gap-5", direction.direction && "lg:grid-cols-[16rem_minmax(0,1fr)]")} data-testid="direction-shots-area">
-              {direction.direction && <ShotNavigator direction={direction} activeShotId={activeShotId} onOpen={setOpenShotId} alerts={alerts} touched={touched} />}
-              <div className="min-w-0 space-y-4">
+              {direction.direction && (
+                <FollowColumn>
+                  <ShotNavigator direction={direction} activeShotId={activeShotId} onOpen={setOpenShotId} alerts={alerts} touched={touched} />
+                </FollowColumn>
+              )}
+              {/* Whichever column is shorter follows the reading, so no side of the page goes empty. */}
+              <FollowColumn className="space-y-4">
                 {direction.direction ? (
                   <>
                     <NavigatorLegend direction={direction} touched={touched} hasAlerts={hasAlerts} />
@@ -395,13 +413,17 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
                 ) : (
                   <div className="flex min-h-[16rem] items-center justify-center rounded-2xl border border-dashed border-line-strong bg-white/[0.015]">
                     {direction.status === "running" ? (
-                      <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong motion-reduce:animate-none" />
+                      <div role="status" className="flex flex-col items-center gap-3 text-center">
+                        <Loader2 aria-hidden className="size-8 animate-spin text-brand-strong motion-reduce:animate-none" />
+                        <Rc3Progress progress={direction.progress} busy testId="direction-progress" />
+                        <p className="text-xs text-ink-subtle">{t("rc3_wait_can_leave")}</p>
+                      </div>
                     ) : (
                       <Clapperboard aria-hidden className="size-8 text-ink-subtle" />
                     )}
                   </div>
                 )}
-              </div>
+              </FollowColumn>
             </div>
           </div>
 
@@ -430,7 +452,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
         </div>
 
         {/* Approval first, then what to look at, then the record. */}
-        <aside className={cn("min-w-0 space-y-5", direction.direction && shown !== "review" && "hidden xl:block")} aria-label={t("rc3_ws_checks")}>
+        <FollowColumn from="xl" data-fix-id="direction-approve" role="complementary" className={cn("space-y-5", direction.direction && shown !== "review" && "hidden xl:block")} aria-label={t("rc3_ws_checks")}>
           {direction.direction && (
             <ReadinessCard state={state} counts={counts}>
               {versionLabels.current !== null && (
@@ -510,6 +532,8 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
           )}
 
           <DirectionReview {...context} projectId={projectId} run={run} findings={findings} />
+          <StoryFlowPanel direction={direction} onOpenShot={openShot} />
+          <ShotTimePanel direction={direction} />
 
           {direction.direction && ((editable && direction.edited) || (direction.edits?.length ?? 0) > 0) && (
             <Disclosure title={t("rc3_direction_edits_title")} icon={PencilLine} defaultOpen className="rounded-2xl" bodyClassName="space-y-3 p-4 sm:p-5">
@@ -583,7 +607,7 @@ function DirectionDetail({ projectId, direction, run, approver, onApprove, sheet
               </ul>
             </Disclosure>
           )}
-        </aside>
+        </FollowColumn>
       </div>
 
       {nested && approved && current && <StoryboardSection projectId={projectId} run={run} direction={direction} approver={approver} />}
@@ -613,6 +637,8 @@ interface DirectionSectionProps {
 export function DirectionSection({ projectId, run, approver, nested = true, onGoToSheets, header }: DirectionSectionProps) {
   const { t } = useLanguage();
   const [directions, setDirections] = useState<Rc3Direction[]>([]);
+  // Whether `directions` is the answer: before it, an empty list is not "none", and planning again could pay twice.
+  const [readState, setReadState] = useState<ReadState>("loading");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -629,13 +655,22 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
 
   useEffect(() => {
     setDirections([]);
+    setReadState("loading");
     setSelectedId(null);
-    return subscribeToRc3Directions(projectId, run.id, setDirections);
+    return subscribeToRc3Directions(
+      projectId,
+      run.id,
+      (read, answered) => {
+        setDirections(read);
+        if (answered !== false) setReadState("ready");
+      },
+      () => setReadState("error")
+    );
   }, [projectId, run.id]);
 
   const handleJobUpdate = useCallback((update: Rc3DirectionJobUpdate) => {
     if (update.status === "failed" || update.status === "cancelled") {
-      setJobError(update.error ?? update.status);
+      setJobError(jobFailureText(update.error ?? update.status));
     }
   }, []);
 
@@ -656,14 +691,14 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
 
   // What an automatic start would wait for (#1025 R7): shown while no direction is on this script.
   const sheetsNeeded = useMemo(() => {
-    if (!sheetDocs.loaded || directions.some((direction) => isRc3DirectionCurrent(direction, run))) return null;
+    if (readState !== "ready" || !sheetDocs.loaded || directions.some((direction) => isRc3DirectionCurrent(direction, run))) return null;
     // IA: an item the script names as an actor is not a missing character.
     const itemIds = Object.values(run.sourceItemRefs ?? {}).flat();
     const missing = rc3MissingSheets(run.script, sheetDocs.props, sheetDocs.backgrounds, itemIds);
     if (missing.characters.length === 0 && missing.locations.length === 0) return null;
     const unlinked = rc3UnlinkedBackgrounds(sheetDocs.backgrounds).map((bg) => bg.name || bg.id);
     return { ...missing, unlinked };
-  }, [sheetDocs, directions, run]);
+  }, [readState, sheetDocs, directions, run]);
 
   // The story's own name for a missing character or place; an id it does not know stays as it is.
   const names = useMemo(() => storyLabels(run.storyPack, (token) => variantWord(t, token)), [run.storyPack, t]);
@@ -673,7 +708,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
 
   const selected = directions.find((direction) => direction.id === selectedId) ?? directions[0] ?? null;
   const running = selected?.status === "running";
-  const canRun = !submitting && !directions.some((direction) => direction.status === "running");
+  const canRun = readState === "ready" && !submitting && !directions.some((direction) => direction.status === "running");
 
   const handleRun = async (reason?: string) => {
     const stopped = step3Stop;
@@ -691,7 +726,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
       }
       // A start with a reason that was refused keeps the list on screen, with the reason why.
       if (!(reason && stopped)) setStep3Stop(null);
-      setSubmitError(step3RefusalText(response.code, t) ?? response.error ?? "");
+      setSubmitError(saidNotNow(response.error) ? null : step3RefusalText(response.code, t) ?? response.error ?? "");
       return;
     }
     setStep3Stop(null);
@@ -786,7 +821,7 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           {t("rc3_direction_cancel")}
         </Button>
       )}
-      <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" onClick={() => handleRun()} disabled={!canRun}>
+      <Button variant={directions.length === 0 ? "default" : "outline"} className="gap-2" data-fix-id="direction-run" onClick={() => handleRun()} disabled={!canRun}>
         {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
         {submitting ? t("rc3_direction_running") : t("rc3_direction_run")}
       </Button>
@@ -815,6 +850,22 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
           <IdList title={t("rc3_direction_missing_characters")} ids={sheetsNeeded.characters} nameOf={storyName} />
           <IdList title={t("rc3_direction_missing_locations")} ids={sheetsNeeded.locations} nameOf={storyName} />
           <IdList title={t("rc3_direction_link_backgrounds")} ids={sheetsNeeded.unlinked} />
+          {/* Handoff §4.4: each missing sheet opens its own card in Characters & Places. */}
+          {[...sheetsNeeded.characters, ...sheetsNeeded.locations].length > 0 && (
+            <ul className="flex flex-wrap gap-2" data-testid="direction-sheets-fix">
+              {[...sheetsNeeded.characters, ...sheetsNeeded.locations].map((id) => (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() => requestFix({ stage: 41, id: `sheet:${id}` })}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-status-draft/40 bg-status-draft/10 px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-status-draft hover:bg-status-draft/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong/60"
+                  >
+                    {interpolate(t("fix_open_named"), { name: storyName(id) })}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {onGoToSheets && (
             <Button variant="outline" className="h-auto px-3 py-1 text-sm" onClick={onGoToSheets}>
               {t("rc3_direction_go_to_sheets")}
@@ -823,13 +874,16 @@ export function DirectionSection({ projectId, run, approver, nested = true, onGo
         </section>
       )}
 
+      {(directions.length === 0 || readState === "error") && <ReadStateBox state={readState} loadingKey="rc3_direction_loading" />}
       {directions.length === 0 ? (
-        <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
-          <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
-            <Clapperboard />
-          </span>
-          <p className="max-w-sm text-sm text-ink-muted">{t("rc3_direction_none")}</p>
-        </div>
+        readState === "ready" && (
+          <div className="flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center">
+            <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand/15 text-brand-strong [&_svg]:size-5">
+              <Clapperboard />
+            </span>
+            <p className="max-w-sm text-sm text-ink-muted">{t("rc3_direction_none")}</p>
+          </div>
+        )
       ) : (
         selected && (
           <DirectionDetail

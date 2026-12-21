@@ -145,7 +145,11 @@ async def _regen_one(ref_bytes: bytes, light: str, identity: str, api_key: str) 
         aspect_ratio=FIGURE_ASPECT,
         stage="lighting_panel_fix",
     )
-    data = await asyncio.wait_for(gemini_image_provider.generate_image(request, api_key), timeout=_REGEN_TIMEOUT)
+    # 12-17: task character_sheet_image (``app.core.model_routing``); no caller in the app today.
+    from app.providers.image.openai import draw_provider
+
+    drawer = draw_provider(gemini_image_provider, task="character_sheet_image")
+    data = await asyncio.wait_for(drawer.generate_image(request, api_key), timeout=_REGEN_TIMEOUT)
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 

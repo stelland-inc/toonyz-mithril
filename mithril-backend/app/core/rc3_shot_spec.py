@@ -112,6 +112,7 @@ def build(
         "shotId": shot_id,
         "framing": {
             "size": camera.get("size"), "angle": camera.get("angle"), "move": camera.get("move"),
+            **({"detail": True} if camera.get("detail") is True else {}),  # ``rc4_shot_agreement.DETAIL``, never stored
             "toward": (characters.get(toward) or {}).get("name") or toward,
         },
         "visibleCast": cast,

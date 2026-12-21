@@ -17,6 +17,9 @@ from app.api.rc3_access import (
     require_project_decider,
     require_series_of_project_access,
 )
+from app.api.rc3_spend import enforce_spend
+from app.config import get_settings
+from app.core import rc4_first_viewer as viewer_core
 from app.models.job import (
     JobError,
     JobSubmitResponse,
@@ -24,10 +27,11 @@ from app.models.job import (
     Rc3CutAcceptRequest,
     Rc3CutJobStatusResponse,
     Rc3CutJobSubmitRequest,
+    Rc3TimelineSaveRequest,
 )
-from app.services import rc4_step3_staleness
+from app.services import rc4_first_viewer, rc4_step3_staleness
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service, get_rc3_run_service
-from app.workers.tasks import process_rc3_cut_job
+from app.workers.tasks import process_rc3_cut_job, process_rc4_first_viewer
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +153,31 @@ async def cancel_rc3_cut_job(
     }
 
 
+@router.put("/timeline")
+async def save_rc3_timeline(request: Rc3TimelineSaveRequest, user: AuthenticatedUser) -> dict:
+    """Save the PD's Step 7 timeline and/or caption choice on its video plan (free: nothing is drawn, rendered or spoken).
+
+    The export reads the clips the page sends, so this only keeps the edit across a reload. It replaces the whole
+    ``timelineEdit`` field and nothing else on the plan.
+    """
+    await require_project_access(request.project_id, user)
+    await require_series_of_project_access(request.project_id, user)
+    runs = get_rc3_run_service()
+    ids = (request.project_id, request.run_id, request.direction_id, request.storyboard_id, request.plan_id)
+    if await runs.get_video_plan(*ids) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "plan_not_found", "message": "This video plan no longer exists. Reload the page."},
+        )
+    fields: dict = {}
+    if request.timeline_edit is not None:
+        fields["timelineEdit"] = request.timeline_edit.model_dump(mode="json", exclude_none=True)
+    if request.captions_enabled is not None:
+        fields["captionsEnabled"] = request.captions_enabled
+    await runs.update_video_plan(*ids, fields)
+    return {"saved": True}
+
+
 @router.post("/{job_id}/accept")
 async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: AuthenticatedUser) -> dict:
     """Audit P0.4: make a cut the export check blocked the project's final video, with a reason.
@@ -191,3 +220,28 @@ async def accept_rc3_cut(job_id: str, request: Rc3CutAcceptRequest, user: Authen
     logger.info(f"[RC3-CUT-API] {job_id} accepted by {user.uid} despite {override['codes']}")
     return {"job_id": job_id, "accepted": True, "override": override}
 
+
+@router.post("/{job_id}/first-viewer")
+async def start_first_viewer(job_id: str, user: AuthenticatedUser) -> dict:
+    """Have a finished cut watched by someone who does not know the story, and compare what they understood with the
+    approved one. Paid: the page asked for a yes to the cost before it sent this. Nothing is made again."""
+    if not get_settings().rc4_first_viewer_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    job = await _get_project_job(job_id)
+    await require_project_access(job.project_id, user)
+    await require_series_of_project_access(job.project_id, user)
+    runs = get_rc3_run_service()
+    ids = rc4_first_viewer.ids_of(job)
+    try:
+        read = await rc4_first_viewer.read_for(runs, job)  # what cannot be watched is refused before anything is paid
+        await enforce_spend(user.uid, viewer_core.SPEND, {"duration_sec": read["length"]})
+        look = await rc4_first_viewer.begin(runs, ids, user.uid)
+    except rc4_first_viewer.ViewerRefused as err:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": err.code, "message": str(err)}) from err
+    try:
+        await process_rc4_first_viewer.kiq(job_id, look["id"], user.uid)
+    except Exception as err:
+        await rc4_first_viewer.finish(runs, ids, look["id"], {"status": rc4_first_viewer.FAILED, "error": "queue_failed"})
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail={"code": "queue_failed", "message": "The first viewer could not be started"}) from err
+    return {"job_id": job_id, "look_id": look["id"], "status": rc4_first_viewer.RUNNING}

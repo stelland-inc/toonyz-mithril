@@ -24,10 +24,12 @@ import type {
   Rc3Cut,
   Rc3MusicTrack,
   Rc3PlanMusic,
+  Rc3TimelineEdit,
   Rc3DialogueTiming,
   Rc3Direction,
   Rc3FinalApprovalHead,
   Rc3Frame,
+  Rc3FrameMovement,
   Rc3LineDirection,
   Rc3FrameHistoryEntry,
   Rc3LipsyncStatus,
@@ -40,6 +42,7 @@ import type {
   Rc3VideoPlanJob,
 } from './types';
 import { singleClipVoice } from './types';
+import { listenToList, type ListCallback } from './liveList';
 
 /**
  * RC3 test-lane runs (#980): `projects/{projectId}/rc3Runs/{runId}`.
@@ -87,15 +90,21 @@ export function sortRc3Runs(runs: Rc3Run[]): Rc3Run[] {
 
 export function subscribeToRc3Runs(
   projectId: string,
-  callback: (runs: Rc3Run[]) => void
+  callback: ListCallback<Rc3Run>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getRunsCollection(projectId), (snapshot) => {
-    callback(
-      sortRc3Runs(
-        snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
-      )
-    );
-  });
+  return listenToList(
+    getRunsCollection(projectId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Runs(
+          snapshot.docs.map((docSnapshot) => toRc3Run(docSnapshot.id, docSnapshot.data() as Partial<Rc3Run>))
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -267,17 +276,23 @@ export function sortRc3Directions(directions: Rc3Direction[]): Rc3Direction[] {
 export function subscribeToRc3Directions(
   projectId: string,
   runId: string,
-  callback: (directions: Rc3Direction[]) => void
+  callback: ListCallback<Rc3Direction>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getDirectionsCollection(projectId, runId), (snapshot) => {
-    callback(
-      sortRc3Directions(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
-        )
-      )
-    );
-  });
+  return listenToList(
+    getDirectionsCollection(projectId, runId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Directions(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Direction(docSnapshot.id, runId, docSnapshot.data() as Partial<Rc3Direction>)
+          )
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /**
@@ -770,17 +785,23 @@ export function subscribeToRc3Storyboards(
   projectId: string,
   runId: string,
   directionId: string,
-  callback: (storyboards: Rc3Storyboard[]) => void
+  callback: ListCallback<Rc3Storyboard>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(getStoryboardsCollection(projectId, runId, directionId), (snapshot) => {
-    callback(
-      sortRc3Storyboards(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
-        )
-      )
-    );
-  });
+  return listenToList(
+    getStoryboardsCollection(projectId, runId, directionId),
+    (snapshot, answered) => {
+      callback(
+        sortRc3Storyboards(
+          snapshot.docs.map((docSnapshot) =>
+            toRc3Storyboard(docSnapshot.id, runId, directionId, docSnapshot.data() as Partial<Rc3Storyboard>)
+          )
+        ),
+        answered
+      );
+    },
+    onError
+  );
 }
 
 /** Frames of one storyboard in shot order (the doc field `order`). */
@@ -789,17 +810,20 @@ export function subscribeToRc3Frames(
   runId: string,
   directionId: string,
   storyboardId: string,
-  callback: (frames: Rc3Frame[]) => void
+  callback: ListCallback<Rc3Frame>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     query(getFramesCollection(projectId, runId, directionId, storyboardId), orderBy('order')),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
         snapshot.docs.map((docSnapshot) =>
           toRc3Frame(docSnapshot.id, docSnapshot.data() as Partial<Rc3Frame>)
-        )
+        ),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1092,6 +1116,74 @@ export async function setRc3PlanMusic(
 }
 
 /**
+ * Save the PD's Step 7 timeline on a plan. Only the `timelineEdit` field is written, and it is replaced whole
+ * (`mergeFields`), so a dropped entry never lingers; the rest of the plan is never rewritten. Free: no job, and it never
+ * makes a clip stale.
+ */
+export async function saveRc3TimelineEdit(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  edit: Rc3TimelineEdit
+): Promise<void> {
+  // Handoff P1 (persistence): the backend writes it. The Firestore rules let a page change only a few named fields of a
+  // video plan, and `timelineEdit` is not one of them, so a page write was refused and the edit was lost on reload.
+  const response = await fetch('/api/rc3-cut/orchestrator/timeline', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, timelineEdit: edit }),
+    // A save started as the page closes still reaches the server.
+    keepalive: true,
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The timeline could not be saved.');
+  }
+}
+
+/** Step 6: the cost limit of a plan that exists (saved by the backend, as above). Free: nothing is made. */
+export async function saveRc3PlanBudget(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  budgetUsd: number
+): Promise<void> {
+  const response = await fetch('/api/rc3-video-request/orchestrator/budget', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, budgetUsd }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The cost limit could not be saved.');
+  }
+}
+
+/** Handoff open item: whether the export burns captions in, kept on the video plan (saved by the backend, as above). */
+export async function saveRc3Captions(
+  projectId: string,
+  runId: string,
+  directionId: string,
+  storyboardId: string,
+  planId: string,
+  captionsEnabled: boolean
+): Promise<void> {
+  const response = await fetch('/api/rc3-cut/orchestrator/timeline', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId, runId, directionId, storyboardId, planId, captionsEnabled }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'The caption choice could not be saved.');
+  }
+}
+
+/**
  * Save the PD's on-screen text list for a run (#1037 D4). `merge: true` and the one `sceneText`
  * key: it never rewrites the script or the approval, and the direction is not made stale by it.
  */
@@ -1301,11 +1393,12 @@ export function subscribeToRc3VideoPlans(
   runId: string,
   directionId: string,
   storyboardId: string,
-  callback: (plans: Rc3VideoPlan[]) => void
+  callback: ListCallback<Rc3VideoPlan>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     getVideoPlansCollection(projectId, runId, directionId, storyboardId),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
         sortRc3VideoPlans(
           snapshot.docs.map((docSnapshot) =>
@@ -1317,9 +1410,11 @@ export function subscribeToRc3VideoPlans(
               docSnapshot.data() as Partial<Rc3VideoPlan>
             )
           )
-        )
+        ),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1330,17 +1425,18 @@ export function subscribeToRc3Clips(
   directionId: string,
   storyboardId: string,
   planId: string,
-  callback: (clips: Rc3Clip[]) => void
+  callback: ListCallback<Rc3Clip>,
+  onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     query(getClipsCollection(projectId, runId, directionId, storyboardId, planId), orderBy('order')),
-    (snapshot) => {
+    (snapshot, answered) => {
       callback(
-        snapshot.docs.map((docSnapshot) =>
-          toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)
-        )
+        snapshot.docs.map((docSnapshot) => toRc3Clip(docSnapshot.id, docSnapshot.data() as Partial<Rc3Clip>)),
+        answered
       );
-    }
+    },
+    onError
   );
 }
 
@@ -1498,8 +1594,14 @@ export function rc3FrameTextChanged(plan: Rc3VideoPlan, storyboard: Rc3Storyboar
   const pinned = plan.framePrompts;
   if (!pinned) return [];
   return (storyboard.storyboard?.frames ?? [])
-    .filter((f) => pinned[f.shot_id] !== rc3FramePrompt(f))
+    .filter((f) => pinned[f.shot_id] !== [rc3FramePrompt(f), ...rc3MovementText(storyboard.frameMovement?.[f.shot_id])].join('\n\n'))
     .map((f) => f.shot_id);
+}
+
+/** A person's words for what happens during a shot, as one text (none: empty). Mirrors the backend's `_moves_text`. */
+function rc3MovementText(edits: Rc3FrameMovement | undefined): string[] {
+  const said = [edits?.acting?.now, edits?.exit_state?.now, edits?.camera_movement?.now].filter((x) => x !== undefined);
+  return said.length > 0 ? [said.flat().join('\n')] : [];
 }
 
 /**
@@ -1520,6 +1622,16 @@ export function rc3CurrentPrompt(plan: Rc3VideoPlan, shotId: string): string | n
  */
 export function isRc3ClipPromptCurrent(clip: Rc3Clip, plan: Rc3VideoPlan): boolean {
   return Boolean(clip.providerPrompt && clip.providerPrompt === rc3CurrentPrompt(plan, clip.shotId));
+}
+
+/**
+ * False when the clip opened on the last frame of the clip before it and that clip was made again since, so the two no
+ * longer meet. Nothing recorded, or that clip is gone: nothing to compare. Mirrors the backend's `chain_current`.
+ */
+export function isRc3ChainCurrent(clip: Rc3Clip, clips: Rc3Clip[]): boolean {
+  if (clip.frameMode !== 'chain' || !clip.chainedFromFrameKey) return true;
+  const now = clips.find((c) => c.shotId === clip.chainedFrom)?.lastFrameKey;
+  return !now || now === clip.chainedFromFrameKey;
 }
 
 /**
@@ -1547,6 +1659,7 @@ export function isRc3ClipCurrent(
     return false;
   }
   if (!live) return true;
+  if (live.clips && !isRc3ChainCurrent(clip, live.clips)) return false;
   // #1037 D9: the text the clip rendered with must equal its shot's text now.
   if (live.sceneTexts && !rc3SceneTextCurrent(clip.sceneText, live.sceneTexts[clip.shotId])) return false;
   const planJob = plan.plan?.jobs.find((j) => j.shot_ids[0] === clip.shotId);
@@ -1784,6 +1897,8 @@ export interface Rc3ClipLiveInputs {
   picks?: Record<string, string> | null;
   /** #1037 D9: each shot's on-screen texts now (`rc3SceneTextsForRun`); omitted = not compared. */
   sceneTexts?: Record<string, Rc3SceneTexts>;
+  /** The plan's clips now, for a clip that continues the one before it (`isRc3ChainCurrent`); omitted = not compared. */
+  clips?: Rc3Clip[];
 }
 
 const UNKNOWN_SPEAKER = '?';

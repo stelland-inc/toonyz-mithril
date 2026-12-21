@@ -26,9 +26,11 @@ import type {
 import { StateReviewBlock, type StateReviewContext } from "./StateReviewBlock";
 import { SceneStartLine } from "./SceneStartLine";
 import { CheckLine } from "./CheckLine";
+import { useRc3Config } from "@/lib/rc3/useRc3Config";
 import { sceneStartMode } from "@/lib/rc3/sceneStart";
-import { sceneLabel } from "../utils/shotLabels";
+import { sceneLabel, shotLabel } from "../utils/shotLabels";
 import { sceneOrder } from "../utils/stagePlan";
+import { spellId } from "../utils/entityLabels";
 
 /**
  * A scene's readable names, from its own entry and geography (characters, props, zones, openings). `labelOf`: the page's
@@ -64,16 +66,23 @@ const VOCAL_KIND_KEYS: Record<string, TranslationKey> = {
 };
 
 /** Batch 7: the scene's ambience, music cue and Foley cues. */
-function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene }) {
+function SceneSound({ sceneId, sound, tension }: { sceneId: string; sound: Rc3SoundScene; tension?: number }) {
   const { t } = useLanguage();
+  // Step 6 story audit: with the story's music on, the music follows the tension, not the face of the main person.
+  const followsStory = useRc3Config()?.storyMusic && typeof tension === "number";
+  const music = followsStory
+    ? interpolate(t("rc3_staging_sound_music_story"), { n: tension })
+    : sound.music
+      ? sound.music.mood
+      : t("rc3_staging_sound_no_music");
   const where = [sound.ambience.place, sound.ambience.time].filter(Boolean).join(", ");
   return (
     <div className="text-[12px] leading-relaxed text-ink-muted" data-testid={`staging-sound-${sceneId}`}>
-      {interpolate(t("rc3_staging_sound"), { where, music: sound.music ? sound.music.mood : t("rc3_staging_sound_no_music") })}
+      {interpolate(t("rc3_staging_sound"), { where, music })}
       {sound.foley.length > 0 && (
         <span>
           {" "}
-          — {interpolate(t("rc3_staging_sound_foley"), { cues: sound.foley.map((f) => `${f.shot_id} ${f.prompt}`).join("; ") })}
+          — {interpolate(t("rc3_staging_sound_foley"), { cues: sound.foley.map((f) => `${shotLabel(t, f.shot_id)} ${f.prompt}`).join("; ") })}
         </span>
       )}
       {(sound.vocal ?? []).length > 0 && (
@@ -82,7 +91,7 @@ function SceneSound({ sceneId, sound }: { sceneId: string; sound: Rc3SoundScene 
           —{" "}
           {interpolate(t("rc3_staging_sound_vocal"), {
             cues: (sound.vocal ?? [])
-              .map((v) => `${v.shot_id} ${v.entity_id} ${t(VOCAL_KIND_KEYS[v.kind] ?? "rc3_vocal_kind_gasp")}`)
+              .map((v) => `${shotLabel(t, v.shot_id)} ${spellId(v.entity_id)} ${t(VOCAL_KIND_KEYS[v.kind] ?? "rc3_vocal_kind_gasp")}`)
               .join("; "),
           })}
         </span>
@@ -267,6 +276,7 @@ function SceneStaging({
   sceneId,
   entry,
   sound,
+  tension,
   timeline,
   review,
   shots = true,
@@ -274,6 +284,8 @@ function SceneStaging({
 }: {
   sceneId: string;
   entry: Rc3SceneGraphEntry;
+  /** 1 (calm) to 5: the approved direction's tension for this scene. */
+  tension?: number;
   /** False where the staging board above already shows the scene shot by shot. */
   shots?: boolean;
   labelOf?: (id: string) => string | undefined;
@@ -314,7 +326,7 @@ function SceneStaging({
       {sound && (
         <div className="flex items-start gap-2">
           <Music aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-muted" />
-          <SceneSound sceneId={sceneId} sound={sound} />
+          <SceneSound sceneId={sceneId} sound={sound} tension={tension} />
         </div>
       )}
       {entry.error && (
@@ -624,6 +636,7 @@ export function StagingPanel({
               shots={!only}
               labelOf={labelOf}
               sound={stale ? undefined : direction.soundPlan?.scenes.find((s) => s.scene_id === sceneId)}
+              tension={direction.reading?.scenes?.find((s) => s.scene_id === sceneId)?.tension}
               review={reviewContext}
               timeline={
                 timelines && (direction.sceneTimelines?.[sceneId] || overrideOf(sceneId)) ? (

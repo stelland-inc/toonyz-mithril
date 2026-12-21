@@ -1,0 +1,1319 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Salt Road",
+ "brief": {
+  "target_duration_sec": 60,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Tamsin, sixteen, guides her uncle Orrin's salt caravan across the white flats for the first time."
+   },
+   {
+    "id": "P0002",
+    "text": "On the second day she sees Orrin misjudge a dune and understands that his eyes are failing."
+   },
+   {
+    "id": "P0003",
+    "text": "At the first well the traders laugh at a guide so young."
+   },
+   {
+    "id": "P0004",
+    "text": "At noon the flats are white and silent, and the salt cracks under the camels."
+   },
+   {
+    "id": "P0005",
+    "text": "Vela, a rival guide, offers the traders a shorter route across the dry lake."
+   },
+   {
+    "id": "P0006",
+    "text": "The traders vote for Vela's route. Orrin cannot read the dunes any more and says nothing."
+   },
+   {
+    "id": "P0007",
+    "text": "Tamsin reads the wind and warns that the dry lake floods in spring."
+   },
+   {
+    "id": "P0008",
+    "text": "Nobody listens, and the caravan turns toward the lake."
+   },
+   {
+    "id": "P0009",
+    "text": "At night the traders sing, and Orrin tells an old story about his brother."
+   },
+   {
+    "id": "P0010",
+    "text": "Tamsin finds Pip, a stowaway child, hiding among the salt bales."
+   },
+   {
+    "id": "P0011",
+    "text": "Pip says she ran from the khan's tax collector."
+   },
+   {
+    "id": "P0012",
+    "text": "Dask, the tax collector, catches up and demands a toll."
+   },
+   {
+    "id": "P0013",
+    "text": "Vela pays Dask with Orrin's salt."
+   },
+   {
+    "id": "P0014",
+    "text": "Overnight, water rises at the edge of the dry lake."
+   },
+   {
+    "id": "P0015",
+    "text": "Vela panics and flees with two camels."
+   },
+   {
+    "id": "P0016",
+    "text": "In front of the traders, Orrin admits to Tamsin that he can no longer see the road."
+   },
+   {
+    "id": "P0017",
+    "text": "Orrin asks Tamsin to lead the caravan."
+   },
+   {
+    "id": "P0018",
+    "text": "A camel is swept away, and the traders blame Tamsin."
+   },
+   {
+    "id": "P0019",
+    "text": "Tamsin chooses the old high road, longer and against the traders' wishes, trusting the wind as Orrin taught her."
+   },
+   {
+    "id": "P0020",
+    "text": "Pip helps her mark the stones along the ridge."
+   },
+   {
+    "id": "P0021",
+    "text": "The caravan crosses the ridge as the lake swallows the low road behind them."
+   },
+   {
+    "id": "P0022",
+    "text": "They find Dask stranded and rescue him, grudgingly."
+   },
+   {
+    "id": "P0023",
+    "text": "At the market the traders pay Tamsin a guide's share."
+   },
+   {
+    "id": "P0024",
+    "text": "Orrin hands Tamsin his guide's staff and walks behind the caravan."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "tamsin",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "A sixteen-year-old guide.",
+     "display_name": "Tamsin"
+    },
+    {
+     "entity_id": "orrin",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The caravan master, Tamsin's uncle.",
+     "display_name": "Orrin"
+    },
+    {
+     "entity_id": "vela",
+     "source_refs": [
+      "P0005"
+     ],
+     "facts": "A rival guide.",
+     "display_name": "Vela"
+    },
+    {
+     "entity_id": "pip",
+     "source_refs": [
+      "P0010"
+     ],
+     "facts": "A stowaway child.",
+     "display_name": "Pip"
+    },
+    {
+     "entity_id": "dask",
+     "source_refs": [
+      "P0012"
+     ],
+     "facts": "The khan's tax collector.",
+     "display_name": "Dask"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_flats",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The salt flats."
+    },
+    {
+     "location_id": "loc_lake",
+     "source_refs": [
+      "P0005"
+     ],
+     "facts": "The dry lake."
+    },
+    {
+     "location_id": "loc_market",
+     "source_refs": [
+      "P0023"
+     ],
+     "facts": "The market town."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "Orrin's eyes fail.",
+     "result": "Tamsin sees it.",
+     "knowledge_state": "Only Tamsin knows."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0005",
+      "P0006",
+      "P0007",
+      "P0008"
+     ],
+     "cause": "Vela offers a short route.",
+     "result": "The caravan heads for the lake.",
+     "knowledge_state": "Tamsin knows the lake floods."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0010",
+      "P0011",
+      "P0012",
+      "P0013"
+     ],
+     "cause": "Pip hides from Dask.",
+     "result": "Vela pays Dask with salt.",
+     "knowledge_state": "Pip's secret is out."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0014",
+      "P0015",
+      "P0016",
+      "P0017"
+     ],
+     "cause": "The lake floods.",
+     "result": "Orrin hands Tamsin the lead.",
+     "knowledge_state": "Everyone knows Orrin cannot see."
+    },
+    {
+     "event_id": "E05",
+     "source_refs": [
+      "P0019",
+      "P0020",
+      "P0021"
+     ],
+     "cause": "Tamsin takes the high road.",
+     "result": "The caravan survives.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E06",
+     "source_refs": [
+      "P0023",
+      "P0024"
+     ],
+     "cause": "They reach the market.",
+     "result": "Tamsin becomes the guide.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "A sixteen-year-old guide takes over her half-blind uncle's salt caravan and saves it by trusting what he taught her over what the traders want.",
+  "central_conflict": "Tamsin must be believed by traders who think she is too young, while hiding and then facing her uncle's failing sight.",
+  "protagonist_ids": [
+   "tamsin"
+  ],
+  "characters": [
+   {
+    "id": "tamsin",
+    "name": "Tamsin",
+    "motivation": "She wants to prove she can guide and to protect Orrin's secret.",
+    "relationships": [
+     {
+      "with_id": "orrin",
+      "relation": "uncle and teacher"
+     },
+     {
+      "with_id": "vela",
+      "relation": "rival guide"
+     }
+    ],
+    "arc": "From apprentice to the caravan's guide."
+   },
+   {
+    "id": "orrin",
+    "name": "Orrin",
+    "motivation": "He wants to finish one more crossing without admitting he is going blind.",
+    "relationships": [
+     {
+      "with_id": "tamsin",
+      "relation": "niece he trains"
+     }
+    ],
+    "arc": "He lets go of the caravan."
+   },
+   {
+    "id": "vela",
+    "name": "Vela",
+    "motivation": "She wants the traders' fees.",
+    "relationships": [
+     {
+      "with_id": "tamsin",
+      "relation": "rival"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "pip",
+    "name": "Pip",
+    "motivation": "She wants to escape the tax collector.",
+    "relationships": [
+     {
+      "with_id": "dask",
+      "relation": "pursuer"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "dask",
+    "name": "Dask",
+    "motivation": "He wants his toll.",
+    "relationships": [
+     {
+      "with_id": "pip",
+      "relation": "runaway he chases"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Tamsin guides Orrin's salt caravan for the first time.",
+    "narrative_role": "setup",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "tamsin",
+     "orrin"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 3,
+    "reason_for_duration": "Establish the flats and the two guides.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Tamsin sees Orrin misjudge a dune and realises his eyes are failing.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "tamsin",
+     "orrin"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "tamsin",
+      "learns": "Orrin's eyes are failing."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "Her private knowledge drives everything later.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Traders laugh at Tamsin's age at the first well.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 2,
+     "emotion": 1,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "tamsin"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "The flats at noon, white and silent.",
+    "narrative_role": "setup",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 0,
+     "character": 0,
+     "emotion": 1,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Description only.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Vela offers the traders a shorter route across the dry lake.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "vela"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "The offer starts the danger.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "The traders vote for Vela's route while Orrin, unable to see, stays silent.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 4,
+     "climax_relevance": 3,
+     "resolution_relevance": 2
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "orrin",
+     "vela"
+    ],
+    "causal_dependencies": [
+     "B002",
+     "B005"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 3,
+    "reason_for_duration": "His silence shows the cost of his secret.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Tamsin warns that the dry lake floods in spring.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 2,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "tamsin"
+    ],
+    "causal_dependencies": [
+     "B005"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "Her warning is paid off by the flood.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Nobody listens and the caravan turns toward the lake.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 3,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 3,
+     "causal": 3,
+     "climax_relevance": 2,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Carried by the vote.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B009",
+    "scene_id": null,
+    "event": "Night songs; Orrin tells a story about his brother.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 0,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "orrin"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0009"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B010",
+    "scene_id": null,
+    "event": "Tamsin finds Pip hiding among the salt bales.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 1,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "tamsin",
+     "pip"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "A side plot.",
+    "source_refs": [
+     "P0010"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B011",
+    "scene_id": null,
+    "event": "Pip says she ran from the tax collector.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 1,
+     "causal": 1,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "pip"
+    ],
+    "causal_dependencies": [
+     "B010"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0011"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B012",
+    "scene_id": null,
+    "event": "Dask catches up and demands a toll.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "dask"
+    ],
+    "causal_dependencies": [
+     "B011"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0012"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B013",
+    "scene_id": null,
+    "event": "Vela pays Dask with Orrin's salt.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 2,
+     "emotion": 1,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 0,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "vela",
+     "dask"
+    ],
+    "causal_dependencies": [
+     "B012"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0013"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B014",
+    "scene_id": null,
+    "event": "Overnight the water rises at the edge of the dry lake.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 2,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [],
+    "causal_dependencies": [
+     "B007"
+    ],
+    "pays_off": [
+     "B007"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "The flood proves Tamsin right.",
+    "source_refs": [
+     "P0014"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B015",
+    "scene_id": null,
+    "event": "Vela panics and flees with two camels.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 2,
+     "emotion": 2,
+     "conflict": 3,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "vela"
+    ],
+    "causal_dependencies": [
+     "B014"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 2,
+    "reason_for_duration": "Merged with the flood.",
+    "source_refs": [
+     "P0015"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B016",
+    "scene_id": null,
+    "event": "Orrin admits before the traders that he can no longer see the road.",
+    "narrative_role": "turning_point",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "orrin",
+     "tamsin"
+    ],
+    "causal_dependencies": [
+     "B002",
+     "B014"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "vela",
+      "learns": "Orrin cannot see the road."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The confession needs a held face.",
+    "source_refs": [
+     "P0016"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B017",
+    "scene_id": null,
+    "event": "Orrin asks Tamsin to lead.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "orrin",
+     "tamsin"
+    ],
+    "causal_dependencies": [
+     "B016"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 3,
+    "reason_for_duration": "Merged with his confession.",
+    "source_refs": [
+     "P0017"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B018",
+    "scene_id": null,
+    "event": "A camel is swept away and the traders blame Tamsin.",
+    "narrative_role": "rising_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 1,
+     "emotion": 2,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0018"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B019",
+    "scene_id": null,
+    "event": "Tamsin chooses the old high road against the traders' wishes, trusting the wind as Orrin taught her.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 4,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "tamsin"
+    ],
+    "causal_dependencies": [
+     "B017",
+     "B007"
+    ],
+    "pays_off": [
+     "B002"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 11,
+    "reason_for_duration": "The choice and the turn of the caravan need room.",
+    "source_refs": [
+     "P0019"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B020",
+    "scene_id": null,
+    "event": "Pip helps mark the stones.",
+    "narrative_role": "falling_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 1,
+     "resolution_relevance": 0
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "pip"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0020"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B021",
+    "scene_id": null,
+    "event": "The caravan crosses the ridge as the lake swallows the low road.",
+    "narrative_role": "falling_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 2,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 3,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [],
+    "causal_dependencies": [
+     "B019"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "Shows the choice was right.",
+    "source_refs": [
+     "P0021"
+    ],
+    "event_refs": [
+     "E05"
+    ]
+   },
+   {
+    "beat_id": "B022",
+    "scene_id": null,
+    "event": "Dask is rescued grudgingly.",
+    "narrative_role": "falling_action",
+    "importance": "minor",
+    "importance_scores": {
+     "plot": 1,
+     "character": 1,
+     "emotion": 1,
+     "conflict": 0,
+     "causal": 0,
+     "climax_relevance": 0,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "low",
+    "characters_involved": [
+     "dask"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Dropped.",
+    "source_refs": [
+     "P0022"
+    ],
+    "event_refs": []
+   },
+   {
+    "beat_id": "B023",
+    "scene_id": null,
+    "event": "The traders pay Tamsin a guide's share.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 2,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "tamsin"
+    ],
+    "causal_dependencies": [
+     "B021"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 4,
+    "reason_for_duration": "The traders' doubt is answered.",
+    "source_refs": [
+     "P0023"
+    ],
+    "event_refs": [
+     "E06"
+    ]
+   },
+   {
+    "beat_id": "B024",
+    "scene_id": null,
+    "event": "Orrin hands Tamsin his staff and walks behind the caravan.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 2,
+     "causal": 1,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "orrin",
+     "tamsin"
+    ],
+    "causal_dependencies": [
+     "B016",
+     "B023"
+    ],
+    "pays_off": [
+     "B001"
+    ],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 7,
+    "reason_for_duration": "The last image is the hand-over.",
+    "source_refs": [
+     "P0024"
+    ],
+    "event_refs": [
+     "E06"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001",
+    "B002",
+    "B004"
+   ],
+   "inciting_incident": "B005",
+   "rising_action": [
+    "B003",
+    "B006",
+    "B007",
+    "B008",
+    "B009",
+    "B010",
+    "B011",
+    "B012",
+    "B013",
+    "B015",
+    "B017",
+    "B018"
+   ],
+   "turning_points": [
+    "B014",
+    "B016"
+   ],
+   "climax": "B019",
+   "falling_action": [
+    "B020",
+    "B021",
+    "B022"
+   ],
+   "resolution": [
+    "B023",
+    "B024"
+   ]
+  },
+  "climax": {
+   "beat_id": "B019",
+   "kind": "decision",
+   "reason": "The flood is the spectacle, but Tamsin's choice of the high road against everyone is where she becomes the guide."
+  },
+  "adaptation": {
+   "target_duration_sec": 60,
+   "strategy": "Keep one line from Orrin's failing sight to Tamsin's command: the secret, the wrong route, the flood, the confession and her choice. The stowaway and the tax collector are left out; flood and flight, confession and hand-over, are each one moment.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B005",
+    "B006",
+    "B007",
+    "B014",
+    "B015",
+    "B016",
+    "B017",
+    "B019",
+    "B021",
+    "B023",
+    "B024"
+   ],
+   "compressed": [
+    {
+     "beat_ids": [
+      "B014",
+      "B015"
+     ],
+     "into": "Water floods the lake's edge as Vela runs off with two camels.",
+     "reason": "Vela's flight only adds to the flood."
+    },
+    {
+     "beat_ids": [
+      "B016",
+      "B017"
+     ],
+     "into": "Orrin admits he cannot see and gives Tamsin the lead in one exchange.",
+     "reason": "The request follows from the confession."
+    }
+   ],
+   "dropped": [
+    {
+     "beat_id": "B003",
+     "reason": "The traders' doubt already shows in the vote.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B004",
+     "reason": "Description only.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B008",
+     "reason": "The vote already turns the caravan.",
+     "function_carried_by": "B006"
+    },
+    {
+     "beat_id": "B009",
+     "reason": "Character colour; no later beat needs it.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B010",
+     "reason": "The Pip side plot does not feed the climax.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B011",
+     "reason": "Part of the Pip side plot.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B012",
+     "reason": "Part of the Pip side plot.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B013",
+     "reason": "Part of the Pip side plot.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B018",
+     "reason": "Blame adds pressure the climax already has.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B020",
+     "reason": "Pip is cut.",
+     "function_carried_by": null
+    },
+    {
+     "beat_id": "B022",
+     "reason": "Part of the tax-collector side plot.",
+     "function_carried_by": null
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 7,
+     "beat_ids": [
+      "B001",
+      "B002"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 4,
+     "beat_ids": [
+      "B005"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 23,
+     "beat_ids": [
+      "B006",
+      "B007",
+      "B014",
+      "B015",
+      "B016",
+      "B017"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 11,
+     "beat_ids": [
+      "B019"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 15,
+     "beat_ids": [
+      "B021",
+      "B023",
+      "B024"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 60,
+   "tradeoffs": [
+    "Pip and the tax collector are cut entirely; the caravan feels emptier.",
+    "The traders' mockery is gone, so their doubt of Tamsin shows only in the vote."
+   ]
+  }
+ }
+}

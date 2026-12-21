@@ -221,7 +221,9 @@ async def test_create_stores_the_clips_and_a_pending_cut_doc(monkeypatch):
         (_CutRuns(plan=None), None, "plan_not_found"),
         (_CutRuns(plan={"status": "failed"}), None, "plan_not_found"),
         (_CutRuns(), [clip("SH9")], "shot_not_found"),
-        (_CutRuns(), [clip("SH1"), clip("SH1")], "shot_not_found"),
+        # Final-cut timeline fix (2026-12-18): one shot may repeat, but always with one draw.
+        (_CutRuns(), [clip("SH1"), clip("SH1", video_key="k/SH1-old.mp4")], "shot_not_found"),
+        (_CutRuns(), [clip("SH1"), clip("SH1"), clip("SH9")], "shot_not_found"),
     ],
 )
 async def test_create_refusals_write_nothing(monkeypatch, runs, clips, reason):
@@ -238,3 +240,43 @@ def test_the_request_limit_matches_what_the_builder_can_render():
     from app.models.job import RC3_CUT_MAX_CLIPS
 
     assert RC3_CUT_MAX_CLIPS == video_cut.MAX_CLIPS
+
+
+# --- one shot more than once (final-cut timeline fix, 2026-12-18) --------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_keeps_split_halves_and_copies_of_one_shot_in_timeline_order(monkeypatch):
+    runs = _CutRuns()
+    service, ref = _service(monkeypatch, runs)
+    clips = [
+        clip("SH1", trim_in=0.0, trim_out=2.0),  # split: first half
+        clip("SH2"),
+        clip("SH1", trim_in=2.0, trim_out=5.0),  # split: second half, after SH2
+        clip("SH1", trim_in=0.0, trim_out=5.0),  # a copy
+    ]
+
+    await service.create_rc3_cut_job(request(clips=clips), "u1")
+
+    stored = ref.docs[0]["rc3_cut_clips"]
+    assert [(c["shot_id"], c["trim_in"], c["trim_out"]) for c in stored] == [
+        ("SH1", 0.0, 2.0), ("SH2", None, None), ("SH1", 2.0, 5.0), ("SH1", 0.0, 5.0),
+    ]
+    assert runs.cuts[0][2]["clipCount"] == 4
+
+
+def test_the_clip_refusal_takes_repeats_of_one_draw_and_names_what_is_wrong():
+    shots = {"SH1", "SH2"}
+    entry = lambda shot, key=None: SimpleNamespace(shot_id=shot, video_key=key or f"k/{shot}.mp4")  # noqa: E731
+
+    assert fs.rc3_cut_clips_refusal(shots, [entry("SH1"), entry("SH1"), entry("SH2"), entry("SH1")]) is None
+    assert fs.rc3_cut_clips_refusal(shots, [entry("SH3")]) == "Shot SH3 is not in this plan"
+    assert fs.rc3_cut_clips_refusal(shots, [entry("SH1"), entry("SH1", "k/other.mp4")]) == (
+        "Shot SH1 is listed with two different draws"
+    )
+
+
+def test_the_request_still_caps_the_entries_at_60_counting_repeats():
+    request(clips=[clip("SH1")] * 60)
+    with pytest.raises(ValidationError):
+        request(clips=[clip("SH1")] * 61)

@@ -20,12 +20,15 @@ logger = logging.getLogger(__name__)
 async def _vision(job: Any, project_id: str, template: Any, stage: str, file_name: str, payload: dict[str, Any],
                   schema: dict[str, Any], validator: Any, image: bytes) -> dict[str, Any] | None:
     from app.config import get_settings
+    from app.core.model_routing import route_for_call
     from app.providers.llm import get_llm_provider
     from app.workers.handlers.rc3_calls import CallRecorder, call_stage
 
     settings = get_settings()
+    # 12-17: task visual_qa_location (Terra on OpenAI; today's rc3_visual_qa_model on Gemini).
+    route = route_for_call("visual_qa_location", "gemini", settings.rc3_visual_qa_model)
     api_key = settings.gemini_api_key or ""
-    if not api_key:
+    if route.provider == "gemini" and not api_key:
         return None
 
     async def keep(_: dict[str, Any]) -> None:
@@ -34,7 +37,7 @@ async def _vision(job: Any, project_id: str, template: Any, stage: str, file_nam
     try:
         return await call_stage(
             CallRecorder(f"rc3/{project_id}/places", keep, job=job),
-            provider=get_llm_provider("gemini"), provider_id="gemini", model=settings.rc3_visual_qa_model,
+            provider=get_llm_provider(route.provider), provider_id=route.provider, model=route.model, task=route.task,
             api_key=api_key, template=template, stage=stage, schema_name=stage, file_name=file_name,
             payload=payload, schema=schema, validator=validator, media=[(image, rc3_visual_qa.image_mime(image))],
         )

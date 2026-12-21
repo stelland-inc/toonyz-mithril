@@ -296,7 +296,11 @@ async def test_worker_job_check(world, monkeypatch, task, project_id, user_id):
     async def no_lease(job_id):
         yield
 
-    monkeypatch.setattr(firestore, "get_job_queue_service", lambda: SimpleNamespace(get_job=get_job, fail_job=fail_job))
+    async def begin_frame_job(job_id):
+        return "run"  # this delivery takes the job: a step of its own (tests/test_rc3_keyframe_start.py)
+
+    monkeypatch.setattr(firestore, "get_job_queue_service", lambda: SimpleNamespace(
+        get_job=get_job, fail_job=fail_job, begin_frame_job=begin_frame_job))
     monkeypatch.setattr(reaper, "fail_stage_doc", fail_stage_doc)
     monkeypatch.setattr(lease, "job_lease", no_lease)
     _, module_name, function = task

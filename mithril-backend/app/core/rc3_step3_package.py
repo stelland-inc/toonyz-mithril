@@ -98,6 +98,7 @@ from app.core import rc3_step3_access as access
 from app.core import rc3_step3_facts as facts
 from app.core import rc3_step3_records as records
 from app.core import rc3_step3_versions as versions
+from app.core import rc4_picture_pins as picture_pins
 
 SCHEMA = "rc3.step3.package.v2"
 # Stored by E-03 before the A-19 amendment (E-04b): no ``roles`` or ``kinds``; read as role and kind unknown.
@@ -410,7 +411,8 @@ def build(read: Any, *, episode: str, script: Any, paragraphs: Any) -> dict[str,
         out_scenes[scene_id] = {"cited": [f"P{n:04d}" for n in cited], "cast": cast}
 
     pins = {"records": {key: {"version": e["version"], "digest": e["digest"]} for key, e in entries.items()},
-            "sheets": {key: {**{s: st["sheet"] for s, st in e["states"].items() if st["sheet"] is not None},
+            # A version without a card of its own is drawn on the card of the age it changes (``sheet_of``).
+            "sheets": {key: {**{s: sheet for s in e["states"] if (sheet := picture_pins.sheet_of(e, s)) is not None},
                              **({"record": e["sheet"]} if e.get("sheet") is not None else {})}
                        for key, e in entries.items()},
             "rooms": None}
@@ -449,6 +451,27 @@ def changed_records(earlier: dict[str, Any], newer: dict[str, Any]) -> list[str]
             *(m["recordKey"] for p in (earlier, newer) for scene in p["scenes"].values() for m in scene["cast"]
               if m["recordKey"] is not None)}
     return sorted(k for k in keys if _view(earlier, k) != _view(newer, k))
+
+
+def only_approved(earlier: dict[str, Any], newer: dict[str, Any], key: str) -> bool:
+    """True when all that happened to a record is that somebody approved it, and the approved version states nothing: it was
+    left out of the earlier package for waiting for its approval, this is its first version, with no fact, state or rule,
+    under the same IDs in the same scenes. Nothing a direction could have read differently (2026-12-19: the page asked for
+    Narin's phone to be approved before a drawing, and that approval then asked for a new, paid direction)."""
+    entry = newer["entries"].get(key)
+    if entry is None or earlier["entries"].get(key) is not None or entry.get("version") != 1:
+        return False
+    if any(entry.get(part) for part in ("facts", "states", "visibility", "omitted")):
+        return False
+    left = [m for m in earlier["notApproved"] if m["recordKey"] == key]
+    if not left or any(m["reason"] != "NOT_APPROVED" for m in left) or any(m["recordKey"] == key for m in newer["notApproved"]):
+        return False
+
+    def linked(package: dict[str, Any]) -> Any:
+        _, ids, _, cast = _view(package, key)
+        return ([(i, state) for i, state, _ in ids],
+                [(scene, {k: v for k, v in member.items() if k != "approved"}) for scene, member in cast])
+    return linked(earlier) == linked(newer)
 
 
 # --- through the store, behind the switch ----------------------------------------------------------------------------

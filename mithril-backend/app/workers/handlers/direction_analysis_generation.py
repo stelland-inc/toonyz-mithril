@@ -37,7 +37,10 @@ from app.prompts.direction_analysis import (
     build_shot_count_lookup,
     index_story_results,
 )
+from app.core.llm_stage_selection import with_effort
+from app.core.model_routing import route_for_call
 from app.providers.llm import get_llm_provider
+from app.services import cost_ledger
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
@@ -345,8 +348,12 @@ async def process_direction_analysis(
                 await job_queue_service.cancel_job(job_id)
                 return {"job_id": job_id, "status": "cancelled"}
 
-            provider = get_llm_provider(settings.direction_analysis_llm_provider)
-            da_model = settings.direction_analysis_llm_model
+            # 12-18: task direction_analysis is fixed on Gemini 4 Neon (DIRECTION_ANALYSIS_LLM_* no longer move it).
+            da_route = route_for_call(
+                "direction_analysis", settings.direction_analysis_llm_provider, settings.direction_analysis_llm_model,
+                legacy=("direction_analysis_llm_provider", "direction_analysis_llm_model"))
+            provider = with_effort(get_llm_provider(da_route.provider), da_route.reasoning_effort)
+            da_model = da_route.model
 
             # --- LAYER 1: Story Master ---
             # max_retries=1: this handler owns the surrounding attempt loop.
@@ -362,8 +369,10 @@ async def process_direction_analysis(
             try:  # CD-101: a ledger error never fails the job or calls Gemini again (the rule of every other handler)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                    job_type=job.type.value, provider_id="gemini_text",
+                    job_type=job.type.value, provider_id=f"{da_route.provider}_text",
                     cost_usd=get_text_cost_from_usage(da_model, _u_story),
+                    ledger=cost_ledger.job_text_record(job, provider=da_route.provider, model=da_model,
+                                                       usage=_u_story, task="direction_analysis_story"),
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
@@ -419,8 +428,10 @@ async def process_direction_analysis(
                 try:
                     await get_credits_service().record_credit(
                         user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                        job_type=job.type.value, provider_id="gemini_text",
+                        job_type=job.type.value, provider_id=f"{da_route.provider}_text",
                         cost_usd=get_text_cost_from_usage(da_model, _u_video),
+                        ledger=cost_ledger.job_text_record(job, provider=da_route.provider, model=da_model,
+                                                           usage=_u_video, task="direction_analysis_video"),
                     )
                 except Exception:
                     logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)

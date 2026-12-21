@@ -68,6 +68,8 @@ export interface Rc3SheetRow {
   sheetDrawnAt: number | null;
   /** Existing prop / background doc id, or null when the entry is not created yet. */
   docId: string | null;
+  /** Places only: the script IDs of the places it opens onto, as the producer left them; absent: from the script IDs. */
+  connectedTo?: string[] | null;
   /** Sheet image already drawn (prop `designSheetImageRef` / first background angle image). */
   imageRef: string | null;
   /**
@@ -432,6 +434,7 @@ export function buildRc3SheetRows(args: {
       label: glossary.get(id)?.name || id,
       ...pickDescription(background?.description, glossary.get(id)?.description || places.get(id)?.facts || ''),
       docId: background?.id ?? null,
+      ...(Array.isArray(background?.connectedTo) && { connectedTo: background.connectedTo.filter((v) => typeof v === 'string') }),
       ...descriptionEnFields(background),
       imageRef: background ? firstAngleImage(background) : null,
       prompt: text(medium?.prompt) || null,
@@ -570,5 +573,33 @@ export function keywordsToShow(tags: readonly unknown[], exclude: readonly strin
  * S3-005 final pass: the translation key of a row's draw button, which every line naming the action reuses, so a
  * notice never says Draw beside a Redraw button: Redraw once the row has a sheet.
  */
+/**
+ * 12-17 (real-output proof): the place a background row is part of, its home: the background row whose script ID
+ * this one's extends by `_<more>` (L_NARIN_STUDIO_ENTRY is part of L_NARIN_STUDIO), the longest such. The glossary
+ * has no link between places, but the script IDs carry it. null when there is none.
+ */
+export function homePlaceOf(row: Pick<Rc3SheetRow, 'kind' | 'id'>, rows: readonly Rc3SheetRow[]): Rc3SheetRow | null {
+  if (row.kind !== 'background' || !row.id) return null;
+  let best: Rc3SheetRow | null = null;
+  for (const other of rows) {
+    if (other.kind !== 'background' || !other.id || other.id === row.id) continue;
+    if (!row.id.startsWith(`${other.id}_`)) continue;
+    if (!best || other.id.length > best.id.length) best = other;
+  }
+  return best;
+}
+
+/**
+ * The places a background row opens onto. The producer's own list once they made one; until then, its home and its parts
+ * by script ID (`homePlaceOf`). Never two parts of one home: that they touch is not said anywhere.
+ */
+export function connectedPlacesOf(row: Rc3SheetRow, rows: readonly Rc3SheetRow[]): Rc3SheetRow[] {
+  if (row.kind !== 'background' || !row.id) return [];
+  const places = rows.filter((other) => other.kind === 'background' && other.id && other.id !== row.id);
+  if (row.connectedTo) return places.filter((other) => row.connectedTo?.includes(other.id));
+  const home = homePlaceOf(row, rows);
+  return places.filter((other) => other.id === home?.id || homePlaceOf(other, rows)?.id === row.id);
+}
+
 export const drawActionKey = (row: Pick<Rc3SheetRow, 'imageRef'>): 'rc3_sheets_draw' | 'rc3_sheets_redraw' =>
   row.imageRef ? 'rc3_sheets_redraw' : 'rc3_sheets_draw';

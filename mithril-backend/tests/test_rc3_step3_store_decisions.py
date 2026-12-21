@@ -389,9 +389,11 @@ def test_a_request_done_before_is_answered_only_while_its_project_keeps_its_reco
     request = loop.db.ask("change", ops=[design("shared.build", "큰 키")])
     assert run(loop.submit(request)).outcome == S.WRITTEN
     assert run(loop.submit(request)).outcome == S.REPEAT
-    loop.project = {"seriesId": "s1"}  # the project names a series now
+    loop.project = {"seriesId": "s1"}  # the project names a series now: its records stay its own (owner, 2026-12-19)
+    assert run(loop.submit(request)).outcome == S.REPEAT
+    loop.project = None  # the project is gone
     result = run(loop.submit(request))
-    assert (result.outcome, result.code) == (S.REFUSED, "SERIES_GATE_CLOSED")
+    assert (result.outcome, result.code) == (S.REFUSED, "NO_PROJECT")
 
 
 def test_through_its_client_the_snapshot_reads_the_projects_link_to_the_record():

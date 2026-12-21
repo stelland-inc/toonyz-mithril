@@ -17,6 +17,13 @@ A watcher is **placed** in a shot, and only in that shot (CD104R-Medium-1, the o
 ``primary_beat_ids`` is their own ``action`` beat, or their ``dialogue`` beat said aloud: delivery not ``voiceover``, and
 not a voice-over line the script step made spoken (``thought_beats``). A thought never places.
 
+**Their eyes** (owner, 2026-12-20; ``find(..., eyes=True)``, with one truth per shot): a watcher whom nobody in the dream
+touches or answers is nowhere drawn in it, not even where they call out or reach for it. The camera is their eyes: the call is
+heard from where it stands, and of the reach only their own hand and forearm come in from the lower edge. A grown woman who
+stood in the meadow beside her own younger self was read as a third person, and the child seemed to have vanished. A watcher who
+does take part (an ``action`` beat shared with somebody else of the scene, or a line said aloud that somebody else's line
+answers at once) is placed per shot as above.
+
 Pure: no I/O, no settings, no provider.
 """
 
@@ -49,6 +56,16 @@ def watcher_note(who: str, placed: tuple[str, ...]) -> str:
     return text
 
 
+def eyes_note(who: str, acts: tuple[str, ...]) -> str:
+    """``watcher_note`` for a watcher who is only the eyes of the scene; ``acts``: the shots where they call out or reach."""
+    text = watcher_note(who, ())
+    if acts:
+        text += (f" In {', '.join(acts)} {who} calls out or reaches for what they see: their voice is heard from where the camera "
+                 f"stands, and of {who} at most their own hand and forearm come in from the lower edge of the picture, as they see "
+                 f"them. {who} is still not in in_frame there, and no one in the scene sees or touches them.")
+    return text
+
+
 @dataclass(frozen=True)
 class Watchers:
     """``by_scene``: each scene's watchers, in script order (scenes with none are left out). ``thoughts``: the beat IDs
@@ -57,8 +74,10 @@ class Watchers:
 
     by_scene: Mapping[str, tuple[str, ...]]
     thoughts: frozenset[str] = field(default_factory=frozenset)
+    eyes: frozenset[tuple[str, str]] = field(default_factory=frozenset)  # ``(scene, watcher)`` who is only the eyes of it
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "eyes", frozenset(self.eyes))
         object.__setattr__(self, "by_scene", MappingProxyType({k: tuple(v) for k, v in dict(self.by_scene).items()}))
         object.__setattr__(self, "thoughts", frozenset(self.thoughts))
 
@@ -70,13 +89,18 @@ class Watchers:
 
     def away(self, scene_id: Any, beats: Mapping[Any, Any], shot: Mapping[str, Any]) -> frozenset[str]:
         """The scene's watchers the shot does not place (``beats``: the script's beats by ID)."""
-        return frozenset(w for w in self.of(scene_id) if not _placed(w, beats, shot, self.thoughts))
+        return frozenset(w for w in self.of(scene_id) if (str(scene_id), w) in self.eyes or not _placed(w, beats, shot, self.thoughts))
+
+    def acts_in(self, scene_id: Any, beats: Mapping[Any, Any], shots: Iterable[Mapping[str, Any]], who: str) -> tuple[str, ...]:
+        """The shots in which a watcher who is only the eyes of the scene calls out or reaches, in shot order."""
+        return tuple(str(s.get("shot_id")) for s in shots if (str(scene_id), who) in self.eyes and _placed(who, beats, s, self.thoughts))
 
     def placed_in(self, scene_id: Any, beats: Mapping[Any, Any],
                   shots: Iterable[Mapping[str, Any]]) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """``((watcher, (shot ids that place them, in shot order)), ...)`` for the scene's watchers, in script order."""
         shots = list(shots)
-        return tuple((w, tuple(str(s.get("shot_id")) for s in shots if _placed(w, beats, s, self.thoughts)))
+        return tuple((w, tuple(str(s.get("shot_id")) for s in shots
+                               if (str(scene_id), w) not in self.eyes and _placed(w, beats, s, self.thoughts)))
                      for w in self.of(scene_id))
 
 
@@ -104,10 +128,30 @@ def _scene_watchers(scene: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _takes_part(who: str, scene: Mapping[str, Any], thoughts: frozenset[str]) -> bool:
+    """Whether somebody else of the scene does something with ``who`` or answers them."""
+    beats = [b for b in scene.get("beats") or [] if isinstance(b, dict)]
+
+    def aloud(beat: Mapping[str, Any]) -> bool:
+        return beat.get("kind") == "dialogue" and beat.get("delivery") != VOICEOVER and beat.get("beat_id") not in thoughts
+
+    for beat, after in zip(beats, [*beats[1:], {}], strict=True):
+        cast = [r for r in beat.get("actor_refs") or [] if isinstance(r, str) and r.startswith("C_")]
+        if who not in cast:
+            continue
+        if beat.get("kind") == "action" and len(set(cast)) > 1:
+            return True
+        if aloud(beat) and aloud(after) and who not in (after.get("actor_refs") or []):
+            return True
+    return False
+
+
 def find(script: Mapping[str, Any] | None, timelines: Mapping[str, Any] | None,
-         thoughts: frozenset[str] = frozenset()) -> Watchers:
-    """The watchers of every watched scene of ``script`` (``timelines``: ``{sceneId: {timeline, ...}}``)."""
+         thoughts: frozenset[str] = frozenset(), eyes: bool = False) -> Watchers:
+    """The watchers of every watched scene of ``script`` (``timelines``: ``{sceneId: {timeline, ...}}``). ``eyes``: those who
+    take no part in it are only its eyes (module text); False: the per-shot rule for everybody, as before."""
     by_scene: dict[str, tuple[str, ...]] = {}
+    only: set[tuple[str, str]] = set()
     for scene in (script or {}).get("scenes") or []:
         scene_id = scene.get("scene_id")
         if not scene_id or ((timelines or {}).get(scene_id) or {}).get("timeline") not in WATCHED_TIMELINES:
@@ -115,7 +159,8 @@ def find(script: Mapping[str, Any] | None, timelines: Mapping[str, Any] | None,
         found = _scene_watchers(scene)
         if found:
             by_scene[scene_id] = found
-    return Watchers(by_scene, frozenset(thoughts))
+            only |= {(str(scene_id), who) for who in found if eyes and not _takes_part(who, scene, thoughts)}
+    return Watchers(by_scene, frozenset(thoughts), frozenset(only))
 
 
 def thought_beats(run: Mapping[str, Any] | None) -> frozenset[str]:
@@ -144,12 +189,29 @@ def seen(notes: list[dict[str, Any]], direction: Mapping[str, Any] | None, scrip
     return out
 
 
-def staging_timeline(info: dict[str, Any], placements: tuple[tuple[str, tuple[str, ...]], ...]) -> dict[str, Any]:
+def for_review(direction: Mapping[str, Any] | None, script: Mapping[str, Any] | None,
+               watchers: Watchers | None) -> list[dict[str, Any]]:
+    """What the story review is told of them: ``[{scene_id, person, off_screen_in: [shots]}]``. Without it the review read a
+    right point-of-view dream as a person the viewer never sees, and had her put back into it (demo of 2026-12-19)."""
+    if not watchers:
+        return []
+    beats, shots = beats_of(script), (direction or {}).get("shots") or []
+    out = []
+    for scene_id, people in watchers.by_scene.items():
+        here = [s for s in shots if s.get("scene_id") == scene_id]
+        out += [{"scene_id": scene_id, "person": who, "off_screen_in": away} for who in people
+                if (away := [str(s.get("shot_id")) for s in here if who in watchers.away(scene_id, beats, s)])]
+    return out
+
+
+def staging_timeline(info: dict[str, Any], placements: tuple[tuple[str, tuple[str, ...]], ...],
+                     acts: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, Any]:
     """The staging payload's ``timeline`` for a scene with watchers (``Watchers.placed_in``): ``info`` with ``watchers``
-    (``[{entity_id, placed_in}]``) and one ``watcher_note`` per watcher after its note; ``info`` itself with none."""
+    (``[{entity_id, placed_in}]``) and one ``watcher_note`` per watcher after its note; ``info`` itself with none.
+    ``acts``: for each watcher who is only the eyes of the scene, where they call out or reach (``eyes_note``)."""
     if not placements:
         return info
-    lines = " ".join(watcher_note(who, placed) for who, placed in placements)
+    lines = " ".join(eyes_note(who, acts[who]) if who in (acts or {}) else watcher_note(who, placed) for who, placed in placements)
     note = f"{info['note']} {lines}" if info.get("note") else lines
     return {**info, "note": note,
             "watchers": [{"entity_id": who, "placed_in": list(placed)} for who, placed in placements]}

@@ -151,3 +151,22 @@ async def test_book_rc3_cost_passes_estimated_flag(credits):
     await book_rc3_cost(JOB, "seedance", 0.6, estimated=True)
 
     assert credits.rows[0]["estimated"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_call_paid_without_a_job_document_is_booked_and_updates_none(monkeypatch):
+    """Guardians ep.1: an identity crop has a ledger name, not a job document; updating one failed after the ledger row
+    was written, and the log said the cost was not booked."""
+    from app.services.rc3_identity_assets import ledger_job
+
+    calls = []
+
+    class Credits:
+        async def record_credit(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(rc3_calls, "get_credits_service", Credits)
+    await book_rc3_cost(ledger_job("identity-crop-x", "u", "p"), "gemini", 0.001)
+    await book_rc3_cost(JOB, "gemini", 0.002)
+    assert calls[0]["update_job_doc"] is False and calls[0]["job_id"] == "identity-crop-x"
+    assert calls[0]["cost_usd"] == 0.001 and "update_job_doc" not in calls[1]  # a worker job still gets its cost

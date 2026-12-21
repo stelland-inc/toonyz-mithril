@@ -15,6 +15,7 @@ PD edited in), and the cue mapping mirrors ``mapCaptionCues`` in
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, replace
 
 # --- Limits -------------------------------------------------------------------------------
@@ -191,6 +192,15 @@ def wrap_caption_text(text: str, max_chars: int = 28) -> str:
     return "\n".join(lines)
 
 
+_WIDE = re.compile(r"[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7a3\uff00-\uffef]")
+
+
+def _line_chars(text: str, max_chars: int) -> int:
+    """How many characters of this caption go on one line: a Latin letter is about half as wide as a Hangul one, so a wide
+    picture takes the usual 42 of them. A square or tall picture has no room to spare for either."""
+    return max_chars if _WIDE.search(text) or max_chars < 28 else 42
+
+
 def _max_chars_per_line(aspect: str) -> int:
     # Portrait canvases are narrower, so wrap earlier to keep the caption inside the frame.
     return 16 if aspect == "9:16" else 22 if aspect == "1:1" else 28
@@ -224,6 +234,34 @@ def audio_level_filter(
     if in_d > 0:
         out += f",afade=t=in:st=0:d={_num(in_d)}"
     if out_d > 0:
+        out += f",afade=t=out:st={_num(max(0.0, duration - out_d))}:d={_num(out_d)}"
+    return out
+
+
+BACKGROUND_FADE_SEC = 0.15
+
+
+def background_filter(gain: float, speech: list[tuple[float, float]]) -> str:
+    """The clip at ``gain`` outside ``speech`` and at its own level inside, ramping over ``BACKGROUND_FADE_SEC``."""
+    if gain == 1:
+        return ""
+    if not speech:
+        return f",volume={_num(gain)}"
+    fade = BACKGROUND_FADE_SEC
+    said = ""
+    for start, end in speech:
+        term = f"clip(min((t-{_num(start - fade)})/{fade},({_num(end + fade)}-t)/{fade}),0,1)"
+        said = f"max({said},{term})" if said else term
+    return f",volume='{_num(gain)}+{_num(1 - gain)}*{said}':eval=frame"
+
+
+def edge_fade_filter(clip: CutClip, duration: float) -> str:
+    """The sound fades of a hard cut; none where the clip already fades at that end."""
+    out = ""
+    in_d, out_d = clamp_fade(clip.edge_fade_in, duration), clamp_fade(clip.edge_fade_out, duration)
+    if in_d > 0 and not clamp_fade(clip.fade_in, duration):
+        out += f",afade=t=in:st=0:d={_num(in_d)}"
+    if out_d > 0 and not clamp_fade(clip.fade_out, duration):
         out += f",afade=t=out:st={_num(max(0.0, duration - out_d))}:d={_num(out_d)}"
     return out
 
@@ -265,12 +303,21 @@ class CutClip:
     # Audio V7: the room of the clip's dialogue (``rc3_vocal_plan.REVERB`` key) and its pan.
     reverb: str | None = None
     pan: float = 0.0
+    # Steps 6-7 audit (``rc4_cut_joins``): a short sound fade at a hard cut, the picture untouched; and the clip's own
+    # background at ``background_gain`` outside ``speech`` (seconds on the clip's output).
+    edge_fade_in: float = 0.0
+    edge_fade_out: float = 0.0
+    background_gain: float = 1.0
+    speech: list[tuple[float, float]] = field(default_factory=list)
 
 
 # --- Music bed (#1044) --------------------------------------------------------------------
 
 BED_GAIN = 0.5
 DUCK_GAIN = 0.25
+# Owner review 2026-12-21 (rc4_music_per_clip_enabled): under a line the music was a quarter (-12 dB) and was hardly heard in
+# a scene of dialogue; it steps back to half (-6 dB).
+CLIP_DUCK_GAIN = 0.5
 DUCK_RAMP_SEC = 0.3
 MUTE_RAMP_SEC = 0.5
 FADE_IN_SEC = 1.5
@@ -299,6 +346,10 @@ class MusicBed:
     duration_sec: float
     muted: list[bool] = field(default_factory=list)
     measured: LoudnormMeasure | None = None
+    # Stretches of the cut, in its seconds, where the story says the music stops (rc4_story_music).
+    silent: list[tuple[float, float]] = field(default_factory=list)
+    # How far it steps back while someone speaks.
+    duck_gain: float = DUCK_GAIN
 
 
 def parse_loudnorm_json(stderr: str) -> LoudnormMeasure:
@@ -349,6 +400,8 @@ def music_envelope(
     speech: list[list[tuple[float, float]]],
     muted: list[bool],
     track_sec: float,
+    silent: list[tuple[float, float]] | None = None,
+    duck_gain: float = DUCK_GAIN,
 ) -> str:
     """The bed's gain over output time as one ffmpeg expression in ``t`` (D11).
 
@@ -359,7 +412,7 @@ def music_envelope(
     gain = f"{BED_GAIN}*clip(t/{FADE_IN_SEC},0,1)*clip(({_num(end)}-t)/{FADE_OUT_SEC},0,1)"
 
     duck: list[tuple[float, float]] = []
-    mute: list[tuple[float, float]] = []
+    mute: list[tuple[float, float]] = list(silent or [])
     offset = 0.0
     for i, length in enumerate(durations):
         for a, b in speech[i] if i < len(speech) else []:
@@ -371,7 +424,7 @@ def music_envelope(
     if duck:
         parts = [_trapezoid(a, b, DUCK_RAMP_SEC) for a, b in _merge_windows(duck) if b > a]
         if parts:
-            gain += f"*(1-{1 - DUCK_GAIN}*{_max_tree(parts)})"
+            gain += f"*(1-{1 - duck_gain}*{_max_tree(parts)})"
     if mute:
         parts = [_trapezoid(a, b, MUTE_RAMP_SEC) for a, b in _merge_windows(mute)]
         gain += f"*(1-{_max_tree(parts)})"
@@ -537,13 +590,14 @@ def build_cut_plan(
                 cues = sanitize_cues(clip.cues)
                 for j, window in enumerate(map_cue_windows(cues, trim_in, trim_in + trimmed, rate)):
                     path = f"{work_dir}/{caption_prefix}_{i}_{j}.txt"
-                    text_files[path] = wrap_caption_text(window.text, max_chars)
+                    text_files[path] = wrap_caption_text(window.text, _line_chars(window.text, max_chars))
                     caption_filters += _drawtext(
                         font_path, path, height, (window.start_sec, window.end_sec)
                     )
             elif clip.caption and clip.caption.strip():
                 path = f"{work_dir}/{caption_prefix}_{i}.txt"
-                text_files[path] = wrap_caption_text(clip.caption.strip()[:MAX_CUE_CHARS], max_chars)
+                text = clip.caption.strip()[:MAX_CUE_CHARS]
+                text_files[path] = wrap_caption_text(text, _line_chars(text, max_chars))
                 caption_filters += _drawtext(font_path, path, height, None)
 
         if not measure_only:
@@ -562,8 +616,9 @@ def build_cut_plan(
             f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asettb=AVTB"
             # Audio V7: the room and pan go before apad + atrim, so the clip keeps its exact length.
             f"{rate_audio}{space_filter(clip.reverb, clip.pan)},apad,atrim=duration={_num(duration)},"
-            f"asetpts=PTS-STARTPTS"
-            f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}[a{i}]"
+            f"asetpts=PTS-STARTPTS{background_filter(clip.background_gain, clip.speech)}"
+            f"{audio_level_filter(clip.volume, clip.fade_in, clip.fade_out, duration)}"
+            f"{edge_fade_filter(clip, duration)}[a{i}]"
         )
 
     if music is None:
@@ -605,7 +660,8 @@ def _music_chains(
 ) -> tuple[str, str]:
     """The bed chain (``[bed]``) and the mix of ``[mix]`` with it into ``[outa]`` (D11, D12)."""
     total = sum(durations)
-    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec)
+    envelope = music_envelope(durations, speech, list(music.muted), music.duration_sec, list(music.silent),
+                              music.duck_gain)
     bed = (
         f"[{bed_index}:a]aresample=async=1,"
         f"aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
@@ -718,11 +774,13 @@ DIP_SEC = 0.3
 def with_dips(clips: list[CutClip], shot_ids: list[str], dip_into: set[str]) -> list[CutClip]:
     """Fade out the clip before, and fade in the clip of, every shot entered through a dip.
 
-    ``shot_ids`` is parallel to ``clips``. A fade the PD set on a clip is kept as it is.
+    ``shot_ids`` is parallel to ``clips``. A fade the PD set on a clip is kept as it is. A shot can
+    be in the cut more than once (a split clip, a copy): the dip is where the cut enters the shot
+    from another one, never between two entries of the same shot that follow each other.
     """
     out = list(clips)
     for i, shot_id in enumerate(shot_ids):
-        if shot_id not in dip_into:
+        if shot_id not in dip_into or (i > 0 and shot_ids[i - 1] == shot_id):
             continue
         if not out[i].fade_in:
             out[i] = replace(out[i], fade_in=DIP_SEC)

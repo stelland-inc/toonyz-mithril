@@ -32,9 +32,10 @@ export function submitError(
   step3?: unknown;
   notReady?: unknown;
   review?: unknown;
+  readiness?: unknown;
 } {
   if (detail && typeof detail === "object") {
-    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd, step3, notReady, review } =
+    const { code, message, jobId, missing, balanceUsd, estimateUsd, committedUsd, step3, notReady, review, readiness } =
       detail as Record<string, unknown>;
     return {
       error: typeof message === "string" && message ? message : fallback,
@@ -52,6 +53,8 @@ export function submitError(
       // `storyboard_not_approved` (#1120) lists the shots that block and the reasons to look at.
       ...(Array.isArray(notReady) ? { notReady } : {}),
       ...(Array.isArray(review) ? { review } : {}),
+      // `readiness_changed`: which shots can be drawn now, and their price, to confirm again.
+      ...(readiness && typeof readiness === "object" ? { readiness } : {}),
     };
   }
   return { error: typeof detail === "string" && detail ? detail : fallback };

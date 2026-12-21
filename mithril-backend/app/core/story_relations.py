@@ -60,7 +60,9 @@ def _classify(text: str) -> tuple[str, str] | None:
     lowered = text.strip().lower()
     for words, type_, side in _WORDS:
         # A one-letter word (형, 딸, 적) counts only alone: it is inside too many other words.
-        if any(lowered == w or (len(w) >= 2 and w in lowered) for w in words):
+        # An English word counts as a whole word: "grandmother", "person" and "landlord" hold mother, son and lord.
+        if any(lowered == w or (re.search(rf"(?<![a-z])(?:step|half|ex|foster)?[\s-]?{w}s?(?![a-z]|-in-law)", lowered) is not None
+                                if w.isascii() else len(w) >= 2 and w in lowered) for w in words):
             return type_, side
     return None
 
@@ -150,8 +152,15 @@ def scene_relationships(
 
 
 def _vocative(words: tuple[str, ...]) -> re.Pattern[str]:
-    alternatives = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
-    return re.compile(r"(?:^|[\s\"“'‘(])(" + alternatives + r")(?:야|아)?\s*[,!?…~]", re.IGNORECASE)
+    """Somebody called by one of the words. Korean gives a word spoken about a particle ("형은 어디"); English does not, so
+    an English word calls somebody only at the start of a sentence or set off by a comma, or after "hey" or "sorry":
+    "Mom, look!" and "Come here, son!", never "Where is your brother?"."""
+    by_length = sorted(words, key=len, reverse=True)
+    korean = "|".join(re.escape(w) for w in by_length if not w.isascii())
+    english = "|".join(w for w in by_length if w.isascii())
+    return re.compile(r"(?:(?:^|[\s\"“'‘(])(?P<ko>" + korean + r")(?:야|아)?\s*[,!?…~]"
+                      r"|(?:^|[.,!?…~\"“”'‘’(\-—–]\s*|\b(?:hey|hi|hello|oh|yes|no|please|sorry|thanks|okay|ok|dear|bye|goodbye)\s+)"
+                      r"(?P<en>" + english + r")\s*(?:[,!?…~.]|$))", re.IGNORECASE)
 
 
 _BANNED = {
@@ -203,6 +212,6 @@ def address_checks(
                 if found:
                     out.append({"level": WARNING, "code": "WRONG_ADDRESS", "sceneId": scene_id,
                                 "shotId": shot.get("shot_id"), "entityId": speaker,
-                                "message": f"{speaker} calls {addressee} '{found.group(1)}', but {speaker} is the "
+                                "message": f"{speaker} calls {addressee} '{found.group('ko') or found.group('en')}', but {speaker} is the "
                                            f"{role} in their relationship ({profile.get('label') or profile.get('type')})"})
     return out

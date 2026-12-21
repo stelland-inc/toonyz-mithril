@@ -182,11 +182,26 @@ MUST_HAVE_TEMPLATES = {
 # them. Sandbox registered them without listing them here (this test failed on origin/sandbox 333534d59); added at the
 # 2026-12-16 sandbox sync.
 OPTIMIZER_TEMPLATES = {"rc3_opt_reflect", "rc3_opt_merge", "rc3_opt_conflict"}
+# OpenAI migration Stream B (2026-12-17): the narrative plan's analysis and repair prompts and the two 02 templates that
+# follow the plan (their English siblings are in ENGLISH_1122_TEMPLATES); only with rc4_narrative_plan_enabled (off).
+NARRATIVE_TEMPLATES = {
+    "rc4_narrative_analysis", "rc4_narrative_repair", "rc3_adaptation_script_narrative", "rc3_adaptation_script_canon_narrative",
+}
+# Production overhaul (2026-12-18): the Story Reasoning review of the whole plan after Direction (Gemini 4 Neon); only
+# with rc3_story_reasoning_enabled (off).
+STORY_REASONING_TEMPLATES = {"rc4_story_reasoning"}
+CHARACTER_CARDS_TEMPLATES = {"rc3_character_cards"}  # owner decision 2026-12-19: Step 3's cards filled from the story
+PLACE_PLAN_TEMPLATES = {"rc3_place_plan"}  # owner decision 2026-12-19: the places worked out from the script
+FIRST_VIEWER_TEMPLATES = {"rc4_first_viewer_watch", "rc4_first_viewer_compare"}  # Step 6 story audit, 2026-12-19
+CLOSE_LOOK_TEMPLATES = {"rc4_close_look_find", "rc4_close_look"}  # the same audit: a drawn picture looked at enlarged
+ROOM_CHECK_TEMPLATES = {"rc3_room_check"}  # 2026-12-20: a drawn picture of a place looked at against its plan
+END_AIM_TEMPLATES = {"rc4_end_picture_aim"}  # 2026-12-20: what a camera that moves closer ends on
 LATER_TEMPLATES = (
-    ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
+    END_AIM_TEMPLATES | ROOM_CHECK_TEMPLATES | PLACE_PLAN_TEMPLATES | FIRST_VIEWER_TEMPLATES | CLOSE_LOOK_TEMPLATES |
+    STORY_REASONING_TEMPLATES | ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | NARRATIVE_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
-    | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES | MUST_HAVE_TEMPLATES
+    | CHARACTER_CARDS_TEMPLATES | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES | MUST_HAVE_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

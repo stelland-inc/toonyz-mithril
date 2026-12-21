@@ -25,19 +25,21 @@ RECURRENCE = {"episodes": 2, "scenesInEpisode": 3}
 
 # Object categories, checked in this order (a "desk lamp" is functional, a "built-in wardrobe" a fixture).
 _CATEGORY_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("structural", ("door", "doorway", "window", "wall", "stair", "staircase", "pillar", "column", "archway",
+    ("structural", ("door", "doorway", "window", "wall", "stair", "staircase", "stairway", "pillar", "column", "archway",
+                    "gate", "entrance", "entryway",
                     "문", "창문", "창", "계단", "기둥", "벽", "현관", "출입구")),
-    ("fixture", ("air conditioner", "aircon", "ceiling light", "light fixture", "chandelier", "built-in", "sink",
+    ("fixture", ("air conditioner", "aircon", "ceiling light", "ceiling lamp", "fluorescent light", "light fixture", "chandelier", "built-in", "sink",
                  "radiator", "fireplace", "counter", "에어컨", "천장등", "형광등", "붙박이", "싱크대", "벽난로", "조리대")),
     ("functional", ("computer", "monitor", "laptop", "television", "tv", "lamp", "fridge", "refrigerator",
                     "microwave", "speaker", "fan", "washing machine", "컴퓨터", "모니터", "노트북", "텔레비전", "티비",
                     "램프", "스탠드", "냉장고", "전자레인지", "선풍기", "세탁기")),
     ("furniture", ("bed", "desk", "chair", "sofa", "couch", "table", "wardrobe", "closet", "cabinet", "dresser",
-                   "bookshelf", "bookcase", "shelf", "bench", "stool", "nightstand", "bedside", "침대", "책상", "의자",
+                   "bookshelf", "bookshelves", "bookcase", "shelf", "shelves", "shelving", "bench", "stool", "nightstand",
+                   "bedside", "armchair", "mattress", "futon", "chest of drawers", "침대", "책상", "의자",
                    "소파", "탁자", "테이블", "옷장", "장롱", "서랍장", "책장", "선반", "협탁", "벤치")),
-    ("decor", ("painting", "picture", "poster", "plant", "clock", "rug", "carpet", "curtain", "blind", "mirror",
+    ("decor", ("painting", "picture", "poster", "plant", "houseplant", "flowerpot", "clock", "rug", "carpet", "curtain", "drape", "blind", "mirror",
                "vase", "frame", "그림", "액자", "포스터", "화분", "식물", "시계", "러그", "카펫", "커튼", "블라인드", "거울", "꽃병")),
-    ("prop", ("book", "cup", "mug", "bag", "document", "paper", "bottle", "box", "pen", "책", "컵", "머그", "가방",
+    ("prop", ("book", "cup", "mug", "bag", "handbag", "backpack", "document", "paper", "bottle", "box", "pen", "책", "컵", "머그", "가방",
               "서류", "종이", "병", "상자", "펜")),
 )
 PERMANENCE = {"structural": "fixed", "fixture": "fixed", "furniture": "movable", "decor": "movable",
@@ -47,23 +49,48 @@ ESSENTIAL = {"structural", "fixture", "furniture"}
 # Specific types first: "주방" (kitchen) also ends in "방".
 _ROOM_TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("kitchen", ("kitchen", "부엌", "주방")),
-    ("bathroom", ("bathroom", "restroom", "toilet", "욕실", "화장실")),
+    ("bathroom", ("bathroom", "restroom", "washroom", "toilet", "욕실", "화장실")),
     ("living_room", ("living room", "lounge", "거실")),
-    ("hallway", ("hallway", "corridor", "hall", "entrance", "복도", "현관")),
+    ("hallway", ("hallway", "corridor", "hall", "entrance", "entryway", "복도", "현관")),
     ("classroom", ("classroom", "교실")),
     ("office", ("office", "사무실")),
-    ("street", ("street", "alley", "road", "거리", "골목", "도로")),
-    ("nature", ("forest", "field", "meadow", "park", "beach", "sea", "숲", "들판", "초원", "공원", "해변", "바다")),
-    ("bedroom", ("bedroom", "침실", "자취방", "원룸", "방")),
+    ("street", ("street", "alley", "alleyway", "road", "roadside", "avenue", "sidewalk", "거리", "골목", "도로")),
+    ("nature", ("forest", "field", "meadow", "park", "beach", "sea", "seaside", "seashore", "woods",
+                "woodland", "grassland", "숲", "들판", "초원", "공원", "해변", "바다")),
+    ("bedroom", ("bedroom", "studio apartment", "studio flat", "studio room", "one-room", "one room flat", "침실", "자취방", "원룸", "방")),
 )
 _EXTERIOR = {"street", "nature"}
 _ENV_KIND = {"bedroom": "residence", "living_room": "residence", "kitchen": "residence", "bathroom": "residence",
              "hallway": "residence", "classroom": "school", "office": "office", "street": "street", "nature": "nature"}
 
 
+# English says where a thing is in the same words as what it is: "a bed against the left wall" is no wall, "a wall clock" no
+# wall either ("벽시계", "벽에 붙은 침대" are read right by the Korean rule below). Where it is is taken out first.
+_PARTS = r"(?:walls?|doors?|doorways?|windows?|stairs?|staircases?|stairways?|pillars?|columns?|gates?|entrances?|entryways?)"
+_WHERE = re.compile(
+    r"\b(?:against|near|beside|by|next\sto|along|facing|opposite|under|underneath|beneath|below|above|over|behind|in\sfront\sof|"
+    r"between|across\sfrom|attached\sto|fixed\sto|leaning\son|hung\son|mounted\son|covering|on|from|toward|towards)\s"
+    rf"(?:(?:the|a|an|its|one|each|both)\s)?(?:(?!(?:the|a|an|of|and|with)\b)[a-z-]+\s){{0,2}}?{_PARTS}\b")
+_WALL_MOUNTED = re.compile(r"\bwall[- ](?:mounted|hung)\b")
+_ON_A_WALL = re.compile(
+    rf"\b{_PARTS}[- ](?=(?:{'|'.join(re.escape(w) for c, ws in _CATEGORY_WORDS if c != 'structural' for w in ws if w.isascii() and w != 'frame')}"
+    r"|mats?|seats?)(?:e?s)?\b)")
+# A room somebody lives or sleeps in ("나린의 방", "손님방"), not a meeting room or a dining room; a hall of a building.
+_OWN_ROOM = re.compile(
+    r"(?:['\u2019]s?|\b(?:my|his|her|their|our|guest|dorm|dormitory|hotel|motel|inn|nursery|rented|rooftop|spare|sleeping|attic))"
+    r"\s(?:own\s|old\s|small\s|little\s|childhood\s)?room\b")
+_HALL_OF = re.compile(r"\b(?:dining|concert|city|town|lecture|banquet|wedding|assembly|music|exhibition|sports|great)\shalls?\b")
+
+
+def _things(text: str) -> str:
+    """An element's English words without where it stands; the words as they were when nothing else is said."""
+    said = _ON_A_WALL.sub(" ", _WALL_MOUNTED.sub(" ", _WHERE.sub(" ", text)))
+    return said if re.search(r"[a-z가-힣]", said) else text
+
+
 def _has(text: str, word: str) -> bool:
     if word.isascii():
-        return re.search(rf"\b{re.escape(word)}s?\b", text) is not None
+        return re.search(rf"\b{re.escape(word)}(?:e?s)?\b", text) is not None
     if len(word) == 1:
         # One Hangul syllable ("문", "방") counts only as a word of its own or at a word's end ("자취방"),
         # never at its start ("문서" is a document) or inside one.
@@ -73,7 +100,7 @@ def _has(text: str, word: str) -> bool:
 
 def classify(text: str) -> str:
     """An element's object category from its words (English or Korean); ``unclassified`` if none."""
-    low = str(text or "").lower()
+    low = _things(str(text or "").lower())
     for category, words in _CATEGORY_WORDS:
         if any(_has(low, w) for w in words):
             return category
@@ -81,9 +108,9 @@ def classify(text: str) -> str:
 
 
 def room_type(*texts: str) -> str:
-    low = " ".join(str(t or "") for t in texts).lower()
+    low = _HALL_OF.sub(" ", " ".join(str(t or "") for t in texts).lower())
     for kind, words in _ROOM_TYPES:
-        if any(_has(low, w) for w in words):
+        if any(_has(low, w) for w in words) or (kind == "bedroom" and _OWN_ROOM.search(low)):
             return kind
     return "unknown"
 

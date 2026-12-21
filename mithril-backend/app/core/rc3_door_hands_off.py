@@ -62,7 +62,7 @@ STAGING_WINS_DOOR = ("Where any other text in this request disagrees with STAGIN
 # only where it is what goes in the gap: wedged or jammed in, or "in the gap" itself (``_FOOT_IN`` / ``_BODY_IN``), never
 # for being named near a gap ("taps his foot while watching the gap", "몸을 떨며 문틈을 막는다").
 _EN = r"(?<![A-Za-z])"  # not \b: Python counts Hangul as word characters (re-review L-a)
-_DET = r"(?:(?:the|a|an|his|her|their|its|one|both|whole|own|left|right|door's|door)\s+){0,3}"
+_DET = r"(?:(?:the|a|an|his|her|their|its|one|both|whole|own|left|right|door['’]s|door)\s+){0,3}"
 _WEDGE = r"(?:wedg\w*|jam(?:s|med|ming)?|lodg\w*)"  # third review H-2: not plant or stick (a stance, a stumble)
 _INTO = r"(?:in|into|inside)"  # not against or at: leaning on the jamb is no block
 _GAP = r"(?:gap)"

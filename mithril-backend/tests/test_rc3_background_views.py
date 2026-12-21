@@ -66,6 +66,10 @@ class Provider:
 
 @pytest.fixture
 def world(monkeypatch):
+    return fake_world(monkeypatch)
+
+
+def fake_world(monkeypatch):
     runs, provider, booked = Runs(), Provider(), []
     monkeypatch.setattr(route, "get_rc3_run_service", lambda: runs)
     settings = route.get_settings()

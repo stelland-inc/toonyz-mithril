@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import { Loader2, Sparkles, UserRound } from 'lucide-react';
 
 import { Button } from '@/features/studio/StudioButton';
-import { StatusPill, type StatusTone } from '@/features/studio/Workspace';
+import { Disclosure, StatusPill, type StatusTone } from '@/features/studio/Workspace';
 import { NativeSelect, cn } from '@/ui';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
@@ -104,6 +104,8 @@ export const FAILURE_KEYS: Record<Step3Failure, TranslationKey> = {
   unreadable: 'rc3_s3rec_read_failed',
   seriesNotYet: 'rc3_s3rec_fail_series',
   notReady: 'rc3_s3rec_fail_not_ready',
+  noStory: 'rc3_s3rec_fail_no_story',
+  noSpend: 'rc3_s3rec_fail_no_spend',
   failed: 'rc3_s3rec_fail_failed',
 };
 
@@ -118,7 +120,7 @@ export const ORIGIN_TONE: Record<RowKind, string> = {
   conflict: 'border-status-failed/40 text-status-failed',
 };
 
-type Editing = { where: string; mode: 'decide' | 'edit' | 'change' | 'differ' | 'add' } | null;
+export type Editing = { where: string; mode: 'decide' | 'edit' | 'change' | 'differ' | 'add' } | null;
 
 function RowEditor({
   label,
@@ -304,13 +306,15 @@ function HeightEditor({
   );
 }
 
-function FactRowView({
+export function FactRowView({
   row,
   changeable,
   disabled,
   editing,
   setEditing,
   onOps,
+  inCard = false,
+  quoteOf = (quote) => quote,
 }: {
   row: FactRow;
   changeable: boolean;
@@ -318,23 +322,27 @@ function FactRowView({
   editing: Editing;
   setEditing: (editing: Editing) => void;
   onOps: (ops: Step3Op[]) => void;
+  /** On the character card (`CharacterCard`): its one Approve takes every suggestion, so a row offers no Accept. */
+  inCard?: boolean;
+  /** How a story sentence is shown. */
+  quoteOf?: (quote: string) => string;
 }) {
   const { t, language } = useLanguage();
   const label = t(FIELD_KEYS[row.field]);
   const shown = shownText(row, row.value, language, t);
   const open = editing?.where === row.where ? editing : null;
-  const actions = changeable ? rowActions(row) : [];
+  const actions = changeable ? rowActions(row).filter((action) => !inCard || action !== 'accept') : [];
   const button = (key: TranslationKey, run: () => void, variant: 'default' | 'outline' | 'ghost' = 'outline') => (
     <Button key={key} size="sm" variant={variant} disabled={disabled} onClick={run}>
       {t(key)}
     </Button>
   );
   return (
-    <li data-testid="step3-fact-row" data-field={row.field} data-origin={row.kind} className="border-b border-line/60 py-3 last:border-b-0">
-      <div className="grid gap-2 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-start">
+    <li data-testid="step3-fact-row" data-field={row.field} data-origin={row.kind} className="border-b border-line py-3 last:border-b-0">
+      <div className="grid gap-x-3 gap-y-1.5 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:items-start">
         <div className="text-sm font-medium text-ink">
           {label}
-          {row.required && <span className="block text-[11px] font-normal text-ink-subtle">{t('rc3_s3rec_required')}</span>}
+          {row.required && !inCard && <span className="block text-[11px] font-normal text-ink-subtle">{t('rc3_s3rec_required')}</span>}
         </div>
         <div className="min-w-0 space-y-1 text-sm">
           {row.kind === 'conflict' ? (
@@ -357,7 +365,7 @@ function FactRowView({
             </p>
           )}
           {row.quote && (
-            <p className="break-words text-xs text-ink-muted">{interpolate(t('rc3_s3rec_quote'), { quote: row.quote })}</p>
+            <p className="break-words text-xs text-ink-muted">{interpolate(t('rc3_s3rec_quote'), { quote: quoteOf(row.quote) })}</p>
           )}
           {row.kind === 'differs' && (
             <p className="break-words text-xs text-ink-muted">
@@ -371,7 +379,7 @@ function FactRowView({
             data-testid="step3-origin"
             className={cn('inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold', ORIGIN_TONE[row.kind])}
           >
-            {t(ORIGIN_KEYS[row.kind])}
+            {t(inCard && row.kind === 'suggestion' ? 'rc3_card_guess' : ORIGIN_KEYS[row.kind])}
           </span>
           {!open && actions.includes('accept') && button('rc3_s3rec_accept', () => onOps([rowOps.accept(row)]), 'default')}
           {!open && actions.includes('edit') && button('rc3_s3rec_edit', () => setEditing({ where: row.where, mode: 'edit' }))}
@@ -444,7 +452,7 @@ function FactRowView({
   );
 }
 
-function ListAdder({
+export function ListAdder({
   field,
   base,
   disabled,
@@ -683,7 +691,7 @@ function PinCropsLine({
   );
 }
 
-function PicturePinLine({
+export function PicturePinLine({
   pins,
   record,
   stateKey,
@@ -790,6 +798,8 @@ function PersonCard({
     <article
       aria-labelledby={titleId}
       data-testid="step3-person"
+      data-fix-id={`person:${record.recordKey}`}
+      tabIndex={-1}
       className="min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card"
     >
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
@@ -1074,22 +1084,22 @@ function StartRecords({ records }: { records: UseRc3Step3Records }) {
   );
 }
 
-/**
- * `cast` (S3-207, G-03): the cast side by side (`Step3CastSideBySide`), drawn above the person cards when there is a
- * person; the page passes it, so this page draws exactly as before without it.
- */
 export function Step3CharacterRecords({
   records,
-  cast,
   pins,
   pictureOf,
   effects = NO_EFFECTS,
   impact = null,
   direction = 'none',
   outfits = false,
+  onCards,
 }: {
   records: UseRc3Step3Records;
-  cast?: ReactNode;
+  /**
+   * Owner decision 2026-12-19: the people whose card the page shows with their drawing (`CharacterCard`). Given, this
+   * section holds only the rest, folded: people of other episodes, and what the approvals reach later on.
+   */
+  onCards?: ReadonlySet<string>;
   /** CC-1: the owner's picture pins (only with the picture pins switch). */
   pins?: UsePicturePins;
   /** CC-1: the picture a sheet card shows now, by its document ID. */
@@ -1114,6 +1124,59 @@ export function Step3CharacterRecords({
       : null;
   const startable = list !== null && list.records.length === 0 && list.available.start;
   const startAgain = list !== null && list.records.length > 0 && list.available.start;
+  const shown = onCards ? people.filter((person) => !onCards.has(person.record.recordKey)) : people;
+
+  const downstream = list && people.length > 0 && (
+    <Step3DownstreamPanel
+      effects={effects}
+      impact={impact}
+      direction={direction}
+      people={people}
+      pins={effects.pins && pins ? pins.pins : null}
+      pictureOf={pictureOf}
+      nameOf={(recordKey) => {
+        // Any record of the list (a person or an item); one the page cannot read is not named.
+        const record = list.records.find((r) => r.recordKey === recordKey && r.readable);
+        return record ? personName(record, language) || t('rc3_s3rec_unnamed') : '';
+      }}
+      lookName={(person, view) => {
+        const name = personName(person.record, language) || t('rc3_s3rec_unnamed');
+        const names = numberedNames(person.versions.map((v) => versionName(v, language, t)));
+        return person.versions.length > 1 ? `${name} (${names[person.versions.indexOf(view)]})` : name;
+      }}
+    />
+  );
+  const cards = shown.map((person) => (
+    <PersonCard
+      key={person.record.recordKey}
+      person={person}
+      records={records}
+      disabled={false}
+      failure={failureFor(person.record.recordKey)}
+      pins={pins}
+      pictureOf={pictureOf}
+      impact={effects.staleness && direction === 'inUse' ? impact : undefined}
+      outfits={outfits}
+    />
+  ));
+
+  if (onCards) {
+    return (
+      <section data-testid="step3-records" className="space-y-3">
+        {downstream}
+        {startAgain && <StartAgain records={records} />}
+        {unreadable > 0 && (
+          <p className="px-1 text-xs text-ink-muted">{interpolate(t('rc3_s3rec_unreadable'), { count: unreadable })}</p>
+        )}
+        {list?.more && <p className="px-1 text-xs text-ink-muted">{t('rc3_s3rec_more')}</p>}
+        {cards.length > 0 && (
+          <Disclosure title={interpolate(t('rc3_card_elsewhere'), { n: cards.length })} bodyClassName="space-y-4 p-5">
+            {cards}
+          </Disclosure>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="step3-records-title" data-testid="step3-records" className="space-y-4">
@@ -1161,41 +1224,9 @@ export function Step3CharacterRecords({
             <p className="px-1 text-xs text-ink-muted">{interpolate(t('rc3_s3rec_unreadable'), { count: unreadable })}</p>
           )}
           {list.more && <p className="px-1 text-xs text-ink-muted">{t('rc3_s3rec_more')}</p>}
-          {people.length > 0 && (
-            <Step3DownstreamPanel
-              effects={effects}
-              impact={impact}
-              direction={direction}
-              people={people}
-              pins={effects.pins && pins ? pins.pins : null}
-              pictureOf={pictureOf}
-              nameOf={(recordKey) => {
-                // Any record of the list (a person or an item); one the page cannot read is not named.
-                const record = list.records.find((r) => r.recordKey === recordKey && r.readable);
-                return record ? personName(record, language) || t('rc3_s3rec_unnamed') : '';
-              }}
-              lookName={(person, view) => {
-                const name = personName(person.record, language) || t('rc3_s3rec_unnamed');
-                const names = numberedNames(person.versions.map((v) => versionName(v, language, t)));
-                return person.versions.length > 1 ? `${name} (${names[person.versions.indexOf(view)]})` : name;
-              }}
-            />
-          )}
-          {people.length > 0 && cast}
+          {downstream}
           <div className="space-y-4">
-            {people.map((person) => (
-              <PersonCard
-                key={person.record.recordKey}
-                person={person}
-                records={records}
-                disabled={false}
-                failure={failureFor(person.record.recordKey)}
-                pins={pins}
-                pictureOf={pictureOf}
-                impact={effects.staleness && direction === 'inUse' ? impact : undefined}
-                outfits={outfits}
-              />
-            ))}
+            {cards}
           </div>
         </>
       )}

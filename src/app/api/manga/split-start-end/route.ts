@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { isAdultRequest } from '@/lib/ai/routing';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { mangaSplitStartEndV1 } from '@/lib/ai/prompts/manga';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
@@ -8,6 +10,10 @@ import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3-flash-preview";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "storyboard_writing";
+// 12-17: an adult (NSFW) project's pages run on a task pinned to Gemini (OpenAI refuses them); see isAdultRequest.
+const NSFW_TASK = "nsfw_analysis";
 const STAGE = "manga-split-start-end";
 
 interface Clip {
@@ -36,6 +42,8 @@ interface Scene {
 }
 
 interface SplitRequest {
+  /** 12-17: true for an adult (NSFW) project; its pages stay on Gemini. */
+  isNsfw?: boolean;
   scenes: Scene[];
   apiKey?: string;
 }
@@ -73,6 +81,7 @@ async function sleep(ms: number) {
 export async function POST(request: NextRequest) {
   try {
     const body: SplitRequest = await request.json();
+    const task = isAdultRequest(request.headers, body) ? NSFW_TASK : TASK;
     const { scenes, apiKey: customApiKey } = body;
 
     if (!scenes || !Array.isArray(scenes) || scenes.length === 0) {
@@ -82,10 +91,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(task, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(task, MODEL) },
         { status: 500 }
       );
     }
@@ -115,8 +124,8 @@ export async function POST(request: NextRequest) {
     while (attempt < MAX_RETRIES) {
       attempt++;
       try {
-        const response = await callGeminiText({
-          apiKey,
+        const { response, route, usage, attempts } = await callText(task, {
+          geminiApiKey: customApiKey,
           params: {
             model: MODEL,
             contents: `${masterPrompt}\n\n**콘티 데이터:**\n${JSON.stringify(promptList)}`,
@@ -133,7 +142,10 @@ export async function POST(request: NextRequest) {
         });
 
         await recordTextCredit({
-          model: MODEL,
+          model: route.model,
+          providerId: route.provider,
+          usage,
+          attempts,
           usageMetadata: response.usageMetadata,
           jobType: "i2v_split_start_end",
         });
@@ -174,7 +186,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({
           scenes: updatedScenes,
-          promptProvenance: buildPromptProvenance(mangaSplitStartEndV1, MODEL, STAGE),
+          promptProvenance: buildPromptProvenance(mangaSplitStartEndV1, route.model, STAGE),
         });
       } catch (error: unknown) {
         const errorMessage = String(error);

@@ -5,31 +5,24 @@
    "C_MINA"
   ],
   "behind": [],
-  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the one-room flat, about 1.5 m above the floor, looking north-east toward Mina.\n- In view, left to right: front door (ajar, hinged on its north edge); through it: the building corridor.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, near the corridor outside the door, about 1.5 m above the floor, looking west toward Mina.\n- In view, left to right: front door (ajar, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.",
   "camera": {
    "distance": 2.002,
    "hfov": 50.0,
-   "notes": [
-    "camera_room"
-   ],
+   "notes": [],
    "pitch": 0.0,
-   "room": "flat",
-   "score": 4.0,
-   "x": 1.017,
-   "y": 0.163,
-   "yaw": 57.028,
+   "room": "hall",
+   "score": 0.0,
+   "x": 4.544,
+   "y": 1.224,
+   "yaw": 278.475,
    "z": 1.488
   },
-  "cameraNear": null,
+  "cameraNear": "near the corridor outside the door",
   "doors": {
    "door_front": "ajar"
   },
   "findings": [
-   {
-    "code": "WORLD_CAMERA_ROOM",
-    "got": "flat",
-    "want": "hall"
-   },
    {
     "code": "WORLD_NO_PICTURE",
     "rooms": [
@@ -40,25 +33,26 @@
   "guide": {
    "figures": {
     "blue": [
-     52,
+     36,
      74,
-     89,
+     55,
      107
     ],
     "orange": [
-     116,
-     50,
-     131,
+     68,
+     30,
+     191,
      107
     ]
    },
    "shares": {
-    "126,126,126": 0.704,
-    "235,140,40": 0.043,
-    "55,55,55": 0.063,
-    "60,110,220": 0.059,
+    "174,174,174": 0.242,
+    "232,232,232": 0.01,
+    "235,140,40": 0.462,
+    "55,55,55": 0.068,
+    "60,110,220": 0.033,
     "85,135,245": 0.014,
-    "85,85,85": 0.107
+    "85,85,85": 0.162
    },
    "size": [
     192,
@@ -93,7 +87,7 @@
     "room": "flat",
     "top": 1.6,
     "x": 2.55,
-    "y": 1.45,
+    "y": 1.05,
     "zoneId": "zone_entry"
    }
   },
@@ -106,10 +100,10 @@
     "severity": "soft"
    },
    {
-    "correction": "Show the building corridor through the front door.",
+    "correction": "Show the one-room flat through the front door.",
     "expect": "yes",
     "kind": "place",
-    "question": "Does the open front door show the building corridor beyond it?",
+    "question": "Does the open front door show the one-room flat beyond it?",
     "severity": "soft"
    },
    {
@@ -134,16 +128,24 @@
   },
   "references": {
    "beyond": null,
-   "crops": [],
+   "crops": [
+    {
+     "box": [
+      12,
+      0,
+      16,
+      9
+     ],
+     "id": "door_front",
+     "label": "front door",
+     "pictureId": "master"
+    }
+   ],
    "look": null,
    "missing": [
     "hall"
    ],
-   "whole": {
-    "pictureId": "master",
-    "share": 1.0,
-    "yawDiff": 27.0
-   }
+   "whole": null
   },
   "scale": [
    "Jun is about 1.90 m tall; Mina is about 1.60 m tall.",
@@ -154,17 +156,17 @@
   "shotId": "SH",
   "side": 1,
   "view": {
-   "cameraRoom": "flat",
+   "cameraRoom": "hall",
    "items": [
     {
      "box": {
-      "area": 0.2116,
-      "depth": 1.682,
-      "u0": 0.1933,
-      "u1": 0.5308,
-      "uc": 0.362,
-      "v0": 0.3731,
-      "v1": 2.1861
+      "area": 0.1753,
+      "depth": 1.697,
+      "u0": 0.0885,
+      "u1": 0.3685,
+      "uc": 0.2285,
+      "v0": 0.3742,
+      "v1": 2.1719
      },
      "id": "C_MINA",
      "kind": "person",
@@ -173,13 +175,13 @@
     },
     {
      "box": {
-      "area": 0.3461,
-      "depth": 2.119,
-      "u0": 0.3446,
-      "u1": 0.6908,
-      "uc": 0.5177,
-      "v0": -0.0055,
-      "v1": 1.8385
+      "area": 0.613,
+      "depth": 1.494,
+      "u0": 0.1777,
+      "u1": 0.7907,
+      "uc": 0.4842,
+      "v0": -0.217,
+      "v1": 2.3984
      },
      "id": "door_front",
      "kind": "opening",
@@ -192,13 +194,13 @@
     },
     {
      "box": {
-      "area": 0.1576,
-      "depth": 2.815,
-      "u0": 0.5649,
-      "u1": 0.7673,
-      "uc": 0.6661,
-      "v0": 0.221,
-      "v1": 1.5077
+      "area": 0.6522,
+      "depth": 0.42,
+      "u0": 0.3478,
+      "u1": 1.3369,
+      "uc": 0.6739,
+      "v0": -1.3688,
+      "v1": 7.2494
      },
      "id": "C_JUN",
      "kind": "person",
@@ -344,7 +346,7 @@
    "items": [
     {
      "box": {
-      "area": 0.1135,
+      "area": 0.1068,
       "depth": 1.939,
       "u0": -0.2203,
       "u1": 0.2098,
@@ -389,11 +391,11 @@
     },
     {
      "box": {
-      "area": 0.0986,
+      "area": 0.0844,
       "depth": 0.567,
       "u0": 0.4622,
       "u1": 0.5769,
-      "uc": 0.5195,
+      "uc": 0.5183,
       "v0": -0.284,
       "v1": 0.859
      },
@@ -581,11 +583,11 @@
     },
     {
      "box": {
-      "area": 1.0,
+      "area": 0.8159,
       "depth": 0.264,
       "u0": -0.6953,
       "u1": 1.1203,
-      "uc": 0.5,
+      "uc": 0.5921,
       "v0": -11.2183,
       "v1": 1.3353
      },
@@ -733,7 +735,7 @@
     },
     {
      "box": {
-      "area": 0.8233,
+      "area": 0.7441,
       "depth": 1.537,
       "u0": 0.0884,
       "u1": 0.9116,
@@ -1665,11 +1667,11 @@
    "items": [
     {
      "box": {
-      "area": 0.0624,
+      "area": 0.0194,
       "depth": 0.157,
       "u0": -0.0326,
       "u1": 3.5542,
-      "uc": 0.5,
+      "uc": 0.475,
       "v0": 0.9376,
       "v1": 13.2628
      },
@@ -2255,7 +2257,7 @@
    "C_MINA"
   ],
   "behind": [],
-  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: single bed (in the one-room flat, seen through the opening); front door (open, hinged on its north edge); through it: the one-room flat.\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
+  "block": "WORLD (one fixed layout for this place, the same in every shot; positions and sizes from its plan):\n- Camera: in the building corridor, about 1.8 m above the floor, looking north-west toward Jun.\n- In view, left to right: front door (open, hinged on its north edge); through it: the one-room flat; single bed (in the one-room flat, seen through the opening).\n- The building corridor has no approved picture: keep it plain (walls, floor, ceiling); add no door, window, sign or furniture this block does not name.\nSCALE (keep these proportions in this frame):\n- Jun is about 1.90 m tall; Mina is about 1.60 m tall.\n- Jun is about a head taller than Mina (Mina's eyes come to about Jun's shoulder).\n- The front door is about 2.05 m tall and 0.90 m wide: its top is about 15 cm above Jun's head; its handle is at about Jun's hip.\n- The phone is hand-sized, about 15 cm.",
   "camera": {
    "distance": 1.296,
    "hfov": 50.0,
@@ -2439,21 +2441,6 @@
     },
     {
      "box": {
-      "area": 0.0439,
-      "depth": 3.607,
-      "u0": -0.0099,
-      "u1": 0.5221,
-      "uc": 0.261,
-      "v0": 0.916,
-      "v1": 1.4338
-     },
-     "id": "bed",
-     "kind": "object",
-     "label": "single bed",
-     "room": "flat"
-    },
-    {
-     "box": {
       "area": 0.3658,
       "depth": 1.564,
       "u0": 0.0639,
@@ -2470,6 +2457,21 @@
       "hall"
      ],
      "state": "open"
+    },
+    {
+     "box": {
+      "area": 0.0324,
+      "depth": 3.607,
+      "u0": -0.0099,
+      "u1": 0.5221,
+      "uc": 0.3293,
+      "v0": 0.916,
+      "v1": 1.4338
+     },
+     "id": "bed",
+     "kind": "object",
+     "label": "single bed",
+     "room": "flat"
     },
     {
      "box": {
@@ -3086,11 +3088,11 @@
     },
     {
      "box": {
-      "area": 0.4059,
+      "area": 0.3887,
       "depth": 1.574,
       "u0": 0.2217,
       "u1": 0.6276,
-      "uc": 0.4247,
+      "uc": 0.4294,
       "v0": -0.5684,
       "v1": 1.6909
      },
@@ -3270,7 +3272,7 @@
    "items": [
     {
      "box": {
-      "area": 0.1992,
+      "area": 0.1808,
       "depth": 1.357,
       "u0": -0.2935,
       "u1": 0.2219,
@@ -3486,9 +3488,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "small tiled entrance with a shoe shelf by the front door",
+     "exterior building corridor just outside the front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "closed"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3499,6 +3514,8 @@
   "people": [
    {
     "entityId": "C_MINA",
+    "facing": "ceiling",
+    "gaze": "prop_phone",
     "name": "Mina",
     "posture": "lying",
     "zone": "zone_bed",
@@ -3518,9 +3535,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "small tiled entrance with a shoe shelf by the front door",
+     "exterior building corridor just outside the front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "closed"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3531,6 +3561,8 @@
   "people": [
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "door_front",
     "name": "Mina",
     "posture": "sitting",
     "zone": "zone_entry",
@@ -3552,9 +3584,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3570,6 +3615,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3577,6 +3624,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3598,9 +3647,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3616,6 +3678,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3623,6 +3687,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3644,9 +3710,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3662,6 +3741,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3669,6 +3750,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3690,9 +3773,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3708,6 +3804,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3715,6 +3813,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3736,9 +3836,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3754,6 +3867,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3761,6 +3876,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3782,9 +3899,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "open"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3800,6 +3930,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3807,6 +3939,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "C_JUN",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3817,9 +3951,15 @@
    "prop_phone"
   ],
   "sceneId": "SCENE_03",
-  "shotId": "S03_SH06"
+  "shotId": "S03_SH06",
+  "stops": {
+   "door_front": "C_JUN"
+  }
  },
  "inputs S03_SH07": {
+  "blockers": {
+   "door_front": "C_JUN"
+  },
   "camera": {
    "angle": "eye",
    "move": "static",
@@ -3828,9 +3968,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "ajar"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "mid",
@@ -3841,6 +3994,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": "C_MINA",
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3848,6 +4003,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": null,
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",
@@ -3869,9 +4026,22 @@
   },
   "cameraZone": null,
   "cameraZoneLabel": null,
+  "doorZones": {
+   "door_front": {
+    "between": [
+     "zone_entry",
+     "zone_hallway"
+    ],
+    "labels": [
+     "Tiled entryway inside Mina's flat, just inside the front door",
+     "Building corridor outside Mina's front door"
+    ]
+   }
+  },
   "doors": {
    "door_front": "closed"
   },
+  "fromBehind": false,
   "inFrame": [
    {
     "depth": "fore",
@@ -3882,6 +4052,8 @@
   "people": [
    {
     "entityId": "C_JUN",
+    "facing": "door_front",
+    "gaze": null,
     "name": "Jun",
     "posture": "standing",
     "zone": "zone_hallway",
@@ -3889,6 +4061,8 @@
    },
    {
     "entityId": "C_MINA",
+    "facing": "door_front",
+    "gaze": "prop_phone",
     "name": "Mina",
     "posture": "standing",
     "zone": "zone_entry",

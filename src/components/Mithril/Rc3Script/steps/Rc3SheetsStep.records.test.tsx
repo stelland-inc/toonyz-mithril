@@ -3,18 +3,20 @@
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ToastProvider } from '@/hooks/use-toast';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
 import { installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
 import type { Rc3SheetRow } from '../utils/sheets';
+import { FakeStep3Store, ageState, fact, person } from '../utils/step3RecordsFake.testkit';
 
 /**
  * Stream G wave 1 (S3-201, M1-9): the page switch. The server sends `step3Records` (its switch ANDed with the
  * foundation switch). Off, whatever every other switch says, the records hook is asked for nothing, nothing is read and
  * no records section is drawn, so the existing card page is as it was (its equality with the page of the base commit is
- * checked once, outside this file: the X-F packet's switch-off evidence). On, the section is drawn on the Characters tab
- * only, above the existing cards, which stay.
+ * checked once, outside this file: the X-F packet's switch-off evidence). On, each character's record is the card beside
+ * its picture (owner, 2026-12-19: one card per character, never a second list of them), with what comes next above.
  *
  * The page harness is the M1-8 page tests' own (`Rc3SheetsStep.glossaryFields.test.tsx`), with QA-S1's synthetic cast.
  */
@@ -32,6 +34,7 @@ vi.mock('../hooks/useRc3Step3Records', async (importOriginal) => {
 });
 
 const page = vi.hoisted(() => ({
+  draws: [] as string[],
   rows: [] as unknown[],
   sameEntity: undefined as unknown,
   glossary: null as unknown,
@@ -44,7 +47,7 @@ const page = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
-  return { ...actual, useRc3Config: () => page.config };
+  return { ...actual, useRc3Config: () => page.config, useRc3ProjectConfig: () => page.config };
 });
 vi.mock('../hooks/useRc3Identity', () => ({
   useRc3Identity: (...args: unknown[]) => (page.identityArgs.push(args), {
@@ -80,7 +83,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     styleText: 'webtoon style',
     refresh: async () => {},
     createEntries: async () => {},
-    draw: async () => {},
+    draw: async (r: { id: string }) => void page.draws.push(r.id),
     defaultPrompt: () => 'default prompt',
     nextDrawing: (row: { referenceImageRefs: string[] }) => ({
       promptText: 'default prompt', edited: false, prompt: 'default prompt', references: row.referenceImageRefs, anchor: null,
@@ -154,15 +157,17 @@ function serverConfig(on: boolean, step3Records: boolean): Record<string, unknow
 const run = { id: 'run00001' };
 let fetchMock: ReturnType<typeof vi.fn>;
 
-function show(config: Record<string, unknown> | null) {
-  page.rows = ROWS;
+function show(config: Record<string, unknown> | null, rows: Rc3SheetRow[] = ROWS) {
+  page.rows = rows;
   page.config = config;
   page.identityList = { rows: [], records: {}, findings: [] };
   page.upstream = { runs: [run], run, runTags: {}, directions: [], direction: null, storyboards: [], storyboard: null, frames: [] };
   window.localStorage.setItem('language_override', 'en');
   return render(
     <LanguageProvider>
-      <Rc3SheetsStep />
+      <ToastProvider>
+        <Rc3SheetsStep />
+      </ToastProvider>
     </LanguageProvider>
   );
 }
@@ -212,28 +217,155 @@ describe('the page switch (step3Records)', () => {
     expect(screen.queryByTestId('step3-records')).toBeNull();
   });
 
-  it('on: the section is drawn on the Characters tab above the existing cards, which stay; its project is the page\'s', async () => {
+  it('on: the next step is said above the characters, for the project of the page', async () => {
     show(serverConfig(false, true));
-    expect(await screen.findByTestId('step3-records')).toBeTruthy();
+    const bar = await screen.findByTestId('character-cards-bar');
     expect(records.calls.some(([project, enabled]) => project === 'proj1' && enabled)).toBe(true);
     expect(recordReads().map(([url]) => String(url))).toContain('/api/rc3-step3-records?projectId=proj1');
-    const section = screen.getByTestId('step3-records');
     const list = screen.getByRole('navigation', { name: t('rc3_sheets_title') });
-    expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText('하윤').length).toBeGreaterThan(0);
   });
 
-  it('on: the Places tab draws no records section', async () => {
+  it('on: the Places tab shows nothing of the character cards', async () => {
     show(serverConfig(false, true));
-    await screen.findByTestId('step3-records');
-    act(() => {
-      screen.getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }).click();
-    });
-    expect(screen.queryByTestId('step3-records')).toBeNull();
+    await screen.findByTestId('character-cards-bar');
+    act(() => screen.getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }).click());
+    expect(screen.queryByTestId('character-cards-bar')).toBeNull();
+  });
+
+  it('the art style and voices have no tab of their own', async () => {
+    show(serverConfig(false, true));
+    const bar = await screen.findByTestId('character-cards-bar');
+    const tabs = screen.getByRole('button', { name: new RegExp(t('rc3_sheets_backgrounds')) }).parentElement as HTMLElement;
+    expect(bar).toBeTruthy();
+    expect(tabs.textContent).not.toContain(t('rc3_step3_guide_art_style'));
+    expect(tabs.textContent).not.toContain(t('rc3_step3_guide_voices_label'));
   });
 });
 
-describe('the cast side by side (S3-207, G-03), on the same switch', () => {
+describe('cards before drawings (owner, 19 Dec 2026)', () => {
+  const full = Object.fromEntries(
+    ['apparentAge', 'hairColour', 'hairStyle', 'eyes', 'build', 'outfit'].map((field) => [field, fact('design', { en: field }, { by: 'owner:u1' })])
+  );
+  let store: FakeStep3Store;
+  const submits = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('prop-design/orchestrator/submit'));
+  beforeEach(() => {
+    page.draws.length = 0;
+    store = new FakeStep3Store('u1');
+    store.startAllowed = false;
+    store.add(person('chr_hayun', { en: 'Hayun' }, [ageState('st_h', 'teenager', full)]));
+    store.add(person('chr_mira', { en: 'Mira' }, [ageState('st_m', 'teenager', {})]));
+    store.uses = { chr_hayun: { st_h: ['C_HAYUN_PRESENT'] }, chr_mira: { st_m: ['C_MIRA_PRESENT'] } };
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).startsWith('/api/rc3-step3-records') ? store.fetch(url, init) : new Response('{}', { status: 200 })
+    );
+  });
+  const drawButton = (id: string) =>
+    within(document.querySelector(`[data-fix-id="sheet:${id}"]`) as HTMLElement).getByRole('button', { name: t('rc3_sheets_draw') }) as HTMLButtonElement;
+
+  it('each character has one card, beside its picture; nobody is drawn before their card is approved', async () => {
+    show(serverConfig(false, true));
+    await waitFor(() => expect(screen.getAllByTestId('character-card')).toHaveLength(2));
+    expect(screen.queryByTestId('step3-person')).toBeNull(); // never the same person a second time
+    expect(screen.queryByTestId('step3-cast')).toBeNull();
+    expect(drawButton('C_HAYUN_PRESENT').disabled).toBe(true);
+    expect(drawButton('C_HAYUN_PRESENT').title).toBe(t('rc3_card_draw_locked'));
+    fireEvent.click(within(document.querySelector('[data-fix-id="sheet:C_HAYUN_PRESENT"]') as HTMLElement).getByTestId('character-card-approve'));
+    await waitFor(() => expect(drawButton('C_HAYUN_PRESENT').disabled).toBe(false));
+    expect(page.draws).toEqual([]); // the other card is still open
+  });
+
+  it('a picture that is there already can still be drawn again', async () => {
+    const rows = [{ ...ROWS[0], imageRef: 'https://cdn/h.png' }, ...ROWS.slice(1)];
+    show(serverConfig(false, true), rows);
+    await waitFor(() => expect(screen.getAllByTestId('character-card')).toHaveLength(2));
+    const article = document.querySelector('[data-fix-id="sheet:C_HAYUN_PRESENT"]') as HTMLElement;
+    expect((within(article).getByRole('button', { name: t('rc3_sheets_redraw') }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('the last approval draws everyone without a picture', async () => {
+    store.records.get('chr_mira')!.content.states![0].appearance = full;
+    show(serverConfig(false, true));
+    fireEvent.click(await screen.findByTestId('character-cards-approve-all'));
+    await waitFor(() => expect(page.draws).toEqual(['C_HAYUN_PRESENT', 'C_MIRA_PRESENT']));
+    expect(store.approvals).toHaveLength(2);
+    expect(submits()).toEqual([]); // each drawing goes through the page's own draw
+  });
+
+  it('a picture drawn before its card is offered to be drawn again from it; one drawn from it is left alone', async () => {
+    store.records.get('chr_mira')!.content.states![0].appearance = full;
+    const drawn = (row: Rc3SheetRow, source: object | null): Rc3SheetRow =>
+      ({ ...row, imageRef: `https://cdn/${row.id}.png`, currentDraw: { imageRef: 'x', prompt: null, promptSourceKo: null, promptBasis: null, drawnAt: null, references: [], description: null, ...(source && { fromRecord: { schema: 's', source, fallback: null } }) } }) as unknown as Rc3SheetRow;
+    const rows = [
+      drawn(ROWS[0], null),
+      drawn(ROWS[1], { recordKey: 'chr_mira', stateKey: 'st_m', version: 99, digest: null, faceHiddenBy: [] }),
+      ...ROWS.slice(2),
+    ];
+    show({ ...serverConfig(false, true), sheetFromRecord: true }, rows);
+    fireEvent.click(await screen.findByTestId('character-cards-approve-all'));
+    await waitFor(() => expect(page.draws).toEqual(['C_HAYUN_PRESENT']));
+  });
+
+  it('with no guess kept, what is left can still be given to AI, for a cost', async () => {
+    store.fill = { status: 'done', guesses: {} } as never;
+    show(serverConfig(false, true));
+    fireEvent.click(await screen.findByTestId('character-cards-guess'));
+    await waitFor(() => expect(store.requests.find((r) => r.path.endsWith('/fill'))?.body).toMatchObject({ guess: true }));
+  });
+
+  it('someone who may not fill the cards in is not stopped by them', async () => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
+      new Response(JSON.stringify(String(url).startsWith('/api/rc3-step3-records') ? { ...store.list(), available: { read: true, change: false, approve: false, answer: false, start: false } } : {}), { status: 200 })
+    );
+    show(serverConfig(false, true));
+    await screen.findByTestId('character-cards-bar');
+    expect(drawButton('C_MIRA_PRESENT').disabled).toBe(false);
+  });
+
+  it('a project the records are not for (403) shows its drawings alone', async () => {
+    fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
+      String(url).includes('rc3-step3-records') ? new Response(JSON.stringify({ detail: 'forbidden' }), { status: 403 }) : new Response('{}', { status: 200 })
+    );
+    show(serverConfig(false, true));
+    await waitFor(() => expect(screen.queryByTestId('character-cards-bar')).toBeNull());
+    expect(screen.getByRole('navigation', { name: t('rc3_sheets_title') })).toBeTruthy();
+  });
+});
+
+describe('the first time (owner, 19 Dec 2026)', () => {
+  it('the cards are made by themselves, an earlier episode\'s are brought in, then the story is read into them once', async () => {
+    const store = new FakeStep3Store('u1');
+    store.toStart = { records: [person('chr_hayun', { en: 'Hayun' }, [ageState('st_h', 'teenager', {})])], questions: [] };
+    store.uses = { chr_hayun: { st_h: ['C_HAYUN_PRESENT'] } };
+    store.carryOffers = [{ recordKey: 'chr_hayun', fromProjectId: 'p0', title: 'One', episodeNumber: 1 }];
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).startsWith('/api/rc3-step3-records') ? store.fetch(url, init) : new Response('{}', { status: 200 })
+    );
+    show(serverConfig(false, true));
+    const posts = () => store.requests.filter((r) => r.method === 'POST').map((r) => r.path.split('/').pop());
+    await waitFor(() => expect(posts()).toEqual(['start', 'carry', 'fill']));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(posts()).toEqual(['start', 'carry', 'fill']);
+    expect(store.requests.find((r) => r.path.endsWith('/fill'))!.body).toMatchObject({ guess: false });
+  });
+
+  it('a project that has its cards already starts nothing by itself', async () => {
+    const store = new FakeStep3Store('u1');
+    store.add(person('chr_hayun', { en: 'Hayun' }, [ageState('st_h', 'teenager', {})]));
+    store.uses = { chr_hayun: { st_h: ['C_HAYUN_PRESENT'] } };
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).startsWith('/api/rc3-step3-records') ? store.fetch(url, init) : new Response('{}', { status: 200 })
+    );
+    show(serverConfig(false, true));
+    expect(await screen.findByTestId('character-cards-read')).toBeTruthy();
+    expect(store.requests.filter((r) => r.method === 'POST')).toEqual([]);
+  });
+});
+
+describe('who looks too much alike (S3-207, G-03), on the same switch', () => {
   const HAYUN = {
     recordKey: 'chr_hayun', readable: true, changeable: true, approvedVersion: null, pendingVersion: 1, decisions: 1,
     waiting: ['record', 'state_st_now'], approvedParts: [],
@@ -245,16 +377,15 @@ describe('the cast side by side (S3-207, G-03), on the same switch', () => {
   };
   const castReads = () => recordReads().filter(([url]) => String(url).includes('/cast'));
 
-  it('off: no cast is read and none is drawn', async () => {
+  it('off: no cast is read', async () => {
     show(serverConfig(true, false));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(castReads()).toEqual([]);
-    expect(screen.queryByTestId('step3-cast')).toBeNull();
   });
 
-  it('on: the scenes of the run the page shows are read once the records are there, and the cast is drawn above the person cards', async () => {
+  it('on: the scenes of the run the page shows are read once the records are there', async () => {
     fetchMock.mockImplementation(async (url: RequestInfo | URL) => {
       const address = String(url);
       if (address.includes('rc3-step3-records/cast')) {
@@ -266,14 +397,11 @@ describe('the cast side by side (S3-207, G-03), on the same switch', () => {
       return new Response('{}', { status: 200 });
     });
     show(serverConfig(false, true));
-    const cast = await screen.findByTestId('step3-cast');
+    await screen.findByTestId('character-cards-bar');
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(castReads().map(([url]) => String(url))).toEqual(['/api/rc3-step3-records/cast?projectId=proj1&runId=run00001']);
-    expect(screen.getByTestId('step3-cast-state').textContent).toBe(t('rc3_s3cast_none_alike'));
-    const firstPerson = screen.getAllByTestId('step3-person')[0];
-    expect(cast.compareDocumentPosition(firstPerson) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('S207-R-L3: after an answer is taken, the page reads the cast again, though no record changed shape', async () => {
@@ -353,7 +481,9 @@ describe('CC-14: what an approval in Step 3 changes later', () => {
     page.upstream = { ...page.upstream, directions: direction ? [direction] : [], direction, ...more };
     shown.rerender(
       <LanguageProvider>
-        <Rc3SheetsStep />
+        <ToastProvider>
+          <Rc3SheetsStep />
+        </ToastProvider>
       </LanguageProvider>
     );
     return shown;
@@ -506,5 +636,35 @@ describe('CC-12: the age switch (ageVariants) asks the identity list for the pag
     });
     const last = page.identityArgs[page.identityArgs.length - 1];
     expect(last[3]).toBe(runId);
+  });
+});
+
+// Owner, 2026-12-19: a storyboard is drawn only from what a person approved, objects included.
+describe('an object waits for its approval', () => {
+  it('says so in the list and at the top, and one press approves it', async () => {
+    let approved = false;
+    const item = () => ({ recordKey: 'itm_1', readable: true, changeable: true, content: null, approvedVersion: approved ? 1 : null, pendingVersion: approved ? null : 1, decisions: 2, waiting: approved ? [] : ['record'], approvedParts: [], ids: ['I_BAG'] });
+    const rows = [{ ...row('item', 'I_BAG', 'Small bag'), imageRef: 'https://cdn/i.png' }];
+    const sent: unknown[] = [];
+    fetchMock.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const address = String(url);
+      if (address.endsWith('/approve')) {
+        approved = true;
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ outcome: 'written' }), { status: 200 });
+      }
+      if (address.includes('rc3-step3-records/cast')) return new Response(JSON.stringify({ scenes: [] }), { status: 200 });
+      return new Response(
+        JSON.stringify(address.includes('rc3-step3-records') ? { records: [], items: [item()], more: false, questions: [], available: { read: true, change: true, approve: true, answer: false } } : {}),
+        { status: 200 }
+      );
+    });
+    show(serverConfig(false, true), rows);
+    const bar = await screen.findByTestId('item-approval-I_BAG');
+    expect(screen.getByTestId('sheets-to-approve').textContent).toContain('1');
+    fireEvent.click(within(bar).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('sheets-to-approve')).toBeNull());
+    expect(sent).toMatchObject([{ projectId: 'proj1', recordKey: 'itm_1', named: ['record'], version: 1 }]);
+    expect(within(screen.getByTestId('item-approval-I_BAG')).queryByRole('button')).toBeNull();
   });
 });

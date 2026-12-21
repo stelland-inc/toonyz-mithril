@@ -456,6 +456,34 @@ async def test_no_base_face_when_the_base_is_in_frame_or_there_is_no_room(monkey
 
 
 @pytest.mark.asyncio
+async def test_d1_a_variant_whose_face_is_hidden_gets_no_base_face(monkeypatch):
+    """D-1 (#1097 D14 under the switch): a hidden face is an approved constraint; the base's face is never sent for it,
+    and its pin and bytes are not even read. Another variant in the same frame still gets its own."""
+    reads, _ = faces_env(monkeypatch)
+    downloads: list = []
+
+    async def download(url):
+        downloads.append(url)
+        return b"face-bytes"
+
+    out = await S.base_faces("proj1", package(), ["C_EUNHO_CHILD"], pins={}, names={}, room=3, download=download,
+                             face_hidden={"C_EUNHO_CHILD"})
+    assert out == {"refs": [], "bytes": {}, "trace": [
+        {"scriptId": "C_EUNHO_CHILD", "baseState": "st_adult", "reason": S.FACE_HIDDEN}]}
+    assert reads == [] and downloads == []
+    mixed = await S.base_faces("proj1", package(), ["C_EUNHO_CHILD", "C_EUNHO_COAT"], pins={}, names={}, room=3,
+                               download=download, face_hidden={"C_EUNHO_CHILD"})
+    assert [(t["scriptId"], t.get("reason")) for t in mixed["trace"]] == [
+        ("C_EUNHO_CHILD", S.FACE_HIDDEN), ("C_EUNHO_COAT", None)]
+    assert [r["assetId"] for r in mixed["refs"]] == [f"{A.ASSET_PREFIX}C_EUNHO_COAT"]
+    # a hidden face elsewhere (the base itself, or another ID) changes nothing for this variant
+    other = await S.base_faces("proj1", package(), ["C_EUNHO_CHILD"], pins={}, names={}, room=3, download=download,
+                               face_hidden={"C_EUNHO", "C_MIRA"})
+    assert [r["imageRef"] for r in other["refs"]] == [FACE]
+    assert S.FACE_HIDDEN == "variant_face_hidden"
+
+
+@pytest.mark.asyncio
 async def test_no_base_face_when_it_changed_cannot_be_read_or_is_not_approved(monkeypatch):
     _reads, _ = faces_env(monkeypatch)
 
@@ -597,9 +625,10 @@ async def test_mutation_ids_that_are_no_ids_are_left_out(monkeypatch):
 # --- the keyframe, end to end (the CC-2 handler harness, offline) -----------------------------------------------------
 
 AGE_FACE, AGE_SHEET = "https://cdn/mina/adult/face.png", "https://cdn/mina/adult/sheet.png"
+MINA_TORSO = "https://cdn/mina/torso.png"
 
 
-async def keyframe_with_age(monkeypatch, *, on=True, provider_max=None, face=True):
+async def keyframe_with_age(monkeypatch, *, on=True, provider_max=None, face=True, hidden=False):
     from app.workers.handlers import rc3_frame_generation as handler
     from tests.test_rc4_cc2_handlers import FIXED, a_pin, keyframe
 
@@ -620,8 +649,20 @@ async def keyframe_with_age(monkeypatch, *, on=True, provider_max=None, face=Tru
         monkeypatch.setattr(S, "read_pin", read_pin)
         if provider_max is not None:
             monkeypatch.setattr(handler, "_provider_max", lambda: provider_max)
+        if hidden:  # D-1: the variant's identity record says its face is never shown
+            async def records(runs, project_id):
+                return {"C_MINA": {"inheritsFrom": None, "ageNote": "", "constraints": [{"kind": "face_hidden"}]}}
 
-    state, result, paid, _cuts, _box = await keyframe(monkeypatch, a_pin, extra)
+            monkeypatch.setattr(handler, "_identity_records", records)
+
+    def torso_pin(ref):  # D-1: a face-hidden person is sent its approved neck-down crop alone (VIS-14)
+        pin = a_pin(ref)
+        for part in ("cut", "crops"):
+            pin[part]["refs"]["torso"] = MINA_TORSO
+            pin[part]["sha256"]["torso"] = FIXED
+        return pin
+
+    state, result, paid, _cuts, _box = await keyframe(monkeypatch, torso_pin if hidden else a_pin, extra)
     request = state.provider.requests[0][0] if state.provider.requests else None  # (request, api key)
     return state, result, request, reads
 
@@ -660,6 +701,17 @@ async def test_a_keyframe_with_no_room_or_no_approved_base_face_is_drawn_without
     state, result, request, _ = await keyframe_with_age(monkeypatch, provider_max=1)
     assert not [x for x in (request.reference_labels if request else []) if A.ANCHOR_LABEL in x]
     assert state.runs.frame["ageAnchors"][0]["reason"] == S.NO_ROOM
+
+
+@pytest.mark.asyncio
+async def test_d1_a_face_hidden_variants_keyframe_is_drawn_without_its_base_face(monkeypatch, registered):
+    state, result, request, reads = await keyframe_with_age(monkeypatch, hidden=True)
+    assert result["status"] == "completed", state.queue.failures
+    assert MINA_TORSO in _sent(state)  # the variant is in the frame (its neck-down crop), so its age anchor is weighed
+    assert reads == []
+    assert not [x for x in (request.reference_labels if request else []) if A.ANCHOR_LABEL in x]
+    assert AGE_FACE not in _sent(state)
+    assert state.runs.frame["ageAnchors"] == [{"scriptId": "C_MINA", "baseState": "adult", "reason": S.FACE_HIDDEN}]
 
 
 # --- the cast context (the Identity Pack as consumers get it) ---------------------------------------------------------

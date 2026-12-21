@@ -1,4 +1,6 @@
 import type { Rc3SavedBrief } from '../../services/firestore/types';
+import { pickStageStyle } from '../../Studio/styleConfig';
+import { readsAsEnglish, type OutputLanguage } from '@/lib/rc3/outputLanguage';
 
 /**
  * RC3 brief (#980 spec 5.1): the package's `data/brief.example.json` fields, with the four
@@ -13,6 +15,8 @@ export interface Rc3BriefForm {
   productionConditions: string;
   /** Audio V6: this run may use narration (voice-over); optional, off by default. */
   allowVoiceover?: boolean;
+  /** What this project's stories were already asked before a script (`storyQuestions.ts`); never sent to the writer. */
+  storyAnswers?: string[];
 }
 
 /**
@@ -56,6 +60,9 @@ export function startingPurpose(
   return projectPurpose(projectType) ?? lastRunPurpose ?? defaultPurposeFor(projectType);
 }
 
+/** `DEFAULT_BRIEF_FORM.style` for a project that writes in English: the same style, sent to the model and shown on the page. */
+export const DEFAULT_STYLE_EN = '2D Korean webtoon style';
+
 /** Audio V6: mirrors the backend RC3_VOICEOVER_ENABLED; narration is then a per-run choice. */
 export function isRc3VoiceoverEnabled(): boolean {
   return process.env.NEXT_PUBLIC_RC3_VOICEOVER_ENABLED === 'true';
@@ -68,12 +75,42 @@ export const DEFAULT_BRIEF_FORM: Rc3BriefForm = {
   productionConditions: '',
 };
 
-/** Story setup's video length ("30s", "60s", "90s", "180s") in seconds, or null when unset/unknown. */
+/**
+ * The video lengths Story setup offers, in seconds. 180 s is also the longest a script may ask for: the final cut's
+ * music track cannot be longer (backend `RC3_MUSIC_MAX_SEC`; `app/core/rc3_target_duration.py` refuses a longer
+ * script before anything is paid for). Old projects keep whatever length they saved.
+ */
+export const RC3_TARGET_DURATIONS = [30, 60, 90, 120, 180] as const;
+export const RC3_MAX_TARGET_DURATION_SEC = 180;
+
+/** The page's wording for a refused Script submit (`code` from the server); null to show the server's message. */
+export function submitRefusalKey(
+  code: string | undefined | null
+): 'rc3_script_refused_preparing' | 'rc3_script_refused_length' | null {
+  if (code === 'source_preparing') return 'rc3_script_refused_preparing';
+  if (code === 'target_duration_out_of_range') return 'rc3_script_refused_length';
+  return null;
+}
+
+/** Story setup's choices as its saved values ("30s" ... "180s"). */
+export const STORY_SETUP_DURATION_OPTIONS = RC3_TARGET_DURATIONS.map((seconds) => `${seconds}s` as const);
+
+/** A length typed on the Script page, kept within 1 s .. the longest a script may ask for. */
+export function clampTargetDuration(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(RC3_MAX_TARGET_DURATION_SEC, Math.max(1, Math.round(value)));
+}
+
+/**
+ * Story setup's video length ("30s" ... "180s") in seconds, or null when unset/unknown. An older project may have
+ * saved a longer length (240s); it reads as the longest a script may ask for, so the page never sends one the server
+ * refuses.
+ */
 export function durationSecondsFromSetting(value: string | undefined | null): number | null {
   const match = /^\s*(\d+)\s*s?\s*$/i.exec(value ?? '');
   if (!match) return null;
   const seconds = Number(match[1]);
-  return seconds > 0 ? seconds : null;
+  return seconds > 0 ? clampTargetDuration(seconds) : null;
 }
 
 /**
@@ -138,24 +175,42 @@ export function formFromRunBrief(form: Rc3BriefForm, brief: Record<string, unkno
 }
 
 /**
+ * G7 (audit 2026-12-19): the style the script is written for: what the producer typed, else the style chosen for the
+ * project (the one the sheets are drawn in), else the app's own. A style the app wrote itself is not a typed one.
+ */
+export function briefStyle(form: Rc3BriefForm, projectStyle: string, language: OutputLanguage = 'ko'): string {
+  const typed = form.style.trim() === DEFAULT_STYLE_EN ? DEFAULT_BRIEF_FORM.style : form.style;
+  const style = pickStageStyle(typed, projectStyle, DEFAULT_BRIEF_FORM.style);
+  return language === 'en' && style.trim() === DEFAULT_BRIEF_FORM.style ? DEFAULT_STYLE_EN : style;
+}
+
+/**
  * The brief sent with a script job. Audit F6b (owner-approved Option A): `genre` is Story setup's genre as its
  * canonical id (`toWorkGenreId`), placed after `style`; left out when there is none, so the brief is then as before.
  * No prompt text refers to it yet. #1156: `artStyle`, the drawing style set on the Sheets step, wins over the
- * form's style; the page has no style input of its own.
+ * form's style; the page has no style input of its own. Without it, G7's `briefStyle` picks the style.
+ *
+ * `dialogue_language` is the story's own: lines are said as the novel writes them, so an English novel asks for English.
  */
 export function buildBrief(
   form: Rc3BriefForm,
-  opts: { genre?: string | null; artStyle?: string | null } = {}
+  opts: {
+    genre?: string | null;
+    artStyle?: string | null;
+    projectStyle?: string;
+    language?: OutputLanguage;
+    story?: string;
+  } = {}
 ): Record<string, unknown> {
   return {
     package_version: 'RC3',
     purpose: form.purpose.trim() || DEFAULT_BRIEF_FORM.purpose,
     target_duration_sec: form.targetDurationSec,
     fps: 24,
-    dialogue_language: 'ko',
+    dialogue_language: readsAsEnglish(opts.story ?? '') ? 'en' : 'ko',
     // Audio V6: narration only when the feature is on and the PD chose it for this run.
     allow_voiceover: isRc3VoiceoverEnabled() && Boolean(form.allowVoiceover),
-    style: opts.artStyle?.trim() || form.style.trim() || DEFAULT_BRIEF_FORM.style,
+    style: opts.artStyle?.trim() || briefStyle(form, opts.projectStyle ?? '', opts.language).trim(),
     ...(opts.genre ? { genre: opts.genre } : {}),
     audio_mode: 'external',
     execution_route: 'single_shot_first_frame',
@@ -192,6 +247,8 @@ export function savedBriefOf(form: Rc3BriefForm): Rc3SavedBrief {
     style: form.style,
     productionConditions: form.productionConditions,
     allowVoiceover: Boolean(form.allowVoiceover),
+    // Left out when there is none: the store takes no `undefined`.
+    ...(form.storyAnswers?.length ? { storyAnswers: form.storyAnswers } : {}),
   };
 }
 
@@ -214,11 +271,13 @@ export function readSavedBrief(value: unknown): Partial<Rc3SavedBrief> | null {
   const raw = value as Record<string, unknown>;
   const saved: Partial<Rc3SavedBrief> = {};
   if (typeof raw.targetDurationSec === 'number' && Number.isFinite(raw.targetDurationSec) && raw.targetDurationSec >= 1) {
-    saved.targetDurationSec = Math.round(raw.targetDurationSec);
+    // An older project's saved length above today's longest (240 s) reads as the longest.
+    saved.targetDurationSec = clampTargetDuration(raw.targetDurationSec);
   }
   if (typeof raw.style === 'string') saved.style = raw.style;
   if (typeof raw.productionConditions === 'string') saved.productionConditions = raw.productionConditions;
   if (typeof raw.allowVoiceover === 'boolean') saved.allowVoiceover = raw.allowVoiceover;
+  if (Array.isArray(raw.storyAnswers)) saved.storyAnswers = raw.storyAnswers.filter((a): a is string => typeof a === 'string');
   return Object.keys(saved).length > 0 ? saved : null;
 }
 

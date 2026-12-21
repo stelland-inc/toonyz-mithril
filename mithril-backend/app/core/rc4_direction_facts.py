@@ -57,28 +57,46 @@ FRAME_START_FIELDS = ("start_state", "visual_instruction")
 # A change a shot can perform, the words that say the shot performs it, and the words that show its result. A first
 # frame showing the result of the shot's own change is drawn one moment too late. Korean and English (the Direction is
 # written in Korean, 05 in English). ``start`` and ``end`` are said to the owner.
+# Korean eye-opening (뜨다), by its endings in the plain, 합니다 and 해요 styles. ``_OPENING``: the act, as a verb;
+# never 뜨지 못한다, 뜨려 한다 or another 떠- verb (떠나다, 떠올리다). ``_SLOW``: how a person waking opens them
+# ("눈을 크게 뜨다" is surprise, so it is not here).
+_OPENING = (r"(?:뜨(?:며|면서|고|자|는|네)|뜬다|뜹니|떴(?:다|습|어|지|네)|떠(?:요|서(?![가-힣])|버|(?=\s|[.,…!]|$))|"
+            r"떠(?:진|집|졌|지[며고는]))")
+_SLOW = r"(?:(?:번쩍|천천히|서서히|스르르|살며시|슬며시|가만히|겨우|간신히|힘겹게|조심스레|조심스럽게|저절로|막)\s*)"
 TRANSITIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "waking",
         # Review M1, N2, N3: a person waking up (sleep or eyes in the words, or 깬다 with its subject), never 깨다 of a
         # thing ("컵을 깬다"), waking someone else ("잠에서 깨운다", "wakes up her brother", "Mina wakes Jun"), the idiom
-        # "눈이 번쩍 뜨이다" (a realisation), "in the wake of", or a past waking ("who woke an hour ago").
+        # "눈이 번쩍 뜨이다" (a realisation, in any of its forms: 뜨인다, 뜨였다, 뜨입니다, 뜨여, 뜨일, 뜨임), "in the wake
+        # of", or a past waking ("who woke an hour ago"). 번쩍 needs the eye: a status window or a light 번쩍 뜬다 too.
         "doing": re.compile(
-            r"깨어\s*나|깨어난|잠에서\s*(?:깨(?![우운웠])|깬|깼)|잠을\s*(?:깨(?![우운웠])|깬|깼)|번쩍\s*(?:뜨(?![이인였])|뜬|떴)|"
-            r"[가-힣]+(?:가|이|는|은)\s+깬다|눈을\s*(?:뜬다|뜨며|뜨고|떴다)|"
-            r"\bwak(?:e|es|ing)\s+up\b(?!\s+(?:her|his|him|them|their|the|a|an|(?-i:[A-Z])))|\bwak(?:e|es|ing)\s+from\b"
-            r"|\bwak(?:es|ing)\b(?!\s+(?:of|up|from|him|her|them|his|their|the|a|an)\b)(?!\s+(?-i:[A-Z]))|\bwake\b(?=\s+(?:as|when|to|with|at)\b)"
-            r"|\bawaken(?:s|ing)?\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
+            r"깨어\s*[나난날남납났]|잠에서\s*(?:깨(?![우운웠])|[깬깹깰깼])|잠을\s*(?:깨(?![우운웠])|[깬깹깰깼])|"
+            r"[가-힣]+(?:가|이|는|은)\s+(?:깬다|깹니다)|"
+            rf"눈(?:꺼풀)?(?:을|이|도)?\s*{_SLOW}?{_OPENING}|눈(?:을|이)?\s*번쩍\s*뜬|(?:막|방금)\s*눈을\s*뜬|"
+            r"\bwak(?:e|es|ing)\s+up\b(?!\s+(?:her|his|him|them|their|the|a|an|(?-i:[A-Z가-힣])))|\bwak(?:e|es|ing)\s+from\b"
+            r"|\bwak(?:es|ing)\b(?!\s+(?:of|up|from|him|her|them|his|their|the|a|an)\b)(?!\s+(?-i:[A-Z가-힣]))|\bwake\b(?=\s+(?:as|when|to|with|at)\b)"
+            # ... and the ways English says it without "wake"; "opens her eyes wide" is surprise, like "눈을 크게 뜨다"
+            r"|\bawaken(?:s|ing)?\b|\bopens?\s+(?:her|his|their|both)\s+(?:\w+\s+)?eyes\b(?!\s+wide)|\bopens?\s+eyes\b(?!\s+wide)"
+            r"|\beyes\s+(?:\w+ly\s+)?(?:snap|fly|flutter|spring|pop|blink|crack)(?:s|ing)?\s+open\b"
+            r"|\b(?:snap|fling|blink|force|crack)(?:s|ing)?\s+(?:her|his|their|both)\s+(?:\w+\s+)?eyes\s+open\b"
+            r"|\b(?:stirs?|stirring|jolts?|snaps?|jerks?|starts?|comes?)\s+awake\b", re.I),
         "result": re.compile(
-            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였])|떠|떴)|"
-            r"깨어\s*(?:있|난|나)|잠에서\s*깬|"
-            r"\beyes?\s+(?:are\s+|is\s+|wide\s+|snap\s+|snaps\s+|flying\s+|fly\s+)*open\b|\bwide[-\s]+(?:\w+\s+)?eyes\b|"
-            r"\bwide[-\s]eyed\b|\bawake\b|\bwak(?:es|ing)\s+up\b|\bopens?\s+(?:her|his|their)\s+eyes", re.I),
+            r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?(?:뜬|뜨고|뜨며|떴|뜨는)|눈이\s*(?:번쩍\s*)?(?:뜨(?![이인였입여일임])|떠|떴)|"
+            rf"눈(?:꺼풀)?(?:을|이|도)?\s*{_SLOW}?{_OPENING}|눈을\s*{_SLOW}뜬|"
+            r"깨어\s*[있나난남납났]|잠에서\s*[깬깹깼]|"
+            r"\beyes?\s+(?:are\s+|is\s+|wide\s+|snap\s+|snaps\s+|flying\s+|fly\s+|\w+ly\s+|flutter\s+|spring\s+|pop\s+|blink\s+|crack\s+)*open\b|\bwide[-\s]+(?:\w+\s+)?eyes\b|"
+            r"\bwide[-\s]eyed\b|\bawake\b|\bwak(?:es|ing)\s+up\b|"
+            r"\beyes\s+(?:are\s+)?wide\b|\bopens?\s+(?:(?:her|his|their|both)\s+)?(?:\w+\s+)?eyes\b|"
+            r"\b(?:snap|fling|blink|force|crack)(?:s|ing)?\s+(?:her|his|their|both)\s+(?:\w+\s+)?eyes\s+open\b", re.I),
         # Review N3: in the composition and the focus (what the camera sees, which may narrate the change over the
         # shot), only the result as a state ("눈을 번쩍 뜬 미나의 얼굴", "eyes open", "awake"), never the change itself.
         "state": re.compile(
             r"눈을\s*(?:번쩍\s*|크게\s*|동그랗게\s*|부릅\s*)?뜬(?!다)|눈이\s*(?:번쩍\s*)?떠\s*있|깨어\s*있|"
             r"\beyes?\s+(?:are\s+|is\s+)?(?:wide\s+)?open\b(?!ing)|\bwide[-\s]eyed\b|\bawake\b", re.I),
+        # "눈이 번쩍 뜨이다" is the body's waking only beside a word that says they slept (an alarm, the one asleep).
+        "idiom": re.compile(r"눈이\s*번쩍\s*뜨[이인였입여일임]"),
+        "idiom_cue": re.compile(r"알람|자명종|잠든|잠들어\s*있|자고\s*있|자던|잠결|악몽에서|악몽을\s*꾸"),
         "who": "the person who wakes",
         "start": "asleep, eyes closed",
         "end": "awake, eyes open",
@@ -86,13 +104,16 @@ TRANSITIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "falling_asleep",
         "doing": re.compile(
-            r"잠이\s*든다|잠든다|잠이\s*들(?:고|며|어)|잠들(?:고|며|어\s*간|어\s*버)|눈을\s*감(?:는|으며|는다)|"
-            r"\bfall(?:s|ing)?\s+asleep\b|\bdrift(?:s|ing)?\s+off\b|\bclos(?:e|es|ing)\s+(?:her|his|their)\s+eyes",
+            r"잠이\s*든다|잠든다|잠이\s*(?:듭니다|들었(?!던))|잠(?:듭니다|들었(?!던)|들어요)|눈을\s*감(?:습니다|아요)|잠이\s*들(?:고|며|어)|잠들(?:고|며|어\s*간|어\s*버)|눈을\s*감(?:는|으며|는다)|"
+            r"\bfall(?:s|ing)?\s+asleep\b|\bdrift(?:s|ing)?\s+off\b(?![-\s]*(?:screen|camera|frame)\b)|\bclos(?:e|es|ing)\s+(?:her|his|their)\s+(?:\w+\s+)?eyes\b|"
+            r"\b(?:doz(?:e|es|ing)|nod(?:s|ding)?)\s+off\b(?![-\s]*(?:screen|camera|frame)\b)|\bdrift(?:s|ing)?\s+(?:in)?to\s+(?:a\s+)?(?:\w+\s+)?sleep\b|"
+            r"\beyes\s+(?:\w+ly\s+)?(?:drift|flutter|fall|slide|slip|droop|ease)(?:s|ing)?\s+(?:shut|closed)\b",
             re.I),
         "result": re.compile(
-            r"잠든|잠들어\s*있|자고\s*있|눈을\s*감고\s*있|눈을\s*감은|\basleep\b|\beyes\s+(?:are\s+)?closed\b|"
-            r"\bsleeping\b", re.I),
-        "state": re.compile(r"잠든|잠들어\s*있|자고\s*있|눈을\s*감은|\basleep\b|\beyes\s+(?:are\s+)?closed\b", re.I),
+            r"잠든|잠들어\s*있|자고\s*있|눈을\s*감고\s*있|눈을\s*감은|\basleep\b|\beyes\s+(?:are\s+|\w+ly\s+)*(?:closed|shut)\b|"
+            r"\bsleeping\b|\bwith\s+(?:(?:her|his|their|both)\s+)?closed\s+eyes\b|\bdozing\b(?!\s+off)", re.I),
+        "state": re.compile(r"잠든|잠들어\s*있|자고\s*있|눈을\s*감은|\basleep\b|\beyes\s+(?:are\s+|\w+ly\s+)*(?:closed|shut)\b|"
+                            r"\bwith\s+(?:(?:her|his|their|both)\s+)?closed\s+eyes\b", re.I),
         "who": "the person who falls asleep",
         "start": "awake, eyes open",
         "end": "asleep, eyes closed",
@@ -120,8 +141,10 @@ def performed(shot: dict[str, Any], frame: dict[str, Any] | None = None,
               cues: list[str] | tuple[str, ...] = ()) -> list[dict[str, Any]]:
     """The listed changes (``TRANSITIONS``) the shot performs, by its Direction text, 05's instruction and staging's
     cues."""
-    doing = " \n ".join(_doing_texts(shot, frame, cues))
-    return [c for c in TRANSITIONS if c["doing"].search(doing)]
+    texts = _doing_texts(shot, frame, cues)
+    doing = " \n ".join(texts)
+    return [c for c in TRANSITIONS if c["doing"].search(doing) or (
+        "idiom" in c and any(c["idiom"].search(t) and c["idiom_cue"].search(t) for t in texts))]
 
 
 def start_line(shot: dict[str, Any], cues: list[str] | tuple[str, ...] = ()) -> str | None:
@@ -333,8 +356,13 @@ def viewpoint_findings(shot_id: str, view: dict[str, Any] | None) -> list[dict[s
 # Review H4: the Direction names whose view a shot is ("나린의 시선", "Narin's point of view", "POV of Narin").
 # Review N4: 시선 is as often a character's gaze ("나린의 시선이 준에게 꽂힌다"); only the camera's wording counts.
 _KO_POV = re.compile(r"([가-힣]{1,6})의\s*(?:시점|시선으로|시선에서|시선\s*샷)")
-_EN_POV = re.compile(r"\b([A-Z][\w-]*)'s\s+(?:point\s+of\s+view|POV|viewpoint)"
-                     r"|\b(?:POV|point\s+of\s+view)\s+of\s+([A-Z][\w-]*)|\bthrough\s+([A-Z][\w-]*)'s\s+eyes")
+# In English the name is as the novel writes it (Latin, or Hangul in an English sentence) and may have two words; the
+# words of the camera start a sentence as often as not ("Through 나린's eyes", "Point of view of Elena").
+_EN_NAME = r"([A-Z][\w-]*(?:\s+[A-Z][\w-]*)?|[가-힣]{1,6}(?:\s+[가-힣]{1,6})?)"
+_EN_POV = re.compile(rf"(?<!\w){_EN_NAME}['’]s\s+(?:(?:direct|subjective|own|optical)\s+)?(?:[Pp]oint[\s-]+of[\s-]+[Vv]iew|POV|[Vv]iewpoint|"
+                     r"[Pp]erspective)"
+                     rf"|\b(?:POV|[Pp]oint[\s-]+of[\s-]+view|[Vv]iewpoint|[Pp]erspective)\s+(?:of|from)\s+{_EN_NAME}(?!\w|['’]s)"
+                     rf"|\b[Tt]hrough\s+{_EN_NAME}['’]s\s+eyes")
 POV_FIELDS = ("composition", "focus", "camera_movement", "entry_state", "purpose")
 
 
@@ -378,7 +406,7 @@ def pov_conflicts(direction_doc: dict[str, Any], shot_id: str, view: dict[str, A
         said = [m.group(1) for m in _KO_POV.finditer(text)]
         said += [next(g for g in m.groups() if g) for m in _EN_POV.finditer(text)]
         for name in said:
-            entity = names.get(name)
+            entity = names.get(name) or next((names[w] for w in name.split() if w in names), None)
             person = zones.get(entity) if entity else None
             if person is None or person["zone"] == view["side"]:
                 continue

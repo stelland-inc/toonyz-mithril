@@ -23,9 +23,10 @@ Design notes:
   ``max_output_tokens`` don't trip the SDK's non-streaming timeout guard.
 - ``temperature`` is intentionally NOT forwarded: it is rejected with a 400 on
   the current Claude tiers (Opus 4.8/4.7, Sonnet 5.5, Fable 5). Steer via prompt.
-- Retries are the SDK's, not ours: ``AsyncAnthropic(max_retries=...)`` already
-  retries connection errors, 408, 409, 429 and 5xx with exponential backoff. A
-  hand-rolled loop on top re-sends with no delay and multiplies against it.
+- Retries (12-17, CONTRACTS §6): ours, with exponential backoff, on the errors the
+  SDK would retry (connection errors, timeouts, 408, 409, 429 and 5xx); the SDK's
+  own retries are off, so each attempt is recorded in ``meta["attempts"]`` with its
+  usage or its error and nothing multiplies.
 - No ``thinking`` config is sent. Omitting the parameter is not "no thinking":
   both preset models (``claude-sonnet-5-5``, ``claude-haiku-5-5``) run adaptive
   thinking by default, and ``thinking: {type: "disabled"}`` is a 400 on Sonnet
@@ -33,11 +34,19 @@ Design notes:
   Haiku 5.5 defaults to ``medium``.
 """
 
+import asyncio
 import os
 import time
 from typing import Any
 
-from app.providers.llm.base import LLMProvider, Usage
+from app.providers.llm.base import (
+    LLMProvider,
+    Usage,
+    attempts_list,
+    describe_error,
+    now_iso,
+    record_attempt,
+)
 from app.providers.llm.gemini import log_ai_call
 
 # Name of the synthetic tool used to carry structured JSON output.
@@ -90,7 +99,20 @@ def _to_tool_input_schema(response_schema: dict) -> tuple[dict, bool]:
             },
             True,
         )
-    return normalized, False
+    return _without_refused_root(normalized), False
+
+
+# 12-18: a tool's ``input_schema`` may not hold these at its root (400 "input_schema does not support oneOf, allOf,
+# or anyOf at the top level"; seen in a free count_tokens check on the RC3 direction schema). Only what is sent loses
+# them: the caller still checks the reply against the full schema, conditions included.
+_ROOT_REFUSED = ("oneOf", "allOf", "anyOf")
+
+
+def _without_refused_root(schema: dict) -> dict:
+    """``schema`` without the root keywords a tool ``input_schema`` refuses."""
+    if not any(key in schema for key in _ROOT_REFUSED):
+        return schema
+    return {k: v for k, v in schema.items() if k not in _ROOT_REFUSED}
 
 
 def _resolve_api_key() -> str:
@@ -126,6 +148,24 @@ def _shared_client() -> Any:
     return _CLIENT
 
 
+def _is_retryable(exc: BaseException) -> bool:
+    """The errors the SDK itself retries: connection errors, timeouts, 408, 409, 429 and 5xx."""
+    described = describe_error(exc)
+    if described["error_kind"] in ("timeout", "connection"):
+        return True
+    status = described["http_status"]
+    return status in (408, 409, 429) or (status is not None and status >= 500)
+
+
+def _usage(message: Any, model: str) -> Usage:
+    usage = Usage.from_anthropic(getattr(message, "usage", None))
+    usage.provider = "anthropic"
+    usage.model = getattr(message, "model", None) if isinstance(getattr(message, "model", None), str) else model
+    message_id = getattr(message, "id", None)
+    usage.request_id = message_id if isinstance(message_id, str) else None
+    return usage
+
+
 class AnthropicLLMProvider(LLMProvider):
     """Structured-output text provider backed by Anthropic Claude."""
 
@@ -153,13 +193,9 @@ class AnthropicLLMProvider(LLMProvider):
         tool_name: str | None,
         max_retries: int,
         meta: dict | None,
+        initial_delay_ms: int = 2000,
     ) -> Any:
-        """Run one streamed message call; return the final message.
-
-        Transient failures (connection errors, 408, 409, 429, 5xx) are retried
-        inside the SDK with exponential backoff; this method makes a single
-        logical call and lets anything that survives that propagate.
-        """
+        """Run one streamed message call (with our retries); return the final message."""
         stage = (meta or {}).get("stage", "unknown")
         prompt_version = (meta or {}).get("prompt_version", "unknown")
 
@@ -179,29 +215,44 @@ class AnthropicLLMProvider(LLMProvider):
         if tool_name is not None:
             kwargs["tool_choice"] = {"type": "auto"}
 
-        client = self._client(max_retries)
+        # One SDK attempt per call (``_client`` counts total attempts): the retries are ours, below.
+        client = self._client(1)
+        attempts = attempts_list(meta)
         t_start = time.monotonic()
-        try:
-            async with client.messages.stream(**kwargs) as stream:
-                message = await stream.get_final_message()
-        except Exception as e:  # noqa: BLE001
+        delay_ms = initial_delay_ms
+        total = max(1, max_retries)
+        for attempt in range(total):
+            started_at = now_iso()
+            try:
+                async with client.messages.stream(**kwargs) as stream:
+                    message = await stream.get_final_message()
+            except Exception as e:  # noqa: BLE001
+                record_attempt(attempts, provider="anthropic", model=model, started_at=started_at, error=e)
+                if _is_retryable(e) and attempt < total - 1:
+                    await asyncio.sleep(delay_ms / 1000)
+                    delay_ms *= 2
+                    continue
+                log_ai_call(
+                    stage=stage,
+                    prompt_version=prompt_version,
+                    model=model,
+                    latency_ms=(time.monotonic() - t_start) * 1000,
+                    status="error",
+                    error=str(e),
+                )
+                raise
+            usage = _usage(message, model)
+            record_attempt(attempts, provider="anthropic", model=model, started_at=started_at, usage=usage,
+                           http_status=200)
             log_ai_call(
                 stage=stage,
                 prompt_version=prompt_version,
                 model=model,
                 latency_ms=(time.monotonic() - t_start) * 1000,
-                status="error",
-                error=str(e),
+                status="success",
             )
-            raise
-        log_ai_call(
-            stage=stage,
-            prompt_version=prompt_version,
-            model=model,
-            latency_ms=(time.monotonic() - t_start) * 1000,
-            status="success",
-        )
-        return message
+            return message
+        raise RuntimeError("Anthropic call failed.")  # unreachable: the last attempt returns or raises
 
     async def generate_structured(
         self,
@@ -219,6 +270,8 @@ class AnthropicLLMProvider(LLMProvider):
         max_retries: int = 3,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
+        reasoning_effort: str | None = None,  # OpenAI only
+        **_ignored: Any,  # Gemini-only options (schema_format)
     ) -> tuple[Any, Usage]:
         if file_uri is not None:
             raise NotImplementedError(
@@ -243,6 +296,7 @@ class AnthropicLLMProvider(LLMProvider):
             tool_name=_STRUCTURED_TOOL_NAME,
             max_retries=max_retries,
             meta=meta,
+            initial_delay_ms=initial_delay_ms,
         )
 
         tool_input = next(
@@ -252,7 +306,7 @@ class AnthropicLLMProvider(LLMProvider):
         if tool_input is None:
             raise ValueError("Anthropic response contained no tool_use block for structured output.")
         result = tool_input.get(_ARRAY_WRAP_KEY) if wrapped else tool_input
-        return result, Usage.from_anthropic(message.usage)
+        return result, _usage(message, model)
 
     async def generate_text(
         self,
@@ -267,6 +321,7 @@ class AnthropicLLMProvider(LLMProvider):
         max_retries: int = 1,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
+        reasoning_effort: str | None = None,  # OpenAI only
     ) -> tuple[str, Usage]:
         message = await self._stream_message(
             model,
@@ -277,8 +332,9 @@ class AnthropicLLMProvider(LLMProvider):
             tool_name=None,
             max_retries=max_retries,
             meta=meta,
+            initial_delay_ms=initial_delay_ms,
         )
         text = "".join(
             b.text for b in message.content if getattr(b, "type", None) == "text"
         )
-        return text, Usage.from_anthropic(message.usage)
+        return text, _usage(message, model)

@@ -32,6 +32,7 @@ from app.models.job import JobDocument, JobStatus
 from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT
 from app.providers.llm.base import Usage
 from app.providers.llm.gemini import log_ai_call
+from app.services import cost_ledger
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.firestore import get_job_queue_service
 from app.observability import bind_job_context
@@ -550,10 +551,14 @@ async def _stage_generate(
     # (CDR Low-4: the count first; the converted bubbles below, never the raw answer, go into the saved output)
     mark_paid_output(state_machine, provider="gemini", bubble_count=len(raw_bubbles))
     try:  # CD-102: fail-open, as every other handler's booking (a failed booking re-ran and re-booked the detection)
+        _detect_usage = Usage.from_gemini(_usage)
+        # 12-17: the detection goes to the Gemini SDK directly (not routed), so "gemini" is what answered.
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job.id,
             job_type=job.type.value, provider_id="gemini_text",
-            cost_usd=get_text_cost_from_usage(_DETECT_MODEL, Usage.from_gemini(_usage)),
+            cost_usd=get_text_cost_from_usage(_DETECT_MODEL, _detect_usage),
+            ledger=cost_ledger.job_text_record(job, provider="gemini", model=_DETECT_MODEL, usage=_detect_usage,
+                                               task="webtoon_bubble_detect"),
         )
     except Exception:
         logger.warning(f"[BUBBLE-DETECT] {job.id} - Failed to record credit", exc_info=True)

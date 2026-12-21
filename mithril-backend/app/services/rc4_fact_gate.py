@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.core import rc3_handoff_carry, rc3_shot_spec, rc3_step3_approvers
+from app.core import rc3_handoff_carry, rc3_shot_spec, rc3_step3_approvers, rc4_place_names
 from app.core import rc4_fact_gate as gate
 from app.services import rc4_render_pins
 
@@ -70,9 +70,13 @@ async def approved_places(project_id: str, strict: bool = False) -> dict[str, di
 
 def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] | None, refused: Any,
          sources: dict[str, Any] | None, frame: dict[str, Any] | None, keyframe_fixes: bool,
-         earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers."""
+         earlier: dict[str, Any] | None = None, rooms: dict[str, dict[str, Any]] | None = None,
+         contract: bool = False) -> dict[str, Any]:
+    """The gate's record for one shot (``rc4_fact_gate.check_shot``), from the stamped graph's readers. ``contract``
+    (``rc4_shot_contract_enabled``, passed by the storyboard gate, the start route and the keyframe worker only): the
+    shot contract's reads too (``rc4_shot_contract.read_inputs``), so its contradictions are checked."""
     try:
+        direction_doc = rc4_place_names.named(direction_doc, rooms)
         spec = rc3_shot_spec.build(direction_doc, shot_id, set())
         facts = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes, partners=True,
                                                  viewpoint=True)
@@ -84,19 +88,25 @@ def shot(direction_doc: dict[str, Any], shot_id: str, *, built: dict[str, Any] |
     except Exception:  # noqa: BLE001 - the door check is CD-109's; a failure is recorded, never a pass
         logger.warning(f"[RC4-FACT-GATE] the door check of {shot_id} failed", exc_info=True)
         spec, facts, door = None, None, []
+    inputs = None
+    if contract and spec and facts is not None:
+        from app.core import rc4_shot_contract
+
+        inputs = rc4_shot_contract.read_inputs(direction_doc, shot_id, keyframe_fixes)  # never raises
     return gate.check_shot(direction_doc, shot_id, spec=spec, facts=facts, package=built, package_refused=refused,
                            sources=sources, approvers=rc3_step3_approvers.configured(), frame=frame, door=door,
-                           earlier=earlier, rooms=rooms)
+                           earlier=earlier, rooms=rooms, contract=inputs)
 
 
 def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | None, refused: Any,
                      sources: dict[str, Any] | None, frames: list[dict[str, Any]] | None,
                      keyframe_fixes: bool, rooms: dict[str, dict[str, Any]] | None = None,
-                     aspect_ratio: Any = None) -> dict[str, Any]:
+                     aspect_ratio: Any = None, earlier: dict[str, Any] | None = None) -> dict[str, Any]:
     """The storyboard's ``factGate`` record: every shot of the Direction, against 05's frame when ``frames`` is given
     (after 05), else against the Direction alone (before 05), each also planned in its approved layout (review H4:
-    every environment hold is known before 05 and before any keyframe). Never raises: a failure is a hold of every
-    shot."""
+    every environment hold is known before 05 and before any keyframe). ``earlier`` (the stored ``factGate.shots``, when a
+    storyboard is checked again before its keyframes are started) adds the keyframe's own stale check: a shot whose
+    approved record changed since 05 wrote its words holds. Never raises: a failure is a hold of every shot."""
     by_frame = {f.get("shot_id"): f for f in frames or [] if isinstance(f, dict)}
     # Review L9: the facts read as the keyframe reads them (inside S2-A's context, as ``process_rc3_frame`` sets it).
     from app.config import get_settings
@@ -104,10 +114,12 @@ def storyboard_shots(direction_doc: dict[str, Any], *, built: dict[str, Any] | N
     from app.core import rc3_step5_request_fixes as fixes
 
     try:
+        direction_doc = rc4_place_names.named(direction_doc, rooms)
         with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
             fixes.prime(direction_doc)
             return _storyboard_shots(direction_doc, by_frame, built=built, refused=refused, sources=sources,
-                                     keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio)
+                                     keyframe_fixes=keyframe_fixes, rooms=rooms, aspect_ratio=aspect_ratio,
+                                     earlier=earlier, contract=bool(get_settings().rc4_shot_contract_enabled))
     except Exception:  # noqa: BLE001 - review L9: a failed gate holds every shot; it never discards 05's paid reply
         logger.warning("[RC4-FACT-GATE] the storyboard gate failed; every shot is held", exc_info=True)
         ids = [s.get("shot_id") for s in ((direction_doc or {}).get("direction") or {}).get("shots") or []
@@ -197,11 +209,13 @@ _NOT_PLANNED = {gate.PLACE_NOT_APPROVED, gate.PLACE_NO_REFERENCE, gate.SOURCE_UN
 
 def _storyboard_shots(direction_doc: dict[str, Any], by_frame: dict[Any, dict[str, Any]], *, built: Any, refused: Any,
                       sources: dict[str, Any] | None, keyframe_fixes: bool,
-                      rooms: dict[str, dict[str, Any]] | None = None, aspect_ratio: Any = None) -> dict[str, Any]:
+                      rooms: dict[str, dict[str, Any]] | None = None, aspect_ratio: Any = None,
+                      earlier: dict[str, Any] | None = None, contract: bool = False) -> dict[str, Any]:
     ids = [s.get("shot_id") for s in (direction_doc.get("direction") or {}).get("shots") or []
            if isinstance(s, dict) and s.get("shot_id")]
     results = {shot_id: shot(direction_doc, shot_id, built=built, refused=refused, sources=sources,
-                             frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms)
+                             frame=by_frame.get(shot_id), keyframe_fixes=keyframe_fixes, rooms=rooms,
+                             earlier=(earlier or {}).get(shot_id), contract=contract)
                for shot_id in ids}
     planned = plan_shots(direction_doc, rooms, built, [i for i, r in results.items()
                                                         if not {f["code"] for f in r["findings"]} & _NOT_PLANNED],
@@ -600,6 +614,45 @@ def plan_shots(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] |
         handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
         planned = world_service.plan_only(direction_doc, shot_id, record, handoff, aspect_ratio)
         out[shot_id] = world_findings(planned, rooms, package, shot_id, record, aspect_ratio)
+    return out
+
+
+def view_needs(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, *,
+               keyframe_fixes: bool, aspect_ratio: Any = None) -> list[dict[str, Any]]:
+    """``_view_needs`` under the request fixes the storyboard's gate plans with (``storyboard_shots``), so both choose
+    the same cameras."""
+    from app.config import get_settings
+    from app.core import rc3_door_hands_off as hands_off
+    from app.core import rc3_step5_request_fixes as fixes
+
+    with fixes.applied(fixes.enabled(get_settings()), hands_off=hands_off.enabled(get_settings())):
+        fixes.prime(direction_doc)
+        return _view_needs(direction_doc, rooms, keyframe_fixes=keyframe_fixes, aspect_ratio=aspect_ratio)
+
+
+def _view_needs(direction_doc: dict[str, Any], rooms: dict[str, dict[str, Any]] | None, *,
+                keyframe_fixes: bool, aspect_ratio: Any) -> list[dict[str, Any]]:
+    """Every place some shot sees with no approved picture of it looking that way (the gate's FACT_VIEW_MISSING on a
+    room with a record), as the shot's camera sees it: ``[{shotId, room, why, camera, view, aspect, record}]``, for
+    ``rc3_posed_view.propose``. Free; a shot that cannot be placed holds for another reason and needs no picture yet."""
+    from app.core import rc3_handoff_carry
+    from app.services import rc3_world_model as world_service
+
+    out: list[dict[str, Any]] = []
+    shots = ((direction_doc or {}).get("direction") or {}).get("shots") or []
+    for shot_id in [s["shot_id"] for s in shots if isinstance(s, dict) and s.get("shot_id")]:
+        place_ids = gate._place_ids(direction_doc, shot_id, None)
+        record = None if world_missing(rooms, place_ids, shot_id) else place_world(rooms, place_ids)
+        if record is None:
+            continue
+        handoff = rc3_handoff_carry.facts_for_shot(direction_doc, shot_id, first_frame=keyframe_fixes)
+        planned = world_service.plan_only(direction_doc, shot_id, record, handoff, aspect_ratio)
+        if not (planned or {}).get("ok"):
+            continue
+        plan = planned["plan"]
+        out += [{"shotId": shot_id, "room": room, "why": why, "camera": plan["camera"], "view": plan["view"],
+                 "aspect": world_service._aspect(aspect_ratio), "record": record}
+                for room, why in uncovered_rooms(record, plan)]
     return out
 
 

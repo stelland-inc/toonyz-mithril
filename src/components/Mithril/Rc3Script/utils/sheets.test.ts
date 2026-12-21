@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackgroundDocument, IdConverterEntity, PropDocument, Rc3SheetDraw } from '../../services/firestore/types';
 import fs from 'fs';
 import path from 'path';
-import { buildRc3SheetRows, glossaryFactsOf, glossaryGaps, copyOutdated, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs } from './sheets';
+import { buildRc3SheetRows, connectedPlacesOf, glossaryFactsOf, glossaryGaps, copyOutdated, homePlaceOf, keywordsToShow, KEYWORDS_SHOWN, promptDescription, scriptRefs, type Rc3SheetRow } from './sheets';
 
 const script = {
   scenes: [
@@ -789,5 +789,36 @@ describe('promptDescription and copyOutdated (#1121 D7, D13)', () => {
     expect(plain).not.toHaveProperty('descriptionSetKo');
     const set = rows([{ ...bgDoc, descriptionEnMode: 'set:v1', descriptionSetKo: '빈 카페' }]).find((r) => r.kind === 'background')!;
     expect(set).toMatchObject({ descriptionEnMode: 'set:v1', descriptionSetKo: '빈 카페' });
+  });
+});
+
+// 12-17 (real-output proof): a place is part of another when its script ID extends the other's by `_<more>`.
+describe('homePlaceOf', () => {
+  const bg = (id: string) => ({ kind: 'background', id, label: id }) as unknown as Rc3SheetRow;
+  const rows = [bg('L_HOME'), bg('L_HOME_ENTRY'), bg('L_HOME_ENTRY_SHOES'), bg('L_HOMEWARD'), bg('L_PARK'),
+    { kind: 'character', id: 'L_HOME_X', label: 'x' } as unknown as Rc3SheetRow];
+  it('finds the longest place this one extends, and nothing for a place of its own', () => {
+    expect(homePlaceOf(bg('L_HOME_ENTRY'), rows)?.id).toBe('L_HOME');
+    expect(homePlaceOf(bg('L_HOME_ENTRY_SHOES'), rows)?.id).toBe('L_HOME_ENTRY');
+    expect(homePlaceOf(bg('L_HOME'), rows)).toBeNull();
+    expect(homePlaceOf(bg('L_HOMEWARD'), rows)).toBeNull(); // a longer word is not a part
+    expect(homePlaceOf(bg('L_PARK'), rows)).toBeNull();
+    expect(homePlaceOf({ kind: 'character', id: 'L_HOME_X' }, rows)).toBeNull();
+  });
+});
+
+describe('connectedPlacesOf: the places one opens onto (owner, 18 Dec 2026)', () => {
+  const place = (id: string, connectedTo?: string[]) => ({ kind: 'background', id, label: id, connectedTo }) as unknown as Rc3SheetRow;
+  const ids = (row: Rc3SheetRow, rows: Rc3SheetRow[]) => connectedPlacesOf(row, rows).map((r) => r.id);
+
+  it('what the producer chose counts, and an id that is not a place here is left out', () => {
+    const rows = [place('L_HALL', ['L_KITCHEN', 'L_GONE', 'L_HALL']), place('L_KITCHEN'), place('L_ROOF')];
+    expect(ids(rows[0], rows)).toEqual(['L_KITCHEN']);
+  });
+
+  it('an emptied list stays empty, and a person is never connected', () => {
+    const rows = [place('L_HALL', []), place('L_HALL_ENTRY')];
+    expect(ids(rows[0], rows)).toEqual([]);
+    expect(ids({ ...rows[0], kind: 'character' } as Rc3SheetRow, rows)).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { translate } from '@/lib/i18n';
+import type { ReadState } from '../../services/firestore/liveList';
 import { Rc3UpstreamPicker, type Rc3PickerNotice } from './Rc3UpstreamPicker';
 
 const t = (key: Parameters<typeof translate>[0]) => translate(key, 'ko');
@@ -12,7 +13,8 @@ afterEach(cleanup);
 function setup(
   options: Array<{ id: string; label: string }>,
   approveStageId: number | null = 40,
-  notice?: Rc3PickerNotice
+  notice?: Rc3PickerNotice,
+  state?: ReadState
 ) {
   const onChange = vi.fn();
   const onGoApprove = vi.fn();
@@ -27,6 +29,7 @@ function setup(
         approveStageId={approveStageId ?? undefined}
         onGoApprove={onGoApprove}
         notice={notice}
+        state={state}
       />
     </LanguageProvider>
   );
@@ -37,13 +40,13 @@ describe('Rc3UpstreamPicker', () => {
   it('nothing approved: says what to approve and links to that stage', () => {
     const { onGoApprove } = setup([]);
     expect(screen.getByText(t('rc3_step_approve_script_first'))).toBeTruthy();
-    fireEvent.click(screen.getByText(t('rc3_step_go_approve')));
+    fireEvent.click(screen.getByText(t('rc3_go_approve_script')));
     expect(onGoApprove).toHaveBeenCalledWith(40);
   });
 
   it('nothing approved and no stage: message without a link', () => {
     setup([], null);
-    expect(screen.queryByText(t('rc3_step_go_approve'))).toBeNull();
+    expect(screen.queryByText(t('rc3_go_approve_script'))).toBeNull();
   });
 
   it('one approved: shows it, no select', () => {
@@ -59,6 +62,41 @@ describe('Rc3UpstreamPicker', () => {
     ]);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'r2' } });
     expect(onChange).toHaveBeenCalledWith('r2');
+  });
+});
+
+describe('Rc3UpstreamPicker while the options are read', () => {
+  const missing = () => screen.queryByText(t('rc3_step_approve_script_first'));
+
+  it('loading with nothing to show: says so, and asks for no approval', () => {
+    setup([], 40, { lines: ['left out'] }, 'loading');
+    expect(screen.getByRole('status').textContent).toBe(`${t('rc3_step_pick_run')}: ${t('rc3_read_loading')}`);
+    expect(missing()).toBeNull();
+    expect(screen.queryByText('left out')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('answered with nothing: asks for the approval', () => {
+    setup([], 40, undefined, 'ready');
+    expect(missing()).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('cannot be read: an error, not loading and not "approve first"', () => {
+    setup([], 40, undefined, 'error');
+    expect(screen.getByRole('alert').textContent).toContain(t('rc3_read_failed'));
+    expect(missing()).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('with options: shown while the rest loads, and beside an error', () => {
+    setup([{ id: 'r1', label: 'r1abcdef' }], 40, undefined, 'loading');
+    expect(screen.getByText('r1abcdef')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    cleanup();
+    setup([{ id: 'r1', label: 'r1abcdef' }], 40, undefined, 'error');
+    expect(screen.getByText('r1abcdef')).toBeTruthy();
+    expect(screen.getByRole('alert')).toBeTruthy();
   });
 });
 

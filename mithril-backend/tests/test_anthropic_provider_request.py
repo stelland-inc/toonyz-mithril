@@ -57,3 +57,15 @@ def test_structured_call_names_the_tool_in_the_system_prompt():
 def test_structured_call_without_system_prompt_still_gets_instruction():
     _, kwargs = _run(None)
     assert mod._STRUCTURED_TOOL_NAME in kwargs["system"]
+
+
+def test_root_conditionals_are_not_sent_in_the_tool_schema():
+    """12-18: the API refuses oneOf/allOf/anyOf at a tool input_schema's root (the RC3 direction schema has allOf)."""
+    schema = {"type": "OBJECT", "properties": {"a": {"type": "STRING"}}, "required": ["a"],
+              "allOf": [{"if": {"required": ["a"]}, "then": {"required": ["a"]}}]}
+    sent, wrapped = mod._to_tool_input_schema(schema)
+    assert not wrapped
+    assert "allOf" not in sent and sent["properties"] == {"a": {"type": "string"}} and sent["required"] == ["a"]
+    assert "allOf" in schema  # the caller's schema, used to check the reply, keeps its conditions
+    nested = {"type": "OBJECT", "properties": {"b": {"anyOf": [{"type": "STRING"}, {"type": "NULL"}]}}}
+    assert mod._to_tool_input_schema(nested)[0]["properties"]["b"]["anyOf"]  # only the root is changed

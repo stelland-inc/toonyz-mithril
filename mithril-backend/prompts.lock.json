@@ -155,6 +155,15 @@
     "hash": "619d4d3274de",
     "version": "v6-en"
   },
+  "rc3_adaptation_script_canon_narrative": {
+    "hash": "c8a0cd6c7aba",
+    "version": "v6.narrative-v2"
+  },
+  "rc3_adaptation_script_canon_narrative_en": {
+    "hash": "2a22ec037f89",
+    "version": "v6.narrative-v2-en"
+  },
+  
   "rc3_adaptation_script_canon_must_have": {
     "hash": "353d3ab71984",
     "version": "v1"
@@ -167,6 +176,18 @@
     "hash": "04c1f3dc9458",
     "version": "v10-en"
   },
+  "rc3_adaptation_script_narrative": {
+    "hash": "6dbb5f446321",
+    "version": "v10.narrative-v2"
+  },
+  "rc3_adaptation_script_narrative_en": {
+    "hash": "397bf752cace",
+    "version": "v10.narrative-v2-en"
+  },
+  "rc3_character_cards": {
+    "hash": "8bc629253abb",
+    "version": "v2"
+  },  
   "rc3_adaptation_script_must_have": {
     "hash": "23b8826f887d",
     "version": "v1"
@@ -372,8 +393,8 @@
     "version": "v1"
   },
   "rc3_music_brief": {
-    "hash": "d753a9a00ce5",
-    "version": "v1"
+    "hash": "b2196ebcc31c",
+    "version": "v2"
   },
   "rc3_opt_conflict": {
     "hash": "70db0f874e65",
@@ -391,8 +412,16 @@
     "hash": "69488666b28c",
     "version": "v2"
   },
+  "rc3_place_plan": {
+    "hash": "bbafd0febfa3",
+    "version": "v1"
+  },
   "rc3_place_record": {
     "hash": "9125d8824b1d",
+    "version": "v1"
+  },
+  "rc3_room_check": {
+    "hash": "41a57f20ccd3",
     "version": "v1"
   },
   "rc3_rule_draft": {
@@ -1593,6 +1622,38 @@
   },
   "rc3_visual_qa_structured": {
     "hash": "266a51f78f91",
+    "version": "v1"
+  },
+  "rc4_close_look": {
+    "hash": "603431e26297",
+    "version": "v1"
+  },
+  "rc4_close_look_find": {
+    "hash": "cbd2328e46a5",
+    "version": "v1"
+  },
+  "rc4_end_picture_aim": {
+    "hash": "2b458747aeb4",
+    "version": "v1"
+  },
+  "rc4_first_viewer_compare": {
+    "hash": "f6a92d16b70f",
+    "version": "v1"
+  },
+  "rc4_first_viewer_watch": {
+    "hash": "be3ac0116432",
+    "version": "v1"
+  },
+  "rc4_narrative_analysis": {
+    "hash": "9c2eb337301c",
+    "version": "v3"
+  },
+  "rc4_narrative_repair": {
+    "hash": "f9bc0c8407b0",
+    "version": "v3"
+  },
+  "rc4_story_reasoning": {
+    "hash": "45715ba692b2",
     "version": "v1"
   },
   "rc4_visual_facts": {

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import type { RoomPage } from '@/lib/rc4/roomRecords';
+import { RoomPlan } from './RoomPlan';
 import { RoomRecordPage } from './RoomRecordPage';
 import fixture from './roomPage.fixture.json';
 
@@ -96,6 +97,11 @@ describe('RoomRecordPage (S3-302)', () => {
     expect(within(screen.getByTestId('room-wall-S')).getByText(t('rc4_room_wall_nothing'))).toBeTruthy();
     expect(screen.getByTestId('room-object-obj_air_conditioner').textContent).toContain(t('rc4_room_in_question'));
 
+    render(
+      <LanguageProvider>
+        <RoomPlan page={reading('imported') as RoomPage} />
+      </LanguageProvider>
+    );
     const plan = screen.getByRole('img');
     const label = interpolate(t('rc4_room_plan_label'), { name: ROOM_KEY });
     expect(plan.getAttribute('aria-label')).toBe(label);
@@ -115,10 +121,16 @@ describe('RoomRecordPage (S3-302)', () => {
   });
 
   it('draws decided things solid', async () => {
-    routes.record = [ok(reading('approvable'))];
-    await openPage();
+    render(
+      <LanguageProvider>
+        <RoomPlan page={reading('approvable') as RoomPage} />
+      </LanguageProvider>
+    );
     const bed = screen.getByRole('img').querySelector('g[data-object="obj_bed"] rect');
     expect(bed?.getAttribute('stroke-dasharray')).toBeNull();
+    cleanup();
+    routes.record = [ok(reading('approvable'))];
+    await openPage();
     expect(screen.getByTestId('room-object-obj_bed').textContent).toContain(t('rc4_room_origin_design'));
   });
 
@@ -259,8 +271,20 @@ describe('RoomRecordPage (S3-302)', () => {
     expect(recordReads()).toHaveLength(0);
   });
 
+  it('renders nothing for a project the room records are not for (403)', async () => {
+    routes.list = [fail(403, 'forbidden')];
+    const { container } = render(
+      <LanguageProvider>
+        <RoomRecordPage projectId="p1" />
+      </LanguageProvider>
+    );
+    await waitFor(() => expect(calls('/api/rc4-room-records?')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.textContent).toBe('');
+  });
+
   it('shows, never hides, another failure of the list, with a retry', async () => {
-    routes.list = [fail(403, 'forbidden'), ok(fixture.list)];
+    routes.list = [fail(500, 'boom'), ok(fixture.list)];
     render(
       <LanguageProvider>
         <RoomRecordPage projectId="p1" />
@@ -425,16 +449,19 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     expect(screen.queryByTestId('pack-import')).toBeNull();
   });
 
-  it('starts a layout by hand where there is none (re-review R-1)', async () => {
+  it('asks for no room layout where there is none: no plan, no start, no import (owner, 18 Dec 2026)', async () => {
     routes.record = [ok({ ...reading('imported'), available: ON })];
     await openPage();
-    routes.post = [ok({ ok: true })];
-    fireEvent.click(screen.getByTestId('pack-edit-start'));
-    await waitFor(() => expect(posts()).toHaveLength(1));
-    expect(posts()[0]).toEqual({
-      url: '/api/rc4-room-records/pack-start',
-      body: { projectId: 'p1', roomKey: ROOM_KEY, requestId: expect.any(String), decisions: 1, joinRoomKey: '' },
-    });
+    for (const id of ['pack-edit-start', 'pack-import', 'world-builder', 'place-pack']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByText(t('rc4_room_old_layout'))).toBeNull();
+  });
+
+  it('keeps a layout made earlier, folded', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    await openPage();
+    expect(screen.getByRole('button', { name: new RegExp(t('rc4_room_old_layout').slice(0, 8)) }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByTestId('world-builder')).toBeTruthy();
   });
 
   it('sets the size and adds a picture with its camera as the owner design (re-review R-1)', async () => {
@@ -455,6 +482,20 @@ describe('PlacePackPanel (Slice 2): the place pack of a room record', () => {
     await waitFor(() => expect(posts()).toHaveLength(2));
     expect(posts()[1].body).toMatchObject({ kind: 'views', value: { imageRef: 'https://cdn.example/mithril/p1/b/south.webp',
       role: 'view', pose: { x: 2, y: 2.7, z: 1.4, yaw: 180, hfov: 70 }, peopleCheck: null } });
+    expect(posts()[1].body.value.pose).not.toHaveProperty('back');
+  });
+
+  it('keeps how far behind its camera a picture was drawn from', async () => {
+    routes.record = [ok({ ...withPack(), available: ON })];
+    await openPage();
+    routes.post = [ok({ ok: true })];
+    fireEvent.change(screen.getByTestId('pack-edit-pref'), { target: { value: 'https://cdn.example/mithril/p1/b/south.webp' } });
+    for (const [k, val] of [['px', '4.1'], ['py', '1.35'], ['pz', '1.4'], ['pyaw', '180'], ['phfov', '75'], ['pback', '2.05']]) {
+      fireEvent.change(screen.getByTestId(`pack-edit-${k}`), { target: { value: val } });
+    }
+    fireEvent.click(screen.getByTestId('pack-edit-picture-save'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body.value.pose).toEqual({ x: 4.1, y: 1.35, z: 1.4, yaw: 180, hfov: 75, back: 2.05 });
   });
 
   it('sends nothing for an incomplete form', async () => {

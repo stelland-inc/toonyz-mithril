@@ -51,36 +51,67 @@ def _clip(poly: list[tuple[float, float, float]]) -> list[tuple[float, float, fl
     return out
 
 
+_OPEN = 50.0  # how far the ground of an outdoor place goes on past its part that is planned, in metres
+
+
 def _quads(record: dict[str, Any], plan: dict[str, Any]) -> list[tuple[list[tuple[float, float, float]], tuple]]:
-    """Every face to draw, in world space, with its colour."""
+    """Every face to draw, in world space, with its colour. Of two faces in one place the first is the one seen, so a
+    wall the camera sees from behind comes after the others: where two rooms share a wall, the next room's side of it
+    was drawn over this room's, as a panel round the door."""
     faces: list[tuple[list[tuple[float, float, float]], tuple]] = []
+    from_behind: list[tuple[list[tuple[float, float, float]], tuple]] = []
     openings = record.get("openings") or []
     for room in record.get("rooms") or []:
         poly = room["polygon"]
         h = float(room.get("height") or 2.4)
+        if room.get("kind") == "outdoor":
+            # open ground to the horizon: no walls and no ceiling (only a place plan's record has such a room)
+            xs, ys = [float(p[0]) for p in poly], [float(p[1]) for p in poly]
+            x0, x1, y0, y1 = min(xs) - _OPEN, max(xs) + _OPEN, min(ys) - _OPEN, max(ys) + _OPEN
+            faces.append(([(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)], FLOOR))
+            continue
         faces.append(([(p[0], p[1], 0.0) for p in poly], FLOOR))
         faces.append(([(p[0], p[1], h) for p in reversed(poly)], CEILING))
         for i in range(len(poly)):
             a, b = tuple(poly[i]), tuple(poly[(i + 1) % len(poly)])
             shade = _wall_shade(a, b)
+            to = from_behind if _seen_from_behind(poly, a, b, plan["camera"]) else faces
             for seg_a, seg_b, z0, z1 in _wall_pieces(a, b, h, openings):
-                faces.append(([(seg_a[0], seg_a[1], z0), (seg_b[0], seg_b[1], z0), (seg_b[0], seg_b[1], z1),
-                               (seg_a[0], seg_a[1], z1)], shade))
+                to.append(([(seg_a[0], seg_a[1], z0), (seg_b[0], seg_b[1], z0), (seg_b[0], seg_b[1], z1),
+                            (seg_a[0], seg_a[1], z1)], shade))
+    faces += from_behind
     for o in openings:
         leaf = wm.door_leaf(o, record, plan["doors"].get(o["openingId"], "closed"))
         if leaf:
             (hx, hy), (fx, fy) = leaf
             h = float(o.get("height") or 2.0)
             faces.append(([(hx, hy, 0.0), (fx, fy, 0.0), (fx, fy, h), (hx, hy, h)], DOOR))
+    open_air = {r["roomId"] for r in record.get("rooms") or [] if r.get("kind") == "outdoor"}
     for obj in record.get("objects") or []:
+        if obj.get("doorOf"):
+            continue  # the doorway's own leaf, drawn above in the state it is in
         x0, y0, x1, y1 = obj["box"]
         z0, z1 = obj.get("z") or [0.0, 1.0]
-        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        for i in range(4):
+        # a turned thing at its turned footprint (``corners``), not at the box it would fill unturned
+        corners = [(float(c[0]), float(c[1])) for c in obj.get("corners") or []] or \
+            [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        # a patch of the ground outdoors (grass, mud) has no sides: a block there is painted as a slab
+        flat = z0 == 0 and z1 <= 0.2 and obj.get("room") in open_air
+        for i in range(0 if flat else 4):
             a, b = corners[i], corners[(i + 1) % 4]
             faces.append(([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], OBJECT))
-        faces.append(([(x, y, z1) for x, y in corners], OBJECT_TOP))
+        faces.append(([(x, y, 0.02 if flat else z1) for x, y in corners], OBJECT_TOP))
     return faces
+
+
+def _seen_from_behind(polygon: list[Any], a: tuple[float, float], b: tuple[float, float], camera: dict[str, Any]) -> bool:
+    """Whether the camera is on the other side of this wall than its room."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / length, dx / length
+    if not wm.point_in_polygon(((a[0] + b[0]) / 2 + nx * 0.01, (a[1] + b[1]) / 2 + ny * 0.01), polygon):
+        nx, ny = -nx, -ny
+    return (camera["x"] - a[0]) * nx + (camera["y"] - a[1]) * ny < 0
 
 
 def _wall_shade(a: tuple[float, float], b: tuple[float, float]) -> tuple[int, int, int]:
@@ -131,8 +162,11 @@ def _figure(person: dict[str, Any], pose: dict[str, Any],
     x, y = person["x"], person["y"]
     if person["lying"]:
         zone = next((z for z in record.get("zones") or [] if z.get("zoneId") == person.get("zoneId")), {})
-        ax, ay = zone.get("lyingAxis") or (0.0, 1.0)
+        how = wm.lies(record, person) if wm.planned(record) else None
+        ax, ay = how["way"] if how else zone.get("lyingAxis") or (0.0, 1.0)
         length, half_w = person["height"], 0.2
+        if how:  # the person is placed where the face and chest are; the sketch shows the whole of them
+            x, y = (how["head"][0] - ax * (length / 2 + 0.1), how["head"][1] - ay * (length / 2 + 0.1))
         nx, ny = -ay, ax
         z0, z1 = h - 0.25, h
         ends = [(x - ax * length / 2, y - ay * length / 2), (x + ax * length / 2, y + ay * length / 2)]

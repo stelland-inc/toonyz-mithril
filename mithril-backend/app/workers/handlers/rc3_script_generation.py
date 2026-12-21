@@ -210,6 +210,53 @@ async def _previous_state(project_id: str) -> tuple[dict[str, Any] | None, str |
         return None, None
 
 
+async def _narrative_plan(
+    job: Any,
+    recorder: CallRecorder,
+    inputs: rc3_script_step.ScriptInputs,
+    prepared: rc3_script_step.Prepared,
+    understood: rc3_script_step.Understood,
+) -> rc3_script_step.ScriptInputs:
+    """Stream B: run the narrative analysis, write its record, and return the inputs 02 is sent with.
+
+    With a plan: the plan and the 02 template with the plan block. Without one (skipped, fallback, or a sandbox candidate
+    template that has no plan variant): ``inputs`` unchanged, so 02 is the switch-off request.
+    """
+    from app.core import rc3_fidelity
+    from app.prompts.rc3_script_narrative import narrative_script_template
+    from app.services.rc4_narrative import store
+    from app.services.rc4_narrative.analysis import run_stage
+
+    plan, fields = await run_stage(
+        recorder,
+        project_id=job.project_id,
+        run_id=job.id,
+        brief=prepared.brief,
+        paragraphs=prepared.paragraphs,
+        story_pack=understood.story_pack or {},
+        settings=settings,
+        # The producer's locked lines and must-keep moments: beats holding them are never dropped.
+        fidelity=rc3_fidelity.editorial_inputs(inputs.fidelity_contract),
+    )
+    template = narrative_script_template(inputs.script_template) if plan is not None else None
+    if plan is not None and template is None:
+        fields = {"narrativePlan": {**fields["narrativePlan"], "sentToScript": False, "notSentReason": "candidate"}}
+    elif plan is not None:
+        fields = {"narrativePlan": {**fields["narrativePlan"], "sentToScript": True}}
+    try:
+        await recorder.update(fields)
+    except Exception:
+        # Without the record no later stage can trust the plan (``store.load_narrative_plan``): 02 goes without it.
+        logger.warning(f"[RC3-SCRIPT] {job.id} the narrative plan record was not written", exc_info=True)
+        template = None
+    if plan is not None and template is None:
+        # A candidate run, or a record that was not written: the stored plan is not this run's script's plan.
+        await store.discard_narrative_plan(job.project_id, job.id)
+    if plan is None or template is None:
+        return inputs
+    return replace(inputs, narrative_plan=plan, script_template=template)
+
+
 async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: CallRecorder, fail) -> dict:
     """The script job's steps; `process_rc3_script` turns an uncaught exception into a failure."""
     try:
@@ -347,7 +394,10 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
 
     provider = get_llm_provider(provider_id)
 
-    async def ask(template: Any, stage: str, schema_name: str, file_name: str, payload: dict[str, Any]) -> Any:
+    async def ask(
+        template: Any, stage: str, schema_name: str, file_name: str, payload: dict[str, Any], **schema_override: Any
+    ) -> Any:
+        # Stream B: ``schema_override`` (schema=, validator=) only with a narrative plan; never otherwise.
         return await call_stage(
             recorder,
             provider=provider,
@@ -359,6 +409,7 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             schema_name=schema_name,
             file_name=file_name,
             payload=payload,
+            **schema_override,
         )
 
     from app.runtime import progress
@@ -387,6 +438,12 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             )
             await job_queue_service.update_job_status(job_id, JobStatus.CANCELLED)
             return {"job_id": job_id, "status": "cancelled"}
+
+        if settings.rc4_narrative_plan_enabled:
+            # Stream B: read the whole story once more and plan how to tell it in the chosen length; 02 follows the
+            # plan. Never stops the run: without a plan, 02 is sent exactly as with the switch off. After the
+            # cancellation check, so a cancelled job does not pay for it.
+            inputs = await _narrative_plan(job, recorder, inputs, prepared, understood)
 
         await progress.mark(job, "writing", recorder.update)
 

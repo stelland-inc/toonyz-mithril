@@ -6,7 +6,10 @@
 type Body = Record<string, unknown>;
 
 // S3-207 (G-03): `cast`, which records share which scenes of one run's script.
-const READS = new Set(["", "record", "cast"]);
+// Owner decision 2026-12-19: `carry`, the people an earlier episode decided already.
+const READS = new Set(["", "record", "cast", "carry"]);
+
+const recordKeys = (b: Body): Body => (Array.isArray(b.recordKeys) ? { record_keys: b.recordKeys } : {});
 
 /** The backend's body for each write, in its own field names. Unknown fields of the page are never passed on. */
 const WRITES: Record<string, (b: Body) => Body> = {
@@ -48,6 +51,21 @@ const WRITES: Record<string, (b: Body) => Body> = {
       ...(typeof b.runId === "string" && b.runId ? { run_id: b.runId } : {}),
     };
   },
+  // Owner decision 2026-12-19: which version of a person this episode uses; the cards of earlier episodes brought in;
+  // the cards filled from the story (the one paid action here, asked about first by `paidActions`); its kept guesses.
+  use: (b) => ({ project_id: b.projectId, record_key: b.recordKey, state_key: b.stateKey, request_id: b.requestId }),
+  carry: (b) => ({ project_id: b.projectId, ...recordKeys(b) }),
+  fill: (b) => ({
+    project_id: b.projectId,
+    ...(typeof b.runId === "string" && b.runId ? { run_id: b.runId } : {}),
+    ...recordKeys(b),
+    guess: b.guess === true,
+  }),
+  guesses: (b) => ({
+    project_id: b.projectId,
+    ...(b.recordKey ? { record_key: b.recordKey } : {}),
+    ...(b.stateKey ? { state_key: b.stateKey } : {}),
+  }),
 };
 
 /** The backend's query for a read, or null for an action that is no read. */

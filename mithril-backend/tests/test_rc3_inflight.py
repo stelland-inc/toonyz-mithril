@@ -102,6 +102,46 @@ async def test_query_error_counts_nothing(monkeypatch, runs):
 
 
 @pytest.mark.asyncio
+async def test_the_pictures_a_keyframe_chain_will_still_draw_are_committed_too(monkeypatch, runs, caplog):
+    """The shots waiting behind a live chain have no job yet. Each counts once, however many chains reach it; a frame
+    drawn on its own leads nowhere; a storyboard that cannot be read counts its jobs only."""
+    from app.services import rc3_keyframe_start as keyframes
+
+    board = dict(type="rc3_frame", project_id="p", rc3_run_id="r", rc3_direction_id="d")
+    db, query = _db([
+        _doc("a", **board, rc3_storyboard_id="s1", rc3_shot_id="A", rc3_chain=True),
+        _doc("b", **board, rc3_storyboard_id="s1", rc3_shot_id="B", rc3_chain=True, rc3_chain_redraw=True),
+        _doc("c", **board, rc3_storyboard_id="s2", rc3_shot_id="A", rc3_chain=False),
+        _doc("d", type="rc3_script", rc3_chain=True),
+        _doc("e", **board, rc3_storyboard_id="gone", rc3_shot_id="A", rc3_chain=True),
+        _doc("bare", type="rc3_frame", rc3_chain=True),
+    ])
+    asked = []
+
+    async def list_frames(*ids):
+        if ids[-1] == "gone":
+            raise RuntimeError("no")
+        asked.append(ids)
+        return [{"shotId": "A"}, {"shotId": "C"}]
+
+    runs.get_direction = AsyncMock(return_value={"direction": "the direction"})
+    runs.list_frames = list_frames
+    monkeypatch.setattr(rc3_inflight, "get_db", lambda: db)
+    reached = {("A", False): ["B", "C"], ("B", True): ["C", "D"], ("", False): []}
+
+    def ahead(direction, frames, shot_id, redraw):
+        assert direction == "the direction" and set(frames) == {"A", "C"}
+        return reached[(shot_id, redraw)]
+
+    monkeypatch.setattr(keyframes, "pictures_ahead", ahead)
+    # five frame jobs, the script, and C and D (B has a job of its own)
+    expected = 5 * FRAME_USD + JOB_ESTIMATE_USD["rc3_script"] + 2 * FRAME_USD
+    assert await rc3_inflight.committed_usd("u1") == round(expected, 6)
+    assert asked == [("p", "r", "d", "s1"), ("", "", "", "")]
+    db.collection.assert_called_with("job_queue")
+    assert "the keyframes waiting in gone are unreadable; counting none" in caplog.text
+
+@pytest.mark.asyncio
 async def test_direction_test_video_jobs_are_held(monkeypatch, runs):
     """#1165: an unfinished `direction-test` video job counts at its estimate; nothing else of type video does."""
     old = (NOW - rc3_inflight.STUCK_AFTER - timedelta(minutes=1)).isoformat()

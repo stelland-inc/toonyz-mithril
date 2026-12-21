@@ -69,15 +69,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("RunDetail workspace layout", () => {
-  it("renders the document and the checks as the grid's centre and right cells, each with its own scroll", () => {
+  it("renders the document and the checks as the grid's centre and right cells, with no scroll of their own", () => {
     renderWorkspace(readyRun(), { banner: <p>BANNER</p> });
     const editor = screen.getByTestId("script-editor");
     const review = screen.getByTestId("script-review-column");
     expect(editor.className).toContain("[grid-area:center]");
     expect(review.className).toContain("[grid-area:right]");
-    expect(review.className).toContain("xl:overflow-y-auto");
-    expect(screen.getByTestId("script-editor-scroll").className).toContain("overflow-y-auto");
-    // The page's banner sits in the document cell; the document has no scroll of its own inside the editor's.
+    // Owner, 18 Dec 2026: only the window scrolls.
+    for (const el of [editor, review, screen.getByTestId("script-editor-scroll"), ...review.querySelectorAll("*")]) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(/overflow-(y-)?(auto|scroll)/);
+    }
     expect(within(editor).getByText("BANNER")).toBeTruthy();
     expect(screen.getByText("SYNOPSIS TEXT").className).toContain("max-h-none");
   });
@@ -145,7 +146,7 @@ describe("RunDetail workspace layout", () => {
     );
     openReview();
     expect(screen.queryByTestId("approval-attention")).toBeNull();
-    fireEvent.click(within(footer()).getByText(t("rc3_approve_and_start_direction")));
+    fireEvent.click(within(footer()).getByText(t("rc3_script_approve")));
     expect(onApprove).toHaveBeenCalledTimes(1);
   });
 
@@ -159,7 +160,7 @@ describe("RunDetail workspace layout", () => {
     // #1091: SCHEMA has no line to open; the button is VOICEOVER_DISABLED's line.
     fireEvent.click(within(attention).getByRole("button", { name: t("rc3_source_checks_line").replace("{scene}", "1").replace("{line}", "2") }));
     expect(screen.getByTestId("beat-editor").dataset.focus).toBe("S01_B02");
-    expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
+    expect(within(footer()).getByText(t("rc3_script_approve"))).toBeTruthy();
   });
 
   it("check errors without the workflow contract are worth a look, not blocking", () => {
@@ -175,7 +176,7 @@ describe("RunDetail workspace layout", () => {
     expect(screen.getByTestId("rc3-review-outdated").dataset.severity).toBe("blocking");
     openReview();
     expect(within(footer()).getByTestId("script-outdated-no-approve")).toBeTruthy();
-    expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    expect(screen.queryByText(t("rc3_script_approve"))).toBeNull();
   });
 
   it("has two tabs, the summary and the rows; the fidelity form opens as a modal", () => {
@@ -197,13 +198,13 @@ describe("RunDetail workspace layout", () => {
   });
 
   it("the summary has no approve button, only the way to the rows", () => {
-    renderWorkspace(readyRun(), { onNext: vi.fn() });
-    expect(screen.queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    renderWorkspace(readyRun());
+    expect(screen.queryByText(t("rc3_script_approve"))).toBeNull();
     expect(screen.queryByText(t("mithril_next"))).toBeNull();
     expect(within(footer()).getByText(t("rc3_script_story_go_review"))).toBeTruthy();
     fireEvent.click(within(footer()).getByRole("button", { name: t("rc3_script_review_tab") }));
     expect(screen.getByTestId("beat-editor")).toBeTruthy();
-    expect(within(footer()).getByText(t("rc3_approve_and_start_direction"))).toBeTruthy();
+    expect(within(footer()).getByText(t("rc3_script_approve"))).toBeTruthy();
   });
 
   it("the decision sits under the document, and the right column has no Approval panel", () => {
@@ -212,21 +213,14 @@ describe("RunDetail workspace layout", () => {
     expect(screen.getByTestId("script-editor").contains(footer())).toBe(true);
     expect(screen.getByTestId("script-editor-scroll").contains(footer())).toBe(false);
     expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_ws_approval"))).toBeNull();
-    expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_approve_and_start_direction"))).toBeNull();
+    expect(within(screen.getByTestId("script-review-column")).queryByText(t("rc3_script_approve"))).toBeNull();
   });
 
-  it("Next under the rows is off with its reason, and on without one", () => {
-    const onNext = vi.fn();
-    renderWorkspace(readyRun(), { onNext, nextBlockedReason: "NOT YET" });
+  it("the decision stays in reach and has no second Next: the step header holds the only one", () => {
+    renderWorkspace(readyRun());
     openReview();
-    const next = () => within(footer()).getByRole("button", { name: t("mithril_next") }) as HTMLButtonElement;
-    expect(next().disabled).toBe(true);
-    expect(within(footer()).getByText("NOT YET")).toBeTruthy();
-    cleanup();
-    renderWorkspace(readyRun(), { onNext });
-    openReview();
-    fireEvent.click(next());
-    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(footer().className).toContain("sticky");
+    expect(within(footer()).queryByRole("button", { name: t("mithril_next") })).toBeNull();
   });
 
   it("a line asked for by the video step opens the rows with it (#1030 R8)", () => {
@@ -556,5 +550,53 @@ describe("#1100: a run that did not finish, in the workspace", () => {
     renderWorkspace(readyRun());
     expect(screen.getByText(t("rc3_script_status_ready")).className).toContain("text-status-completed");
     expect(screen.queryByTestId("rc3-failed-panel")).toBeNull();
+  });
+});
+
+describe("what the video leaves out (19 Dec 2026)", () => {
+  const story = "Long ago there was a vow.\nShe opened the gate.\nThe winter ended.";
+  const beats = (...refs: string[]) => refs.map((ref, i) => ({ beat_id: `S01_B0${i + 1}`, text: "x", actor_refs: [], source_refs: [ref] }));
+  const source = { partIndex: 0, textDigest: "t", paragraphCount: 3, paragraphSplit: "line" as const };
+  const written = (refs: string[], extra: Partial<Rc3Run> = {}) =>
+    readyRun({ source, script: { scenes: [{ scene_id: "S01", location_ref: "L1", beats: beats(...refs) }] }, ...extra } as Partial<Rc3Run>);
+  const approve = () => within(footer()).getByRole("button", { name: t("rc3_script_approve") }) as HTMLButtonElement;
+
+  it("a lost opening stands above the script, and approving waits for the person's yes", () => {
+    const onApprove = renderWorkspace(written(["P0002", "P0003"]), { sourceText: story });
+    const panel = within(screen.getByTestId("script-editor-scroll")).getByTestId("left-out");
+    expect(panel.parentElement?.firstElementChild).toBe(panel);
+    expect(panel.closest("details")).toBeNull();
+    expect(panel.textContent).toContain(t("rc3_left_out_opening"));
+    expect(panel.textContent).toContain("Long ago there was a vow.");
+    openReview();
+    expect(approve().disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("left-out-consent"));
+    expect(approve().disabled).toBe(false);
+    fireEvent.click(approve());
+    expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lost part in the middle is shown and asks for nothing", () => {
+    renderWorkspace(written(["P0001", "P0003"]), { sourceText: story });
+    expect(screen.getByTestId("left-out").textContent).toContain("She opened the gate.");
+    openReview();
+    expect(screen.queryByTestId("left-out-consent")).toBeNull();
+    expect(approve().disabled).toBe(false);
+  });
+
+  it("the reason box is no way around the yes", async () => {
+    const run = written(["P0002"], { checkErrors: ["UNKNOWN_LOCATION"], checkErrorRefs: { UNKNOWN_LOCATION: ["S01"] } });
+    const onApprove = renderWorkspace(run, { sourceText: story });
+    fireEvent.click(within(screen.getByTestId("rc3-review-check-UNKNOWN_LOCATION")).getByTestId("rc3-review-approve-with-reason"));
+    fireEvent.change(screen.getByTestId("script-approve-anyway-reason"), { target: { value: "The place is set later" } });
+    fireEvent.click(screen.getByTestId("script-approve-anyway-button"));
+    expect(await screen.findByText(t("rc3_left_out_consent_needed"))).toBeTruthy();
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it("an approved script shows none of it", () => {
+    const approval = { scriptDigest: "d1", approvedBy: { id: "u1", name: "PD" }, approvedAt: { toDate: () => new Date(0) } as never };
+    renderWorkspace(written(["P0002"], { approval }), { sourceText: story });
+    expect(screen.queryByTestId("left-out")).toBeNull();
   });
 });

@@ -43,9 +43,10 @@ from app.core import rc3_step3_resolver as resolver
 from app.core import rc3_step3_store_plan as planner
 
 GUARD_SCHEMA, HISTORY_SCHEMA, ANSWERS_SCHEMA = "rc3LinkGuard/1", "rc3LinkHistory/1", "rc3LinkAnswers/1"
-SOURCES = ("resolve", "answer", "plan")
+SOURCES = ("resolve", "answer", "plan", "use")
 
 EPISODE_STORED = "EPISODE_STORED"  # links, guard or logs that are not as the store writes them
+USE_STATE = "USE_STATE"  # a version this record does not have, or one no ID of this episode could stand for
 LINK = "LINK"  # a link that does not fit its record
 ID_CONFLICT = "ID_CONFLICT"  # A6: two records would hold one ID in this episode
 
@@ -408,3 +409,39 @@ def plan_planned(episode_root: str, episode: Episode, current: dict[str, dict[st
     writes = plan_links(episode_root, episode, changed, current, by=by, at=at, reason=reason, source="plan")
     answer = {"planned": len(seen), "added": added, "held": held, "links": len(changed)}
     return Planned([], writes, answer, {})
+
+
+# --- which version an episode uses (owner decision 2026-12-19) -----------------------------------------------------
+
+
+def age_of(record: dict[str, Any], state_key: Any) -> str | None:
+    """The age a version belongs to: itself for an age, else the age it modifies. None: the record has no such version."""
+    state = next((s for s in record.get("states") or [] if s["stateKey"] == state_key), None)
+    if state is None:
+        return None
+    return state["stateKey"] if state["kind"] == records.AGE else state["modifies"]
+
+
+def plan_use(episode_root: str, episode: Episode, current: dict[str, dict[str, Any]], *, record_key: str,
+             state_key: str, by: str, at: str, reason: str) -> Planned:
+    """The owner says which version of a person this episode uses (a bandaged leg, cut hair, or the original again): every
+    ID of the episode that stands for the same age of the same record now stands for ``state_key``. Nothing else of the
+    link changes, no record changes, and no other episode is touched. Refused: a record this episode does not use
+    (``RECORD_UNKNOWN``); a version that is not there, that its paragraphs place (not an ID), or of an age no ID of the
+    episode stands for (``USE_STATE``). The version already in use is no change."""
+    if record_key not in episode.links:
+        raise planner.PlanError("RECORD_UNKNOWN", "this episode does not use that record", key=record_key)
+    record = current[record_key]
+    age = age_of(record, state_key)
+    target = next((s for s in record.get("states") or [] if s["stateKey"] == state_key), None)
+    if age is None or target["appliesTo"] != records.BY_IDS:
+        raise planner.PlanError(USE_STATE, "the record has no such version an ID can stand for", key=record_key)
+    link = copy.deepcopy(episode.links[record_key])
+    meant = [entry for entry in link["ids"] if age_of(record, entry["stateKey"]) == age]
+    if not meant:
+        raise planner.PlanError(USE_STATE, "no ID of this episode stands for that age", key=record_key)
+    moved = [entry for entry in meant if entry["stateKey"] != state_key]
+    for entry in moved:
+        entry.update(stateKey=state_key, by=by)
+    writes = plan_links(episode_root, episode, [link], current, by=by, at=at, reason=reason, source="use")
+    return Planned([], writes, {"moved": len(moved), "links": 1 if moved else 0}, {})

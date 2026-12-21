@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ImageProviderConstraints(BaseModel):
@@ -29,6 +29,13 @@ class ImageGenerateRequest(BaseModel):
     # Name the references by role even with IMAGE_REFERENCE_ROLES_ENABLED off: RC3 keyframes under
     # RC3_KEYFRAME_CONSISTENCY_ENABLED (intent rc3-keyframes-drift-from-their-sheets). (Gemini only)
     reference_roles_always: bool = False
+    # The longest reference label sent (None: ``MAX_LABEL_CHARS``). RC3's render contract composes its own labels (what a
+    # picture shows and what must not be copied from it) and sets a longer one; a user's label keeps the short limit.
+    # Not part of the request's record (``model_dump``): only how long a label may be when it is sent.
+    reference_label_limit: int | None = Field(default=None, exclude=True)
+    # Introduce the references without their numbers: with five pictures of one place, the numbers were drawn into the
+    # frame beside the things they show (S04_SH02 of the 2026-12-19 paid test). Not part of the request's record.
+    reference_unnumbered: bool = Field(default=False, exclude=True)
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
     # A finished image to EDIT rather than take inspiration from. Sent unlabelled: the

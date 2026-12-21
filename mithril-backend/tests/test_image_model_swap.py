@@ -143,7 +143,12 @@ def test_a_refused_or_missing_model_is_raised_without_a_fallback(monkeypatch, er
             await GeminiImageProvider().generate_image(request, "key")
         return IMAGE_MODEL_USED.get(), IMAGE_USAGE.get()
 
-    assert asyncio.run(run()) == (None, None)
+    used, usage = asyncio.run(run())
+    # No picture was drawn. 12-17 (cost ledger, CONTRACTS §6): the failed attempt is listed for the ledger, as the
+    # OpenAI provider does, with no usage (nothing to charge); it is never a drawn picture's usage.
+    assert used is None
+    assert usage["failed"] is True and usage["inputTokens"] is None and usage["outputTokens"] is None
+    assert [(a["status"], a["usage"]) for a in usage["attempts"]] == [("failed", None)]
     assert calls == {"generate_content": [GEMINI_IMAGE_PRO_MODEL], "generate_images": []}
 
 

@@ -31,13 +31,15 @@ REFERENCE_ROLES: tuple[str, ...] = (
 IDENTITY_ONLY_ROLES: frozenset[str] = frozenset({"ref_frame", "prior_frame"})
 
 MAX_LABEL_CHARS = 80
+# RC3 composes its own labels (what a picture shows and what must not be copied from it); cut at 80 they lose the rule.
+MAX_COMPOSED_LABEL_CHARS = 600
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]+")
 
 
-def sanitize_label(label: str | None) -> str:
-    """One line, no control characters, at most MAX_LABEL_CHARS."""
-    return _CONTROL.sub(" ", label or "").strip()[:MAX_LABEL_CHARS].strip()
+def sanitize_label(label: str | None, limit: int = MAX_LABEL_CHARS) -> str:
+    """One line, no control characters, at most ``limit`` characters."""
+    return _CONTROL.sub(" ", label or "").strip()[:limit].strip()
 
 
 def validate_reference_roles(roles: list[str], urls: list[str]) -> list[str]:

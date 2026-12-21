@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
-import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { normalizeGeminiError } from '@/lib/ai/gemini';
+import { callText, textApiKey, textKeyMissingMessage } from '@/lib/ai/textRouter';
 import { bgAnalyzeReferenceV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 // Single-sourced so the model in `params` and the model reported as resolved
 // in provenance can't drift apart (#712).
 const MODEL = "gemini-3.5-flash-lite";
+// 12-17 (OpenAI migration): the AI task this route runs; src/lib/ai/routing.ts picks its provider and model.
+const TASK = "image_analysis";
 const STAGE = "bg-analyze-reference";
 
 interface AnalyzeReferenceRequest {
@@ -62,18 +65,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    const apiKey = textApiKey(TASK, MODEL, customApiKey);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured" },
+        { error: textKeyMissingMessage(TASK, MODEL) },
         { status: 500 }
       );
     }
 
     const prompt = bgAnalyzeReferenceV1.render();
 
-    const response = await callGeminiText({
-      apiKey,
+    const { response, route } = await callText(TASK, {
+      geminiApiKey: customApiKey,
       params: {
         model: MODEL,
         contents: [
@@ -106,7 +109,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       analysis,
-      promptProvenance: buildPromptProvenance(bgAnalyzeReferenceV1, MODEL, STAGE),
+      promptProvenance: buildPromptProvenance(bgAnalyzeReferenceV1, route.model, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/analyze-reference API:", error);

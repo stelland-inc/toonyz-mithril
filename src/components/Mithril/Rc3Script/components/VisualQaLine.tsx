@@ -3,6 +3,8 @@
 import { useLanguage } from "@/contexts/LanguageContext";
 import { interpolate } from "@/lib/i18n";
 import type { Rc3VisualQa } from "../../services/firestore/types";
+import { StoryGradeNote, StoryVerdictLabel } from "./StoryVerdictLabel";
+import { jobFailureText } from "@/lib/credits/refusal";
 
 /**
  * Batch 6 (warn-only): what the vision model found when it checked a keyframe or a clip against
@@ -14,13 +16,15 @@ export function VisualQaLine({ check, testId }: { check: Rc3VisualQa | null | un
   if (check.level === null || check.error) {
     return (
       <p className="text-xs text-ink-muted" data-testid={testId}>
-        {interpolate(t("rc3_visual_qa_not_run"), { error: check.error ?? "" })}
+        {interpolate(t("rc3_visual_qa_not_run"), { error: jobFailureText(check.error) })}
       </p>
     );
   }
   const findings = check.findings ?? [];
+  // 12-18: the story verdict, apart from the picture notes (only when the check recorded one)
+  const story = <StoryVerdictLabel verdict={check} testId={`${testId}-verdict`} />;
   if (findings.length === 0) {
-    return (
+    const ok = (
       <p className="text-xs text-ink-muted" data-testid={testId}>
         {interpolate(t("rc3_visual_qa_ok"), {
           passed: String(check.passed ?? 0),
@@ -29,6 +33,7 @@ export function VisualQaLine({ check, testId }: { check: Rc3VisualQa | null | un
         })}
       </p>
     );
+    return check.storySeverity ? <div className="space-y-1">{story}{ok}</div> : ok;
   }
   return (
     <div
@@ -36,6 +41,7 @@ export function VisualQaLine({ check, testId }: { check: Rc3VisualQa | null | un
       data-testid={testId}
       data-level={check.level}
     >
+      {story}
       <div className="font-bold">{interpolate(t("rc3_visual_qa_issues"), { n: String(findings.length) })}</div>
       <ul className="list-disc space-y-0.5 pl-4">
         {findings.map((f) => (
@@ -43,6 +49,7 @@ export function VisualQaLine({ check, testId }: { check: Rc3VisualQa | null | un
             {f.question}{" "}
             {interpolate(t("rc3_visual_qa_expected_seen"), { expected: f.expected, seen: f.seen })}{" "}
             {interpolate(t("rc3_visual_qa_fix"), { fix: f.correction })}
+            <StoryGradeNote grade={f} />
           </li>
         ))}
       </ul>

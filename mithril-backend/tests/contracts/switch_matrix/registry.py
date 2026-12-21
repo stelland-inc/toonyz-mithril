@@ -32,6 +32,30 @@ class S:
     interacts: tuple[str, ...] = ()
 
 
+# 2026-12-20: with ``rc3_place_plan_enabled`` every first picture's request ends with one line (no drawn shake, speed or sound
+# marks: ``rc3_frame_prompt.NO_EFFECT_MARKS``) and its check asks two more questions, so it meets every part that changes a
+# drawn request. The switches that need it bring the same.
+_DRAWN_WITH_THE_PLAN = (
+    "rc3_door_hands_off_enabled",
+    "rc3_handoff_carry_enabled",
+    "rc3_keyframe_gate_warn_enabled",
+    "rc3_step45_consistency_enabled",
+    "rc3_step5_request_fixes_enabled",
+    "rc4_age_variants_enabled",
+    "rc4_approved_crops_enabled",
+    "rc4_clip_joins_enabled",
+    "rc4_close_look_enabled",
+    "rc4_fact_gate_enabled",
+    "rc4_fact_sync_enabled",
+    "rc4_picture_pins_enabled",
+    "rc4_rc3_reference_roles_enabled",
+    "rc4_render_contract_enabled",
+    "rc4_request_record_enabled",
+    "rc4_shot_contract_enabled",
+    "rc4_story_in_clips_enabled",
+    "rc4_visual_facts_enabled",
+)
+
 SWITCHES: tuple[S, ...] = (
     S("rc3_span_tagging_enabled", "existing"),
     S("rc3_source_checks_enabled", "existing"),
@@ -341,6 +365,19 @@ SWITCHES: tuple[S, ...] = (
                  "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_picture_pins_enabled",
                  "rc4_rc3_reference_roles_enabled", "rc4_record_voices_enabled", "rc4_request_record_enabled",
                  "rc4_video_request_keyframes_enabled")),
+    # Production overhaul (2026-12-18): the shot contract acts only inside the fact gate's shot check, so like CC-1 it
+    # meets every switch the gate meets; in the local set the gate holds every shot, so the flip and its pairs equal the
+    # gate's footprint and reach no on-path. On and off: tests/test_rc4_shot_contract.py.
+    S("rc4_shot_contract_enabled", "C", "Shot contract: with the fact gate, a shot whose instructions contradict each "
+      "other (two moments for one person, a door kept closed while people meet through it, a start already out of "
+      "date, a door swung against the approved place, a person in frame sent no picture) is held before any paid draw",
+      needs=("rc4_fact_gate_enabled",),
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled",
+                 "rc4_record_voices_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled",
+                 "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
     S("rc4_visual_facts_enabled", "C", "Fact authority Slice 5 (with CC-9's hair anchors): each keyframe drawn through "
       "the render contract is checked against it (door swing and hinge, camera angle, approved hair, invented doors, "
       "windows, archways, leaves and wall finishes) and redrawn with corrections when a calibrated kind fails, then "
@@ -430,6 +467,155 @@ SWITCHES: tuple[S, ...] = (
       "person sent a face crop is found in it by the identity crop call, embedded and compared with that crop; the "
       "frame records identityScore and never blocks, redraws or gates",
       needs=("rc3_identity_assets_enabled",)),
+    S("rc4_beat_shot_allocation_enabled", "C", "OpenAI migration Stream C: 03 and its editor get beat_plan (seconds, "
+      "shots and lengths per scene by beat importance, before/now/next/why per shot, the climax); Step 6 sizes, fills "
+      "and trims shots from the direction's beatAllocation, minor first, never the climax or resolution"),
+    S("rc4_continuity_checks_enabled", "C", "OpenAI migration Stream C: 03 and its editor get story_continuity "
+      "(knowledge timeline, emotion per beat, scene transitions, setups); the direction records continuity warnings"),
+    S("rc4_narrative_plan_enabled", "B", "OpenAI migration Stream B: the script job reads the whole story after 01 and "
+      "plans how to tell it in the chosen length (narrative analysis, one repair, stored on the run); 02 follows the plan "
+      "and the script is checked against it, warn-only"),
+    S("rc3_place_plan_enabled", "C", "Place plan: the script's places worked out as world records; directing, staging, "
+      "keyframes and their checks read them",  # the episode has no stored plan: reached only by the line of every picture
+      interacts=(*_DRAWN_WITH_THE_PLAN, "rc3_room_check_enabled", "rc4_shot_agreement_enabled")),
+    S("rc3_story_reasoning_enabled", "C", "Production overhaul: after Direction, one Gemini 4 Neon review of the whole "
+      "plan lists material story problems with the stage that caused them; stored on the direction, warn-only"),
+    S("rc4_qa_story_severity_enabled", "C", "Production overhaul: the keyframe and clip checks grade each finding by how "
+      "much it breaks the story (critical/major/minor), apart from picture notes; no automatic redraw when the cause is "
+      "upstream"),
+    S("rc4_cast_gate_enabled", "C", "Audit G1a: with the fact gate off, a shot whose person is not approved, or whose "
+      "sheet shows another version of them, is held before 05 and before its keyframe is paid for"),
+    S("rc4_source_approvals_enabled", "C", "Owner 2026-12-19: with the people's check on, a shot is held while a place or an "
+      "object in it waits for the person's approval in Step 3, and each shot lists what its picture is made from"),
+    S("rc4_shot_intent_enabled", "C", "Audit G5: 05 is sent shot_intent (the moments that must land, their effect, the "
+      "scene's tension, what not to show yet) from the reading Direction already wrote"),
+    S("rc3_story_repair_enabled", "C", "Audit G6: with the story review and the editor pass on, the review runs before "
+      "staging and what Direction itself got wrong goes to the editor once more"),
+    # Steps 6-7 audit (2026-12-19): the video as one whole.
+    S("rc4_native_line_wording_enabled", "C", "Steps 6-7 audit: the clip says whose mouth moves for each line (a person in "
+      "the picture, a voice-over, someone out of the picture), and 06's own copy of the line is taken out",
+      # It words the line part of every voiced clip submit, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled",
+                 "rc4_revoice_layers_enabled")),
+    S("rc4_revoice_layers_enabled", "C", "Steps 6-7 audit: the voice step after the render also lays voice-overs and lines "
+      "of people out of the picture, and covers clips drawn from their references",
+      needs=("rc3_dialogue_director_enabled", "rc3_first_frame_mode_enabled", "rc4_first_frame_voiced_enabled",
+             "rc3_revoice_enabled"),
+      # Its flip turns first-frame mode on (``needs``), so it changes every clip submit, as CC-13's does.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_cut_audio_joins_enabled", "C", "Steps 6-7 audit: in the final cut every join has a short sound fade, speaking "
+      "clips are brought to one loudness, and a clip's own background steps back under a shared scene sound"),
+    S("rc4_scene_joins_enabled", "C", "Steps 6-7 audit: two scenes meet by where and when they play (plain cut, 0.3 s dip, "
+      "0.6 s for a dream) and one background sound crosses over into the next",
+      needs=("rc3_transitions_enabled", "rc3_scene_graph_enabled")),
+    S("rc4_on_screen_length_enabled", "C", "Steps 6-7 audit: a glance nobody speaks in is planned at about 2.5 s on "
+      "screen while its clip is rendered at 4 s; the planner counts the seconds on screen",
+      needs=("rc3_duration_planner_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"),
+      interacts=("rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_picture_pins_enabled", "rc4_render_contract_enabled",
+                 "rc4_shot_contract_enabled", "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_chain_match_enabled", "C", "Steps 6-7 audit: a continued shot opens on the last picture of the clip before "
+      "only while it still looks like the shot's approved picture",
+      needs=("rc3_first_frame_mode_enabled", "rc3_transitions_enabled", "rc3_scene_graph_enabled"),
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_music_scene_times_enabled", "C", "Steps 6-7 audit: the music track's brief is told when each scene plays"),
+    S("rc4_story_in_clips_enabled", "C", "Step 6 story audit: a clip is asked for in the approved Direction's own words, its "
+      "picture leaves out what only comes in during the shot, and a clip whose picture is ahead of them is stopped",
+      # It adds a block to the 06 request, which each of these changes elsewhere. The episode's shots have no opening words,
+      # so its clip submits are unchanged: tests/test_rc4_clip_story.py. The check of a clip that speaks is not asked for
+      # closed mouths, and the checks of a picture and of a clip hold a face against the approved acting (2026-12-19).
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled",
+                 "rc4_age_variants_enabled", "rc4_approved_crops_enabled", "rc4_fact_gate_enabled",
+                 "rc4_fact_sync_enabled", "rc4_on_screen_length_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_shot_contract_enabled",
+                 "rc4_video_request_keyframes_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_end_picture_enabled", "C", "Step 6 story audit: where somebody comes in during a shot or stops a door in it, the "
+      "picture the approved ending describes is drawn and checked first and sent as the clip's last frame (acts only with "
+      "rc4_story_in_clips_enabled and rc3_first_frame_mode_enabled)"),
+    S("rc4_close_look_enabled", "C", "Step 6 story audit: a drawn keyframe and a clip's last picture are looked at enlarged where "
+      "hands are and where solid things meet, and what is drawn wrong is put right in the same picture",
+      # It adds one sentence on hands to the keyframe's request, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_clip_joins_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_picture_pins_enabled", "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled",
+                 "rc4_request_record_enabled", "rc4_shot_contract_enabled", "rc4_story_in_clips_enabled",
+                 "rc4_visual_facts_enabled")),
+    S("rc4_shot_agreement_enabled", "C", "Story check 2026-12-19: one truth per shot: the approved words decide who is in the "
+      "picture, where, and how the door stands; the storyboard shows those words; a hidden face is said and asked; a keyframe "
+      "that still breaks the story stops the shots after it", needs=("rc3_place_plan_enabled",),
+      interacts=_DRAWN_WITH_THE_PLAN),
+    S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
+      "together whatever the scene number, and the finished clip is compared with the one before",
+      needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled"),
+      # A keyframe is also sent the first picture of the film that shows a worn or held thing Step 3 made no picture of
+      # (``rc4_object_look``, 2026-12-19), which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled", "rc4_picture_pins_enabled",
+                 "rc4_rc3_reference_roles_enabled", "rc4_render_contract_enabled", "rc4_request_record_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_story_music_enabled", "C", "Step 6 story audit: the music follows the approved tension and sound notes: scenes "
+      "that go straight on share one piece that changes with them, and it stops where the direction asks for silence"),
+    S("rc4_music_per_clip_enabled", "C", "Owner review 2026-12-21: the music has a part for every clip, read with more words, "
+      "is asked to follow the picture, and steps back only to half under a line", needs=("rc4_story_music_enabled",)),
+    S("rc3_room_check_enabled", "C", "Step 3: a drawn picture of a planned place is looked at against its plan, drawn again "
+      "once when a thing that matters is wrong, and its card says how it stands", needs=("rc3_place_plan_enabled",),
+      interacts=(*_DRAWN_WITH_THE_PLAN, "rc4_shot_agreement_enabled")),
+    S("rc4_first_viewer_enabled", "C", "Step 6 story audit: on a person's press a finished cut is watched by a viewer who "
+      "is told nothing of the story, and what they understood is compared with the approved one; it only informs"),
+    S("rc4_mouth_voice_enabled", "C", "Owner review 2026-12-20: every mouth in the picture speaks with its approved voice on "
+      "its own mouth's timing: two speakers are voiced together, a near warp is kept, a laid line starts at its mouth and "
+      "ends inside the clip"),
+    S("rc4_inner_cut_trim_enabled", "C", "Owner review 2026-12-20: the final cut keeps the one uncut part of a clip the video "
+      "model cut inside, when that part holds every line"),
+    S("rc4_child_voice_enabled", "C", "Owner review 2026-12-20: a young child or a pre-teen is never approved with a "
+      "ready-made (adult) voice; the Voice Bible asks for a voice designed for that age, and says so in the design"),
+    S("rc4_clip_review_words_enabled", "C", "Owner review of clips 3-3, 3-4, 3-5 2026-12-20: the long clip text says each door "
+      "by its look and size, that it is the only door and swings once, that a push shut from the pull side is a pull, and "
+      "that only the speaker's lips move",
+      # The lips line is added to every voiced clip's request, which each of these changes elsewhere.
+      interacts=("rc3_door_hands_off_enabled", "rc3_handoff_carry_enabled", "rc3_keyframe_gate_warn_enabled",
+                 "rc3_step45_consistency_enabled", "rc3_step5_request_fixes_enabled", "rc4_age_variants_enabled",
+                 "rc4_approved_crops_enabled", "rc4_chain_match_enabled", "rc4_fact_gate_enabled", "rc4_fact_sync_enabled",
+                 "rc4_first_frame_voiced_enabled", "rc4_native_line_wording_enabled", "rc4_picture_pins_enabled",
+                 "rc4_render_contract_enabled", "rc4_request_record_enabled", "rc4_revoice_layers_enabled",
+                 "rc4_shot_contract_enabled", "rc4_visual_facts_enabled")),
+    S("rc4_light_check_enabled", "C", "Owner review of clip 1-2 2026-12-20: the free clip checks also measure the picture's "
+      "brightness and flag a sudden flicker of the light (warn-only)"),
+    S("rc4_own_voice_duck_enabled", "C", "Owner review 2026-12-20 (\"suara double\"): under a re-voiced line the render's own "
+      "track is turned down a little before and after the words heard, and wherever it holds a voice"),
+    S("rc4_action_time_enabled", "C", "Owner review of clip 3-1 2026-12-20: a dialogue shot's planned length also holds "
+      "what is done in it before its line (2 s per action beat), so the line is not cut off by the clip's end",
+      needs=("rc3_duration_planner_enabled",)),
+    S("rc4_clip_place_drawn_enabled", "C", "Owner review of clips 3-3, 3-4 2026-12-20: a clip that starts from its first picture "
+      "is also told the PLACE list that picture was drawn from, and that all of it stays while the camera moves"),
+    S("rc4_end_picture_long_enabled", "C", "Owner review of clips 3-3, 3-4, 3-8 2026-12-20: a clip of 10 s or more is also sent a "
+      "last picture drawn from its first, so its room is held at both ends", needs=("rc4_end_picture_enabled",)),
+    S("rc4_auto_remake_enabled", "C", "Owner decision 2026-12-20: a finished clip that cuts to another view partway through, or "
+      "whose room changes, is made once more by the same job; the second take is kept"),
+    S("rc4_end_picture_closer_enabled", "C", "Owner review of clip 3-4 2026-12-20: where the approved camera moves closer, the "
+      "drawn last picture is cut closer around what it moves to before it is checked", needs=("rc4_end_picture_enabled",)),
+    S("rc4_backlight_words_enabled", "C", "Owner review of clip 1-2 2026-12-20: where the approved words name a backlight, the "
+      "clip is told it is glare around the person, and that the picture's brightness never flickers"),
+    S("rc4_compact_prompt_enabled", "C", "Seedance research 2026-12-20: a first-frame clip is sent a short, single-language "
+      "text built from the same approved facts, with the size and look of the place's doors; the long text is kept beside it"),
+    S("rc4_door_in_picture_enabled", "C", "Seedance research P3 2026-12-20: a door that moves, is held or has somebody on each "
+      "side of it is in the shot's first picture; a camera in its doorway is planned again, and the check asks for it"),
 )
 
 
@@ -441,6 +627,12 @@ SWITCHES: tuple[S, ...] = (
 # list when a driven request starts to read it; a new switch with an empty footprint is added here.
 # ``test_the_switches_no_driven_request_reaches_are_declared`` keeps this list equal to the golden.
 NOT_REACHED: frozenset[str] = frozenset({
+    # Stream C (2026-12-17): both read the run's narrative plan in the direction handler (not driven) and act only when
+    # one is stored; the 06 request reads rc4_beat_shot_allocation_enabled but only acts on a direction that stored a
+    # beatAllocation, which the matrix's episode does not have. Off-baseline and on: tests/test_rc4_beat_allocation.py
+    # and tests/test_rc4_continuity.py.
+    "rc4_beat_shot_allocation_enabled",
+    "rc4_continuity_checks_enabled",
     "rc3_abilities_enabled",
     "rc3_alignment_enabled",
     "rc3_assembly_enabled",
@@ -576,4 +768,82 @@ NOT_REACHED: frozenset[str] = frozenset({
     # #1121: read only by the page, through the config answer; no backend request reads it. Its test is
     # tests/test_rc3_background_set_text_switch.py.
     "rc3_background_set_text_enabled",
+    # Stream B (2026-12-17): read only by the script job's handler (rc3_script_generation._narrative_plan), which the
+    # matrix does not drive; the 02 request the matrix builds from recorded inputs has no plan, so it is unchanged. Off
+    # and on: tests/test_rc4_narrative_step2.py (the 02 request byte-identical off; the plan, its template and the
+    # check on).
+    "rc4_narrative_plan_enabled",
+    # Production overhaul (2026-12-18): read only by the RC3 Direction job after its last write (one review call on
+    # Gemini 4 Neon), which the matrix does not drive. Off and on: tests/test_rc4_story_reasoning_review.py (off: no
+    # read, no call, no field).
+    "rc3_story_reasoning_enabled",
+    # Production overhaul (2026-12-18): read only by the visual checks of a drawn keyframe or clip (rc3_visual_qa_check,
+    # rc4_visual_facts_check), after the draw the local set holds before. Off and on: tests/test_rc4_qa_story_severity.py
+    # (off: no new field and the redraw choice unchanged).
+    "rc4_qa_story_severity_enabled",
+    # Direction and storyboard audit G1a (2026-12-19): the people-only check acts where the Step 3 records can be read and
+    # the whole fact gate is off, which no driven request has. Off and on: tests/test_rc4_cast_gate.py.
+    "rc4_cast_gate_enabled",
+    # The same check for places and objects, read only where that one acts. Off and on: tests/test_rc4_source_approvals.py.
+    "rc4_source_approvals_enabled",
+    # G5: acts where the direction has a reading, which no driven request has. Off and on: tests/test_rc3_key_shots.py.
+    "rc4_shot_intent_enabled",
+    # G6: acts on the review's reply, after the Direction call a driven request ends at. Off and on:
+    # tests/test_rc4_story_repair.py.
+    "rc3_story_repair_enabled",
+    # Steps 6-7 audit (2026-12-19): read only by the final cut's worker (ffmpeg on finished clips), which the matrix does
+    # not drive. Off and on: tests/test_rc4_cut_joins.py (off: the same ffmpeg arguments and cut doc).
+    "rc4_cut_audio_joins_enabled",
+    "rc4_scene_joins_enabled",
+    # Step 6 story audit: acts on a clip with approved words in which somebody comes in or stops a door; the episode's shots
+    # have no such words. Off and on: tests/test_rc4_end_picture.py.
+    "rc4_end_picture_enabled",
+    # The same audit: read only by the music track's job, which the matrix does not drive. Off and on:
+    # tests/test_rc3_music_handler.py and tests/test_rc3_music_prompt.py.
+    "rc4_music_scene_times_enabled",
+    # The same audit: read only by the final cut's worker, the music track's job and the final cut's page. Off and on:
+    # tests/test_rc4_story_music.py and tests/test_rc3_music_handler.py.
+    "rc4_story_music_enabled",
+    # Owner review 2026-12-21: acts only where rc4_story_music_enabled does (a track or a cut), which no driven request makes.
+    # Off and on: tests/test_rc4_music_per_clip.py.
+    "rc4_music_per_clip_enabled",
+    # The same audit: a route and a task of their own, and one field on a finished cut; no request of the episode reads it.
+    # Off and on: tests/test_rc4_first_viewer.py.
+    "rc4_first_viewer_enabled",
+    # Owner review 2026-12-20: read only by the re-voice job and the lip-sync check of a rendered clip, which the matrix
+    # does not drive. Off and on: tests/test_rc4_mouth_voice.py.
+    "rc4_mouth_voice_enabled",
+    # The same review: read only by the final cut's worker. Off and on: tests/test_rc4_inner_cut_trim.py.
+    "rc4_inner_cut_trim_enabled",
+    # The same review: read only by the Voice Bible's approve and design routes. Off and on: tests/test_rc3_voice_bible.py.
+    "rc4_child_voice_enabled",
+    # Owner review of clip 1-2 2026-12-20: read only by the free checks on a finished clip, which send no request. Off and
+    # on: tests/test_rc3_clip_checks.py.
+    "rc4_light_check_enabled",
+    # The same review: read only by the bed under a re-voiced line, which the matrix does not drive. Off and on:
+    # tests/test_rc4_own_voice.py.
+    "rc4_own_voice_duck_enabled",
+    # Owner review of clip 3-1 2026-12-20: read by the 06 plan, but the driven episode has no shot with an action before
+    # its line, so the plan it records is the same. Off and on: tests/test_rc3_duration.py.
+    "rc4_action_time_enabled",
+    # Owner review of clips 3-3 and 3-4 2026-12-20: the driven episode's first pictures carry no request of their own
+    # with a PLACE list, so its clips are told the same. Off and on: tests/test_rc4_clip_place_drawn.py.
+    "rc4_clip_place_drawn_enabled",
+    # Owner review of clips 3-3, 3-4, 3-8 2026-12-20: acts only with rc4_end_picture_enabled, which the episode does not
+    # reach (above). Off and on: tests/test_rc4_end_picture_long.py.
+    "rc4_end_picture_long_enabled",
+    # Owner review of clip 3-4 2026-12-20: acts only with rc4_end_picture_enabled, which the episode does not reach (above).
+    # Off and on: tests/test_rc4_end_picture_closer.py.
+    "rc4_end_picture_closer_enabled",
+    # Owner decision 2026-12-20: acts only on a finished clip that cuts or whose room changes, which no driven clip does.
+    # Off and on: tests/test_rc4_auto_remake.py.
+    "rc4_auto_remake_enabled",
+    # Owner review of clip 1-2 2026-12-20: the driven episode's shots name no backlight. Off and on:
+    # tests/test_rc4_backlight_words.py.
+    "rc4_backlight_words_enabled",
+    # Seedance research 2026-12-20: read only by the clip worker. Off and on: tests/test_rc4_clip_story.py.
+    "rc4_compact_prompt_enabled",
+    # Seedance research P3 2026-12-20: read only where a planned place's shot is planned, which the matrix does not drive.
+    # Off and on: tests/test_rc4_door_in_picture.py.
+    "rc4_door_in_picture_enabled",
 })

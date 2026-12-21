@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { ImageIcon, Loader2, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ImageIcon, Loader2, Users, Volume2 } from 'lucide-react';
 import { Button as UiButton, ConfirmDialog, ProgressBar, cn } from '@/ui';
-import { SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
+import { Disclosure, FollowColumn, SegmentTabs, StatusDot, StatusPill, WorkspaceTitle, WorkspaceToolbar, type StatusTone } from '@/features/studio/Workspace';
 import { variantWord } from '../components/variantWord';
 import { step3CardNames, step3IdNames, step3SpelledName, step3VersionWord } from '../utils/step3Names';
 
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { jobFailureText } from '@/lib/credits/refusal';
 import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/firestore/rc3Runs';
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
-import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useRc3ProjectConfig } from '@/lib/rc3/useRc3Config';
 import { useDrawAll } from '../hooks/useDrawAll';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
@@ -31,19 +32,30 @@ import { RoomRecordPage } from '../components/roomRecords/RoomRecordPage';
 import { rc3GlossaryGenders, rc3ResolveVoice } from '@/lib/rc3/voices';
 import { useRc3Glossary } from '../hooks/useRc3Glossary';
 import { rowKey, useRc3Sheets } from '../hooks/useRc3Sheets';
+import { onFixReveal, requestFix } from '@/lib/nav/fixTarget';
 import { useRc3StyleProfile } from '../hooks/useRc3StyleProfile';
 import { useRc3Voices } from '../hooks/useRc3Voices';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
 import { useRc3Step3Records } from '../hooks/useRc3Step3Records';
+import { useCharacterFlow } from '../hooks/useCharacterFlow';
+import { CharacterCard, type HiddenFace } from '../components/CharacterCard';
+import { CharacterCardsBar } from '../components/CharacterCardsBar';
 import { Step3CharacterRecords } from '../components/Step3CharacterRecords';
 import { usePicturePins } from '../hooks/usePicturePins';
 import { useStep3Impact } from '../hooks/useStep3Impact';
-import { newerApprovedVersion } from '../utils/step3Downstream';
+import { newerApprovedVersion, sheetOfOtherVersion } from '../utils/step3Downstream';
 import { step3EffectsOf, type Step3DirectionState } from '@/lib/rc4/step3Impact';
 import { castRefreshKey, useRc3Step3Cast } from '../hooks/useRc3Step3Cast';
-import { Step3CastSideBySide } from '../components/Step3CastSideBySide';
+import { alikeNotes } from '../utils/step3AlikeNotes';
+import { openFields } from '../utils/step3Cards';
+import { hiddenFaces } from '../utils/hiddenFace';
+import { useExpertMode } from '@/features/app/hooks';
 import { placeNames, sceneSlug, scenesOf } from '../utils/screenplay';
 import StyleProfilePanel from '../../PropDesigner/StyleProfilePanel';
+import { ConnectedPlaces } from '../components/ConnectedPlaces';
+import { PlacePlanCard, plannedPlace } from '../components/PlacePlanCard';
+import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
+import { personName, personViews, textIn } from '../utils/step3Records';
 import ArtStyleField from '../components/ArtStyleField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
@@ -56,7 +68,7 @@ import { profileForRow, sharedWith } from '@/lib/rc3/voiceStages';
 import { drawnFromOlderText, drawnFromRecordVersion, SheetHistory } from '../components/SheetHistory';
 import { rc3RedrawImpact } from '../utils/redrawImpact';
 import { rc3VoiceImpact } from '../utils/voiceImpact';
-import { drawActionKey, glossaryFactsOf, keywordsToShow, type Rc3GlossaryFacts, type Rc3SheetRow } from '../utils/sheets';
+import { connectedPlacesOf, drawActionKey, glossaryFactsOf, keywordsToShow, type Rc3GlossaryFacts, type Rc3SheetRow } from '../utils/sheets';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { useRc3Step } from './useRc3Step';
 
@@ -66,9 +78,12 @@ const GROUPS: Array<{ kind: Rc3SheetRow['kind']; titleKey: 'rc3_sheets_character
   { kind: 'item', titleKey: 'rc3_sheets_items' },
 ];
 
+/** The step's pages. The art style has its own only in expert mode (owner, 2026-12-19); voices are on the characters' cards. */
+type SheetsTab = Rc3SheetRow['kind'] | 'style';
+
 /** RC3 stepper step: character and background sheets for one approved script (#991 D7). */
 export default function Rc3SheetsStep() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const step = useRc3Step();
   // #1027 S16: depth 3 so the frames a redraw would touch are known; plans and clips follow.
   const up = useRc3Upstream(step.projectId, step.enabled, 3, step.rc3Selection, step.sourceState);
@@ -76,9 +91,11 @@ export default function Rc3SheetsStep() {
   const style = useRc3StyleProfile(step.enabled ? step.projectId : null);
   const hasStyleImages = (style.profile?.anchors?.length ?? 0) > 0;
   // The open tab (characters, places, props) and the entry open in each; the first until the PD picks.
-  const [kindTab, setKindTab] = useState<Rc3SheetRow['kind']>('character');
+  const [tab, setTab] = useState<SheetsTab>('character');
+  const { expert } = useExpertMode();
+  const [moreVoices, setMoreVoices] = useState(false);
   const [selectedByKind, setSelectedByKind] = useState<Partial<Record<Rc3SheetRow['kind'], string>>>({});
-  const config = useRc3Config();
+  const config = useRc3ProjectConfig(step.projectId);
   const identityOn = Boolean(config?.identityAssets);
   // Step 3 M0 (S3-001): the foundation switch (the "No look stated" mark, the versions-of-one-person block). Off, neither
   // shows. Not everything M0 changed waits for it: the variant hint under the identity panel (rc3_identity_variant_hint)
@@ -201,6 +218,7 @@ export default function Rc3SheetsStep() {
   const setSelection = step.setRc3Selection;
   useEffect(() => {
     if (!focusVoice || sheets.loading) return;
+    setTab('character');
     const node = Array.from(document.querySelectorAll<HTMLElement>('[data-voice-row]')).find(
       (el) => el.dataset.voiceRow === focusVoice.variantId
     );
@@ -208,6 +226,105 @@ export default function Rc3SheetsStep() {
     // Rows that have not arrived yet: keep the focus until they do. An unknown ID is dropped.
     if (node || sheets.rows.length > 0) setSelection({ focusVoice: null });
   }, [focusVoice, sheets.loading, sheets.rows, setSelection]);
+
+  // Owner decisions 2026-12-19: one card per character and version, filled in and approved before the drawing.
+  const placePlanOn = config?.placePlan === true;
+  const placePlan = useRc3PlacePlan(step.enabled ? step.projectId : null, placePlanOn, up.run?.id ?? null, sheets.styleText);
+  // The pictures just drawn are the places' own pictures too (the server saves them so): the list reads them again.
+  const drawingPlaces = placePlan.drawing;
+  const wasDrawingPlaces = useRef(false);
+  const refreshSheets = sheets.refresh;
+  useEffect(() => {
+    if (wasDrawingPlaces.current && !drawingPlaces) void refreshSheets();
+    wasDrawingPlaces.current = drawingPlaces;
+  }, [drawingPlaces, refreshSheets]);
+  const flow = useCharacterFlow({
+    projectId: step.projectId,
+    enabled: recordsOn && step.enabled,
+    records: step3Records,
+    rows: characters,
+    sheets,
+    fromCards: recordsOn && config?.sheetFromRecord === true,
+    forDraw: identityOn ? identity.forDraw : undefined,
+    onApproved: identityOn ? (ids) => keepHidden(ids) : undefined,
+  });
+  // A face the script keeps from the viewer stays hidden in every picture once its card is approved, unless the person
+  // says on the card that it may be shown.
+  const [faceShown, setFaceShown] = useState<ReadonlySet<string>>(new Set());
+  const hiddenInScript = useMemo(
+    () => hiddenFaces(scenesOf(up.run?.script), (id) => {
+      const known = flow.cards.get(id);
+      return (known && personName(known.person.record, 'ko')) || undefined;
+    }),
+    [up.run?.script, flow.cards]
+  );
+  const identityRecordOf = (id: string) =>
+    identityOn && identity.listProject === step.projectId ? (identity.list?.records?.[id] ?? null) : undefined;
+  const saveFace = async (id: string, hidden: boolean): Promise<boolean> => {
+    const saved = identityRecordOf(id);
+    if (saved === undefined || isFaceHidden(saved) === hidden) return true;
+    const others = (saved?.constraints ?? []).filter((c) => c.kind !== 'face_hidden');
+    return identity.saveRecord(
+      id,
+      {
+        inheritsFrom: saved?.inheritsFrom ?? null,
+        ageNote: saved?.ageNote ?? '',
+        constraints: hidden ? [...others, { kind: 'face_hidden' }] : others,
+      },
+      saved?.version ?? 0
+    );
+  };
+  async function keepHidden(ids: string[]) {
+    for (const id of ids) if (hiddenInScript.has(id) && !faceShown.has(id)) await saveFace(id, true);
+  }
+  const hiddenFaceOf = (id: string, done: boolean): HiddenFace | undefined => {
+    const saved = identityRecordOf(id);
+    const quote = hiddenInScript.get(id) ?? '';
+    if (saved === undefined || (!quote && !isFaceHidden(saved))) return undefined;
+    return {
+      quote,
+      hidden: isFaceHidden(saved) || (!done && !faceShown.has(id)),
+      busy: identity.busy.includes(id),
+      onChange: (hidden) => {
+        setFaceShown((prev) => {
+          const next = new Set(prev);
+          if (hidden) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+        // Before the approval a script's face is only decided here; approving the card saves it.
+        if (done || !hidden) void saveFace(id, hidden);
+      },
+    };
+  };
+  const cardsRef = useRef(flow.cards);
+  cardsRef.current = flow.cards;
+
+  // "Fix this" (handoff §4.4): a blocker on another step names a sheet; open its tab and card.
+  const sheetRows = sheets.rows;
+  useEffect(
+    () =>
+      onFixReveal((id) => {
+        if (id === 'art-style') return setTab('style');
+        if (id === 'voices') {
+          setTab('character');
+          return setMoreVoices(true);
+        }
+        if (id.startsWith('person:')) {
+          setTab('character');
+          const owner = [...cardsRef.current].find(([, card]) => `person:${card.person.record.recordKey}` === id);
+          const own = owner && sheetRows.find((r) => r.kind === 'character' && r.id === owner[0]);
+          if (own) setSelectedByKind((prev) => (prev.character === rowKey(own) ? prev : { ...prev, character: rowKey(own) }));
+          return;
+        }
+        // "3 pictures are missing": the first one of them.
+        const row = id === 'sheets-missing' ? sheetRows.find((r) => !r.docId) : id.startsWith('sheet:') ? sheetRows.find((r) => r.id === id.slice('sheet:'.length)) : undefined;
+        if (!row) return;
+        setTab(row.kind);
+        setSelectedByKind((prev) => (prev[row.kind] === rowKey(row) ? prev : { ...prev, [row.kind]: rowKey(row) }));
+      }),
+    [sheetRows]
+  );
 
   if (!step.enabled) {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
@@ -218,7 +335,17 @@ export default function Rc3SheetsStep() {
   // Library order: characters, backgrounds, items — the same order the rows are drawn in below.
   const ordered = GROUPS.flatMap(({ kind }) => sheets.rows.filter((row) => row.kind === kind));
   const kindsWithRows = GROUPS.filter(({ kind }) => ordered.some((row) => row.kind === kind));
-  const activeKind = kindsWithRows.some(({ kind }) => kind === kindTab) ? kindTab : (kindsWithRows[0]?.kind ?? kindTab);
+  const wantedKind: Rc3SheetRow['kind'] = tab === 'style' ? 'character' : tab;
+  const activeKind = kindsWithRows.some(({ kind }) => kind === wantedKind) ? wantedKind : (kindsWithRows[0]?.kind ?? wantedKind);
+  const onRows = tab !== 'style';
+  // Everyone the story has, for the notes about two people who look alike; the cards themselves come from `flow`.
+  const people = recordList ? personViews(recordList.records, { outfits: outfitStatesOn }) : [];
+  const carded = new Set([...flow.cards.values()].map((card) => card.person.record.recordKey));
+  const pictureOfCard = (cardId: string) => sheets.cardPicture?.(cardId) ?? sheets.rows.find((row) => row.docId === cardId)?.imageRef ?? null;
+  const alike = alikeNotes(people, step3Cast.scenes, sceneLabels, language, t);
+  // A project the records are not for shows its drawings alone, as before there were cards; never a failure to read them.
+  const recordsHere = recordsOn && !(recordList === null && step3Records.readFailure === 'notAllowed');
+  const cardsTab = recordsHere && activeKind === 'character';
   const tabRows = ordered.filter((row) => row.kind === activeKind);
   const picked = selectedByKind[activeKind];
   const activeKey = (picked && tabRows.some((row) => rowKey(row) === picked) ? picked : null) ?? (tabRows[0] ? rowKey(tabRows[0]) : null);
@@ -284,11 +411,24 @@ export default function Rc3SheetsStep() {
       .map((id) => characters.find((other) => other.id === id))
       .filter((other): other is Rc3SheetRow => Boolean(other))
       .map(nameOf);
+  // Owner, 2026-12-19: a storyboard is drawn only from what a person approved, so a drawn object or place still says so.
+  const itemOf = (row: Rc3SheetRow) => (row.kind === 'item' ? recordList?.items?.find((item) => item.readable && item.ids.includes(row.id)) : undefined);
+  const toApprove = (row: Rc3SheetRow) =>
+    row.kind === 'item'
+      ? Boolean(itemOf(row)?.waiting.length)
+      : placePlanOn && row.kind === 'background' && ['waiting', 'not_drawn'].includes(plannedPlace(placePlan, row.id)?.approval ?? '');
+  const waitingRows = ordered.filter(toApprove);
   const statusText = (row: Rc3SheetRow) => {
     const status = sheets.states[rowKey(row)]?.status;
     if (status === 'generating') return t('rc3_sheets_drawing');
     if (status === 'failed') return t('rc3_sheets_failed');
+    const card = flow.cards.get(row.id);
+    if (card && !card.done && !row.imageRef) {
+      const left = openFields(card.view).length;
+      return left > 0 ? interpolate(t('rc3_card_left'), { n: left }) : t('rc3_card_to_approve');
+    }
     if (!row.docId) return t('rc3_sheets_no_entry');
+    if (toApprove(row)) return t('rc3_card_to_approve');
     return row.imageRef ? t('rc3_sheets_drawn') : t('rc3_sheets_not_drawn');
   };
   const toneOf = (row: Rc3SheetRow): StatusTone => {
@@ -296,6 +436,7 @@ export default function Rc3SheetsStep() {
     if (status === 'generating') return 'running';
     if (status === 'failed') return 'failed';
     if (!row.docId) return 'neutral';
+    if (toApprove(row)) return 'blocked';
     return row.imageRef ? 'ready' : 'blocked';
   };
   /** A card's entry in the list beside the cards. M1-8 only nests these under a person; the entry itself is unchanged. */
@@ -354,6 +495,19 @@ export default function Rc3SheetsStep() {
         actions={
           up.run && (
             <>
+              <Rc3UpstreamPicker
+                labelKey="rc3_step_pick_run"
+                missingKey="rc3_step_approve_script_first"
+                options={up.runs.map((r) => ({
+                  id: r.id,
+                  label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
+                }))}
+                state={up.runsState}
+                selectedId={up.run?.id ?? null}
+                onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
+                approveStageId={step.stageIdOf('rc3-script')}
+                onGoApprove={step.goToStage}
+              />
               <span className="inline-flex items-center gap-2.5 rounded-full border border-line bg-white/[0.04] py-1.5 pl-3 pr-3.5 text-xs font-medium tabular-nums text-ink-muted">
                 <ProgressBar
                   value={sheets.rows.length > 0 ? drawn / sheets.rows.length : 0}
@@ -363,7 +517,13 @@ export default function Rc3SheetsStep() {
                 />
                 {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
               </span>
-              {sheets.error && <span className="text-sm text-status-failed">{sheets.error}</span>}
+              {waitingRows.length > 0 && (
+                // Owner, 2026-12-19: the storyboard waits for these; the button opens the next one.
+                <UiButton size="sm" variant="secondary" data-testid="sheets-to-approve" onClick={() => requestFix({ stage: 41, id: `sheet:${waitingRows[0].id}` })}>
+                  {interpolate(t('rc3_sheets_to_approve'), { n: waitingRows.length })}
+                </UiButton>
+              )}
+              {sheets.error && <span className="text-sm text-status-failed">{jobFailureText(sheets.error, language)}</span>}
               {drawAll.running ? (
                 <UiButton size="sm" variant="secondary" onClick={drawAll.stop} disabled={drawAll.finishing}>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -383,18 +543,40 @@ export default function Rc3SheetsStep() {
         }
       >
         <WorkspaceTitle icon={Users} title={t('rc3_sheets_title')} />
-        <Rc3UpstreamPicker
-          labelKey="rc3_step_pick_run"
-          missingKey="rc3_step_approve_script_first"
-          options={up.runs.map((r) => ({
-            id: r.id,
-            label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
-          }))}
-          selectedId={up.run?.id ?? null}
-          onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
-          approveStageId={step.stageIdOf('rc3-script')}
-          onGoApprove={step.goToStage}
-        />
+        {up.run ? (
+          <SegmentTabs<SheetsTab>
+            label={t('rc3_sheets_title')}
+            items={[
+              ...(kindsWithRows.length > 0 ? kindsWithRows : GROUPS.slice(0, 1)).map(({ kind, titleKey }) => {
+                const rows = sheets.rows.filter((row) => row.kind === kind);
+                const ready = rows.filter((row) => row.imageRef).length;
+                return {
+                  id: kind,
+                  label: t(titleKey),
+                  done: rows.length > 0 && ready === rows.length && !rows.some(toApprove),
+                  count: rows.length === 0 ? undefined : ready === rows.length ? rows.length : `${ready}/${rows.length}`,
+                };
+              }),
+              ...(expert || tab === 'style' ? [{ id: 'style' as const, label: t('rc3_step3_guide_art_style'), done: hasStyleImages }] : []),
+            ]}
+            value={onRows ? activeKind : tab}
+            onChange={setTab}
+          />
+        ) : (
+          <Rc3UpstreamPicker
+            labelKey="rc3_step_pick_run"
+            missingKey="rc3_step_approve_script_first"
+            options={up.runs.map((r) => ({
+              id: r.id,
+              label: formatRc3RunTag(up.runTags[r.id], (n) => interpolate(t('rc3_script_source_part'), { n })),
+            }))}
+            state={up.runsState}
+            selectedId={null}
+            onChange={(id) => step.setRc3Selection({ runId: id, directionId: null, storyboardId: null })}
+            approveStageId={step.stageIdOf('rc3-script')}
+            onGoApprove={step.goToStage}
+          />
+        )}
       </WorkspaceToolbar>
 
       {up.run && (
@@ -490,60 +672,32 @@ export default function Rc3SheetsStep() {
               onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
             />
           )}
-          <SeriesJoinLine series={series} />
-          {step.projectId && (
-            // VC P-3: what belongs to the whole series, above the character list.
-            <VoiceSettings
-              projectId={step.projectId}
-              seriesId={step.seriesId ?? null}
-              approver={step.approver}
-              profiles={voiceBibleOn ? voiceProfiles : undefined}
-              hidden={onCards}
-              runId={up.run?.id ?? null}
-            />
-          )}
-
-          {sheets.rows.length === 0 && !sheets.loading && (
+          {onRows && sheets.rows.length === 0 && !sheets.loading && (
             <p className="rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center text-sm text-ink-muted">
               {t('rc3_sheets_empty')}
             </p>
           )}
 
           {sheets.rows.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <SegmentTabs
-                  label={t('rc3_sheets_title')}
-                  items={kindsWithRows.map(({ kind, titleKey }) => ({
-                    id: kind,
-                    label: t(titleKey),
-                    count: ordered.filter((row) => row.kind === kind).length,
-                  }))}
-                  value={activeKind}
-                  onChange={setKindTab}
-                />
-              </div>
-              {recordsOn && activeKind === 'character' && (
-                <Step3CharacterRecords
+            <div className={cn('space-y-4', !onRows && 'hidden')}>
+              {cardsTab && (
+                <CharacterCardsBar
                   records={step3Records}
-                  pins={picturePinsOn ? picturePins : undefined}
-                  pictureOf={
-                    picturePinsOn ? (cardId) => sheets.rows.find((row) => row.docId === cardId)?.imageRef ?? null : undefined
-                  }
-                  cast={
-                    <Step3CastSideBySide records={recordList?.records ?? []} cast={step3Cast} sceneLabels={sceneLabels} />
-                  }
-                  effects={step3Effects}
-                  impact={step3Impact}
-                  direction={step3Direction}
-                  outfits={outfitStatesOn}
+                  progress={flow.progress}
+                  approving={flow.approving}
+                  drawing={flow.drawing}
+                  onApproveAll={flow.approveAll}
+                  onDrawAll={flow.drawAll}
                 />
               )}
             <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               {/* Library: the entries of the open tab, with their sheet and state */}
+              <FollowColumn>
               <nav
+                data-fix-id="sheets-library"
+                data-fix-also="sheets-missing"
                 aria-label={t('rc3_sheets_title')}
-                className="max-h-[22rem] overflow-y-auto rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card lg:sticky lg:top-[var(--ws-sticky-top,0px)] lg:max-h-[calc(100vh-17rem)]"
+                className="rounded-3xl border border-line bg-surface-raised/30 p-2 shadow-card"
               >
                 <ul className="space-y-1">
                   {listEntries
@@ -571,6 +725,7 @@ export default function Rc3SheetsStep() {
                     : tabRows.map((row) => <li key={rowKey(row)}>{entryButton(row)}</li>)}
                 </ul>
               </nav>
+              </FollowColumn>
 
               {/* The open entry. Every entry stays mounted (as before); only the open one is shown. */}
               <div className="min-w-0">
@@ -579,9 +734,154 @@ export default function Rc3SheetsStep() {
                   const state = sheets.states[key];
                   const generating = state?.status === 'generating';
                   const facts = glossaryFactsFor(row);
+                  const card = row.kind === 'character' ? flow.cards.get(row.id) : undefined;
+                  const locked = row.kind === 'character' && flow.locked(row);
+                  const voice = row.kind === 'character' && (() => {
+                            // #1033: the backend reads the sheet text or the glossary text, never a story fact.
+                            const text = row.docId || row.inGlossary ? row.description : '';
+                            return (
+                              <div data-voice-row={row.id}>
+                                <Rc3VoicePicker
+                                  variantId={row.id}
+                                  current={voices.voiceFor(row.id, genders[row.id], text)}
+                                  impactOf={(voiceId) =>
+                                    rc3VoiceImpact(
+                                      clips,
+                                      row.id,
+                                      voiceId ?? rc3ResolveVoice(row.id, null, genders[row.id], text)
+                                    )
+                                  }
+                                  onPick={(voiceId) => voices.pick(row.id, voiceId)}
+                                />
+                              </div>
+                            );
+                          })();
+                  const ownVoice = voiceBibleOn && row.kind === 'character' && step.projectId && (
+                            // VC P-1: this character's own voice, on its card.
+                            <CharacterVoice
+                              projectId={step.projectId}
+                              rowId={row.id}
+                              name={nameOf(row)}
+                              profile={voiceOf(row)}
+                              sharedNames={sharedNamesOf(row, voiceOf(row)?.docId)}
+                              runId={up.run?.id ?? null}
+                              approver={step.approver}
+                            />
+                          );
+                  const guardNote = (() => {
+                            // Step 3 M0 (S3-004b CP4.2, O-11): the prompt guard (off by default) only suggests; the PD
+                            // accepts or keeps. A hidden-face rule is suggested only once the constraint is saved (O-12).
+                            const suggestion =
+                              sheets.lookSuggestion?.(row, {
+                                // The saved record, as the identity panel reads it (a card with no sheet has no list row).
+                                faceHidden: isFaceHidden(shownIdentity?.records?.[row.id] ?? null),
+                              }) ?? null;
+                            return suggestion && sheets.acceptLookSuggestion && sheets.keepLookSuggestion ? (
+                              <LookSuggestion
+                                rowId={row.id}
+                                suggestion={suggestion}
+                                disabled={generating}
+                                onAccept={() => sheets.acceptLookSuggestion!(row, suggestion)}
+                                onKeep={() => sheets.keepLookSuggestion!(row)}
+                              />
+                            ) : null;
+                          })();
+                  const styleHint = config?.sheetEditRedraw && row.kind !== 'background' && !sheets.styleText && !hasStyleImages && !row.imageRef && (
+                            // #1071 (D4): suggested, never required: Draw stays enabled. Style images saved in the
+                            // panel above also set the style (every draw sends them), so they clear the hint too.
+                            <p className="text-xs leading-relaxed text-status-draft" data-testid={`sheet-no-style-${row.id}`}>
+                              {t('rc3_sheets_no_style_hint')}
+                            </p>
+                          );
+                  const identityTools = identityOn && row.kind === 'character' && row.docId && (
+                            <IdentityPanel
+                              entityId={row.id}
+                              drawn={Boolean(row.imageRef)}
+                              others={characters
+                                .filter((other) => other.id !== row.id && other.imageRef)
+                                .map((other) => ({ id: other.id, label: other.label }))}
+                              identity={identity}
+                              nameOf={characterNameOf}
+                              spellName={spellName}
+                              {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
+                              // S3-004b CP4.3 (O-12): the story says the face is hidden; the panel suggests the box.
+                              faceHiddenInStory={sheets.faceHiddenInStory?.(row) ?? false}
+                              // CC-2 phase review L-b: with the approved crops on, crops are decided on the Step 3 card.
+                              cropsInStep3={picturePins.cropsOn}
+                            />
+                          );
+                  const problems = (
+                    <>
+                          {state?.status === 'failed' && (
+                            <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
+                              {t('rc3_sheets_failed')}:{' '}
+                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : jobFailureText(state.error, language)}
+                            </div>
+                          )}
+                          {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
+                            <div className="space-y-2 rounded-xl border border-line bg-white/[0.02] p-3 text-xs text-ink-muted">
+                              <div>{t('rc3_sheets_person_found')}</div>
+                              <ul className="list-disc pl-5">
+                                {state.personSentences.map((sentence) => (
+                                  <li key={sentence}>{sentence}</li>
+                                ))}
+                              </ul>
+                              {state.personNothingLeft ? (
+                                <div data-testid={`sheet-person-nothing-left-${row.id}`}>{t('rc3_sheets_person_nothing_left')}</div>
+                              ) : (
+                                <Button variant="secondary" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
+                                  {t('rc3_sheets_person_remove_draw')}
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                          {(() => {
+                            const offer = !row.imageRef ? series.offerFor(row.id) : null;
+                            return offer && offerRowKind(offer) === row.kind ? (
+                              <SeriesSheetOffer offer={offer} series={series} onUsed={() => void sheets.refresh()} />
+                            ) : null;
+                          })()}
+                    </>
+                  );
+                  const promptTools = (
+                    <>
+                          <SheetEditArea
+                            row={row}
+                            actions={sheets}
+                            busy={generating}
+                            // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
+                            // CP1.3 / S3-005 final pass: Draw goes by the same list once confirmed; the card says when it
+                            // is still being read, could not be read, or a linked reference cannot be used, and what the
+                            // last Draw did when the card could not show it beforehand.
+                            identityList={shownIdentity}
+                            identityState={identityOn ? identity.listState : undefined}
+                            identityNotice={sheets.identityNotices?.[key]}
+                            nameOf={characterNameOf}
+                            spellName={spellName}
+                            // S3-004b fix pass (B1): locked while an Accept of the guard's suggestion runs for this row.
+                            descriptionLocked={sheets.lookSuggestionAccepting?.(row) ?? false}
+                          />
+                          <SheetHistory
+                            row={row}
+                            name={nameOf(row)}
+                            disabled={generating || sheets.restoring != null}
+                            saving={sheets.restoring === key}
+                            errorCode={sheets.restoreError?.rowKey === key ? sheets.restoreError.code : null}
+                            onRestore={(r, entry) => void sheets.restore(r, entry)}
+                          />
+                    </>
+                  );
+                  // One card per place: with its plan, the plan's pictures and list stand in for the sheet and its prompt.
+                  const planned = placePlanOn && row.kind === 'background' ? plannedPlace(placePlan, row.id) : null;
+                  // A place never drawn starts with its plan, so it is not drawn twice; its own drawing is back if that fails.
+                  const planFirst =
+                    placePlanOn && row.kind === 'background' && !planned && !row.imageRef && !generating &&
+                    placePlan.view?.open.includes(row.id) === true && placePlan.view.plan?.status !== 'failed';
                   return (
                     <article
                       key={key}
+                      data-fix-id={`sheet:${row.id}`}
+                      data-fix-also={card ? `person:${card.person.record.recordKey}` : undefined}
                       className={cn(
                         'min-w-0 overflow-clip rounded-3xl border border-line bg-surface-raised/40 shadow-card',
                         key !== activeKey && 'hidden'
@@ -600,7 +900,7 @@ export default function Rc3SheetsStep() {
                                 {t('rc3_sheets_not_in_glossary')}
                               </span>
                             )}
-                            {step3On && row.kind === 'character' && !lookOf(row.description).stated && (
+                            {step3On && row.kind === 'character' && !card && !lookOf(row.description).stated && (
                               // Step 3 M0 (S3-004 a): information only; nothing is filled in or drawn because of it.
                               <span
                                 className="rounded-full px-2 py-0.5 text-xs font-bold bg-status-draft/15 text-status-draft"
@@ -613,13 +913,9 @@ export default function Rc3SheetsStep() {
                             {facts && <GlossaryFactMarks rowId={row.id} facts={facts} />}
                           </div>
                           <StatusPill tone={toneOf(row)}>
-                            {!row.docId
-                              ? t('rc3_sheets_no_entry')
-                              : row.imageRef
-                                ? t('rc3_sheets_drawn')
-                                : t('rc3_sheets_not_drawn')}
+                            {statusText(row)}
                           </StatusPill>
-                          {facts && <GlossaryKeywords rowId={row.id} keywords={keywordsFor(row, facts)} />}
+                          {facts && !card && <GlossaryKeywords rowId={row.id} keywords={keywordsFor(row, facts)} />}
                           {!row.docId && row.orphans && row.orphans.length > 0 && (
                             // Batch 12: a sheet drawn for an earlier ID of this character or place.
                             <label className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -668,16 +964,44 @@ export default function Rc3SheetsStep() {
                               {t('rc3_sheets_draw_new')}
                             </UiButton>
                           )}
-                          <Button
+                          {!planned && !planFirst && <Button
                             className="gap-2"
-                            disabled={!row.docId || generating}
+                            disabled={!row.docId || generating || locked}
+                            title={locked ? t('rc3_card_draw_locked') : undefined}
                             onClick={() => void sheets.draw(row, identityOn ? identity.forDraw : undefined)}
                           >
                             {generating && <Loader2 className="h-4 w-4 animate-spin" />}
                             {generating ? t('rc3_sheets_drawing') : t(drawActionKey(row))}
-                          </Button>
+                          </Button>}
                         </div>
                       </header>
+                      {(() => {
+                        const item = itemOf(row);
+                        if (!item) return null;
+                        const waits = item.waiting.length > 0;
+                        const here = step3Records.failure?.target === item.recordKey;
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-3" data-testid={`item-approval-${row.id}`}>
+                            <p className="min-w-0 flex-1 text-small text-ink-muted">
+                              {t(!waits ? 'rc3_item_approved_hint' : row.imageRef ? 'rc3_item_approve_hint' : 'rc3_item_approve_after')}
+                            </p>
+                            {!waits ? (
+                              <StatusPill tone="ready">{t('rc3_pplan_approved')}</StatusPill>
+                            ) : row.imageRef && recordList?.available.approve ? (
+                              <Button
+                                size="sm"
+                                className="gap-2"
+                                disabled={generating || step3Records.busy !== null}
+                                onClick={() => void step3Records.approve(item, item.waiting)}
+                              >
+                                {step3Records.busy === item.recordKey && <Loader2 className="h-4 w-4 animate-spin" />}
+                                {t('rc3_item_approve')}
+                              </Button>
+                            ) : null}
+                            {here && <p role="alert" className="basis-full text-xs text-status-failed">{t('rc3_pplan_fail')}</p>}
+                          </div>
+                        );
+                      })()}
                       {row.imageRef && up.direction && (() => {
                         // #1027 S16: what a redraw would send back to be drawn or rendered again.
                         const impact = rc3RedrawImpact(row.docId, up.direction.assetSources, up.frames, clips);
@@ -689,7 +1013,7 @@ export default function Rc3SheetsStep() {
                         );
                       })()}
 
-                      <div className="grid gap-6 p-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+                      {!planned && !planFirst && <div className={cn('grid gap-6 p-6', card ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]')}>
                         {/* The sheet and its earlier versions */}
                         <div className="min-w-0">
                           <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-2xl border border-line bg-black/60">
@@ -726,158 +1050,100 @@ export default function Rc3SheetsStep() {
                               </p>
                             );
                           })()}
+                          {!generating && row.kind === 'character' && row.docId && (() => {
+                            // The picture shows another version of this person than the episode uses (long hair, not cut).
+                            const other = sheetOfOtherVersion(recordList?.records ?? [], step3Cast, row.docId, row.currentDraw?.fromRecord?.source);
+                            return other === null ? null : (
+                              <p className="mt-1 text-xs text-status-draft" data-testid={`sheet-current-version-${row.id}`}>
+                                {other.drawn
+                                  ? interpolate(t('rc3_s3_sheet_other_version'), { drawn: textIn(other.drawn.label, language), used: textIn(other.used.label, language) })
+                                  : interpolate(t('rc3_s3_sheet_version_not_drawn'), { used: textIn(other.used.label, language) })}
+                              </p>
+                            );
+                          })()}
                           {!generating && drawnFromOlderText(row.currentDraw, row.description) && (
                             <p className="mt-2 text-xs text-status-draft" data-testid={`sheet-current-older-${row.id}`}>
                               {t('rc3_sheets_history_current_older_text')}
                             </p>
                           )}
-                        </div>
-
-                        {/* What the next draw uses */}
-                        <div className="flex min-w-0 flex-col gap-3">
-                          {row.kind === 'character' && (() => {
-                            // #1033: the backend reads the sheet text or the glossary text, never a story fact.
-                            const text = row.docId || row.inGlossary ? row.description : '';
-                            return (
-                              <div data-voice-row={row.id}>
-                                <Rc3VoicePicker
-                                  variantId={row.id}
-                                  current={voices.voiceFor(row.id, genders[row.id], text)}
-                                  impactOf={(voiceId) =>
-                                    rc3VoiceImpact(
-                                      clips,
-                                      row.id,
-                                      voiceId ?? rc3ResolveVoice(row.id, null, genders[row.id], text)
-                                    )
-                                  }
-                                  onPick={(voiceId) => voices.pick(row.id, voiceId)}
-                                />
-                              </div>
-                            );
-                          })()}
-                          {state?.status === 'failed' && (
-                            <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
-                              {t('rc3_sheets_failed')}:{' '}
-                              {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : state.error}
+                          {card && (
+                            <div className="mt-4 space-y-4">
+                              {problems}
+                              {ownVoice ?? voice}
                             </div>
                           )}
-                          {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (
-                            <div className="space-y-2 rounded-xl border border-line bg-white/[0.02] p-3 text-xs text-ink-muted">
-                              <div>{t('rc3_sheets_person_found')}</div>
-                              <ul className="list-disc pl-5">
-                                {state.personSentences.map((sentence) => (
-                                  <li key={sentence}>{sentence}</li>
-                                ))}
-                              </ul>
-                              {state.personNothingLeft ? (
-                                <div data-testid={`sheet-person-nothing-left-${row.id}`}>{t('rc3_sheets_person_nothing_left')}</div>
-                              ) : (
-                                <Button variant="outline" size="sm" disabled={generating} onClick={() => void sheets.removeAndDraw(row)}>
-                                  {t('rc3_sheets_person_remove_draw')}
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                          {(() => {
-                            const offer = !row.imageRef ? series.offerFor(row.id) : null;
-                            return offer && offerRowKind(offer) === row.kind ? (
-                              <SeriesSheetOffer offer={offer} series={series} onUsed={() => void sheets.refresh()} />
-                            ) : null;
-                          })()}
-                          {(() => {
-                            // Step 3 M0 (S3-004b CP4.2, O-11): the prompt guard (off by default) only suggests; the PD
-                            // accepts or keeps. A hidden-face rule is suggested only once the constraint is saved (O-12).
-                            const suggestion =
-                              sheets.lookSuggestion?.(row, {
-                                // The saved record, as the identity panel reads it (a card with no sheet has no list row).
-                                faceHidden: isFaceHidden(shownIdentity?.records?.[row.id] ?? null),
-                              }) ?? null;
-                            return suggestion && sheets.acceptLookSuggestion && sheets.keepLookSuggestion ? (
-                              <LookSuggestion
-                                rowId={row.id}
-                                suggestion={suggestion}
-                                disabled={generating}
-                                onAccept={() => sheets.acceptLookSuggestion!(row, suggestion)}
-                                onKeep={() => sheets.keepLookSuggestion!(row)}
-                              />
-                            ) : null;
-                          })()}
-                          {config?.sheetEditRedraw && row.kind !== 'background' && !sheets.styleText && !hasStyleImages && !row.imageRef && (
-                            // #1071 (D4): suggested, never required: Draw stays enabled. Style images saved in the
-                            // panel above also set the style (every draw sends them), so they clear the hint too.
-                            <p className="text-xs leading-relaxed text-status-draft" data-testid={`sheet-no-style-${row.id}`}>
-                              {t('rc3_sheets_no_style_hint')}
-                            </p>
-                          )}
-                          <SheetEditArea
-                            row={row}
-                            actions={sheets}
-                            busy={generating}
-                            // M0 CP1.2: the identity reference and sentence the next draw uses, from the page's list.
-                            // CP1.3 / S3-005 final pass: Draw goes by the same list once confirmed; the card says when it
-                            // is still being read, could not be read, or a linked reference cannot be used, and what the
-                            // last Draw did when the card could not show it beforehand.
-                            identityList={shownIdentity}
-                            identityState={identityOn ? identity.listState : undefined}
-                            identityNotice={sheets.identityNotices?.[key]}
-                            nameOf={characterNameOf}
-                            spellName={spellName}
-                            // S3-004b fix pass (B1): locked while an Accept of the guard's suggestion runs for this row.
-                            descriptionLocked={sheets.lookSuggestionAccepting?.(row) ?? false}
+                        </div>
+
+                        {card ? (
+                          <CharacterCard
+                            card={card}
+                            cards={flow.cards}
+                            records={step3Records}
+                            projectId={step.projectId ?? ''}
+                            versions={outfitStatesOn}
+                            pins={picturePinsOn ? picturePins : undefined}
+                            pictureOf={picturePinsOn ? pictureOfCard : undefined}
+                            notes={alike.get(card.person.record.recordKey)}
+                            hiddenFace={hiddenFaceOf(row.id, card.done)}
+                            onApproved={flow.approved}
                           />
-                          <SheetHistory
+                        ) : (
+                          // What the next draw uses
+                          <div className="flex min-w-0 flex-col gap-3">
+                            {voice}
+                            {problems}
+                            {guardNote}
+                            {styleHint}
+                            {promptTools}
+                          </div>
+                        )}
+                      </div>}
+                      {card && (
+                        // The written prompt, earlier drawings and reference links: there for who wants them, never a second card.
+                        <div className="border-t border-line px-6 py-5">
+                          <Disclosure variant="inline" title={t('rc3_card_picture_details')} icon={ImageIcon}>
+                            <div className="space-y-4 px-3.5 py-3">
+                              {ownVoice && voice}
+                              {promptTools}
+                              {identityTools}
+                            </div>
+                          </Disclosure>
+                        </div>
+                      )}
+
+                      {placePlanOn && row.kind === 'background' && (
+                        // Owner, 2026-12-19: what is in this place and what its doors open onto, worked out from the script.
+                        <div className={cn('px-6 py-5 empty:hidden', !planned && !planFirst && 'border-t border-line')}>
+                          <PlacePlanCard place={row.id} plan={placePlan} before={row.imageRef} />
+                        </div>
+                      )}
+                      {row.kind === 'background' && !(planned && planned.opensOnto.length > 0) && sheets.rows.filter((other) => other.kind === 'background').length > 1 && (
+                        <div className="border-t border-line px-6 py-5">
+                          <ConnectedPlaces
                             row={row}
-                            name={nameOf(row)}
-                            disabled={generating || sheets.restoring != null}
-                            saving={sheets.restoring === key}
-                            errorCode={sheets.restoreError?.rowKey === key ? sheets.restoreError.code : null}
-                            onRestore={(r, entry) => void sheets.restore(r, entry)}
+                            connected={connectedPlacesOf(row, sheets.rows)}
+                            others={sheets.rows.filter((other) => other.kind === 'background')}
+                            nameOf={nameOf}
+                            onChange={(ids) => sheets.saveConnections(row, ids)}
+                            disabled={generating || !row.docId}
                           />
                         </div>
-                      </div>
-
+                      )}
                       {/* Identity and place tools, full width under the sheet */}
-                      {((identityOn && row.kind === 'character' && row.docId) ||
-                        (voiceBibleOn && row.kind === 'character' && step.projectId) ||
-                        (!config?.roomRecords && row.kind === 'background' && row.docId && step.projectId)) && (
+                      {((!card && (identityTools || ownVoice)) ||
+                        (!config?.roomRecords && !placePlanOn && row.kind === 'background' && row.docId && step.projectId)) && (
                         <div className="space-y-4 border-t border-line px-6 py-5">
-                          {voiceBibleOn && row.kind === 'character' && step.projectId && (
-                            // VC P-1: this character's own voice, on its card.
-                            <CharacterVoice
-                              projectId={step.projectId}
-                              rowId={row.id}
-                              name={nameOf(row)}
-                              profile={voiceOf(row)}
-                              sharedNames={sharedNamesOf(row, voiceOf(row)?.docId)}
-                              approver={step.approver}
-                            />
-                          )}
-                          {identityOn && row.kind === 'character' && row.docId && (
-                            <IdentityPanel
-                              entityId={row.id}
-                              drawn={Boolean(row.imageRef)}
-                              others={characters
-                                .filter((other) => other.id !== row.id && other.imageRef)
-                                .map((other) => ({ id: other.id, label: other.label }))}
-                              identity={identity}
-                              nameOf={characterNameOf}
-                              spellName={spellName}
-                              {...(step3On ? { sameEntity: sameEntityOf(row) } : {})}
-                              // S3-004b CP4.3 (O-12): the story says the face is hidden; the panel suggests the box.
-                              faceHiddenInStory={sheets.faceHiddenInStory?.(row) ?? false}
-                              // CC-2 phase review L-b: with the approved crops on, crops are decided on the Step 3 card.
-                              cropsInStep3={picturePins.cropsOn}
-                            />
-                          )}
-                          {!config?.roomRecords && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                          {!card && ownVoice}
+                          {!card && identityTools}
+                          {!config?.roomRecords && !placePlanOn && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Intent rc3-one-background-for-every-zone: views for other zones of this place.
                             <BackgroundViewsPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
-                          {!config?.roomRecords && config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
+                          {!config?.roomRecords && !placePlanOn && config?.placeSets && row.kind === 'background' && row.docId && row.imageRef && step.projectId && (
                             // Audit P1.4: the place as a set: record, plate walls, people checks.
                             <PlaceSetPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
-                          {!config?.roomRecords && row.kind === 'background' && row.docId && step.projectId && (
+                          {!config?.roomRecords && !placePlanOn && row.kind === 'background' && row.docId && step.projectId && (
                             // RC4 E2-3: the owner's review of the Bible room this sheet is bound to (hidden when off or unbound).
                             <RoomReviewPanel projectId={step.projectId} backgroundId={row.docId} />
                           )}
@@ -886,12 +1152,39 @@ export default function Rc3SheetsStep() {
                     </article>
                   );
                 })}
-                {config?.roomRecords && activeKind === 'background' && step.projectId && (
+                {config?.roomRecords && !placePlanOn && activeKind === 'background' && step.projectId && (
                   // S3-302: the project's room page, once, in place of each background's three room panels.
                   <RoomRecordPage runId={up.run?.id ?? null} projectId={step.projectId} />
                 )}
               </div>
             </div>
+            {cardsTab && recordList !== null && recordList.records.length > 0 && (
+              <Step3CharacterRecords
+                records={step3Records}
+                onCards={carded}
+                pins={picturePinsOn ? picturePins : undefined}
+                pictureOf={picturePinsOn ? pictureOfCard : undefined}
+                effects={step3Effects}
+                impact={step3Impact}
+                direction={step3Direction}
+                outfits={outfitStatesOn}
+              />
+            )}
+            {activeKind === 'character' && step.projectId && (
+              // VC P-3: what belongs to the whole series. Owner, 2026-12-19: no tab of its own, each character's voice is on its card.
+              <div data-fix-id="voices" tabIndex={-1} className="rounded-3xl outline-none">
+                <Disclosure title={t('rc3_card_more_voices')} icon={Volume2} open={moreVoices} onOpenChange={setMoreVoices} bodyClassName="p-5">
+                  <VoiceSettings
+                    projectId={step.projectId}
+                    seriesId={step.seriesId ?? null}
+                    approver={step.approver}
+                    profiles={voiceBibleOn ? voiceProfiles : undefined}
+                    hidden={onCards}
+                    runId={up.run?.id ?? null}
+                  />
+                </Disclosure>
+              </div>
+            )}
             </div>
           )}
         </>

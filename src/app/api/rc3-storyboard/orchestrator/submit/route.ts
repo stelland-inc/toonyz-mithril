@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { unreadableBackend } from "@/lib/api/backendReply";
 import { correlationHeaders } from "@/lib/observability/correlation";
 import { requireRc3Session } from "../../../rc3-script/orchestrator/rc3Session";
 import { autoField, submitError } from "../../../rc3-script/orchestrator/autoStart";
@@ -16,6 +17,10 @@ interface Rc3StoryboardSubmitRequest {
   directionId: string;
   // Set when the page starts this right after the direction approval (#1023).
   auto?: { trigger: string };
+  /** The person chose to write the text although the fact check holds some shots. */
+  continueWithHeld?: boolean;
+  /** The words of the style chosen for the project: the keyframes are drawn in it, as the sheets are. */
+  projectStyle?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -40,6 +45,8 @@ export async function POST(request: NextRequest) {
         run_id: body.runId,
         direction_id: body.directionId,
         auto: autoField(body.auto),
+        ...(body.continueWithHeld === true ? { continue_with_held: true } : {}),
+        ...(typeof body.projectStyle === "string" && body.projectStyle.trim() ? { project_style: body.projectStyle.trim() } : {}),
       }),
     });
 
@@ -51,7 +58,7 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       Sentry.captureException(error);
       return NextResponse.json(
-        { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
+        unreadableBackend(responseText),
         { status: 502 }
       );
     }

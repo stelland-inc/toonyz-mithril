@@ -22,6 +22,7 @@ import {
   UpdatePropInput,
   StyleProfile,
 } from './types';
+import { listenToList, type ListCallback } from './liveList';
 import { deletePropImages } from '../s3';
 
 // ============================================
@@ -175,13 +176,13 @@ export async function saveRc3Voice(
  */
 export function subscribeToProps(
   projectId: string,
-  callback: (props: PropDocument[]) => void,
+  callback: ListCallback<PropDocument>,
   onError?: (error: Error) => void
 ): Unsubscribe {
-  return onSnapshot(
+  return listenToList(
     getPropsCollection(projectId),
-    (snapshot) => {
-      callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as PropDocument[]);
+    (snapshot, answered) => {
+      callback(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as PropDocument[], answered);
     },
     onError
   );

@@ -482,6 +482,172 @@ def test_things_seen_through_a_doorway_get_no_scale_line():
     assert any(line.startswith("The front door is about") for line in plan["scale"])
 
 
+# --- a door no record ID names: matched by the two zones it joins (Guardians ep.1, 2026-12-16) ----------------------
+# Every Direction plan names its doors anew; a door the record does not know was read as closed, so the solver filmed a
+# shut door where staging has it open. The doorway is found from the two zones the staging opening joins, never guessed.
+
+NEW_DOOR = {"door_x9": {"between": ["zone_entry", "zone_hallway"], "labels": ["entryway", "corridor"]}}
+
+
+def _record(**change):
+    record = copy.deepcopy(FLAT)
+    record.update(change)
+    return record
+
+
+def _plan_in(record, doors, door_zones, **extra):
+    return wm.shot_plan(record, {"shotId": "SH", "camera": {"size": "MS", "angle": "eye", "toward": "C_MINA"},
+                                 "inFrame": TWO, "people": AT_DOOR, "doors": doors, "doorZones": door_zones, **extra})
+
+
+@pytest.mark.parametrize("position, state", [("open", "open"), ("ajar", "ajar"), ("closed", "closed")])
+def test_a_renamed_door_takes_its_staged_state_from_the_zones_it_joins(position, state):
+    plan = _plan(doors={"door_x9": position}, doorZones=NEW_DOOR)
+    assert plan["doors"] == {"door_front": state}
+    # the whole plan is the one the record's own ID gives
+    assert plan == _plan(doors={"door_front": position}, doorZones={})
+
+
+def test_the_zones_order_does_not_matter():
+    zones = {"door_x9": {"between": ["zone_hallway", "zone_entry"], "labels": [None, None]}}
+    assert _plan(doors={"door_x9": "open"}, doorZones=zones)["doors"] == {"door_front": "open"}
+
+
+def test_renamed_zones_resolve_by_their_label_words():
+    zones = {"door_x9": {"between": ["z_1", "z_2"], "labels": ["tiled entryway", "long corridor"]}}
+    assert _plan(doors={"door_x9": "open"}, doorZones=zones)["doors"] == {"door_front": "open"}
+
+
+@pytest.mark.parametrize("zones", [
+    {"between": ["zone_bed", "zone_entry"], "labels": [None, None]},  # both in one room
+    {"between": ["zone_entry", "zone_roof"], "labels": ["entryway", "the roof"]},  # a zone the record does not map
+    {"between": ["zone_roof", "zone_hallway"], "labels": [None, None]},
+    {"between": ["zone_entry"], "labels": ["entryway"]},
+    {"between": ["zone_entry", "zone_hallway", "zone_bed"], "labels": []},
+    {"between": None, "labels": None},
+    {},
+])
+def test_a_door_whose_zones_do_not_settle_it_is_never_guessed(zones):
+    plan = _plan(doors={"door_x9": "open"}, doorZones={"door_x9": zones})
+    assert plan["doors"] == {"door_front": "closed"}
+
+
+def test_a_door_with_no_zones_stays_unmatched():
+    assert _plan(doors={"door_x9": "open"})["doors"] == {"door_front": "closed"}
+
+
+def test_two_doorways_between_the_same_rooms_are_ambiguous():
+    second = {**copy.deepcopy(FLAT["openings"][0]), "openingId": "door_back", "span": [[3.0, 3.0], [3.0, 3.8]],
+              "hinge": [3.0, 3.8], "stagingIds": []}
+    record = _record(openings=[*copy.deepcopy(FLAT["openings"]), second])
+    plan = _plan_in(record, {"door_x9": "open"}, NEW_DOOR)
+    assert plan["doors"] == {"door_front": "closed", "door_back": "closed"}
+
+
+def test_two_staging_doors_that_lead_to_one_doorway_are_ambiguous():
+    zones = {"door_x8": NEW_DOOR["door_x9"], "door_x9": NEW_DOOR["door_x9"]}
+    assert _plan(doors={"door_x8": "open", "door_x9": "ajar"}, doorZones=zones)["doors"] == {"door_front": "closed"}
+    # one of them without a position still makes the other ambiguous
+    assert _plan(doors={"door_x9": "open"}, doorZones=zones)["doors"] == {"door_front": "closed"}
+
+
+def test_an_id_match_wins_over_a_zone_match():
+    record = _record()
+    record["openings"][0]["stagingIds"] = ["door_known"]
+    zones = {"door_known": NEW_DOOR["door_x9"], "door_x9": NEW_DOOR["door_x9"]}
+    plan = _plan_in(record, {"door_known": "closed", "door_x9": "open"}, zones)
+    assert plan["doors"] == {"door_front": "closed"}
+    # also when the named door has no position of its own
+    assert _plan_in(record, {"door_x9": "open"}, zones)["doors"] == {"door_front": "closed"}
+
+
+def test_a_doorway_with_no_approved_far_side_is_matched_by_id_only():
+    gap = {**copy.deepcopy(FLAT["openings"][0]), "openingId": "door_balcony", "rooms": ["flat", "hall"],
+           "span": [[0.0, 1.0], [0.0, 1.9]], "hinge": [0.0, 1.9], "stagingIds": ["door_known"], "room": "flat"}
+    record = _record(openings=[], missing=[gap])
+    assert "door_balcony" not in _plan_in(record, {"door_x9": "open"}, NEW_DOOR)["doors"]
+    assert _plan_in(record, {"door_known": "open"}, {})["doors"] == {"door_balcony": "open"}
+
+
+def test_an_archway_has_no_leaf_to_close():
+    record = _record()
+    record["openings"][0].update(kind="archway", hinge=None, swingInto=None)
+    assert _plan_in(record, {"door_x9": "closed"}, NEW_DOOR)["doors"] == {"door_front": "open"}
+
+
+def test_the_camera_looks_toward_a_renamed_door():
+    camera = {"size": "CU", "angle": "low", "toward": "door_x9"}
+    plan = _plan(camera=camera, in_frame=[], doors={"door_x9": "ajar"}, doorZones=NEW_DOOR)
+    same = _plan(camera={**camera, "toward": "door_front"}, in_frame=[], doors={"door_front": "ajar"})
+    assert plan["ok"] and plan["camera"] == same["camera"] and plan["lookingAt"] == same["lookingAt"] == "the front door"
+    # unsettled zones: no subject is made up
+    assert wm.shot_plan(_record(), {"shotId": "SH", "camera": camera, "inFrame": [], "people": [],
+                                    "doors": {"door_x9": "ajar"}, "doorZones": {}})["ok"] is False
+
+
+def test_the_shots_inputs_name_the_zones_each_door_joins(registered):
+    from tests.test_cd105_handoff_off_baseline import _direction
+
+    inputs = wm.shot_inputs(_direction(), "S02_SH01")
+    assert inputs["doorZones"]["door_front"]["between"] == ["zone_entry", "zone_hallway"]
+    assert all(isinstance(w, str) and w for w in inputs["doorZones"]["door_front"]["labels"])
+
+
+@pytest.mark.parametrize("said, is_doorway", [
+    ("The wide window between the flat and the corridor", False), ("복도 쪽 창문", False),
+    ("A glass door beside the window", True), ("현관문", True), (None, True), ("창문이 있는 문", True),
+    ("A window beside the door", False), ("Window in the doorway wall.", False), ("문 옆 창문", False), ("미닫이 창", False),
+])
+def test_a_window_between_two_zones_is_not_their_doorway(registered, said, is_doorway):
+    """Matched by its zones, an open window opened the front door."""
+    from app.core import rc3_scene_graph as sg
+    from tests.test_cd105_handoff_off_baseline import _direction
+
+    doc = _direction()
+    for opening in sg._scene(sg._current_graph_with(doc, "S02_SH01"))["geography"]["openings"]:
+        opening["description"] = said
+    assert ("door_front" in wm.shot_inputs(doc, "S02_SH01")["doorZones"]) is is_doorway
+
+
+# --- someone framed through an ajar door (Guardians ep.1 S03_SH11) ----------------------------------------------------
+
+THROUGH = {"camera": {"size": "MCU", "angle": "eye", "toward": "C_MINA"}, "cameraZone": "zone_hallway",
+           "in_frame": [{"entity_id": "C_MINA", "screen": "center", "depth": "mid"}]}
+
+
+def test_someone_framed_through_an_ajar_door_stands_where_its_gap_shows_them():
+    """The zone's point lies behind the leaf of a door that is only ajar: no camera in the corridor sees it."""
+    plan = _plan(doors={"door_front": "ajar"}, **THROUGH)
+    assert plan["camera"]["room"] == "hall" and plan["findings"] == [{"code": wm.NO_PICTURE, "rooms": ["hall"]}]
+    mina = plan["placed"]["C_MINA"]
+    assert mina["x"] == 2.55 and 1.45 - 0.5 - 1e-9 <= mina["y"] < 1.45  # along the wall, away from the hinge (y 1.9)
+    assert "C_MINA" in {it["id"] for it in plan["view"]["items"]}
+    assert plan["placed"]["C_JUN"] == _plan()["placed"]["C_JUN"]  # nobody else moves
+
+
+@pytest.mark.parametrize("change", [
+    {"doors": {"door_front": "open"}},  # an open door hides nobody
+    {"cameraZone": "zone_entry"},  # the camera is on their side
+    {"cameraZone": None},  # staging names no side: the solver stands where it sees them
+])
+def test_nobody_moves_when_the_camera_can_see_them(change):
+    plan = _plan(**{**THROUGH, "doors": {"door_front": "ajar"}, **change})
+    assert plan["placed"]["C_MINA"]["y"] == 1.45
+
+
+def test_a_closed_door_still_blocks_whoever_is_behind_it():
+    plan = _plan(doors={"door_front": "closed"}, **THROUGH)
+    assert plan["placed"]["C_MINA"]["y"] == 1.45
+    assert {f["code"] for f in plan["findings"]} & {wm.BLOCKED, wm.CAMERA_ROOM}
+
+
+def test_one_whom_no_step_along_the_wall_shows_stays_where_the_zone_puts_them():
+    record = copy.deepcopy(FLAT)
+    record["zones"][1]["at"] = [2.55, 3.2]  # far up the wall, behind more than the leaf
+    placed, _ = wm.place_people(record, [AT_DOOR[0]])
+    assert wm._into_the_gap(record, placed, THROUGH["in_frame"], {"door_front": "ajar"}, "hall", (3.9, 1.45)) is None
+
+
 # --- golden: every output of the module pinned on invented data ---------------------------------------------------
 # tests/fixtures/rc3_world_model_golden.json holds, for the neutral fixture's ten shots read through ``shot_inputs``
 # (stamped, as the worker reads them) and for hand-made cases, the whole plan (camera, view, references, findings,

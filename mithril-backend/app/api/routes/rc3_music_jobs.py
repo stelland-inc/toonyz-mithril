@@ -9,7 +9,11 @@ import logging
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
-from app.api.rc3_access import SeriesCheckedRoute, require_project_access, require_series_of_project_access
+from app.api.rc3_access import (
+    SeriesCheckedRoute,
+    require_project_access,
+    require_series_of_project_access,
+)
 from app.api.rc3_spend import enforce_spend
 from app.models.job import (
     JobError,
@@ -19,6 +23,7 @@ from app.models.job import (
     Rc3MusicJobSubmitRequest,
 )
 from app.services.firestore import Rc3StoryboardRefused, get_job_queue_service
+from app.services.rc3_running_guard import create_once, refuse_if_running
 from app.workers.tasks import process_rc3_music_job
 
 logger = logging.getLogger(__name__)
@@ -62,10 +67,17 @@ async def submit_rc3_music_job(
     await require_project_access(request.project_id, user)  # Phase 0 P0-4e (SR-16)
     await require_series_of_project_access(request.project_id, user)  # Phase 0 P0C-SW-2: the job reads its series
 
+    # Handoff P0-2: a second start of work still running is refused (409 already_running), not charged twice.
+    await refuse_if_running(request.project_id, "rc3_music", {"rc3_plan_id": request.plan_id})
     await enforce_spend(user.uid, "rc3_music")
 
     try:
-        job = await get_job_queue_service().create_rc3_music_job(request, user.uid)
+        job = await create_once(
+            request.project_id,
+            "rc3_music",
+            {"rc3_plan_id": request.plan_id},
+            lambda: get_job_queue_service().create_rc3_music_job(request, user.uid),
+        )
     except Rc3StoryboardRefused as refused:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(refused)

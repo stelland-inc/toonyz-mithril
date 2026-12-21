@@ -1,15 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CheckCircle, Download, ExternalLink } from 'lucide-react';
 import { Panel } from '@/features/studio/Workspace';
 import { Button } from '@/features/studio/StudioButton';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { interpolate, type TranslationKey } from '@/lib/i18n';
+import { actionFailureText } from '@/lib/credits/refusal';
 import { cn } from '@/ui';
 import type { Rc3FinalApproval } from '../../services/firestore/types';
 import type { FinalApprovalChange } from '../utils/finalApproval';
 import type { FinalApprovalMadeFrom } from '../utils/finalApprovalMadeFrom';
+import { pageDateTime } from '../utils/pageDate';
 import type { Rc3PartApprovalState } from '../hooks/useRc3FinalApproval';
 
 const CHANGE_KEYS: Record<string, TranslationKey> = {
@@ -39,19 +41,29 @@ export interface Rc3FinalApprovalPanelProps {
   /** One chip per part. */
   parts: { n: number; state: Rc3PartApprovalState }[];
   /** `finalVideoUrl` set before final approval, with no approval of the picked part. */
-  legacy: { videoUrl: string; onApprove?: () => void } | null;
+  legacy: {
+    videoUrl: string;
+    /** The approval form of the export that made this video, when it can be approved. */
+    approve?: ReactNode;
+  } | null;
   /** Opens the run, direction, storyboard and plan the approval was made from. */
   onOpenChain?: () => void;
   onWithdraw: () => Promise<{ success: boolean; error?: string }>;
 }
 
+/** The approved video's file name, with the extension of the file the export made (`.mov` for a MOV export). */
+export function finalDownloadFileName(videoKey: string): string {
+  const ext = /\.([a-z0-9]+)$/i.exec(videoKey)?.[1]?.toLowerCase();
+  return `rc3-final.${ext === 'mov' ? 'mov' : 'mp4'}`;
+}
+
 function downloadHref(videoKey: string) {
-  return `/api/video/download?s3FileName=${encodeURIComponent(videoKey)}&downloadFileName=${encodeURIComponent('rc3-final.mp4')}`;
+  return `/api/video/download?s3FileName=${encodeURIComponent(videoKey)}&downloadFileName=${encodeURIComponent(finalDownloadFileName(videoKey))}`;
 }
 
 function approvedAtText(approval: Rc3FinalApproval): string {
   const at = approval.approvedAt;
-  return at && typeof at.toDate === 'function' ? at.toDate().toLocaleString() : '';
+  return at && typeof at.toDate === 'function' ? pageDateTime(at.toDate()) : '';
 }
 
 /** The final approval of the picked story part, the parts line, and the legacy line (#1105 D15). */
@@ -86,7 +98,7 @@ export function Rc3FinalApprovalPanel({
     setError(null);
     const result = await onWithdraw();
     setBusy(false);
-    if (!result.success) setError(result.error ?? '');
+    if (!result.success) setError(actionFailureText(result.error));
   };
 
   const changeLine = (c: FinalApprovalChange) =>
@@ -120,7 +132,7 @@ export function Rc3FinalApprovalPanel({
               <a
                 className="ml-auto inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink"
                 href={downloadHref(approval.cut.videoKey)}
-                download
+                download={finalDownloadFileName(approval.cut.videoKey)}
               >
                 <Download size={14} aria-hidden />
                 {t('rc3_cut_download')}
@@ -162,11 +174,7 @@ export function Rc3FinalApprovalPanel({
             <a className="underline" href={legacy.videoUrl} target="_blank" rel="noreferrer">
               {t('rc3_cut_download')}
             </a>
-            {legacy.onApprove && (
-              <Button variant="outline" size="sm" onClick={legacy.onApprove}>
-                {t('rc3_final_approve')}
-              </Button>
-            )}
+            {legacy.approve}
           </div>
         )}
 

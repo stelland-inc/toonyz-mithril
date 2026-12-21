@@ -25,6 +25,7 @@ import pytest
 from app.core import rc3_visual_qa as vq
 from app.core import rc3_world_model as wm
 from app.core import rc4_visual_facts as vf
+from app.core.model_routing import Route
 
 # --- the contract's basis ------------------------------------------------------------------------------------------
 
@@ -205,6 +206,35 @@ def test_s5_4_the_count_is_what_the_contract_has_in_view():
     assert "the front door, the window, the kitchen archway" in count["correction"]
     leaf = _item(items, vf.LEAF)
     assert leaf["subject"] == "arch_kitchen" and leaf["expect"] == ["no"]
+
+
+@pytest.mark.parametrize("label, object_id, door", [
+    ("neighbour's door", "flat.obj_1", True), ("옆집 문", "hall.obj_2", True), ("욕실 문", "flat.obj_3", True),
+    ("현관문", "flat.obj_4", True), ("cream panel", "hall.obj_side_door", True),
+    ("창문", "flat.obj_window", False), ("door mat", "flat.obj_mat", False), ("신문", "flat.obj_paper", False),
+    ("a door to the roof", "flat.obj_5", True), ("bathroom door (closed)", "flat.obj_6", True),
+    ("glass doors", "flat.obj_7", True), ("", "flat.obj_door_neighbour", False), ("", "flat.door_neighbour", True),
+    # what only has a door, or stands by one: counted, it let one invented door pass
+    ("intercom by the front door", "flat.obj_i", False), ("wardrobe with sliding doors", "flat.obj_w", False),
+    ("fridge door", "flat.obj_fridge_door", False), ("냉장고 문", "flat.obj_f", False), ("door frame", "flat.obj_x", False),
+    ("", "flat.obj_fridge_door", False),
+    ("outdoor lamp", "flat.obj_lamp", False), ("desk", "flat.obj_desk", False), (None, None, False),
+])
+def test_s5_4_a_door_that_is_an_object_of_the_layout_is_counted(label, object_id, door):
+    """Guardians ep.1: the corridor's neighbour door is an approved object, drawn and then read as an invented door."""
+    in_view = [{"kind": "opening", "id": "door_front", "label": "front door", "area": 0.4},
+               {"kind": "object", "id": object_id, "label": label, "area": 0.1}]
+    count = _item(vf.checklist(_contract(in_view=in_view, openings=[_door()], people=[])), vf.OPENINGS)
+    assert count["counts"]["doors"] == (2 if door else 1)
+    if door:
+        assert f"the {label}" in count["correction"]
+
+
+def test_s5_4_a_doorway_s_own_leaf_is_not_a_second_door():
+    in_view = [{"kind": "opening", "id": "door_front", "label": "front door", "area": 0.4},
+               {"kind": "object", "id": "flat.obj_front_door", "label": "front door", "area": 0.3, "doorOf": "door_front"}]
+    count = _item(vf.checklist(_contract(in_view=in_view, openings=[_door()], people=[])), vf.OPENINGS)
+    assert count["counts"]["doors"] == 1
 
 
 def test_s5_4_a_view_with_no_opening_counts_zero():
@@ -486,6 +516,10 @@ class Vision:
             return "redraw-job"
 
         monkeypatch.setattr(check, "_ask", ask)
+        # 12-18: the escalation's route is fixed (Gemini 4 Neon); this fake names its model by the setting
+        monkeypatch.setattr(check, "escalation_route", lambda video=False: Route(
+            "visual_qa_critical", "gemini", settings.rc3_visual_qa_escalation_model, None, None)
+            if settings.rc3_visual_qa_escalation_model else None)
         monkeypatch.setattr(check, "_queue_redraw", queue)
         monkeypatch.setattr(check, "_calibration", {"at": None, "doc": None, "reason": None})
         monkeypatch.setattr(settings, "rc4_visual_facts_enabled", True)
@@ -687,6 +721,7 @@ async def test_queue_redraw_creates_the_auto_redraw_job(monkeypatch):
         enqueued.append(job_id)
 
     monkeypatch.setattr(fs, "get_job_queue_service", lambda: Queue())
+    monkeypatch.setattr(fs, "get_rc3_run_service", lambda: None)
     monkeypatch.setattr(handler, "enqueue_frame", enqueue)
     job = SimpleNamespace(id="j1", user_id="u1", rc3_chain=True, rc3_chain_redraw=False)
     out = await check._queue_redraw(job, ("p", "r", "d", "s", "SH"), ["fix it"])
@@ -1125,7 +1160,7 @@ async def test_batch6_redraws_count_with_the_fact_check_s(monkeypatch, attempt, 
         monkeypatch.setattr(settings, name, True)
     monkeypatch.setattr(settings, "rc3_qa_calibration_enabled", calibrated)
     monkeypatch.setattr(settings, "rc4_visual_facts_max_redraws", 2)
-    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds: [{"correction": "fix"}])
+    monkeypatch.setattr(handler.rc3_visual_qa, "blocking_findings", lambda check, kinds, guard=False: [{"correction": "fix"}])
 
     async def kinds():
         return {"k"}
@@ -1155,3 +1190,29 @@ async def test_batch6_redraws_count_with_the_fact_check_s(monkeypatch, attempt, 
     out = await handler._auto_redraw(job, ("p", "r", "d", "s", "SH"), {}, write)
     assert out is queued
     assert created == ([{"of": "j1", "corrections": ["fix"]}] if queued else [])
+
+
+@pytest.mark.parametrize("label, object_id, door", [
+    *((label, "R.o", True) for label in (
+        "Door 2", "front door 2", "Door A", "Door 302", "front door - closed", "front door [closed]", "bathroom door / closed",
+        "entrance: front door", "apartment 302 - front door", "door leaf", "front door panel", "locker room door",
+        "walk-in closet door", "front door, closed", "현관문 (안쪽)", "욕실 문, 흰색", "정문", "자동문", "방화문")),
+    *((label, "R.o", False) for label in (
+        "bookcase door", "TV stand door", "fridge door", "wardrobe by the door", "door handle", "doormat", "싱크대 문",
+        "책장 문", "옷장 문", "shelf - door side", "창문 (현관문 옆)")),
+    ("object", "R.obj_door_1", True), ("object", "R.door_2", True), ("object", "R.door_handle_2", False),
+    ("object", "R.fridge_door", False), ("", "R.obj_desk_1", False),
+])
+def test_a_door_is_known_by_what_its_label_names(label, object_id, door):
+    """A missed door makes a correct picture fail ("add no door") and be drawn again; furniture doors hide an invented
+    one."""
+    assert vf.is_door(label, object_id) is door
+
+
+@pytest.mark.parametrize("label, window", [
+    ("큰 창문", True), ("창문", True), ("거실 큰창", True), ("유리창", True), ("창", True), ("window", True),
+    ("창고", False), ("창가 의자", False), ("현관문", False), ("곱창", False), (None, False),
+])
+def test_a_window_is_known_by_its_korean_label(label, window):
+    assert vf.is_window(label, "obj_1") is window
+    assert not (window and vf.is_door(label, "obj_1"))

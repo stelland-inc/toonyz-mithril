@@ -234,7 +234,7 @@ def test_every_off_pair_reads_nothing_whatever_is_opted_in(monkeypatch, foundati
 def test_by_default_the_switch_is_off_and_nothing_is_read(monkeypatch):
     defaults = Settings(_env_file=None)
     assert defaults.rc3_step3_records_enabled is False and defaults.rc3_step3_foundation_enabled is False
-    assert defaults.rc3_step3_records_projects == frozenset()
+    assert defaults.rc3_step3_records_projects == {"*"}  # every project (owner, 2026-12-19), once the switches are on
     for field in ("rc3_step3_foundation_enabled", "rc3_step3_records_enabled", "rc3_step3_records_projects_csv"):
         monkeypatch.setattr(config.get_settings(), field, getattr(defaults, field))
     got = run(capture(monkeypatch))
@@ -594,7 +594,8 @@ def _write() -> None:
     GOLDEN_PATH.write_text(json.dumps({
         "_comment": "E-03 off: SHA-256 of the direction-doc writes of each 03 job (runConfig named, not compared), written "
                     "on the base commit 2bb20bd6 before E-03 existed, by tests/test_rc3_direction_step3_package.py "
-                    "--write; never edit by hand.",
+                    "--write; never edit by hand. Re-recorded 2026-12-18 by the same writer after the doc's model became the one "
+                    "the calls ran on (Gemini 4 Neon, fixed route), the only change in the writes.",
         "writes": dict(sorted(out.items())),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

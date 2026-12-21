@@ -141,6 +141,10 @@ def test_settings_prefer_image_gen_then_fall_back_with_source():
         "aspectRatio": "1:1",
         "aspectSource": "project",
     }
+    # G7 (audit 2026-12-19): the project's chosen style first, as for the sheets; an empty one changes nothing
+    chosen = core.resolve_image_settings({"stylePrompt": "old stage"}, None, {"style": "brief"}, " ink wash ")
+    assert (chosen["stylePrompt"], chosen["stylePromptSource"]) == ("ink wash", "project")
+    assert core.resolve_image_settings({"stylePrompt": "old stage"}, None, {}, " ")["stylePromptSource"] == "imageGen"
     fallback = core.resolve_image_settings(None, None, {"style": "brief"})
     assert (fallback["aspectRatio"], fallback["aspectSource"]) == ("16:9", "default")
 

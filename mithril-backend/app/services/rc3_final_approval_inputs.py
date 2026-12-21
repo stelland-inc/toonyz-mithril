@@ -168,6 +168,7 @@ async def read_chain(
         if not rc3_video.clip_is_current(
             clip, frame, storyboard, plan, sources, direction_body, script,
             voices=live_voices(clip), picks=picks, scene_texts=scene_texts, doubles_only=doubles_only,
+            clips=list(clips.values()),
         ):
             stale.append(shot)
 

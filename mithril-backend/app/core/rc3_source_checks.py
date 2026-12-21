@@ -65,6 +65,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any, TypeVar
 
+from app.core import english_text as en
 from app.core import rc3_fidelity as fid
 from app.core import span_tagging as st
 from app.core import tag_fidelity as tf
@@ -87,7 +88,7 @@ _INTEGRITY_CODES = frozenset({
 
 # A closing marker is not story content: "(계속)", "- 끝 -", "다음 화에서", "To be continued".
 _MARKER = re.compile(
-    r"^[\s(\[<〈《「『\-–—~*=]*(계속|끝|완결?|다음\s*화(?:에서)?|to be continued|tbc|fin|the end|end)"
+    r"^[\s(\[<〈《「『\-–—~*=]*(계속|끝|완결?|다음\s*화(?:에서)?|(?:to be )?continued|tbc|fin|the end|end|(?:in the )?next (?:episode|chapter|time))"
     r"[\s)\]>〉》」』\-–—~*=.!…]*$",
     re.IGNORECASE,
 )
@@ -105,7 +106,7 @@ _KEPT_RATIO = 0.97
 _NEW_BELOW = 0.5  # share of the sentence found in the cited lines, below which the sentence is new
 _FLIP_RATIO = 0.4  # how close a sentence must be to a source sentence before a negation difference counts
 _VOICED_NARRATION = 0.8  # share of a sentence found in the nearby narration for it to count as voiced narration
-_SENTENCE_END = re.compile(r"(?<=[.!?…~])\s+")
+_SENTENCE_END = re.compile(r"(?<=[.!?…~])" + en.NOT_AN_END + r"\s+")
 # A "no" that negates a predicate. "말고" after a noun ("커피 말고 차") means "instead of" and is not one; after -지
 # ("가지 말고") it is.
 _NEGATION = re.compile(r"않|못|없|아니|절대|지\s*(?:마|말)")
@@ -157,12 +158,48 @@ _KIN_BEFORE = r"(?:(?<![가-힣])|(?<=[친큰외새])|(?<=작은)|(?<=막내)|(?
 _KIN_AFTER = (r"(?=$|[^가-힣]|이|가|은|는|을|를|의|와|과|에게|한테|께|도|만|로|으로|랑|하고|야|아|들|처럼|보다|였|이었|이다"
               r"|인)")
 
+# The same relations in English. "Brother" and "sister" do not say who is older: ``sibling`` stands for all three.
+_KIN_EN = {
+    "father": ("father", "dad", "daddy", "papa"),
+    "mother": ("mother", "mom", "mum", "mommy", "mummy", "mama"),
+    "older_brother": ("older brother", "elder brother", "big brother"),
+    "older_sister": ("older sister", "elder sister", "big sister"),
+    "younger_sibling": tuple(f"{a} {b}" for a in ("younger", "little", "kid", "baby")
+                             for b in ("brother", "sister", "sibling")),
+    "sibling": ("brother", "sister", "sibling", "twin"),
+    "son": ("son",),
+    "daughter": ("daughter",),
+    "grandfather": ("grandfather", "grandpa", "granddad", "grandad"),
+    "grandmother": ("grandmother", "grandma", "granny"),
+    "grandchild": ("grandson", "granddaughter", "grandchild"),
+    "spouse": ("husband", "wife", "spouse"),
+    "fiance": ("fiancé", "fiancée", "fiance", "fiancee"),
+    "uncle_aunt": ("uncle", "aunt", "auntie"),
+    "nephew_niece": ("nephew", "niece"),
+}
+_KIN_EN_WORD = {w: rel for rel, words in _KIN_EN.items() for w in words}
+_KIN_EN_WORDS = "|".join(sorted(_KIN_EN_WORD, key=len, reverse=True))
+_SIBLINGS = ("older_brother", "older_sister", "younger_sibling", "sibling")
+
 # Gender words. A pronoun at the start of a sentence that names no one refers to the one person named just before.
 _FEMALE_WORDS = frozenset({"여자", "여성", "소녀", "여자아이", "아가씨", "아줌마", "할머니", "여학생", "어머니", "엄마", "딸",
                            "누나", "언니", "여동생", "아내", "부인", "그녀"})
 _MALE_WORDS = frozenset({"남자", "남성", "소년", "남자아이", "청년", "아저씨", "할아버지", "남학생", "아버지", "아빠", "아들",
                          "형", "오빠", "남동생", "남편"})
 _PRONOUN_START = re.compile(r"^\s*(그녀|그)(는|가)(?=\s|$)")  # a subject; 그를/그의 at the start mean someone else
+_FEMALE_EN = frozenset({"woman", "girl", "lady", "female", "schoolgirl", "mother", "mom", "mum", "daughter", "sister", "wife",
+                        "grandmother", "grandma", "aunt", "niece", "girlfriend", "queen", "princess", "waitress", "actress",
+                        "widow", "bride"})
+_MALE_EN = frozenset({"man", "boy", "guy", "gentleman", "male", "schoolboy", "father", "dad", "son", "brother", "husband",
+                      "grandfather", "grandpa", "uncle", "nephew", "boyfriend", "king", "prince", "waiter", "actor",
+                      "widower", "groom"})
+# The first noun phrase of an English sentence ends where what the person does, has or is called begins.
+_HEAD_END = re.compile(
+    r"[,;:(.!?]|\s(?:who|whom|whose|that|which|with|without|in|of|from|at|on|to|for|by|near|and|is|was|has|had|wearing|"
+    r"dressed|named|called|aged|living|working|about|around)\s", re.I)
+_PRONOUN_EN = re.compile(r"^[\s“\"'‘]*(She|He)(?=\s)")
+_SOMEBODY_EN = re.compile(r"\b(?:" + "|".join(sorted(_FEMALE_EN | _MALE_EN, key=len, reverse=True))
+                          + r"|stranger|someone|somebody|figure|voice|person)s?\b", re.I)
 _COPULA = re.compile(r"(이었다|였다|이다|이야|다|인)$")
 
 
@@ -187,12 +224,14 @@ class _Mention:
     quoted: bool
 
 
-def _phrase(name: str, kind: str) -> re.Pattern[str] | None:
+def _phrase(name: str, kind: str, shared: frozenset[str] = frozenset()) -> re.Pattern[str] | None:
     """A person whose name is several words ("나린 엄마", "수아의 할아버지", "마법 통신부 기사들") is named by the whole
     name (with or without 의 after a word) or by its last word, the head noun ("엄마가", "기사들은"), but never by the
     other words alone: "나린" names 나린, not 나린 엄마.
 
     Span tagging's forms take each word alone, so it would count "나린" for "나린 엄마"."""
+    if en.is_english(name):
+        return _english_phrase(tf.normalize(name), kind, shared)
     words = [w[:-1] if w.endswith("의") and len(w) > 1 else w for w in tf.normalize(name).split()]
     if kind != "CHARACTER" or len(words) < 2:
         return None
@@ -201,10 +240,37 @@ def _phrase(name: str, kind: str) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![가-힣])(?:{whole}|{re.escape(head)})(?:들)?{_PARTICLE_AFTER}")
 
 
+def _english_phrase(name: str, kind: str, shared: frozenset[str] = frozenset()) -> re.Pattern[str] | None:
+    """An English name as a story writes it, with a possessive or a Korean particle after it.
+
+    - A person of several words: the whole name, its last word, and the first one when it is a name of its own ("Elena"
+      for "Elena Cross"). A name that says what somebody is ("Narin's Mother", "Night Watchman") is found in lower case
+      too, and its first words never alone.
+    - A place, which a story seldom writes with capitals: the whole name ("the convenience store"), or its last word
+      pointed at ("her studio" for "Narin's Studio") when no other place ends in it (``shared``)."""
+    parts = [w for w in name.split() if w.lower() not in en.ARTICLES] or name.split()
+    if not parts or kind not in ("CHARACTER", "LOCATION") or (kind == "CHARACTER" and len(parts) < 2):
+        return None
+    words = [re.escape(re.sub(r"['’]s?$", "", w)) for w in parts[:-1]] + [re.escape(parts[-1])]
+    whole, head = r"(?:['’]s?)?\s+".join(words), words[-1]
+    if kind == "CHARACTER":
+        first = en.first_name(" ".join(parts))
+        small = en.describes(name)
+        forms = [f"(?i:{whole}|{head})" if small else f"{whole}|{head}", *([re.escape(first)] if first else [])]
+    else:
+        forms = [f"(?i:{whole})" if len(words) > 1 else whole]
+        if parts[-1].lower() not in shared:
+            forms.append(rf"(?i:(?:the|her|his|their|our|my|this|that)\s+{head})")
+    return re.compile(rf"(?<![A-Za-z가-힣_])(?:{'|'.join(forms)})(?:s(?![A-Za-z]))?(?![A-Za-z_])")
+
+
 def _glossary(glossary: Any) -> tuple[dict[str, _Named], list[_Named]]:
     variants = st._variants(glossary)
     by_id: dict[str, _Named] = {}
     named: list[_Named] = []
+    places = [str(e.get("name") or "").lower().split()[-1:] for e in glossary or []
+              if isinstance(e, dict) and str(e.get("type") or "").upper() == "LOCATION"]
+    shared = frozenset(w[0] for w in places if places.count(w) > 1 and w)
     for entity in glossary or []:
         if not isinstance(entity, dict):
             continue
@@ -212,7 +278,7 @@ def _glossary(glossary: Any) -> tuple[dict[str, _Named], list[_Named]]:
         if not ids:
             continue
         kind = str(entity.get("type") or "").upper() or {"C_": "CHARACTER"}.get(ids[0][:2], "")
-        phrase = _phrase(str(entity.get("name") or ""), kind)
+        phrase = _phrase(str(entity.get("name") or ""), kind, shared)
         item = _Named(
             key=str(entity.get("name") or ids[0]),
             type=str(entity.get("type") or "").upper(),
@@ -250,7 +316,7 @@ def _type_of(item: _Named) -> str:
 def _full_names(item: _Named) -> set[str]:
     """The glossary name, and a person's given name ("은호" for "백은호"); not the single words of a longer name."""
     name = tf.normalize(item.key).strip()
-    given = tf._given_name(name) if _type_of(item) == "CHARACTER" else None
+    given = (tf._given_name(name) or en.first_name(name)) if _type_of(item) == "CHARACTER" else None
     return {n for n in (name, given) if n}
 
 
@@ -415,6 +481,10 @@ def _sentences(text: str) -> list[str]:
 def _trimmed(line: str, source: str) -> bool:
     """Words taken out, nothing added: the line's characters appear in order in the source. A cut that takes out the
     only "no" is not a trim ("그건 내가 한 일이 아니야" → "그건 내가 한 일이야"): it is left for the flip check."""
+    if en.is_english(line) and en.is_english(source):
+        short, full = en.words(line), en.words(source)
+        return (len(short) >= max(1, 0.4 * len(full)) and en.in_order(short, full)
+                and (_says_no(line) or not _says_no(source)))
     a, b = fid.normalise(line), fid.normalise(source)
     if len(a) < max(2, 0.4 * len(b)) or (_says_no(source) and not _says_no(line)):
         return False
@@ -428,6 +498,8 @@ def _unjected(text: str) -> str:
 
 
 def _says_no(text: str) -> bool:
+    if en.is_english(text):
+        return en.says_no(text)
     return bool(_NEGATION.search(_unjected(text)))
 
 
@@ -438,6 +510,8 @@ def _cut_off_no(line: str, source: str) -> bool:
     Korean puts most negations after the predicate they negate, so a "no" right after the piece counts; right before
     it, only one that comes before its predicate (못, 절대) does. A "no" ending the clause before ("가지 말고 여기
     있어" → "여기 있어") or said on its own ("아니, 그건 내가 할게" → "그건 내가 할게") stays with what it negated."""
+    if en.is_english(line) and en.is_english(source):
+        return _cut_off_no_en(line, source)
     a, b = fid.normalise(line), fid.normalise(_unjected(source))
     if not a or _says_no(line) or a not in b:
         return False
@@ -448,8 +522,36 @@ def _cut_off_no(line: str, source: str) -> bool:
     return before or after
 
 
+def _cut_off_no_en(line: str, source: str) -> bool:
+    """The same in English, where the "no" comes first and within a few words: "Don't leave the house" → "leave the
+    house", "I don't think you should go" → "you should go". A comma ends what it negates ("I don't care, go")."""
+    if en.says_no(line):
+        return False
+    mine = en.words(line)
+    for clause in re.split(r"[,;:.!?…—–]+", en.INTERJECTION.sub(" ", source)):
+        whole = en.words(clause)
+        for start in range(1, len(whole) - len(mine) + 1):
+            if whole[start:start + len(mine)] == mine and en.says_no(" ".join(whole[max(0, start - 3):start])):
+                return True
+    return False
+
+
+def _alike(a: str, b: str) -> float:
+    """How close two lines are. English lines are compared word by word: their letters alone always look alike."""
+    return en.closeness(a, b) if en.is_english(a) and en.is_english(b) else fid.ratio(a, b)
+
+
+def _same_line(a: str, b: str) -> bool:
+    """Near-identical, and neither says no where the other does not ("I can" / "I can't" differ by one letter)."""
+    return fid.ratio(a, b) >= _KEPT_RATIO and (not en.is_english(a) or _says_no(a) == _says_no(b))
+
+
 def _covered(part: str, whole: str) -> float:
-    """Share of ``part`` (normalised) found in ``whole`` in runs of two or more characters."""
+    """Share of ``part`` (normalised) found in ``whole`` in runs of two or more characters; for English lines the share
+    of its meaningful words."""
+    if en.is_english(part) and en.is_english(whole):
+        mine, there = en.content(part), set(en.content(whole)) | set(en.words(whole))
+        return sum(1 for w in mine if w in there) / len(mine) if mine else 0.0
     a, b = fid.normalise(part), fid.normalise(whole)
     if not a or not b:
         return 0.0
@@ -883,7 +985,8 @@ def _order(script: dict[str, Any], paragraphs: list[dict[str, str]], events: dic
 
 
 _DOUBLE_QUOTED = re.compile(r"[“\"「『]([^“”\"「」『』\n]{1,400})[”\"」』]")
-_SINGLE_QUOTED = re.compile(r"[‘'’]([^‘’'\n]{2,400})[’'‘]")  # novels close a thought with ‘ as often as with ’
+_SINGLE_QUOTED = re.compile(
+    r"(?:(?<![A-Za-z])|(?=[‘'’][가-힣]))[‘'’]((?:[^‘’'\n]|(?<=[A-Za-z])['’](?=[A-Za-z])){2,400})[’'‘](?![A-Za-z])")  # novels close a thought with ‘ as often as with ’
 _OPEN_TO_END = re.compile(r"[“\"「『]([^“”\"「」『』\n]{2,})$")  # a quote that runs on into the next paragraph
 _CLOSE_ONLY = re.compile(r"^([^“”\"「」『』\n]{2,})[”」』]")  # the end of a quote opened in an earlier paragraph
 _DASH_LINE = re.compile(r"^\s*[-―—–]\s*(.+)$")
@@ -1000,13 +1103,13 @@ def _dialogue(
                 continue
             if (
                 any(mine in fid.normalise(s) for s in near_spans)
-                or any(fid.ratio(sentence, s) >= _KEPT_RATIO for s in near_sentences)
+                or any(_same_line(sentence, s) for s in near_sentences)
                 or any(_trimmed(sentence, s) for s in near_sentences)
             ):
                 continue
-            best = max(near_sentences, key=lambda s: fid.ratio(sentence, s), default=None)
-            close = best is not None and fid.ratio(sentence, best) >= _FLIP_RATIO
-            same_way = any(fid.ratio(sentence, s) >= _FLIP_RATIO and _says_no(s) == says_no for s in near_sentences)
+            best = max(near_sentences, key=lambda s: _alike(sentence, s), default=None)
+            close = best is not None and _alike(sentence, best) >= _FLIP_RATIO
+            same_way = any(_alike(sentence, s) >= _FLIP_RATIO and _says_no(s) == says_no for s in near_sentences)
             # A "no" the beat says in another sentence ("상황에선... 사람도 없거든.") is not lost.
             elsewhere_no = not says_no and any(_says_no(x) for x in beat_sentences if x != sentence)
             if close and says_no != _says_no(best) and not same_way and not elsewhere_no:
@@ -1016,7 +1119,7 @@ def _dialogue(
                 found["narration"].append({"line": sentence})
                 continue
             elsewhere = [p for p, s in far if (len(mine) >= 6 and mine in fid.normalise(s))
-                         or fid.ratio(sentence, s) >= _KEPT_RATIO]
+                         or _same_line(sentence, s)]
             if elsewhere:
                 found["other"].append({"line": sentence, "paragraph": elsewhere[0]})
                 continue
@@ -1092,17 +1195,20 @@ def _dropped_lines(
                     continue
                 if any(mine in q or q in mine or fid.ratio(line, q) >= 0.85 for q in quoted_by_r1):
                     why = "story"
-                elif "이름" in line and any(m.key in {c.key for c in characters} for m in _mentions(line, named, by_id)):
+                elif _NAME_SAID.search(line) and any(m.key in {c.key for c in characters} for m in _mentions(line, named, by_id)):
                     why = "name"
                 else:
                     continue
                 carried = any(
-                    fid.normalise(s) in mine or mine in fid.normalise(s) or fid.ratio(s, line) >= 0.6 for s in spoken
+                    fid.normalise(s) in mine or mine in fid.normalise(s) or _alike(s, line) >= 0.6 for s in spoken
                 )
                 if not carried:
                     out.append(_finding("LINE_DROPPED", WARN, SCRIPT, pid, paragraphs=[pid], line=_clip(line),
                                         why=why))
     return out
+
+
+_NAME_SAID = re.compile(r"이름|\bnam(?:e|es|ed)\b|\bcalled\b", re.I)
 
 
 # --- L1: kinship and gender ----------------------------------------------------------------------------------------
@@ -1144,7 +1250,10 @@ def _kin_in(source: str) -> set[str]:
     present = {
         rel for rel, words in _KIN.items()
         if any(re.search(_KIN_BEFORE + re.escape(w) + _KIN_AFTER, source) for w in words)
-    }
+    } | {_KIN_EN_WORD[m.group(1).lower()] for m in re.finditer(rf"(?i)(?<![A-Za-z])(?:step)?({_KIN_EN_WORDS})s?(?![A-Za-z]|-in-law)",
+                                                             source)}
+    if present & set(_SIBLINGS):
+        present |= {"sibling"} if "sibling" not in present else set(_SIBLINGS)
     return present | {back for rel in present for back in _KIN_REVERSE.get(rel, ())}
 
 
@@ -1157,13 +1266,20 @@ def _relations(texts: list[_Text], paragraphs: list[dict[str, str]], named: list
     supported = _kin_in(tf.normalize(" ".join(p.get("text") or "" for p in paragraphs)))
     kin = "|".join(sorted(_KIN_WORD, key=len, reverse=True))
     pattern = re.compile(rf"({'|'.join(map(re.escape, names))})의\s*({kin}){_PARTICLE_AFTER}")
+    # "Junho's older sister", "the mother of Junho".
+    who = "|".join(map(re.escape, names))
+    english = re.compile(rf"(?<![A-Za-z가-힣])(?:({who})['’]s\s+(?:step)?((?i:{_KIN_EN_WORDS}))"
+                         rf"|((?i:{_KIN_EN_WORDS}))\s+of\s+({who}))(?![A-Za-z가-힣]|-in-law)")
     out: list[dict[str, Any]] = []
     for t in texts:
-        for match in pattern.finditer(tf.normalize(t.text)):
-            relation = _KIN_WORD[match.group(2)]
+        text = tf.normalize(t.text)
+        claims = [(m.group(1), m.group(2), _KIN_WORD[m.group(2)]) for m in pattern.finditer(text)]
+        claims += [(m.group(1) or m.group(4), m.group(2) or m.group(3), _KIN_EN_WORD[(m.group(2) or m.group(3)).lower()])
+                   for m in english.finditer(text)]
+        for name, word, relation in claims:
             if relation not in supported:
                 out.append(_finding("RELATION_UNSUPPORTED", WARN, t.stage, t.subject, beats=t.beats, field=t.field,
-                                    about=t.about, name=match.group(1), relation=match.group(2), relationKey=relation))
+                                    about=t.about, name=name, relation=word, relationKey=relation))
     return out
 
 
@@ -1177,8 +1293,39 @@ def _gender_of(item: _Named | None, genders: dict[str, str | None]) -> str | Non
 def _head_word(facts: Any) -> str:
     """The last word of the first sentence of an entity's facts, without a copula ("역의 야간 근무자." → 근무자)."""
     first = _sentences(str(facts or ""))[:1]
+    if first and en.is_english(first[0]):  # "A young woman who runs the shop." → woman; "The man's driver" → driver
+        words = en.words(_HEAD_END.split(first[0] + " ", maxsplit=1)[0])
+        return words[-1] if words else ""
     words = first[0].rstrip(".。!? ").split() if first else []
     return _COPULA.sub("", words[-1]) if words else ""
+
+
+def _english_pronouns(
+    t: _Text, characters: dict[str, _Named], by_id: dict[str, _Named], named: list[_Named], genders: dict[str, str | None],
+) -> list[dict[str, Any]]:
+    """English says "she" and "he" in almost every sentence, often of somebody two sentences back. So a sentence that
+    opens with one is flagged only when nobody the text has named so far (nor, in their own facts, the person it
+    describes) can be meant, and no unnamed person ("a man", "the stranger") was spoken of."""
+    own = by_id.get(t.subject) if t.field == "facts" else None
+    meant = {own.key} if own is not None and own.key in characters else set()
+    for sentence in _sentences(t.text):
+        pronoun = _PRONOUN_EN.match(sentence)
+        here = {m.key for m in _mentions(sentence, named, by_id) if m.key in characters}
+        if pronoun and meant:
+            said = "female" if pronoun.group(1) == "She" else "male"
+            known = {_gender_of(characters[k], genders) for k in meant}
+            if None not in known and said not in known:
+                return [_finding("GENDER_CONFLICT", WARN, t.stage, t.subject, beats=t.beats, field=t.field, about=t.about,
+                                 word=pronoun.group(1), name=", ".join(sorted(meant)),
+                                 glossaryGender=known.pop() if len(known) == 1 else None)]
+        meant |= here
+        rest = sentence
+        for item in characters.values():
+            if item.phrase is not None:
+                rest = item.phrase.sub(" ", rest)
+        if _SOMEBODY_EN.search(rest):
+            return []
+    return []
 
 
 def _gender(
@@ -1206,7 +1353,7 @@ def _gender(
         head = _head_word(entity.get("facts"))
         if not known or not head:
             continue
-        said = "female" if head in _FEMALE_WORDS else "male" if head in _MALE_WORDS else None
+        said = ("female" if head in _FEMALE_WORDS | _FEMALE_EN else "male" if head in _MALE_WORDS | _MALE_EN else None)
         if said and said != known:
             name = entity.get("display_name") or by_id[eid].key
             out.append(_finding("GENDER_CONFLICT", WARN, STORY, eid, field="facts", word=head, name=name, about=name,
@@ -1218,6 +1365,9 @@ def _gender(
         if _full_names(item)
     }
     for t in texts:
+        if en.is_english(t.text):
+            out += _english_pronouns(t, characters, by_id, named, genders)
+            continue
         own = by_id.get(t.subject) if t.field == "facts" else None
         always = {own.key} if own is not None and own.key in characters else set()
         previous: set[str] = set()  # everyone the last sentence that named someone named
@@ -1254,6 +1404,8 @@ _KEEP = re.compile(r"[가-힣A-Za-z0-9]")
 
 
 def _bigrams(text: str) -> set[str]:
+    if en.is_english(text):  # pairs of letters say nothing in English: its meaningful words do
+        return set(en.content(text))
     chars = "".join(ch for ch in text if _KEEP.match(ch))
     return {chars[i:i + 2] for i in range(len(chars) - 1)}
 

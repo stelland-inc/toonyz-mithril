@@ -1619,7 +1619,7 @@ async def process_rc3_storyboard_job(job_id: str) -> dict:
 @isolate_job_scope
 async def process_rc3_frame_job(job_id: str) -> dict:
     """RC3 task: draw one shot's first frame."""
-    from app.workers.handlers.rc3_frame_generation import process_rc3_frame
+    from app.workers.handlers.rc3_frame_generation import go_on_after_frame, process_rc3_frame
 
     logger.info(f"[RC3-FRAME-TASK] Starting RC3 frame job {job_id}")
 
@@ -1636,6 +1636,14 @@ async def process_rc3_frame_job(job_id: str) -> dict:
         # CC-4 (rc4_cast_context_enabled): the job builds the Step 3 package once, for every reader of the job.
         from app.services import rc4_cast_context
 
+        # Each run is a paid picture: a message delivered twice, or a job that ended or lost its shot, is not run.
+        from app.services.firestore import JobQueueService, get_job_queue_service
+
+        taken = await get_job_queue_service().begin_frame_job(job_id)
+        if taken == JobQueueService.FRAME_DRAWN:
+            await go_on_after_frame(job_id)
+        if taken != JobQueueService.FRAME_RUN:
+            return {"job_id": job_id, "status": "skipped"}
         with rc4_cast_context.job_scope():
             async with job_lease(job_id):
                 result = await process_rc3_frame(job_id)
@@ -1763,6 +1771,79 @@ async def process_rc3_semantic_review_job(job_id: str) -> dict:
     except Exception as e:
         logger.exception(f"[RC3-REVIEW-TASK] Job {job_id} failed with exception: {e}")
         return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_character_cards(project_id: str, fill_id: str, uid: str) -> dict:
+    """Step 3 task (owner decision 2026-12-19): fill the character cards from the story. Its document, not a job, says how
+    it stands (``projects/{id}/rc3Step3/fill``); a task delivered twice pays once (``rc3_step3_fill.run_fill``)."""
+    from app.api.deps import CurrentUser
+    from app.api.video_key_access import has_project_access
+    from app.services import rc3_step3_fill
+    from app.services.firestore import get_db
+    from app.services.rc3_step3_store import Rc3Step3Store
+
+    if not await has_project_access(project_id, CurrentUser(uid=uid)):
+        logger.warning(f"[STEP3-FILL-TASK] {project_id}: refused, its user may not use the project")
+        await rc3_step3_fill.finish(get_db(), project_id, fill_id, {"status": "failed", "error": "forbidden"})
+        return {"status": "failed", "error": "forbidden"}
+    result = await rc3_step3_fill.run_fill(get_db(), Rc3Step3Store(get_db()), project_id, fill_id, uid)
+    logger.info(f"[STEP3-FILL-TASK] {project_id}/{fill_id}: {result}")
+    return result
+
+
+@broker.task
+@isolate_job_scope
+async def process_rc4_first_viewer(cut_id: str, look_id: str, uid: str) -> dict:
+    """Step 7 task (Step 6 story audit, part 4): a first viewer watches a finished cut. The cut's own document says how it
+    stands (``firstViewer``); a task delivered twice pays once (``rc4_first_viewer.take``)."""
+    from fastapi import HTTPException
+
+    from app.api.deps import CurrentUser
+    from app.api.rc3_access import require_series_of_project_access
+    from app.api.video_key_access import has_project_access
+    from app.services import rc4_first_viewer
+    from app.services.firestore import get_job_queue_service, get_rc3_run_service
+
+    job = await get_job_queue_service().get_job(cut_id)
+    if job is None:
+        return {"status": "failed", "error": "not_found"}
+    runs = get_rc3_run_service()
+    allowed = await has_project_access(job.project_id, CurrentUser(uid=uid))
+    if allowed:
+        try:  # as ``rc3_job_access.may_run``: the series the project names now, for who asked
+            await require_series_of_project_access(job.project_id, CurrentUser(uid=uid))
+        except HTTPException:
+            allowed = False
+    if not allowed:
+        logger.warning(f"[FIRST-VIEWER-TASK] {cut_id}: refused, its user may not use the project")
+        await rc4_first_viewer.finish(runs, rc4_first_viewer.ids_of(job), look_id, {"status": "failed", "error": "forbidden"})
+        return {"status": "failed", "error": "forbidden"}
+    result = await rc4_first_viewer.run(runs, job, look_id, uid)
+    logger.info(f"[FIRST-VIEWER-TASK] {cut_id}/{look_id}: {result}")
+    return result
+
+
+@broker.task
+@isolate_job_scope
+async def process_rc3_place_plan(project_id: str, kind: str, run_id: str, uid: str) -> dict:
+    """Step 3 task (owner decision 2026-12-19): work out the places from the script (``kind`` "plan"), or draw their
+    pictures ("pictures"). Its document says how it stands (``projects/{id}/rc3PlacePlan/{kind}``); a task delivered
+    twice pays once."""
+    from app.api.deps import CurrentUser
+    from app.api.video_key_access import has_project_access
+    from app.services import rc3_place_plan
+    from app.services.firestore import get_db
+
+    if not await has_project_access(project_id, CurrentUser(uid=uid)):
+        logger.warning(f"[PLACE-PLAN-TASK] {project_id}: refused, its user may not use the project")
+        await rc3_place_plan.finish(get_db(), project_id, kind, run_id, {"status": "failed", "error": "forbidden"})
+        return {"status": "failed", "error": "forbidden"}
+    work = rc3_place_plan.run_pictures if kind == rc3_place_plan.PICTURES else rc3_place_plan.run_plan
+    result = await work(get_db(), project_id, run_id, uid)
+    logger.info(f"[PLACE-PLAN-TASK] {project_id}/{kind}/{run_id}: {result}")
+    return result
 
 
 @broker.task
@@ -2026,6 +2107,10 @@ async def cleanup_stale_jobs() -> dict:
 
     logger.info("Running stale job cleanup")
     from app.config import get_settings
+    from app.services import expiry_sweep
+
+    # Handoff open item: replay keys and start claims past their expireAt are deleted on every run.
+    await expiry_sweep.sweep()
 
     if get_settings().rc3_durable_runtime_enabled:
         # Audit P0.2: the RC3 reaper (app/runtime/reaper.py). Other job types: not yet.

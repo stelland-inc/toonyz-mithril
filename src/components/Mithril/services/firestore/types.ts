@@ -130,6 +130,15 @@ export interface Rc3SavedBrief {
   style: string;
   productionConditions: string;
   allowVoiceover: boolean;
+  /** The questions about narration and length already answered, per story (Rc3Script/utils/storyQuestions.ts). */
+  storyAnswers?: string[];
+}
+
+/** One earlier version of those settings, with when it was saved and by whom ('' when nobody chose it). */
+export interface Rc3BriefLogEntry {
+  brief: Rc3SavedBrief;
+  at: string;
+  by: string;
 }
 
 export interface PipelineSettings {
@@ -155,6 +164,8 @@ export interface PipelineSettings {
    * Booleans and strings only (never `undefined`): the merge-write has no ignoreUndefinedProperties.
    */
   rc3Brief?: Rc3SavedBrief;
+  /** Every version of `rc3Brief`, oldest first (Rc3Script/utils/briefHistory.ts). Shown, never sent to the writer. */
+  rc3BriefLog?: Rc3BriefLogEntry[];
 
   /**
    * #1156 — RC3 drawing style, set on the Sheets step. Sheet draws and new storyboards read it first; missing or ""
@@ -1291,6 +1302,8 @@ export interface BackgroundReferenceAnalysis {
 }
 
 export interface BackgroundDocument {
+  /** The script IDs of the places this one opens onto (see `UpdateBackgroundInput.connectedTo`). */
+  connectedTo?: string[];
   id: string;
   name: string;
   /** Batch 12: earlier script IDs this background also stands for (linked by the PD). */
@@ -2185,6 +2198,8 @@ export interface SaveBackgroundInput {
 
 export interface UpdateBackgroundInput {
   name?: string;
+  /** The script IDs of the places this one opens onto, as the producer left them (absent: read from the script IDs). */
+  connectedTo?: string[];
   description?: string;
   /** #1097: see `UpdatePropInput.descriptionEn`. */
   descriptionEn?: string;
@@ -3228,6 +3243,8 @@ export interface Rc3DirectionApproval {
   approvedAt: Timestamp;
   /** Slice 3: the camera sides (viewpoints) approved with it, when the direction had any. */
   viewpointsDigest?: string | null;
+  /** Audit P0.3: the check errors the PD approved it with, and why. */
+  override?: { reason?: string; codes?: string[] } | null;
 }
 
 export type Rc3ShotTextField =
@@ -3477,8 +3494,43 @@ export interface Rc3ShotBudget {
   under: boolean;
 }
 
+/**
+ * 12-18 (story severity, `RC4_QA_STORY_SEVERITY_ENABLED`): how much a finding breaks the story (`dimension` "story")
+ * or the picture itself (`dimension` "picture"), and where it most likely comes from. A frame's `storySeverity` is its
+ * worst story finding; `unverified` when only a critical question could not be confirmed.
+ */
+export type Rc3Impact = 'critical' | 'major' | 'minor' | 'acceptable';
+/** `unchecked`: the check could not run; never shown as OK. */
+export type Rc3StorySeverity = Rc3Impact | 'unverified' | 'unchecked';
+export type Rc3LikelySource = 'direction' | 'storyboard' | 'reference_delivery' | 'prompt' | 'image';
+
+export interface Rc3StoryGrade {
+  impact?: Rc3Impact;
+  dimension?: 'story' | 'picture';
+  likelySource?: Rc3LikelySource;
+  /** A critical question answered unsure or not at all: never a pass. */
+  unverified?: boolean;
+}
+
+export interface Rc3PictureNote {
+  id: string;
+  kind: string;
+  impact?: Rc3Impact;
+  seen?: string;
+  correction?: string;
+  likelySource?: Rc3LikelySource;
+}
+
+export interface Rc3StoryVerdict {
+  storySeverity?: Rc3StorySeverity;
+  /** The owner must look: a critical story finding, or a critical question that could not be confirmed. */
+  storyReview?: boolean;
+  storyUnverified?: string[];
+  pictureNotes?: Rc3PictureNote[];
+}
+
 /** Batch 6: one mismatch between the plan and what the vision model saw. */
-export interface Rc3VisualQaFinding {
+export interface Rc3VisualQaFinding extends Rc3StoryGrade {
   id: string;
   kind: string;
   severity: 'hard' | 'soft';
@@ -3492,11 +3544,13 @@ export interface Rc3VisualQaFinding {
  * Batch 6 (warn-only): a keyframe or clip checked against the plan by a vision model.
  * `level` is null when the check could not run (`error`).
  */
-export interface Rc3VisualQa {
+export interface Rc3VisualQa extends Rc3StoryVerdict {
   media: 'keyframe' | 'clip';
   model: string;
   level: 'ok' | 'soft' | 'hard' | null;
   findings?: Rc3VisualQaFinding[];
+  /** Every answer of the check; `seconds` on the ones that say when something happens. */
+  answers?: { id: string; answer: string; seconds?: number | null }[];
   asked?: number;
   passed?: number;
   unsure?: number;
@@ -3506,6 +3560,29 @@ export interface Rc3VisualQa {
   costUsd?: number | null;
 }
 
+/** Fact authority, Slice 5: one approved fact the keyframe was found to contradict (door swing, hinge, hair, ...). */
+export interface Rc3VisualFactsFinding extends Rc3StoryGrade {
+  id: string;
+  kind: string;
+  severity?: 'hard' | 'soft';
+  question?: string;
+  expected?: string | string[];
+  seen?: string;
+  correction?: string;
+  subject?: string | null;
+}
+
+/**
+ * Fact authority, Slice 5: the keyframe checked against the approved facts. `owner_review` and `unchecked` hold the
+ * video until the picture is drawn again or the owner accepts it as it is (`ownerAccepted`, tied to that picture).
+ */
+export interface Rc3VisualFacts extends Rc3StoryVerdict {
+  status: 'passed' | 'redraw' | 'owner_review' | 'unchecked';
+  findings?: Rc3VisualFactsFinding[];
+  error?: string | null;
+  ownerAccepted?: { imageKey: string; reason: string; by?: string; at?: string } | null;
+}
+
 export interface Rc3ClipChecks {
   /** Seconds of scene changes inside the clip. */
   cuts: number[];
@@ -3513,7 +3590,18 @@ export interface Rc3ClipChecks {
   blackSegments: number[][];
   /** SSIM of the clip's first frame against the approved frame (0-1), or null when not measured. */
   openingSimilarity: number | null;
+  /** [start, end, share] of each sudden flicker of the light (rc4_light_check_enabled); absent when not measured. */
+  lightJumps?: number[][];
   flags: string[];
+}
+
+/** What changed between the last picture of the clip before and the first picture of this one. */
+export interface Rc3JoinCheck {
+  previousShot: string;
+  /** The last picture it was compared with; another one there now means this answer is about an older clip. */
+  previousFrameKey?: string | null;
+  changed: ('person' | 'hands' | 'side' | 'door' | 'things' | 'light')[];
+  error?: string | null;
 }
 
 /** W1: a scene's timeline as code derived it: from the script's time words, a waking transition, or the default. */
@@ -3627,6 +3715,58 @@ export interface Rc3DirectionFactCheck {
   stagingStale?: boolean;
 }
 
+/**
+ * Stream C: one story flow note (backend `rc4_continuity`, `continuity.warnings`). Advice only, never blocks approval.
+ * Stored loosely: read it through `readStoryFlow` (`Rc3Script/utils/storyFlow.ts`), never directly.
+ */
+export interface Rc3StoryFlowWarning {
+  code: string;
+  level?: 'warning';
+  /** A script beat id, a shot id, a plan beat id or a scene id, by code. */
+  ref?: string | null;
+  detail?: Record<string, unknown>;
+  /** The backend's own sentence, in Korean and English. */
+  message?: { ko?: string; en?: string };
+}
+
+/** Stream C: the direction's story flow record (`rc4_continuity_checks_enabled` only). */
+export interface Rc3StoryFlow {
+  version?: string;
+  warnings?: Rc3StoryFlowWarning[];
+  emotions?: Array<{ beatId?: string; sceneIds?: string[] }>;
+  [key: string]: unknown;
+}
+
+/** Stream C: one planned shot of the beat-weighted allocation. */
+export interface Rc3BeatAllocationShot {
+  slot: string;
+  sceneId: string;
+  seconds: number;
+  beatIds?: string[];
+  now?: string;
+  why?: string;
+  climax?: boolean;
+}
+
+/**
+ * Stream C: time per shot from the story plan (`rc4_beat_shot_allocation_enabled` only). `skipped` is set, and the rest
+ * absent, when the script has more scenes than the target can hold. Read through `readBeatAllocation`.
+ */
+export interface Rc3BeatAllocation {
+  version?: string;
+  skipped?: string;
+  targetSec?: number;
+  totalSec?: number;
+  toleranceSec?: number;
+  verdict?: 'fits' | 'over' | 'under';
+  sceneCount?: number;
+  neededSec?: number;
+  shots?: Rc3BeatAllocationShot[];
+  beats?: Array<{ beatId: string; role?: string; importance?: string; event?: string; sceneIds?: string[] }>;
+  climax?: { beatId?: string; sceneIds?: string[] } | null;
+  [key: string]: unknown;
+}
+
 export interface Rc3Direction {
   id: string;
   /** Audit P2.2: the running direction job's phase and ETA. */
@@ -3655,6 +3795,14 @@ export interface Rc3Direction {
   sceneGraphDigest?: string | null;
   /** Slice 3: the direction checked against the approved Step 3 facts (rc4_fact_gate_enabled only). */
   factCheck?: Rc3DirectionFactCheck | null;
+  /** One truth per shot (backend `rc4_shot_agreement`): what is still open, as its `AGREE:` check errors say. */
+  shotAgreement?: { open?: Array<{ code: string; shotId: string; who?: string; what?: string; shots?: string[] }> } | null;
+  /** Production overhaul (12-18): the Story Reasoning review of the whole plan (advice only; read through `readStoryReasoning`). */
+  storyReasoning?: unknown;
+  /** Stream C: story flow notes from the story plan (advice only; read through `readStoryFlow`). */
+  continuity?: Rc3StoryFlow | null;
+  /** Stream C: time per shot from the story plan (read through `readBeatAllocation`). */
+  beatAllocation?: Rc3BeatAllocation | null;
   /** Slice 3: where the camera stands in a shot, as the owner chose it (shot id → zone or person id). */
   viewpoints?: Record<string, { stand: string; by?: string; at?: string }> | null;
   /** Slice 3: the digest of `viewpoints`; an approval made with other camera sides no longer counts. */
@@ -3799,13 +3947,23 @@ export interface Rc3StoryboardFrame {
 /** The two frame text fields the PD may edit (#997 D2). */
 export type Rc3FrameTextField = 'start_state' | 'visual_instruction';
 
+/** What happens after the first picture, edited on the same card where the frames carry the Direction's own words. */
+export type Rc3MovementField = 'acting' | 'exit_state' | 'camera_movement';
+
+/** A person's words (`now`) in place of the Direction's (`of`). `acting` has one text per acting entry of the shot. */
+export interface Rc3FrameMovement {
+  acting?: { of: string[]; now: string[] };
+  exit_state?: { of: string; now: string };
+  camera_movement?: { of: string; now: string };
+}
+
 /** One PD edit to a storyboard frame (#997). One record per changed field; a reset is one record. */
 export interface Rc3StoryboardEdit {
   kind: 'edit' | 'reset_shot' | 'reset_all';
   /** Null for `reset_all`. */
   shotId: string | null;
   /** Null on a reset. */
-  field: Rc3FrameTextField | null;
+  field: Rc3FrameTextField | Rc3MovementField | null;
   before: string | null;
   after: string | null;
   reason: string | null;
@@ -3839,6 +3997,15 @@ export interface Rc3FactGate {
   tasks?: Rc3FactGateTask[];
 }
 
+/** One CD-109 finding (`rc3_step45_consistency`): the shot and the words that differ from the staged start. */
+export interface Rc3ConsistencyFinding {
+  code: string;
+  level: 'error' | 'warning';
+  shot_id: string;
+  explanation?: string;
+  fields?: { source: string; path: string; value: string }[];
+}
+
 export interface Rc3Storyboard {
   id: string;
   /** Fact authority: what must be fixed, at which step, before its shots can be drawn. */
@@ -3867,6 +4034,8 @@ export interface Rc3Storyboard {
   storyboard: { frames: Rc3StoryboardFrame[] } | null;
   issues: Rc3Issue[];
   checkErrors: string[];
+  /** CD-109: where Direction's or the storyboard's words differ from the staged start; `level` "error" stops the work. */
+  consistency?: { before?: Rc3ConsistencyFinding[]; after?: Rc3ConsistencyFinding[] } | null;
   /** R0.3: per shot, a frame whose background is not its scene's own (always recorded; an error with the check on). */
   checkDetails?: Rc3BindingDetail[];
   /** R0.3 (D4): shots the PD marked as having no background, with the reason. */
@@ -3881,6 +4050,10 @@ export interface Rc3Storyboard {
    * `{[shotId]: {start_state?, visual_instruction?}}`. Outside the digested `storyboard`, so it
    * never marks a shot stale. Missing on old docs and on frames the PD never edited in Korean.
    */
+  /** `direction`: the frames carry the approved Direction's own words, which are what the pictures are asked for. */
+  frameWords?: 'direction' | null;
+  /** `{[shotId]: …}`: what a person wrote of what happens during a shot. Outside `storyboard`, inside its digest. */
+  frameMovement?: Record<string, Rc3FrameMovement> | null;
   textSourceKo?: Record<string, { start_state?: string; visual_instruction?: string }>;
   calls: Rc3StoryboardCall[];
   error: { stage: string | null; message: string } | null;
@@ -4014,8 +4187,11 @@ export interface Rc3Frame {
   renderContract?: Rc3RenderContract | null;
   /** Audit P2.2: the drawing job's phase and ETA. */
   progress?: Rc3JobProgress | null;
-  /** Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). */
-  waitingFor?: 'previous_shot' | null;
+  /**
+   * Batch 3: queued until the previous shot of its scene is drawn (sequential keyframes). `facts`: held by the fact
+   * check when the keyframes were started; on no job until its facts are settled and it is started again.
+   */
+  waitingFor?: 'previous_shot' | 'facts' | null;
   /** Batch 3: the previous shot's frame this one was drawn with, as a continuity reference. */
   previousShot?: { shotId: string; imageKey: string | null } | null;
   /** Batch 3: the STAGING block sent with this frame's image prompt. */
@@ -4024,6 +4200,8 @@ export interface Rc3Frame {
   envTrace?: Rc3EnvTrace | null;
   /** Batch 6 (warn-only): the drawn keyframe checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Slice 5: the drawn keyframe checked against the approved facts. */
+  visualFacts?: Rc3VisualFacts | null;
   /** Batch 15: the corrections this draw was made with, when the plan check redrew it. */
   redrawnFor?: string[] | null;
   /** The shot id (doc id). */
@@ -4235,6 +4413,13 @@ export interface Rc3VideoPlan {
    * a plan made before #1044 loads and exports as before.
    */
   music?: Rc3PlanMusic;
+  /**
+   * The PD's Step 7 timeline (order, trims, fades, volume, speed, splits, copies, deletions). The page writes it
+   * (whole field, no job); missing = the plan's own order with every ready clip whole, as before.
+   */
+  timelineEdit?: Rc3TimelineEdit;
+  /** Handoff open item: false = the export burns no captions; absent = on (as before). Saved by the backend. */
+  captionsEnabled?: boolean;
   issues: Rc3Issue[];
   calls: Rc3VideoCall[];
   error: { stage: string | null; message: string } | null;
@@ -4245,6 +4430,34 @@ export interface Rc3VideoPlan {
   /** Set only when the page auto-started this doc right after an approval (#1023). */
   autoStart?: Rc3AutoStart | null;
   createdAt: Timestamp | null;
+}
+
+/** One entry of the saved Step 7 timeline, in timeline order. */
+export interface Rc3TimelineEditEntry {
+  /** The entry's id on the timeline: the shot id, or with `#a`/`#b` (a split half) or `#copy…` (a copy). */
+  id: string;
+  shotId: string;
+  /** The draw the entry was edited on (its S3 key). When the shot's clip now uses another draw, the entry is dropped. */
+  videoKey: string;
+  /** Source seconds. */
+  trimIn: number;
+  trimOut: number;
+  playbackRate?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  musicMuted?: boolean;
+}
+
+/**
+ * The PD's Step 7 timeline on the video plan doc. `shots` is every ready clip of the timeline the edit was made on,
+ * with its draw: a shot listed there and missing from `entries` was deleted by the PD; a shot not listed there is new
+ * (it became ready after the edit) and is added in plan order.
+ */
+export interface Rc3TimelineEdit {
+  version: 1;
+  entries: Rc3TimelineEditEntry[];
+  shots: { shotId: string; videoKey: string }[];
 }
 
 /** The music settings on a video plan doc (#1044 D7). */
@@ -4397,6 +4610,8 @@ export interface Rc3Clip {
   frameMode?: 'first_frame' | 'omni_reference' | 'chain';
   /** Batch 5: the shot whose last frame this clip started from (frameMode `chain`). */
   chainedFrom?: string;
+  /** Which last frame of that clip it opened on; another one there now means that clip was made again. */
+  chainedFromFrameKey?: string | null;
   /** Batch 13: the earlier clip with the same inputs this one reused at no cost. */
   reusedFrom?: { runId: string; planId: string; shotId: string; jobId: string } | null;
   /** Why a clip fell back to the reference mode: no_frame, reference_audio, character_not_in_frame. */
@@ -4408,6 +4623,8 @@ export interface Rc3Clip {
   clipChecks?: Rc3ClipChecks | null;
   /** Batch 6 (warn-only): the shipped clip checked against the plan. */
   visualQa?: Rc3VisualQa | null;
+  /** Step 6 story audit (warn-only): the two pictures at the cut from the clip before; null when there was none to compare. */
+  joinCheck?: Rc3JoinCheck | null;
   /** Batch 15: a calibrated check failed hard here; the Generate chain stopped at this clip. */
   redoSuggested?: { kinds: string[]; corrections: string[] } | null;
   /** Asset tags found in the prompt and removed because no image was sent for them. */
@@ -4643,9 +4860,38 @@ export interface Rc3ExportManifest {
   override: { by: string; reason: string; at: string; codes: string[] } | null;
 }
 
+export type Rc3ViewerLevel = 'yes' | 'partly' | 'no';
+
+/**
+ * Step 6 story audit, part 4: what a viewer who was told nothing of the story understood of a finished cut, beside the
+ * approved story (`mithril-backend/app/core/rc4_first_viewer.py`). It only informs.
+ */
+export interface Rc3FirstViewerResult {
+  version: string;
+  inShort: string;
+  questionLeft: string;
+  happened: { fromSec: number; toSec: number; what: string; why: string; felt: string }[];
+  lost: { atSec: number; shotId: string | null; what: string }[];
+  scenes: { sceneId: string; fromSec: number; toSec: number; understood: Rc3ViewerLevel; missing: string }[];
+  moments: { beatId: string; fromSec: number; shotId: string | null; effect: string; landed: Rc3ViewerLevel; felt: string }[];
+  question: { approved?: string | null; left: Rc3ViewerLevel | 'none' };
+  breaks: { atSec: number; shotId: string | null; what: string; why: string; cause: 'action' | 'join' | 'words' | 'sound' | 'order' }[];
+}
+
+export interface Rc3FirstViewer {
+  id: string;
+  status: 'running' | 'done' | 'failed';
+  startedAt: string;
+  finishedAt?: string;
+  error: string | null;
+  result?: Rc3FirstViewerResult;
+}
+
 export interface Rc3Cut {
   id: string;
   status: Rc3CutStatus;
+  /** Part 4: the last look of a first viewer at this cut. */
+  firstViewer?: Rc3FirstViewer | null;
   /** Audit P0.4: present when the export contract was on; decides whether the cut is final. */
   manifest?: Rc3ExportManifest | null;
   /** 0..1 while rendering. */
@@ -4692,6 +4938,11 @@ export interface Rc3Cut {
     mixed: boolean;
     error: string | null;
   };
+  /** Where a shot goes straight on from the one before: how alike the two pictures at the cut are (warn only). */
+  seams?: { after: string; before: string; kind: string; similarity: number | null; weak: boolean }[];
+  /** Steps 6-7 audit: the dips between two scenes, and the level each clip's sound was brought to. */
+  sceneJoins?: { after: string; before: string; dipSec: number }[];
+  audioLevels?: { shotId: string; lufs: number | null; gainDb: number }[];
   createdBy: string;
   createdAt: Timestamp | null;
 }
@@ -4781,6 +5032,41 @@ export interface Rc3SemanticReview {
   finishedAt: Timestamp | null;
 }
 
+/** Stream B: the five parts of the story a plan gives time to. */
+export type Rc3NarrativePart = 'setup' | 'inciting_incident' | 'rising_action' | 'climax' | 'resolution';
+
+/**
+ * Stream B: the run doc's `narrativePlan` (backend `rc4_narrative/prompt_view.summary` plus the stage's status). With
+ * `status` `fallback` or `skipped` only `status` and `reason` are set: the script was written as without a plan.
+ */
+export interface Rc3NarrativePlanSummary {
+  status: 'ready' | 'repaired' | 'fallback' | 'skipped';
+  reason?: string | null;
+  targetDurationSec?: number;
+  premise?: string;
+  centralConflict?: string;
+  climax?: { beatId: string; kind: string; event: string; reason: string };
+  strategy?: string;
+  beatCount?: number;
+  onScreenCount?: number;
+  compressed?: { events: string[]; into: string }[];
+  dropped?: { event: string; reason: string; carriedBy: string | null }[];
+  parts?: { part: Rc3NarrativePart; seconds: number }[];
+  tradeoffs?: string[];
+  /** False when the plan was made but the script used a test prompt without it. */
+  sentToScript?: boolean;
+}
+
+/** Stream B: the run doc's `narrativeCheck` (backend `rc4_narrative/post_check.check`). */
+export interface Rc3NarrativeCheck {
+  version: number;
+  scriptDigest: string | null;
+  warnings: { code: string; beatId?: string; event?: string; carrierEvent?: string; totalSec?: number; targetSec?: number }[];
+  beatScenes?: Record<string, string[]>;
+  totalSec?: number;
+  targetSec?: number | null;
+}
+
 /**
  * One RC3 01 -> 02 run: `projects/{projectId}/rc3Runs/{runId}` (runId = backend job id).
  * Written by the backend except `approval`, which only the page writes. `storyPack` and
@@ -4837,6 +5123,13 @@ export interface Rc3Run {
    * `rc3_source_checks_enabled` is on, and on runs made before it.
    */
   sourceChecks?: Rc3SourceChecks | null;
+  /**
+   * Stream B: how the whole story was read and planned for the chosen length before the script was written (backend
+   * `rc4_narrative_plan_enabled`). Absent with the switch off and on older runs.
+   */
+  narrativePlan?: Rc3NarrativePlanSummary | null;
+  /** Stream B: the script compared with that plan. Warn-only; never blocks approval. Absent without a plan. */
+  narrativeCheck?: Rc3NarrativeCheck | null;
   views: Rc3Views | null;
   approval: Rc3Approval | null;
   /** The script as the model wrote it. Set by the backend on the first PD edit only (#995). */

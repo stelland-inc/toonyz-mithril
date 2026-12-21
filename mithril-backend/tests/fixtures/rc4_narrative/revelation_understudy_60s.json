@@ -1,0 +1,560 @@
+{
+ "note": "Hand-written model reply for an invented story (Stream B, 2026-12-17); not a real model output.",
+ "title": "The Understudy",
+ "brief": {
+  "target_duration_sec": 60,
+  "purpose": "series_regular"
+ },
+ "story": {
+  "paragraphs": [
+   {
+    "id": "P0001",
+    "text": "Lia has understudied the lead at a small theatre for six years and has never once gone on."
+   },
+   {
+    "id": "P0002",
+    "text": "On opening night the star, Vivienne, collapses, and Lia must go on."
+   },
+   {
+    "id": "P0003",
+    "text": "Backstage they whisper that Vivienne never missed a show on purpose, so that Lia would never get her chance."
+   },
+   {
+    "id": "P0004",
+    "text": "In the first act Lia forgets a line."
+   },
+   {
+    "id": "P0005",
+    "text": "In the wings, the director Marcus hands Lia a note in Vivienne's handwriting with the forgotten line and a cue: 'Breathe on the second step.'"
+   },
+   {
+    "id": "P0006",
+    "text": "Lia sees Vivienne in a wheelchair in the wings. Marcus tells her Vivienne has been ill for months and played every night only to teach Lia the role."
+   },
+   {
+    "id": "P0007",
+    "text": "Lia plays the final monologue, and the audience stands."
+   },
+   {
+    "id": "P0008",
+    "text": "After the show Lia brings the bouquet to Vivienne's dressing room and asks her to keep teaching."
+   }
+  ],
+  "story_pack": {
+   "entities": [
+    {
+     "entity_id": "lia",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The understudy.",
+     "display_name": "Lia"
+    },
+    {
+     "entity_id": "vivienne",
+     "source_refs": [
+      "P0002"
+     ],
+     "facts": "The star.",
+     "display_name": "Vivienne"
+    },
+    {
+     "entity_id": "marcus",
+     "source_refs": [
+      "P0005"
+     ],
+     "facts": "The director.",
+     "display_name": "Marcus"
+    }
+   ],
+   "locations": [
+    {
+     "location_id": "loc_main",
+     "source_refs": [
+      "P0001"
+     ],
+     "facts": "The main place."
+    }
+   ],
+   "events": [
+    {
+     "event_id": "E01",
+     "source_refs": [
+      "P0001",
+      "P0002"
+     ],
+     "cause": "Vivienne collapses.",
+     "result": "Lia goes on.",
+     "knowledge_state": "Nothing new is learned."
+    },
+    {
+     "event_id": "E02",
+     "source_refs": [
+      "P0003",
+      "P0004",
+      "P0005"
+     ],
+     "cause": "Rumours and a stumble.",
+     "result": "Vivienne's note helps.",
+     "knowledge_state": "Lia believes the rumour."
+    },
+    {
+     "event_id": "E03",
+     "source_refs": [
+      "P0006"
+     ],
+     "cause": "Marcus explains.",
+     "result": "Lia learns the truth.",
+     "knowledge_state": "Lia knows Vivienne was teaching her."
+    },
+    {
+     "event_id": "E04",
+     "source_refs": [
+      "P0007",
+      "P0008"
+     ],
+     "cause": "Lia finishes the play.",
+     "result": "She asks Vivienne to keep teaching.",
+     "knowledge_state": "Nothing new is learned."
+    }
+   ],
+   "unknowns": []
+  }
+ },
+ "plan": {
+  "version": "rc4.narrative.v1",
+  "premise": "An understudy who believes the star kept her off the stage learns, on her first night, that the star spent her last months teaching her the role.",
+  "central_conflict": "Lia resents Vivienne for six years of waiting, and must perform the role that seemed to be kept from her.",
+  "protagonist_ids": [
+   "lia"
+  ],
+  "characters": [
+   {
+    "id": "lia",
+    "name": "Lia",
+    "motivation": "She wants her chance on stage and blames Vivienne for withholding it.",
+    "relationships": [
+     {
+      "with_id": "vivienne",
+      "relation": "the star she resents"
+     },
+     {
+      "with_id": "marcus",
+      "relation": "director"
+     }
+    ],
+    "arc": "From resentment to gratitude."
+   },
+   {
+    "id": "vivienne",
+    "name": "Vivienne",
+    "motivation": "She wants Lia ready to take her place.",
+    "relationships": [
+     {
+      "with_id": "lia",
+      "relation": "her understudy"
+     }
+    ],
+    "arc": "unchanged"
+   },
+   {
+    "id": "marcus",
+    "name": "Marcus",
+    "motivation": "He wants the show to go on.",
+    "relationships": [
+     {
+      "with_id": "lia",
+      "relation": "the actress he guides"
+     }
+    ],
+    "arc": "unchanged"
+   }
+  ],
+  "beats": [
+   {
+    "beat_id": "B001",
+    "scene_id": null,
+    "event": "Lia has understudied the lead for six years without going on.",
+    "narrative_role": "setup",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 4,
+     "character": 5,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "lia"
+    ],
+    "causal_dependencies": [],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The waiting is the wound.",
+    "source_refs": [
+     "P0001"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B002",
+    "scene_id": null,
+    "event": "Vivienne collapses on opening night and Lia must go on.",
+    "narrative_role": "inciting_incident",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 3,
+     "emotion": 4,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 4,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "vivienne",
+     "lia"
+    ],
+    "causal_dependencies": [
+     "B001"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 6,
+    "reason_for_duration": "The chance arrives.",
+    "source_refs": [
+     "P0002"
+    ],
+    "event_refs": [
+     "E01"
+    ]
+   },
+   {
+    "beat_id": "B003",
+    "scene_id": null,
+    "event": "Backstage, the cast whispers that Vivienne never missed a show to keep Lia off.",
+    "narrative_role": "rising_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 3,
+     "conflict": 4,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "lia"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [
+     {
+      "character_id": "lia",
+      "learns": "The cast believes Vivienne kept her off the stage on purpose."
+     }
+    ],
+    "must_preserve": false,
+    "estimated_duration_sec": 5,
+    "reason_for_duration": "Sets up the false belief the reveal overturns.",
+    "source_refs": [
+     "P0003"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B004",
+    "scene_id": null,
+    "event": "Lia forgets a line in the first act.",
+    "narrative_role": "rising_action",
+    "importance": "supporting",
+    "importance_scores": {
+     "plot": 2,
+     "character": 3,
+     "emotion": 3,
+     "conflict": 2,
+     "causal": 3,
+     "climax_relevance": 2,
+     "resolution_relevance": 1
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "lia"
+    ],
+    "causal_dependencies": [
+     "B002"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 0,
+    "reason_for_duration": "Carried by the note.",
+    "source_refs": [
+     "P0004"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B005",
+    "scene_id": null,
+    "event": "Marcus hands Lia a note in Vivienne's handwriting with the line and a breathing cue.",
+    "narrative_role": "turning_point",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 4,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 3,
+     "causal": 5,
+     "climax_relevance": 5,
+     "resolution_relevance": 3
+    },
+    "emotional_impact": "medium",
+    "characters_involved": [
+     "marcus",
+     "lia"
+    ],
+    "causal_dependencies": [
+     "B004"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The handwriting is the clue.",
+    "source_refs": [
+     "P0005"
+    ],
+    "event_refs": [
+     "E02"
+    ]
+   },
+   {
+    "beat_id": "B006",
+    "scene_id": null,
+    "event": "Lia sees Vivienne in a wheelchair in the wings; Marcus reveals she played every night to teach Lia the role.",
+    "narrative_role": "climax",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 5,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 5,
+     "causal": 4,
+     "climax_relevance": 5,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "lia",
+     "vivienne",
+     "marcus"
+    ],
+    "causal_dependencies": [
+     "B003",
+     "B005"
+    ],
+    "pays_off": [
+     "B001",
+     "B003"
+    ],
+    "knowledge_changes": [
+     {
+      "character_id": "lia",
+      "learns": "Vivienne was ill and stayed only to teach her the role."
+     }
+    ],
+    "must_preserve": true,
+    "estimated_duration_sec": 15,
+    "reason_for_duration": "The reveal must land on Lia's face.",
+    "source_refs": [
+     "P0006"
+    ],
+    "event_refs": [
+     "E03"
+    ]
+   },
+   {
+    "beat_id": "B007",
+    "scene_id": null,
+    "event": "Lia plays the final monologue and the audience stands.",
+    "narrative_role": "falling_action",
+    "importance": "major",
+    "importance_scores": {
+     "plot": 3,
+     "character": 4,
+     "emotion": 4,
+     "conflict": 2,
+     "causal": 2,
+     "climax_relevance": 3,
+     "resolution_relevance": 4
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "lia"
+    ],
+    "causal_dependencies": [
+     "B006"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": false,
+    "estimated_duration_sec": 8,
+    "reason_for_duration": "The lesson pays off on stage.",
+    "source_refs": [
+     "P0007"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   },
+   {
+    "beat_id": "B008",
+    "scene_id": null,
+    "event": "Lia brings the bouquet to Vivienne and asks her to keep teaching.",
+    "narrative_role": "resolution",
+    "importance": "critical",
+    "importance_scores": {
+     "plot": 3,
+     "character": 5,
+     "emotion": 5,
+     "conflict": 3,
+     "causal": 1,
+     "climax_relevance": 3,
+     "resolution_relevance": 5
+    },
+    "emotional_impact": "high",
+    "characters_involved": [
+     "lia",
+     "vivienne"
+    ],
+    "causal_dependencies": [
+     "B006",
+     "B007"
+    ],
+    "pays_off": [],
+    "knowledge_changes": [],
+    "must_preserve": true,
+    "estimated_duration_sec": 12,
+    "reason_for_duration": "Resentment turns to gratitude.",
+    "source_refs": [
+     "P0008"
+    ],
+    "event_refs": [
+     "E04"
+    ]
+   }
+  ],
+  "structure": {
+   "setup": [
+    "B001"
+   ],
+   "inciting_incident": "B002",
+   "rising_action": [
+    "B003",
+    "B004"
+   ],
+   "turning_points": [
+    "B005"
+   ],
+   "climax": "B006",
+   "falling_action": [
+    "B007"
+   ],
+   "resolution": [
+    "B008"
+   ]
+  },
+  "climax": {
+   "beat_id": "B006",
+   "kind": "revelation",
+   "reason": "The applause is the louder moment, but the story turns when Lia learns why Vivienne never missed a show."
+  },
+  "adaptation": {
+   "target_duration_sec": 60,
+   "strategy": "Plant the rumour early so the reveal can overturn it; let the note in Vivienne's handwriting carry Lia's stumble, and hold the reveal before the applause.",
+   "kept_beat_ids": [
+    "B001",
+    "B002",
+    "B003",
+    "B005",
+    "B006",
+    "B007",
+    "B008"
+   ],
+   "compressed": [],
+   "dropped": [
+    {
+     "beat_id": "B004",
+     "reason": "The note shows she needed the line.",
+     "function_carried_by": "B005"
+    }
+   ],
+   "allocation": [
+    {
+     "section": "setup",
+     "seconds": 6,
+     "beat_ids": [
+      "B001"
+     ],
+     "reason": "The setup of the story."
+    },
+    {
+     "section": "inciting_incident",
+     "seconds": 6,
+     "beat_ids": [
+      "B002"
+     ],
+     "reason": "The inciting incident of the story."
+    },
+    {
+     "section": "rising_action",
+     "seconds": 13,
+     "beat_ids": [
+      "B003",
+      "B005"
+     ],
+     "reason": "The rising action of the story."
+    },
+    {
+     "section": "climax",
+     "seconds": 15,
+     "beat_ids": [
+      "B006"
+     ],
+     "reason": "The climax of the story."
+    },
+    {
+     "section": "resolution",
+     "seconds": 20,
+     "beat_ids": [
+      "B007",
+      "B008"
+     ],
+     "reason": "The resolution of the story."
+    }
+   ],
+   "total_sec": 60,
+   "tradeoffs": [
+    "Lia's stumble is not shown; the note implies it."
+   ]
+  }
+ }
+}
