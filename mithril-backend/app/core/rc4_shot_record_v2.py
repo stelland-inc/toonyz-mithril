@@ -56,7 +56,7 @@ from app.core import rc3_step45_consistency as consistency
 from app.core import rc3_world_model as wm
 
 SCHEMA = "rc4.shot_record.v2"
-BUILDER = "2.1.0"
+BUILDER = "2.1.1"
 AUTHORITY = "shadow"  # never an approved or final record: nothing may act on it
 
 # where a value came from
@@ -827,7 +827,9 @@ def _keyframe_view(key: dict[str, Any], perf: dict[str, Any], staged: dict[str, 
     faces = {str(c.get("entityId")): (BEHIND if c.get("fromBehind") else "hidden" if c.get("faceHidden") else SEEN)
              for c in spec.get("visibleCast") or []}
     plan = key["plan"] or {}
-    carry_doors = (((key["carry"] or {}).get("shotFacts") or {}).get("start_frame") or {}).get("doors") or []
+    # the doors the keyframe carries: CD-109's own key (the worker asks with ``consistency``), else the walked start
+    carry = key["carry"] or {}
+    carry_doors = carry.get("doors") or ((carry.get("shotFacts") or {}).get("start_frame") or {}).get("doors") or []
     return {
         "built": bool(key["spec"]), "spec": key["spec"], "framing": spec.get("framing"), "people": people, "faces": faces,
         "props": [{"item": p.get("entityId"), "heldBy": p.get("heldBy")} for p in spec.get("props") or []],

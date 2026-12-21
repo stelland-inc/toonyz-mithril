@@ -40,7 +40,6 @@ TIMELINE = (
 
 _SIZE_WORDS = {"ECU": "extreme close-up", "CU": "close-up", "MCU": "medium close-up", "MS": "medium shot",
                "MLS": "medium long shot", "WS": "wide shot", "EWS": "extreme wide shot"}
-_ANGLE_WORDS = {"eye": "eye level", "high": "high angle", "low": "low angle", "top": "top-down"}
 _STORY = "STORY OF THIS CLIP"
 
 
@@ -122,13 +121,13 @@ def _row(shot: str, request: str, fact: str, record: Any, sent: Any, *, cls: str
          human: bool = False, state: str | None = None) -> dict[str, Any]:
     if state is None:
         state = AGREE if record == sent else DIFFER
-    if state == AGREE:
-        cls = cls or v2.NONE
+    if state == AGREE:  # whatever a difference would have been, an agreement is none
+        cls = v2.NONE
     return {"shotId": shot, "request": request, "fact": fact, "record": record, "sent": sent, "state": state,
             "meaningful": state == DIFFER and cls not in (v2.NONE, v2.SCOPE), "class": cls if state != NOT_AVAILABLE else None,
             # a difference is explained when its cause is known and it is no conflict (a code version, a reading, a scope);
             # a conflict stays unexplained whatever it is called
-            "cause": cause, "human": human,
+            "cause": cause, "human": human or (state == DIFFER and cls == v2.HUMAN),
             "explained": state != DIFFER or (bool(cause) and cls not in (v2.TRUE_CONFLICT, v2.HUMAN))}
 
 
