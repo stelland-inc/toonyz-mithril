@@ -343,8 +343,8 @@ def test_a_shot_the_walk_does_not_reach_is_unbuilt_and_the_next_still_built(monk
 
 @pytest.fixture
 def extras(monkeypatch):
-    """The walk gives somebody partly in the picture beyond a doorway, a thing lying, sides of a threshold, and doors that
-    are there only at the start or only at the end of the shot."""
+    """The walk gives somebody partly in the picture beyond a doorway, a thing lying, sides of a threshold, doors that are
+    there only at the start or only at the end of the shot, and no room."""
     real = rc3_handoff_carry.facts_for_shot
 
     def facts(doc, shot_id, **kw):
@@ -362,6 +362,7 @@ def extras(monkeypatch):
                                                      {"door": "back door", "position": "ajar"}]
         out["sides"] = [{"name": "Mina", "clause": "inside"}, "junk"]
         out["farSide"] = [{"zone": "yard", "door": "obj_gate"}, "junk"]
+        out["roomless"] = True
         return out
 
     monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
@@ -891,3 +892,95 @@ def test_a_staged_camera_move_and_the_walk_s_posture_and_facing_are_kept():
     ended = {"characters": {MINA: {"posture": "sitting", "facing": "window", "holding": ["I_KEY"]}}}
     assert [(c["what"], c["to"]) for c in v2._changes(began, ended)] == [
         ("posture", "sitting"), ("facing", "window"), ("holding", ["I_KEY"])]
+
+
+# --- mutation round 3: the keys no invented scene fed --------------------------------------------------------------------
+
+
+def test_the_walk_s_start_is_the_shot_s_whole_cast_not_the_keyframe_s():
+    """The record's start is the walk's (``first_frame=False``): a close-up toward Mina still has Jun at its start; only the
+    keyframe's own spec keeps the subject alone."""
+    doc = document([told("SH1", entry="미나와 준호가 마주 서 있다.", composition="클로즈업.", assets=("BG:L_HALL",)),
+                    told("SH2", entry="문이 닫혀 있다.")], camera={"size": "CU", "toward": MINA})
+    one = shot_of(build(doc))
+    assert [c["who"] for c in one["state"]["start"]["cast"]] == [MINA, JUN]
+    assert [p["who"] for p in one["requests"]["keyframe"]["people"]] == [MINA]
+
+
+def test_a_frame_without_places_takes_the_shot_s_and_the_words_exit_and_sound_are_marked():
+    sb = board([{"shot_id": "SH1", "start_state": "미나와 준호가 마주 서 있다."}])
+    assert shot_of(build(two(), on(place_plan=False), storyboard=sb))["assets"] == ["BG:L_HALL"]
+    doc = document([told("SH1", entry="미나가 서 있다.", exit_state="미나가 나간다.", audio_intent="빗소리.",
+                         assets=("BG:L_HALL",)), told("SH2", entry="문.")])
+    one = shot_of(build(doc))
+    assert one["state"]["end"]["exitWords"] is True and one["state"]["audio"]["intent"] is True
+    plain_one = shot_of(build(two()))
+    assert plain_one["state"]["end"]["exitWords"] is False and plain_one["state"]["audio"]["intent"] is False
+
+
+def test_a_roomless_walk_is_said_so(extras):
+    assert shot_of(build(two()))["state"]["space"]["roomless"] is True
+    assert shot_of(build(two()), "SH2")["state"]["space"]["roomless"] is False
+
+
+def test_a_shot_that_cannot_be_read_is_named_in_the_unbuilt_list(monkeypatch):
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    assert build(two(), v2.Readers())["unbuilt"] == [{"shotId": "SH1", "reason": v2.UNREADABLE},
+                                                    {"shotId": "SH2", "reason": v2.UNREADABLE}]
+
+
+def test_a_person_put_in_by_the_words_is_placed_by_them_and_faces_as_the_walk_says():
+    start = {"in_frame": [{"ref": MINA, "screen": "right", "facing": "door"}]}
+    prov = {}
+    rows = v2._people_rows(start, {}, [{"who": MINA, "what": "put_in", "from": None}], prov)
+    assert rows[0]["facing"] == "door"
+    assert prov[f"start.cast.{MINA}.screen"]["source"] == v2.DIRECTION
+    assert prov[f"start.cast.{MINA}.screen"]["transforms"] == ["rc4_shot_agreement.put_in"]
+    record = bare(cast=[{"who": MINA, "screen": "left"}])
+    found = conflicts(record, followed=[{"who": MINA, "what": "put_in"}], said={MINA: {"screen": "center"}})
+    assert [c["class"] for c in found] == [v2.DERIVED]  # the move itself only: no open position conflict
+
+
+def test_an_unknown_side_sorts_as_the_centre_in_a_group(monkeypatch):
+    said = {k: {"group": True, "screen": "center"} for k in ("C_A", "C_Z")}
+    monkeypatch.setattr(v2.rc4_shot_agreement, "placed", lambda shot, people: said)
+    cast = [{"who": "C_A", "screen": "right"}, {"who": "C_Z", "screen": None}]
+    assert v2._groups({}, {}, cast)[0]["members"] == ["C_Z", "C_A"]
+
+
+def test_a_door_row_keeps_its_blocker_and_is_matched_by_name_or_id():
+    place = {"openings": [{"openingId": "win1", "name": "Window"}, {"openingId": "n1"}]}
+    rows = [{"position": "open"}, {"door": "window", "position": "ajar", "blocked_by": JUN, "blocked_with": "foot"},
+            {"door": "N1", "position": "closed"}]
+    nameless, window, n1 = v2._doors(rows, [], False, place, None)
+    assert nameless["door"] == "" and "design" not in nameless
+    assert window["start"]["blockedBy"] == JUN and window["start"]["blockedWith"] == "foot"
+    assert window["design"]["openingId"] == "win1" and n1["design"]["openingId"] == "n1"
+
+
+def test_a_check_that_answers_true_passed():
+    assert [q["ok"] for q in v2._qa([{"id": "a", "verdict": "True"}, {"id": "b", "verdict": "false"}])] == [True, False]
+
+
+def test_the_drawn_expression_conflict_says_why_and_a_finding_s_own_shot_is_not_repeated():
+    record = bare(cast=[{"who": MINA, "expression": "fear.dread"}], people=[{"who": MINA, "expression": "anger.open"}])
+    assert conflicts(record) == [{"shotId": "SH1", "kind": "first_frame_expression", "class": v2.TEMPORAL, "who": MINA,
+                                  "start": "fear.dread", "drawn": "anger.open",
+                                  "note": "rc3_frame_prompt.as_drawn draws the shot's main expression"}]
+    found = conflicts(bare(), findings=[{"shotId": "SH9", "code": "x", "who": MINA}])
+    assert found == [{"shotId": "SH1", "kind": "x", "class": v2.HUMAN, "who": MINA}]
+
+
+def keyframe_view(spec=None, carry=None):
+    doc = two()
+    key = {"spec": spec, "acting_doc": doc, "doc": doc, "plan": None, "carry": carry, "unnamed": [], "face_hidden": set(),
+           "acting": {}, "later": {"people": [], "items": []}}
+    return v2._keyframe_view(key, {}, {"shot_id": "SH1"}, v2.Inputs(direction=doc))
+
+
+def test_the_keyframe_view_keeps_a_close_up_s_subject_and_only_the_doors_cd109_carries():
+    spec = {"visibleCast": [{"entityId": MINA, "subjectOnly": True}, {"entityId": JUN}]}
+    assert [p["subjectOnly"] for p in keyframe_view(spec)["people"]] == [True, False]
+    cd109 = {"doors": [{"door": "door", "position": "open", "moves": False}]}
+    assert keyframe_view(carry=cd109)["doors"] == [{"door": "door", "position": "open"}]
+    assert keyframe_view(carry={"partners": []})["doors"] == [] and keyframe_view()["doors"] == []

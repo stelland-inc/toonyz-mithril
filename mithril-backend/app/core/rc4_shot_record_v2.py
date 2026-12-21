@@ -827,9 +827,8 @@ def _keyframe_view(key: dict[str, Any], perf: dict[str, Any], staged: dict[str, 
     faces = {str(c.get("entityId")): (BEHIND if c.get("fromBehind") else "hidden" if c.get("faceHidden") else SEEN)
              for c in spec.get("visibleCast") or []}
     plan = key["plan"] or {}
-    # the doors the keyframe carries: CD-109's own key (the worker asks with ``consistency``), else the walked start
-    carry = key["carry"] or {}
-    carry_doors = carry.get("doors") or ((carry.get("shotFacts") or {}).get("start_frame") or {}).get("doors") or []
+    # the doors the keyframe carries: CD-109's key (the worker asks with ``consistency``); without CD-109 it carries none
+    carry_doors = (key["carry"] or {}).get("doors") or []
     return {
         "built": bool(key["spec"]), "spec": key["spec"], "framing": spec.get("framing"), "people": people, "faces": faces,
         "props": [{"item": p.get("entityId"), "heldBy": p.get("heldBy")} for p in spec.get("props") or []],
