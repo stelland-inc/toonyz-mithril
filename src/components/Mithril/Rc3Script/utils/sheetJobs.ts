@@ -31,6 +31,25 @@ export function latestJobByProp(
 }
 
 /**
+ * #1161: newest Step 3 place job per place (by `created_at`), only for the given place doc ids. Only jobs marked
+ * `source: "rc3"`: the project's other background jobs (Stage 6, the bg tool) are not this step's drawings.
+ */
+export function latestRc3PlaceJob(
+  jobs: JobQueueDocument[],
+  bgIds: Iterable<string>
+): Map<string, JobQueueDocument> {
+  const wanted = new Set(bgIds);
+  const latest = new Map<string, JobQueueDocument>();
+  for (const job of jobs) {
+    const bgId = job.bg_id;
+    if (job.source !== 'rc3' || !bgId || !wanted.has(bgId)) continue;
+    const current = latest.get(bgId);
+    if (!current || (job.created_at ?? '') > (current.created_at ?? '')) latest.set(bgId, job);
+  }
+  return latest;
+}
+
+/**
  * A finished job is written once: only when it has an image, its prop still exists, and it
  * completed after the sheet already on the prop. The stamp written is the job's own
  * `completed_at`, so a replay of an applied job is never newer than itself.
