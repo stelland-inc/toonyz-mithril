@@ -431,3 +431,47 @@ async def test_settings_that_cannot_be_read_never_fail_either(monkeypatch):
     monkeypatch.setattr(service, "get_settings", broken)
     await service.before_approval(Runs({}), "p", "r", "d", {"x": 1}, {})
     await service.after_direction(Runs({}), "p", "r", "d", None)
+
+
+# --- mutation follow-up (service campaign on 7875324d6) ------------------------------------------------------------------
+
+
+def test_the_service_passes_the_runs_names_and_every_readers_switch(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(service.rc3_script, "entity_names", lambda pack: {"from": pack})
+    monkeypatch.setattr(rec, "build", lambda doc, names, **kw: seen.update(names=names, **kw) or {"ok": 1})
+    all_on = SimpleNamespace(**{**vars(settings(True)), "rc3_step5_request_fixes_enabled": True,
+                                "rc3_step45_consistency_enabled": True, "rc3_handoff_carry_enabled": True,
+                                "rc3_scene_graph_enabled": True, "rc3_door_hands_off_enabled": True})
+    assert service.build_for({}, {"storyPack": {"cast": "x"}}, all_on) == {"ok": 1}
+    assert seen == {"names": {"from": {"cast": "x"}}, "first_frame": True, "agree": True, "stands": True,
+                    "request_fixes": True, "hands_off": True}
+    service.build_for({}, None, settings(True))
+    assert seen["names"] == {"from": {}} and seen["request_fixes"] is False and seen["hands_off"] is False
+
+
+@pytest.mark.asyncio
+async def test_no_record_means_nothing_is_written(monkeypatch):
+    monkeypatch.setattr(service, "get_settings", lambda: settings(True))
+    monkeypatch.setattr(service, "build_for", lambda *_: None)
+    runs, stored = Runs(plain("미디엄 샷.")), []
+
+    async def update(fields):
+        stored.append(fields)
+
+    await service.after_direction(runs, "p", "r", "d", update)
+    await service.before_approval(runs, "p", "r", "d", runs.doc, {})
+    assert stored == [] and runs.writes == []
+
+
+@pytest.mark.asyncio
+async def test_each_failure_is_logged_as_its_own(monkeypatch, caplog):
+    monkeypatch.setattr(service, "get_settings", lambda: settings(True))
+    monkeypatch.setattr(service, "build_for", lambda *_: (_ for _ in ()).throw(RuntimeError("bad")))
+    with caplog.at_level("WARNING", logger=service.__name__):
+        await service.after_direction(Runs(plain("미디엄 샷.")), "p", "r", "d1", None)
+    assert "direction d1: the shot record could not be built" in caplog.text and "RuntimeError" in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING", logger=service.__name__):
+        await service.before_approval(Runs({}), "p", "r", "d2", plain("미디엄 샷."), {})
+    assert "direction d2: the shot record could not be refreshed" in caplog.text and "RuntimeError" in caplog.text
