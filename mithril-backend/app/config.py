@@ -1839,6 +1839,12 @@ class Settings(BaseSettings):
     # shown is what is sent. A face the words keep hidden is said, asked hard, and gets no face picture. A keyframe that still
     # fails a hard question stops the shots chained after it. No model call of its own. Off: byte-identical.
     rc4_shot_agreement_enabled: bool = False
+    # Prompt optimization Slice 1 (app/core/rc4_shot_record.py, app/services/rc4_shot_record.py): once a Direction is written,
+    # and again when it is approved if its words or scenes changed, one structured record per shot is kept on it
+    # (``shotRecord``): camera, who is where at the first frame, doors, what happens, acting, lines, with what each value was
+    # taken from, and every place where the Direction's words and staging differ. Shadow only: nothing reads it, no model call,
+    # never fails or holds a Direction or its approval. Off: nothing is built or stored.
+    rc4_shot_record_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,

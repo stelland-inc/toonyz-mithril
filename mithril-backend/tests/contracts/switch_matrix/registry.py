@@ -559,6 +559,9 @@ SWITCHES: tuple[S, ...] = (
       "picture, where, and how the door stands; the storyboard shows those words; a hidden face is said and asked; a keyframe "
       "that still breaks the story stops the shots after it", needs=("rc3_place_plan_enabled",),
       interacts=_DRAWN_WITH_THE_PLAN),
+    S("rc4_shot_record_enabled", "C", "Prompt optimization Slice 1: one structured record per shot kept on the Direction, with "
+      "where its words and staging differ; shadow only, nothing reads it", needs=("rc3_scene_graph_enabled",),
+      interacts=("rc4_shot_agreement_enabled",)),
     S("rc4_clip_joins_enabled", "C", "Step 6 story audit: clips that follow each other at the same place and time belong "
       "together whatever the scene number, and the finished clip is compared with the one before",
       needs=("rc3_scene_graph_enabled", "rc3_transitions_enabled"),
@@ -633,6 +636,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # and tests/test_rc4_continuity.py.
     "rc4_beat_shot_allocation_enabled",
     "rc4_continuity_checks_enabled",
+    # Prompt optimization Slice 1 (2026-12-21): the shot record is built in the direction handler and the approval route
+    # (neither driven) and nothing reads it. On and off: tests/test_rc4_shot_record.py.
+    "rc4_shot_record_enabled",
     "rc3_abilities_enabled",
     "rc3_alignment_enabled",
     "rc3_assembly_enabled",
