@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import inspect
 import threading
 import time
 
@@ -209,9 +210,17 @@ async def test_a_refresh_that_cannot_start_never_fails_the_route(monkeypatch, re
     store = RouteStore(_scene())
     route = _route(monkeypatch, store, v2=True)
 
+    made = []
+    real_refresh = service.refresh
+
+    def counted(*args, **kwargs):
+        made.append(real_refresh(*args, **kwargs))
+        return made[-1]
+
     def no_task(*args, **kwargs):
         raise RuntimeError("no loop")
 
+    monkeypatch.setattr(service, "refresh", counted)
     loop = asyncio.get_running_loop()
     loop.create_task = no_task  # the loop's own method shadowed for this one call, then given back
     try:
@@ -219,6 +228,8 @@ async def test_a_refresh_that_cannot_start_never_fails_the_route(monkeypatch, re
     finally:
         del loop.create_task
     assert out["viewpoints"][SH07]["stand"] == "C_MINA" and not service._RUNNING
+    # The refresh that found no loop to take it was closed there and then, never left for the collector to warn about.
+    assert len(made) == 1 and inspect.getcoroutinestate(made[0]) == inspect.CORO_CLOSED
 
 
 # --- 2. the processes that build the record -----------------------------------------------------------------------------
