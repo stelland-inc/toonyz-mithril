@@ -153,9 +153,13 @@ def refresh_later(runs: Any, project_id: str, run_id: str, direction_id: str, *,
 
         def start(board: str | None, why: str, chosen: Any) -> None:
             # A fresh context: the refresh reads nothing of the job or request that started it (its memo, its scope).
-            task = asyncio.get_running_loop().create_task(refresh(
-                runs, project_id, run_id, direction_id, reason=why, storyboard_id=board, settings=chosen),
-                context=contextvars.Context())
+            loop = asyncio.get_running_loop()
+            work = refresh(runs, project_id, run_id, direction_id, reason=why, storyboard_id=board, settings=chosen)
+            try:
+                task = loop.create_task(work, context=contextvars.Context())
+            except BaseException:
+                work.close()  # a loop that is closing takes no task: the refresh is dropped, never left unawaited
+                raise
             _RUNNING[key] = task
             task.add_done_callback(done)
 
