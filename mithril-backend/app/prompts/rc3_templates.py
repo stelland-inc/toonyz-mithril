@@ -192,7 +192,8 @@ def _render_video_request_neighbours_room() -> str:
 ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT = PromptTemplate(
     id="rc3_story_understanding",
     # v9: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v9",
+    # v10: PD 01 .txt edit 2026-12-21.
+    version="v10",
     model=MODEL_NAME,
     _render=_render_story_understanding,
     _hash_extra=(
@@ -207,7 +208,8 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
     # v10: PD 02 .txt edit 2026-12-04 (world-building paragraphs need no own scene).
     # v9: PD prompt edit 2026-12-04 (00_common + stage .txt).
     # v8: 02 .txt edited (PD prompt edit); v7 (rc4 <- sandbox merge, #1057): sandbox's 02 .txt (v6) word for word, then rc4's purpose block (rc4 v3).
-    version="v10",
+    # v11: PD 02 .txt edit 2026-12-21.
+    version="v11",
     model=MODEL_NAME,
     _render=_render_adaptation_script,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES),
@@ -217,7 +219,8 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT = PromptTemplate(
 ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT = PromptTemplate(
     id="rc3_story_understanding_canon",
     # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v3",  # v2 (rc4 <- sandbox merge, #1057): sandbox's 01 .txt (v8) under the canon rule
+    # v4: as rc3_story_understanding v10, under the canon rule 2026-12-21.
+    version="v4",  # v2 (rc4 <- sandbox merge, #1057): sandbox's 01 .txt (v8) under the canon rule
     model=MODEL_NAME,
     _render=_render_story_understanding_canon,
     _hash_extra=(COMMON_TEXT, STORY_UNDERSTANDING_TEXT, language_lines(STORY), RC3_PLACE_ID_RULES, CANON_RULE),
@@ -227,7 +230,8 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     # v6: as rc3_adaptation_script v10, then the canon rule.
     # v5: PD prompt edit 2026-12-04 (00_common + stage .txt).
     # v4: as rc3_adaptation_script v8, then the canon rule. v3 (rc4 <- sandbox merge, #1057): as v7.
-    version="v6",
+    # v7: as rc3_adaptation_script v11, then the canon rule 2026-12-21.
+    version="v7",
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
@@ -235,14 +239,16 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
 # #1147: chosen instead of the two above when the fidelity contract that applies has must-have points.
 ACTIVE_RC3_ADAPTATION_SCRIPT_MUST_HAVE_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_must_have",
-    version="v1",
+    # v2: PD 02 .txt edit 2026-12-21.
+    version="v2",
     model=MODEL_NAME,
     _render=_render_adaptation_script_must_have,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, MUST_HAVE_RULE),
 )
 ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_MUST_HAVE_PROMPT = PromptTemplate(
     id="rc3_adaptation_script_canon_must_have",
-    version="v1",
+    # v2: PD 02 .txt edit 2026-12-21.
+    version="v2",
     model=MODEL_NAME,
     _render=_render_adaptation_script_canon_must_have,
     _hash_extra=(
@@ -262,7 +268,8 @@ def adaptation_script_template(canon: bool, must_have: bool) -> PromptTemplate:
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",
     # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v3",
+    # v4: PD 03 .txt edit 2026-12-21.
+    version="v4",
     model=MODEL_NAME,
     _render=_render_direction,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION)),
@@ -272,7 +279,8 @@ ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
 ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
     id="rc3_direction_one_framing",
     # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v2",
+    # v3: PD 03 .txt edit 2026-12-21.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_direction_one_framing,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_ONE_FRAMING_RULES),
@@ -281,7 +289,8 @@ ACTIVE_RC3_DIRECTION_ONE_FRAMING_PROMPT = PromptTemplate(
 ACTIVE_RC3_DIRECTION_BUDGET_PROMPT = PromptTemplate(
     id="rc3_direction_budget",
     # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v2",
+    # v3: PD 03 .txt edit 2026-12-21.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_direction_budget,
     _hash_extra=(COMMON_TEXT, DIRECTION_TEXT, language_lines(DIRECTION), RC3_SHOT_BUDGET_RULES),
@@ -289,7 +298,8 @@ ACTIVE_RC3_DIRECTION_BUDGET_PROMPT = PromptTemplate(
 ACTIVE_RC3_DIRECTION_ONE_FRAMING_BUDGET_PROMPT = PromptTemplate(
     id="rc3_direction_one_framing_budget",
     # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v2",
+    # v3: PD 03 .txt edit 2026-12-21.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_direction_one_framing_budget,
     _hash_extra=(
@@ -308,7 +318,8 @@ ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
     id="rc3_direction_reading",
     # v4: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt). v5: CD-104, the watcher of a dream, memory or vision
     # (craft rules and take rule).
-    version="v5",  # v3: a short reading (what must land) and a take per shot (STEP4_FINAL_QUALITY_REPORT.md)
+    # v6: PD 03 .txt edit 2026-12-21.
+    version="v6",  # v3: a short reading (what must land) and a take per shot (STEP4_FINAL_QUALITY_REPORT.md)
     model=MODEL_NAME,
     _render=_render_direction_reading,
     _hash_extra=(
@@ -327,7 +338,8 @@ ACTIVE_RC3_DIRECTION_READING_PROMPT = PromptTemplate(
 ACTIVE_RC3_DIRECTION_EDITOR_PROMPT = PromptTemplate(
     id="rc3_direction_editor",
     # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt). v3: CD-104, the watcher rule in the craft rules.
-    version="v3",
+    # v4: PD 03 .txt edit 2026-12-21.
+    version="v4",
     model=MODEL_NAME,
     _render=_render_direction_editor,
     _hash_extra=(
@@ -343,7 +355,8 @@ ACTIVE_RC3_DIRECTION_EDITOR_PROMPT = PromptTemplate(
 ACTIVE_RC3_DIRECTION_EDITOR_TAKES_PROMPT = PromptTemplate(
     id="rc3_direction_editor_takes",
     # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt). v3: CD-104, the watcher rule in the craft and take rules.
-    version="v3",
+    # v4: PD 03 .txt edit 2026-12-21.
+    version="v4",
     model=MODEL_NAME,
     _render=_render_direction_editor_takes,
     _hash_extra=(
@@ -403,7 +416,8 @@ DIRECTION_SOURCE_TEMPLATES: dict[str, PromptTemplate] = {
 ACTIVE_RC3_STORYBOARD_PROMPT = PromptTemplate(
     id="rc3_storyboard",
     # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v3",
+    # v4: PD 05 .txt edit 2026-12-21.
+    version="v4",
     model=MODEL_NAME,
     _render=_render_storyboard,
     _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD)),
@@ -419,8 +433,9 @@ ACTIVE_RC3_VIDEO_REQUEST_PROMPT = PromptTemplate(
 # #1059: the meaning review of a script before the PD approves it.
 ACTIVE_RC3_SEMANTIC_REVIEW_PROMPT = PromptTemplate(
     id="rc3_semantic_review",
+    # v3: PD 07 .txt edit 2026-12-21 (quest/warning meaning, long-held habits, final-result hints).
     # v2: PD prompt edit 2026-12-04 (00_common + 03 / 07 .txt).
-    version="v2",
+    version="v3",
     model=MODEL_NAME,
     _render=_render_semantic_review,
     _hash_extra=(COMMON_TEXT, SEMANTIC_REVIEW_TEXT, language_lines(SEMANTIC_REVIEW))
@@ -442,7 +457,8 @@ ACTIVE_RC3_VIDEO_REQUEST_NEIGHBOURS_PROMPT = PromptTemplate(
 ACTIVE_RC3_STORYBOARD_ROOM_PROMPT = PromptTemplate(
     id="rc3_storyboard_room",
     # v2: PD prompt edit 2026-12-04 (00_common + stage .txt).
-    version="v2",
+    # v3: PD 05 .txt edit 2026-12-21.
+    version="v3",
     model=MODEL_NAME,
     _render=_render_storyboard_room,
     _hash_extra=(COMMON_TEXT, STORYBOARD_TEXT, language_lines(STORYBOARD), RC3_ROOM_RULES),

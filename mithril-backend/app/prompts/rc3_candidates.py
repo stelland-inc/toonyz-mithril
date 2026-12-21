@@ -92,8 +92,8 @@ def _template(candidate: Candidate, canon: bool) -> PromptTemplate:
 
 CANDIDATES: dict[str, Candidate] = {
     # #1075 S9's cross-version variant: 02 without the purpose block. Never shipped.
-    # v3: PD 02 .txt edit 2026-12-04 (world-building paragraphs). v2: PD prompt edit 2026-12-04 (00_common + 02 .txt).
-    NO_PURPOSE_RULES: Candidate(name=NO_PURPOSE_RULES, version="v3", variant=NO_PURPOSE_RULES),
+    # v4: PD 02 .txt edit 2026-12-21. v3: PD 02 .txt edit 2026-12-04 (world-building paragraphs). v2: PD prompt edit 2026-12-04 (00_common + 02 .txt).
+    NO_PURPOSE_RULES: Candidate(name=NO_PURPOSE_RULES, version="v4", variant=NO_PURPOSE_RULES),
 }
 
 CANDIDATE_PROMPTS: dict[tuple[str, bool], PromptTemplate] = {
