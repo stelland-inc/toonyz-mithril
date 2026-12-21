@@ -1289,6 +1289,8 @@ export interface Rc3SheetDrawPending {
   references: string[];
   /** C-12 (S3-202): written only with sheets from records on. */
   fromRecord?: Rc3SheetFromRecord;
+  /** #1161: a place's pending record also holds the prompt that was sent (a person-free retry changes it). */
+  prompt?: string;
 }
 
 export interface BackgroundReferenceAnalysis {
@@ -1341,6 +1343,8 @@ export interface BackgroundDocument {
   sheetDraw?: Rc3SheetDraw | null;
   /** RC3 sheets step (#1020): earlier medium-angle images. */
   sheetHistory?: Rc3SheetDraw[];
+  /** #1161: what the running place draw started from (as a prop's); cleared when it lands. */
+  sheetDrawPending?: Rc3SheetDrawPending | null;
 }
 
 // ============================================

@@ -42,6 +42,7 @@ import {
 import {
   applyBackgroundSheetDraw,
   applyPropSheetDraw,
+  markBackgroundSheetDrawPending,
   markPropSheetDrawPending,
   writeDescriptionEn,
   Rc3SheetRestoreError,
@@ -50,10 +51,10 @@ import {
   type Rc3SheetWriteResult,
 } from '../../services/firestore/rc3Sheets';
 import type { IdConverterEntity, Rc3Run, Rc3SheetDraw } from '../../services/firestore/types';
-import { uploadBackgroundImage, uploadPropReferenceImage } from '../../services/s3';
+import { uploadPropReferenceImage } from '../../services/s3';
 import { getProjectStylePrompt } from '../../Studio/styleConfig';
 import { buildBgImagePrompt, buildBgNegativePrompt } from '../../Studio/hooks/useGuidedPropBgDesign';
-import { subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
+import { subscribeToProjectBgJobs, subscribeToProjectPropDesignJobs, type JobQueueDocument } from '../../services/firestore/jobQueue';
 import { mediumAngleOf, restoreStamp, type Rc3SheetRestoreCode } from '../utils/sheetHistory';
 import { sameEntitySuggestions, type Rc3SameEntitySuggestion } from '../utils/sameEntity';
 import { rc3NextDrawing, type Rc3NextDrawing } from '../utils/nextDrawing';
@@ -69,8 +70,10 @@ import {
 } from '../utils/sheetPrompt';
 import { buildRc3SheetRows, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
-import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
+import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
+import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from '@/lib/ai/prompts/provenance';
 import { interpolate, translate, type TranslationKey } from '@/lib/i18n';
 import { readStoredLanguage, submitFailureText } from '@/lib/credits/refusal';
 import { askPaidAhead } from '@/lib/paid/paidGuard';
@@ -1151,26 +1154,38 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     const home = homePlaceOf(row, connected);
     // The home's picture; with none, the first connected place that is drawn, said as connected and not as the same room.
     const near = home?.imageRef ? home : connected.find((r) => r.imageRef);
+    // #1161: the place is drawn by a background job (the worker builds the same text the page route did), so the
+    // page sends what that text is made of. The negatives are the style's and the base set, as the route joined them.
+    const baseNegative = bgGenerateImageNegativeV1.render();
+    const negatives = negativePrompt?.trim() ? `${negativePrompt.trim()}, ${baseNegative}` : baseNegative;
     const homeReference = {
-      ...(near?.imageRef && { homeReferenceUrl: near.imageRef, homeName: near.label }),
-      ...(near?.imageRef && near !== home && { homeRelation: 'connected' as const }),
+      ...(near?.imageRef && {
+        home: { url: near.imageRef, name: near.label, relation: near !== home ? ('connected' as const) : ('home' as const) },
+      }),
       ...(connected.length > 0 && { connectedPlaces: connected.map((r) => r.label) }),
     };
     const request = async (prompt: string) => {
-      const response = await fetch('/api/generate_bg_sheet/generate-image', {
+      const response = await fetch('/api/bg/orchestrator/submit', {
         method: 'POST',
-        // 12-17: the text-to-video flow's mark (a header, so the request body is as before): its pictures are drawn by OpenAI.
-        headers: { 'Content-Type': 'application/json', [FLOW_HEADER]: TEXT_TO_VIDEO },
-        // 12-17: the project rides along so the picture's cost is booked on it. A place that is part of another
-        // (its home, by script ID) is drawn from the home's picture, so the two read as one home.
-        // `backgroundId` names the sheet for the paid gate (one place drawing never holds another); the route ignores it.
-        body: JSON.stringify({ prompt, aspectRatio: '16:9', negativePrompt, projectId: pid, backgroundId: docId, ...homeReference }),
+        headers: { 'Content-Type': 'application/json' },
+        // `source: "rc3"` makes the server check the project, the running drawing and the balance, and keeps the worker
+        // from writing the place: the page applies the finished job (`applyBackgroundSheetDraw`).
+        body: JSON.stringify({
+          projectId: pid,
+          bgId: docId,
+          bgAngle: BG_ANGLE,
+          bgName: row.label,
+          prompt,
+          aspectRatio: '16:9',
+          // No `apiKey`: as the page route did, a place is drawn by the app's provider for the task and its balance is
+          // checked. A user's own (Gemini) key would switch the draw to Gemini and skip the balance check.
+          source: 'rc3',
+          task: 'location_image',
+          negatives,
+          ...homeReference,
+        }),
       });
-      const body = (await response.json()) as {
-        error?: string;
-        imageBase64?: string;
-        promptProvenance?: PromptProvenance;
-      };
+      const body = (await response.json()) as { error?: string; jobId?: string };
       return { response, body };
     };
 
@@ -1207,30 +1222,21 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     if (!response.ok) {
       throw new PlainError(submitFailureText(body ?? {}, translate('rc3_sheet_err_draw', readStoredLanguage())));
     }
-    await recordPromptProvenance(pid, body.promptProvenance);
-    if (!body.imageBase64) throw new PlainError(translate('rc3_sheet_err_no_image', readStoredLanguage()));
-    // #1020 S8: each RC3 draw gets its own S3 key, so the image it replaces is still there.
-    const url = await uploadBackgroundImage(pid, docId, BG_ANGLE, body.imageBase64, undefined, nanoid(10));
-    // One transaction: the medium angle, `referenceImageRef`, and the record of the image it replaces.
-    const written = await applyBackgroundSheetDraw(pid, docId, {
-      imageRef: url,
-      prompt: used,
-      // `draw` passes the row read after pending edits landed: the text this draw started from.
-      description: row.description,
-      ...(copyUsed(row) && { descriptionEn: copyUsed(row) }),
-      drawnAt: Date.now(),
-      bgName: row.label,
-      keepEdit: true,
-    });
-    bgMediumImageRef.current.set(docId, written.imageRef);
-    patchRow(row, {
-      imageRef: written.imageRef,
-      // R-2 / R-6: an edit saved while this drew stays on the row (the transaction keeps it too).
-      ...(latestRow(row).promptBasis ? {} : { prompt: used }),
-      sheetDrawnAt: written.sheetDrawnAt,
-      currentDraw: written.currentDraw,
-      history: written.history,
-    });
+    // Stays "drawing" until the job's own snapshot says otherwise (survives closing the page).
+    if (!body.jobId) throw new PlainError(translate('rc3_sheet_err_draw', readStoredLanguage()));
+    // #1161 D10: what this draw started from, so its history entry keeps it even if the PD edits the description while
+    // it runs. The draw itself went through, so a failure is only logged.
+    try {
+      await markBackgroundSheetDrawPending(pid, docId, {
+        jobId: body.jobId,
+        // `draw` passes the row read after pending edits landed: the text this draw started from.
+        description: row.description,
+        ...(copyUsed(row) && { descriptionEn: copyUsed(row) as string }),
+        prompt: used,
+      });
+    } catch (err) {
+      console.warn('[rc3-sheets] could not record the pending place draw', err);
+    }
   };
 
   // Prop Designer jobs of this project (#1001 D4/D5). Rows and jobs load independently, so the
@@ -1311,6 +1317,88 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
     }
   }, [jobs, rows, loading, projectId, patchRow, setState, refresh]);
 
+  // #1161: the project's place drawings. A place is drawn by a background job marked `source: "rc3"`, so closing the
+  // page does not lose it; its picture is applied here, once (the processed set and the transaction's stamp check
+  // keep a reload or a second tab from writing twice), exactly as a prop's is above.
+  const [bgJobs, setBgJobs] = useState<JobQueueDocument[]>([]);
+
+  useEffect(() => {
+    setBgJobs([]);
+    if (!projectId) return;
+    return subscribeToProjectBgJobs(projectId, (next) => {
+      if (aliveRef.current) setBgJobs(next);
+    });
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId || loading || bgJobs.length === 0) return;
+    const placeRows = rows.filter(
+      (r): r is Rc3SheetRow & { docId: string } => r.kind === 'background' && Boolean(r.docId)
+    );
+    const latest = latestRc3PlaceJob(bgJobs, placeRows.map((r) => r.docId));
+    for (const row of placeRows) {
+      const job = latest.get(row.docId);
+      if (!job) continue;
+      const key = rowKey(row);
+      const seen = `${job.id}:${job.status}`;
+      const changed = seenJobStateRef.current.get(key) !== seen;
+      seenJobStateRef.current.set(key, seen);
+
+      if (job.status === 'completed') {
+        if (processedJobIdsRef.current.has(job.id)) continue;
+        processedJobIdsRef.current.add(job.id);
+        if (!shouldApplyCompletion(job, row)) {
+          if (changed) setState(key, { status: 'idle' });
+          continue;
+        }
+        // The row's text now, used only when the pending record is for another job.
+        const fallback = {
+          description: row.description,
+          ...(copyUsed(row) && { descriptionEn: copyUsed(row) }),
+          bgName: row.label,
+        };
+        void (async () => {
+          try {
+            const written = await applyBackgroundSheetDraw(projectId, row.docId, job, fallback);
+            if (written) {
+              bgMediumImageRef.current.set(row.docId, written.imageRef);
+              patchRow(row, {
+                imageRef: written.imageRef,
+                // R-2 / R-6: an edit saved while this drew stays on the row (the transaction keeps it too).
+                ...(rowsRef.current.find((r) => rowKey(r) === key)?.promptBasis ? {} : { prompt: written.prompt }),
+                sheetDrawnAt: written.sheetDrawnAt,
+                currentDraw: written.currentDraw,
+                history: written.history,
+              });
+              // One record per applied draw, never for a replay. The model is the one that drew (the worker's choice).
+              try {
+                await recordPromptProvenance(
+                  projectId,
+                  buildPromptProvenance(
+                    bgGenerateImageNegativeV1,
+                    job.provider_id === 'openai' ? 'gpt-image-2.6-sunburst' : 'gemini-3-pro-image',
+                    'bg-generate-image'
+                  )
+                );
+              } catch (err) {
+                console.warn('[rc3-sheets] could not record the prompt provenance', err);
+              }
+            } else {
+              // Another tab or an earlier visit landed something newer: show what the doc has.
+              void refresh();
+            }
+            setState(key, { status: 'idle' });
+          } catch (err) {
+            processedJobIdsRef.current.delete(job.id);
+            setState(key, { status: 'failed', error: message(err, 'rc3_sheet_err_save_sheet') });
+          }
+        })();
+      } else if (changed) {
+        setState(key, sheetJobState(job));
+      }
+    }
+  }, [bgJobs, rows, loading, projectId, patchRow, setState, refresh]);
+
   const draw = useCallback(
     async (rowAtClick: Rc3SheetRow, identity?: Rc3DrawIdentity, options: Rc3DrawOptions = {}) => {
       const key = rowKey(rowAtClick);
@@ -1326,8 +1414,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
         // Handoff P0-1: the English copy below is an AI call too, so the yes comes before it, not before the drawing only.
         const place = rowAtClick.kind === 'background';
         release = await askPaidAhead(
-          place ? '/api/generate_bg_sheet/generate-image' : '/api/prop-design/orchestrator/submit',
-          { projectId, ...(place ? { backgroundId: rowAtClick.docId } : { propId: rowAtClick.docId, category: rowAtClick.kind === 'item' ? 'object' : 'character' }) }
+          place ? '/api/bg/orchestrator/submit' : '/api/prop-design/orchestrator/submit',
+          { projectId, ...(place ? { bgId: rowAtClick.docId, source: 'rc3' } : { propId: rowAtClick.docId, category: rowAtClick.kind === 'item' ? 'object' : 'character' }) }
         );
         if (!release) {
           setState(key, { status: 'idle' });
@@ -1360,8 +1448,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
           await submitSheetJob(projectId, row, docId, identity, options);
           return;
         }
+        // Stays "drawing" until the job's own snapshot says otherwise (survives a reload).
         await drawBackground(projectId, row, docId);
-        setState(key, { status: 'idle' });
       } catch (err) {
         setState(key, {
           status: 'failed',

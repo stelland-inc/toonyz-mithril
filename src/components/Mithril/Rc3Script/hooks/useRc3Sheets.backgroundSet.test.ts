@@ -18,7 +18,7 @@ const project = vi.hoisted(() => ({ currentProject: { styleId: null, guidedSetti
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => project }));
 const mithril = vi.hoisted(() => ({ value: { customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } } }));
 vi.mock('../../MithrilContext', () => ({ useMithril: () => mithril.value }));
-vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: () => () => {} }));
+vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: () => () => {}, subscribeToProjectBgJobs: () => () => {} }));
 const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();
@@ -43,6 +43,7 @@ vi.mock('../../services/firestore/rc3Sheets', () => ({
   applyPropSheetDraw: m.any,
   applyBackgroundSheetDraw: m.applyBackgroundSheetDraw,
   markPropSheetDrawPending: m.any,
+  markBackgroundSheetDrawPending: m.any,
   writeDescriptionEn: m.writeDescriptionEn,
   restorePropSheet: m.any,
   restoreBackgroundSheet: m.any,
@@ -71,7 +72,7 @@ const prop = (extra: Partial<PropDocument> = {}) =>
 const fetchMock = vi.fn();
 let setAnswers: Array<() => object> = [];
 const setCalls = () => fetchMock.mock.calls.filter((c) => c[0] === '/api/rc3-background-set');
-const imageCalls = () => fetchMock.mock.calls.filter((c) => c[0] === '/api/generate_bg_sheet/generate-image');
+const imageCalls = () => fetchMock.mock.calls.filter((c) => c[0] === '/api/bg/orchestrator/submit');
 const ok = (body: object) => ({ ok: true, status: 200, json: async () => body });
 
 beforeEach(() => {
@@ -81,7 +82,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockImplementation(async (url: string) => {
     if (url === '/api/rc3-background-set') return ok((setAnswers.shift() ?? (() => SET))());
-    return ok({ imageBase64: 'AAA' });
+    return ok({ jobId: 'bj1' });
   });
   m.getProps.mockResolvedValue([]);
   m.getBackgrounds.mockResolvedValue([bg()]);
@@ -147,7 +148,7 @@ describe('background set text (#1121)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetchMock.mockImplementation(async (url: string) => {
       if (url === '/api/rc3-background-set') throw new Error('offline');
-      return ok({ imageBase64: 'AAA' });
+      return ok({ jobId: 'bj1' });
     });
     const hook = await mount();
     await act(() => hook.result.current.draw(bgRow(hook)));

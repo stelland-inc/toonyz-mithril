@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { unreadableBackend } from "@/lib/api/backendReply";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { correlationHeaders } from "@/lib/observability/correlation";
+import { submitError } from "@/app/api/rc3-script/orchestrator/autoStart";
 
 import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
@@ -18,6 +19,12 @@ interface OrchestratorBgSubmitRequest {
   aspectRatio: "16:9" | "9:16" | "1:1";
   referenceUrl?: string;  // Master reference image URL for style consistency
   apiKey?: string;
+  /** #1161: "rc3" = a Step 3 place drawing, checked at submit and applied by the page; the rest only travel with it. */
+  source?: "rc3";
+  task?: "location_image";
+  negatives?: string;
+  connectedPlaces?: string[];
+  home?: { url: string; name?: string; relation?: "home" | "connected" };
 }
 
 interface OrchestratorBgBatchSubmitRequest {
@@ -84,6 +91,16 @@ async function handleSingleSubmit(
       aspect_ratio: body.aspectRatio,
       reference_url: body.referenceUrl,
       api_key: body.apiKey,
+      // Only an RC3 place drawing sends these; without them the body is what it was.
+      ...(body.source === "rc3"
+        ? {
+            source: body.source,
+            task: body.task,
+            negatives: body.negatives,
+            connected_places: body.connectedPlaces,
+            home: body.home,
+          }
+        : {}),
     }),
   });
 
@@ -101,6 +118,11 @@ async function handleSingleSubmit(
   }
 
   if (!response.ok) {
+    // #1161: a refusal of a place drawing (400 person in the prompt, 402 balance, 403, 409 already drawing) carries
+    // a code and a message; they go on as they are, so the page can tell them apart.
+    if (data.detail && typeof data.detail === "object") {
+      return NextResponse.json(submitError(data.detail, "Failed to submit bg job"), { status: response.status });
+    }
     return NextResponse.json(
       { error: data.detail || "Failed to submit bg job" },
       { status: response.status }

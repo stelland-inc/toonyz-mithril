@@ -41,7 +41,7 @@ const mithril = vi.hoisted(() => ({
   value: { customApiKey: 'key-1', pipelineSettings: { genreHint: 'romance_fantasy' } },
 }));
 vi.mock('../../MithrilContext', () => ({ useMithril: () => mithril.value }));
-vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe }));
+vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe, subscribeToProjectBgJobs: () => () => {} }));
 const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
 vi.mock('@/lib/rc3/useRc3Config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rc3/useRc3Config')>();

@@ -91,6 +91,12 @@ export interface JobQueueDocument {
   bg_id?: string;
   bg_angle?: string;
   bg_name?: string;
+  /** #1161: "rc3" = a Step 3 place drawing; the worker leaves the place alone and the page applies the picture. */
+  source?: 'rc3';
+  task?: 'location_image';
+  negatives?: string;
+  connected_places?: string[];
+  home?: { url: string; name?: string; relation?: 'home' | 'connected' } | null;
   // Prop design sheet-specific fields
   prop_id?: string;
   prop_name?: string;
