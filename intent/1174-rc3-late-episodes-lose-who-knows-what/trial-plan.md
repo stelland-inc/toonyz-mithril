@@ -33,6 +33,14 @@ case was found in either story.
 
 **If the glossary does not give away the culprit,** episode 19 is left out, because nothing could leak. Episode 20 still runs.
 
+**What happened (2026-12-21), and two changes approved by rafiisakh-io before any paid run:**
+
+- The original files were uploaded, not the clean ones, so 18 of the 20 parts still had their header. `freeze` now cuts
+  everything above the `#NNN` line. The glossary was made from text that included the synopses.
+- The glossary names neither who ordered the attack nor Elisa's return. By the rule above, episode 19 is left out: stage 1 is
+  5 scripts of episode 20.
+- Stage 1 uses the sandbox's `GEMINI_API_KEY`, because the eval's own key is not on this machine.
+
 ## Versions compared
 
 | Arm | Prompts 01 and 02 get |

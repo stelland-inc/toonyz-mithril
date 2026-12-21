@@ -67,6 +67,14 @@ def test_freeze_refuses_a_project_that_is_not_the_20_episodes():
             trial.make_input("p", TEXTS, **{**ok, **change})
 
 
+def test_freeze_cuts_the_header_above_the_story():
+    header = "### FILE: x ###\n\n제목: 폐하!\n줄거리: 배후는 황제다.\n\n#020\n\n"
+    assert trial.without_header(header + "본문\n", 20) == "본문\n"
+    assert trial.without_header("본문\n", 19) == "본문\n"
+    with pytest.raises(SystemExit, match="more than one"):
+        trial.without_header("#020\n가\n#020\n나", 20)
+
+
 def test_the_glossary_check_lists_only_rows_with_a_secret():
     assert [row["id"] for row in trial.secret_rows(GLOSSARY)] == ["C_ELISA"]
 

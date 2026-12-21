@@ -131,6 +131,15 @@ def same_episode(part: str, clean: str) -> bool:
     return bool(lines) and len(lines & {line.strip() for line in part.splitlines()}) / len(lines) >= SAME_LINES
 
 
+def without_header(part: str, number: int) -> str:
+    """The converted part from its ``#NNN`` line on. The project was made from files that still had the title, author and
+    synopsis above that line. A part without the line is returned as it is."""
+    pieces = re.split(rf"^#{number:03d}[ \t]*$", part, flags=re.M)
+    if len(pieces) > 2:
+        raise SystemExit(f"part {number} has more than one #{number:03d} line")
+    return pieces[-1].strip() + "\n"
+
+
 def make_input(
     project: str, clean: list[str], *, parts: list[str], glossary: list[Any], settings_run: dict[str, Any], genre: str | None
 ) -> dict[str, Any]:
@@ -140,6 +149,7 @@ def make_input(
     wrong = [n for n, (part, text) in enumerate(zip(parts, clean, strict=True), 1) if not same_episode(part, text)]
     if wrong:
         raise SystemExit(f"these parts are not the episode of the same number: {wrong}")
+    parts = [without_header(part, n) for n, part in enumerate(parts, 1)]
     if any("줄거리:" in part for part in parts):
         raise SystemExit("a synopsis is in the project's text")
     if not glossary:
