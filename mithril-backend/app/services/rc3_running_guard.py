@@ -42,6 +42,8 @@ TARGET_FIELDS: dict[str, tuple[str, ...]] = {
     "rc3_music": ("rc3_plan_id",),
     # Step 3 character and item sheets (and the older prop designer): one drawing of a sheet at a time.
     "prop_design_sheet": ("prop_id",),
+    # Step 3 place sheets (#1161): one drawing of a place at a time.
+    "background": ("bg_id", "bg_angle"),
 }
 
 Finder = Callable[[str, str], Awaitable[list[dict[str, Any]]]]
