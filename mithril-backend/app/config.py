@@ -1845,6 +1845,13 @@ class Settings(BaseSettings):
     # taken from, and every place where the Direction's words and staging differ. Shadow only: nothing reads it, no model call,
     # never fails or holds a Direction or its approval. Off: nothing is built or stored.
     rc4_shot_record_enabled: bool = False
+    # Shot record v2 (app/core/rc4_shot_record_v2.py, app/services/rc4_shot_record_v2.py): the shot as the keyframe and clip
+    # workers resolve it (a person's storyboard edits, the agreement, the camera stands, the first frame's cast, hidden faces,
+    # the place plan's camera), in start / during / end phases, with each value's source and every remaining difference
+    # classified. Kept apart from version 1 (``directions/{d}/shotRecords/{storyboard}``), refreshed after a Direction, its
+    # approval, a storyboard and a card edit, and marked stale when any input changed. Shadow only: nothing reads it, no
+    # prompt changes, no model call, never fails or holds anything. Off: nothing is read, built or stored.
+    rc4_shot_record_v2_enabled: bool = False
     # Part 2 (app/core/rc4_clip_joins.py): a shot that plays on at the same place and time goes on from the one before,
     # whatever the scene number: 06 and (with part 1) the clip are told what has just ended, and after the render the two
     # pictures at the cut are compared (people, hands, sides, door, things, light) by one Gemini 4 Neon call per clip,

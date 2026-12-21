@@ -54,6 +54,7 @@ from app.services import (
     rc3_places,
     rc4_shot_agreement,
     rc4_shot_record,
+    rc4_shot_record_v2,
 )
 from app.services.firestore import get_job_queue_service, get_rc3_run_service
 
@@ -314,6 +315,8 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
     # Prompt optimization Slice 1 (rc4_shot_record_enabled): the shadow shot record made again if the Direction changed since;
     # it never refuses or holds the approval.
     await rc4_shot_record.before_approval(service, request.project_id, request.run_id, request.direction_id, current, run)
+    # Shot record v2 (rc4_shot_record_v2_enabled): made again in the background; never holds the approval. Off: nothing.
+    rc4_shot_record_v2.refresh_later(service, request.project_id, request.run_id, request.direction_id, reason="approval")
     # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
     fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:

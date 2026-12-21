@@ -56,6 +56,7 @@ from app.services import rc4_cast_context as rc4_cast_context_service
 from app.services import rc4_cast_gate as rc4_cast_gate_service
 from app.services import rc4_fact_gate as rc4_fact_gate_service
 from app.services import rc4_identity_records, rc4_render_pins, rc4_step3_staleness
+from app.services import rc4_shot_record_v2 as rc4_shot_record_v2_service
 from app.services.firestore import get_job_queue_service, get_rc3_run_service, live_asset_sources
 from app.workers.handlers.rc3_calls import (
     DIRECTION_CHANGED_MESSAGE,
@@ -547,6 +548,9 @@ async def process_rc3_storyboard(job_id: str) -> dict:
                 except Exception:
                     logger.warning(f"[RC3-STORYBOARD] {job_id} carry-over failed", exc_info=True)
 
+        # Shot record v2 (rc4_shot_record_v2_enabled): the storyboard's record, in the background. Off: nothing.
+        rc4_shot_record_v2_service.refresh_later(runs, project_id, run_id, direction_id, reason="storyboard",
+                                                 storyboard_id=job_id)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         return {
             "job_id": job_id,

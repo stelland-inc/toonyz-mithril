@@ -7078,6 +7078,19 @@ class Rc3RunService:
             batch.set(ref.document(str(scene_id)), doc)
         await batch.commit()
 
+    def _shot_record_v2_ref(self, project_id: str, run_id: str, direction_id: str, key: str) -> DocumentReference:
+        return self._direction_ref(project_id, run_id, direction_id).collection("shotRecords").document(key)
+
+    async def get_shot_record_v2(self, project_id: str, run_id: str, direction_id: str, key: str) -> dict | None:
+        """Prompt optimization v2 (``rc4_shot_record_v2_enabled``): the shadow shot record of one storyboard of the
+        Direction (``key``: its ID, ``_direction`` without one), ``directions/{d}/shotRecords/{key}``; None if none."""
+        snapshot = await self._shot_record_v2_ref(project_id, run_id, direction_id, key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def put_shot_record_v2(self, project_id: str, run_id: str, direction_id: str, key: str, record: dict) -> None:
+        """Replaces the shadow shot record of ``key``; nothing else of the Direction is written."""
+        await self._shot_record_v2_ref(project_id, run_id, direction_id, key).set(record)
+
     def _storyboard_ref(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
     ) -> DocumentReference:
