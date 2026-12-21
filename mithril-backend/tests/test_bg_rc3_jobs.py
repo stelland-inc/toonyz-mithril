@@ -264,8 +264,31 @@ async def test_an_rc3_job_sends_the_route_text_and_the_home_picture_to_whoever_d
     sent = worker.sent[0]
     assert worker.tasks == ["location_image"]
     assert sent.prompt == place_text(job.prompt, "text, watermark", ["Garden"], HOME, home_used=True)
-    assert sent.reference_images == [b"home-bytes"] and sent.reference_labels == ["Maple House"]
+    assert sent.reference_images == [b"home-bytes"] and sent.reference_bare
     assert worker.downloads == ["https://x/home.png"]
+
+
+@pytest.mark.asyncio
+async def test_the_provider_sends_the_route_text_and_the_home_picture_with_nothing_between(worker):
+    # R1 on the wire: the route sent the place text, then the picture, and nothing else. No reference header and no
+    # label line ("NAMED REFERENCE IMAGES", "PROP REFERENCE IMAGES") may come between them.
+    from app.providers.image.gemini import SENT_TEXT_SEPARATOR, sent_text
+    from app.providers.image.openai import layout
+
+    job = job_for(rc3(connected_places=["Garden"], home=HOME))
+    await run_job(job)
+    sent = worker.sent[0]
+    text = place_text(job.prompt, "text, watermark", ["Garden"], HOME, home_used=True)
+    assert layout(sent) == (f"{text} [input image 1]", [(b"home-bytes", "image/jpeg")])
+    assert sent_text(sent) == text and SENT_TEXT_SEPARATOR not in sent_text(sent)
+
+
+def test_a_request_without_bare_references_keeps_its_header():
+    from app.providers.image.base import ImageGenerateRequest
+    from app.providers.image.gemini import sent_text
+
+    request = ImageGenerateRequest(prompt="A hall.", reference_images=[b"x"])
+    assert "PROP REFERENCE IMAGES" in sent_text(request)
 
 
 @pytest.mark.asyncio
@@ -274,7 +297,7 @@ async def test_a_home_picture_that_cannot_be_fetched_is_drawn_without(worker):
     job = job_for(rc3(home=HOME))
     await run_job(job)
     sent = worker.sent[0]
-    assert sent.reference_images == [] and sent.reference_labels == []
+    assert sent.reference_images == []
     assert sent.prompt == place_text(job.prompt, "text, watermark", [], HOME, home_used=False)
     assert "attached picture" not in sent.prompt
 

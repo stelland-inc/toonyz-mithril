@@ -192,7 +192,12 @@ def build_parts(request: Any, full_prompt: str, part: Any, log: Any = logger) ->
     # identity-from-text rule — several characters sharing one mannequin came out as
     # look-alikes.
     has_reference_images = len(request.reference_images) > 0
-    if has_reference_images:
+    if has_reference_images and getattr(request, "reference_bare", False):
+        # #1161: the prompt says what the pictures are; they follow it with nothing in between.
+        log.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} bare reference(s)")
+        for img_bytes in request.reference_images:
+            parts.append(part.from_bytes(data=img_bytes, mime_type=_detect_mime_type(img_bytes)))
+    elif has_reference_images:
         log.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} prop reference(s)")
         use_roles = role_references(request)
         if use_roles:

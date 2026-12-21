@@ -270,15 +270,15 @@ async def _stage_generate(
     task = _draw_task(job)
     if rc3:
         # The page route's text (place_text.py): connected places, "Do not include", then the home line.
+        # The home picture follows the text bare, as the route sent it: the home line already names it.
         prompt = place_text(job.prompt, job.negatives, job.connected_places, job.home, home_used=bool(reference_images))
-        labels = [((job.home or {}).get("name") or "").strip() or "the home"] if reference_images else []
     else:
-        prompt, labels = job.prompt, []
+        prompt = job.prompt
     request = ImageGenerateRequest(
         prompt=prompt,
         style_prompt=None,  # No style prompt for backgrounds
         reference_images=reference_images,  # Master reference for style consistency
-        reference_labels=labels,
+        reference_bare=rc3,
         aspect_ratio=job.aspect_ratio,
         stage="bg_generation",
     )
