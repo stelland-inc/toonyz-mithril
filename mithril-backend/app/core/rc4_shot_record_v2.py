@@ -274,10 +274,11 @@ def _keyframe(inputs: Inputs, agreed: dict[str, Any], shot_id: str, shot: dict[s
             acting_doc, shot_id, {}, first_frame=r.first_frame, **({"face_hidden": no_expression} if no_expression else {}))
         if performance and r.story_in_clips:
             performance = rc4_approved_acting.as_approved(performance, acting_doc, shot_id, first=True)
-    spec = None
+    spec, unnamed = None, []
     if r.shot_spec:
         spec = rc3_shot_spec.build(doc, shot_id, face_hidden)
         if r.place_plan:
+            unnamed = [str(p.get("entityId")) for p in rc3_step4_words.unnamed_items(doc, shot_id, spec)]
             spec = rc3_step4_words.directed_spec(doc, shot_id, spec)
         spec = rc4_clip_story.without_later(rc4_unseen_face.turned_away(spec, unseen, faces_named), later)
     place = _place_record(inputs, frame)
@@ -293,7 +294,7 @@ def _keyframe(inputs: Inputs, agreed: dict[str, Any], shot_id: str, shot: dict[s
         said = wm.shot_inputs(doc, shot_id, None)
         half = bool(said) and any(o.get("ajarAngle") for o in wm.half_open(place, said).get("openings") or [])
     return {"doc": doc, "acting_doc": acting_doc, "frame": frame, "unseen": unseen, "later": later, "carry": carry,
-            "spec": spec, "place": place, "plan": plan, "face_hidden": face_hidden, "half": half,
+            "spec": spec, "unnamed": unnamed, "place": place, "plan": plan, "face_hidden": face_hidden, "half": half,
             "acting": rc3_frame_prompt._acting(performance) if performance else {}}
 
 
@@ -830,6 +831,8 @@ def _keyframe_view(key: dict[str, Any], perf: dict[str, Any], staged: dict[str, 
     return {
         "built": bool(key["spec"]), "spec": key["spec"], "framing": spec.get("framing"), "people": people, "faces": faces,
         "props": [{"item": p.get("entityId"), "heldBy": p.get("heldBy")} for p in spec.get("props") or []],
+        # Step 3 objects staging holds that the shot's words neither list nor name: left out (directed_spec)
+        "unnamedLeftOut": key.get("unnamed") or [],
         # The IDs, as the worker marks the frame (rc4_clip_story.drawn_without), and the names the request says.
         "notYet": {"people": [p.get("id") for p in key["later"].get("people") or []],
                    "items": [i.get("id") for i in key["later"].get("items") or []],

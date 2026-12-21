@@ -13,7 +13,7 @@ from app.core import rc3_state_v2
 from app.core import rc4_shot_record_compare as cmp
 from app.core import rc4_shot_record_v2 as v2
 from app.core.rc3_handoff_carry import AJAR_GLOSS
-from tests.test_rc4_shot_record import SAID, document, told
+from tests.test_rc4_shot_record import MINA, SAID, document, told
 
 ALL = v2.Readers(agree=True, place_plan=True, first_frame=True, story_in_clips=True, shot_spec=True, handoff=True,
                  consistency=True, performance=True, hidden_face_rules=True)
@@ -233,3 +233,24 @@ def test_a_dated_change_explains_only_the_kind_of_difference_it_makes():
     shot["requests"]["keyframe"]["camera"] = {"room": "hall", "x": 0, "y": 0, "z": 1, "yaw": 0}
     row = next(r for r in cmp.keyframe(shot, other_room) if r["fact"] == "camera.position")
     assert row["state"] == cmp.DIFFER and not row["explained"]  # another room is not 10dbed273's doing
+
+
+def test_an_object_the_words_do_not_name_explains_a_spec_drawn_before_it_was_left_out():
+    shot = copy.deepcopy(record()["shots"]["SH1"])
+    shot["requests"]["keyframe"]["unnamedLeftOut"] = ["phone"]
+    phone = {"entityId": "phone", "heldBy": MINA, "description": "Mina's phone"}
+
+    def props_row(drawn, extra=(phone,)):
+        frame = frame_of(shot, drawn=drawn)
+        frame["shotSpec"]["props"] = [*frame["shotSpec"].get("props", []), *extra]
+        found = cmp.keyframe(shot, frame)
+        return next(r for r in found if r["fact"] == "props"), next(r for r in found if r["fact"] == "shotSpec")
+
+    props, spec = props_row("2026-12-19T01:16:02Z")
+    assert props["class"] == spec["class"] == v2.TEMPORAL and props["explained"] and spec["explained"]
+    assert "54468d65e" in props["cause"]
+    props, spec = props_row("2026-12-20T00:00:00Z")  # drawn after: the object should have been left out
+    assert props["class"] == v2.TRUE_CONFLICT and not props["explained"] and not spec["explained"]
+    other = {"entityId": "cup", "heldBy": MINA, "description": "a cup"}
+    props, _ = props_row("2026-12-19T01:16:02Z", extra=(other,))  # not the object the words leave out
+    assert not props["explained"]

@@ -28,6 +28,8 @@ KEYFRAME, CLIP, VIDEO_TEXT = "keyframe", "clip", "06"
 TIMELINE = (
     ("2f7e6e965", "2026-12-19T02:01:26Z", "the request says each fact once and opens with a SHOT line", "size"),
     ("54468d65e", "2026-12-19T02:48:09Z", "the Direction's entry_state and composition are sent word for word", "words"),
+    ("54468d65e", "2026-12-19T02:48:09Z", "a Step 3 object the shot's words neither list nor name leaves the spec "
+     "(rc3_step4_words.directed_spec)", "unnamed"),
     ("8203226c4", "2026-12-19T11:57:42Z", "for written acting the stock face cues are not sent: the feeling is named",
      "expression"),
     ("b5008738c", "2026-12-19T20:31:52Z", "the spec says faceShown for a face that shows", "faces"),
@@ -160,6 +162,7 @@ _MADE_BY = {
     "words": lambda mine, sent: mine is True and sent is False,  # 54468d65e: the words were not quoted before it
     "expression": lambda mine, sent: "," in str(sent) and "," not in str(mine),  # 8203226c4: a list of stock face cues
     "faces": lambda mine, sent: True,  # checked by the caller: only faceShown differs
+    "unnamed": lambda mine, sent: True,  # checked by the caller: the difference is exactly the objects left unnamed
 }
 
 
@@ -211,15 +214,20 @@ def keyframe(record: dict[str, Any], frame: dict[str, Any] | None) -> list[dict[
             row = _row(shot, KEYFRAME, f"face.{who}", got, want, cls=v2.TRUE_CONFLICT)
             rows.append(row)
         record_props = sorted(str(p.get("item")) for p in view.get("props") or [])
-        rows.append(_row(shot, KEYFRAME, "props", record_props,
-                         sorted(str(p.get("entityId")) for p in spec.get("props") or [] if isinstance(p, dict)),
-                         cls=v2.TRUE_CONFLICT))
+        sent_props = sorted(str(p.get("entityId")) for p in spec.get("props") or [] if isinstance(p, dict))
+        # exactly the objects the words do not name, which the spec leaves out since 54468d65e
+        unnamed = bool(view.get("unnamedLeftOut")) and set(sent_props) - set(record_props) == set(view["unnamedLeftOut"]) \
+            and set(record_props) <= set(sent_props)
+        rows.append(_dated(shot, KEYFRAME, "props", record_props, sent_props, frame.get("drawnAt"),
+                           "unnamed" if unnamed else "-"))
         spec_keys = {k for c in sent.values() for k in c}
         record_spec = view.get("spec") or {}
         if record_spec and record_spec != spec:
             only = {k for c in _cast_of(record_spec).values() for k in c} - spec_keys
+            props_only = unnamed and {k: v for k, v in record_spec.items() if k != "props"} == \
+                {k: v for k, v in spec.items() if k != "props"}
             rows.append(_dated(shot, KEYFRAME, "shotSpec", "as built now", "as sent", frame.get("drawnAt"),
-                               "faces" if only == {"faceShown"} else "-"))
+                               "faces" if only == {"faceShown"} else "unnamed" if props_only else "-"))
         elif record_spec:
             rows.append(_row(shot, KEYFRAME, "shotSpec", "as built now", "as built now"))
     rows += _keyframe_text(shot, record, view, text, frame)
