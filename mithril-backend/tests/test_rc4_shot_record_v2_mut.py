@@ -984,3 +984,54 @@ def test_the_keyframe_view_keeps_a_close_up_s_subject_and_only_the_doors_cd109_c
     cd109 = {"doors": [{"door": "door", "position": "open", "moves": False}]}
     assert keyframe_view(carry=cd109)["doors"] == [{"door": "door", "position": "open"}]
     assert keyframe_view(carry={"partners": []})["doors"] == [] and keyframe_view()["doors"] == []
+
+
+# --- L272: the keyframe's PERFORMANCE block, CD-109's carry or staging's (owner review 2026-12-22) ---------------------------
+
+
+def facing_away(facing="the window"):
+    """Mina opens the shot facing ``facing`` while her performance looks at Jun: the case where CD-109 G's start-frame
+    block (``rc3_state_v2._start_gaze``) and ``sg.performance_for_shot`` say different things."""
+    from tests.rc4_e1_support import graph, scene_input, shot
+    from tests.test_rc4_shot_record import named
+    performances = [{"entity_id": MINA, "start_nuance": "fear.dread", "nuance": "fear.dread", "intensity": 2, "gaze": JUN},
+                    {"entity_id": JUN, "nuance": "smile.warm", "intensity": 2, "gaze": MINA}]
+    staged = [shot("SH1", [], in_frame=BOTH), shot("SH2", [], in_frame=BOTH)]
+    staged[0]["performances"] = performances
+    g = graph("S1", [{**named(MINA, "z_door", "Mina"), "facing": facing}, named(JUN, "ext_z_door", "Jun")], staged,
+              openings=[{"opening_id": "obj_door", "state": "closed"}])
+    walked = rc3_state_v2.evaluate_episode([scene_input(g, "S1", release="all", with_beats=False)])
+    shots = [told("SH1", entry="미나와 준호가 마주 서 있다.", composition="미디엄 샷.", assets=("BG:L_HALL",)),
+             told("SH2", entry="문이 닫혀 있다.", assets=("BG:L_HALL",))]
+    return {"direction": {"shots": shots}, "sceneGraphs": {"S1": rc3_state_v2.scene_record(g, walked["scenes"][0])},
+            "assets": [], "sceneGraphDigest": "d1", "directionDigest": "d1"}
+
+
+def test_with_cd109_the_keyframe_s_acting_is_the_start_frame_block_the_carry_holds_not_staging_s():
+    """The two sources differ: CD-109's block follows the first frame's facing, staging's keeps the performance's gaze.
+    The record must read the one the worker sends (``rc3_frame_generation``: the carry's, CD-109 on)."""
+    doc = facing_away()
+    carried = rc3_handoff_carry.facts_for_shot(doc, "SH1", first_frame=True, partners=True, consistency=True,
+                                               performance=True, face_hidden=set())["performance"]
+    staged = sg.performance_for_shot(doc, "SH1", {}, first_frame=True)
+    assert "looking at the window" in carried and "looking at Jun" in staged  # the sources really differ here
+    assert "looking at the window" in acting_of(build(doc))[MINA]
+    assert "looking at Jun" in acting_of(build(doc, on(consistency=False)))[MINA]
+
+
+def test_without_the_first_frame_reader_cd109_carries_no_block_and_staging_s_is_read():
+    """CD-109 carries a PERFORMANCE block only for a first frame (``rc3_state_v2`` handoff_facts: ``if first_frame else
+    None``), so with the keyframe fixes off the record falls back to staging's block, as the worker does."""
+    doc = facing_away()
+    assert rc3_handoff_carry.facts_for_shot(doc, "SH1", first_frame=False, partners=True, consistency=True,
+                                            performance=True, face_hidden=set())["performance"] is None
+    assert "looking at Jun" in acting_of(build(doc, on(first_frame=False)))[MINA]
+
+
+def test_without_cd109_the_carry_never_holds_a_performance_block():
+    """The invariant that makes reading the carry only under CD-109 (L272's test) safe: ``facts_for_shot`` adds the key
+    ``performance`` only when asked with ``consistency`` (``rc3_state_v2`` handoff_facts, the ``if consistency`` block)."""
+    doc = facing_away()
+    for first_frame in (True, False):
+        carry = rc3_handoff_carry.facts_for_shot(doc, "SH1", first_frame=first_frame, partners=True)
+        assert carry is not None and "performance" not in carry
