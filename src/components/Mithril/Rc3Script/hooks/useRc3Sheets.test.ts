@@ -20,6 +20,8 @@ const m = vi.hoisted(() => ({
   updateBackgroundReferenceData: vi.fn(),
   getIdConverter: vi.fn(),
   subscribe: vi.fn(),
+  subscribeBg: vi.fn(),
+  markBackgroundSheetDrawPending: vi.fn(),
   uploadBackgroundImage: vi.fn(),
   uploadPropReferenceImage: vi.fn(),
   recordPromptProvenance: vi.fn(),
@@ -55,7 +57,10 @@ const mithril = vi.hoisted(() => ({
 vi.mock('../../MithrilContext', () => ({
   useMithril: () => mithril.value,
 }));
-vi.mock('../../services/firestore/jobQueue', () => ({ subscribeToProjectPropDesignJobs: m.subscribe }));
+vi.mock('../../services/firestore/jobQueue', () => ({
+  subscribeToProjectPropDesignJobs: m.subscribe,
+  subscribeToProjectBgJobs: m.subscribeBg,
+}));
 // Step 3 M0: the server config as the page reads it; null (not loaded) unless a test sets it. With `real`, the real
 // hook runs instead (its own state, effect and page-wide cached request to `/api/rc3-config`, answered by `fetch`).
 const rc3Config = vi.hoisted(() => ({ value: null as Record<string, unknown> | null, real: false }));
@@ -85,6 +90,7 @@ vi.mock('../../services/firestore/bgSheet', () => ({
 vi.mock('../../services/firestore/rc3Sheets', () => ({
   applyPropSheetDraw: m.applyPropSheetDraw,
   applyBackgroundSheetDraw: m.applyBackgroundSheetDraw,
+  markBackgroundSheetDrawPending: m.markBackgroundSheetDrawPending,
   markPropSheetDrawPending: m.markPropSheetDrawPending,
   writeDescriptionEn: m.writeDescriptionEn,
   restorePropSheet: m.restorePropSheet,
@@ -158,6 +164,7 @@ const fail = (status: number, error: string) => ({ ok: false, status, json: asyn
 
 const fetchMock = vi.fn();
 let emitJobs: (jobs: JobQueueDocument[]) => void = () => {};
+let emitBgJobs: (jobs: JobQueueDocument[]) => void = () => {};
 
 /** A `prop_design_sheet` job doc for prop `p1`; completed with an image unless overridden. */
 const jobDoc = (extra: Partial<JobQueueDocument> = {}) =>
@@ -174,6 +181,23 @@ const jobDoc = (extra: Partial<JobQueueDocument> = {}) =>
   }) as JobQueueDocument;
 const completedAt = Date.parse('2026-11-04T10:02:00Z');
 
+/** A Step 3 place job (#1161) for place `b1`; completed with a picture unless overridden. */
+const bgJobDoc = (extra: Partial<JobQueueDocument> = {}) =>
+  ({
+    id: 'bj1',
+    type: 'background',
+    source: 'rc3',
+    bg_id: 'b1',
+    bg_angle: 'medium',
+    prompt: 'sent prompt',
+    provider_id: 'openai',
+    status: 'completed',
+    image_url: 'https://cdn/bg.webp',
+    created_at: '2026-11-04T10:00:00Z',
+    completed_at: '2026-11-04T10:02:00Z',
+    ...extra,
+  }) as JobQueueDocument;
+
 beforeEach(() => {
   vi.clearAllMocks();
   rc3Config.value = null;
@@ -187,6 +211,12 @@ beforeEach(() => {
   m.saveProp.mockResolvedValue('p1');
   m.saveBackground.mockResolvedValue('b1');
   emitJobs = () => {};
+  emitBgJobs = () => {};
+  m.subscribeBg.mockImplementation((_pid: string, cb: (jobs: JobQueueDocument[]) => void) => {
+    emitBgJobs = cb;
+    return () => {};
+  });
+  m.markBackgroundSheetDrawPending.mockResolvedValue(undefined);
   m.subscribe.mockImplementation((_pid: string, cb: (jobs: JobQueueDocument[]) => void) => {
     emitJobs = cb;
     return () => {};
@@ -199,9 +229,8 @@ beforeEach(() => {
   m.applyPropSheetDraw.mockImplementation(async (_pid: string, _propId: string, job: JobQueueDocument) =>
     written(job.image_url as string, submittedPrompt(job), Date.parse(job.completed_at as string))
   );
-  m.applyBackgroundSheetDraw.mockImplementation(
-    async (_pid: string, _bgId: string, draw: { imageRef: string; prompt: string; drawnAt: number }) =>
-      written(draw.imageRef, draw.prompt, draw.drawnAt)
+  m.applyBackgroundSheetDraw.mockImplementation(async (_pid: string, _bgId: string, job: JobQueueDocument) =>
+    written(job.image_url as string, submittedPrompt(job), Date.parse(job.completed_at as string))
   );
   m.markPropSheetDrawPending.mockResolvedValue(undefined);
 });
@@ -415,30 +444,120 @@ describe('useRc3Sheets', () => {
     expect(hook.result.current.defaultPrompt(hook.result.current.rows[0])).toContain('webtoon style');
   });
 
-  it('draws a background sheet and stores angle + reference', async () => {
-    m.getBackgrounds.mockResolvedValue([bg()]);
-    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+  it('draws a background sheet as a job, and lands the finished job once (#1161)', async () => {
+    m.getBackgrounds.mockResolvedValue([bg({ description: 'Small corner cafe.' })]);
+    fetchMock.mockResolvedValueOnce(ok({ jobId: 'bj1' }));
     const { result } = await mount();
     const row = result.current.rows.find((r) => r.kind === 'background')!;
     await act(() => result.current.draw(row));
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/generate_bg_sheet/generate-image');
-    // #1020 S8: an RC3 draw uploads under its own drawId key.
-    expect(m.uploadBackgroundImage).toHaveBeenCalledWith('proj1', 'b1', 'medium', 'BBB', undefined, expect.stringMatching(/^[A-Za-z0-9_-]{10}$/));
-    // #1020 S4: the medium angle and `referenceImageRef` land in one transaction (was two writes).
-    expect(m.applyBackgroundSheetDraw).toHaveBeenCalledWith('proj1', 'b1', {
-      imageRef: 'https://cdn/bg.webp',
-      prompt: expect.any(String),
-      description: 'Small corner cafe.',
-      drawnAt: expect.any(Number),
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/bg/orchestrator/submit');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      projectId: 'proj1',
+      bgId: 'b1',
+      bgAngle: 'medium',
       bgName: 'L_CAFE',
-      keepEdit: true,
+      aspectRatio: '16:9',
+      source: 'rc3',
+      task: 'location_image',
+      negatives: expect.stringContaining(','),
     });
+    // The page route never drew a place on the user's own key: the app's provider draws it, and the balance is checked.
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).not.toHaveProperty('apiKey');
+    // What the draw started from is kept for its history entry.
+    expect(m.markBackgroundSheetDrawPending).toHaveBeenCalledWith('proj1', 'b1', {
+      jobId: 'bj1',
+      description: 'Small corner cafe.',
+      prompt: expect.any(String),
+    });
+    // Nothing is uploaded or written by the page now, and the card keeps drawing until the job says otherwise.
+    expect(m.uploadBackgroundImage).not.toHaveBeenCalled();
+    expect(m.applyBackgroundSheetDraw).not.toHaveBeenCalled();
+    expect(result.current.states['background:L_CAFE']).toEqual({ status: 'generating' });
+
+    await act(async () => emitBgJobs([bgJobDoc({ status: 'running' as JobQueueDocument['status'] })]));
+    expect(result.current.states['background:L_CAFE']).toEqual({ status: 'generating' });
+    await act(async () => emitBgJobs([bgJobDoc()]));
+    await waitFor(() => expect(result.current.rows.find((r) => r.kind === 'background')!.imageRef).toBe('https://cdn/bg.webp'));
+    expect(m.applyBackgroundSheetDraw).toHaveBeenCalledWith(
+      'proj1',
+      'b1',
+      expect.objectContaining({ id: 'bj1', image_url: 'https://cdn/bg.webp' }),
+      expect.objectContaining({ description: 'Small corner cafe.', bgName: 'L_CAFE' })
+    );
+    expect(result.current.rows.find((r) => r.kind === 'background')!.sheetDrawnAt).toBe(completedAt);
+    expect(result.current.states['background:L_CAFE']).toEqual({ status: 'idle' });
+    // One provenance record, naming the model the job's provider used.
+    expect(m.recordPromptProvenance).toHaveBeenCalledTimes(1);
+    expect(m.recordPromptProvenance.mock.calls[0][1]).toMatchObject({ promptId: 'bg-generate-image-negative-v1', promptModel: 'gpt-image-2.6-sunburst', stage: 'bg-generate-image' });
+
+    // The same snapshot again (a reload, a second tab) writes nothing more.
+    await act(async () => emitBgJobs([bgJobDoc()]));
+    expect(m.applyBackgroundSheetDraw).toHaveBeenCalledTimes(1);
+    expect(m.recordPromptProvenance).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the home picture and the connected places for the worker to build the text (#1161)', async () => {
+    m.getBackgrounds.mockResolvedValue([bg({ imageRef: 'x' } as Partial<BackgroundDocument>)]);
+    fetchMock.mockResolvedValueOnce(ok({ jobId: 'bj1' }));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'background')!));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    // No home and nothing connected here: neither field travels.
+    expect(body).not.toHaveProperty('home');
+    expect(body).not.toHaveProperty('connectedPlaces');
+  });
+
+  it('a place whose pending record cannot be written is still drawn (#1161)', async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    m.markBackgroundSheetDrawPending.mockRejectedValueOnce(new Error('not-found'));
+    fetchMock.mockResolvedValueOnce(ok({ jobId: 'bj1' }));
+    const { result } = await mount();
+    await act(() => result.current.draw(result.current.rows.find((r) => r.kind === 'background')!));
+    expect(result.current.states['background:L_CAFE']).toEqual({ status: 'generating' });
+  });
+
+  it('a reload while a place draws shows drawing until its job ends (#1161)', async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    const { result } = await mount();
+    await act(async () => emitBgJobs([bgJobDoc({ status: 'processing' as JobQueueDocument['status'], image_url: undefined, completed_at: undefined })]));
+    expect(result.current.states['background:L_CAFE']).toEqual({ status: 'generating' });
+    await act(async () => emitBgJobs([bgJobDoc()]));
+    await waitFor(() => expect(result.current.states['background:L_CAFE']).toEqual({ status: 'idle' }));
+    expect(m.applyBackgroundSheetDraw).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed place job shows its error on the card and writes nothing (#1161)", async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    const { result } = await mount();
+    await act(async () =>
+      emitBgJobs([bgJobDoc({ status: 'failed', image_url: undefined, completed_at: undefined, error_message: 'provider said no' })])
+    );
+    expect(result.current.states['background:L_CAFE']).toEqual({ status: 'failed', error: 'provider said no' });
+    expect(m.applyBackgroundSheetDraw).not.toHaveBeenCalled();
+  });
+
+  it("jobs that are not Step 3's place drawings are left alone (#1161)", async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    const { result } = await mount();
+    await act(async () => emitBgJobs([bgJobDoc({ source: undefined })]));
+    expect(m.applyBackgroundSheetDraw).not.toHaveBeenCalled();
+    expect(result.current.states['background:L_CAFE']).toBeUndefined();
+  });
+
+  it('a job another tab already landed is not recorded again (#1161)', async () => {
+    m.getBackgrounds.mockResolvedValue([bg()]);
+    m.applyBackgroundSheetDraw.mockResolvedValueOnce(null);
+    const { result } = await mount();
+    await act(async () => emitBgJobs([bgJobDoc()]));
+    await waitFor(() => expect(m.applyBackgroundSheetDraw).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.states['background:L_CAFE']).toEqual({ status: 'idle' }));
+    expect(m.recordPromptProvenance).not.toHaveBeenCalled();
   });
 
   it('retries a person-exclusion 400 once with the person sentences stripped', async () => {
     m.getBackgrounds.mockResolvedValue([bg()]);
     const personal = { ...run, storyPack: { locations: [{ location_id: 'L_CAFE', facts: 'A man sits at the counter. Small cafe.' }] } } as unknown as Rc3Run;
-    fetchMock.mockResolvedValueOnce(fail(400, 'person')).mockResolvedValueOnce(ok({ imageBase64: 'CCC' }));
+    fetchMock.mockResolvedValueOnce(fail(400, 'person')).mockResolvedValueOnce(ok({ jobId: 'bj1' }));
     const hook = renderHook(() => useRc3Sheets('proj1', personal));
     await waitFor(() => expect(hook.result.current.rows).toHaveLength(2));
     const row = hook.result.current.rows.find((r) => r.kind === 'background')!;
@@ -446,7 +565,7 @@ describe('useRc3Sheets', () => {
     const calls = fetchMock.mock.calls.length;
     // Retry only happens when the guard recognises the text; either way the end state is consistent.
     expect([1, 2]).toContain(calls);
-    if (calls === 2) expect(m.uploadBackgroundImage).toHaveBeenCalled();
+    if (calls === 2) expect(m.markBackgroundSheetDrawPending).toHaveBeenCalled();
     else expect(hook.result.current.states['background:L_CAFE'].status).toBe('failed');
   });
 
@@ -1090,11 +1209,11 @@ describe('useRc3Sheets drawing (#1000)', () => {
       expect(hook.result.current.unsavedPrompt!(rowOf(hook, 'character'))).toEqual({ text: 'typed meanwhile', failed: true, refused: true });
     });
 
-    it('a background drawing that lands keeps an edit saved while it drew, on the row and in what it asks the write to keep', async () => {
+    it('a background drawing that lands keeps an edit saved while it drew, on the row', async () => {
       m.getBackgrounds.mockResolvedValue([bg({ description: 'A cafe.' })]);
       const hook = await mount();
-      const image = held();
-      fetchMock.mockImplementationOnce(() => image.promise);
+      const submit = held();
+      fetchMock.mockImplementationOnce(() => submit.promise);
       let drawing!: Promise<void>;
       await act(async () => {
         drawing = hook.result.current.draw(rowOf(hook, 'background'));
@@ -1102,10 +1221,11 @@ describe('useRc3Sheets drawing (#1000)', () => {
       });
       await act(async () => void (await hook.result.current.savePrompt(rowOf(hook, 'background'), 'my newer words')));
       await act(async () => {
-        image.resolve(ok({ imageBase64: 'AAA' }));
+        submit.resolve(ok({ jobId: 'bj1' }));
         await drawing;
       });
-      expect(m.applyBackgroundSheetDraw.mock.calls.at(-1)![2]).toMatchObject({ keepEdit: true });
+      await act(async () => emitBgJobs([bgJobDoc()]));
+      await waitFor(() => expect(m.applyBackgroundSheetDraw).toHaveBeenCalled());
       expect(rowOf(hook, 'background').prompt).toBe('my newer words');
     });
 
@@ -1456,12 +1576,12 @@ describe('useRc3Sheets drawing (#1000)', () => {
 
   it('stamps the medium angle after a background draw', async () => {
     m.getBackgrounds.mockResolvedValue([bg()]);
-    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+    fetchMock.mockResolvedValueOnce(ok({ jobId: 'bj1' }));
     const hook = await mount();
     await act(() => hook.result.current.draw(rowOf(hook, 'background')));
-    const stamp = m.applyBackgroundSheetDraw.mock.calls[0][2].drawnAt;
-    expect(stamp).toEqual(expect.any(Number));
-    expect(rowOf(hook, 'background').sheetDrawnAt).toBe(stamp);
+    await act(async () => emitBgJobs([bgJobDoc()]));
+    // The job's own `completed_at` is the stamp, so a replay is never newer than itself.
+    await waitFor(() => expect(rowOf(hook, 'background').sheetDrawnAt).toBe(completedAt));
   });
 
   it('waits for a prompt save in flight, then sends the saved prompt', async () => {
@@ -1496,11 +1616,11 @@ describe('useRc3Sheets drawing (#1000)', () => {
 
     it('sends an edited prompt as stored when it has no person', async () => {
       m.getBackgrounds.mockResolvedValue([editedBg('An empty rainy cafe.')]);
-      fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+      fetchMock.mockResolvedValueOnce(ok({ jobId: 'bj1' }));
       const hook = await mount();
       await act(() => hook.result.current.draw(rowOf(hook, 'background')));
       expect(bodyOf().prompt).toBe('An empty rainy cafe.');
-      expect(m.applyBackgroundSheetDraw.mock.calls[0][2].prompt).toBe('An empty rainy cafe.');
+      expect(m.markBackgroundSheetDrawPending.mock.calls[0][2]).toMatchObject({ prompt: 'An empty rainy cafe.' });
     });
 
     it('sends nothing for an edited prompt that mentions a person, and lists the sentences', async () => {
@@ -1525,14 +1645,15 @@ describe('useRc3Sheets drawing (#1000)', () => {
 
     it('retries a refused default prompt without the person sentence while the description keeps another', async () => {
       m.getBackgrounds.mockResolvedValue([bg({ description: 'A small cafe. A man sits at the counter.' })]);
-      fetchMock.mockResolvedValueOnce(fail(400, 'person')).mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
+      fetchMock.mockResolvedValueOnce(fail(400, 'person')).mockResolvedValueOnce(ok({ jobId: 'bj1' }));
       const hook = await mount();
       await act(() => hook.result.current.draw(rowOf(hook, 'background')));
       expect(fetchMock).toHaveBeenCalledTimes(2);
       const retried = JSON.parse(fetchMock.mock.calls[1][1].body).prompt as string;
       expect(retried).toContain('A small cafe.');
       expect(retried).not.toContain('A man sits');
-      expect(m.uploadBackgroundImage).toHaveBeenCalled();
+      // What was sent (the retry) is what the pending record holds.
+      expect(m.markBackgroundSheetDrawPending.mock.calls[0][2]).toMatchObject({ prompt: retried });
     });
 
     it('refuses, never sending the template alone, when every sentence of the description mentions a person', async () => {
@@ -1543,7 +1664,7 @@ describe('useRc3Sheets drawing (#1000)', () => {
       const hook = await mount();
       await act(() => hook.result.current.draw(rowOf(hook, 'background')));
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(m.uploadBackgroundImage).not.toHaveBeenCalled();
+      expect(m.markBackgroundSheetDrawPending).not.toHaveBeenCalled();
       const state = hook.result.current.states['background:L_CAFE'];
       expect(state.status).toBe('failed');
       expect(state.error).toContain('"man"');
@@ -1655,13 +1776,12 @@ describe('useRc3Sheets history (#1020)', () => {
 
   it('puts the background draw record and history on the row', async () => {
     m.getBackgrounds.mockResolvedValue([bg()]);
-    m.applyBackgroundSheetDraw.mockImplementationOnce(
-      async (_p: string, _b: string, draw: { imageRef: string; prompt: string; drawnAt: number }) =>
-        written(draw.imageRef, draw.prompt, draw.drawnAt, { history: [entry('https://cdn/bg-old.webp')] })
+    m.applyBackgroundSheetDraw.mockImplementationOnce(async (_p: string, _b: string, job: JobQueueDocument) =>
+      written(job.image_url as string, submittedPrompt(job), Date.parse(job.completed_at as string), { history: [entry('https://cdn/bg-old.webp')] })
     );
-    fetchMock.mockResolvedValueOnce(ok({ imageBase64: 'BBB' }));
     const hook = await mount();
-    await act(() => hook.result.current.draw(rowOf(hook, 'background')));
+    await act(async () => emitBgJobs([bgJobDoc()]));
+    await waitFor(() => expect(rowOf(hook, 'background').history.length).toBe(1));
     expect(rowOf(hook, 'background').history.map((e) => e.imageRef)).toEqual(['https://cdn/bg-old.webp']);
     expect(m.updateBackgroundAngleImage).not.toHaveBeenCalled();
     expect(m.updateBackgroundReferenceData).not.toHaveBeenCalled();

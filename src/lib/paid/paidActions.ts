@@ -160,7 +160,14 @@ const RULES: Rule[] = [
     estimate: () => PAID_ESTIMATE_USD.sheet,
     estimateMax: () => PAID_ESTIMATE_USD.sheet_max,
   },
-  { kind: 'sheet_draw', path: /^\/api\/bg\/orchestrator\/submit$/ },
+  // #1161: Step 3 draws a place as a job marked `source: "rc3"`: one picture, priced like the sheet. The other callers
+  // (Stage 6, the bg tool) send no `source` and keep no estimate (a batch makes many).
+  {
+    kind: 'sheet_draw',
+    path: /^\/api\/bg\/orchestrator\/submit$/,
+    estimate: (b) => (b.source === 'rc3' ? PAID_ESTIMATE_USD.sheet : null),
+    estimateMax: (b) => (b.source === 'rc3' ? PAID_ESTIMATE_USD.sheet_max : null),
+  },
   {
     kind: 'image_draw',
     path: /^\/api\/rc3-world\/orchestrator$/,
@@ -211,6 +218,7 @@ const TARGET_FIELDS = [
   'backgroundId',
   // Step 3 sheets: each card is its own item, so one sheet still starting never holds the Draw of another.
   'propId',
+  'bgId',
   'speakerId',
   'stageKey',
   'kind',

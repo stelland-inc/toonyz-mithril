@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchPaidRequest } from './paidActions';
+import { matchPaidRequest, PAID_ESTIMATE_USD } from './paidActions';
 
 const post = (path: string, body: Record<string, unknown> = { projectId: 'p1' }) =>
   matchPaidRequest(`http://localhost${path}`, 'POST', JSON.stringify(body))?.kind ?? null;
@@ -65,6 +65,12 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     expect(matchPaidRequest('/api/rc3-video-request/orchestrator/budget', 'PUT', JSON.stringify({ budgetUsd: 20 }))).toBeNull();
   });
 
+  it('prices a place drawn as a job like the sheet, and only for Step 3 (#1161)', () => {
+    const place = matchPaidRequest('/api/bg/orchestrator/submit', 'POST', JSON.stringify({ projectId: 'p', bgId: 'L1', source: 'rc3' }));
+    expect(place).toMatchObject({ kind: 'sheet_draw', estimateUsd: PAID_ESTIMATE_USD.sheet });
+    expect(matchPaidRequest('/api/bg/orchestrator/submit', 'POST', JSON.stringify({ projectId: 'p', bgId: 'L1' }))?.estimateUsd).toBeNull();
+  });
+
   it('gives each Step 3 sheet its own duplicate key', () => {
     const key = (path: string, body: Record<string, unknown>) => matchPaidRequest(path, 'POST', JSON.stringify(body))?.dedupeKey;
     const a = key('/api/prop-design/orchestrator/submit', { projectId: 'p', propId: 'A', prompt: 'x' });
@@ -72,6 +78,10 @@ describe('matchPaidRequest: every paid action the 7 steps can start waits for a 
     expect(a).toBeTruthy();
     expect(a).not.toBe(b);
     expect(a).toBe(key('/api/prop-design/orchestrator/submit', { projectId: 'p', propId: 'A', prompt: 'other words' }));
+    // #1161: a place drawn as a job is its own item too.
+    expect(key('/api/bg/orchestrator/submit', { projectId: 'p', bgId: 'L1', source: 'rc3' })).not.toBe(
+      key('/api/bg/orchestrator/submit', { projectId: 'p', bgId: 'L2', source: 'rc3' })
+    );
     expect(key('/api/generate_bg_sheet/generate-image', { projectId: 'p', backgroundId: 'L1', prompt: 'x' })).not.toBe(
       key('/api/generate_bg_sheet/generate-image', { projectId: 'p', backgroundId: 'L2', prompt: 'x' })
     );

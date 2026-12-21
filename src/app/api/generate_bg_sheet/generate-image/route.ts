@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertNoPersonAssoc, findPersonAssoc } from "@/lib/ai/personExclusion";
+import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
+import { placeText } from "@/lib/ai/placeLines";
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 import { recordImageCredit } from "@/lib/ai/recordCredit";
@@ -38,38 +39,6 @@ interface GenerateImageRequest {
   homeRelation?: "connected";
   /** 12-18: the names of the places this one opens onto (OpenAI only). */
   connectedPlaces?: string[];
-}
-
-/** 12-18: the line for an attached place that this one opens onto. */
-function nextDoorLine(name: string): string {
-  return (
-    `The attached picture is ${name}, a different place that the place to draw opens directly onto. Keep the two ` +
-    "consistent where they meet: the same doors and door frames, matching wall and floor finish, colours and light. " +
-    "Do not copy the attached picture's framing or what it shows; show the place described above."
-  );
-}
-
-/** 12-18: the places this one opens onto, by name; a name the person guard refuses is left out, never sent. */
-function connectedLine(names: unknown): string {
-  const said = (Array.isArray(names) ? names : [])
-    .filter((name): name is string => typeof name === "string" && !!name.trim() && !findPersonAssoc(name))
-    .map((name) => name.trim().slice(0, 80))
-    .slice(0, 8);
-  if (said.length === 0) return "";
-  return (
-    `\n\nThe place described above opens directly onto: ${said.join("; ")}. A door, doorway or passage in the picture ` +
-    "leads there. Show only the place described above, never a second room of its own."
-  );
-}
-
-/** 12-17: the line that asks for a part of a home drawn from the home's picture. */
-function homeLine(homeName: string): string {
-  return (
-    `The attached picture is ${homeName}. The place to draw is part of that same home: keep exactly the same ` +
-    "wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, " +
-    "as if the camera turned to look at this part of that home. Do not copy the attached picture's framing or what " +
-    "it shows; show the place described above."
-  );
 }
 
 const BASE_NEGATIVE_PROMPT = bgGenerateImageNegativeV1.render();
@@ -190,7 +159,6 @@ export async function POST(request: NextRequest) {
     // X-Mithril-Flow header). It has no negative prompt, so the same negatives are sent as a line the picture must
     // avoid. One attempt, no retry.
     if (request.headers.get(FLOW_HEADER) === TEXT_TO_VIDEO && resolveImageRoute(FLOW_TASK, MODEL_ID).provider === "openai") {
-      const text = `${prompt}${connectedLine(body.connectedPlaces)}\n\nDo not include any of these: ${negatives}`;
       let home: { base64: string; mimeType: string } | null = null;
       const homeName = typeof body.homeName === "string" && body.homeName.trim() ? body.homeName.trim() : "the home";
       if (typeof body.homeReferenceUrl === "string" && body.homeReferenceUrl) {
@@ -205,8 +173,8 @@ export async function POST(request: NextRequest) {
         params: {
           model: MODEL_ID,
           contents: home
-            ? { parts: [{ text: `${text}\n\n${body.homeRelation === "connected" ? nextDoorLine(homeName) : homeLine(homeName)}` }, { inlineData: { data: home.base64, mimeType: home.mimeType } }] }
-            : text,
+            ? { parts: [{ text: placeText({ prompt, negatives, connected_places: body.connectedPlaces, home: { name: homeName, relation: body.homeRelation }, home_used: true }) }, { inlineData: { data: home.base64, mimeType: home.mimeType } }] }
+            : placeText({ prompt, negatives, connected_places: body.connectedPlaces }),
           config: { imageConfig: { aspectRatio } },
         },
         meta: { stage: "bg-generate-image", routeKind: "direct", promptVersion: bgGenerateImageNegativeV1.version },

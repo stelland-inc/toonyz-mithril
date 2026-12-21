@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
-import { latestJobByProp, rc3GenreLabel, shouldApplyCompletion, sheetJobState, submittedPrompt } from './sheetJobs';
+import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, shouldApplyCompletion, sheetJobState, submittedPrompt } from './sheetJobs';
 
 const job = (extra: Partial<JobQueueDocument> = {}) =>
   ({ id: 'j1', prop_id: 'p1', status: 'completed', created_at: '2026-11-04T10:00:00Z', ...extra }) as JobQueueDocument;
@@ -18,6 +18,28 @@ describe('latestJobByProp', () => {
   it('ignores props that are not RC3 rows and jobs with no prop', () => {
     const jobs = [job({ id: 'x', prop_id: 'other' }), job({ id: 'y', prop_id: undefined })];
     expect(latestJobByProp(jobs, ['p1']).size).toBe(0);
+  });
+});
+
+describe('latestRc3PlaceJob (#1161)', () => {
+  const place = (extra: Partial<JobQueueDocument> = {}) =>
+    job({ type: 'background', prop_id: undefined, bg_id: 'b1', source: 'rc3', ...extra });
+
+  it('keeps the newest RC3 job per place', () => {
+    const jobs = [
+      place({ id: 'a', created_at: '2026-11-04T10:00:00Z', status: 'failed' }),
+      place({ id: 'b', created_at: '2026-11-04T10:05:00Z', status: 'generating' }),
+    ];
+    expect(latestRc3PlaceJob(jobs, ['b1']).get('b1')?.id).toBe('b');
+  });
+
+  it("ignores the project's other background jobs, other places and jobs with no place", () => {
+    const jobs = [
+      place({ id: 'stage6', source: undefined, created_at: '2026-11-04T11:00:00Z' }),
+      place({ id: 'other', bg_id: 'b2' }),
+      place({ id: 'none', bg_id: undefined }),
+    ];
+    expect(latestRc3PlaceJob(jobs, ['b1']).size).toBe(0);
   });
 });
 

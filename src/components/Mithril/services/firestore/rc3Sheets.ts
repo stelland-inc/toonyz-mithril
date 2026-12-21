@@ -209,27 +209,40 @@ export async function applyPropSheetDraw(
 }
 
 /**
- * S4: land an RC3 background draw. Rebuilds only the medium angle with the rules of
- * `updateBackgroundAngleImage` (the edit basis survives, the Korean source only when the prompt
- * is unchanged), sets `referenceImageRef` to the image as `updateBackgroundReferenceData` did,
- * keeps the outgoing image (S2) and records `sheetDraw`. Creates the doc when missing, as the
- * A writer does.
+ * #1161 D10: record what a place draw started from, right after submit returns the job id (as for a prop). `updateDoc`:
+ * a place deleted since submit fails here rather than coming back as a ghost doc. The caller logs the failure.
+ */
+export async function markBackgroundSheetDrawPending(
+  projectId: string,
+  bgId: string,
+  pending: { jobId: string; description: string; descriptionEn?: string; prompt: string }
+): Promise<void> {
+  const value: Rc3SheetDrawPending = {
+    jobId: pending.jobId,
+    description: pending.description,
+    ...(pending.descriptionEn && { descriptionEn: pending.descriptionEn }),
+    references: [],
+    prompt: pending.prompt,
+  };
+  await updateDoc(backgroundRef(projectId, bgId), { sheetDrawPending: value });
+}
+
+/**
+ * S4 / #1161 D12: land a completed RC3 place job. Re-checks `shouldApplyCompletion` on the fresh doc (against the
+ * medium angle's `sheetDrawnAt`), so a replay (reload, second tab) writes nothing and returns null. Otherwise rebuilds
+ * only the medium angle with the rules of `updateBackgroundAngleImage` (the edit basis survives, the Korean source only
+ * when the prompt is unchanged), sets `referenceImageRef` to the image as `updateBackgroundReferenceData` did, keeps the
+ * outgoing image (S2), stamps the job's own `completed_at`, records `sheetDraw` and clears `sheetDrawPending`. The
+ * pending record gives the description the draw started from; `fallback` (the row's text) is used when it is for
+ * another job. A prompt the PD edited (also while this drew) stays as they wrote it. Creates the doc when missing, as
+ * the A writer does.
  */
 export async function applyBackgroundSheetDraw(
   projectId: string,
   bgId: string,
-  draw: {
-    imageRef: string;
-    prompt: string;
-    description: string | null;
-    /** #1097 D12: the English copy the prompt used, or absent. */
-    descriptionEn?: string | null;
-    drawnAt: number;
-    bgName?: string;
-    /** S3-005 review R-6: a prompt the PD edited (also while this drew) stays as they wrote it. */
-    keepEdit?: boolean;
-  }
-): Promise<Rc3SheetWriteResult> {
+  job: JobQueueDocument,
+  fallback: { description: string | null; descriptionEn?: string | null; bgName?: string }
+): Promise<Rc3SheetWriteResult | null> {
   const ref = backgroundRef(projectId, bgId);
   return runTransaction(db, async (transaction) => {
     const snap = await transaction.get(ref);
@@ -237,25 +250,36 @@ export async function applyBackgroundSheetDraw(
     const data = exists ? (snap.data() as BackgroundDocument) : null;
 
     const previous = data ? mediumAngleOf(data) : undefined;
-    const medium: BackgroundAngleImage = { angle: RC3_BG_ANGLE, imageRef: draw.imageRef, prompt: draw.prompt };
+    const stamp = typeof previous?.sheetDrawnAt === 'number' ? previous.sheetDrawnAt : null;
+    if (!shouldApplyCompletion(job, { sheetDrawnAt: stamp })) return null;
+
+    const imageRef = job.image_url as string;
+    const drawnAt = Date.parse(job.completed_at as string);
+    const sent = submittedPrompt(job);
+    const started = drawFromPending(data?.sheetDrawPending, job.id, {
+      description: fallback.description,
+      descriptionEn: fallback.descriptionEn,
+      references: [],
+    });
+    const medium: BackgroundAngleImage = { angle: RC3_BG_ANGLE, imageRef, prompt: sent };
     if (previous?.promptBasis !== undefined) medium.promptBasis = previous.promptBasis;
-    if (previous?.promptSourceKo !== undefined && previous.prompt === draw.prompt) {
+    if (previous?.promptSourceKo !== undefined && previous.prompt === sent) {
       medium.promptSourceKo = previous.promptSourceKo;
     }
-    medium.sheetDrawnAt = draw.drawnAt;
+    medium.sheetDrawnAt = drawnAt;
 
     const sheetDraw: Rc3SheetDraw = {
-      imageRef: draw.imageRef,
-      prompt: text(draw.prompt) || null,
+      imageRef,
+      prompt: text(sent) || null,
       promptSourceKo: text(medium.promptSourceKo) || null,
       promptBasis: text(medium.promptBasis) || null,
-      drawnAt: draw.drawnAt,
+      drawnAt,
       references: [],
-      description: draw.description,
-      ...(draw.descriptionEn && { descriptionEn: draw.descriptionEn }),
+      description: started.description,
+      ...(started.descriptionEn && { descriptionEn: started.descriptionEn }),
     };
-    const sheetHistory = appendOutgoing('background', data, draw.imageRef);
-    const edit = draw.keepEdit && text(previous?.promptBasis) ? text(previous?.prompt) : '';
+    const sheetHistory = appendOutgoing('background', data, imageRef);
+    const edit = text(previous?.promptBasis) ? text(previous?.prompt) : '';
     if (edit && previous) {
       // The record above says what was drawn; the angle keeps the PD's own words, with their Korean.
       medium.prompt = previous.prompt;
@@ -264,18 +288,19 @@ export async function applyBackgroundSheetDraw(
 
     const docData: Record<string, unknown> = {
       angles: replaceAngle(data?.angles, medium),
-      referenceImageRef: draw.imageRef,
+      referenceImageRef: imageRef,
       // #1097 D12: a merge write, so a picture with no English copy removes the replaced picture's.
       sheetDraw: sheetDrawForMerge(replacingDraw(sheetDraw, data?.sheetDraw)),
       sheetHistory,
+      sheetDrawPending: null,
     };
     // Same placeholders as bgSheet.ts `identityPatch`: only when this write creates the doc.
-    if (draw.bgName) docData.name = draw.bgName;
+    if (fallback.bgName) docData.name = fallback.bgName;
     else if (!exists) docData.name = `Background ${bgId}`;
     if (!exists) docData.description = '';
 
     transaction.set(ref, docData, { merge: true });
-    const written = result(sheetDraw, draw.drawnAt, sheetHistory);
+    const written = result(sheetDraw, drawnAt, sheetHistory);
     return edit ? { ...written, prompt: edit, promptSourceKo: text(medium.promptSourceKo) || null } : written;
   });
 }
