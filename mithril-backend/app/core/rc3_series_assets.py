@@ -58,36 +58,78 @@ def offers(
     position = projects.index(project_id) if project_id in projects else len(projects)
     others = [p for p in reversed(projects[:position])] + projects[position + 1:]
     sheets = {p: sheet_index(sheets_by_project.get(p) or {}) for p in others}
-    out, shared, with_sheet = [], 0, 0
+    ages = index.get("ages")
+    out, references, shared, with_sheet = [], [], 0, 0
     for entity_id, key in sorted(own.items()):
         kind = kind_of(entity_id)
         if not kind:
             continue
         found = None
+        other_age = None
         recurring = False
         for other in others:
             ids = [i for i, k in (keys.get(other) or {}).items() if k == key]
             if not ids:
                 continue
             recurring = True
-            match = next((sheets[other][i] for i in ids if i in sheets[other] and sheets[other][i]["kind"] == kind), None)
+            match = _match(kind, entity_id, ids, sheets[other], ages, project_id, other)
             if match:
                 found = (other, ids, match)
                 break
+            if kind == CHARACTER and not other_age:
+                drawn = next((i for i in ids if i in sheets[other] and sheets[other][i]["kind"] == kind), None)
+                if drawn:
+                    other_age = (other, drawn, sheets[other][drawn])
         if recurring:
             shared += 1
             with_sheet += 1 if found else 0
-        if found and entity_id not in own_sheets:
+        if entity_id in own_sheets:
+            continue
+        if found:
             other, ids, match = found
-            out.append({
-                "entityId": entity_id, "entityKey": key, "kind": kind,
-                "fromProjectId": other, "fromEpisode": projects.index(other) + 1 if other in projects else None,
-                "fromIds": ids, "docId": match["docId"], "imageRef": match["imageRef"],
-                # A sheet pushed to the project's assets is the approved one (Prop Designer).
+            out.append(_entry(entity_id, key, kind, other, projects, ids, match))
+        elif other_age:
+            other, drawn, match = other_age
+            references.append({
+                "entityId": entity_id, "fromProjectId": other,
+                "fromEpisode": projects.index(other) + 1 if other in projects else None,
+                "fromId": drawn, "docId": match["docId"], "imageRef": match["imageRef"],
                 "approved": bool(match["doc"].get("pushedToAssets")),
             })
-    return {"offers": out, "join": {"ids": len([i for i in own if kind_of(i)]), "recurring": shared,
-                                    "recurringWithSheet": with_sheet}}
+    return {"offers": out, "references": references,
+            "join": {"ids": len([i for i in own if kind_of(i)]), "recurring": shared,
+                     "recurringWithSheet": with_sheet}}
+
+
+def _match(
+    kind: str, entity_id: str, ids: list[str], pool: dict[str, dict[str, Any]],
+    ages: dict[str, dict[str, str]] | None, project_id: str, other: str,
+) -> dict[str, Any] | None:
+    """The other episode's sheet for this ID: the same ID's, else (characters) a variant of the same known age.
+    Places and items keep the first drawn sheet of the identity. An index without ages (legacy) skips the age check."""
+    # Only when the other episode uses this ID for the same identity: an ID can name someone else there.
+    same = pool.get(entity_id) if entity_id in ids else None
+    if same and same["kind"] == kind:
+        return same
+    drawn = [pool[i] for i in ids if i in pool and pool[i]["kind"] == kind]
+    if kind != CHARACTER or ages is None:
+        return drawn[0] if drawn else None
+    age = (ages.get(project_id) or {}).get(entity_id)
+    if not age:
+        return None
+    theirs = ages.get(other) or {}
+    return next((pool[i] for i in ids if i in pool and pool[i]["kind"] == kind and theirs.get(i) == age), None)
+
+
+def _entry(entity_id: str, key: str, kind: str, other: str, projects: list[str], ids: list[str],
+           match: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "entityId": entity_id, "entityKey": key, "kind": kind,
+        "fromProjectId": other, "fromEpisode": projects.index(other) + 1 if other in projects else None,
+        "fromIds": ids, "docId": match["docId"], "imageRef": match["imageRef"],
+        # A sheet pushed to the project's assets is the approved one (Prop Designer).
+        "approved": bool(match["doc"].get("pushedToAssets")),
+    }
 
 
 def own_entry(sheets: dict[str, list[dict[str, Any]]], offer: dict[str, Any]) -> str | None:

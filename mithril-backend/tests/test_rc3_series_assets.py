@@ -315,3 +315,138 @@ def test_an_undrawn_entry_for_the_id_is_filled_in_place():
     own = {"characters": [{"id": "e1", "name": "C_NARIN_ADULT", "designSheetImageRef": ""}], "items": [], "places": []}
     assert rc3_series_assets.own_entry(own, offer) == "e1"
     assert rc3_series_assets.own_entry(own, {"entityId": "L_HOUSE", "kind": "place"}) is None
+
+
+# --- offers match the age (rc3 draw-all) ---------------------------------------------------
+
+AGED = {
+    "seriesId": "s1",
+    "projects": ["ep1", "ep2"],
+    "keys": {
+        "ep1": {"C_LEON_PAST_YOUNG": "C:레온", "C_LEON_PRESENT": "C:레온", "C_ELISA_PAST_ADULT": "C:엘리사",
+                "C_ELISA_PAST_YOUNG": "C:엘리사"},
+        "ep2": {"C_LEON_PRESENT": "C:레온", "C_ELISA_PRESENT": "C:엘리사", "C_ELISA_X": "C:엘리사"},
+    },
+    "ages": {
+        "ep1": {"C_LEON_PAST_YOUNG": "young_child", "C_LEON_PRESENT": "young_adult",
+                "C_ELISA_PAST_ADULT": "middle_aged", "C_ELISA_PAST_YOUNG": "young_adult"},
+        "ep2": {"C_LEON_PRESENT": "young_adult", "C_ELISA_PRESENT": "young_adult", "C_ELISA_X": "middle_aged"},
+    },
+}
+
+
+def aged_sheets(*drawn):
+    docs = [{"id": f"d-{i}", "name": i, "designSheetImageRef": f"s3://{i}"} for i in drawn]
+    return {"ep1": {"characters": docs, "items": [], "places": []}, "ep2": {"characters": [], "items": [], "places": []}}
+
+
+def test_the_same_id_is_offered_even_when_another_variant_comes_first():
+    found = rc3_series_assets.offers("ep2", AGED, aged_sheets("C_LEON_PAST_YOUNG", "C_LEON_PRESENT"))
+    assert [(o["entityId"], o["docId"]) for o in found["offers"]] == [("C_LEON_PRESENT", "d-C_LEON_PRESENT")]
+
+
+def test_a_variant_of_the_same_age_is_offered_when_the_same_id_is_not_drawn():
+    found = rc3_series_assets.offers("ep2", AGED, aged_sheets("C_ELISA_PAST_YOUNG"))
+    assert [(o["entityId"], o["docId"]) for o in found["offers"]] == [("C_ELISA_PRESENT", "d-C_ELISA_PAST_YOUNG")]
+    assert [r["entityId"] for r in found["references"]] == ["C_ELISA_X"]  # middle_aged: only a face reference
+
+
+def test_only_another_age_is_a_reference_not_an_offer():
+    found = rc3_series_assets.offers("ep2", AGED, aged_sheets("C_LEON_PAST_YOUNG", "C_ELISA_PAST_ADULT"))
+    assert [o["entityId"] for o in found["offers"]] == ["C_ELISA_X"]  # middle_aged matches middle_aged
+    assert [(r["entityId"], r["fromId"], r["docId"], r["fromEpisode"]) for r in found["references"]] == [
+        ("C_ELISA_PRESENT", "C_ELISA_PAST_ADULT", "d-C_ELISA_PAST_ADULT", 1),
+        ("C_LEON_PRESENT", "C_LEON_PAST_YOUNG", "d-C_LEON_PAST_YOUNG", 1),
+    ]
+
+
+def test_an_unknown_age_never_matches_by_age():
+    index = {**AGED, "ages": {"ep1": {"C_ELISA_PAST_YOUNG": "young_adult"}, "ep2": {}}}
+    found = rc3_series_assets.offers("ep2", index, aged_sheets("C_ELISA_PAST_YOUNG"))
+    assert found["offers"] == []
+    assert "C_ELISA_PRESENT" in [r["entityId"] for r in found["references"]]
+
+
+@pytest.mark.asyncio
+async def test_use_refuses_a_reference(monkeypatch):
+    class Runs(SeriesRuns):
+        async def entity_index(self, project_id):
+            return AGED
+
+        async def list_character_props(self, project_id):
+            return aged_sheets("C_LEON_PAST_YOUNG")[project_id]["characters"]
+
+        async def list_object_props(self, project_id):
+            return []
+
+        async def list_backgrounds(self, project_id):
+            return []
+
+    runs = Runs()
+    monkeypatch.setattr(series_service, "get_rc3_run_service", lambda: runs)
+    assert await series_service.use("ep2", "C_LEON_PRESENT", "ep1", "d-C_LEON_PAST_YOUNG", "uid") is None
+    assert runs.copies == []
+
+
+def test_the_same_id_naming_another_person_there_is_not_offered():
+    index = {
+        "projects": ["ep1", "ep2"],
+        "keys": {"ep1": {"C_MAID_PRESENT": "C:하녀B", "C_ANNA_PRESENT": "C:하녀A"}, "ep2": {"C_MAID_PRESENT": "C:하녀A"}},
+        "ages": {"ep1": {"C_MAID_PRESENT": "young_adult", "C_ANNA_PRESENT": "middle_aged"},
+                 "ep2": {"C_MAID_PRESENT": "middle_aged"}},
+    }
+    sheets = aged_sheets("C_MAID_PRESENT", "C_ANNA_PRESENT")
+    found = rc3_series_assets.offers("ep2", index, sheets)
+    assert [(o["entityId"], o["docId"]) for o in found["offers"]] == [("C_MAID_PRESENT", "d-C_ANNA_PRESENT")]
+
+
+def test_the_series_index_keeps_each_characters_known_age():
+    from app.core import story_entities
+
+    glossaries = {"ep1": [
+        {"type": "CHARACTER", "name": "레온", "variants": [
+            {"id": "C_LEON_PAST_CHILD", "ageCategory": "pre_teen"},
+            {"id": "C_LEON_PRESENT", "ageCategory": "young_child"},
+            {"id": "C_LEON_FUTURE", "ageCategory": "unknown"},
+        ]},
+        {"type": "LOCATION", "name": "2황비궁", "variants": [{"id": "L_PALACE", "ageCategory": "young_adult"}]},
+    ]}
+    ages = story_entities.series_index(glossaries)["ages"]
+    assert ages == {"ep1": {"C_LEON_PAST_CHILD": "pre_teen", "C_LEON_PRESENT": "young_child"}}
+
+
+@pytest.mark.asyncio
+async def test_a_character_with_a_reference_gets_no_master_sheet(monkeypatch):
+    from app.core import rc3_canon
+    from app.workers.handlers import rc3_voices
+
+    class Runs(SeriesRuns):
+        async def entity_index(self, project_id):
+            return {"seriesId": "s1", **AGED}
+
+        async def list_character_props(self, project_id):
+            return aged_sheets("C_LEON_PAST_YOUNG")[project_id]["characters"]
+
+        async def list_object_props(self, project_id):
+            return []
+
+        async def list_backgrounds(self, project_id):
+            return []
+
+    class Glossary:
+        async def get_data(self, project_id):
+            return {"glossary": []}
+
+    async def masters(series_id):
+        return [{"id": "m-leon", "name": "레온", "identitySheetRef": "https://cdn/leon.png"},
+                {"id": "m-elisa", "name": "엘리사", "identitySheetRef": "https://cdn/elisa.png"}]
+
+    monkeypatch.setattr(series_service, "get_rc3_run_service", lambda: Runs())
+    monkeypatch.setattr(firestore, "get_id_converter_service", lambda: Glossary())
+    monkeypatch.setattr(rc3_voices, "load_masters", masters)
+    monkeypatch.setattr(series_service.get_settings(), "rc3_series_canon_enabled", True)
+    monkeypatch.setattr(rc3_canon, "match_ids", lambda m, e: ["C_LEON_PRESENT"] if m["id"] == "m-leon" else ["C_ELISA_PRESENT"])
+    view, _ = await series_service.view("ep2")
+    assert [r["entityId"] for r in view["references"]] == ["C_LEON_PRESENT"]
+    # 레온 has an episode sheet at another age: no master. 엘리사 has none at all: the master is still offered.
+    assert [(o["entityId"], o.get("source")) for o in view["offers"]] == [("C_ELISA_PRESENT", "canon")]

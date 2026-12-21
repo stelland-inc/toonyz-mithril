@@ -31,14 +31,18 @@ async def view(project_id: str) -> tuple[dict[str, Any], dict[str, dict[str, lis
     sheets = dict(zip(projects, found, strict=True))
     current = {"seriesId": index.get("seriesId"), **rc3_series_assets.offers(project_id, index, sheets)}
     if get_settings().rc3_series_canon_enabled:
-        # Audit P3.2: a master's identity sheet for an ID no episode drew.
-        current["offers"] += await _canon_offers(project_id, index.get("seriesId"), sheets, current["offers"])
+        # Audit P3.2: a master's identity sheet for an ID no episode drew. An ID an episode drew at another age (a
+        # reference) gets none: the master's age is unknown, and the batch draws it from that episode's sheet.
+        current["offers"] += await _canon_offers(
+            project_id, index.get("seriesId"), sheets, current["offers"] + current["references"]
+        )
     return current, sheets
 
 
 async def _canon_offers(
     project_id: str, series_id: str | None, sheets: dict[str, Any], offered: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
+    """``offered``: the episode offers and references; their IDs get no master sheet."""
     from app.core import rc3_canon, rc3_script
     from app.services.firestore import get_id_converter_service
     from app.workers.handlers.rc3_voices import load_masters
