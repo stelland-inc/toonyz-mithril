@@ -475,3 +475,94 @@ async def test_each_failure_is_logged_as_its_own(monkeypatch, caplog):
     with caplog.at_level("WARNING", logger=service.__name__):
         await service.before_approval(Runs({}), "p", "r", "d2", plain("미디엄 샷."), {})
     assert "direction d2: the shot record could not be refreshed" in caplog.text and "RuntimeError" in caplog.text
+
+
+# --- mutation follow-up (core campaign on 7875324d6): the whole record of one shot, and each branch --------------------
+
+
+RICH_ACTING = [{"entity_id": MINA, "role": "speaker", "intent": "warn", "start_nuance": "tense", "end_nuance": "relieved",
+                "intensity": 2, "gaze": JUN, "reacts_to": None,
+                "line": {"addressee": JUN, "loudness": "quiet", "pace": "slow", "conceal": True}},
+               "not a performance",
+               {"entity_id": JUN, "role": "listener", "nuance": "calm", "line": "no"}]
+
+
+def rich():
+    doc = document([told("SH1", entry="미나와 준호가 마주 서 있다.", composition="미디엄 샷.", assets=("BG:L_HALL", MINA),
+                         primary_beat_ids=["B1", "B2"]), told("SH2", entry="문이 닫혀 있다.")], performances=RICH_ACTING)
+    doc["sceneGraphs"]["S1"]["graph"]["scene"]["look"] = {"time_of_day": "night", "light": "lamp"}
+    doc["reading"] = {"shots": ["x", {"shot_id": "SH2"},
+                                {"shot_id": "SH1", "take": {"path": "two_shot", "faces_seen": [MINA]}}]}
+    return doc
+
+
+CLOSED = [{"door": "door", "position": "closed", "held_by": None}]
+
+
+def test_the_whole_record_of_one_shot():
+    record = rec.build(rich(), SAID)
+    assert of(record) == {
+        "shot_id": "SH1", "scene_id": "S1", "beat_ids": ["B1", "B2"], "assets": ["BG:L_HALL", MINA],
+        "place": {"places": ["L_HALL"], "shown": ["ext_z_door", "z_door"], "roomless": False, "time": "night", "light": "lamp"},
+        "camera": {"size": "MS", "angle": "eye", "move": None, "toward": "C_HOST_PRESENT", "detail": False, "stand": None,
+                   "door": None, "door_side": None, "line": None},
+        "start": {"cast": [
+            {"who": MINA, "name": "Mina", "screen": "left", "depth": "mid", "where": "outside the door", "pose": "standing",
+             "facing": None, "holding": [], "face": "seen"},
+            {"who": JUN, "name": "Jun", "screen": "right", "depth": "mid", "where": "outside the front door",
+             "pose": "standing", "facing": None, "holding": [], "face": "seen"}],
+            "partly": [], "not_in_frame": [], "objects": [], "doors": CLOSED},
+        "action": [], "end": {"doors": CLOSED},
+        "acting": [{"who": MINA, "role": "speaker", "intent": "warn", "from": "tense", "to": "relieved", "strength": 2,
+                    "gaze": JUN, "reacts_to": None},
+                   {"who": JUN, "role": "listener", "intent": None, "from": None, "to": "calm", "strength": None,
+                    "gaze": None, "reacts_to": None}],
+        "lines": [{"speaker": MINA, "to": JUN, "loudness": "quiet", "pace": "slow", "conceal": True}],
+        "transition_in": "cut_in",
+        "take": {"path": "two_shot", "faces_seen": [MINA]},
+        "from": {"camera.size": rec.STAGING, "camera.angle": rec.STAGING, "camera.move": rec.STAGING,
+                 "camera.toward": rec.STAGING, "camera.detail": rec.STAGING, f"start.cast.{MINA}.screen": rec.STAGING,
+                 f"start.cast.{JUN}.screen": rec.STAGING, "start.doors": rec.WALK, "start.objects": rec.WALK,
+                 "action": rec.WALK, "end": rec.WALK, "acting": rec.STAGING, "lines": rec.STAGING,
+                 "place.places": rec.WORDS, "place.shown": rec.WALK, "place.look": rec.STAGING}}
+    assert of(record, "SH2")["take"] == {"path": None, "faces_seen": []}
+    assert of(rec.build(plain("미디엄 샷."), SAID))["take"] is None  # no reading
+    assert record["counts"] == {"shots": 2, "unbuilt": 0} and record["conflicts"] == []
+    assert record["digest"] == rec._digest(record["shots"]) and record["digest"] != rec.build(plain("미디엄 샷."), SAID)["digest"]
+
+
+def test_whoever_is_in_the_scene_but_out_of_frame_is_listed_with_where():
+    doc = document([told("SH1", entry="미나가 서 있다.", composition="미나."), told("SH2", entry="문.")], in_frame=BOTH[:1])
+    start = of(rec.build(doc, SAID, agree=False))["start"]
+    assert [c["who"] for c in start["cast"]] == [MINA]
+    assert start["not_in_frame"] == [{"who": JUN, "where": "outside the front door"}]
+
+
+@pytest.mark.parametrize("words,steps,name", [("하이 앵글로 내려다본다.", 1, "high angle"), ("로우 앵글 미디엄 샷.", -1, "low angle")])
+def test_an_angle_the_words_and_staging_both_send_is_named(words, steps, name):
+    record = rec.build(plain(words), SAID)
+    assert record["conflicts"] == [{"shotId": "SH1", "kind": "framing_angle", "outcome": rec.BOTH, "steps": steps,
+                                    "staging": "eye", "words": name}]
+    assert record["counts"] == {"shots": 2, "unbuilt": 0, rec.BOTH: 1}
+
+
+@pytest.mark.parametrize("walked,reason", [(None, rec.NO_SCENE), ({}, rec.NO_SCENE),
+                                           ({"unwalked": "loop", "sceneId": "S1"}, rec.UNWALKED)])
+def test_a_shot_the_walk_does_not_reach_is_unbuilt_and_the_next_still_built(monkeypatch, walked, reason):
+    real = rc3_handoff_carry.facts_for_shot
+    monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot",
+                        lambda doc, shot_id, **kw: walked if shot_id == "SH1" else real(doc, shot_id, **kw))
+    record = rec.build(plain("미디엄 샷."), SAID, agree=False)
+    assert record["order"] == ["SH2"]
+    assert record["unbuilt"] == [{"shotId": "SH1", "reason": reason, **({"detail": "loop"} if reason == rec.UNWALKED else {})}]
+
+
+def test_only_shots_with_an_id_count():
+    doc = plain("미디엄 샷.")
+    doc["direction"]["shots"] = [{"scene_id": "S1"}, *doc["direction"]["shots"]]
+    assert rec.build(doc, SAID)["order"] == ["SH1", "SH2"]
+
+
+def test_the_digest_follows_the_value():
+    assert rec._digest({"a": 1, "b": [1]}) == rec._digest({"b": [1], "a": 1}) != rec._digest({"a": 2, "b": [1]})
+    assert rec.graphs_digest(None) == rec.graphs_digest({}) == rec._digest({})
