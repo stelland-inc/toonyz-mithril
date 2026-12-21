@@ -16,6 +16,7 @@ import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
 import { useRc3ProjectConfig } from '@/lib/rc3/useRc3Config';
 import { useDrawAll } from '../hooks/useDrawAll';
+import { isOutsideScript } from '../utils/drawAll';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
 import { LookSuggestion } from '../components/LookSuggestion';
@@ -364,7 +365,11 @@ export default function Rc3SheetsStep() {
   }
 
   const unprepared = sheets.rows.filter((row) => !row.docId).length;
-  const drawn = sheets.rows.filter((row) => row.imageRef).length;
+  // The count is of what the script uses: an entry outside it is counted apart, never as missing (spec D7).
+  const scriptRows = sheets.rows.filter((row) => !isOutsideScript(row));
+  const outsideCount = sheets.rows.length - scriptRows.length;
+  const drawn = scriptRows.filter((row) => row.imageRef).length;
+  const drawnLabel = interpolate(t('rc3_sheets_drawn_count'), { drawn, total: scriptRows.length });
   // Library order: characters, backgrounds, items — the same order the rows are drawn in below.
   const ordered = GROUPS.flatMap(({ kind }) => sheets.rows.filter((row) => row.kind === kind));
   const kindsWithRows = GROUPS.filter(({ kind }) => ordered.some((row) => row.kind === kind));
@@ -543,12 +548,15 @@ export default function Rc3SheetsStep() {
               />
               <span className="inline-flex items-center gap-2.5 rounded-full border border-line bg-white/[0.04] py-1.5 pl-3 pr-3.5 text-xs font-medium tabular-nums text-ink-muted">
                 <ProgressBar
-                  value={sheets.rows.length > 0 ? drawn / sheets.rows.length : 0}
-                  label={interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
-                  tone={sheets.rows.length > 0 && drawn === sheets.rows.length ? 'completed' : 'brand'}
+                  value={scriptRows.length > 0 ? drawn / scriptRows.length : 0}
+                  label={drawnLabel}
+                  tone={scriptRows.length > 0 && drawn === scriptRows.length ? 'completed' : 'brand'}
                   className="w-14"
                 />
-                {interpolate(t('rc3_sheets_drawn_count'), { drawn, total: sheets.rows.length })}
+                <span data-testid="sheets-drawn-count">
+                  {drawnLabel}
+                  {outsideCount > 0 && ` · ${interpolate(t('rc3_sheets_drawn_outside'), { n: outsideCount })}`}
+                </span>
               </span>
               {waitingRows.length > 0 && (
                 // Owner, 2026-12-19: the storyboard waits for these; the button opens the next one.
@@ -950,6 +958,16 @@ export default function Rc3SheetsStep() {
                                 data-testid={`row-glossary-flag-${row.id}`}
                               >
                                 {t('rc3_sheets_not_in_glossary')}
+                              </span>
+                            )}
+                            {isOutsideScript(row) && (
+                              // Spec D7: Draw all and the drawn count leave it out; its own Draw still works.
+                              <span
+                                className="rounded-full border border-line px-2 py-0.5 text-xs font-bold text-ink-secondary"
+                                title={t('rc3_sheets_outside_script_hint')}
+                                data-testid={`row-outside-script-${row.id}`}
+                              >
+                                {t('rc3_sheets_outside_script')}
                               </span>
                             )}
                             {step3On && row.kind === 'character' && !card && !lookOf(row.description).stated && (

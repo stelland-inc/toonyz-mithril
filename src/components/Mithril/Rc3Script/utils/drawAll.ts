@@ -35,8 +35,8 @@ export interface DrawAllPlan<R extends Row = Row> {
 /** What the series gives an entry: its own sheet, a face reference, or nothing. */
 export type SeriesKind = 'reuse' | 'reference' | null;
 
-/** Left out of a batch: the script's scenes do not reach it (spec D7). */
-const isOutside = (row: Row): boolean => row.inScript === false || (row.kind === 'item' && row.reached === false);
+/** Left out of a batch, and marked on its card: the script's scenes do not reach it (spec D7). */
+export const isOutsideScript = (row: Pick<Row, 'kind' | 'inScript' | 'reached'>): boolean => row.inScript === false || (row.kind === 'item' && row.reached === false);
 
 /**
  * The character whose new picture this row must wait for. Null with the age switch on: the anchor is then the base's
@@ -71,8 +71,8 @@ function baseState(baseId: string, view: DrawAllView): 'ready' | 'drawing' | 'no
  */
 export function planDrawAll<R extends Row>(view: DrawAllView<R>, seriesKind: (row: R) => SeriesKind): DrawAllPlan<R> {
   const remaining = view.rows.filter((row) => row.docId && !row.imageRef && !view.drawing(keyOf(row)));
-  const outside = remaining.filter(isOutside);
-  const inside = remaining.filter((row) => !isOutside(row));
+  const outside = remaining.filter(isOutsideScript);
+  const inside = remaining.filter((row) => !isOutsideScript(row));
   const kinds = new Map(inside.map((row) => [keyOf(row), seriesKind(row)]));
   const reuse = inside.filter((row) => kinds.get(keyOf(row)) === 'reuse');
   const rest = inside.filter((row) => !reuse.includes(row));

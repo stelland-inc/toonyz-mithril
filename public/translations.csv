@@ -3375,6 +3375,9 @@ rc3_sheets_characters,캐릭터,,Characters
 rc3_sheets_backgrounds,배경,,Places,,,,,,
 rc3_sheets_items,소품,,Props,,,,,,
 rc3_sheets_drawn_count,{drawn}/{total} 완성,,{drawn}/{total} drawn,,,,,,
+rc3_sheets_drawn_outside,대본 밖 {n}개,,{n} outside the script,,,,,,
+rc3_sheets_outside_script,이번 대본에 없음,,Not in this script,,,,,,
+rc3_sheets_outside_script_hint,"이번 대본의 어느 장면에도 나오지 않아 ‘남은 설정화 모두 그리기’와 완성 수에서 빠집니다. 필요하면 여기서 따로 그릴 수 있습니다.",,"No scene of this script uses it, so Draw all remaining and the drawn count leave it out. You can still draw it here.",,,,,,
 rc3_sheets_no_entry,준비 전,,Not prepared yet,,,,,,
 rc3_sheets_drawn,완성,,Drawn,,,,,,
 rc3_sheets_not_drawn,아직 안 그림,,Not drawn yet

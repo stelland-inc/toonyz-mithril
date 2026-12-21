@@ -548,7 +548,10 @@ describe('RC3 stepper steps', () => {
     expect(screen.getByText('Mina')).toBeTruthy();
     expect(screen.getByText('Cafe')).toBeTruthy();
     expect(screen.getAllByText(t('rc3_sheets_no_entry'))).toHaveLength(2);
-    expect(screen.getByText(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 }))).toBeTruthy();
+    // I_CAKE is a glossary item no beat tags: counted apart, not as missing (#1182, spec D7).
+    expect(screen.getByTestId('sheets-drawn-count').textContent).toBe(
+      `${interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 3 })} · ${interpolate(t('rc3_sheets_drawn_outside'), { n: 1 })}`
+    );
     const draws = screen.getAllByText(t('rc3_sheets_draw')).map((el) => el.closest('button') as HTMLButtonElement);
     expect(draws.map((b) => b.disabled)).toEqual([false, true, false, true]);
     // The tab and the guide's part both name it.
@@ -615,8 +618,9 @@ describe('RC3 stepper steps', () => {
 
     it('shows the count as drawn/total', () => {
       wrap(<Rc3SheetsStep />);
-      expect(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 4 })).toMatch(/^0\/4 /);
-      expect(screen.getByText(/^0\/4 /)).toBeTruthy();
+      // Of what the script uses: I_CAKE, which no beat tags, is counted apart (#1182).
+      expect(interpolate(t('rc3_sheets_drawn_count'), { drawn: 0, total: 3 })).toMatch(/^0\/3 /);
+      expect(screen.getByText(/^0\/3 /)).toBeTruthy();
     });
   });
 

@@ -215,6 +215,36 @@ describe.each(['ko', 'en'] as const)('Draw all on the sheets page (#1182, %s)', 
     expect(beside().textContent).toBe('');
   });
 
+  it('marks a card outside the script with a badge, and only that card (D7)', () => {
+    sandbox();
+    wrap(lang);
+    expect(screen.getByTestId('row-outside-script-C_WILLIAM').textContent).toBe(translate('rc3_sheets_outside_script', lang));
+    expect(screen.getByTestId('row-outside-script-C_WILLIAM').getAttribute('title')).toBe(translate('rc3_sheets_outside_script_hint', lang));
+    expect(screen.queryByTestId('row-outside-script-C_ELISA_PRESENT')).toBeNull();
+  });
+
+  it('counts only what the script uses as drawn, and the rest apart (D7)', () => {
+    sandbox();
+    wrap(lang);
+    const outside = (n: number) => ` · ${line('rc3_sheets_drawn_outside', { n })}`;
+    expect(screen.getByTestId('sheets-drawn-count').textContent).toBe(line('rc3_sheets_drawn_count', { drawn: 0, total: 3 }) + outside(1));
+    cleanup();
+
+    // Every entry the script uses is drawn: the count is complete, though the story-pack and idle entries are not.
+    page.rows = [
+      row('character', 'C_ELISA_PRESENT', 'Elisa', { imageRef: 'https://cdn/e.webp' }),
+      row('character', 'C_WILLIAM', 'William', { inScript: false }),
+      row('item', 'I_IDLE', 'Idle cup', { reached: false }),
+    ];
+    wrap(lang);
+    expect(screen.getByTestId('sheets-drawn-count').textContent).toBe(line('rc3_sheets_drawn_count', { drawn: 1, total: 1 }) + outside(2));
+    cleanup();
+
+    page.rows = [row('item', 'I_SWORD', 'Moon Sword', { imageRef: 'https://cdn/s.webp' })];
+    wrap(lang);
+    expect(screen.getByTestId('sheets-drawn-count').textContent).toBe(line('rc3_sheets_drawn_count', { drawn: 1, total: 1 }));
+  });
+
   it('starts nothing until confirmed, and cancel applies and draws nothing (R8)', async () => {
     sandbox();
     wrap(lang);
