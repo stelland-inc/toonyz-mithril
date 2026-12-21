@@ -36,7 +36,7 @@ def test_the_picker_chooses_by_canon_and_points():
 def test_existing_templates_are_unchanged():
     assert MUST_HAVE_RULE not in BASE.render() and MUST_HAVE_RULE not in CANON.render()
     assert MUST_HAVE_RULE not in ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT.render()
-    assert (BASE.version, CANON.version) == ("v10", "v6")
+    assert (BASE.version, CANON.version) == ("v11", "v7")
 
 
 def test_the_variants_are_registered_with_english_siblings():

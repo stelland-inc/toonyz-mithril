@@ -304,7 +304,7 @@ async def test_calls_recorded_with_s3_keys_for_01_and_02(env):
     ]
     assert all(c["status"] == "ok" for c in calls)
     # Merge #1057: story v8 (sandbox wording), script v7 (sandbox wording + RC3-02 purpose block).
-    assert [c["promptVersion"] for c in calls] == ["v9", "v10"]
+    assert [c["promptVersion"] for c in calls] == ["v10", "v11"]
     assert calls[0]["usage"] == {
         "inputTokens": 10,
         "outputTokens": 20,
@@ -338,7 +338,7 @@ async def test_gemini_gets_stripped_schema_in_json_schema_format(env):
     call = env.provider.calls[0]
     assert call["schema_format"] == "json_schema"
     assert "allOf" not in call["schema"]
-    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v9"}  # PD edit 2026-12-04
+    assert call["meta"] == {"stage": "rc3_story_understanding", "prompt_version": "v10"}  # PD edit 2026-12-04
     assert "temperature" not in call
 
 
