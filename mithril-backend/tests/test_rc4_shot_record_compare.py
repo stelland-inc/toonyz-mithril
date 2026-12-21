@@ -254,3 +254,6 @@ def test_an_object_the_words_do_not_name_explains_a_spec_drawn_before_it_was_lef
     other = {"entityId": "cup", "heldBy": MINA, "description": "a cup"}
     props, _ = props_row("2026-12-19T01:16:02Z", extra=(other,))  # not the object the words leave out
     assert not props["explained"]
+    shot["requests"]["keyframe"]["unnamedLeftOut"] = ["phone", "cap"]  # the cap also comes later: the old request had
+    props, _ = props_row("2026-12-19T01:16:02Z")  # already left it out, so only the phone is extra, and that is explained
+    assert props["class"] == v2.TEMPORAL and props["explained"]

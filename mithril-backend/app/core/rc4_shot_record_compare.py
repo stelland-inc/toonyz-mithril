@@ -215,9 +215,10 @@ def keyframe(record: dict[str, Any], frame: dict[str, Any] | None) -> list[dict[
             rows.append(row)
         record_props = sorted(str(p.get("item")) for p in view.get("props") or [])
         sent_props = sorted(str(p.get("entityId")) for p in spec.get("props") or [] if isinstance(p, dict))
-        # exactly the objects the words do not name, which the spec leaves out since 54468d65e
-        unnamed = bool(view.get("unnamedLeftOut")) and set(sent_props) - set(record_props) == set(view["unnamedLeftOut"]) \
-            and set(record_props) <= set(sent_props)
+        # only objects the words do not name, which the spec leaves out since 54468d65e (one that also comes later may
+        # already be gone from the old request)
+        extra = set(sent_props) - set(record_props)
+        unnamed = bool(extra) and extra <= set(view.get("unnamedLeftOut") or []) and set(record_props) <= set(sent_props)
         rows.append(_dated(shot, KEYFRAME, "props", record_props, sent_props, frame.get("drawnAt"),
                            "unnamed" if unnamed else "-"))
         spec_keys = {k for c in sent.values() for k in c}

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,8 +26,14 @@ from app.core import rc4_shot_record_v2 as core
 logger = logging.getLogger(__name__)
 
 NO_STORYBOARD = "_direction"
-_RUNNING: dict[tuple[Any, ...], asyncio.Task[Any]] = {}  # the refresh running for each record, kept until done
-_AGAIN: dict[tuple[Any, ...], str] = {}  # records asked for again while theirs ran: the reason of the latest ask
+# One refresh at a time per Direction (its records share the newest storyboard, which an ask without a storyboard
+# resolves to), kept until done; the asks that came in meanwhile, by storyboard (None: the newest), each with the
+# reason and settings of its latest ask.
+_RUNNING: dict[tuple[Any, ...], asyncio.Task[Any]] = {}
+_AGAIN: dict[tuple[Any, ...], dict[str | None, tuple[str, Any]]] = {}
+# One build at a time in the process, on its own thread: a place plan takes seconds a shot, and the shared default
+# executor and the event loop are never held by more than one record.
+_BUILDER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="shot-record-v2")
 
 
 def enabled(settings: Any = None) -> bool:
@@ -118,7 +125,9 @@ async def refresh(runs: Any, project_id: str, run_id: str, direction_id: str, *,
         stored = await runs.get_shot_record_v2(project_id, run_id, direction_id, key)
         if stored and stored.get("complete") and core.current(stored, core.sources_of(inputs)):
             return stored  # every input is as it was built from: nothing to plan again
-        record = await asyncio.to_thread(_build, inputs)  # CPU only; each thread runs in a copy of the context
+        # CPU only, one build at a time; it runs in a copy of the context, as asyncio.to_thread would
+        record = await asyncio.get_running_loop().run_in_executor(_BUILDER, contextvars.copy_context().run, _build,
+                                                                  inputs)
         if record is None:
             return None
         record = {**record, "reason": reason, "builtAt": datetime.now(UTC).isoformat(), "storyboardId": inputs.storyboard_id}
@@ -133,29 +142,38 @@ def refresh_later(runs: Any, project_id: str, run_id: str, direction_id: str, *,
                   storyboard_id: str | None = None, settings: Any = None) -> None:
     """``refresh`` without waiting for it, for a route that answers a person (a place plan takes seconds a shot). Off:
     nothing is started."""
-    settings = settings or get_settings()
-    if not enabled(settings):
-        return
-    key = (project_id, run_id, direction_id, storyboard_id)
-    if key in _RUNNING:  # one refresh at a time per record: the one running is followed by one more, with the newest
-        _AGAIN[key] = reason  # inputs, however many edits came in meanwhile (so an older build never lands last)
-        return
+    try:
+        settings = settings or get_settings()
+        if not enabled(settings):
+            return
+        key = (project_id, run_id, direction_id)
+        if key in _RUNNING:  # one refresh at a time per Direction: the one running is followed by one more for each
+            _AGAIN.setdefault(key, {})[storyboard_id] = (reason, settings)  # storyboard asked for meanwhile, with the
+            return  # newest inputs, however many edits came in (so an older build never lands last)
 
-    def start(why: str) -> None:
-        # A fresh context: the refresh reads nothing of the job or request that started it (its memo, its scope).
-        task = asyncio.get_running_loop().create_task(refresh(
-            runs, project_id, run_id, direction_id, reason=why, storyboard_id=storyboard_id, settings=settings),
-            context=contextvars.Context())
-        _RUNNING[key] = task
-        task.add_done_callback(done)
+        def start(board: str | None, why: str, chosen: Any) -> None:
+            # A fresh context: the refresh reads nothing of the job or request that started it (its memo, its scope).
+            task = asyncio.get_running_loop().create_task(refresh(
+                runs, project_id, run_id, direction_id, reason=why, storyboard_id=board, settings=chosen),
+                context=contextvars.Context())
+            _RUNNING[key] = task
+            task.add_done_callback(done)
 
-    def done(_task: asyncio.Task) -> None:
-        _RUNNING.pop(key, None)
-        again = _AGAIN.pop(key, None)
-        if again is not None:
-            start(again)
+        def done(task: asyncio.Task) -> None:
+            _RUNNING.pop(key, None)
+            waiting = _AGAIN.get(key) or {}
+            if task.cancelled() or not waiting:  # cancelled: the loop is closing, nothing more is started
+                _AGAIN.pop(key, None)
+                return
+            board = next(iter(waiting))
+            why, chosen = waiting.pop(board)
+            if not waiting:
+                _AGAIN.pop(key, None)
+            start(board, why, chosen)
 
-    start(reason)
+        start(storyboard_id, reason, settings)
+    except Exception:  # noqa: BLE001 - shadow: never fails what called it
+        logger.warning(f"[SHOT-RECORD-V2] {direction_id}: no refresh started ({reason})", exc_info=True)
 
 
 async def read(runs: Any, project_id: str, run_id: str, direction_id: str, storyboard_id: str | None = None,

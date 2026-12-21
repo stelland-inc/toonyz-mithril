@@ -208,6 +208,89 @@ def test_edits_while_a_refresh_runs_give_one_more_refresh_with_the_latest_reason
     assert seen == ["storyboard_edit", "storyboard_edit_2"] and not service._RUNNING and not service._AGAIN
 
 
+def test_asks_for_one_direction_run_one_at_a_time_and_each_storyboard_gets_its_latest():
+    seen, now = [], {"running": 0, "most": 0}
+
+    async def slow(*args, storyboard_id, reason, settings, **kwargs):
+        now["running"] += 1
+        now["most"] = max(now["most"], now["running"])
+        seen.append((storyboard_id, reason, settings.marker))
+        await asyncio.sleep(0.01)
+        now["running"] -= 1
+
+    async def go():
+        original = service.refresh
+        service.refresh = slow
+        try:  # an approval (no storyboard: the newest) and card edits on two storyboards, all while the first runs
+            for board_id, why, marker in (("B1", "storyboard_edit", 1), (None, "approval", 2), ("B2", "storyboard", 3),
+                                          ("B1", "storyboard_binding", 4)):
+                service.refresh_later(Store(two()), "p", "r", "d", reason=why, storyboard_id=board_id,
+                                      settings=SimpleNamespace(**vars(settings()), marker=marker))
+            while service._RUNNING:
+                await asyncio.gather(*list(service._RUNNING.values()))
+                await asyncio.sleep(0)
+        finally:
+            service.refresh = original
+
+    run(go())
+    assert now["most"] == 1 and not service._RUNNING and not service._AGAIN
+    assert seen == [("B1", "storyboard_edit", 1), (None, "approval", 2), ("B2", "storyboard", 3),
+                    ("B1", "storyboard_binding", 4)]  # in the order they waited, each with its own latest ask
+
+
+def test_a_cancelled_refresh_starts_nothing_more():
+    async def forever(*args, **kwargs):
+        await asyncio.sleep(10)
+
+    async def go():
+        original = service.refresh
+        service.refresh = forever
+        try:
+            service.refresh_later(Store(two()), "p", "r", "d", reason="direction", settings=settings())
+            service.refresh_later(Store(two()), "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings())
+            task = service._RUNNING[("p", "r", "d")]
+            task.cancel()  # the loop closing
+            await asyncio.gather(task, return_exceptions=True)
+            await asyncio.sleep(0)
+        finally:
+            service.refresh = original
+
+    run(go())
+    assert not service._RUNNING and not service._AGAIN
+
+
+def test_a_refresh_asked_where_it_cannot_start_is_logged_never_raised(caplog):
+    service.refresh_later(Store(two()), "p", "r", "d", reason="storyboard_edit", settings=settings())  # no running loop
+    assert not service._RUNNING and "no refresh started" in caplog.text
+
+
+def test_builds_run_one_at_a_time_on_their_own_thread(monkeypatch):
+    import threading
+    import time
+
+    original, names, now = service._build, set(), {"running": 0, "most": 0}
+    guard = threading.Lock()
+
+    def spy(inputs):
+        with guard:
+            now["running"] += 1
+            now["most"] = max(now["most"], now["running"])
+        names.add(threading.current_thread().name)
+        time.sleep(0.02)
+        with guard:
+            now["running"] -= 1
+        return original(inputs)
+
+    monkeypatch.setattr(service, "_build", spy)
+
+    async def go():
+        return await asyncio.gather(*(service.refresh(Store(two(), board()), "p", "r", f"d{i}", reason="storyboard",
+                                                      storyboard_id="B1", settings=settings()) for i in range(3)))
+
+    assert all(run(go()))
+    assert now["most"] == 1 and all(name.startswith("shot-record-v2") for name in names)
+
+
 def test_a_read_says_whether_the_record_is_still_current():
     store = Store(two(), board())
     run(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings()))

@@ -315,8 +315,6 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
     # Prompt optimization Slice 1 (rc4_shot_record_enabled): the shadow shot record made again if the Direction changed since;
     # it never refuses or holds the approval.
     await rc4_shot_record.before_approval(service, request.project_id, request.run_id, request.direction_id, current, run)
-    # Shot record v2 (rc4_shot_record_v2_enabled): made again in the background; never holds the approval. Off: nothing.
-    rc4_shot_record_v2.refresh_later(service, request.project_id, request.run_id, request.direction_id, reason="approval")
     # Slice 3 (rc4_fact_gate_enabled): then the Direction checked against the approved facts, fresh.
     fact_check = await _fact_check_for_approval(service, request.project_id, request.run_id, current)
     try:
@@ -333,6 +331,9 @@ async def approve_rc3_direction(request: Rc3DirectionApprovalRequest, user: Auth
             await _store_fact_check(service, request, current, fact_check)
         raise _refused(refused) from refused
     logger.info(f"[RC3-APPROVAL] direction {request.direction_id} approved by {user.uid}")
+    # Shot record v2 (rc4_shot_record_v2_enabled): made again in the background once the approval is written, so a
+    # refused approval starts nothing; never holds the answer. Off: nothing.
+    rc4_shot_record_v2.refresh_later(service, request.project_id, request.run_id, request.direction_id, reason="approval")
     return {"approval": _json(approval)}
 
 
