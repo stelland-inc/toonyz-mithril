@@ -203,6 +203,20 @@ describe('buildRc3SheetRows items', () => {
     sourceItemRefs: { P1: ['I_SWORD'] },
   };
 
+  it('reads when a series sheet was reused onto an entry, and adds nothing to one never reused (#1182)', () => {
+    const rows = buildRc3SheetRows({
+      script, storyPack, glossary,
+      props: [
+        prop({ id: 'p1', name: 'C_MINA', designSheetImageRef: 'https://cdn/m.png', seriesSource: { at: '2026-12-21T10:05:00+00:00' } } as never),
+        prop({ id: 'p2', name: 'C_JUN', designSheetImageRef: 'https://cdn/j.png' }),
+      ],
+      backgrounds: [bg({ id: 'b1', matchedLocationId: 'L_CAFE', seriesSource: { at: 'not a date' } } as never)],
+    });
+    expect(rows.find((r) => r.id === 'C_MINA')!.seriesReusedAt).toBe(Date.parse('2026-12-21T10:05:00Z'));
+    expect('seriesReusedAt' in rows.find((r) => r.id === 'C_JUN')!).toBe(false);
+    expect('seriesReusedAt' in rows.find((r) => r.id === 'L_CAFE')!).toBe(false);
+  });
+
   it('a sheet linked to a renamed ID stands for it, and unused drawn sheets are offered on missing rows (batch 12)', () => {
     const drawnBg = (id: string, place: string, aliases?: string[]) =>
       bg({ id, matchedLocationId: place, rc3Aliases: aliases, angles: [{ imageRef: `https://cdn/${id}.png` }] as never });

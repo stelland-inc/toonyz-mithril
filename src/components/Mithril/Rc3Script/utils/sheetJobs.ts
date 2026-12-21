@@ -2,6 +2,7 @@ import { translate } from '@/lib/i18n';
 import { toWorkGenreId, WORK_GENRES } from '../../config/workGenres';
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
 import type { Rc3SheetState } from '../hooks/useRc3Sheets';
+import type { Rc3SheetRow } from './sheets';
 
 /**
  * Pure helpers for drawing RC3 character / item sheets through the Prop Designer job (#1001).
@@ -79,6 +80,29 @@ export function sheetJobState(job: JobQueueDocument): Rc3SheetState {
     default:
       return { status: 'generating' };
   }
+}
+
+/** When the card's picture landed: its own draw, or a series reuse after it. Null when nothing says. */
+export function pictureLandedAt(row: Pick<Rc3SheetRow, 'sheetDrawnAt' | 'seriesReusedAt'>): number | null {
+  const times = [row.sheetDrawnAt, row.seriesReusedAt].filter((t): t is number => typeof t === 'number');
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
+/**
+ * The card's state from its newest job (#1182). A failed job is shown only when it is newer than the picture on the
+ * card: a picture that landed after it (a series sheet reused, which starts no job) makes it old news. A failed job
+ * after the picture is marked `overPicture`: the picture shown is the earlier one.
+ */
+export function rowJobState(
+  job: JobQueueDocument,
+  row: Pick<Rc3SheetRow, 'imageRef' | 'sheetDrawnAt' | 'seriesReusedAt'>
+): Rc3SheetState {
+  const state = sheetJobState(job);
+  if (state.status !== 'failed' || !row.imageRef) return state;
+  const landed = pictureLandedAt(row);
+  const started = Date.parse(job.created_at ?? '');
+  if (landed !== null && !Number.isNaN(started) && landed > started) return { status: 'idle' };
+  return { ...state, overPicture: true };
 }
 
 /**

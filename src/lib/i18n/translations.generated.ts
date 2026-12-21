@@ -3376,6 +3376,8 @@ export const TRANSLATIONS = {
   rc3_sheets_empty: { ko: "이 대본에는 캐릭터, 장소, 소품이 없습니다.", en: "This script has no characters, places or props." },
   rc3_sheets_style_drift: { ko: "그림이 프로젝트 스타일과 맞지 않아 여러 번 다시 그렸지만 통과하지 못했습니다. ‘{action}’를 눌러 다시 시도하세요.", en: "The sheet did not match the project style after several tries. Press {action} to try again." },
   rc3_sheets_failed: { ko: "실패", en: "Failed" },
+  rc3_sheets_last_attempt_failed: { ko: "마지막 시도 실패", en: "Last attempt failed" },
+  rc3_sheets_earlier_picture_kept: { ko: "지금 보이는 그림은 이전 그림입니다.", en: "The picture shown is the earlier one." },
   rc3_sheets_edit: { ko: "설정 수정", en: "Edit details" },
   rc3_sheets_edit_close: { ko: "접기", en: "Close" },
   rc3_sheets_autosave: { ko: "칸을 벗어나면 자동으로 저장돼요.", en: "Each box saves when you click outside it." },

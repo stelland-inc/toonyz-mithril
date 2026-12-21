@@ -873,9 +873,11 @@ export default function Rc3SheetsStep() {
                   const problems = (
                     <>
                           {state?.status === 'failed' && (
-                            <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
-                              {t('rc3_sheets_failed')}:{' '}
+                            <div data-testid={`sheet-failed-${row.id}`} className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
+                              {/* #1182: a failure after the card's picture says the picture is the earlier one. */}
+                              {t(state.overPicture ? 'rc3_sheets_last_attempt_failed' : 'rc3_sheets_failed')}:{' '}
                               {state.styleDrift ? interpolate(t('rc3_sheets_style_drift'), { action: t(drawActionKey(row)) }) : jobFailureText(state.error, language)}
+                              {state.overPicture && ` ${t('rc3_sheets_earlier_picture_kept')}`}
                             </div>
                           )}
                           {state?.status === 'failed' && state.personSentences && state.personSentences.length > 0 && (

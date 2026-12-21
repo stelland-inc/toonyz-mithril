@@ -83,6 +83,11 @@ export interface Rc3SheetRow {
    */
   inScript?: boolean;
   /**
+   * When a series sheet was copied onto this entry (`seriesSource.at`, ms). A reuse keeps the source's `sheetDrawnAt`,
+   * so this is when its picture landed here. Absent = never reused.
+   */
+  seriesReusedAt?: number;
+  /**
    * #1013: false = the script uses this ID but the glossary has no entry. true when the glossary
    * is empty (nothing to compare). Badge checks `=== false`.
    */
@@ -194,6 +199,13 @@ function descriptionEnFields(
     : {};
 }
 
+/** `seriesSource.at` of a doc a series sheet was copied onto, in ms; nothing when absent or unreadable. */
+function seriesReusedAtOf(doc: unknown): { seriesReusedAt?: number } {
+  const source = (doc as { seriesSource?: { at?: unknown } } | undefined)?.seriesSource;
+  const at = typeof source?.at === 'string' ? Date.parse(source.at) : NaN;
+  return Number.isNaN(at) ? {} : { seriesReusedAt: at };
+}
+
 function propSheetFields(prop: PropDocument | undefined) {
   // S3-004b CP4.2: only when the PD chose Keep, so a row is otherwise exactly as before.
   const kept = text(prop?.rc3LookSuggestionKept);
@@ -208,6 +220,7 @@ function propSheetFields(prop: PropDocument | undefined) {
     promptBasis: text(prop?.designSheetPromptBasis) || null,
     referenceImageRefs: (prop?.referenceImageRefs ?? []).filter((u) => text(u) !== ''),
     sheetDrawnAt: typeof prop?.sheetDrawnAt === 'number' ? prop.sheetDrawnAt : null,
+    ...seriesReusedAtOf(prop),
     currentDraw: prop ? currentDrawOf('prop', prop) : null,
     history: prop ? historyList(prop) : [],
   };
@@ -459,6 +472,7 @@ export function buildRc3SheetRows(args: {
       promptBasis: text(medium?.promptBasis) || null,
       referenceImageRefs: [],
       sheetDrawnAt: typeof medium?.sheetDrawnAt === 'number' ? medium.sheetDrawnAt : null,
+      ...seriesReusedAtOf(background),
       currentDraw: background ? currentDrawOf('background', background) : null,
       history: background ? historyList(background) : [],
     });

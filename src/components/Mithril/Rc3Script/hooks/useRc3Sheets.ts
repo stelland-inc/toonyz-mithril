@@ -70,7 +70,7 @@ import {
 } from '../utils/sheetPrompt';
 import { buildRc3SheetRows, markCharactersOutsideScript, connectedPlacesOf, copyOutdated, homePlaceOf, promptBasisOf, promptDescription, type Rc3SheetRow } from '../utils/sheets';
 import { containsHangul } from '@/lib/promptTranslate';
-import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, shouldApplyCompletion, sheetJobState } from '../utils/sheetJobs';
+import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, rowJobState, shouldApplyCompletion } from '../utils/sheetJobs';
 import { FLOW_HEADER, TEXT_TO_VIDEO } from '@/lib/ai/openaiImage';
 import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 import { buildPromptProvenance } from '@/lib/ai/prompts/provenance';
@@ -119,6 +119,8 @@ export interface Rc3SheetState {
   error?: string;
   /** The job failed on `style_drift` (#1001): the step shows its own message. */
   styleDrift?: boolean;
+  /** #1182: the failed attempt came after the card's picture, which is still the earlier one. */
+  overPicture?: boolean;
   /** Background prompt sentences that mention a person (D11); the row offers "Remove and draw". */
   personSentences?: string[];
   /** Every sentence of the description mentions a person: the row asks for a new description, not "Remove and draw". */
@@ -1273,7 +1275,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       const job = latest.get(row.docId);
       if (!job) continue;
       const key = rowKey(row);
-      const seen = `${job.id}:${job.status}`;
+      // #1182: a failed job is judged against the picture on the card, so the key follows the state it gives.
+      const shown = job.status === 'completed' ? null : rowJobState(job, row);
+      const seen = `${job.id}:${job.status}:${shown?.status ?? ''}:${shown?.overPicture ? 'over' : ''}`;
       const changed = seenJobStateRef.current.get(key) !== seen;
       seenJobStateRef.current.set(key, seen);
 
@@ -1316,8 +1320,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
             setState(key, { status: 'failed', error: message(err, 'rc3_sheet_err_save_sheet') });
           }
         })();
-      } else if (changed) {
-        setState(key, sheetJobState(job));
+      } else if (changed && shown) {
+        setState(key, shown);
       }
     }
   }, [jobs, rows, loading, projectId, patchRow, setState, refresh]);
@@ -1345,7 +1349,9 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
       const job = latest.get(row.docId);
       if (!job) continue;
       const key = rowKey(row);
-      const seen = `${job.id}:${job.status}`;
+      // #1182: a failed job is judged against the picture on the card, so the key follows the state it gives.
+      const shown = job.status === 'completed' ? null : rowJobState(job, row);
+      const seen = `${job.id}:${job.status}:${shown?.status ?? ''}:${shown?.overPicture ? 'over' : ''}`;
       const changed = seenJobStateRef.current.get(key) !== seen;
       seenJobStateRef.current.set(key, seen);
 
@@ -1398,8 +1404,8 @@ export function useRc3Sheets(projectId: string | null, run: Rc3Run | null): UseR
             setState(key, { status: 'failed', error: message(err, 'rc3_sheet_err_save_sheet') });
           }
         })();
-      } else if (changed) {
-        setState(key, sheetJobState(job));
+      } else if (changed && shown) {
+        setState(key, shown);
       }
     }
   }, [bgJobs, rows, loading, projectId, patchRow, setState, refresh]);

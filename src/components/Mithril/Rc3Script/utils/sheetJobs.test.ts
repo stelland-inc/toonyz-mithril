@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { JobQueueDocument } from '../../services/firestore/jobQueue';
-import { latestJobByProp, latestRc3PlaceJob, rc3GenreLabel, shouldApplyCompletion, sheetJobState, submittedPrompt } from './sheetJobs';
+import { latestJobByProp, latestRc3PlaceJob, pictureLandedAt, rc3GenreLabel, rowJobState, shouldApplyCompletion, sheetJobState, submittedPrompt } from './sheetJobs';
 
 const job = (extra: Partial<JobQueueDocument> = {}) =>
   ({ id: 'j1', prop_id: 'p1', status: 'completed', created_at: '2026-11-04T10:00:00Z', ...extra }) as JobQueueDocument;
@@ -125,5 +125,46 @@ describe('rc3GenreLabel', () => {
     expect(rc3GenreLabel(undefined)).toBe('Modern');
     expect(rc3GenreLabel('')).toBe('Modern');
     expect(rc3GenreLabel('Fantasy')).toBe('Modern');
+  });
+});
+
+describe('rowJobState (#1182): a failed job is judged against the picture on the card', () => {
+  const failed = job({ status: 'failed', error_message: 'provider_quota', created_at: '2026-12-21T10:00:00Z' });
+  const at = (iso: string) => Date.parse(iso);
+  const card = (extra: { imageRef?: string | null; sheetDrawnAt?: number | null; seriesReusedAt?: number } = {}) =>
+    ({ imageRef: 'https://cdn/sheet.webp', sheetDrawnAt: null, ...extra });
+
+  it('shows the failure on a card with no picture, as before', () => {
+    expect(rowJobState(failed, card({ imageRef: null }))).toEqual({ status: 'failed', error: 'provider_quota' });
+  });
+
+  it('hides it once a series sheet was reused after it, though the copied draw time is older', () => {
+    const reused = card({ sheetDrawnAt: at('2026-12-01T00:00:00Z'), seriesReusedAt: at('2026-12-21T10:05:00Z') });
+    expect(rowJobState(failed, reused)).toEqual({ status: 'idle' });
+  });
+
+  it('hides it once a later draw landed', () => {
+    expect(rowJobState(failed, card({ sheetDrawnAt: at('2026-12-21T10:03:00Z') }))).toEqual({ status: 'idle' });
+  });
+
+  it('keeps a failed redraw over an earlier picture, marked as such', () => {
+    const earlier = card({ sheetDrawnAt: at('2026-12-20T09:00:00Z') });
+    expect(rowJobState(failed, earlier)).toEqual({ status: 'failed', error: 'provider_quota', overPicture: true });
+  });
+
+  it('keeps it, marked, when nothing says when the picture landed', () => {
+    expect(rowJobState(failed, card())).toMatchObject({ status: 'failed', overPicture: true });
+    expect(rowJobState(job({ status: 'failed', created_at: undefined }), card({ sheetDrawnAt: 1 }))).toMatchObject({ overPicture: true });
+  });
+
+  it('leaves every other state as sheetJobState gives it', () => {
+    expect(rowJobState(job({ status: 'generating' }), card())).toEqual({ status: 'generating' });
+    expect(rowJobState(job({ status: 'completed' }), card())).toEqual({ status: 'idle' });
+  });
+
+  it('pictureLandedAt takes the later of the draw and the reuse', () => {
+    expect(pictureLandedAt({ sheetDrawnAt: 5, seriesReusedAt: 9 })).toBe(9);
+    expect(pictureLandedAt({ sheetDrawnAt: 5 })).toBe(5);
+    expect(pictureLandedAt({ sheetDrawnAt: null })).toBeNull();
   });
 });

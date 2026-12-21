@@ -8,10 +8,14 @@ import type { Rc3SeriesSheetOffer, Rc3SeriesSheetReference } from '@/lib/rc3/rc3
 import { installFakeIntersectionObserver } from '../components/fakeIntersectionObserver';
 import type { Rc3SheetRow } from '../utils/sheets';
 
-/** #1182: the Draw all button, its confirmation and the line beside it (spec D11–D13, R12, R13, R15). */
+/**
+ * #1182: the Draw all button, its confirmation and the line beside it (spec D11–D13, R12, R13, R15); the outside badge
+ * and count; and the card's failure message over a picture.
+ */
 
 const page = vi.hoisted(() => ({
   rows: [] as unknown[],
+  states: {} as Record<string, unknown>,
   offers: {} as Record<string, unknown>,
   references: {} as Record<string, unknown>,
   draw: vi.fn(async () => {}),
@@ -48,7 +52,7 @@ vi.mock('../hooks/useRc3Sheets', () => ({
     loading: false,
     creating: false,
     error: null,
-    states: {},
+    states: page.states,
     styleText: 'western cartoon',
     draw: page.draw,
     refresh: async () => {},
@@ -131,6 +135,7 @@ beforeEach(() => {
   installFakeIntersectionObserver();
   window.localStorage.clear();
   page.rows = [];
+  page.states = {};
   page.offers = {};
   page.references = {};
   page.draw.mockClear();
@@ -253,5 +258,30 @@ describe.each(['ko', 'en'] as const)('Draw all on the sheets page (#1182, %s)', 
     fireEvent.click(screen.getByRole('button', { name: translate('cancel', lang) }));
     expect(page.apply).not.toHaveBeenCalled();
     expect(page.draw).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(['ko', 'en'] as const)('the card failure message (#1182, %s)', (lang) => {
+  const reason = (l: typeof lang) => translate('error_provider_quota', l);
+  const message = () => screen.getByTestId('sheet-failed-I_SWORD');
+
+  it('says Failed on a card with no picture, as before', () => {
+    page.rows = [row('item', 'I_SWORD', 'Moon Sword')];
+    page.states = { 'item:I_SWORD': { status: 'failed', error: 'provider_quota' } };
+    wrap(lang);
+    const text = message().textContent!;
+    expect(text.startsWith(`${translate('rc3_sheets_failed', lang)}: `)).toBe(true);
+    expect(text).toContain(reason(lang));
+    expect(text).not.toContain(translate('rc3_sheets_earlier_picture_kept', lang));
+  });
+
+  it('says the last attempt failed and the picture is the earlier one, after a picture', () => {
+    page.rows = [row('item', 'I_SWORD', 'Moon Sword', { imageRef: 'https://cdn/s.webp' })];
+    page.states = { 'item:I_SWORD': { status: 'failed', error: 'provider_quota', overPicture: true } };
+    wrap(lang);
+    const text = message().textContent!;
+    expect(text.startsWith(`${translate('rc3_sheets_last_attempt_failed', lang)}: `)).toBe(true);
+    expect(text).toContain(reason(lang));
+    expect(text.endsWith(` ${translate('rc3_sheets_earlier_picture_kept', lang)}`)).toBe(true);
   });
 });
