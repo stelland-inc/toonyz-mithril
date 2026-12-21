@@ -958,6 +958,11 @@ class JobQueueService:
             bg_angle=request.bg_angle,
             bg_name=request.bg_name,
             reference_urls=reference_urls,  # Master reference image for style consistency
+            source=request.source,
+            task=request.task,
+            negatives=request.negatives,
+            connected_places=request.connected_places,
+            home=request.home.model_dump() if request.home else None,
             max_retries=2,  # Fewer retries for backgrounds
             correlation_id=current_correlation_id(),
         )

@@ -1,0 +1,94 @@
+[
+  {
+    "name": "no extras",
+    "input": {
+      "prompt": "A quiet kitchen at dawn.",
+      "negatives": "photoreal, text, watermark"
+    },
+    "expected": "A quiet kitchen at dawn.\n\nDo not include any of these: photoreal, text, watermark"
+  },
+  {
+    "name": "connected only",
+    "input": {
+      "prompt": "A hallway.",
+      "negatives": "text",
+      "connected_places": [
+        "Kitchen",
+        "  Garden  "
+      ]
+    },
+    "expected": "A hallway.\n\nThe place described above opens directly onto: Kitchen; Garden. A door, doorway or passage in the picture leads there. Show only the place described above, never a second room of its own.\n\nDo not include any of these: text"
+  },
+  {
+    "name": "home",
+    "input": {
+      "prompt": "The bedroom.",
+      "negatives": "text",
+      "home": {
+        "name": "Maple House",
+        "relation": "home"
+      },
+      "home_used": true
+    },
+    "expected": "The bedroom.\n\nDo not include any of these: text\n\nThe attached picture is Maple House. The place to draw is part of that same home: keep exactly the same wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, as if the camera turned to look at this part of that home. Do not copy the attached picture's framing or what it shows; show the place described above."
+  },
+  {
+    "name": "next door",
+    "input": {
+      "prompt": "The porch.",
+      "negatives": "text",
+      "home": {
+        "name": "The Barn",
+        "relation": "connected"
+      },
+      "home_used": true
+    },
+    "expected": "The porch.\n\nDo not include any of these: text\n\nThe attached picture is The Barn, a different place that the place to draw opens directly onto. Keep the two consistent where they meet: the same doors and door frames, matching wall and floor finish, colours and light. Do not copy the attached picture's framing or what it shows; show the place described above."
+  },
+  {
+    "name": "home with no name",
+    "input": {
+      "prompt": "The attic.",
+      "negatives": "text",
+      "home": {
+        "name": "",
+        "relation": "home"
+      },
+      "home_used": true
+    },
+    "expected": "The attic.\n\nDo not include any of these: text\n\nThe attached picture is the home. The place to draw is part of that same home: keep exactly the same wall finish and wallpaper, floor, ceiling, doors and door frames, windows, kitchen fittings, colours and light, as if the camera turned to look at this part of that home. Do not copy the attached picture's framing or what it shows; show the place described above."
+  },
+  {
+    "name": "home picture not available",
+    "input": {
+      "prompt": "The attic.",
+      "negatives": "text",
+      "home": {
+        "name": "Maple House",
+        "relation": "home"
+      },
+      "home_used": false
+    },
+    "expected": "The attic.\n\nDo not include any of these: text"
+  },
+  {
+    "name": "refused connected name",
+    "input": {
+      "prompt": "A hall.",
+      "negatives": "text",
+      "connected_places": [
+        "Kitchen",
+        "The Man's Study"
+      ]
+    },
+    "expected": "A hall.\n\nThe place described above opens directly onto: Kitchen. A door, doorway or passage in the picture leads there. Show only the place described above, never a second room of its own.\n\nDo not include any of these: text"
+  },
+  {
+    "name": "style negative first",
+    "input": {
+      "prompt": "A cave.",
+      "negatives": "photorealistic, 3d render, text, watermark, people"
+    },
+    "expected": "A cave.\n\nDo not include any of these: photorealistic, 3d render, text, watermark, people"
+  }
+]

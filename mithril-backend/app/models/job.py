@@ -360,6 +360,12 @@ class JobDocument(BaseModel):
     bg_id: str | None = None  # Background ID
     bg_angle: str | None = None  # Angle: "Front View", "Worm View", etc.
     bg_name: str | None = None  # Background name for display
+    # RC3 place drawings (#1161); see BgJobSubmitRequest.
+    source: str | None = None
+    task: str | None = None
+    negatives: str | None = None
+    connected_places: list[str] = []
+    home: dict | None = None  # {"url", "name", "relation"}
 
     # Prop design sheet-specific fields (for type=PROP_DESIGN_SHEET)
     prop_id: str | None = None  # Prop ID
@@ -813,6 +819,14 @@ class ImageBatchSubmitResponse(BaseModel):
 # ============================================================================
 
 
+class BgHomeReference(BaseModel):
+    """The picture of the place an RC3 place is part of (``home``) or opens onto (``connected``)."""
+
+    url: str
+    name: str = ""
+    relation: Literal["home", "connected"] = "home"
+
+
 class BgJobSubmitRequest(BaseModel):
     """Request model for submitting a background angle generation job."""
 
@@ -824,6 +838,12 @@ class BgJobSubmitRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     reference_url: str | None = None  # Master reference image URL for style consistency
     api_key: str | None = None
+    # RC3 place drawings (#1161). All optional: without ``source`` a job is exactly what it was.
+    source: Literal["rc3"] | None = None  # "rc3": drawn like the page route did; the page applies the picture
+    task: Literal["location_image"] | None = None  # the model-routing task that draws it
+    negatives: str | None = None  # the "Do not include any of these" text (style + base negative)
+    connected_places: list[str] = []  # names of the places this one opens onto
+    home: BgHomeReference | None = None
 
 
 class BgJobStatusResponse(BaseModel):
