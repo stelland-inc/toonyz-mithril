@@ -5,16 +5,18 @@ stories only, offline and $0.
 
 from __future__ import annotations
 
+import datetime
 import json
 from types import SimpleNamespace
 
 import pytest
 
+from app.core import rc3_camera_side, rc3_handoff_carry, rc3_state_v2
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_state_v2
+from app.core import rc3_world_model as wm
 from app.core import rc4_shot_record as rec
 from app.services import rc4_shot_record as service
-from tests.rc4_e1_support import char, graph, scene_input, shot
+from tests.rc4_e1_support import char, ev, graph, scene_input, shot
 
 MINA, JUN = "C_MINA", "C_JUN"
 SAID = {MINA: "미나", JUN: "준호"}
@@ -36,12 +38,13 @@ def named(cid, zone, name):
     return {**char(cid, zone), "name": name}
 
 
-def document(shots, *, in_frame=BOTH, camera=None, door="closed", performances=None):
+def document(shots, *, in_frame=BOTH, camera=None, door="closed", performances=None, events=(), jun_present=True):
     """A Direction of one scene (two people, one door), stamped by the engine as a stored one is."""
-    staged = [shot("SH1", [], in_frame=in_frame, camera=camera), shot("SH2", [], in_frame=in_frame)]
+    staged = [shot("SH1", list(events), in_frame=in_frame, camera=camera), shot("SH2", [], in_frame=in_frame)]
     if performances is not None:
         staged[0]["performances"] = performances
-    g = graph("S1", [named(MINA, "z_door", "Mina"), named(JUN, "ext_z_door", "Jun")], staged,
+    jun = named(JUN, "ext_z_door", "Jun") if jun_present else {**named(JUN, None, "Jun"), "present": False}
+    g = graph("S1", [named(MINA, "z_door", "Mina"), jun], staged,
               openings=[{"opening_id": "obj_door", "state": door}])
     walked = rc3_state_v2.evaluate_episode([scene_input(g, "S1", release="all", with_beats=False)])
     return {"direction": {"shots": shots}, "sceneGraphs": {"S1": rc3_state_v2.scene_record(g, walked["scenes"][0])},
@@ -94,7 +97,8 @@ def test_without_the_agreement_the_record_is_the_scene_as_staged():
     record = rec.build(plain("화면 오른쪽에 미나가 서고, 왼쪽에 준호가 선다."), SAID, agree=False)
     assert {c["who"]: c["screen"] for c in of(record)["start"]["cast"]} == {MINA: "left", JUN: "right"}
     assert kinds(record, rec.FOLLOWED) == [] and kinds(record, rec.PERSON) == []
-    assert record["readers"] == {"firstFrame": True, "agree": False, "stands": True}
+    assert record["readers"] == {"firstFrame": True, "agree": False, "stands": True, "requestFixes": False,
+                                 "handsOff": False, "asDrawn": False}
 
 
 def test_a_size_the_words_say_and_staging_does_not_is_both_sent():
@@ -302,3 +306,128 @@ def test_the_direction_worker_and_the_approval_route_build_it():
     route = Path(rc3_approvals.__file__).read_text(encoding="utf-8")
     call = route.index("await rc4_shot_record.before_approval(")
     assert route.rindex("try:", 0, call) < route.rindex("except Exception", 0, call)  # not inside a try that refuses
+
+
+
+# --- review fixes (independent review of 7875324d6) -----------------------------------------------------------------------
+
+
+DOOR_INPUTS = {"people": [{"entityId": MINA, "zone": "z_door"}, {"entityId": JUN, "zone": "ext_z_door"}],
+               "doors": {"obj_door": "open"},
+               "doorZones": {"obj_door": {"between": ["z_door", "ext_z_door"], "labels": ["inside the front door", "corridor outside"]}}}
+
+
+@pytest.fixture
+def walk_camera(monkeypatch):
+    """The words' stand is read through the world model's door zones; the walk stands the camera inside unless a stand
+    is declared (the fixture's scene has no room geometry of its own)."""
+    monkeypatch.setattr(wm, "shot_inputs", lambda doc, shot_id: DOOR_INPUTS)
+    real = rc3_handoff_carry.facts_for_shot
+
+    def facts(doc, shot_id, **kw):
+        out = real(doc, shot_id, **kw)
+        zone = ((doc.get(rc3_camera_side.STANDS) or {}).get(shot_id) or {}).get("stand") or "z_door"
+        zone = (sg.viewpoint_stands(doc) or {}).get(shot_id, zone)
+        return {**out, "camera": {"zone": zone, "opening": "obj_door", "line": f"Camera: in {zone}."}} if out else out
+
+    monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
+
+
+def door_shot(camera_words, **extra):
+    return document([told("SH1", entry="문이 열려 있고 미나와 준호가 마주 서 있다.", composition="투샷.",
+                          camera_movement=camera_words), told("SH2", entry="문이 열려 있다.")], door="open", **extra)
+
+
+def test_a_camera_the_words_stand_on_the_other_side_is_followed_and_listed(walk_camera):
+    record = rec.build(door_shot("복도 쪽 눈높이에 카메라를 고정한다."), SAID)
+    one = of(record)
+    assert one["camera"]["stand"] == "ext_z_door" and one["camera"]["door_side"] == rc3_camera_side.OUT
+    assert one["from"]["camera.stand"] == rec.WORDS and one["from"]["camera.door_side"] == rec.WORDS
+    assert [c for c in record["conflicts"] if c["kind"] == "camera_stand"] == [
+        {"shotId": "SH1", "kind": "camera_stand", "outcome": rec.FOLLOWED, "walk": "z_door", "words": "ext_z_door",
+         "side": rc3_camera_side.OUT}]
+
+
+def test_a_camera_the_words_stand_where_the_walk_does_is_no_difference(walk_camera):
+    record = rec.build(door_shot("현관 안쪽에서 문밖을 바라보도록 카메라를 고정한다."), SAID)
+    assert of(record)["camera"]["stand"] == "z_door" and of(record)["from"]["camera.stand"] == rec.WORDS
+    assert [c for c in record["conflicts"] if c["kind"] == "camera_stand"] == []
+
+
+def test_the_owners_stand_wins_and_is_never_a_difference(walk_camera):
+    doc = {**door_shot("복도 쪽 눈높이에 카메라를 고정한다."), "viewpoints": {"SH1": {"stand": "z_door"}}}
+    record = rec.build(doc, SAID)
+    assert of(record)["camera"]["stand"] == "z_door" and of(record)["from"]["camera.stand"] == rec.OWNER
+    assert [c for c in record["conflicts"] if c["kind"] == "camera_stand"] == []
+
+
+def test_a_walk_without_a_camera_claims_no_source_for_it():
+    one = of(rec.build(plain("미디엄 샷."), SAID))
+    assert one["camera"]["stand"] is None and "camera.stand" not in one["from"]
+
+
+def test_a_door_the_words_open_is_followed_and_its_source_is_the_words():
+    doc = document([told("SH1", entry="문이 활짝 열려 있고 미나가 서 있다.", composition="미나."), told("SH2", entry="문이 열려 있다.")],
+                   events=[ev("open", MINA, target="obj_door", to="open")])
+    record = rec.build(doc, SAID)
+    assert [d["position"] for d in of(record)["start"]["doors"]] == ["open"]
+    assert of(record)["from"]["start.doors"] == rec.WORDS
+    assert ("SH1", "door_at_start", rec.FOLLOWED) in kinds(record)
+
+
+def test_what_the_agreement_cannot_settle_needs_a_person():
+    doc = document([told("SH1", entry="미나와 준호가 마주 서 있다.", composition="투샷.", acting=[(MINA, "."), (JUN, ".")]),
+                    told("SH2", entry="문이 닫혀 있다.")], in_frame=BOTH[:1], jun_present=False)
+    record = rec.build(doc, SAID)
+    assert ("SH1", "person_not_there", rec.PERSON) in kinds(record)
+    assert record["counts"][rec.PERSON] >= 1
+
+
+def test_a_face_the_words_hide_is_hidden_in_the_record():
+    doc = document([told("SH1", entry="준호의 얼굴은 강한 역광에 가려진 채 미나를 바라본다.", composition="투샷."),
+                    told("SH2", entry="문이 닫혀 있다.")])
+    one = of(rec.build(doc, SAID))
+    faces = {c["who"]: c["face"] for c in one["start"]["cast"]}
+    assert faces[JUN] == "hidden" and faces[MINA] == "seen" and one["from"][f"start.cast.{JUN}.face"] == rec.WORDS
+
+
+def test_the_place_says_where_each_part_came_from():
+    one = of(rec.build(plain("미디엄 샷."), SAID))
+    assert {k: v for k, v in one["from"].items() if k.startswith("place")} == {
+        "place.places": rec.WORDS, "place.shown": rec.WALK, "place.look": rec.STAGING}
+
+
+def test_s2a_wording_is_applied_as_the_storyboard_applies_it_and_said():
+    doc = plain("미디엄 샷.")
+    on = rec.build(doc, SAID, request_fixes=True, hands_off=True)
+    assert on["readers"]["requestFixes"] is True and on["readers"]["handsOff"] is True
+    assert rec.build(doc, SAID, hands_off=True)["readers"]["handsOff"] is False  # hands-off acts only with the fixes
+
+
+@pytest.mark.parametrize("odd", [float("nan"), datetime.datetime(2026, 12, 21, tzinfo=datetime.UTC), {"a", "b"}])
+def test_odd_stored_values_never_raise_and_change_the_digest(odd):
+    doc = plain("미디엄 샷.")
+    record = rec.build(doc, SAID)
+    later = {**doc, "sceneGraphs": {"S1": {**doc["sceneGraphs"]["S1"], "reviewedAt": odd}}}
+    assert rec.graphs_digest(later) != rec.graphs_digest(doc) and not rec.current(record, later)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("odd", [float("nan"), datetime.datetime(2026, 12, 21, tzinfo=datetime.UTC)])
+async def test_a_stored_record_beside_odd_values_never_fails_the_approval(monkeypatch, odd):
+    monkeypatch.setattr(service, "get_settings", lambda: settings(True))
+    doc = plain("미디엄 샷.")
+    stored = {**doc, rec.FIELD: rec.build(doc, {}), "sceneGraphs": {"S1": {**doc["sceneGraphs"]["S1"], "at": odd}}}
+    runs = Runs(stored)
+    await service.before_approval(runs, "p", "r", "d", stored, {})  # never raises; the stale record is built again
+    assert len(runs.writes) == 1
+
+
+@pytest.mark.asyncio
+async def test_settings_that_cannot_be_read_never_fail_either(monkeypatch):
+    def broken():
+        raise RuntimeError("settings")
+
+    monkeypatch.setattr(service, "get_settings", broken)
+    await service.before_approval(Runs({}), "p", "r", "d", {"x": 1}, {})
+    await service.after_direction(Runs({}), "p", "r", "d", None)

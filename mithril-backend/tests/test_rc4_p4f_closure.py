@@ -339,6 +339,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # (the agreement, the camera stands, the hand-off facts, the hidden faces); no walk of its own, nothing written back.
     C + "rc4_shot_record.py::build": (CONSUMER, None, "agreed, with_stands, facts_for_shot and findings, dispatched"),
     C + "rc4_shot_record.py::_record": (CONSUMER, None, "the hand-off facts it is given, hidden and people_of"),
+    C + "rc4_shot_record.py::_one": (CONSUMER, None, "facts_for_shot, dispatched, with and without the words' stands"),
     C + "rc4_shot_record.py::_cast": (CONSUMER, None, "the walked first frame it is given"),
     C + "rc4_shot_record.py::_acting": (ACTING, None, "performances of one staged shot"),
     C + "rc4_shot_record.py::_staged_shot": (STRUCTURAL, None, "finds the shot in its current graph"),
