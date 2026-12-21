@@ -13,8 +13,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.core import credit_limit
 from app.services import picture_price
+from app.core import credit_limit, direction_test
 from app.services.firestore import get_db, get_rc3_run_service
 
 logger = logging.getLogger(__name__)
@@ -127,15 +127,17 @@ async def committed_usd(user_id: str, exclude_job_id: str | None = None) -> floa
     cutoff = datetime.now(UTC) - STUCK_AFTER
     for job_id, job in jobs:
         job_type = str(job.get("type") or "")
-        if job_id == exclude_job_id or not job_type.startswith("rc3_"):
+        is_test = job_type == "video" and job.get("project_id") == direction_test.PROJECT_ID
+        if job_id == exclude_job_id or not (job_type.startswith("rc3_") or is_test):
             continue
         started = _started(job)
         if started is not None and started < cutoff:
             continue
         if job_type in credit_limit.UNCHECKED_JOB_TYPES:
             continue
-        counted.append(job)
-        if job_type == "rc3_clip":
+        if is_test:
+            total += credit_limit.estimate_usd("direction_test", {"duration_sec": float(job.get("duration") or 0.0)})
+        elif job_type == "rc3_clip":
             total += credit_limit.estimate_usd(job_type, {"duration_sec": await _clip_duration(job, plans)})
         elif job_type == "rc3_script":
             total += credit_limit.estimate_usd(job_type, {"narrative_plan": _narrative_plan_on()})

@@ -31,6 +31,7 @@ from app.prompts.rc3_language import (
 )
 from app.prompts.rc3_learned_rules import LEARNED_RULES
 from app.prompts.rc3_learned_rules import render_block as render_learned_rules
+from app.prompts.rc3_must_have import MUST_HAVE_RULE
 from app.prompts.rc3_neighbour_rules import RC3_NEIGHBOUR_RULES
 from app.prompts.rc3_place_ids import RC3_PLACE_ID_RULES
 from app.prompts.rc3_purpose import RC3_PURPOSE_RULES as PURPOSE_RULES_TEXT
@@ -109,6 +110,16 @@ def _render_adaptation_script_canon() -> str:
     RC4 addition: ``CANON_RULE`` is appended in Python, not in ``02_adaptation_script.txt``.
     """
     return _render_adaptation_script() + "\n\n" + CANON_RULE
+
+
+def _render_adaptation_script_must_have() -> str:
+    """#1147: the script text, then the must-have rule. Chosen only when the contract has must-have points."""
+    return _render_adaptation_script() + "\n\n" + MUST_HAVE_RULE
+
+
+def _render_adaptation_script_canon_must_have() -> str:
+    """#1147: the script text, the series canon rule, then the must-have rule."""
+    return _render_adaptation_script_canon() + "\n\n" + MUST_HAVE_RULE
 
 
 def _render_direction() -> str:
@@ -221,6 +232,33 @@ ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT = PromptTemplate(
     _render=_render_adaptation_script_canon,
     _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE),
 )
+# #1147: chosen instead of the two above when the fidelity contract that applies has must-have points.
+ACTIVE_RC3_ADAPTATION_SCRIPT_MUST_HAVE_PROMPT = PromptTemplate(
+    id="rc3_adaptation_script_must_have",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_adaptation_script_must_have,
+    _hash_extra=(COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, MUST_HAVE_RULE),
+)
+ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_MUST_HAVE_PROMPT = PromptTemplate(
+    id="rc3_adaptation_script_canon_must_have",
+    version="v1",
+    model=MODEL_NAME,
+    _render=_render_adaptation_script_canon_must_have,
+    _hash_extra=(
+        COMMON_TEXT, ADAPTATION_SCRIPT_TEXT, language_lines(ADAPTATION), RC3_PURPOSE_RULES, CANON_RULE, MUST_HAVE_RULE,
+    ),
+)
+
+
+def adaptation_script_template(canon: bool, must_have: bool) -> PromptTemplate:
+    """The 02 template for a run: with the canon rule when the series has canon, with the must-have rule when the
+    contract that applies has points (#1147). With neither, the unchanged template."""
+    if must_have:
+        return ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_MUST_HAVE_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_MUST_HAVE_PROMPT
+    return ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+
+
 ACTIVE_RC3_DIRECTION_PROMPT = PromptTemplate(
     id="rc3_direction",
     # v3: PD prompt edit 2026-12-04 (00_common + stage .txt).

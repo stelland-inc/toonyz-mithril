@@ -11,6 +11,7 @@ const mockSubscribeRuns = vi.fn();
 const mockSubmitJob = vi.fn();
 const mockSetRc3Selection = vi.fn();
 const mockSetPipelineSettings = vi.fn();
+const mockSetCurrentStage = vi.fn();
 const mockFetch = vi.fn();
 const mockGetStorySplits = vi.fn();
 const mockGetChapter = vi.fn();
@@ -31,10 +32,11 @@ const mithrilState = {
     | undefined,
   storySetupStatus: undefined as { sourceRevision?: string; step?: string; batchJobId?: string } | undefined,
   pipelineSettings: undefined as
-    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3Brief?: Record<string, unknown>; rc3BriefLog?: unknown[] }
+    | { targetDuration?: string; customInstruction?: string; genreHint?: string; rc3ArtStyle?: string; rc3Brief?: Record<string, unknown> }
     | undefined,
   pipelineSettingsLoaded: false,
   setPipelineSettings: (...args: unknown[]) => mockSetPipelineSettings(...args),
+  setCurrentStage: (...args: unknown[]) => mockSetCurrentStage(...args),
 };
 vi.mock('../MithrilContext', () => ({ useMithril: () => mithrilState }));
 vi.mock('@/contexts/ProjectContext', () => ({ useProject: () => ({ currentProjectId: 'p1' }) }));
@@ -98,6 +100,7 @@ beforeEach(() => {
   mockSetRc3Selection.mockReset();
   mockSetPipelineSettings.mockReset();
   mockSetPipelineSettings.mockResolvedValue(undefined);
+  mockSetCurrentStage.mockReset();
   // The model picker asks the backend for its model names; by default the request fails and the labels stay plain.
   mockFetch.mockReset();
   mockFetch.mockResolvedValue({ ok: false, json: async () => ({}) });
@@ -191,23 +194,22 @@ describe('Rc3Script page', () => {
       expect(applyButton()).toBeNull();
 
       fireEvent.change(screen.getByDisplayValue('60'), { target: { value: '45' } });
-      fireEvent.change(screen.getByDisplayValue(DEFAULT_BRIEF_FORM.style), { target: { value: 'INK WASH' } });
       expect(applyButton()).toBeTruthy();
       fireEvent.click(applyButton() as HTMLElement);
 
       await waitFor(() => expect(mockSetPipelineSettings).toHaveBeenCalledTimes(1));
       expect(mockSetPipelineSettings.mock.calls[0][0]).toEqual({
-        rc3Brief: { targetDurationSec: 45, style: 'INK WASH', productionConditions: '', allowVoiceover: false },
+        rc3Brief: { targetDurationSec: 45, style: DEFAULT_BRIEF_FORM.style, productionConditions: '', allowVoiceover: false },
       });
       expect(mockSubmitJob).not.toHaveBeenCalled();
     });
 
     it('hides Apply again when the change is undone', async () => {
       renderPage();
-      const style = await screen.findByDisplayValue(DEFAULT_BRIEF_FORM.style);
-      fireEvent.change(style, { target: { value: 'INK WASH' } });
+      const length = await screen.findByDisplayValue('60');
+      fireEvent.change(length, { target: { value: '45' } });
       expect(applyButton()).toBeTruthy();
-      fireEvent.change(screen.getByDisplayValue('INK WASH'), { target: { value: DEFAULT_BRIEF_FORM.style } });
+      fireEvent.change(screen.getByDisplayValue('45'), { target: { value: '60' } });
       expect(applyButton()).toBeNull();
     });
 
@@ -231,8 +233,7 @@ describe('Rc3Script page', () => {
       });
       mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
       renderPage();
-      await waitFor(() => expect(screen.getByDisplayValue('SAVED STYLE')).toBeTruthy());
-      expect(screen.getByDisplayValue('90')).toBeTruthy();
+      await waitFor(() => expect(screen.getByDisplayValue('90')).toBeTruthy());
       expect(screen.getByDisplayValue('SAVED NOTES')).toBeTruthy();
       expect(applyButton()).toBeNull();
 
@@ -247,7 +248,7 @@ describe('Rc3Script page', () => {
     it('says so when the settings could not be saved', async () => {
       mockSetPipelineSettings.mockRejectedValue(new Error('denied'));
       renderPage();
-      fireEvent.change(await screen.findByDisplayValue(DEFAULT_BRIEF_FORM.style), { target: { value: 'INK WASH' } });
+      fireEvent.change(await screen.findByDisplayValue('60'), { target: { value: '45' } });
       fireEvent.click(applyButton() as HTMLElement);
       expect(await screen.findByText(t('rc3_script_apply_failed'))).toBeTruthy();
       expect(applyButton()).toBeTruthy();
@@ -589,7 +590,7 @@ describe('Rc3Script page', () => {
     });
     mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
     renderPage();
-    await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('LAST STORY')).toBeTruthy());
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
     const brief = mockSubmitJob.mock.calls[0][0].brief;
@@ -645,6 +646,56 @@ describe('Rc3Script page', () => {
     fireEvent.click(screen.getByText(t('rc3_script_run')));
     await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
     expect('genre' in mockSubmitJob.mock.calls[0][0].brief).toBe(false);
+  });
+
+  // #1156: no style input; the genre is shown from Story setup and changed there.
+  describe('art style and genre (#1156)', () => {
+    const genreText = () => screen.getByTestId('rc3-script-genre').textContent;
+
+    it('has no art style input', () => {
+      renderPage();
+      expect(screen.queryByDisplayValue(DEFAULT_BRIEF_FORM.style)).toBeNull();
+    });
+
+    it("shows Story setup's genre and follows a change", () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { genreHint: 'romance_fantasy' };
+      const view = renderPage();
+      expect(genreText()).toBe(t('genre_romance_fantasy'));
+      mithrilState.pipelineSettings = { genreHint: 'thriller' };
+      rerender(view);
+      expect(genreText()).toBe(t('genre_thriller'));
+    });
+
+    it.each([undefined, 'Fantasy'])('says no genre is chosen for %j', (genreHint) => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { genreHint };
+      renderPage();
+      expect(genreText()).toBe(t('rc3_script_genre_none'));
+    });
+
+    it('shows neither before the settings are read', () => {
+      renderPage();
+      expect(genreText()).toBe('');
+    });
+
+    it('opens Story setup to change it', () => {
+      mithrilState.projectType = 'text-to-video-rc3';
+      renderPage();
+      fireEvent.click(screen.getByText(t('rc3_script_genre_change')));
+      expect(mockSetCurrentStage).toHaveBeenCalledWith(1);
+    });
+
+    it("sends the Sheets step's drawing style as the brief's style", async () => {
+      mithrilState.pipelineSettingsLoaded = true;
+      mithrilState.pipelineSettings = { rc3ArtStyle: 'INK WASH' };
+      mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
+      renderPage();
+      await waitFor(() => expect(runEnabled()).toBe(true));
+      fireEvent.click(screen.getByText(t('rc3_script_run')));
+      await waitFor(() => expect(mockSubmitJob).toHaveBeenCalledTimes(1));
+      expect(mockSubmitJob.mock.calls[0][0].brief.style).toBe('INK WASH');
+    });
   });
 
   // --- UX follow-ups to the final E2E (21 Nov) ----------------------------------------------------------------------
@@ -750,7 +801,7 @@ describe('Rc3Script page', () => {
       mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
       renderPage();
       // The last run was read: its style is back.
-      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      await waitFor(() => expect(screen.getByText('EARLIER STORY')).toBeTruthy());
 
       const brief = await submittedBrief();
       expect(brief.purpose).toBe('trailer');
@@ -765,7 +816,7 @@ describe('Rc3Script page', () => {
       withRuns([earlierRun({ purpose: 'series_regular', style: 'WATERCOLOUR STYLE' })]);
       mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
       const view = renderPage();
-      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      await waitFor(() => expect(screen.getByText('EARLIER STORY')).toBeTruthy());
 
       mithrilState.projectType = 'webnovel-trailer-rc3';
       view.rerender(
@@ -790,7 +841,7 @@ describe('Rc3Script page', () => {
       if (lastPurpose) withRuns([earlierRun({ purpose: lastPurpose, style: 'WATERCOLOUR STYLE' })]);
       mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
       renderPage();
-      if (lastPurpose) await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      if (lastPurpose) await waitFor(() => expect(screen.getByText('EARLIER STORY')).toBeTruthy());
       await waitFor(() => expect((screen.getByText(t('rc3_script_run')).closest('button') as HTMLButtonElement).disabled).toBe(false));
       expect((await submittedBrief()).purpose).toBe(expected);
     });
@@ -800,7 +851,7 @@ describe('Rc3Script page', () => {
       withRuns([earlierRun({ purpose: 'series_final', style: 'WATERCOLOUR STYLE' })]);
       mockSubmitJob.mockResolvedValue({ success: true, jobId: 'job-1' });
       const view = renderPage();
-      await waitFor(() => expect(screen.getByDisplayValue('WATERCOLOUR STYLE')).toBeTruthy());
+      await waitFor(() => expect(screen.getByText('EARLIER STORY')).toBeTruthy());
       mithrilState.projectType = 'text-to-video-rc3';
       view.rerender(
         <LanguageProvider>

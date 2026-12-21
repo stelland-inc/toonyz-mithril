@@ -140,3 +140,31 @@ async def test_the_pictures_a_keyframe_chain_will_still_draw_are_committed_too(m
     assert asked == [("p", "r", "d", "s1"), ("", "", "", "")]
     db.collection.assert_called_with("job_queue")
     assert "the keyframes waiting in gone are unreadable; counting none" in caplog.text
+
+@pytest.mark.asyncio
+async def test_direction_test_video_jobs_are_held(monkeypatch, runs):
+    """#1165: an unfinished `direction-test` video job counts at its estimate; nothing else of type video does."""
+    old = (NOW - rc3_inflight.STUCK_AFTER - timedelta(minutes=1)).isoformat()
+    db, _ = _db([
+        _doc("t1", type="video", project_id="direction-test", duration=8),
+        _doc("t2", type="video", project_id="direction-test", duration=5),
+        _doc("other", type="video", project_id="some-project", duration=10),
+        _doc("stuck", type="video", project_id="direction-test", duration=10, created_at=old),
+    ])
+    monkeypatch.setattr(rc3_inflight, "get_db", lambda: db)
+
+    total = await rc3_inflight.committed_usd("u")
+
+    assert total == pytest.approx(clip_estimate_usd(8) + clip_estimate_usd(5))
+    assert await rc3_inflight.committed_usd("u", exclude_job_id="t1") == pytest.approx(clip_estimate_usd(5))
+
+
+@pytest.mark.asyncio
+async def test_finished_direction_test_job_is_not_asked_for(monkeypatch, runs):
+    """Finished jobs never reach the sum: the query asks only for unfinished statuses."""
+    db, query = _db([])
+    monkeypatch.setattr(rc3_inflight, "get_db", lambda: db)
+
+    assert await rc3_inflight.committed_usd("u") == 0.0
+    assert ("status", "in", rc3_inflight.UNFINISHED) in [c.args for c in query.where.call_args_list]
+    assert "completed" not in rc3_inflight.UNFINISHED

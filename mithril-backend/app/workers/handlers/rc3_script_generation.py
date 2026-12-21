@@ -31,10 +31,9 @@ from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_candidates import CANDIDATES, candidate_template
 from app.prompts.rc3_templates import (
-    ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT,
-    ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
+    adaptation_script_template,
 )
 from app.providers.llm import get_llm_provider
 from app.services import rc3_derived_inputs
@@ -335,7 +334,8 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             return await fail("candidate_unavailable", f"The project's candidate could not be read: {type(exc).__name__}: {exc}")
     canon = await _series_canon(job, glossary, project) if settings.rc3_series_canon_enabled else []
     story_template = ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT if canon else ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT
-    script_template = ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT if canon else ACTIVE_RC3_ADAPTATION_SCRIPT_PROMPT
+    # #1147: the must-have rule only when the contract that applies (a skipped one is None here) has points.
+    script_template = adaptation_script_template(bool(canon), rc3_fidelity.has_must_have_points(fidelity_contract))
     candidate_fields: dict[str, Any] = {}
     if project is not None:
         # An eval project names a candidate 02 text; only 02's template changes, and an unknown name fails the job

@@ -14,7 +14,8 @@ import { subscribeToRc3Clips, subscribeToRc3VideoPlans } from '../../services/fi
 import type { Rc3Clip, Rc3VideoPlan } from '../../services/firestore/types';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { interpolate, translate } from '@/lib/i18n';
-import { useRc3ProjectConfig } from '@/lib/rc3/useRc3Config';
+import { useRc3Config } from '@/lib/rc3/useRc3Config';
+import { useDrawAll } from '../hooks/useDrawAll';
 import { useRc3Identity } from '../hooks/useRc3Identity';
 import { IdentityPanel, type SameEntityHint } from '../components/IdentityPanel';
 import { LookSuggestion } from '../components/LookSuggestion';
@@ -55,6 +56,7 @@ import { ConnectedPlaces } from '../components/ConnectedPlaces';
 import { PlacePlanCard, plannedPlace } from '../components/PlacePlanCard';
 import { useRc3PlacePlan } from '../hooks/useRc3PlacePlan';
 import { personName, personViews, textIn } from '../utils/step3Records';
+import ArtStyleField from '../components/ArtStyleField';
 import { Rc3VoicePicker } from '../components/Rc3VoicePicker';
 import { SheetEditArea } from '../components/SheetEditArea';
 import { BackgroundViewsPanel } from '../components/BackgroundViewsPanel';
@@ -146,6 +148,19 @@ export default function Rc3SheetsStep() {
     Boolean(config?.seriesAssets),
     sheets.rows.map((row) => `${row.id}:${row.imageRef ?? ''}`).join('|')
   );
+  // #1158: after `useRc3Identity`, whose re-read for a new picture a linked character's draw waits for.
+  const drawAll = useDrawAll({
+    projectId: step.enabled ? step.projectId : null,
+    runId: up.run?.id ?? null,
+    sheets,
+    identity: identityOn
+      ? { list: identity.listProject === step.projectId ? identity.list : null, forDraw: identity.forDraw }
+      : null,
+    reusable: (row) => {
+      const offer = series.offerFor(row.id);
+      return Boolean(offer && offerRowKind(offer) === row.kind);
+    },
+  });
   // VC (P-1..P-3): one listener on the Voice Bible for the step; each character card shows its own
   // profile, and the series section lists the rest.
   const voiceBibleOn = isRc3VoiceBibleEnabled();
@@ -315,7 +330,7 @@ export default function Rc3SheetsStep() {
     return <div className="p-6 text-sm text-ink-muted">{t('rc3_script_disabled')}</div>;
   }
 
-  const missingEntries = sheets.rows.some((row) => !row.docId);
+  const unprepared = sheets.rows.filter((row) => !row.docId).length;
   const drawn = sheets.rows.filter((row) => row.imageRef).length;
   // Library order: characters, backgrounds, items — the same order the rows are drawn in below.
   const ordered = GROUPS.flatMap(({ kind }) => sheets.rows.filter((row) => row.kind === kind));
@@ -519,6 +534,14 @@ export default function Rc3SheetsStep() {
                   {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
                   {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
                 </UiButton>
+              ) : (
+                // #1158: one clear action at a time, so not before every entry is prepared.
+                !sheets.loading && !sheets.creating && unprepared === 0 && drawAll.plan.draw.length > 0 && (
+                  <UiButton size="sm" onClick={() => void drawAll.ask()} disabled={drawAll.checking}>
+                    {drawAll.checking && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {interpolate(t('rc3_sheets_draw_all'), { count: drawAll.plan.draw.length })}
+                  </UiButton>
+                )
               )}
             </>
           )
@@ -563,16 +586,96 @@ export default function Rc3SheetsStep() {
 
       {up.run && (
         <>
-          {/* Every page stays mounted, so nothing typed or loading in one is lost by looking at another. */}
+          {drawAll.asking && (
+            <ConfirmDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) drawAll.cancel();
+              }}
+              tone="default"
+              title={interpolate(t('rc3_sheets_draw_all_title'), { count: drawAll.asking.draw.length })}
+              description={
+                <span className="block space-y-2" data-testid="draw-all-details">
+                  <span className="block font-medium text-ink">
+                    {interpolate(t('rc3_sheets_draw_all_split'), {
+                      characters: drawAll.asking.draw.filter((row) => row.kind === 'character').length,
+                      places: drawAll.asking.draw.filter((row) => row.kind === 'background').length,
+                      props: drawAll.asking.draw.filter((row) => row.kind === 'item').length,
+                    })}
+                  </span>
+                  <span className="block">{t('rc3_sheets_draw_all_cost')}</span>
+                  {!sheets.styleText && !hasStyleImages && (
+                    <span className="block text-status-draft">{t('rc3_sheets_draw_all_no_style')}</span>
+                  )}
+                  {drawAll.asking.series.length > 0 && (
+                    <span className="block">
+                      {interpolate(t('rc3_sheets_draw_all_series'), { count: drawAll.asking.series.length })}
+                    </span>
+                  )}
+                  {drawAll.asking.unapproved.length > 0 && (
+                    <span className="block">
+                      {interpolate(t('rc3_sheets_draw_all_unapproved'), { names: drawAll.asking.unapproved.map(nameOf).join(', ') })}
+                    </span>
+                  )}
+                  {drawAll.asking.blocked.length > 0 && (
+                    <span className="block">
+                      {interpolate(t('rc3_sheets_draw_all_skipped'), { names: drawAll.asking.blocked.map(nameOf).join(', ') })}
+                    </span>
+                  )}
+                </span>
+              }
+              confirmLabel={t('rc3_sheets_draw')}
+              cancelLabel={t('cancel')}
+              onConfirm={drawAll.confirm}
+            />
+          )}
+          {drawAll.linksFailed && (
+            <p role="status" className="px-1 text-sm text-status-failed">{t('rc3_sheets_draw_all_no_links')}</p>
+          )}
+          {drawAll.skipped.length > 0 && (
+            <p role="status" className="px-1 text-sm text-status-draft">
+              {interpolate(t('rc3_sheets_draw_all_skipped'), {
+                names: sheets.rows.filter((row) => drawAll.skipped.includes(rowKey(row))).map(nameOf).join(', '),
+              })}
+            </p>
+          )}
+          {(sheets.creating || (!sheets.loading && unprepared > 0)) && (
+            // #1158: the first thing to do here, so it comes first. Only while some entries still need a sheet slot.
+            <section
+              aria-labelledby="sheets-prepare-title"
+              data-testid="sheets-prepare"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-brand-strong/40 bg-brand/[0.08] px-6 py-5"
+            >
+              <div className="min-w-0 max-w-3xl space-y-1">
+                <h2 id="sheets-prepare-title" className="text-title-md font-semibold text-ink">
+                  {t('rc3_sheets_prepare_title')}
+                </h2>
+                <p className="text-sm leading-relaxed text-ink-muted">
+                  {interpolate(t('rc3_sheets_prepare_body'), { count: unprepared })}
+                </p>
+              </div>
+              <UiButton onClick={() => void sheets.createEntries()} disabled={sheets.creating}>
+                {sheets.creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                {sheets.creating ? t('rc3_sheets_creating') : t('rc3_sheets_create')}
+              </UiButton>
+            </section>
+          )}
+          <p className="max-w-4xl px-1 text-sm leading-relaxed text-ink-muted">{t('rc3_sheets_intro')}</p>
           {step.projectId && (
-            <div data-fix-id="art-style" tabIndex={-1} className={cn('rounded-3xl outline-none', tab !== 'style' && 'hidden')}>
-              <StyleProfilePanel
-                projectId={step.projectId}
-                profile={style.profile}
-                defaultOpen
-                onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
-              />
-            </div>
+            // Keyed: typed, unsaved text never carries over to another project.
+            <ArtStyleField
+              key={step.projectId}
+              saved={step.artStyle ?? ''}
+              effective={sheets.styleText ?? ''}
+              onSave={step.saveArtStyle}
+            />
+          )}
+          {step.projectId && (
+            <StyleProfilePanel
+              projectId={step.projectId}
+              profile={style.profile}
+              onSave={(anchors, rules) => style.save(anchors, rules, sheets.styleText)}
+            />
           )}
           {onRows && sheets.rows.length === 0 && !sheets.loading && (
             <p className="rounded-3xl border border-dashed border-line-strong bg-white/[0.015] px-6 py-10 text-center text-sm text-ink-muted">

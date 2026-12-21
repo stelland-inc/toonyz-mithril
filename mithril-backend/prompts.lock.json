@@ -163,6 +163,15 @@
     "hash": "2a22ec037f89",
     "version": "v6.narrative-v2-en"
   },
+  
+  "rc3_adaptation_script_canon_must_have": {
+    "hash": "353d3ab71984",
+    "version": "v1"
+  },
+  "rc3_adaptation_script_canon_must_have_en": {
+    "hash": "32c7b5fa182a",
+    "version": "v1-en"
+  },
   "rc3_adaptation_script_en": {
     "hash": "04c1f3dc9458",
     "version": "v10-en"
@@ -178,6 +187,14 @@
   "rc3_character_cards": {
     "hash": "8bc629253abb",
     "version": "v2"
+  },  
+  "rc3_adaptation_script_must_have": {
+    "hash": "23b8826f887d",
+    "version": "v1"
+  },
+  "rc3_adaptation_script_must_have_en": {
+    "hash": "aff5099f65b6",
+    "version": "v1-en"
   },
   "rc3_correction_label": {
     "hash": "778bfca3d3a3",

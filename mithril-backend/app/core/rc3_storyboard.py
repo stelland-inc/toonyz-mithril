@@ -63,15 +63,19 @@ def storyboard_payload(
 
 
 def resolve_image_settings(
-    image_gen: dict[str, Any] | None, project: dict[str, Any] | None, brief: dict[str, Any] | None,
-    project_style: str | None = None,
+    image_gen: dict[str, Any] | None,
+    project: dict[str, Any] | None,
+    brief: dict[str, Any] | None,
+    *,
+    art_style: str | None = None,
 ) -> dict[str, str]:
-    """Style and aspect as A's image stage has them, each with where it came from (D7). G7 (audit 2026-12-19): the style
-    the owner chose for the project (``project_style``, its words as the page sends them) comes first, as it does for the
-    sheets, so a keyframe is asked for in the style its people and places are drawn in."""
+    """Style and aspect as A's image stage has them, each with where it came from (D7).
+
+    ``art_style``, the project's RC3 drawing style from the Sheets step (#1156), wins when set.
+    """
     image_gen = image_gen or {}
     project = project or {}
-    style = _text(project_style)
+    style = _text(art_style)
     style_source = "project"
     if not style:
         style = _text(image_gen.get("stylePrompt"))

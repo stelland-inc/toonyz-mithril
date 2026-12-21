@@ -168,6 +168,12 @@ export interface PipelineSettings {
   rc3BriefLog?: Rc3BriefLogEntry[];
 
   /**
+   * #1156 — RC3 drawing style, set on the Sheets step. Sheet draws and new storyboards read it first; missing or ""
+   * means not set, and the older sources apply.
+   */
+  rc3ArtStyle?: string;
+
+  /**
    * #861 — per-project LLM provider override for the Story Adaptation and
    * Storyboard jobs. Empty string (not `undefined`) means "use the deploy-wide
    * *_LLM_PROVIDER default": savePipelineSettings merge-writes the patch as-is

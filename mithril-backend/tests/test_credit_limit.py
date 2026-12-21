@@ -71,6 +71,8 @@ def test_estimates():
     assert estimate_usd("rc3_clip", {"duration_sec": 5, "dialogue_chars": 100}) == pytest.approx(
         5 * SEEDANCE_ESTIMATE_PER_SECOND + get_tts_cost(100)
     )
+    assert estimate_usd("direction_test", {"duration_sec": 8}) == pytest.approx(8 * SEEDANCE_ESTIMATE_PER_SECOND)
+    assert estimate_usd("direction_test") == 0.0
     assert estimate_usd("rc3_cut") == 0.0
     assert clip_estimate_usd(-1) == 0.0
 

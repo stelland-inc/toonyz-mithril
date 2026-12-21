@@ -175,6 +175,9 @@ HANDS_OFF_TEMPLATES = {f"{t}_handsoff" for t in S2A_BLOCKING_TEMPLATES}
 ENGLISH_1122_TEMPLATES = {t.id for t in ENGLISH_TEMPLATES.values()} | {
     "id_converter_glossary_en", "id_converter_glossary_source_facts_en", "id_converter_glossary_source_facts_places_en",
 }
+# #1147: the 02 templates with the must-have rule, and their English siblings; chosen only when the contract has points.
+MUST_HAVE_TEMPLATES = {
+    f"rc3_adaptation_script{canon}_must_have{en}" for canon in ("", "_canon") for en in ("", "_en")}
 # #1079 T1 (sandbox): the offline optimizer's reflector, merge and conflict check (scripts/rc3_optimizer); no job sends
 # them. Sandbox registered them without listing them here (this test failed on origin/sandbox 333534d59); added at the
 # 2026-12-16 sandbox sync.
@@ -198,7 +201,7 @@ LATER_TEMPLATES = (
     STORY_REASONING_TEMPLATES | ENGLISH_1122_TEMPLATES | OPTIMIZER_TEMPLATES | NARRATIVE_TEMPLATES | W1_ROOM_TEMPLATES | RC3_01_TEMPLATES | SANDBOX_MERGE_TEMPLATES | STEP4_TEMPLATES | E02_TEMPLATES
     | SEMANTIC_REVIEW_TEMPLATES | SHEET_EDIT_TEMPLATES | CORRECTION_TEMPLATES | EVAL_TEMPLATES | SC2_BLOCKING_TEMPLATES
     | E04_STEP3_TEMPLATES | CANDIDATE_TEMPLATES | F2B_CONDITIONS_TEMPLATES | CD106_FACTS_TEMPLATES
-    | CHARACTER_CARDS_TEMPLATES | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES
+    | CHARACTER_CARDS_TEMPLATES | CD110_FRAMING_TEMPLATES | S2A_BLOCKING_TEMPLATES | SLICE5_VISUAL_FACTS_TEMPLATES | HANDS_OFF_TEMPLATES | MUST_HAVE_TEMPLATES
 )
 # Entries changed on purpose after P3, as they were before the change, so the digest below still proves that nothing
 # else moved. Audit RC3-02 (2026-11-20): the 02 prompts gained the purpose block.

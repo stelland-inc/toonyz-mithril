@@ -1365,6 +1365,28 @@ describe('useRc3Sheets drawing (#1000)', () => {
       expect(result.current.styleText).toBe('webtoon style');
     });
 
+    it("uses the Sheets step's drawing style over the project's and the run's (#1156)", async () => {
+      const before = project.currentProject;
+      project.currentProject = { styleId: null, guidedSettings: { stylePrompt: 'project style' } } as never;
+      mithril.value = { ...mithril.value, pipelineSettings: { rc3ArtStyle: ' ink wash ' } as never };
+      try {
+        const { result } = await mount();
+        expect(result.current.styleText).toBe('ink wash');
+        for (const row of result.current.rows) {
+          expect(result.current.defaultPrompt(row)).toContain('ink wash');
+          expect(result.current.defaultPrompt(row)).not.toContain('project style');
+        }
+      } finally {
+        project.currentProject = before;
+      }
+    });
+
+    it('ignores a drawing style of spaces only (#1156)', async () => {
+      mithril.value = { ...mithril.value, pipelineSettings: { rc3ArtStyle: '   ' } as never };
+      const { result } = await mount();
+      expect(result.current.styleText).toBe('webtoon style');
+    });
+
     it('skips a job already applied on an earlier visit: no re-stamp, no write', async () => {
       m.getProps.mockResolvedValue([prop({ sheetDrawnAt: completedAt })]);
       const hook = await mount();

@@ -252,7 +252,8 @@ def test_canon_rows_from_the_context_pick_the_canon_templates():
     )
 
     context = local.Context(previous_state={"x": 1}, series_canon=[{"id": "C_A"}], digest="d")
-    inputs, _ = local.inputs_for(CASE, setup(), local.Templates(), "gemini", "m", context)
+    no_contract = local.CaseSetup(switches=ScriptSwitches(), fidelity_contract=False)  # CASE has points (#1147)
+    inputs, _ = local.inputs_for(CASE, no_contract, local.Templates(), "gemini", "m", context)
     assert inputs.story_template is ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT
     assert inputs.script_template is ACTIVE_RC3_ADAPTATION_SCRIPT_CANON_PROMPT
     assert inputs.previous_state == {"x": 1}

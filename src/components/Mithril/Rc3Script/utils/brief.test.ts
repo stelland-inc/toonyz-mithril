@@ -222,3 +222,14 @@ describe("audit N1: the purpose the brief starts with", () => {
     }
   });
 });
+
+// #1156: the drawing style set on the Sheets step is the brief's style.
+describe('buildBrief art style', () => {
+  it('takes the saved drawing style over the form style', () => {
+    expect(buildBrief(DEFAULT_BRIEF_FORM, { artStyle: ' INK ' }).style).toBe('INK');
+  });
+
+  it.each([undefined, null, '', '   '])('keeps the form style when the drawing style is %j', (artStyle) => {
+    expect(buildBrief({ ...DEFAULT_BRIEF_FORM, style: 'OLD' }, { artStyle }).style).toBe('OLD');
+  });
+});

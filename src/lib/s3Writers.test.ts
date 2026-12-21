@@ -47,7 +47,8 @@ const REVIEWED: Record<string, Review> = {
   "src/app/api/mithril/s3/image/route.ts": { names: 4, gated: true, handlers: ["POST", "DELETE"], keyRule: "isRawImageKey(projectId, rawKey)" },
   "src/app/api/anime-bg/upload/route.ts": { names: 4, gated: false, prefix: "`tools/anime-bg/", why: "its own tools/ prefix" },
   "src/app/api/pixai/convert/route.ts": { names: 2, gated: false, prefix: "`mithril/temp/pixai-source/", why: "mithril/temp/, no project" },
-  "src/app/api/video/orchestrator/submit/route.ts": { names: 2, gated: false, prefix: "`mithril/temp/video-frames/", why: "mithril/temp/, no project" },
+  // Shared data-URL upload; the callers pick the prefix: video proxy mithril/temp/video-frames/{project}, direction-test proxy mithril/direction-test/{userId}. Neither is under mithril/{project}/id-converter/.
+  "src/lib/s3/uploadDataUrl.ts": { names: 2, gated: false, prefix: "`${s3Prefix}/", why: "the prefix its two callers give: mithril/temp/ or mithril/direction-test/, no project" },
   "src/app/api/prop-design/orchestrator/batch/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
   "src/app/api/prop-design/orchestrator/submit/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
   "src/app/api/prop-design/style-anchors/upload/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
