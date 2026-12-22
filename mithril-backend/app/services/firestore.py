@@ -7078,6 +7078,30 @@ class Rc3RunService:
             batch.set(ref.document(str(scene_id)), doc)
         await batch.commit()
 
+    def _shot_record_v2_ref(self, project_id: str, run_id: str, direction_id: str, key: str) -> DocumentReference:
+        return self._direction_ref(project_id, run_id, direction_id).collection("shotRecords").document(key)
+
+    async def get_shot_record_v2(self, project_id: str, run_id: str, direction_id: str, key: str) -> dict | None:
+        """Prompt optimization v2 (``rc4_shot_record_v2_enabled``): the shadow shot record of one storyboard of the
+        Direction (``key``: its ID, ``_direction`` without one), ``directions/{d}/shotRecords/{key}``; None if none."""
+        snapshot = await self._shot_record_v2_ref(project_id, run_id, direction_id, key).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def put_shot_record_v2(self, project_id: str, run_id: str, direction_id: str, key: str, record: dict) -> bool:
+        """Replaces the shadow shot record of ``key``, unless the stored one was read from the store later (``readAt``):
+        False, and nothing is written. Nothing else of the Direction is written."""
+        ref = self._shot_record_v2_ref(project_id, run_id, direction_id, key)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            stored = await ref.get(field_paths=["readAt"], transaction=transaction)
+            if stored.exists and str((stored.to_dict() or {}).get("readAt") or "") > str(record.get("readAt") or ""):
+                return False
+            transaction.set(ref, record)
+            return True
+
+        return await _txn(self.db.transaction())
+
     def _storyboard_ref(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str
     ) -> DocumentReference:

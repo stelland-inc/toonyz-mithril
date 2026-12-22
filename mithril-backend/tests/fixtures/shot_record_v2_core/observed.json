@@ -1,0 +1,975 @@
+{
+ "authority": "shadow",
+ "builder": "2.2.0",
+ "complete": false,
+ "conflicts": [
+  {
+   "change": "left_out",
+   "class": "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE",
+   "kind": "in_frame",
+   "note": "the agreement made the scene follow the words; both requests get the words' value",
+   "shotId": "SH1",
+   "who": "C_JUN"
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "failed": [
+    {
+     "id": "door",
+     "ok": false,
+     "question": "Closed?",
+     "severity": "hard"
+    }
+   ],
+   "kind": "carried_unconfirmed",
+   "note": "the previous clip's check failed on what this shot inherits; the walker carries the plan",
+   "previous": "SH1",
+   "shotId": "SH2"
+  }
+ ],
+ "counts": {
+  "COMPLEMENTARY_INFORMATION": 0,
+  "DIFFERENT_SCOPE": 0,
+  "NO_MEANINGFUL_DIFFERENCE": 0,
+  "PARSER_OR_INTERPRETATION_ERROR": 0,
+  "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE": 1,
+  "TEMPORAL_MISMATCH": 0,
+  "TRUE_CONFLICT": 0,
+  "UNRESOLVED_REQUIRES_HUMAN": 1,
+  "shots": 2,
+  "unbuilt": 1
+ },
+ "digest": "53e1979e02a960e68269be8ff5a1db68e25cf505079fe3fe6fb8fd3af07ed6b2",
+ "limits": [
+  "no_storyboard"
+ ],
+ "order": [
+  "SH1",
+  "SH2"
+ ],
+ "readers": {
+  "agree": true,
+  "clip_joins": false,
+  "consistency": true,
+  "door_in_picture": false,
+  "fact_gate": false,
+  "first_frame": true,
+  "handoff": true,
+  "hands_off": false,
+  "hidden_face_rules": true,
+  "identity": true,
+  "performance": true,
+  "place_plan": true,
+  "request_fixes": false,
+  "scene_graph": true,
+  "shot_spec": true,
+  "story_in_clips": true,
+  "world_model": false
+ },
+ "schema": "rc4.shot_record.v2",
+ "shots": {
+  "SH1": {
+   "assets": [
+    "BG:L_HALL"
+   ],
+   "beat_ids": [],
+   "conflicts": [
+    {
+     "change": "left_out",
+     "class": "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE",
+     "kind": "in_frame",
+     "note": "the agreement made the scene follow the words; both requests get the words' value",
+     "shotId": "SH1",
+     "who": "C_JUN"
+    }
+   ],
+   "editedFields": [],
+   "edits": [],
+   "editsInForce": true,
+   "observed": {
+    "clip": {
+     "checked": 3,
+     "failed": [
+      {
+       "id": "door",
+       "ok": false,
+       "question": "Closed?",
+       "severity": "hard"
+      }
+     ],
+     "made": true,
+     "status": "done"
+    },
+    "frame": {
+     "checked": 2,
+     "failed": [
+      {
+       "id": "light",
+       "ok": false,
+       "question": null,
+       "severity": "soft"
+      }
+     ],
+     "made": true,
+     "status": "done"
+    }
+   },
+   "provenance": {
+    "camera.angle": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "eye",
+     "original": "eye",
+     "source": "staging",
+     "transforms": []
+    },
+    "camera.move": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": null,
+     "original": null,
+     "source": "staging",
+     "transforms": []
+    },
+    "camera.size": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "MS",
+     "original": "MS",
+     "source": "staging",
+     "transforms": []
+    },
+    "camera.toward": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "C_HOST_PRESENT",
+     "original": "C_HOST_PRESENT",
+     "source": "staging",
+     "transforms": []
+    },
+    "space.doors.door.width": {
+     "derived": true,
+     "editedByPerson": false,
+     "final": {
+      "staging": "open"
+     },
+     "original": {
+      "staging": "open"
+     },
+     "source": "staging",
+     "transforms": [
+      "rc3_handoff_carry.facts_for_shot"
+     ]
+    },
+    "start.cast.C_MINA.expression": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": null,
+     "original": null,
+     "source": "staging",
+     "transforms": []
+    },
+    "start.cast.C_MINA.screen": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "left",
+     "original": "left",
+     "source": "staging",
+     "transforms": []
+    }
+   },
+   "requests": {
+    "clip": {
+     "acting": [],
+     "expressions": {},
+     "faces": {},
+     "lines": [],
+     "words": {
+      "audio_intent": null,
+      "camera_movement": null,
+      "entry_state": "미나가 문을 닫는다.",
+      "exit_state": null
+     }
+    },
+    "keyframe": {
+     "built": true,
+     "camera": null,
+     "doors": [
+      {
+       "door": "door",
+       "position": "open"
+      }
+     ],
+     "faceHiddenIds": [],
+     "faces": {
+      "C_MINA": "seen"
+     },
+     "framing": {
+      "angle": "eye",
+      "move": null,
+      "size": "MS",
+      "toward": "C_HOST_PRESENT"
+     },
+     "limits": [],
+     "notYet": {
+      "items": [],
+      "names": [],
+      "people": []
+     },
+     "people": [
+      {
+       "acting": null,
+       "depth": "mid",
+       "expression": null,
+       "pose": "standing",
+       "screen": "left",
+       "subjectOnly": false,
+       "who": "C_MINA",
+       "zone": "z_door"
+      }
+     ],
+     "plan": null,
+     "props": [],
+     "spec": {
+      "framing": {
+       "angle": "eye",
+       "move": null,
+       "size": "MS",
+       "toward": "C_HOST_PRESENT"
+      },
+      "knownCharacters": [
+       "C_JUN",
+       "C_MINA"
+      ],
+      "knownProps": [],
+      "place": {
+       "description": null,
+       "zone": "z_door"
+      },
+      "props": [],
+      "shotId": "SH1",
+      "visibleCast": [
+       {
+        "depth": "mid",
+        "entityId": "C_MINA",
+        "movement": "stationary",
+        "name": "Mina",
+        "outfit": {
+         "source": "sheet"
+        },
+        "posture": "standing",
+        "side": "left",
+        "zone": "z_door"
+       }
+      ],
+      "zones": {}
+     },
+     "unnamedLeftOut": [],
+     "words": {
+      "composition": "",
+      "entry_state": "미나가 문을 닫는다.",
+      "focus": ""
+     }
+    }
+   },
+   "scene_id": "S1",
+   "shot_id": "SH1",
+   "state": {
+    "audio": {
+     "ambience": "words",
+     "effects": "words",
+     "intent": false,
+     "lines": [],
+     "music": "made_later"
+    },
+    "camera": {
+     "angle": "eye",
+     "bothSides": false,
+     "detail": false,
+     "door": null,
+     "doorSide": null,
+     "move": null,
+     "position": null,
+     "size": "MS",
+     "stand": null,
+     "toward": "C_HOST_PRESENT",
+     "words": {
+      "angle": null,
+      "parsedBy": "rc3_key_shots.framing",
+      "size": null
+     }
+    },
+    "composition": {
+     "groups": [],
+     "people": {
+      "C_MINA": {
+       "depth": "mid",
+       "screen": "left"
+      }
+     }
+    },
+    "continuity": {
+     "inherits": {
+      "contact": null,
+      "doors": [
+       "door"
+      ],
+      "held": []
+     },
+     "planned": [
+      "obj_door door: open -> closed"
+     ],
+     "previous": null,
+     "previousConfirmed": null,
+     "previousPlanned": [],
+     "previousUnconfirmed": []
+    },
+    "during": {
+     "cameraMove": null,
+     "changes": [
+      {
+       "from": "open",
+       "to": "closed",
+       "what": "door",
+       "who": "obj_door"
+      }
+     ],
+     "expressions": {},
+     "gaze": {},
+     "gazeOverTime": false,
+     "walked": [
+      "Mina closes door."
+     ],
+     "words": {
+      "acting": true,
+      "camera_movement": false,
+      "composition": true
+     }
+    },
+    "end": {
+     "doors": [
+      {
+       "agreed": true,
+       "blockedBy": null,
+       "blockedWith": null,
+       "door": "door",
+       "state": "closed",
+       "width": {
+        "staging": "closed"
+       }
+      }
+     ],
+     "exitWords": false,
+     "expressions": {},
+     "held": [],
+     "people": {
+      "C_JUN": {
+       "facing": "",
+       "holding": [],
+       "posture": "standing",
+       "present": true,
+       "zone": "ext_z_door"
+      },
+      "C_MINA": {
+       "facing": "",
+       "holding": [],
+       "posture": "standing",
+       "present": true,
+       "zone": "z_door"
+      }
+     }
+    },
+    "space": {
+     "doors": [
+      {
+       "door": "door",
+       "end": {
+        "agreed": true,
+        "blockedBy": null,
+        "blockedWith": null,
+        "state": "closed",
+        "width": {
+         "staging": "closed"
+        }
+       },
+       "sent": {
+        "clip": [
+         "open"
+        ],
+        "keyframe": [
+         "open"
+        ]
+       },
+       "start": {
+        "agreed": true,
+        "blockedBy": null,
+        "blockedWith": null,
+        "state": "open",
+        "width": {
+         "staging": "open"
+        }
+       }
+      }
+     ],
+     "inView": [],
+     "look": {
+      "light": null,
+      "time": null
+     },
+     "namedNotShown": [],
+     "placeRecord": null,
+     "places": [
+      "L_HALL"
+     ],
+     "roomless": false,
+     "shown": [
+      "z_door"
+     ],
+     "sides": [],
+     "threshold": []
+    },
+    "start": {
+     "cast": [
+      {
+       "depth": "mid",
+       "expression": null,
+       "facing": null,
+       "gaze": null,
+       "holding": [],
+       "name": "Mina",
+       "pose": "standing",
+       "screen": "left",
+       "where": "outside the door",
+       "who": "C_MINA"
+      }
+     ],
+     "contact": null,
+     "notInFrame": [
+      {
+       "where": "outside the front door",
+       "who": "C_JUN"
+      }
+     ],
+     "objects": [],
+     "partly": []
+    },
+    "visibility": {
+     "C_JUN": {
+      "face": {
+       "clip": null,
+       "start": null,
+       "words": null
+      },
+      "fragment": null,
+      "frame": "out_of_frame",
+      "name": "준호",
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
+     },
+     "C_MINA": {
+      "face": {
+       "clip": "seen",
+       "start": "seen",
+       "words": null
+      },
+      "fragment": null,
+      "frame": "in_frame",
+      "name": "미나",
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
+     }
+    }
+   }
+  },
+  "SH2": {
+   "assets": [],
+   "beat_ids": [],
+   "conflicts": [
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "failed": [
+      {
+       "id": "door",
+       "ok": false,
+       "question": "Closed?",
+       "severity": "hard"
+      }
+     ],
+     "kind": "carried_unconfirmed",
+     "note": "the previous clip's check failed on what this shot inherits; the walker carries the plan",
+     "previous": "SH1",
+     "shotId": "SH2"
+    }
+   ],
+   "editedFields": [],
+   "edits": [],
+   "editsInForce": true,
+   "observed": {
+    "clip": {
+     "checked": 0,
+     "failed": [],
+     "made": false,
+     "status": "failed"
+    },
+    "frame": null
+   },
+   "provenance": {
+    "camera.angle": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "eye",
+     "original": "eye",
+     "source": "staging",
+     "transforms": []
+    },
+    "camera.move": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": null,
+     "original": null,
+     "source": "staging",
+     "transforms": []
+    },
+    "camera.size": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "MS",
+     "original": "MS",
+     "source": "staging",
+     "transforms": []
+    },
+    "camera.toward": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "C_HOST_PRESENT",
+     "original": "C_HOST_PRESENT",
+     "source": "staging",
+     "transforms": []
+    },
+    "space.doors.door.width": {
+     "derived": true,
+     "editedByPerson": false,
+     "final": {
+      "staging": "closed"
+     },
+     "original": {
+      "staging": "closed"
+     },
+     "source": "staging",
+     "transforms": [
+      "rc3_handoff_carry.facts_for_shot"
+     ]
+    },
+    "start.cast.C_JUN.expression": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": null,
+     "original": null,
+     "source": "staging",
+     "transforms": []
+    },
+    "start.cast.C_JUN.screen": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "right",
+     "original": "right",
+     "source": "staging",
+     "transforms": []
+    },
+    "start.cast.C_MINA.expression": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": null,
+     "original": null,
+     "source": "staging",
+     "transforms": []
+    },
+    "start.cast.C_MINA.screen": {
+     "derived": false,
+     "editedByPerson": false,
+     "final": "left",
+     "original": "left",
+     "source": "staging",
+     "transforms": []
+    }
+   },
+   "requests": {
+    "clip": {
+     "acting": [],
+     "expressions": {},
+     "faces": {},
+     "lines": [],
+     "words": {
+      "audio_intent": null,
+      "camera_movement": null,
+      "entry_state": "문이 닫혀 있다.",
+      "exit_state": null
+     }
+    },
+    "keyframe": {
+     "built": true,
+     "camera": null,
+     "doors": [
+      {
+       "door": "door",
+       "position": "closed"
+      }
+     ],
+     "faceHiddenIds": [],
+     "faces": {
+      "C_JUN": "seen",
+      "C_MINA": "seen"
+     },
+     "framing": {
+      "angle": "eye",
+      "move": null,
+      "size": "MS",
+      "toward": "C_HOST_PRESENT"
+     },
+     "limits": [],
+     "notYet": {
+      "items": [],
+      "names": [],
+      "people": []
+     },
+     "people": [
+      {
+       "acting": null,
+       "depth": "mid",
+       "expression": null,
+       "pose": "standing",
+       "screen": "left",
+       "subjectOnly": false,
+       "who": "C_MINA",
+       "zone": "z_door"
+      },
+      {
+       "acting": null,
+       "depth": "mid",
+       "expression": null,
+       "pose": "standing",
+       "screen": "right",
+       "subjectOnly": false,
+       "who": "C_JUN",
+       "zone": "ext_z_door"
+      }
+     ],
+     "plan": null,
+     "props": [],
+     "spec": {
+      "framing": {
+       "angle": "eye",
+       "move": null,
+       "size": "MS",
+       "toward": "C_HOST_PRESENT"
+      },
+      "knownCharacters": [
+       "C_JUN",
+       "C_MINA"
+      ],
+      "knownProps": [],
+      "place": {
+       "description": null,
+       "zone": "z_door"
+      },
+      "props": [],
+      "shotId": "SH2",
+      "visibleCast": [
+       {
+        "depth": "mid",
+        "entityId": "C_MINA",
+        "movement": "stationary",
+        "name": "Mina",
+        "outfit": {
+         "source": "sheet"
+        },
+        "posture": "standing",
+        "side": "left",
+        "zone": "z_door"
+       },
+       {
+        "depth": "mid",
+        "entityId": "C_JUN",
+        "movement": "stationary",
+        "name": "Jun",
+        "outfit": {
+         "source": "sheet"
+        },
+        "posture": "standing",
+        "side": "right",
+        "zone": "ext_z_door"
+       }
+      ],
+      "zones": {}
+     },
+     "unnamedLeftOut": [],
+     "words": {
+      "composition": "",
+      "entry_state": "문이 닫혀 있다.",
+      "focus": ""
+     }
+    }
+   },
+   "scene_id": "S1",
+   "shot_id": "SH2",
+   "state": {
+    "audio": {
+     "ambience": "words",
+     "effects": "words",
+     "intent": false,
+     "lines": [],
+     "music": "made_later"
+    },
+    "camera": {
+     "angle": "eye",
+     "bothSides": false,
+     "detail": false,
+     "door": null,
+     "doorSide": null,
+     "move": null,
+     "position": null,
+     "size": "MS",
+     "stand": null,
+     "toward": "C_HOST_PRESENT",
+     "words": {
+      "angle": null,
+      "parsedBy": "rc3_key_shots.framing",
+      "size": null
+     }
+    },
+    "composition": {
+     "groups": [],
+     "people": {
+      "C_JUN": {
+       "depth": "mid",
+       "screen": "right"
+      },
+      "C_MINA": {
+       "depth": "mid",
+       "screen": "left"
+      }
+     }
+    },
+    "continuity": {
+     "inherits": {
+      "contact": null,
+      "doors": [
+       "door"
+      ],
+      "held": []
+     },
+     "planned": [],
+     "previous": "SH1",
+     "previousConfirmed": false,
+     "previousPlanned": [
+      "obj_door door: open -> closed"
+     ],
+     "previousUnconfirmed": [
+      {
+       "id": "door",
+       "ok": false,
+       "question": "Closed?",
+       "severity": "hard"
+      }
+     ]
+    },
+    "during": {
+     "cameraMove": null,
+     "changes": [],
+     "expressions": {},
+     "gaze": {},
+     "gazeOverTime": false,
+     "walked": [],
+     "words": {
+      "acting": true,
+      "camera_movement": false,
+      "composition": true
+     }
+    },
+    "end": {
+     "doors": [
+      {
+       "agreed": true,
+       "blockedBy": null,
+       "blockedWith": null,
+       "door": "door",
+       "state": "closed",
+       "width": {
+        "staging": "closed"
+       }
+      }
+     ],
+     "exitWords": false,
+     "expressions": {},
+     "held": [],
+     "people": {
+      "C_JUN": {
+       "facing": "",
+       "holding": [],
+       "posture": "standing",
+       "present": true,
+       "zone": "ext_z_door"
+      },
+      "C_MINA": {
+       "facing": "",
+       "holding": [],
+       "posture": "standing",
+       "present": true,
+       "zone": "z_door"
+      }
+     }
+    },
+    "space": {
+     "doors": [
+      {
+       "door": "door",
+       "end": {
+        "agreed": true,
+        "blockedBy": null,
+        "blockedWith": null,
+        "state": "closed",
+        "width": {
+         "staging": "closed"
+        }
+       },
+       "sent": {
+        "clip": [
+         "closed"
+        ],
+        "keyframe": [
+         "closed"
+        ]
+       },
+       "start": {
+        "agreed": true,
+        "blockedBy": null,
+        "blockedWith": null,
+        "state": "closed",
+        "width": {
+         "staging": "closed"
+        }
+       }
+      }
+     ],
+     "inView": [],
+     "look": {
+      "light": null,
+      "time": null
+     },
+     "namedNotShown": [],
+     "placeRecord": null,
+     "places": [],
+     "roomless": false,
+     "shown": [
+      "ext_z_door",
+      "z_door"
+     ],
+     "sides": [],
+     "threshold": []
+    },
+    "start": {
+     "cast": [
+      {
+       "depth": "mid",
+       "expression": null,
+       "facing": null,
+       "gaze": null,
+       "holding": [],
+       "name": "Mina",
+       "pose": "standing",
+       "screen": "left",
+       "where": "outside the door",
+       "who": "C_MINA"
+      },
+      {
+       "depth": "mid",
+       "expression": null,
+       "facing": null,
+       "gaze": null,
+       "holding": [],
+       "name": "Jun",
+       "pose": "standing",
+       "screen": "right",
+       "where": "outside the front door",
+       "who": "C_JUN"
+      }
+     ],
+     "contact": null,
+     "notInFrame": [],
+     "objects": [],
+     "partly": []
+    },
+    "visibility": {
+     "C_JUN": {
+      "face": {
+       "clip": "seen",
+       "start": "seen",
+       "words": null
+      },
+      "fragment": null,
+      "frame": "in_frame",
+      "name": "준호",
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
+     },
+     "C_MINA": {
+      "face": {
+       "clip": "seen",
+       "start": "seen",
+       "words": null
+      },
+      "fragment": null,
+      "frame": "in_frame",
+      "name": "미나",
+      "throughOpening": null,
+      "throughOpeningUnresolved": null
+     }
+    }
+   }
+  }
+ },
+ "sources": {
+  "aspect": null,
+  "builder": "2.2.0",
+  "directionDigest": "d1",
+  "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
+  "edits": 0,
+  "faceHidden": [],
+  "graphsDigest": "72ad1a7c5c1cbfa9f825f9405b9f9557f4f76dce15bb60347c9e1220d82eaf04",
+  "names": "e63452330e3af0416efb34d566b70c721ffe37833a0055cb772173b9375ca941",
+  "observed": {
+   "SH1": "82417d3a24d93de9e321bf3ea8ea260db502c7709a6afed237aca1bd324f309a",
+   "SH2": "a67a37939258e14686a8b93c28c22668adc8bb8357a3e131c74177052790f10c"
+  },
+  "places": {},
+  "readers": {
+   "agree": true,
+   "clip_joins": false,
+   "consistency": true,
+   "door_in_picture": false,
+   "fact_gate": false,
+   "first_frame": true,
+   "handoff": true,
+   "hands_off": false,
+   "hidden_face_rules": true,
+   "identity": true,
+   "performance": true,
+   "place_plan": true,
+   "request_fixes": false,
+   "scene_graph": true,
+   "shot_spec": true,
+   "story_in_clips": true,
+   "world_model": false
+  },
+  "script": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "storyboardDigest": null,
+  "storyboardId": null,
+  "v2Readers": false
+ },
+ "unbuilt": [
+  {
+   "reason": "no_scene",
+   "shotId": "SH3"
+  }
+ ]
+}

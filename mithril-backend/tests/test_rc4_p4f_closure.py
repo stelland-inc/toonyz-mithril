@@ -335,6 +335,49 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     "app/services/rc4_shot_agreement.py::after_direction": (CONSUMER, None, "check"),
     "app/services/rc4_shot_agreement.py::before_approval": (CONSUMER, None, "check"),
     C + "rc3_camera_side.py::with_stands": (CONSUMER, None, "shot_inputs, dispatched (which zone a door's side is)"),
+    # Prompt optimization Slice 1 (rc4_shot_record_enabled, shadow): one record per shot from what the readers already read
+    # (the agreement, the camera stands, the hand-off facts, the hidden faces); no walk of its own, nothing written back.
+    C + "rc4_shot_record.py::build": (CONSUMER, None, "agreed, with_stands, facts_for_shot and findings, dispatched"),
+    C + "rc4_shot_record.py::_record": (CONSUMER, None, "the hand-off facts it is given, hidden and people_of"),
+    C + "rc4_shot_record.py::_one": (CONSUMER, None, "facts_for_shot, dispatched, with and without the words' stands"),
+    C + "rc4_shot_record.py::_cast": (CONSUMER, None, "the walked first frame it is given"),
+    C + "rc4_shot_record.py::_acting": (ACTING, None, "performances of one staged shot"),
+    C + "rc4_shot_record.py::_staged_shot": (STRUCTURAL, None, "finds the shot in its current graph"),
+    C + "rc4_shot_record.py::_scene_look": (STRUCTURAL, None, "the current graph's look (time of day, light)"),
+    C + "rc4_shot_record.py::graphs_digest": (STRUCTURAL, None, "a digest of the stored graphs, never read as state"),
+    C + "rc4_shot_record.py::current": (STRUCTURAL, None, "graphs_digest"),
+    "app/services/rc4_shot_record.py::build_for": (CONSUMER, None, "the core's build"),
+    "app/services/rc4_shot_record.py::after_direction": (CONSUMER, None, "build_for"),
+    "app/services/rc4_shot_record.py::before_approval": (CONSUMER, None, "build_for and current"),
+    # Shot record v2 (rc4_shot_record_v2_enabled, shadow): the keyframe and clip workers' own steps, in their order, on the
+    # loaded Direction; nothing reads the record.
+    C + "rc4_shot_record_v2.py::build": (CONSUMER, None, "the workers' loaded Direction, walked per shot"),
+    C + "rc4_shot_record_v2.py::_one": (CONSUMER, None, "facts_for_shot, _keyframe and _clip, dispatched"),
+    C + "rc4_shot_record_v2.py::_agreed": (CONSUMER, None, "rc4_shot_agreement.loaded"),
+    C + "rc4_shot_record_v2.py::_stood": (CONSUMER, None, "rc3_camera_side.with_stands"),
+    C + "rc4_shot_record_v2.py::_keyframe": (CONSUMER, None, "the keyframe worker's chain: hidden, later, as_drawn, "
+                                             "facts_for_shot, shot_spec, the place plan"),
+    C + "rc4_shot_record_v2.py::_clip": (CONSUMER, None, "the clip worker's in_a_clip and with_stands"),
+    C + "rc4_shot_record_v2.py::_keyframe_view": (CONSUMER, None, "the staged shot of the drawn Direction"),
+    C + "rc4_shot_record_v2.py::_walked": (CONSUMER, None, "walk, dispatched: the state at the shot's start and end"),
+    C + "rc4_shot_record_v2.py::_visibility": (CONSUMER, None, "the walked first frame it is given"),
+    C + "rc4_shot_record_v2.py::_people_rows": (CONSUMER, None, "the walked first frame it is given"),
+    C + "rc4_shot_record_v2.py::_lines": (ACTING, None, "performances of one staged shot"),
+    C + "rc4_shot_record_v2.py::_performances": (ACTING, None, "performances of one staged shot"),
+    C + "rc4_shot_record_v2.py::_who_names": (CONSUMER, None, "names_for_shot, dispatched"),
+    C + "rc4_shot_record_v2.py::sources_of": (STRUCTURAL, None, "graphs_digest: a digest, never read as state"),
+    # the offline comparer reads request text only; HIDDEN_FACE_CUE is the scene graph's wording, matched as text
+    C + "rc4_shot_record_compare.py::clip_face": (STRUCTURAL, None, "HIDDEN_FACE_CUE: a constant, matched in request text"),
+    C + "rc4_shot_record_compare.py::clip": (STRUCTURAL, None, "clip_face"),
+    C + "rc4_shot_record_compare.py::compare": (STRUCTURAL, None, "clip"),
+    "app/services/rc4_shot_record_v2.py::gather": (CONSUMER, None, "record_for and plan_for (world model)"),
+    "app/services/rc4_shot_record_v2.py::planner": (CONSUMER, None, "plan_for (world model)"),
+    "app/services/rc4_shot_record_v2_build.py::run": (CONSUMER, None, "the core's build, in a process of its own"),
+    "app/services/rc4_shot_record_v2_build.py::main": (CONSUMER, None, "run"),
+    "app/services/rc4_shot_record_v2.py::refresh": (CONSUMER, None, "gather"),
+    "app/services/rc4_shot_record_v2.py::refresh_later": (CONSUMER, None, "refresh"),
+    "app/services/rc4_shot_record_v2.py::read": (CONSUMER, None, "gather and stale_reasons"),
+    "app/services/rc3_world_model.py::plan_for": (CONSUMER, None, "_in_order, as prepare plans a shot"),
     "app/services/rc4_cast_gate.py::_spec": (CONSUMER, None, "shot_spec, dispatched (who staging has in the shot)"),
     "app/services/rc4_fact_gate.py::storyboard_shots": (CONSUMER, None, "_storyboard_shots, in S2-A's context"),
     "app/services/rc4_fact_gate.py::_storyboard_shots": (CONSUMER, None, "shot, per shot of the Direction"),
@@ -384,6 +427,8 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                             "facts_for_shot, plan_only and shot_spec for 05's frame"),
     "app/api/routes/rc3_storyboard_jobs.py::_recompile": (CONSUMER, None, "the service's recompile_plan"),
     "app/api/routes/rc3_storyboard_jobs.py::edit_rc3_storyboard": (CONSUMER, None, "_recompile (recompile and keep)"),
+    "app/api/routes/rc3_storyboard_jobs.py::bind_rc3_storyboard_background": (CONSUMER, None, "the shadow record v2's "
+                                                                              "refresh_later (off: nothing)"),
     "app/workers/handlers/rc3_clip_generation.py::_base_of": (CONSUMER, None, "the service's base_of (a chained clip)"),
     # Slice 6 (rc4_fact_sync_enabled): fact synchronisation reads the shots through Slice 1's step6_shots / shot and
     # Slice 4's compile_now (for_clip's compile, split out so the report compiles the contract as the clip does)
