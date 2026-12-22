@@ -92,6 +92,7 @@ def test_without_a_camera_side_it_is_unresolved_and_the_record_says_so_everywher
     rows = [c for c in record["conflicts"] if c["kind"] == "through_opening"]
     assert [(c["shotId"], c["class"], c["who"], c["reason"], c["doors"]) for c in rows] == [
         ("SH1", v2.HUMAN, who, "no_camera_zone", [DOOR]) for who in (MINA, JUN)]
+    assert {c["note"] for c in rows} == {"whether they are seen through the doorway is open: neither yes nor no"}
     assert record["counts"][v2.HUMAN] == 2
 
 
@@ -193,6 +194,7 @@ def test_who_is_on_the_threshold_is_read_from_the_same_part_of_the_sentence():
     by_plan = {"inDoorway": {"entityId": JUN}}
     assert on("미나와 준호가 마주 서 있다.") == set() and on("미나와 준호가 마주 서 있다.", by_plan) == set()
     assert on("준호가 온다. 문턱에 선 미나, 그 앞의 준호.") == {MINA}
+    assert on("미나가 문턱에 서 있다.") == {MINA}  # from the first letter on
     assert on("문턱에 선 미나", by_plan) == {MINA}  # the words name one: the plan is not asked
     assert on("문턱에 서 있는 미나 앞으로 준호가 온다") == {MINA, JUN}
     assert on("문턱에 서 있는 미나 앞으로 준호가 온다", by_plan) == {JUN}
@@ -232,6 +234,34 @@ def test_the_two_places_of_the_camera_are_what_they_are_said_to_be():
     doors = [{"door": DOOR, "start": {"agreed": False}, "design": {"openingId": "front"}}]
     for (camera, mina), same in ((AT_ONE_WIDTH, {JUN: True}), (AT_BOTH, {MINA: True, JUN: True})):
         assert v2._past_the_leaf(place(), planned(camera, mina)["plan_for"](None, None, None, None), doors) == {DOOR: same}
+
+
+@pytest.mark.parametrize("camera,mina,same", [
+    ((0.0, -1.2), (0.6, 1.6), False),  # the leaf decides it from here
+    ((0.4, -0.6), (-1.8, 0.3), True),  # and here the wall hides her, however wide the door is
+    ((-0.9, -1.0), (1.7, 0.3), True)])
+def test_the_line_is_drawn_between_the_two_planned_points_through_the_walls_of_the_place(camera, mina, same):
+    doors = [{"door": DOOR, "start": {"agreed": False}, "design": {"openingId": "front"}}]
+    plan = planned(camera, mina)["plan_for"](None, None, None, None)
+    assert (MINA in v2._past_the_leaf(place(), plan, doors)[DOOR]) is same
+
+
+def test_only_the_door_the_sources_differ_on_is_tried_at_both_widths():
+    """The leaf of another door decides nothing here: its width is not in question."""
+    other = {"openingId": "side", "label": "side door", "kind": "door", "span": [[-1.5, 0], [-0.6, 0]], "hinge": [-0.6, 0],
+             "swingInto": "out", "rooms": ["in", "out"]}
+    where = {**place(), "openings": [*place()["openings"], other]}
+    plan = {**planned((-1.0, -0.4), (1.5, 0.3))["plan_for"](None, None, None, None), "doors": {"front": "ajar", "side": "ajar"}}
+    doors = [{"door": DOOR, "start": {"agreed": False}, "design": {"openingId": "front"}}]
+    assert MINA in v2._past_the_leaf(where, plan, doors)[DOOR]
+
+
+def test_doors_staged_in_two_states_are_both_named_against_the_words():
+    far_side = [{"door": "a", "zones": ["studio"]}]
+    zones, states = {"studio": {}, "hall": {}}, {"a": "open", "b": "ajar"}
+    door, unresolved = v2._by_every_source(("a", None), MINA, "studio", "hall", far_side, zones, states,
+                                           {"doors": {"a": "closed", "b": "closed"}})
+    assert door is None and unresolved["sources"] == {"staging": "ajar/open", "direction": "closed"}
 
 
 def test_a_door_whose_width_decides_it_is_unresolved():
@@ -276,6 +306,14 @@ def test_a_row_without_a_status_is_never_read_as_no(row):
     """Builder 2.2.0 wrote the second one for "no", for "cannot tell" and for "not asked"."""
     with pytest.raises(ValueError, match="no readable throughOpeningStatus"):
         v2.opening_status(row)
+
+
+def test_the_refusal_shows_the_row_it_could_not_read():
+    with pytest.raises(ValueError) as told:
+        v2.opening_status({"throughOpeningStatus": "through", "throughOpeningUnresolved": {"reason": "no_zone"}})
+    assert str(told.value) == "no readable throughOpeningStatus: 'through' with None and {'reason': 'no_zone'}"
+    with pytest.raises(ValueError, match="with 'a door' and None"):
+        v2.opening_status({"throughOpening": "a door"})
 
 
 def test_no_app_code_reads_the_fields_past_the_status():
