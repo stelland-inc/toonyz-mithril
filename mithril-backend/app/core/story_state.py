@@ -6,7 +6,9 @@ the approved facts of the episodes before it. Nothing here writes or approves a 
 
 v2 adds to an entry: ``key`` (which facet: ``injury``, ``hair``, ``whole``), ``detail``,
 ``permanence`` (``permanent`` | ``lasting`` | ``temporary`` | ``scene``), ``validUntil``
-(``{projectId, sceneId}``, set by the PD), ``timeline`` and ``origin`` (``staging`` | ``pd``).
+(``{projectId, sceneId}``, set by the PD), ``revealAt`` (same shape, passed through as stored, never added: where the story shows the
+fact to the audience; absent means no reveal timing, so old entries read and write as before), ``timeline`` and
+``origin`` (``staging`` | ``pd``).
 ``value`` stays text, so v1 readers keep working.
 """
 
