@@ -569,7 +569,8 @@ def test_what_is_said_of_one_person_is_not_the_other_s(entry):
     ("거실 옆 침실", "bedroom"), ("침실 밖 거실", "living room"), ("복도로 통하는 문 옆 현관", "inside"), ("침실, 거실 옆", "bedroom"),
     ("Corridor of the apartment floor", "outside"), ("Stairs in the apartment block", "outside"), ("Living room of the apartment", "living room"),
     ("Hallway of the classroom floor", "outside"), ("Open office around the meeting room", "office"), ("In front of the shop", "outside"), ("Front of the shop, by the road", "outside"),
-    ("The far corner of the bedroom", "bedroom"), ("Back of the classroom", "classroom"), ("In the kitchen", "kitchen"),
+    ("The far corner of the bedroom", "bedroom"), ("Bedroom side of the living room", "living room"),
+    ("Kitchen end of the living room", "living room"), ("Classroom side of the hallway", "outside"), ("Back of the classroom", "classroom"), ("In the kitchen", "kitchen"),
     ("병실 복도", "outside"), ("거실과 침실 사이 복도", "outside"), ("아파트 복도.", "outside"), ("현관문 앞", None), ("침실 문 앞", None),
     ("가게 밖", None)])
 def test_a_zone_is_what_its_description_says_it_is_not_what_is_beside_it(described, kind):

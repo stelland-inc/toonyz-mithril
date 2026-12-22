@@ -418,7 +418,8 @@ def _head_en(description: str) -> str:
     while True:
         link = _LINK_EN.search(text)
         head = text[:link.start()] if link else text
-        if _KIND.search(head) or not link or not link.group("part"):
+        a_side = link and re.match(r"(?:side|end|corner|part|area)\s+of\b", link.group(0), re.I)  # "Bedroom side of the living room"
+        if not a_side and _KIND.search(head) or not link or not link.group("part"):
             return head
         text = text[link.end():]
 
