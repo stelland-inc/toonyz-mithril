@@ -17,6 +17,11 @@ Status: **production values pending**. The backend reads them from `.env` on the
 
 Also needed: `rc3_quality_profile` (default `legacy`, which sets nothing). Only `rc3.v4` turns on any of the 7.
 
+Also recorded: `rc3_continuity_fixes_enabled` (code default off, on in `rc3.v4`). It is **on in every arm**, whatever
+production has (decision 2026-12-22, P2-8): off, script generation reads the whole series ledger, so a later
+episode's facts reach an earlier episode's script and T10 cannot pass. If production has it off, C0 differs from
+production in this one flag, and that is recorded with the run.
+
 Defaults are from `mithril-backend/app/config.py`, and the profiles are from `app/core/rc3_profiles.py` (as of commit 4bf4ddaca).
 Note: `intent/rc3-step3-foundation/f1-register.md` (D12) allows `rc3_source_checks_enabled` in the local Docker stack only,
 so it is probably off in production.
@@ -32,7 +37,7 @@ for svc in api worker; do echo "== $svc"; docker compose -p mithril -f docker-co
 from app.config import get_settings; from app.core.rc3_env_config import source_of
 s = get_settings(); print('rc3_quality_profile', s.rc3_quality_profile)
 for k in ('rc3_series_canon_enabled','rc3_world_state_enabled','rc3_carry_forward_enabled','rc4_fact_gate_enabled',
-          'rc4_narrative_plan_enabled','rc3_story_reasoning_enabled','rc3_source_checks_enabled'):
+          'rc4_narrative_plan_enabled','rc3_story_reasoning_enabled','rc3_source_checks_enabled','rc3_continuity_fixes_enabled'):
     print(k, getattr(s, k), source_of(s, k))"; done
 ```
 

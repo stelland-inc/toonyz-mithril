@@ -75,6 +75,19 @@ def normalize(entry: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def revealed_by(entries: list[dict[str, Any]], visible: Any) -> list[dict[str, Any]]:
+    """P2-8: the entries a script for the current episode may see. ``visible`` is the project IDs up to and including
+    the current episode. An entry with no ``revealAt`` always passes; one revealed in a project outside ``visible`` (a
+    later episode, or one the order cannot place) is withheld. A malformed ``revealAt`` is withheld too, never guessed."""
+    visible = set(visible)
+    out = []
+    for e in entries:
+        at = e.get("revealAt")
+        if at is None or (isinstance(at, dict) and (at.get("projectId") or e.get("projectId")) in visible):
+            out.append(e)
+    return out
+
+
 def ranks_from_nearest(project_ids: list[str]) -> dict[str, int]:
     """Episode ranks (higher is later) from projects listed nearest first, as
     ``list_earlier_ledger`` returns them."""

@@ -31,6 +31,7 @@ from app.core import (
     rc3_world_model,
     story_entities,
     story_position,
+    story_state,
 )
 from app.core.character_registry import apply_registry
 from app.core.clip_provenance import GENERATION_PROVENANCE_KEYS
@@ -8695,7 +8696,7 @@ class Rc3RunService:
         async for doc in self.db.collection("projects").where("seriesId", "==", series_id).stream():
             if doc.id != project_id:
                 out.extend({**entry, "projectId": doc.id} for entry in await self.list_ledger(doc.id))
-        return out
+        return story_state.revealed_by(out, [*await self.earlier_projects(project_id), project_id])  # P2-8
 
     async def earlier_projects(self, project_id: str, limit: int = 200) -> list[str]:
         """W0: the projects before this one in its series, nearest first, by ``predecessorId``.
@@ -8844,9 +8845,10 @@ class Rc3RunService:
         """W0: the ledger entries of the earlier episodes only, each with its ``projectId``; a
         later episode's facts never reach an earlier one."""
         out: list[dict] = []
-        for earlier in await self.earlier_projects(project_id):
+        earlier_ids = await self.earlier_projects(project_id)
+        for earlier in earlier_ids:
             out.extend({**entry, "projectId": earlier} for entry in await self.list_ledger(earlier))
-        return out
+        return story_state.revealed_by(out, [*earlier_ids, project_id])  # P2-8: nothing revealed after this episode
 
     # --- RC4 SA-P4 N2-1a-3b-1: the condition guard and the transactional readers -----------------------------------
 
