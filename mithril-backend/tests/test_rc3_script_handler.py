@@ -8,8 +8,10 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import rc3_source_checks as source_checks
+from app.core import source_analyzer
 from app.models.job import JobStatus, JobType
 from app.providers.llm.base import Usage
+from app.services import source_corpus
 from app.services.credits import get_text_cost
 from app.workers.handlers import rc3_calls
 from app.workers.handlers import rc3_script_generation as handler
@@ -704,3 +706,52 @@ async def test_scene_text_gate_on_without_lines_writes_empty_list(env, monkeypat
     await _run(env, [story_reply(), script_reply()])
 
     assert env.runs.doc["sceneText"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chosen", ["rag", "rlm"])
+async def test_analyzer_facts_reach_01_and_02(env, monkeypatch, chosen):
+    """RLM PoC P2-12: only quote-checked facts are sent, to both calls, with their rule block."""
+    paragraphs = [{"id": "P0001", "text": "나린은 섬주인의 딸이다."}]
+
+    async def corpus(project_id):
+        return {"source": [{"episode": "proj-0", "paragraphs": paragraphs},
+                           {"episode": project_id, "paragraphs": paragraphs}], "textDigests": {}}
+
+    def fake(request, *, chosen):
+        evidence = {"episode": "proj-0", "paragraph": "P0001", "quote": "섬주인의 딸"}
+        candidate = {"subject": "나린", "field": "identity", "origin": "source", "text": {"ko": "섬주인의 딸"}}
+        return {"status": "OK", "run_log": {}, "candidates": [
+            {**candidate, "evidence": evidence},
+            {**candidate, "text": {"ko": "지어낸 말"}, "evidence": {**evidence, "quote": "없는 문장"}},
+            {**candidate, "origin": "suggested", "text": {"ko": "추측"}},
+        ]}
+
+    monkeypatch.setattr(handler.settings, "source_analyzer", chosen)
+    monkeypatch.setattr(source_corpus, "load_series", corpus)
+    monkeypatch.setattr(source_analyzer, "run", fake)
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["run_status"] == "ready"
+    sent = [{"episode": 1, "subject": "나린", "field": "identity", "text": {"ko": "섬주인의 딸"}}]
+    for call in env.provider.calls:
+        assert json.loads(call["prompt"])["source_facts"] == sent
+    saved = [env.uploads[c["s3Key"]]["request"] for c in env.runs.doc["calls"]]
+    assert all("source_facts) 규칙" in request["system"] for request in saved)
+    assert [c["promptVersion"] for c in env.runs.doc["calls"]] == ["v10.facts-v1", "v11.facts-v1"]
+    assert env.runs.doc["sourceAnalyzer"]["status"] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_analyzer_leaves_the_script_requests_unchanged(env, monkeypatch):
+    async def broken(project_id):
+        raise ValueError("no text")
+
+    monkeypatch.setattr(handler.settings, "source_analyzer", "rag")
+    monkeypatch.setattr(source_corpus, "load_series", broken)
+    result = await _run(env, [story_reply(), script_reply()])
+
+    assert result["run_status"] == "ready"
+    assert all("source_facts" not in json.loads(c["prompt"]) for c in env.provider.calls)
+    assert [c["promptVersion"] for c in env.runs.doc["calls"]] == ["v10", "v11"]
+    assert env.runs.doc["sourceAnalyzer"]["status"] == "FAILED"

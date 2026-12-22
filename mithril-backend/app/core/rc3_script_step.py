@@ -71,6 +71,8 @@ class ScriptInputs:
     # Stream B (rc4_narrative_plan_enabled): the checked narrative plan 02 follows, or None. The handler sets it (and the
     # matching 02 template) only when the switch is on and the analysis produced a plan; None is the switch-off request.
     narrative_plan: NarrativePlan | None = None
+    # RLM PoC P2-12: the analyzer's verified facts for 01 and 02 (templates with their rule block); empty when off.
+    source_facts: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -164,6 +166,7 @@ async def understand(inputs: ScriptInputs, prepared: Prepared, ask: Ask) -> Unde
             "brief": prepared.brief,
             "source_bundle": rc3_script.build_source_bundle(prepared.paragraphs, inputs.glossary),
             "previous_state": inputs.previous_state,
+            **({"source_facts": inputs.source_facts} if inputs.source_facts else {}),
             **prepared.canon_input,
         },
     )
@@ -297,6 +300,7 @@ async def adapt(
             "editorial_contract": editorial_contract,
             "source": paragraphs,
             "timing_feedback": None,
+            **({"source_facts": inputs.source_facts} if inputs.source_facts else {}),
             # Stream B: the plan 02 follows (its template carries the matching block); absent with the switch off.
             **({"narrative_plan": _plan_view(plan)} if plan is not None else {}),
             **prepared.canon_input,

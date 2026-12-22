@@ -1,11 +1,10 @@
 """RLM PoC P2-11: one end-to-end run of each arm (C0, C, D) on the synthetic series, with logs.
 
-Each arm: reset the test database, read the corpus from it, run the arm's analyzer and fact conversion (C: ``rag``, D:
-``rlm``; C0 has none), then write one episode's script with the real RC3 script handler. S3 is replaced by the output
-folder, so the source text, every model request and every reply land there.
+Each arm: reset the test database, then write one episode's script with the real RC3 script handler, which runs the
+arm's analyzer (C: ``rag``, D: ``rlm``; C0 has none) and sends its verified facts to 01 and 02 (P2-12). S3 is replaced by
+the output folder, so the source text, every model request and every reply land there.
 
-No pipeline step reads analyzer output yet, so the three script runs get the same inputs: this shows that each arm runs,
-not that the arms differ. The models are real (GEMINI_API_KEY). D also needs docker with the ``rlm-runner`` image and
+The models are real (GEMINI_API_KEY). D also needs docker with the ``rlm-runner`` image and
 ``RLM_ANALYZER_PYTHON`` (a venv with the pinned RLM and jsonschema).
 
     FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 GEMINI_API_KEY=... RLM_ANALYZER_PYTHON=... python -m scripts.rlm_poc_smoke
@@ -30,7 +29,6 @@ os.environ.update(RC3_CONTINUITY_FIXES_ENABLED="true", RC3_LINE_PARAGRAPHS_ENABL
 
 ARMS = {"C0": "none", "C": "rag", "D": "rlm"}
 EPISODE = f"{reset.SERIES}-ep08"  # the last one, so every earlier episode is there to read
-QUESTION = "T01"
 OUT = Path(__file__).resolve().parents[2] / "poc" / "rlm-analyzer" / "p2-11"
 
 
@@ -43,6 +41,8 @@ def problems(arms: dict[str, dict[str, Any]]) -> list[str]:
             continue
         if ARMS[name] != "none" and arm.get("analyzer_status") != "OK":
             found.append(f"{name}: analyzer {arm.get('analyzer_status')}")
+        if ARMS[name] != "none" and not arm.get("source_facts"):
+            found.append(f"{name}: no analyzer facts reached the script")
         if arm.get("run_status") != "ready":
             found.append(f"{name}: script {arm.get('run_status')}")
     if len({arm["start_digest"] for arm in arms.values() if "start_digest" in arm}) > 1:  # a failed arm has none
@@ -79,10 +79,8 @@ def _local_s3(folder: Path) -> None:
 
 async def run_arm(name: str, folder: Path) -> dict[str, Any]:
     from app.config import get_settings
-    from app.core import source_analyzer
     from app.models.job import Rc3ScriptJobSubmitRequest
-    from app.services import firestore, source_corpus
-    from app.services.source_rag import _shared
+    from app.services import firestore
     from app.workers.handlers.rc3_script_generation import process_rc3_script
 
     settings = get_settings()
@@ -95,20 +93,6 @@ async def run_arm(name: str, folder: Path) -> dict[str, Any]:
     client = _emulator_client()
     out: dict[str, Any] = {"analyzer": ARMS[name], "start_digest": reset.digest(reset.dump(client))}
 
-    corpus = await source_corpus.load_series(EPISODE)
-    if ARMS[name] != "none":
-        key = json.loads((reset.FIXTURE / "answer_key.json").read_text(encoding="utf-8"))
-        question = next(t["question"] for t in key["tests"] if t["id"] == QUESTION)
-        request = {"source": corpus["source"], "cutoff": {"episode": corpus["source"][-1]["episode"]},
-                   "question": {"id": QUESTION, "text": question}, "budget": dict(_shared().BUDGET)}
-        output = source_analyzer.run(request)
-        facts = source_analyzer.as_facts(request, output, at=datetime.now(UTC).isoformat())
-        _write(folder / "analyzer.json", {"output": output, "facts": facts})
-        out.update(analyzer_status=output["status"], candidates=len(output["candidates"]),
-                   source_facts=sum(f["fact"]["origin"] == "source" for f in facts), analyzer_usd=output["run_log"]["usd"])
-        if reset.digest(reset.dump(client)) != out["start_digest"]:
-            raise RuntimeError("the analyzer step changed the database")
-
     text = client.document(f"projects/{EPISODE}/chapter/data").get().to_dict()["content"]
     brief = json.loads((Path(__file__).parents[1] / "app/prompts/rc3/data/brief.example.json").read_text(encoding="utf-8"))
     job = await firestore.get_job_queue_service().create_rc3_script_job(
@@ -116,6 +100,9 @@ async def run_arm(name: str, folder: Path) -> dict[str, Any]:
     result = await process_rc3_script(job.id)
     run = await firestore.get_rc3_run_service().get_run(EPISODE, job.id)
     _write(folder / "run.json", run)
+    if analysis := run.get("sourceAnalyzer"):
+        out.update(analyzer_status=analysis["status"], source_facts=len(analysis["facts"]),
+                   analyzer_usd=(analysis.get("runLog") or {}).get("usd"))
     out.update(run_status=result.get("run_status") or result["status"], script_error=result.get("error"),
                check_errors=len(result.get("check_errors") or []), model=run.get("model"),
                model_calls=len(run.get("calls") or []), env_config=run.get("envConfig"))

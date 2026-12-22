@@ -11,11 +11,13 @@ on stdin, output JSON on stdout. Where that file or ``rlm_analyzer_python`` is m
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,9 @@ MODES = (NONE, RAG, RLM)
 RLM_SCRIPT = Path(__file__).resolve().parents[3] / "poc" / "rlm-analyzer" / "rlm_analyzer.py"
 # Container start and teardown on top of the request's own seconds cap, which the analyzer enforces.
 RLM_SETUP_SECONDS = 120
+# P2-12: the one question a script run asks, the same for both analyzers; ``{n}`` is the episode being written.
+SCRIPT_QUESTION = ("{n}화 각본을 쓰는 작가가 이전 화들에서 알아야 할 것은 무엇인가? 인물의 정체와 별명, 인물 관계의 현재 상태, "
+                   "세계의 규칙, 아직 풀리지 않은 복선, 누가 무엇을 알고 있는지를 답하라.")
 
 
 class AnalyzerNotBuilt(NotImplementedError):
@@ -114,3 +119,33 @@ def as_facts(request: dict[str, Any], output: dict[str, Any], *, at: str, by: st
                                 paragraphs=episodes.get(ev["episode"], []), by=by, at=at)
         out.append({"subject": c["subject"], "field": c["field"], "fact": fact})
     return out
+
+
+async def for_script(project_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """P2-12: ``(facts for 01 and 02, the run doc record)`` of one script run; ``([], None)`` with the switch off.
+
+    Only facts whose quote code found (``source``) are sent, without owner approval (decided 2026-12-22). Paragraph IDs
+    are left out: they restart per episode, so 02 would read them as the current text's. Any failure leaves the script as
+    if the switch were off, and the record says so (P4-5 marks such a run invalid).
+    """
+    chosen = mode()
+    if chosen == NONE:
+        return [], None
+    try:
+        from app.services import source_corpus, source_rag
+
+        corpus = await source_corpus.load_series(project_id)
+        names = [e["episode"] for e in corpus["source"]]
+        request = {"source": corpus["source"], "cutoff": {"episode": names[-1]},
+                   "question": {"id": "SCRIPT", "text": SCRIPT_QUESTION.format(n=len(names))},
+                   "budget": dict(source_rag._shared().BUDGET)}
+        # shortcut: the analyzer's USD is in the record only, not on the credits ledger; book it if it leaves the PoC.
+        output = await asyncio.to_thread(run, request, chosen=chosen)
+        found = as_facts(request, output, at=datetime.now(UTC).isoformat())
+        sent = [{"episode": names.index(f["fact"]["evidence"]["episode"]) + 1, "subject": f["subject"],
+                 "field": f["field"], "text": f["fact"]["text"]} for f in found if f["fact"]["origin"] == facts.SOURCE]
+        return sent, {"analyzer": chosen, "status": output["status"], "facts": sent, "runLog": output["run_log"],
+                      "textDigests": corpus["textDigests"]}
+    except Exception as exc:
+        logger.warning("source_analyzer for the script of %s failed", project_id, exc_info=True)
+        return [], {"analyzer": chosen, "status": "FAILED", "facts": [], "error": f"{type(exc).__name__}: {exc}"[:300]}

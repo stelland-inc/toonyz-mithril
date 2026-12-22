@@ -21,6 +21,7 @@ from app.core import (
     rc3_ledger,
     rc3_script,
     rc3_script_step,
+    source_analyzer,
     story_entities,
 )
 from app.core.llm_stage_selection import resolve_stage_llm
@@ -30,6 +31,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.prompts.rc3_candidates import CANDIDATES, candidate_template
+from app.prompts.rc3_source_facts import with_source_facts
 from app.prompts.rc3_templates import (
     ACTIVE_RC3_STORY_UNDERSTANDING_CANON_PROMPT,
     ACTIVE_RC3_STORY_UNDERSTANDING_PROMPT,
@@ -415,6 +417,11 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
     from app.runtime import progress
 
     await progress.mark(job, "understanding", recorder.update)
+    source_facts, analysis = await source_analyzer.for_script(job.project_id)  # RLM PoC P2-12
+    if analysis:
+        await recorder.update({"sourceAnalyzer": analysis})
+    if source_facts:
+        inputs = replace(inputs, source_facts=source_facts, story_template=with_source_facts(inputs.story_template))
     try:
         understood = await rc3_script_step.understand(inputs, prepared, ask)
         await recorder.update(understood.fields)
@@ -444,6 +451,9 @@ async def _run_script(job_id: str, job: Any, job_queue_service: Any, recorder: C
             # plan. Never stops the run: without a plan, 02 is sent exactly as with the switch off. After the
             # cancellation check, so a cancelled job does not pay for it.
             inputs = await _narrative_plan(job, recorder, inputs, prepared, understood)
+
+        if source_facts:  # after the narrative plan, which picks its 02 variant by the unchanged template's ID
+            inputs = replace(inputs, script_template=with_source_facts(inputs.script_template))
 
         await progress.mark(job, "writing", recorder.update)
 
