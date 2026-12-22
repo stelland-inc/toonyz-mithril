@@ -643,16 +643,6 @@ def _walked(doc: dict[str, Any], shot_id: str) -> tuple[dict[str, Any] | None, d
             sg._zones(sg._scene(graph)), sg._openings(sg._scene(graph)))
 
 
-def _door_states(doc: dict[str, Any], shot_id: str, began: dict[str, Any] | None) -> dict[str, str]:
-    """``{opening ID: state}`` at the start of the shot. The walk takes a door staging gives no state for as closed; that is
-    not something staging says, so such a door has none here."""
-    graph = sg._current_graph_with(doc, shot_id)
-    entry = (sg._scene(graph).get("entry") or {}) if graph else {}
-    given = {str(o.get("opening_id")) for o in entry.get("openings") or [] if isinstance(o, dict) and o.get("state")}
-    return {str(i): wm.door_state(str(v)) for i, v in ((began or {}).get("openings") or {}).items()
-            if v and (str(i) in given or v != "closed")}
-
-
 def _changes(began: dict[str, Any] | None, ended: dict[str, Any] | None) -> list[dict[str, Any]]:
     """What the walk changes during the shot, person by person and door by door: planned, never observed."""
     out = []
@@ -812,11 +802,12 @@ def _one(inputs: Inputs, agreed: dict[str, Any], state_doc: dict[str, Any], shot
     changes = _changes(began, ended)
     in_frame = {c["who"] for c in cast}
     camera = _camera(staged, walk, stand, owner, loaded_shot, plan, followed, shot_id, prov)
+    # the walk is the one authority on a door's state: one staging gives no state for is closed there, or as inherited
+    states = {str(i): wm.door_state(state) for i, state in ((began or {}).get("openings") or {}).items()}
     visibility = _visibility(names, start, key["unseen"], clip["unseen"],
                              set(inputs.face_hidden) if inputs.readers.identity else set(),
                              (began or {}).get("characters") or {},
-                             _doorways(loaded_shot, people, doors, followed, openings, _door_states(state_doc, shot_id, began),
-                                       zones, camera["stand"], place, plan))
+                             _doorways(loaded_shot, people, doors, followed, openings, states, zones, camera["stand"], place, plan))
     for who, v in visibility.items():
         if v["face"]["start"] not in (None, SEEN):
             _set({}, prov, f"visibility.{who}.face", v["face"]["start"], DIRECTION, original=SEEN,

@@ -360,7 +360,6 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_shot_record_v2.py::_clip": (CONSUMER, None, "the clip worker's in_a_clip and with_stands"),
     C + "rc4_shot_record_v2.py::_keyframe_view": (CONSUMER, None, "the staged shot of the drawn Direction"),
     C + "rc4_shot_record_v2.py::_walked": (CONSUMER, None, "walk, dispatched: the state at the shot's start and end"),
-    C + "rc4_shot_record_v2.py::_door_states": (CONSUMER, None, "the walked start's doors that staging gives a state for"),
     C + "rc4_shot_record_v2.py::_visibility": (CONSUMER, None, "the walked first frame it is given"),
     C + "rc4_shot_record_v2.py::_people_rows": (CONSUMER, None, "the walked first frame it is given"),
     C + "rc4_shot_record_v2.py::_lines": (ACTING, None, "performances of one staged shot"),

@@ -357,8 +357,11 @@ def test_two_doors_of_one_name_keep_their_own_states():
     assert twins("open", "closed") == {MINA: YES, JUN: NO} and twins("closed", "open") == {MINA: NO, JUN: YES}
 
 
-def test_a_door_staging_gives_no_state_for_is_not_a_closed_one():
-    assert seen(build(scene("미나가 준호를 본다.", door=None, stand=HALL))) == {MINA: (v2.UNRESOLVED, "door_state_unknown"), JUN: NO}
+def test_a_door_staging_gives_no_state_for_is_what_the_walk_says_closed():
+    """The walk is the one authority on a door's state (``rc3_state_v2``: closed by default); nothing here reads past it."""
+    assert seen(build(scene("미나가 준호를 본다.", door=None, stand=HALL))) == {MINA: NO, JUN: NO}
+    assert seen(build(scene("열린 문 앞에서 미나가 준호를 본다.", door=None, stand=HALL), AS_STAGED))[MINA] == (
+        v2.UNRESOLVED, "door_state_source_disagreement")
 
 
 @pytest.mark.parametrize("entry,stand,who", [

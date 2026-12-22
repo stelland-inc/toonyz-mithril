@@ -567,19 +567,6 @@ def test_somebody_out_of_the_frame_is_seen_through_no_door():
     assert alone[JUN]["throughOpeningStatus"] == "not_asked"  # nobody is in the frame
 
 
-def test_a_door_staging_gives_no_state_for_has_none():
-    doc = two()
-    graph = copy.deepcopy(sg._current_graph_with(doc, "SH1"))
-    sg._scene(graph)["entry"]["openings"] = [{"opening_id": "a", "state": "ajar"}, {"opening_id": "b", "state": "closed"}, "junk", {"opening_id": "c"}]
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(sg, "_current_graph_with", lambda d, s: graph)
-        began = {"openings": {"a": "ajar", "b": "closed", "c": "closed", "d": "open", "e": None}}
-        assert v2._door_states(doc, "SH1", began) == {"a": "ajar", "b": "closed", "d": "open"}
-        assert v2._door_states(doc, "SH1", None) == {}
-        m.setattr(sg, "_current_graph_with", lambda d, s: None)
-        assert v2._door_states(doc, "SH1", began) == {"a": "ajar", "d": "open"}
-
-
 def test_faces_from_behind_and_hidden_reach_both_requests():
     record = scene("faces")
     assert shot_of(record)["state"]["visibility"][JUN]["face"]["start"] == v2.BEHIND
