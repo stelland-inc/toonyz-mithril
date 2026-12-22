@@ -698,7 +698,10 @@ def agreed(direction_doc: dict[str, Any] | None, said_names: dict[str, str] | No
             if aim := _looks_at_those_left(new, changes, state):
                 new = {**new, "camera": {**(staged.get("camera") or {}), "toward": aim}}
                 new["in_frame"] = _side_by_side(new["in_frame"], state)
-            door = _opened(shot, staged, state)
+            # A continuous shot begins as the one before it ends, so no door opens between them: it opens in the shot, as staged,
+            # and ``findings`` asks a person about the words.
+            goes_on = bool(new_shots) and (staged.get("transition_in") or {}).get("kind") == "continuous"
+            door = None if goes_on else _opened(shot, staged, state)
             if door:
                 opened = _with_door(new, *door)
                 target = staged["events"][door[0]]["target"]
