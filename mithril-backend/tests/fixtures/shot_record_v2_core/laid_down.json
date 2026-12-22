@@ -1,6 +1,7 @@
 {
  "authority": "shadow",
- "builder": "2.2.0",
+ "builder": "2.3.0",
+ "built": true,
  "complete": true,
  "conflicts": [
   {
@@ -25,7 +26,7 @@
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "49cb5ba62e38721c3d4adf8077ef094e13fe965831558d3adca600ce684429c7",
+ "digest": "027d34a65eaa70691406a4bfbaffbb75d272887185782e6f08841c3304c6a413",
  "limits": [
   "no_storyboard"
  ],
@@ -449,6 +450,7 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      }
     }
@@ -813,6 +815,7 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      }
     }
@@ -821,7 +824,7 @@
  },
  "sources": {
   "aspect": null,
-  "builder": "2.2.0",
+  "builder": "2.3.0",
   "directionDigest": "d",
   "document": "67200214649cbb6452eab1be96416e56a3f3dd0692e3fe533e43364c1dc63725",
   "edits": 0,
@@ -854,5 +857,11 @@
   "storyboardId": null,
   "v2Readers": false
  },
- "unbuilt": []
+ "unbuilt": [],
+ "visibility": {
+  "not_asked": 2,
+  "not_through": 0,
+  "through": 0,
+  "unresolved": 0
+ }
 }

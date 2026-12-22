@@ -31,6 +31,7 @@ the source never shows, the place plan's solver, the generated frames and clips)
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -56,7 +57,7 @@ from app.core import rc3_step45_consistency as consistency
 from app.core import rc3_world_model as wm
 
 SCHEMA = "rc4.shot_record.v2"
-BUILDER = "2.2.0"
+BUILDER = "2.3.0"
 AUTHORITY = "shadow"  # never an approved or final record: nothing may act on it
 
 # where a value came from
@@ -79,6 +80,9 @@ SEEN, HIDDEN, EYES_HIDDEN, BEHIND, FACE_OUT, NEVER = (
     "seen", "hidden", "eyes_hidden_mouth_seen", "from_behind", "face_out_of_frame", "never_shown")
 # where somebody is with respect to the frame
 IN, PARTLY, OUT = "in_frame", "partly_in_frame", "out_of_frame"
+# whether somebody is seen through a doorway (``throughOpeningStatus``; read it with ``opening_status`` only)
+THROUGH, NOT_THROUGH, UNRESOLVED, NOT_ASKED = "through", "not_through", "unresolved", "not_asked"
+OPENING_STATES = (THROUGH, NOT_THROUGH, UNRESOLVED, NOT_ASKED)
 
 # why a shot has no record (as version 1)
 NO_WORDS, NO_SCENE, UNWALKED, UNREADABLE = (rc4_shot_record.NO_WORDS, rc4_shot_record.NO_SCENE,
@@ -439,6 +443,9 @@ _SHARED_DESCRIPTION = "shared_description"  # another zone has the same descript
 _SEVERAL_DOORS = "several_doors"  # the zone is the far side of more than one door, or two doors lie between
 _NO_CAMERA_ZONE = "no_camera_zone"  # the walk does not say in which zone the camera stands
 _DOOR_UNKNOWN = "door_state_unknown"  # nothing says whether the door between is open at the first frame
+_DOOR_DISAGREE = "door_state_source_disagreement"  # staging and the words differ on open or closed, and so does the answer
+_POSITION_DISAGREE = "position_source_disagreement"  # the words have the person on the threshold, staging in a zone beside it
+_ANGLE_UNCERTAIN = "door_opening_angle_uncertain"  # seen past the leaf at one source's width of the door, not at the other's
 
 
 def _beyond_door(zone_id: Any, far_side: list[Any], zones: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
@@ -494,13 +501,109 @@ def _through_opening(zone_id: Any, camera_zone: Any, far_side: list[Any], zones:
     return between[0], None
 
 
+def _said_doors(shot: dict[str, Any], states: dict[str, str]) -> dict[str, str] | None:
+    """The doors as the first picture's words have them, where staging has every door the other way: all closed while the
+    words open one, or none closed while the words have it shut. None where they agree, say both, or say nothing. The words
+    never win here; they only show that the two sources differ."""
+    entry = str(shot.get("entry_state") or "")
+    opens, shut = bool(rc3_step4_words._OPENS.search(entry)), bool(rc3_step4_words._SHUT.search(entry))
+    closed = {s == "closed" for s in states.values()}
+    if opens == shut or closed != {opens}:
+        return None
+    return dict.fromkeys(states, "open" if opens else "closed")
+
+
+_PART = re.compile(r"[.,;!?。]")  # where one part of a sentence ends
+
+
+def _on_the_threshold(shot: dict[str, Any], people: dict[str, dict[str, Any]], plan: dict[str, Any] | None) -> set[str]:
+    """Who the first picture's words have standing in, or stepping over, a threshold: whom the same part of the sentence
+    names; where it names two, the one the place plan stands in the doorway, else both; where it names nobody, anybody."""
+    entry = str(shot.get("entry_state") or "")
+    m = rc3_step4_words._DOORWAY.search(entry)
+    if not m:
+        return set()
+    begin = max((x.end() for x in _PART.finditer(entry, 0, m.start())), default=0)
+    after = _PART.search(entry, m.end())
+    named = {k for _s, _e, k in rc4_shot_agreement.mentions(entry[begin:after.start() if after else len(entry)], people)}
+    planned = str(((plan or {}).get("inDoorway") or {}).get("entityId"))
+    if len(named) != 1 and planned in (named or people):
+        return {planned}
+    return named or set(people)
+
+
+def _past_the_leaf(place: dict[str, Any] | None, plan: dict[str, Any] | None,
+                   doors: list[dict[str, Any]]) -> dict[str, dict[str, bool]]:
+    """Per door whose sources give two widths (staging a narrow gap, the words half open): the people whose line from the
+    planned camera is free, or blocked, at both widths alike, so that the difference changes nothing. Somebody not listed
+    is seen at one width only, or the place was not planned. The planned points never answer the question themselves."""
+    out: dict[str, dict[str, bool]] = {}
+    for d in doors:
+        if (d.get("start") or {}).get("agreed", True):
+            continue
+        same = out.setdefault(d["door"], {})
+        key = (d.get("design") or {}).get("openingId")
+        if not key or not (plan and plan.get("ok")):
+            continue
+        cam = plan.get("camera") or {}
+        for who, at in (plan.get("placed") or {}).items():
+            seen = {wm.blocked({**(place or {}), "openings": [{**o, "ajarAngle": angle} if o.get("openingId") == key else o
+                                                              for o in (place or {}).get("openings") or []]},
+                               (cam["x"], cam["y"]), (at["x"], at["y"]), plan.get("doors"))
+                    for angle in (wm.DOOR_ANGLE["ajar"], wm.HALF_OPEN)}
+            if len(seen) == 1:
+                same[who] = True
+    return out
+
+
+def _by_every_source(answer: tuple[str | None, dict[str, Any] | None], who: str, zone: Any, camera_zone: Any,
+                     far_side: list[Any], zones: dict[str, Any], states: dict[str, str],
+                     said: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    """``answer`` (``_through_opening`` by staging's zones and the doors as resolved) only where the other source gives the
+    same one; where it does not, unresolved with both. No source is preferred. ``said``: ``doors`` (``_said_doors``),
+    ``threshold`` (``_on_the_threshold``), ``widths`` (``_past_the_leaf``)."""
+    door, unresolved = answer
+    if unresolved:
+        return answer
+    doors = said.get("doors")
+    if doors and _through_opening(zone, camera_zone, far_side, zones, doors) != answer:
+        return None, {"reason": _DOOR_DISAGREE, "doors": sorted(doors),
+                      "sources": {STAGING: "/".join(sorted(set(states.values()))), DIRECTION: "/".join(sorted(set(doors.values())))}}
+    if who in (said.get("threshold") or ()):
+        return None, {"reason": _POSITION_DISAGREE, "doors": _far_doors(far_side),
+                      "sources": {STAGING: zone, DIRECTION: "on_the_threshold"}}
+    widths = said.get("widths") or {}
+    if door in widths and who not in widths[door]:
+        return None, {"reason": _ANGLE_UNCERTAIN, "doors": [door], "sources": {STAGING: "narrow", DIRECTION: "half"}}
+    return answer
+
+
+def _far_doors(far_side: list[Any]) -> list[str]:
+    return sorted({str(d["door"]) for d in far_side if isinstance(d, dict) and d.get("door")})
+
+
+def opening_status(person: dict[str, Any]) -> str:
+    """Whether a person (a row of ``state.visibility``) is seen through a doorway: ``through`` (``throughOpening`` names the
+    door), ``not_through``, ``unresolved`` (``throughOpeningUnresolved`` says why) or ``not_asked`` (staging names no zone
+    beyond a door in this shot, so nobody asked). The only way to read it: ``throughOpening`` is None for the last three, so
+    None alone never means "no". A row without a status, or one its own fields contradict, raises."""
+    status = person.get("throughOpeningStatus")
+    fields = (person.get("throughOpening") is not None, person.get("throughOpeningUnresolved") is not None)
+    if status not in OPENING_STATES or fields != (status == THROUGH, status == UNRESOLVED):
+        raise ValueError(f"no readable throughOpeningStatus: {status!r} with {person.get('throughOpening')!r} and "
+                         f"{person.get('throughOpeningUnresolved')!r}")
+    return status
+
+
 def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str, dict[str, str]],
                 clip_unseen: dict[str, dict[str, str]], never: set[str], walk: dict[str, Any],
                 characters: dict[str, Any] | None = None, zones: dict[str, Any] | None = None,
-                camera_zone: Any = None, doors: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+                camera_zone: Any = None, doors: list[dict[str, Any]] | None = None,
+                said: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Per person: in, partly in or out of the frame, which part shows, how much of the face, and whether they are seen
     through a doorway (by the zone IDs of the person and the camera and the door's state at the first frame:
-    ``_through_opening``); somebody out of the frame is seen through nothing."""
+    ``_through_opening``, and only where the Direction's words, ``said``, give the same: ``_by_every_source``); somebody out
+    of the frame is seen through nothing. ``throughOpeningStatus`` says which of the four answers it is."""
     characters, zones = characters or {}, zones or {}
     states = {d["door"]: d["start"]["state"] for d in doors or [] if d.get("start")}
     far_side = walk.get("farSide") or []
@@ -520,13 +623,19 @@ def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str,
                 return BEHIND
             return EYES_HIDDEN if f.get("mouth") else HIDDEN
 
-        door, unresolved = (None, None) if where == OUT else _through_opening(
-            (characters.get(who) or {}).get("zone"), camera_zone, far_side, zones, states)
+        door, unresolved = None, None
+        asked = bool(_far_doors(far_side))
+        if asked and where != OUT:
+            zone = (characters.get(who) or {}).get("zone")
+            door, unresolved = _by_every_source(_through_opening(zone, camera_zone, far_side, zones, states), str(who), zone,
+                                                camera_zone, far_side, zones, states, said or {})
         out[who] = {"name": people.get(who) or who, "frame": where, "fragment": p.get("shown_as"),
                     "face": {"start": face(unseen) if where != OUT else None,
                              "clip": face(clip_unseen) if where != OUT else None,
                              "words": (unseen.get(who) or clip_unseen.get(who) or {}).get("words")},
-                    "throughOpening": door, "throughOpeningUnresolved": unresolved}
+                    "throughOpening": door, "throughOpeningUnresolved": unresolved,
+                    "throughOpeningStatus": (NOT_ASKED if not asked else UNRESOLVED if unresolved else THROUGH if door
+                                             else NOT_THROUGH)}
     return out
 
 
@@ -737,6 +846,9 @@ def _conflicts(shot_id: str, shot: dict[str, Any], record: dict[str, Any], follo
                                  note="staging has only ajar (a narrow gap); the words have it half open. The keyframe's text "
                                       "says half open where the place is planned; the clip gets both"))
     for who, v in record["state"]["visibility"].items():
+        if opening_status(v) == UNRESOLVED:
+            out.append(_conflict(shot_id, "through_opening", HUMAN, who=who, **v["throughOpeningUnresolved"],
+                                 note="whether they are seen through the doorway is open: neither yes nor no"))
         kf = (record["requests"]["keyframe"]["faces"] or {}).get(who)
         if v["face"]["start"] == EYES_HIDDEN and kf == "hidden":
             out.append(_conflict(shot_id, "partial_face", DERIVED, who=who, words=EYES_HIDDEN, sent=["mouth shows", "face not shown"],
@@ -824,7 +936,10 @@ def _one(inputs: Inputs, agreed: dict[str, Any], state_doc: dict[str, Any], shot
     camera = _camera(staged, walk, stand, owner, loaded_shot, plan, followed, shot_id, prov)
     visibility = _visibility(names, start, key["unseen"], clip["unseen"],
                              set(inputs.face_hidden) if inputs.readers.identity else set(), walk,
-                             (began or {}).get("characters") or {}, zones, camera["stand"], doors)
+                             (began or {}).get("characters") or {}, zones, camera["stand"], doors,
+                             {"doors": _said_doors(loaded_shot, {d["door"]: d["start"]["state"] for d in doors if d.get("start")}),
+                              "threshold": _on_the_threshold(loaded_shot, people, plan),
+                              "widths": _past_the_leaf(place, plan, doors)})
     for who, v in visibility.items():
         if v["face"]["start"] not in (None, SEEN):
             _set({}, prov, f"visibility.{who}.face", v["face"]["start"], DIRECTION, original=SEEN,
@@ -970,8 +1085,10 @@ def _continuity(shot_id: str, record: dict[str, Any], previous: dict[str, Any] |
 
 
 def build(inputs: Inputs) -> dict[str, Any] | None:
-    """The record of every shot: ``{schema, builder, authority, complete, sources, readers, order, shots, unbuilt,
-    conflicts, counts, digest}``, or None for a Direction whose staging is not its own or that has no shots. The v2 readers
+    """The record of every shot: ``{schema, builder, authority, built, complete, sources, readers, limits, order, shots,
+    unbuilt, conflicts, counts, visibility, digest}``, or None for a Direction whose staging is not its own or that has no
+    shots. ``built``: every shot has its record, so building it again gives nothing new; ``complete``: built, and nobody's
+    doorway visibility is unresolved. ``visibility``: how many people have each doorway status. The v2 readers
     must be registered by the process's own start-up (the worker-startup hook, the API lifespan), as for every reader of a
     stamped scene; this module never registers them."""
     direction = inputs.direction
@@ -1002,12 +1119,16 @@ def build(inputs: Inputs) -> dict[str, Any] | None:
     counts: dict[str, int] = {c: 0 for c in CLASSES}
     for c in conflicts:
         counts[c["class"]] += 1
-    limits = (["fact_gate_path"] if inputs.readers.fact_gate else []) + (["no_storyboard"] if inputs.storyboard is None else [])
+    seen = [opening_status(v) for r in records.values() for v in r["state"]["visibility"].values()]
+    visibility = {s: seen.count(s) for s in OPENING_STATES}
+    limits = ((["fact_gate_path"] if inputs.readers.fact_gate else []) + (["no_storyboard"] if inputs.storyboard is None else [])
+              + (["unresolved_visibility"] if visibility[UNRESOLVED] else []))
+    built = not unbuilt and not inputs.readers.fact_gate
     return {"schema": SCHEMA, "builder": BUILDER, "authority": AUTHORITY,
-            "complete": not unbuilt and not inputs.readers.fact_gate,
+            "built": built, "complete": built and not visibility[UNRESOLVED],
             "sources": sources_of(inputs), "readers": inputs.readers.as_dict(), "limits": limits,
             "order": list(records), "shots": records, "unbuilt": unbuilt, "conflicts": conflicts,
-            "counts": {"shots": len(records), "unbuilt": len(unbuilt), **counts},
+            "counts": {"shots": len(records), "unbuilt": len(unbuilt), **counts}, "visibility": visibility,
             "digest": _digest(records)}
 
 

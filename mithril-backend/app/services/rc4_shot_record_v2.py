@@ -170,7 +170,7 @@ async def refresh(runs: Any, project_id: str, run_id: str, direction_id: str, *,
             return None
         key = key_of(inputs.storyboard_id)
         stored = await runs.get_shot_record_v2(project_id, run_id, direction_id, key)
-        if stored and stored.get("complete") and core.current(stored, core.sources_of(inputs)):
+        if stored and stored.get("built") and core.current(stored, core.sources_of(inputs)):
             return stored  # every input is as it was built from: nothing to plan again
         record = await _build(inputs)
         if record is None:

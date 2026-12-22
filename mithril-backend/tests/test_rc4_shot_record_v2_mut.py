@@ -499,7 +499,7 @@ def test_the_visibility_of_each_person_by_frame_face_and_doorway():
                            [{"door": "obj_gate", "start": {"state": "ajar"}}, {"door": "obj_hatch", "end": {"state": "open"}}])
     assert list(seen) == [MINA, JUN, "C_SORA"]
     assert seen[MINA] == {"name": "미나", "frame": v2.IN, "fragment": None, "throughOpening": None,
-                          "throughOpeningUnresolved": None,
+                          "throughOpeningUnresolved": None, "throughOpeningStatus": "not_through",
                           "face": {"start": v2.BEHIND, "clip": v2.EYES_HIDDEN, "words": None}}
     assert seen[JUN]["face"] == {"start": v2.SEEN, "clip": v2.HIDDEN, "words": "역광"} and seen[JUN]["name"] == JUN
     assert seen[JUN]["throughOpening"] == "obj_gate" and seen[JUN]["frame"] == v2.PARTLY
@@ -507,6 +507,8 @@ def test_the_visibility_of_each_person_by_frame_face_and_doorway():
     assert v2._visibility({}, start, {}, {}, {JUN}, {})[JUN]["face"]["start"] == v2.NEVER
     assert v2._visibility({}, start, {}, {}, set(), {})[JUN]["throughOpening"] is None
     assert v2._visibility({}, start, {}, {}, set(), {})[JUN]["throughOpeningUnresolved"] is None  # no far side: no question
+    assert [p["throughOpeningStatus"] for p in seen.values()] == ["not_through", "through", "not_through"]
+    assert {p["throughOpeningStatus"] for p in v2._visibility({}, start, {}, {}, set(), {}).values()} == {"not_asked"}
 
 
 # --- L453: who is seen through a doorway, by zone ID (never by words) ------------------------------------------------
@@ -987,7 +989,7 @@ def test_a_check_s_items_are_read_in_each_shape_they_come_in():
 
 def test_the_stored_vocabulary_is_fixed():
     """What is stored is read later by other code and by people: its words never drift."""
-    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.2.0", "shadow")
+    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.3.0", "shadow")
     assert (v2.DIRECTION, v2.STAGING, v2.STEP3, v2.PLACE_PLAN, v2.WALKER, v2.SERVER, v2.PERSON, v2.RESULT, v2.SCRIPT) == (
         "direction", "staging", "step3", "place_plan", "walker", "server", "person", "result", "script")
     assert v2.CLASSES == ("TRUE_CONFLICT", "COMPLEMENTARY_INFORMATION", "PARSER_OR_INTERPRETATION_ERROR", "TEMPORAL_MISMATCH",
@@ -996,6 +998,8 @@ def test_the_stored_vocabulary_is_fixed():
     assert (v2.SEEN, v2.HIDDEN, v2.EYES_HIDDEN, v2.BEHIND, v2.FACE_OUT, v2.NEVER) == (
         "seen", "hidden", "eyes_hidden_mouth_seen", "from_behind", "face_out_of_frame", "never_shown")
     assert (v2.IN, v2.PARTLY, v2.OUT) == ("in_frame", "partly_in_frame", "out_of_frame")
+    assert v2.OPENING_STATES == (v2.THROUGH, v2.NOT_THROUGH, v2.UNRESOLVED, v2.NOT_ASKED) == (
+        "through", "not_through", "unresolved", "not_asked")
     assert (v2.NO_WORDS, v2.NO_SCENE, v2.UNWALKED, v2.UNREADABLE) == ("no_words", "no_scene", "unwalked", "unreadable")
 
 
