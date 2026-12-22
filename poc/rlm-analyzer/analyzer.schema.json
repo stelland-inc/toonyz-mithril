@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mithril-analyzer.v1",
+  "title": "Shared source-analyzer interface (RLM PoC, task P1-7)",
+  "description": "One contract for analyzer = rag | rlm. In: source, cutoff, question, budget. Out: candidates shaped for rc3_step3_facts (never written as facts directly) plus a run log. A candidate's quote is checked by code (rc3_step3_facts.check_quote); one not found becomes suggested/unverified.",
+  "type": "object",
+  "required": ["input", "output"],
+  "$defs": {
+    "paragraphId": {"type": "string", "pattern": "^P(?!0+$)[0-9]{4,9}$"},
+    "text": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {"ko": {"type": "string", "minLength": 1}, "en": {"type": "string", "minLength": 1}}
+    },
+    "evidence": {
+      "type": "object", "required": ["episode", "paragraph", "quote"], "additionalProperties": false,
+      "properties": {
+        "episode": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+        "paragraph": {"$ref": "#/$defs/paragraphId"},
+        "quote": {"type": "string", "minLength": 1}
+      }
+    }
+  },
+  "properties": {
+    "input": {
+      "type": "object", "required": ["source", "cutoff", "question", "budget"], "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Episodes in story order. Paragraph IDs are per episode, as rc3_script.split_paragraphs numbers them. Not checked here, so the analyzer code must: IDs unique within an episode, cutoff names one of these episodes, no evidence from after the cutoff (T10).",
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["episode", "paragraphs"], "additionalProperties": false,
+            "properties": {
+              "episode": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"},
+              "paragraphs": {
+                "type": "array", "minItems": 1,
+                "items": {
+                  "type": "object", "required": ["id", "text"], "additionalProperties": false,
+                  "properties": {"id": {"$ref": "#/$defs/paragraphId"}, "text": {"type": "string"}}
+                }
+              }
+            }
+          }
+        },
+        "cutoff": {
+          "description": "Last episode the analyzer may use (T10). Anything after it must not be read, retrieved or quoted.",
+          "type": "object", "required": ["episode"], "additionalProperties": false,
+          "properties": {"episode": {"type": "string"}}
+        },
+        "question": {
+          "type": "object", "required": ["id", "text"], "additionalProperties": false,
+          "properties": {"id": {"type": "string"}, "text": {"type": "string", "minLength": 1}}
+        },
+        "budget": {
+          "description": "One cap set shared by both analyzers (P0-4). Hitting any cap ends the run STOPPED.",
+          "type": "object", "required": ["max_usd", "max_seconds", "max_model_calls"], "additionalProperties": false,
+          "properties": {
+            "max_usd": {"type": "number", "exclusiveMinimum": 0},
+            "max_seconds": {"type": "number", "exclusiveMinimum": 0},
+            "max_model_calls": {"type": "integer", "minimum": 1}
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object", "required": ["status", "candidates", "run_log"], "additionalProperties": false,
+      "allOf": [
+        {"if": {"properties": {"status": {"enum": ["STOPPED", "FAILED"]}}}, "then": {"properties": {"candidates": {"maxItems": 0}}}},
+        {"if": {"properties": {"status": {"const": "STOPPED"}}}, "then": {"properties": {"run_log": {"required": ["stopped_by"]}}}}
+      ],
+      "properties": {
+        "status": {"enum": ["OK", "STOPPED", "FAILED"]},
+        "candidates": {
+          "description": "Empty when STOPPED/FAILED. 'unknown' means the source does not answer (T07).",
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["subject", "field", "origin"], "additionalProperties": false,
+            "properties": {
+              "subject": {"type": "string", "description": "Record the fact belongs to (character, item, place), by glossary key."},
+              "field": {"type": "string"},
+              "text": {"$ref": "#/$defs/text"},
+              "origin": {"enum": ["source", "suggested", "unknown"]},
+              "evidence": {"$ref": "#/$defs/evidence"},
+              "reveal_episode": {"type": "string", "description": "Episode where the reader learns it, if later than the episode it happens in."}
+            },
+            "allOf": [
+              {"if": {"properties": {"origin": {"const": "source"}}}, "then": {"required": ["text", "evidence"]}},
+              {"if": {"properties": {"origin": {"const": "suggested"}}}, "then": {"required": ["text"], "not": {"required": ["evidence"]}}},
+              {"if": {"properties": {"origin": {"const": "unknown"}}}, "then": {"not": {"anyOf": [{"required": ["text"]}, {"required": ["evidence"]}]}}}
+            ]
+          }
+        },
+        "run_log": {
+          "type": "object",
+          "required": ["analyzer", "model", "prompt_version", "tokens_in", "tokens_out", "usd", "seconds", "model_calls", "fallbacks"],
+          "additionalProperties": false,
+          "properties": {
+            "analyzer": {"enum": ["rag", "rlm"]},
+            "model": {"type": "string"},
+            "prompt_version": {"type": "string"},
+            "tokens_in": {"type": "integer", "minimum": 0},
+            "tokens_out": {"type": "integer", "minimum": 0},
+            "usd": {"type": "number", "minimum": 0},
+            "seconds": {"type": "number", "minimum": 0},
+            "model_calls": {"type": "integer", "minimum": 0},
+            "chunks_retrieved": {"type": "integer", "minimum": 0, "description": "RAG only."},
+            "sub_calls": {"type": "integer", "minimum": 0, "description": "RLM only."},
+            "stopped_by": {"enum": ["max_usd", "max_seconds", "max_model_calls"]},
+            "fallbacks": {"type": "array", "items": {"type": "string"}, "description": "Any fallback taken; a run with one is invalid for scoring (P4-5)."}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "input": {
+    "source": [
+      {"episode": "ep01", "paragraphs": [{"id": "P0001", "text": "(example paragraph text)"}]},
+      {"episode": "ep02", "paragraphs": [{"id": "P0001", "text": "(example paragraph text, holding the exact words quoted)"}]}
+    ],
+    "cutoff": {"episode": "ep02"},
+    "question": {"id": "T01", "text": "Who is the character called X, and what other names does X go by?"},
+    "budget": {"max_usd": 1.0, "max_seconds": 300, "max_model_calls": 40}
+  },
+  "output": {
+    "status": "OK",
+    "candidates": [
+      {"subject": "X", "field": "alias", "origin": "source", "text": {"ko": "(별칭)"},
+       "evidence": {"episode": "ep02", "paragraph": "P0001", "quote": "the exact words quoted"}},
+      {"subject": "X", "field": "birthplace", "origin": "unknown"}
+    ],
+    "run_log": {
+      "analyzer": "rlm", "model": "(frozen in P0-3)", "prompt_version": "(frozen in P0-3)",
+      "tokens_in": 0, "tokens_out": 0, "usd": 0, "seconds": 0, "model_calls": 0,
+      "sub_calls": 0, "fallbacks": []
+    }
+  }
+}
