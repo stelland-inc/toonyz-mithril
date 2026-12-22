@@ -89,6 +89,48 @@ def test_everybody_is_on_the_side_the_words_put_them(composition, sides):
     assert {k: v[0] for k, v in got.items()} == sides
 
 
+@pytest.mark.parametrize("staged,composition", [
+    ("right", "화면 오른쪽에서 왼쪽 하늘을 향해 손을 뻗는 미나의 상반신."),
+    ("left", "화면 왼쪽에서 오른쪽으로 상체를 기울이며 손을 뻗는 미나의 상반신."),
+    ("right", "화면 우측에서 좌측 창문을 향해 손을 뻗는 미나의 상반신."),
+    ("right", "오른쪽 끝에서 화면 왼쪽으로 달려가는 미나의 전신."),
+    ("right", "오른쪽에서 몸을 던지며 왼쪽 하늘을 향해 손을 뻗는 미나의 상반신."),
+    ("right", "오른쪽에서 문을 열며 왼쪽으로 달려가는 미나의 전신."),
+    ("right", "오른쪽에서 몸을 던지며 왼쪽으로 두 팔을 뻗는 미나의 상반신."),
+    ("right", "화면 오른쪽에서, 왼쪽 하늘을 향해 손을 뻗는 미나의 상반신."),
+    ("right", "오른쪽에서 왼쪽에 있는 문을 향해 손을 뻗는 미나의 상반신."),
+    ("left", "왼쪽에서 오른쪽에 앉은 준호를 바라보는 미나의 얼굴."),
+    ("right", "미나가 화면 오른쪽에서 왼쪽으로 달린다."),
+    ("left", "화면 왼쪽에서 중앙으로 걸어 들어오는 미나의 전신."),
+    ("right", "Mina leans from the right to the left of the frame."),
+    ("right", "Upper body of Mina, turned from the right to screen left."),
+    ("right", "From screen right Mina leans to the left of the frame."),
+    ("left", "Mina leans across from the left side of the frame to screen right, reaching for the sky."),
+])
+def test_the_far_end_of_a_way_across_the_picture_places_nobody(staged, composition):
+    doc = two(told("SH1", entry="미나가 멈춰 있다.", composition=composition, acting=[(MINA, "손을 뻗는다.")]),
+              [{"entity_id": MINA, "screen": staged, "depth": "mid"}])
+    assert framed(ag.agreed(doc, KO)) == {MINA: (staged, "mid")}
+
+
+@pytest.mark.parametrize("composition,side", [
+    ("화면 오른쪽에 선 미나가 왼쪽 하늘을 향해 손을 뻗는다.", "right"),
+    ("미나가 화면 우측에서 좌측으로 달린다.", "right"),
+    ("왼쪽에서 들어온 빛이 오른쪽 미나의 얼굴을 비춘다.", "right"),
+    ("빛이 왼쪽에서 오른쪽에 선 미나의 얼굴을 비춘다.", "right"),  # the far end is said to be her own place
+    ("빛이 왼쪽에서 오른쪽 미나의 얼굴로 흐른다.", "right"),
+    ("오른쪽에 하늘을 향해 선 미나의 상반신.", "right"),
+    ("화면 오른쪽 미나가 하늘을 향해 손을 뻗는다.", "right"),
+    ("Mina leaning from screen right to screen left.", "right"),
+    ("The light from the left falls on Mina standing to the right of the frame.", "right"),
+    ("Mina stands on the right, leaning to the left of the frame.", "right"),
+])
+def test_a_person_beside_a_way_across_is_still_where_the_words_put_them(composition, side):
+    doc = two(told("SH1", entry="미나가 멈춰 있다.", composition=composition, acting=[(MINA, "손을 뻗는다.")]),
+              [{"entity_id": MINA, "screen": "left", "depth": "mid"}])
+    assert framed(ag.agreed(doc, KO)) == {MINA: (side, "mid")}
+
+
 @pytest.mark.parametrize("entry,composition,expected", [
     ("미나가 전경에 크게 서 있고 준호가 뒤에 있다.", "투샷.", {MINA, JUN}),
     ("Mina and Jun stand in the hall.", "Two shot.", {MINA, JUN}),
