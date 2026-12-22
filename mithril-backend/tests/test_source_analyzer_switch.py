@@ -1,5 +1,8 @@
 """RLM PoC P1-8: the analyzer switch. ``none`` changes nothing."""
 
+import json
+import subprocess
+
 import pytest
 from pydantic import ValidationError
 
@@ -28,9 +31,26 @@ def test_none_runs_nothing_and_returns_none(monkeypatch):
 
 
 @pytest.mark.parametrize("chosen", ["rag", "rlm"])
-def test_unbuilt_analyzers_are_refused_not_skipped(chosen):
+def test_unbuilt_analyzers_are_refused_not_skipped(chosen, monkeypatch):
+    monkeypatch.setattr(source_analyzer, "get_settings", lambda: Settings(rlm_analyzer_python=""))
     with pytest.raises(source_analyzer.AnalyzerNotBuilt):
         source_analyzer.run({}, chosen=chosen)
+
+
+def test_rlm_runs_the_poc_analyzer_as_a_process(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(cmd=cmd, **kwargs)
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"status": "OK", "candidates": [], "run_log": {}}')
+
+    monkeypatch.setattr(source_analyzer, "get_settings",
+                        lambda: Settings(rlm_analyzer_python="/poc/venv/python", gemini_api_key="k"))
+    monkeypatch.setattr(source_analyzer.subprocess, "run", fake_run)
+    request = {"question": {"id": "T01", "text": "윤오는 누구인가?"}, "budget": {"max_seconds": 300}}
+    assert source_analyzer.run(request, chosen="rlm")["status"] == "OK"
+    assert seen["cmd"] == ["/poc/venv/python", str(source_analyzer.RLM_SCRIPT)]
+    assert json.loads(seen["input"]) == request and seen["env"]["GEMINI_API_KEY"] == "k" and seen["timeout"] == 420
 
 
 def test_no_quality_profile_sets_it():

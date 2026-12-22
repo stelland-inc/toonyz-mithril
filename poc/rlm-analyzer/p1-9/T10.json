@@ -1,0 +1,22 @@
+{
+  "status": "OK",
+  "candidates": [
+    {
+      "subject": "청동 열쇠",
+      "field": "owner",
+      "origin": "unknown"
+    }
+  ],
+  "run_log": {
+    "analyzer": "rlm",
+    "model": "gemini-3.8-flash",
+    "prompt_version": "rlm-analyzer.v0-draft",
+    "tokens_in": 64615,
+    "tokens_out": 4916,
+    "usd": 0.133793,
+    "seconds": 66.09,
+    "model_calls": 11,
+    "sub_calls": 1,
+    "fallbacks": []
+  }
+}

@@ -1767,6 +1767,9 @@ class Settings(BaseSettings):
     # reads this and the pipeline is as it was. ``rag`` and ``rlm`` are built in P2-3 and P1-9; until then they are
     # refused where the analyzer is asked to run (app/core/source_analyzer.py). Not part of any quality profile.
     source_analyzer: Literal["none", "rag", "rlm"] = "none"
+    # RLM PoC (P1-9): the PoC venv's python that runs poc/rlm-analyzer/rlm_analyzer.py (pinned RLM, whose google-genai
+    # clashes with ours, so it runs as its own process). Empty: ``rlm`` is refused as not built.
+    rlm_analyzer_python: str = ""
     # --- The place plan (owner decision 2026-12-19). Append-only; off by default, for every project (no list). ----------
     # With it on, Step 3 can work out each place from the script in one text call the person says yes to
     # (POST /rc3-places/plan, stage rc3_place_plan): what stands on each wall, the doors, and the spaces behind them, each
