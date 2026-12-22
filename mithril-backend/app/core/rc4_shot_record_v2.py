@@ -481,14 +481,12 @@ def _through_opening(zone_id: Any, camera_zone: Any, far_side: list[Any], zones:
         return None, unresolved
     if not isinstance(camera_zone, str) or camera_zone not in zones:
         return None, {"reason": _NO_CAMERA_ZONE, "doors": sorted({str(d["door"]) for d in entries})}
-    if camera_zone == zone_id:
-        return None, None
     camera, unresolved = _beyond_door(camera_zone, entries, zones)
     if unresolved:
         return None, unresolved
     between = sorted({person, camera} - {None})
     if not between or person == camera:
-        return None, None  # both inside, or both beyond the same door
+        return None, None  # the same zone, both inside, or both beyond the same door
     if len(between) > 1:
         return None, {"reason": _SEVERAL_DOORS, "doors": between}
     if between[0] not in states:

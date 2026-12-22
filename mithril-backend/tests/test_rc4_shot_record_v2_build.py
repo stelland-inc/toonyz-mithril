@@ -271,6 +271,11 @@ def test_the_process_takes_the_lowest_priority_and_keeps_its_answer_clean():
     assert b"noise" in done.stderr
 
 
+def test_the_priority_and_the_limit_are_as_reviewed():
+    """The lowest priority there is, and half an hour: a first build of a long Direction takes minutes on the Sandbox."""
+    assert child.LOW_PRIORITY == 19 and service.BUILD_LIMIT_S == 1800
+
+
 def test_nothing_else_of_the_app_starts_the_build_process():
     root = os.path.join(service._ROOT, "app")
     named = [os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files
