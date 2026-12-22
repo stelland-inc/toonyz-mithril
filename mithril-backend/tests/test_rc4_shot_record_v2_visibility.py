@@ -547,13 +547,14 @@ def test_common_words_that_put_somebody_inside_are_read(entry):
 
 @pytest.mark.parametrize("entry", ["Mina and Jun sit together on the living room couch.", "미나가 거실 소파에 앉아 있다. 준호는 말이 없다.",
                                    "Mina lies on the living room floor. Jun waits.", "미나가 거실 안쪽에 서 있다. 준호가 본다.",
-                                   "Mina stands inside the living room. Jun waits.", "Mina leans against the living room wall. Jun waits."])
+                                   "Mina stands inside the living room. Jun waits.", "Mina is on the balcony. Jun waits.", "Mina leans against the living room wall. Jun waits."])
 def test_the_furniture_of_a_room_is_in_that_room(entry):
     assert seen(build(bedroom(entry, stand=LIVING)))[MINA] == POSITION
 
 
 @pytest.mark.parametrize("entry", ["Mina holds the door open and looks up at Jun, who stands in the hallway.",
                                    "Jun raises an umbrella toward Mina, who stands barefoot in her entryway.",
+                                   "Jun, standing in the corridor, watches Mina.", "From the corridor, Jun watches Mina.",
                                    "미나가 잠긴 목소리로 준호를 부른다.", "미나는 현관에 서 있고 복도에 준호가 서 있다.",
                                    "Jun waits in the corridor and Mina stands in the entryway.", "미나가 냉장고 앞에 서 있고 준호는 복도에 서 있다.", "미나가 준호를 본다. 복도에서 바라본 장면이다."])
 def test_what_is_said_of_one_person_is_not_the_other_s(entry):
@@ -566,6 +567,9 @@ def test_what_is_said_of_one_person_is_not_the_other_s(entry):
     ("School hallway outside the classroom", "outside"), ("Small balcony", "balcony"), ("Just outside the shop", None),
     ("Outside the meeting room", None), ("Area outside the hospital room", None), ("Stage", None),
     ("거실 옆 침실", "bedroom"), ("침실 밖 거실", "living room"), ("복도로 통하는 문 옆 현관", "inside"), ("침실, 거실 옆", "bedroom"),
+    ("Corridor of the apartment floor", "outside"), ("Stairs in the apartment block", "outside"), ("Living room of the apartment", "living room"),
+    ("Hallway of the classroom floor", "outside"), ("Open office around the meeting room", "office"), ("In front of the shop", "outside"), ("Front of the shop, by the road", "outside"),
+    ("The far corner of the bedroom", "bedroom"), ("Back of the classroom", "classroom"), ("In the kitchen", "kitchen"),
     ("병실 복도", "outside"), ("거실과 침실 사이 복도", "outside"), ("아파트 복도.", "outside"), ("현관문 앞", None), ("침실 문 앞", None),
     ("가게 밖", None)])
 def test_a_zone_is_what_its_description_says_it_is_not_what_is_beside_it(described, kind):
@@ -580,13 +584,16 @@ def test_a_zone_outside_a_room_is_not_that_room(name, entry):
 
 
 @pytest.mark.parametrize("entry", ["준호가 열린 현관문 너머에서 이쪽을 바라본다. 미나는 말이 없다.",
-                                   "Jun is watching from beyond the open front door. Mina is silent."])
+                                   "Jun is watching from beyond the open front door. Mina is silent.",
+                                   "준호가 열린 현관문 너머에서 미나를 바라본다.", "준호는 열린 현관문 너머에 서서 미나를 부른다.", "Jun watches Mina from beyond the open front door."])
 def test_the_one_who_looks_from_beyond_the_door_is_beyond_it(entry):
     assert seen(build(scene(entry, jun=ENTRY, stand=ENTRY))) == {MINA: NO, JUN: POSITION}
 
 
 @pytest.mark.parametrize("entry", ["미나는 현관에 있고, 열린 현관문 너머에 준호가 서 있다.",
-                                   "Mina ties her shoes while Jun can be seen through the open front door."])
+                                   "Mina ties her shoes while Jun can be seen through the open front door.",
+                                   "Mina looks at her phone while Jun can be seen through the open front door.",
+                                   "미나는 TV를 보고 있고, 열린 현관문 너머로 준호의 등이 보인다."])
 def test_somebody_only_named_with_it_is_not_the_one_who_looks(entry):
     assert seen(build(scene(entry, mina=HALL, jun=ENTRY, stand=ENTRY)))[JUN] == POSITION
 

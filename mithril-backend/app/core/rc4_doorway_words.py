@@ -20,7 +20,7 @@ from app.core import rc4_shot_agreement
 OPEN, CLOSED, UNCLEAR = "open", "closed", "unclear"
 WIDE, HALF, NARROW = "wide", "half", "narrow"
 OUTSIDE, INSIDE, BEYOND = "outside", "inside", "beyond_the_door"
-BEYOND_FROM = "beyond_the_door_from_somebody"  # another person looks at them: beyond it for the camera, or for that one
+BEYOND_FROM = "beyond_the_door_from_somebody"  # another person looks at them, or calls them: beyond it for that one
 
 People = dict[str, dict[str, Any]]
 
@@ -384,7 +384,7 @@ _PLACE_EN = re.compile(
     r"(?P<in>(?:in|into|from)\s+(?:the|a|her|his|their|[\w]+['’]s)\s+(?:[\w'’-]+\s+){0,1}?(?:flat|apartment|entryway|studio|cafe|café|shop|restaurant|house)|"
     rf"inside(?!\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){{0,2}}?(?:{_ROOM_EN})\b)|indoors|(?:come|comes|came|walks|walked)\s+in(?!\s+(?:from|through|the|a|to)\b))|"
     r"(?P<beyond>(?:beyond|through|past)\s+(?:the|a|an|his|her|their)\s+(?:[\w'’-]+\s+){0,3}?door(?:way)?)|"
-    rf"(?P<room>(?:in|into|from|inside)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){{0,2}}?(?:{_ROOM_EN})|"
+    rf"(?P<room>(?:in|into|from|inside)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){{0,2}}?(?:{_ROOM_EN})|on\s+(?:the|a|her|his|their)\s+(?:\w+\s+)?balcony|"
     rf"(?:on|at|onto|against)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){{0,2}}?(?:{_ROOM_EN})"
     r"\s+(?:couch|sofa|bed|chair|stool|floor|rug|carpet|table|counter|wall)))\b"
     r"(?!\s+(?:window|wall|light|lamp|door|ceiling)s?\b)", re.I)
@@ -397,23 +397,39 @@ _PLACE_ALONE = re.compile(rf"\s*(?:(?:the|a)\s+)?(?:(?:\w+\s+)?(?P<out>복도|�
                           r"(?:\s*,\s*(?:낮|밤|아침|저녁|새벽|day|night|morning|evening))?\s*", re.I)  # "복도. 미나와 준호가 …": where the shot is
 
 
-_BESIDE_EN = re.compile(r"[,;(.]|\b(?:next\s+to|beside|near|by|off|with|facing|leading|opposite|across|behind|outside|beyond|overlooking|adjoining|"
-                        r"adjacent|connected|connecting|between|from|to|where|just|seen|through|towards?|that|which|on|onto|opening|opens|past|"
-                        r"before|after|over|under|above|below|at|and)\b", re.I)
+_LINK_EN = re.compile(r"(?P<part>\b(?:(?<!in )(?:front|back|rear|side|corner|end|middle|part|area)\s+)?(?:of|in|inside|within)(?!\s+front\b)\b)|[,;(.]|"
+                      r"\bin\s+front\s+of\b|\b(?:next\s+to|beside|near|by|off|with|facing|leading|opposite|across|behind|outside|beyond|overlooking|"
+                      r"adjoining|adjacent|connected|connecting|between|from|to|where|just|seen|through|towards?|that|which|on|onto|opening|opens|"
+                      r"past|before|after|over|under|above|below|at|and|around|for|along|against)\b", re.I)
 _KIND = re.compile(r"(?P<out>복도|골목|거리|길가|계단|엘리베이터|\b(?:corridor|hallway|hall|landing|stairs|stairwell|stairway|staircase|lobby|elevator|"
                    r"porch|yard|courtyard|rooftop|parking|walkway|street|alley|sidewalk|pavement)\b)|"
                    r"(?P<in>현관(?!문)|원룸|아파트(?!\s*(?:밖|바깥))|카페|가게|식당|스튜디오|\b(?:entryway|entry|foyer|vestibule|genkan|flat|apartment|studio|cafe|café|shop|store|"
                    r"restaurant|house)\b)|(?P<room>" + "|".join(p.pattern for p in _ROOMS.values()) + ")", re.I)
 
 
+_BEFORE_IT = re.compile(r"\s*(?:(?:in|at\s+the|the)\s+)?front\s+of\s+(?:the|a|an|[\w'’]+['’]s)\s+(?:\w+\s+){0,2}?"
+                        r"(?:shop|store|cafe|café|restaurant|house|flat|apartment|building)\b", re.I)
+
+
+def _head_en(description: str) -> str:
+    """The first part that names a place, from the left ("Corridor of the apartment floor"), through "of" and "in" only
+    ("the far corner of the bedroom"): behind any other word is a neighbour."""
+    text = re.sub(r"^\s*(?:just\s+)?(?:inside|in(?!\s+front\b)|at)\s+", "", description, flags=re.I)
+    while True:
+        link = _LINK_EN.search(text)
+        head = text[:link.start()] if link else text
+        if _KIND.search(head) or not link or not link.group("part"):
+            return head
+        text = text[link.end():]
+
+
 def kind_of(description: str) -> str | None:
     """What a zone is: ``OUTSIDE``, ``INSIDE`` or a room, by the place word its description ends on before it says what is
     beside it ("병실 복도" and "Hospital room corridor" are corridors, "Living room next to the bedroom" a living room). None
     where that part names no place, or only one the zone is next to ("침실 앞", "Just outside the shop")."""
-    if re.search(r"[가-힣]", description):
-        head = re.split(r"[,;(.]", description.strip(" ."))[0]
-    else:
-        head = _BESIDE_EN.split(re.sub(r"^\s*(?:just\s+)?(?:inside|in)\s+", "", description, flags=re.I))[0]
+    if _BEFORE_IT.match(description):
+        return OUTSIDE
+    head = re.split(r"[,;(.]", description.strip(" ."))[0] if re.search(r"[가-힣]", description) else _head_en(description)
     found = list(_KIND.finditer(head))
     if not found or re.match(r"\s*(?:문\s*)?(?:밖|바깥|앞|옆|너머|맞은편|근처|쪽)", head[found[-1].end():]):
         return None
@@ -448,7 +464,7 @@ def _where(m: re.Match[str], who: frozenset[str], named: list[tuple[int, int, st
     if m.group("beyond"):
         others = {k for _s, _e, k in named} - who
         done_to = any(k in who and (_OBJECT_KO.match(m.string, e) or _OBJECT_EN.search(m.string[:s])) for s, e, k in named)
-        return [BEYOND_FROM if others and (done_to or _LOOKS.search(m.string)) else BEYOND]
+        return [BEYOND_FROM if others and done_to else BEYOND]
     return [OUTSIDE] if m.group("out") else [INSIDE] if m.group("in") else sorted(rooms(m.group("room")))
 
 
@@ -514,13 +530,16 @@ def _placed_en(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]
         return frozenset({n[2] for n in named if n[0] == m.end() + there.end()})  # "into the bedroom, where Mina …"
     if _SOMEBODY.search(sentence[c0:c1]):
         return frozenset(people)
+    before, after = [n for n in named if n[1] <= c0], [n for n in named if n[0] >= c1]
+    if not part and before and sentence[before[-1][1]:c0].strip() == ",":
+        return frozenset({before[-1][2]})  # "Mina, standing in the hallway, watches Jun"
+    if not part and after and m.group(0).lower().startswith("from"):
+        return frozenset({after[0][2]})  # "From the living room, Mina sees Jun"
     return frozenset(part or [k for _s, _e, k in named])
 
 
 _LOOKS_EN = re.compile(r"\b(?:look|peek|peer|star|gaz|glanc|glar|squint|watch|lean)\w*\s+(?:\w+\s+){0,3}$", re.I)
-_LOOKS = re.compile(r"\b(?:look|peek|peer|star|gaz|glanc|glar|squint|watch|fac)(?:s|es|e|ed|ing)\b|\b(?:look|peek|peer|stare|gaze|glance|glare|watch|sees?|face)\b|"
-                    r"[보본봤](?=[고며는다자]|\s|$)|바라보|쳐다보|노려보|마주", re.I)
-_OBJECT_KO, _OBJECT_EN = re.compile(r"\s*(?:을|를|에게|한테)"), re.compile(r"\b(?:at|to|towards?|for|calls?)\s+$", re.I)
+_OBJECT_KO, _OBJECT_EN = re.compile(r"\s*(?:을|를|에게|한테)"), re.compile(r"\b(?:at|to|towards?|for|calls?|sees?|watch(?:es|ing)?)\s+$", re.I)
 _LOOKS_KO = re.compile(r"(?:로|를)?\s*(?:[가-힣]+(?:을|를)?\s+){0,2}?(?:들여다|내다|바라|쳐다|건너다|넘겨다|훔쳐|엿|노려|살펴)\s?(?:보|본|봤|봐)")
 
 
@@ -528,10 +547,17 @@ def _across_it(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]
                clause: re.Pattern[str]) -> frozenset[str]:
     """Whom the words show beyond the door: the one named next, else the last one before ("Jun waits beyond the door")."""
     after = [n for n in named if n[0] >= m.end()]
+    if m.groupdict().get("particle") == "에":  # "너머에 서서 미나를 부른다": she is only called
+        after = [n for n in after if not _OTHER_ROLE_KO.match(sentence, n[1])]
     c0, c1 = _around(clause, sentence, m.start(), m.end())
     before = [n for n in named if c0 <= n[0] < m.start()]
     shown = after and after[0][0] < c1
-    stands_there = m.group("particle") in ("에서", "에") if "particle" in m.groupdict() else re.search(r"\bfrom\s+$", sentence[:m.start()], re.I)
+    korean = "particle" in m.groupdict()
+    if korean and m.group("particle") == "에서" or re.search(r"\bfrom\s+$", sentence[:m.start()], re.I):  # who acts from there
+        acts = [n for n in before if not _OTHER_ROLE_KO.match(sentence, n[1])]
+        if acts:
+            return frozenset({acts[-1 if korean else 0][2]})
+    stands_there = korean and m.group("particle") == "에"
     if before and not shown and not stands_there and (
             _LOOKS_EN.search(sentence, before[-1][1], m.start()) or _LOOKS_KO.match(sentence, m.end())):
         return frozenset(people) - {n[2] for n in before}  # they look through it: whoever is there is one of the others
