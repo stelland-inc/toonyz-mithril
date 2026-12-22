@@ -1,6 +1,6 @@
 # What `max_depth` means at the pinned SHA (task P1-5)
 
-Read from `rlm/core/rlm.py` and `rlm/environments/local_repl.py` at `11bca9a7` (v0.1.4). Not run yet.
+Read from `rlm/core/rlm.py` and `rlm/environments/local_repl.py` at `11bca9a7` (v0.1.4). Run in P1-4 (2026-12-22, `p1-4/`): `max_depth = 1` behaved as below, with one `llm_query` sub-call as a plain model call.
 
 - `depth` starts at 0 (the root RLM); `max_depth` defaults to **1**.
 - The root RLM has the REPL. An RLM with `depth >= max_depth` is no RLM: it answers with one plain model call (`_fallback_answer`).
@@ -14,9 +14,15 @@ Caps the same class offers, to map onto the shared budget (P0-4):
 
 | PoC cap | RLM argument | Note |
 |---|---|---|
-| USD per episode | `max_budget` | "Requires cost-tracking backend (e.g., OpenRouter)": check that ours reports cost, or count it ourselves |
+| USD per episode | `max_budget` | "Requires cost-tracking backend (e.g., OpenRouter)". **Gemini reports none** (P1-4: `total_cost` null; the client counts tokens only), so `max_budget` cannot stop a Gemini run. Count USD ourselves from tokens |
 | seconds per episode | `max_timeout` | stops and returns the best answer so far if there is one |
-| max model calls | none | only `max_iterations` (default 30) caps root turns; sub-calls inside the REPL are not counted by it. Needs our own counter in the gateway (P1-3) |
+| max model calls | none | only `max_iterations` (default 30) caps root turns; sub-calls inside the REPL are not counted by it. RLM's usage summary does count sub-calls (P1-4 `--subcall`: 3 calls = 2 root turns + 1 `llm_query`), but nothing stops a run on it. Needs our own counter in the gateway (P1-9) |
 | tokens | `max_tokens` | input + output |
 
-Open points to verify when P1-4 runs: that a stopped run returns a "best answer" we must discard (the PoC wants STOPPED with no candidates, T11), and that the sub-call count in the run log matches the gateway's count.
+Open points after P1-4:
+- Whether a stopped run returns a "best answer" we must discard (the PoC wants STOPPED with no candidates, T11): not covered by P1-4, no run hit a cap. Test in P1-12.
+- Whether the run log's sub-call count matches the gateway's: half answered. RLM's usage total and the log's `rlm_calls` agree (1 sub-call), but there is no independent gateway counter yet to compare with (P1-9).
+
+Also found in P1-4, for the analyzer (P1-9):
+- Sub-calls are visible only in RLM's log (`rlm_calls` per step). The `on_iteration_*` hooks are never called at this SHA, and `on_subcall_*` fire only for child RLMs, which `max_depth = 1` never makes.
+- The log stores the REPL's locals on every step, so the whole context (the source text) is written once per step. With licensed text, logs must stay out of the repo and need a deletion rule (P2-1b).
