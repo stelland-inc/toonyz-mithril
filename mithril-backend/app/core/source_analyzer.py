@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import get_settings
+from app.core import rc3_step3_facts as facts
 
 NONE, RAG, RLM = "none", "rag", "rlm"
 MODES = (NONE, RAG, RLM)
@@ -57,3 +58,28 @@ def _run_rlm(request: dict[str, Any]) -> dict[str, Any]:
     done = subprocess.run([settings.rlm_analyzer_python, str(RLM_SCRIPT)], input=json.dumps(request, ensure_ascii=False),
                           capture_output=True, text=True, env=env, check=True, timeout=seconds + RLM_SETUP_SECONDS)
     return json.loads(done.stdout)
+
+
+def as_facts(request: dict[str, Any], output: dict[str, Any], *, at: str, by: str = "model:source_analyzer") -> list[dict[str, Any]]:
+    """P1-10: the only way analyzer output becomes facts. ``[{subject, field, fact}]``; the caller places them.
+
+    Quotes are checked by code (``facts.source``): one it cannot find becomes ``suggested`` with ``unverified``. A STOPPED
+    or FAILED run has no candidates, so it gives ``[]``. Nothing is written anywhere here. Only episodes up to the cutoff
+    are looked at, so a quote from a later one is not found (T10, whatever the analyzer did); a cutoff that names no
+    episode of the source raises ValueError.
+    """
+    names = [e["episode"] for e in request["source"]]
+    seen = request["source"][: names.index(request["cutoff"]["episode"]) + 1]
+    episodes = {e["episode"]: e["paragraphs"] for e in seen}
+    out = []
+    for c in output["candidates"]:
+        if c["origin"] == facts.UNKNOWN:
+            fact = facts.unknown()
+        elif c["origin"] == facts.SUGGESTED:
+            fact = facts.suggested(c["text"], by=by, at=at)
+        else:  # source (the schema allows no other origin here)
+            ev = c["evidence"]
+            fact = facts.source(c["text"], quote=ev["quote"], paragraph=ev["paragraph"], episode=ev["episode"],
+                                paragraphs=episodes.get(ev["episode"], []), by=by, at=at)
+        out.append({"subject": c["subject"], "field": c["field"], "fact": fact})
+    return out
