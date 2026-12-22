@@ -60,7 +60,7 @@ _STEM_KO = re.compile(r"(?<![가-힣])(?:(?P<open>열(?=[려린릴렸렬리고�
 _STEM_EN = re.compile(r"\b(?:(?P<open>open(?:s|ed|ing)?|ajar|crack(?:s|ed)|(?P<push>sw(?:ings?|ung|inging)))|"
                       r"(?P<closed>clos(?:es|ed|ing)|close(?=\s+(?:the|a|an|his|her|their|its|that|this)\b)|(?<=\bto )close\b|shut(?:s|ting)?|lock(?:s|ed)?|"
                       r"slam(?:s|med|ming)?|bolted|(?P<knock>knock(?:s|ed|ing)?(?=\s+(?:on|at)\b))))\b", re.I)
-_PASSIVE_KO = re.compile(r"^(?:열려(?!고|는$|다|던)|열[리린릴렸렬]|벌어|닫[히혀힌혔힐]|잠[긴겨겼기])")
+_PASSIVE_KO = re.compile(r"^(?:열려(?!고|는$|다|던)|열[리린릴렸렬]|벌어|젖혀[져진졌]|닫[히혀힌혔힐]|잠[긴겨겼기])")
 
 _HALF = r"반쯤|절반|반만|반\s?정도|\bhalf(?:way)?\b"
 _NARROW = (r"살짝|조금|약간|빼꼼|좁은|좁게|한\s?뼘|손가락|[\d.]+\s?(?:cm|센티|㎝)|"
@@ -369,22 +369,30 @@ _ROOMS: dict[str, re.Pattern[str]] = {k: re.compile(v, re.I) for k, v in {
     "bathroom": r"욕실|화장실|\b(?:bathroom|restroom|washroom)\b", "balcony": r"베란다|발코니|\bbalcony\b",
     "classroom": r"교실|\bclassroom\b"}.items()}
 
+_ROOM_EN = r"bedroom|living\s?room|kitchen|bathroom|balcony|classroom"
 _PLACE_KO = re.compile(
-    r"(?<![가-힣])(?:(?P<out>(?:(?:원룸|건물|아파트|집|방|현관문?|문)\s*)?(?:바깥|밖)(?:\s*복도)?|(?:아파트\s*|건물\s*)?복도)|"
-    r"(?P<in>(?:(?:원룸|집|방|현관문?|문|아파트)\s*)?안쪽|(?:원룸|집|방|현관문?|문|아파트)\s*안|(?<!품 )안(?=으로\s+들어)|실내|(?:원룸|집)\s*내부|집(?=에(?:서|는)?\s)|현관(?=에(?:서|는)?\s))|"
+    r"(?<![가-힣])(?:(?P<out>(?:(?:원룸|건물|아파트|집|방|현관문?|문)\s*)?(?:바깥|밖)(?:\s*복도)?|(?:아파트\s*|건물\s*)?복도|길거리|거리|길가|골목길?|계단(?:참)?|엘리베이터(?:\s*(?:앞|옆|안))?)|"
+    r"(?P<in>(?:(?:원룸|집|방|현관문?|문|아파트|카페|가게|식당)\s*)?안쪽|(?:원룸|집|방|현관문?|문|아파트|카페|가게|식당)\s*안|(?<!품 )안(?=으로\s+들어)|실내|(?:원룸|집)\s*내부|(?:집|현관|카페|가게|식당)(?=(?:에(?:서|는)?|으?로)\s))|"
     rf"(?P<beyond>{_DOOR_KO}\s*(?:틈\s*)?(?:너머|사이로))|"
-    r"(?P<room>침실|안방|거실|부엌|주방|욕실|화장실|베란다|발코니|교실)(?:\s*(?:소파|침대|의자|바닥|식탁|테이블)(?:\s*위)?(?=에))?)\s*(?P<side>쪽|한가운데|구석|끝)?\s*(?P<particle>에서|에|의|으로|로|까지)?(?:까지|는|도|선|만)?(?=\s|$|[,.])")
+    r"(?P<room>침실|안방|거실|부엌|주방|욕실|화장실|베란다|발코니|교실)(?:\s*(?:(?:소파|침대|의자|바닥|식탁|테이블)(?:\s*위)?|안쪽?|내부)(?=에|으로|의))?)\s*(?P<side>쪽|한가운데|구석|끝)?\s*(?P<particle>에서|에|의|으로|로|까지)?(?:까지|는|도|선|만)?(?=\s|$|[,.])")
 _CAMERA_KO = re.compile(r"(?:바라본|바라보는|비춘|비추는|담은|잡은|내다본|들여다본|올려다본|내려다본)\s*(?:[가-힣]+\s*){0,3}?(?:화면|모습|구도|투?\s?샷|장면|앵글|컷|클로즈업)")
 _PLACE_EN = re.compile(
-    r"\b(?:(?P<out>(?:(?:in|into|from|at|on|down|along)\s+(?:the|a)\s+(?:[\w'’-]+\s+){0,2}?(?:corridor|hallway|hall|landing|stairwell|street))|outside|outdoors)|"
-    r"(?P<in>(?:in|into|from)\s+(?:the|a|her|his|their|[\w]+['’]s)\s+(?:[\w'’-]+\s+){0,1}?(?:flat|apartment|entryway|studio)|inside|indoors|(?:come|comes|came|walks|walked)\s+in(?!\s+(?:from|through|the|a|to)\b))|"
+    r"\b(?:(?P<out>(?:(?:in|into|from|at|on|onto|out\s+to|down|along)\s+(?:the|a)\s+(?:[\w'’-]+\s+){0,2}?(?:corridor|hallway|hall|landing|stairs|stairwell|staircase|street|sidewalk|pavement)|"
+    r"(?:against|along|on)\s+the\s+(?:corridor|hallway|hall)\s+(?:wall|floor)|(?:by|near|before|beside|at|in\s+front\s+of)\s+the\s+(?:elevator|lift)s?)|outside|outdoors)|"
+    r"(?P<in>(?:in|into|from)\s+(?:the|a|her|his|their|[\w]+['’]s)\s+(?:[\w'’-]+\s+){0,1}?(?:flat|apartment|entryway|studio|cafe|café|shop|restaurant|house)|"
+    rf"inside(?!\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){{0,2}}?(?:{_ROOM_EN})\b)|indoors|(?:come|comes|came|walks|walked)\s+in(?!\s+(?:from|through|the|a|to)\b))|"
     r"(?P<beyond>(?:beyond|through|past)\s+(?:the|a|an|his|her|their)\s+(?:[\w'’-]+\s+){0,3}?door(?:way)?)|"
     r"(?P<room>(?:in|into|from|inside)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){0,2}?(?:bedroom|living\s?room|kitchen|bathroom|balcony|classroom)|"
-    r"(?:on|at)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){0,2}?(?:bedroom|living\s?room|kitchen|bathroom|balcony|classroom)"
-    r"(?=\s+(?:couch|sofa|bed|chair|stool|floor|rug|carpet|table|counter)\b)))\b"
+    rf"(?:on|at|onto|against)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){{0,2}}?(?:{_ROOM_EN})"
+    r"\s+(?:couch|sofa|bed|chair|stool|floor|rug|carpet|table|counter|wall)))\b"
     r"(?!\s+(?:window|wall|light|lamp|door|ceiling)s?\b)", re.I)
 _CAMERA_EN = re.compile(r"\bcamera\b[^.!?;,]{0,40}$|\b(?:shot|seen|viewed|filmed|framed|view|looking)\s+(?:\w+\s+){0,2}$", re.I)
+_JOINED_KO = re.compile(r"(?<=[가-힣])(?<!그리)(?<!냉장)(?<!창)(?<!최)(?<!하)고\s+|(?:지만|는데|으며)\s+")  # "…서 있고 복도에 미나가": another clause
 _CLAUSE_EN = re.compile(r"[.,;:!?\n]|\b(?:while|whereas|but|as)\b", re.I)
+
+
+_PLACE_ALONE = re.compile(rf"\s*(?:(?:the|a)\s+)?(?:(?:\w+\s+)?(?P<out>복도|거리|골목|corridor|hallway|street)|침실|안방|거실|부엌|주방|욕실|베란다|발코니|교실|{_ROOM_EN})"
+                          r"(?:\s*,\s*(?:낮|밤|아침|저녁|새벽|day|night|morning|evening))?\s*", re.I)  # "복도. 미나와 준호가 …": where the shot is
 
 
 def rooms(text: str) -> frozenset[str]:
@@ -397,6 +405,10 @@ def places(entry: str, people: People) -> list[tuple[frozenset[str], str]]:
     out: list[tuple[frozenset[str], str]] = []
     for sentence in _sentences(entry):
         named = rc4_shot_agreement.mentions(sentence, people)
+        alone = _PLACE_ALONE.fullmatch(sentence)
+        if alone:
+            out.append((frozenset(people), OUTSIDE if alone.group("out") else next(iter(rooms(sentence)))))
+            continue
         for m in _PLACE_KO.finditer(sentence):
             who = _placed_ko(sentence, m, named, people)
             out += [(who, where) for where in _where(m)] if who else []
@@ -435,6 +447,9 @@ def _placed_ko(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]
     acting = [n for n in named if not _OTHER_ROLE_KO.match(sentence, n[1])]
     before, after = [n for n in acting if n[1] <= m.start()], [n for n in acting if n[0] >= m.end()]
     p0, p1 = _around(_PART, sentence, m.start(), m.end())
+    j0, j1 = _around(_JOINED_KO, sentence, m.start(), m.end())
+    if any(j0 <= n[0] < j1 for n in after):  # the clause names its own person
+        p0, p1 = max(p0, j0), min(p1, j1)
     if after and after[0][0] < p1 and not any(n[0] >= p0 for n in before) and not _SOMEBODY.search(sentence[p0:m.start()]):
         return frozenset({after[0][2]})  # "…, 복도에 준호가 서 있다"
     if _SOMEBODY.search(sentence[:m.start()]):
@@ -457,6 +472,9 @@ def _placed_en(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]
     if (m.group(0).lower().startswith("from") or "camera" in sentence[:m.start()].lower()) and _CAMERA_EN.search(sentence[:m.start()]) or re.search(r"(?:\b(?:not|never)|n['’]t)\s+(?:\w+\s+)?$", sentence[:m.start()], re.I):
         return frozenset()
     c0, c1 = _around(_CLAUSE_EN, sentence, m.start(), m.end())
+    for a in re.finditer(r"\band\s+", sentence):  # "Jun waits in the corridor and Mina stands in the entryway"
+        if any(n[0] == a.end() for n in named) and _PLACE_EN.search(sentence, c0, a.start()) and _PLACE_EN.search(sentence, a.end(), c1):
+            c0, c1 = (a.end(), c1) if a.end() <= m.start() else (c0, min(c1, a.start())) if a.start() >= m.end() else (c0, c1)
     part = [k for s, _e, k in named if c0 <= s < c1]
     told = [n for n in named if n[1] <= m.start() and re.match(r",?\s*who\b(?!.*\bwho\b)", sentence[n[1]:m.start()], re.I)]
     there = re.match(r",?\s*where\s+", sentence[m.end():], re.I)

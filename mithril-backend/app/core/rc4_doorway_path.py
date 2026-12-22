@@ -72,10 +72,11 @@ def seen_through(zone: Any, camera: Any, zones: dict[str, Any], scene_ways: list
         return open_question(NO_ZONE, may_show)
     if not isinstance(camera, str) or camera not in zones:
         return open_question(NO_CAMERA_ZONE, may_show)
-    routes = _routes(camera, zone, scene_ways)
-    if not routes:
+    if not _joined(camera, zone, scene_ways):
         return open_question(NOT_RECORDED, may_show)
-    free = {doors for doors in routes if not any(states.get(d) == "closed" for d in doors)}
+    free = _routes(camera, zone, [w for w in scene_ways if not w.door or states.get(w.id) != "closed"])
+    if free is None:
+        return open_question(SEVERAL_DOORS, may_show)
     if not free:  # closed on every recorded way: only a door whose sides are not recorded could still show them
         loose = [w.id for w in scene_ways if w.id in may_show and w.b.startswith(UNKNOWN)]
         return open_question(NOT_RECORDED, loose) if loose else (None, None)
@@ -87,21 +88,36 @@ def seen_through(zone: Any, camera: Any, zones: dict[str, Any], scene_ways: list
     return (between[0], None) if between[0] in states else open_question(DOOR_UNKNOWN, between)
 
 
-def _routes(start: str, goal: str, scene_ways: list[Way]) -> list[frozenset[str]]:
-    """The doors on each way from one zone to the other that enters no zone twice."""
-    out: list[frozenset[str]] = []
-    todo: list[tuple[str, frozenset[str], frozenset[str]]] = [(start, frozenset({start}), frozenset())]
+def _joined(start: str, goal: str, scene_ways: list[Way]) -> bool:
+    been, todo = {start}, [start]
     while todo:
+        at = todo.pop()
+        new = {w.b if at == w.a else w.a for w in scene_ways if at in (w.a, w.b)} - been
+        been |= new
+        todo.extend(new)
+    return goal in been
+
+
+_STEPS = 2000  # more steps than this and the zones are joined in too many ways to tell which door it is
+
+
+def _routes(start: str, goal: str, scene_ways: list[Way]) -> set[frozenset[str]] | None:
+    """The doors on each way from one zone to the other that enters no zone twice; None when there are too many ways."""
+    out: set[frozenset[str]] = set()
+    todo: list[tuple[str, frozenset[str], frozenset[str]]] = [(start, frozenset({start}), frozenset())]
+    for _step in range(_STEPS):
+        if not todo:
+            return out
         at, been, doors = todo.pop()
         if at == goal:
-            out.append(doors)
+            out.add(doors)
             continue
         for w in scene_ways:
             if at in (w.a, w.b):
                 other = w.b if at == w.a else w.a
                 if other not in been:
                     todo.append((other, been | {other}, doors | {w.id} if w.door else doors))
-    return out
+    return None if todo else out
 
 
 # --- what the two sources say, side by side -----------------------------------------------------------------------------
@@ -194,9 +210,13 @@ class Doorways:
         for where in dict.fromkeys(where for names, where in self.places if who in names):
             if not isinstance(zone, str) or zone not in self.zones or self._is(zone, where, who):
                 continue
-            there = [z for z in self.zones if z != zone and self._is(z, where, who)]
-            if there or where in (words.OUTSIDE, words.INSIDE, words.BEYOND):  # no such room staged: nothing to set against it
+            others = [z for z in self.zones if z != zone]
+            there = [z for z in others if self._is(z, where, who)]
+            staged = rc3_handoff_carry.described(self.zones, zone) or ""
+            if there or where in (words.OUTSIDE, words.INSIDE, words.BEYOND):
                 out.append((where, there))
+            elif words.rooms(staged):  # staging has them in another room, and has no such room: it may be on any side
+                out.append((where, others))
         return out
 
     def _is(self, zone: str, where: str, who: str) -> bool:

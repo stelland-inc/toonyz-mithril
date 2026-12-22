@@ -630,8 +630,6 @@ def _walked(doc: dict[str, Any], shot_id: str) -> tuple[dict[str, Any] | None, d
     """The walker's state at the start and at the end of the shot (``walk``: ``states[i]`` starts shot i; for a stamped
     graph the same first frame the carry reads, ``walk_v2``), and the scene's zones and openings by ID."""
     graph = sg._current_graph_with(doc, shot_id)
-    if graph is None:
-        return None, None, {}, {}
     ids = [str(s.get("shot_id")) for s in sg._scene(graph).get("shots") or []]
     if shot_id not in ids:
         return None, None, {}, {}
