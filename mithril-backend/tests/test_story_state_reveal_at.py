@@ -88,18 +88,16 @@ def test_t10_script_for_episode_10_sees_nothing_revealed_in_episode_18():
 
 # --- P2-9: T10 on every arm (C0 = analyzer none, C = rag, D = rlm) ------------------------------------------------
 
-import pytest  # noqa: E402
-
 from app.core import rc3_step3_facts as facts, source_analyzer  # noqa: E402
 
 EPISODES = [{"episode": f"ep{n:02d}", "paragraphs": [{"id": "P0001", "text": f"사건 {n}"}]} for n in (3, 10, 18)]
 
 
-@pytest.mark.parametrize("arm", ["none", "rag", "rlm"])
-def test_t10_episode_10_gets_nothing_from_episode_18_on_any_arm(arm):
-    # the arms differ only in the analyzer; script-time memory (ledger readers) is shared and is cut at episode 10
+def test_t10_episode_10_gets_nothing_from_episode_18_on_any_arm():
+    # the arms differ only in the analyzer; script-time memory (ledger readers) is shared and is cut at episode 10:
+    # nothing from ep18 ("e") and nothing revealed in ep18 ("b", an ep3 fact)
     ledger = asyncio.run(_service().list_earlier_ledger("ep10"))
-    assert "e" not in [e["entryId"] for e in ledger]
+    assert not {"b", "e"} & {e["entryId"] for e in ledger}
     # whatever the analyzer returns, a quote from episode 18 is not a source fact when the cutoff is episode 10
     req = {"cutoff": {"episode": "ep10"}, "source": EPISODES}
     out = {"status": "OK", "run_log": {}, "candidates": [
@@ -107,7 +105,5 @@ def test_t10_episode_10_gets_nothing_from_episode_18_on_any_arm(arm):
          "evidence": {"episode": "ep18", "paragraph": "P0001", "quote": "사건 18"}}]}
     [r] = source_analyzer.as_facts(req, out, at="2026-12-22T10:00:00Z")
     assert r["fact"]["origin"] == facts.SUGGESTED and r["fact"]["unverified"]["code"] == facts.QUOTE_NOT_FOUND
-    # analyzer-side retrieval itself: none runs nothing; rlm cuts by code (poc test_episodes_after_the_cutoff...);
-    # rag is not built (P2-3), so its own retrieval check is added there
-    if arm == "none":
-        assert source_analyzer.run(req, chosen="none") is None
+    # each analyzer's own retrieval is checked where it lives: none runs nothing (test_source_analyzer_switch.py), rlm
+    # cuts by code (poc/rlm-analyzer test_episodes_after_the_cutoff_are_never_given), rag with P2-3
