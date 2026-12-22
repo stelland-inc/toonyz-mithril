@@ -1762,6 +1762,11 @@ class Settings(BaseSettings):
     # editor once more (stage rc3_direction_editor, recorded as ``storyRepair``); issues from the script stay notes. At
     # most one extra paid call. Off: the review runs at the end and changes nothing (tests/test_rc4_story_repair.py).
     rc3_story_repair_enabled: bool = False
+
+    # RLM PoC (P1-8, 2026-12-22): which analyzer reads the source for Step 3 candidates. ``none``: no analyzer; nothing
+    # reads this and the pipeline is as it was. ``rag`` and ``rlm`` are built in P2-3 and P1-9; until then they are
+    # refused where the analyzer is asked to run (app/core/source_analyzer.py). Not part of any quality profile.
+    source_analyzer: Literal["none", "rag", "rlm"] = "none"
     # --- The place plan (owner decision 2026-12-19). Append-only; off by default, for every project (no list). ----------
     # With it on, Step 3 can work out each place from the script in one text call the person says yes to
     # (POST /rc3-places/plan, stage rc3_place_plan): what stands on each wall, the doors, and the spaces behind them, each
