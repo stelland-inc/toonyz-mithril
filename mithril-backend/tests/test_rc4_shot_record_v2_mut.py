@@ -20,6 +20,7 @@ from app.core import (
     rc3_camera_side,
     rc3_handoff_carry,
     rc3_state_v2,
+    rc4_doorway_path,
     rc4_frame_words,
     rc4_shot_record,
     rc4_unseen_face,
@@ -362,7 +363,6 @@ def extras(monkeypatch):
         out["shotFacts"]["doors_at_end_of_shot"] = [*out["shotFacts"]["doors_at_end_of_shot"],
                                                      {"door": "back door", "position": "ajar"}]
         out["sides"] = [{"name": "Mina", "clause": "inside"}, "junk"]
-        out["farSide"] = [{"zone": "the yard", "door": "side door"}, "junk"]
         out["roomless"] = True
         return out
 
@@ -374,8 +374,10 @@ def extras(monkeypatch):
             return began, ended, _zones, openings
         began = copy.deepcopy(began)
         began["characters"]["C_SORA"] = {"zone": "z_yard"}  # Sora stands in the yard, the far side of the gate
-        return began, ended, {"z_yard": {"zone_id": "z_yard", "description": "the yard."},
-                              "z_hall": {"zone_id": "z_hall", "description": "the hall."}}, {}
+        began["openings"] = {**began["openings"], "o_side": "open"}
+        return (began, ended, {"z_yard": {"zone_id": "z_yard", "description": "the yard."},
+                               "z_hall": {"zone_id": "z_hall", "description": "the hall."}},
+                {"o_side": {"between": ["z_hall", "z_yard"], "description": "side door"}})
 
     monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
     monkeypatch.setattr(v2, "_walked", walked)
@@ -394,7 +396,7 @@ def test_the_parts_of_the_start_the_walk_gives_are_kept(extras):
     assert seen["C_SORA"]["frame"] == v2.PARTLY and seen["C_SORA"]["fragment"] == "a shoulder"
     assert seen["C_SORA"]["throughOpening"] == "side door" and seen["C_SORA"]["throughOpeningUnresolved"] is None
     # Mina's zone is not in the scene's zones: no door, and said so (never inferred from her words)
-    assert seen[MINA]["throughOpening"] is None and seen[MINA]["throughOpeningUnresolved"] == {"reason": "no_zone", "doors": []}
+    assert seen[MINA]["throughOpening"] is None and seen[MINA]["throughOpeningUnresolved"] == {"reason": "no_zone", "doors": ["side door"]}
     assert seen["C_BORA"]["frame"] == v2.OUT and seen["C_BORA"]["face"]["start"] is None
 
 
@@ -494,23 +496,30 @@ def test_the_visibility_of_each_person_by_frame_face_and_doorway():
              "not_in_frame": [{"ref": "C_SORA", "where": "in the yard"}]}
     unseen = {MINA: {rc4_unseen_face.BEHIND: True}}
     clip_unseen = {MINA: {"mouth": True}, JUN: {"words": "역광"}}
-    walk = {"farSide": ["junk", {"zone": None, "door": "obj_hatch"}, {"zone": "the yard", "door": "obj_gate"}]}
     zones = {"z_hall": {"description": "the hall."}, "z_yard": {"description": "the yard."}}
     characters = {MINA: {"zone": "z_hall"}, JUN: {"zone": "z_yard"}, "C_SORA": {"zone": "z_yard"}}
-    seen = v2._visibility({MINA: "미나"}, start, unseen, clip_unseen, {"C_SORA"}, walk, characters, zones, "z_hall",
-                           [{"door": "obj_gate", "start": {"state": "ajar"}}, {"door": "obj_hatch", "end": {"state": "open"}}])
+    seen = v2._visibility({MINA: "미나"}, start, unseen, clip_unseen, {"C_SORA"}, characters, _doorways(zones, "z_hall", gate=(
+        "z_hall", "z_yard", "ajar")))
     assert list(seen) == [MINA, JUN, "C_SORA"]
     assert seen[MINA] == {"name": "미나", "frame": v2.IN, "fragment": None, "throughOpening": None,
                           "throughOpeningUnresolved": None, "throughOpeningStatus": "not_through",
                           "face": {"start": v2.BEHIND, "clip": v2.EYES_HIDDEN, "words": None}}
     assert seen[JUN]["face"] == {"start": v2.SEEN, "clip": v2.HIDDEN, "words": "역광"} and seen[JUN]["name"] == JUN
-    assert seen[JUN]["throughOpening"] == "obj_gate" and seen[JUN]["frame"] == v2.PARTLY
+    assert seen[JUN]["throughOpening"] == "gate" and seen[JUN]["frame"] == v2.PARTLY
     assert seen["C_SORA"]["face"] == {"start": None, "clip": None, "words": None}
-    assert v2._visibility({}, start, {}, {}, {JUN}, {})[JUN]["face"]["start"] == v2.NEVER
-    assert v2._visibility({}, start, {}, {}, set(), {})[JUN]["throughOpening"] is None
-    assert v2._visibility({}, start, {}, {}, set(), {})[JUN]["throughOpeningUnresolved"] is None  # no far side: no question
+    assert v2._visibility({}, start, {}, {}, {JUN})[JUN]["face"]["start"] == v2.NEVER
+    assert v2._visibility({}, start, {}, {}, set())[JUN]["throughOpening"] is None
+    assert v2._visibility({}, start, {}, {}, set())[JUN]["throughOpeningUnresolved"] is None  # no doorways: no question
     assert [p["throughOpeningStatus"] for p in seen.values()] == ["not_through", "through", "not_through"]
-    assert {p["throughOpeningStatus"] for p in v2._visibility({}, start, {}, {}, set(), {}).values()} == {"not_asked"}
+    assert {p["throughOpeningStatus"] for p in v2._visibility({}, start, {}, {}, set()).values()} == {"not_asked"}
+
+
+def _doorways(zones, camera, **doors):
+    """The shot's doorways with nothing said: ``name=(zone, zone, state)``."""
+    openings = {name: {"between": [a, b], "description": f"{name}"} for name, (a, b, _state) in doors.items()}
+    return rc4_doorway_path.Doorways(ways=rc4_doorway_path.ways(openings), zones=zones, camera=camera,
+                                     states={name: state for name, (_a, _b, state) in doors.items()}, staged={}, said=[],
+                                     threshold=[], places=[], widths={})
 
 
 # --- L453: who is seen through a doorway, by zone ID (never by words) ------------------------------------------------
@@ -520,122 +529,55 @@ HALLS = {"z_hall": {"description": "hall."}, "z_hallway": {"description": "hallw
          "z_corridor": {"description": "the narrow corridor."}, "z_room": {"description": "the room."}}
 
 
-OPEN = [{"door": "obj_door", "start": {"state": "open"}}]
+def _through(person, zone, camera="z_room", zones=HALLS, frame="in_frame", **doors):
+    seen = v2._visibility({}, {frame: [person]}, {}, {}, set(), {person["ref"]: {"zone": zone}}, _doorways(zones, camera, **doors))
+    return seen[person["ref"]]["throughOpening"], (seen[person["ref"]]["throughOpeningUnresolved"] or {}).get("reason")
 
 
 def test_a_far_side_named_hall_never_takes_somebody_in_the_hallway():
     """The defect: ``"hall" in "standing in the hallway"`` was true. Now the person's zone ID decides."""
-    far = [{"zone": "hall", "door": "obj_door"}]
-    assert v2._beyond_door("z_hallway", far, HALLS) == (None, None)
-    assert v2._beyond_door("z_hall", far, HALLS) == ("obj_door", None)
-    start = {"in_frame": [{"ref": JUN, "where": "standing in the hallway, beside the hall door"}]}
-    seen = v2._visibility({}, start, {}, {}, set(), {"farSide": far}, {JUN: {"zone": "z_hallway"}}, HALLS, "z_room", OPEN)
-    assert seen[JUN]["throughOpening"] is None and seen[JUN]["throughOpeningUnresolved"] is None
+    door = {"front_door": ("z_room", "z_hall", "open")}
+    assert _through({"ref": JUN, "where": "standing in the hallway, beside the hall door"}, "z_hall", **door) == ("front_door", None)
+    assert _through({"ref": JUN, "where": "beside the hall door"}, "z_hallway", **door) == (None, "far_side_not_recorded")
 
 
 def test_the_words_about_a_person_never_decide_the_door_their_zone_does():
-    """The other half of the defect: words that say the zone another way ("A narrow corridor", the carry's
-    ``_carry_mid`` lower-cases and drops the article) missed it. The words are not read at all now: an article, a
-    capital letter or a different clause gives the same answer, the one the zone ID gives."""
-    far = [{"zone": "the narrow corridor", "door": "obj_door"}]
+    """The other half of the defect: words that say the zone another way missed it. They are not read at all now."""
+    door = {"front_door": ("z_room", "z_corridor", "open")}
     for words in ("A narrow corridor", "in the narrow corridor", "THE NARROW CORRIDOR.", "", None):
-        start = {"in_frame": [{"ref": JUN, "where": words}]}
-        seen = v2._visibility({}, start, {}, {}, set(), {"farSide": far}, {JUN: {"zone": "z_corridor"}}, HALLS, "z_room", OPEN)
-        assert seen[JUN]["throughOpening"] == "obj_door", words
-    # and words that name the far side do not put somebody there whose zone is elsewhere
-    start = {"in_frame": [{"ref": MINA, "where": "looking across the door from the narrow corridor"}]}
-    seen = v2._visibility({}, start, {}, {}, set(), {"farSide": far}, {MINA: {"zone": "z_room"}}, HALLS, "z_hall", OPEN)
-    assert seen[MINA]["throughOpening"] is None and seen[MINA]["throughOpeningUnresolved"] is None
+        assert _through({"ref": JUN, "where": words}, "z_corridor", **door) == ("front_door", None), words
+    assert _through({"ref": MINA, "where": "looking across the door from the narrow corridor"}, "z_room", **door) == (None, None)
 
 
-def test_two_zones_with_one_description_are_never_told_apart_by_choice():
+def test_two_zones_with_one_description_are_told_apart_by_their_ids():
     zones = {**HALLS, "z_corridor_2": {"description": "the narrow corridor"}}  # the same words, without the period
-    far = [{"zone": "the narrow corridor", "door": "obj_door"}]
-    for who in ("z_corridor", "z_corridor_2"):
-        assert v2._beyond_door(who, far, zones) == (
-            None, {"reason": "shared_description", "doors": ["obj_door"], "zones": ["z_corridor", "z_corridor_2"]})
-    assert v2._beyond_door("z_room", far, zones) == (None, None)  # a zone with its own words is still answered
-
-
-def test_a_zone_beyond_two_doors_names_both_and_chooses_neither():
-    far = [{"zone": "the narrow corridor", "door": "obj_front"}, {"zone": "the narrow corridor", "door": "obj_back"},
-           {"zone": "the narrow corridor", "door": "obj_front"}]
-    assert v2._beyond_door("z_corridor", far, HALLS) == (None, {"reason": "several_doors", "doors": ["obj_back", "obj_front"]})
-    assert v2._beyond_door("z_corridor", far[:1] + far[2:], HALLS) == ("obj_front", None)  # one door, said twice
-
-
-def test_a_missing_zone_or_description_stays_missing():
-    far = [{"zone": "the narrow corridor", "door": "obj_door"}]
-    for zone in (None, "", "z_nowhere", 7):  # no zone, an empty one, a zone the scene does not have, not an ID
-        assert v2._beyond_door(zone, far, HALLS) == (None, {"reason": "no_zone", "doors": []}), zone
-    undescribed = {**HALLS, "z_dark": {"description": "  "}, "z_bare": {}}
-    # an undescribed zone beside an undescribed far side: which zone that was is not known
-    assert v2._beyond_door("z_dark", [*far, {"zone": None, "door": "obj_hatch"}, {"zone": None, "door": "obj_trap"}],
-                               undescribed) == (None, {"reason": "undescribed_zone", "doors": ["obj_hatch", "obj_trap"]})
-    assert v2._beyond_door("z_bare", far, undescribed) == (None, None)  # no undescribed far side: not beyond
-    # a described zone is never the undescribed far side
-    assert v2._beyond_door("z_corridor", [{"zone": None, "door": "obj_hatch"}], undescribed) == (None, None)
-    # no far side at all, or only entries without a door: nothing to answer
-    assert v2._beyond_door(None, [], HALLS) == (None, None)
-    assert v2._beyond_door("z_corridor", ["junk", {"zone": "the narrow corridor", "door": ""}], HALLS) == (None, None)
-
-
-# --- review M2: a far side says where somebody is; being seen through its door also takes the camera and the door ------
-
-FRONT = [{"zone": "the narrow corridor", "door": "obj_front"}]
-
-
-def _seen(person, camera, far=FRONT, zones=HALLS, **states):
-    return v2._through_opening(person, camera, far, zones, states or {"obj_front": "open"})
-
-
-def test_somebody_beyond_an_open_door_is_seen_through_it_from_inside_and_the_other_way_round():
-    for state in ("open", "ajar"):
-        assert _seen("z_corridor", "z_room", obj_front=state) == ("obj_front", None)
-        assert _seen("z_room", "z_corridor", obj_front=state) == ("obj_front", None)  # the camera stands outside
-
-
-def test_nobody_is_seen_through_a_door_from_their_own_side_of_it():
-    assert _seen("z_corridor", "z_corridor") == (None, None)  # both in the corridor (demo S03_SH01)
-    assert _seen("z_room", "z_room") == (None, None)
-    assert _seen("z_room", "z_hall") == (None, None)  # both inside, in two zones
-    far = [*FRONT, {"zone": "hall", "door": "obj_front"}]
-    assert _seen("z_corridor", "z_hall", far) == (None, None)  # both beyond the same door
-
-
-def test_nobody_is_seen_through_a_closed_door():
-    assert _seen("z_corridor", "z_room", obj_front="closed") == (None, None)
-    assert _seen("z_corridor", None, obj_front="closed") == (None, None)  # wherever the camera is (step6 S03_SH01)
-    two_ways = [*FRONT, {"zone": "the narrow corridor", "door": "obj_back"}]
-    assert _seen("z_corridor", "z_room", two_ways, obj_front="closed", obj_back="open") == ("obj_back", None)
-
-
-def test_what_the_walk_does_not_say_is_said_never_guessed():
-    for camera in (None, "", "z_nowhere", 7):
-        assert _seen("z_corridor", camera) == (None, {"reason": "no_camera_zone", "doors": ["obj_front"]}), camera
-    assert _seen("z_corridor", "z_room", obj_other="open") == (None, {"reason": "door_state_unknown", "doors": ["obj_front"]})
-    assert _seen(None, "z_room") == (None, {"reason": "no_zone", "doors": []})
-    both = [*FRONT, {"zone": "hall", "door": "obj_back"}]
-    assert _seen("z_corridor", "z_hall", both, obj_front="open", obj_back="open") == (
-        None, {"reason": "several_doors", "doors": ["obj_back", "obj_front"]})  # out of one door and in at the other
-    twice = [*FRONT, {"zone": "the narrow corridor", "door": "obj_back"}]
-    assert _seen("z_room", "z_corridor", twice, obj_front="open", obj_back="open") == (
-        None, {"reason": "several_doors", "doors": ["obj_back", "obj_front"]})  # the camera's own zone has two
-
-
-def test_far_sides_that_are_no_entries_or_name_no_door_ask_nothing():
-    assert _seen("z_corridor", None, ["junk", {"zone": "the narrow corridor", "door": ""}]) == (None, None)
-    assert _seen(None, None, []) == (None, None)
+    door = {"front_door": ("z_room", "z_corridor", "open")}
+    assert _through({"ref": JUN}, "z_corridor", zones=zones, **door) == ("front_door", None)
+    assert _through({"ref": JUN}, "z_corridor_2", zones=zones, **door) == (None, "far_side_not_recorded")
 
 
 def test_somebody_out_of_the_frame_is_seen_through_no_door():
-    start = {"not_in_frame": [{"ref": JUN}], "partly_in_frame": [{"ref": MINA}]}
+    door = {"front_door": ("z_room", "z_corridor", "open")}
+    assert _through({"ref": MINA}, "z_corridor", frame="partly_in_frame", **door) == ("front_door", None)  # in it
+    start = {"not_in_frame": [{"ref": JUN}], "in_frame": [{"ref": MINA}]}
     people = {JUN: {"zone": "z_corridor"}, MINA: {"zone": "z_corridor"}}
-    doors = [{"door": "obj_front", "start": {"state": "open"}}, {"door": "obj_late", "end": {"state": "open"}}]
-    seen = v2._visibility({}, start, {}, {}, set(), {"farSide": FRONT}, people, HALLS, "z_room", doors)
-    assert (seen[JUN]["throughOpening"], seen[JUN]["throughOpeningUnresolved"]) == (None, None)
-    assert seen[MINA]["throughOpening"] == "obj_front"  # partly in the frame is in it
+    seen = v2._visibility({}, start, {}, {}, set(), people, _doorways(HALLS, "z_room", **door))
+    assert (seen[JUN]["throughOpening"], seen[JUN]["throughOpeningStatus"]) == (None, "not_through")
+    alone = v2._visibility({}, {"not_in_frame": [{"ref": JUN}]}, {}, {}, set(), people, _doorways(HALLS, "z_room", **door))
+    assert alone[JUN]["throughOpeningStatus"] == "not_asked"  # nobody is in the frame
 
+
+def test_a_door_staging_gives_no_state_for_has_none():
+    doc = two()
+    graph = copy.deepcopy(sg._current_graph_with(doc, "SH1"))
+    sg._scene(graph)["entry"]["openings"] = [{"opening_id": "a", "state": "ajar"}, {"opening_id": "b", "state": "closed"}, "junk", {"opening_id": "c"}]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(sg, "_current_graph_with", lambda d, s: graph)
+        began = {"openings": {"a": "ajar", "b": "closed", "c": "closed", "d": "open", "e": None}}
+        assert v2._door_states(doc, "SH1", began) == {"a": "ajar", "b": "closed", "d": "open"}
+        assert v2._door_states(doc, "SH1", None) == {}
+        m.setattr(sg, "_current_graph_with", lambda d, s: None)
+        assert v2._door_states(doc, "SH1", began) == {"a": "ajar", "d": "open"}
 
 
 def test_faces_from_behind_and_hidden_reach_both_requests():

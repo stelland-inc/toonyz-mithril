@@ -2,7 +2,7 @@
  "authority": "shadow",
  "builder": "2.4.0",
  "built": true,
- "complete": true,
+ "complete": false,
  "conflicts": [
   {
    "class": "TRUE_CONFLICT",
@@ -21,6 +21,24 @@
     "direction": "half",
     "staging": "narrow"
    }
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "doors": [],
+   "kind": "through_opening",
+   "note": "whether they are seen through the doorway is open: neither yes nor no",
+   "reason": "far_side_not_recorded",
+   "shotId": "SH1",
+   "who": "C_MINA"
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "doors": [],
+   "kind": "through_opening",
+   "note": "whether they are seen through the doorway is open: neither yes nor no",
+   "reason": "far_side_not_recorded",
+   "shotId": "SH1",
+   "who": "C_JUN"
   },
   {
    "class": "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE",
@@ -45,13 +63,14 @@
   "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE": 1,
   "TEMPORAL_MISMATCH": 0,
   "TRUE_CONFLICT": 1,
-  "UNRESOLVED_REQUIRES_HUMAN": 1,
+  "UNRESOLVED_REQUIRES_HUMAN": 3,
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "cd85e251c94e375e136c874339999e466f5d6a1d39f0bd8491fd9221eae21265",
+ "digest": "5b2aa1072e6dae678f4b2cd26a007ca54b0c761b7a643e15484a1aa068befa0e",
  "limits": [
-  "no_storyboard"
+  "no_storyboard",
+  "unresolved_visibility"
  ],
  "order": [
   "SH1",
@@ -104,6 +123,24 @@
       "direction": "half",
       "staging": "narrow"
      }
+    },
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "doors": [],
+     "kind": "through_opening",
+     "note": "whether they are seen through the doorway is open: neither yes nor no",
+     "reason": "far_side_not_recorded",
+     "shotId": "SH1",
+     "who": "C_MINA"
+    },
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "doors": [],
+     "kind": "through_opening",
+     "note": "whether they are seen through the doorway is open: neither yes nor no",
+     "reason": "far_side_not_recorded",
+     "shotId": "SH1",
+     "who": "C_JUN"
     },
     {
      "class": "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE",
@@ -595,8 +632,11 @@
       "frame": "in_frame",
       "name": "준호",
       "throughOpening": null,
-      "throughOpeningStatus": "not_asked",
-      "throughOpeningUnresolved": null
+      "throughOpeningStatus": "unresolved",
+      "throughOpeningUnresolved": {
+       "doors": [],
+       "reason": "far_side_not_recorded"
+      }
      },
      "C_MINA": {
       "face": {
@@ -608,8 +648,11 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
-      "throughOpeningStatus": "not_asked",
-      "throughOpeningUnresolved": null
+      "throughOpeningStatus": "unresolved",
+      "throughOpeningUnresolved": {
+       "doors": [],
+       "reason": "far_side_not_recorded"
+      }
      }
     }
    }
@@ -1169,9 +1212,9 @@
  },
  "unbuilt": [],
  "visibility": {
-  "not_asked": 4,
+  "not_asked": 2,
   "not_through": 0,
   "through": 0,
-  "unresolved": 0
+  "unresolved": 2
  }
 }

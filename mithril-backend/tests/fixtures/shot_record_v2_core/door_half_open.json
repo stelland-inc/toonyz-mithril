@@ -2,7 +2,7 @@
  "authority": "shadow",
  "builder": "2.4.0",
  "built": true,
- "complete": true,
+ "complete": false,
  "conflicts": [
   {
    "class": "TRUE_CONFLICT",
@@ -24,6 +24,24 @@
   },
   {
    "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "doors": [],
+   "kind": "through_opening",
+   "note": "whether they are seen through the doorway is open: neither yes nor no",
+   "reason": "far_side_not_recorded",
+   "shotId": "SH1",
+   "who": "C_MINA"
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "doors": [],
+   "kind": "through_opening",
+   "note": "whether they are seen through the doorway is open: neither yes nor no",
+   "reason": "far_side_not_recorded",
+   "shotId": "SH1",
+   "who": "C_JUN"
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
    "kind": "door_state",
    "scene": "ajar",
    "shotId": "SH2",
@@ -38,13 +56,14 @@
   "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE": 0,
   "TEMPORAL_MISMATCH": 0,
   "TRUE_CONFLICT": 1,
-  "UNRESOLVED_REQUIRES_HUMAN": 1,
+  "UNRESOLVED_REQUIRES_HUMAN": 3,
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "93b18409235a77a02bdcc83ad4f9628751cff8d0dabfd3dcef09811d26f5c936",
+ "digest": "454f4523b85ad1be7acbfb2a53da70c72df06bedab08e7adecc3b61c99f5ca39",
  "limits": [
-  "no_storyboard"
+  "no_storyboard",
+  "unresolved_visibility"
  ],
  "order": [
   "SH1",
@@ -97,6 +116,24 @@
       "direction": "half",
       "staging": "narrow"
      }
+    },
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "doors": [],
+     "kind": "through_opening",
+     "note": "whether they are seen through the doorway is open: neither yes nor no",
+     "reason": "far_side_not_recorded",
+     "shotId": "SH1",
+     "who": "C_MINA"
+    },
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "doors": [],
+     "kind": "through_opening",
+     "note": "whether they are seen through the doorway is open: neither yes nor no",
+     "reason": "far_side_not_recorded",
+     "shotId": "SH1",
+     "who": "C_JUN"
     }
    ],
    "editedFields": [],
@@ -501,8 +538,11 @@
       "frame": "in_frame",
       "name": "준호",
       "throughOpening": null,
-      "throughOpeningStatus": "not_asked",
-      "throughOpeningUnresolved": null
+      "throughOpeningStatus": "unresolved",
+      "throughOpeningUnresolved": {
+       "doors": [],
+       "reason": "far_side_not_recorded"
+      }
      },
      "C_MINA": {
       "face": {
@@ -514,8 +554,11 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
-      "throughOpeningStatus": "not_asked",
-      "throughOpeningUnresolved": null
+      "throughOpeningStatus": "unresolved",
+      "throughOpeningUnresolved": {
+       "doors": [],
+       "reason": "far_side_not_recorded"
+      }
      }
     }
    }
@@ -990,9 +1033,9 @@
  },
  "unbuilt": [],
  "visibility": {
-  "not_asked": 4,
+  "not_asked": 2,
   "not_through": 0,
   "through": 0,
-  "unresolved": 0
+  "unresolved": 2
  }
 }
