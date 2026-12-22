@@ -1,0 +1,35 @@
+{
+  "task": "P1-4",
+  "model": "gemini-3.8-flash",
+  "environment": "docker (rlm-runner, via runner/docker shim)",
+  "max_depth": 1,
+  "seed": 20261222,
+  "started_utc": "2026-12-22T03:24:53.237544+00:00",
+  "finished_utc": "2026-12-22T03:25:16.231441+00:00",
+  "seconds": 22.99,
+  "response": "630320116",
+  "secret_number": 630320116,
+  "correct": true,
+  "usage": {
+    "model_usage_summaries": {
+      "gemini-3.8-flash": {
+        "total_calls": 3,
+        "total_input_tokens": 6021,
+        "total_output_tokens": 259
+      }
+    }
+  },
+  "total_cost": null,
+  "subcalls": 0,
+  "events": [
+    {
+      "at_utc": "2026-12-22T03:24:53.238393+00:00",
+      "event": "completion_start"
+    },
+    {
+      "at_utc": "2026-12-22T03:25:16.231339+00:00",
+      "event": "completion_end"
+    }
+  ],
+  "log": "rlm_2026-12-22_12-24-53_67fb3c8c.jsonl"
+}
