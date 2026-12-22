@@ -162,6 +162,19 @@ def parse_candidates(response: str) -> list[dict[str, Any]]:
     return data
 
 
+def run_log(meter: Meter, analyzer: str, model: str, fallbacks: list[str], stopped_by: str | None = None, *,
+            chunks_retrieved: int = 0, sub_calls: int = 0) -> dict[str, Any]:
+    """The run log of both analyzers (P2-4): the same keys for each, 0 for what one does not do."""
+    log = {"analyzer": analyzer, "model": model, "prompt_version": PROMPT_VERSION, "tokens_in": meter.tokens_in,
+           "tokens_out": meter.tokens_out, "usd": round(meter.usd, 6),
+           "seconds": round(time.monotonic() - meter.started, 2), "model_calls": meter.calls,
+           "chunks_retrieved": chunks_retrieved, "sub_calls": sub_calls, "fallbacks": fallbacks}
+    if stopped_by:
+        log["stopped_by"] = stopped_by
+        fallbacks.append(f"stopped by {stopped_by}: no candidates, the pipeline goes on as if the analyzer were off")
+    return log
+
+
 def finish(candidates: list[dict[str, Any]], log: dict[str, Any], status: str,
            visible: list[str]) -> dict[str, Any]:
     """The output, checked against the schema. Output that breaks it, or cites an episode past the cutoff, is FAILED."""
@@ -230,13 +243,7 @@ def analyze(request: dict[str, Any], *, model: str = MODEL) -> dict[str, Any]:
 
     if meter.stopped_by:  # a cap hit in a sub-call, or after the last call, still stops the run
         status, stopped_by = "STOPPED", meter.stopped_by
-    log = {"analyzer": "rlm", "model": model, "prompt_version": PROMPT_VERSION, "tokens_in": meter.tokens_in,
-           "tokens_out": meter.tokens_out, "usd": round(meter.usd, 6),
-           "seconds": round(time.monotonic() - meter.started, 2), "model_calls": meter.calls, "sub_calls": subcalls,
-           "fallbacks": fallbacks}
-    if status == "STOPPED":
-        log["stopped_by"] = stopped_by
-        log["fallbacks"].append(f"stopped by {stopped_by}: no candidates, the pipeline goes on as if the analyzer were off")
+    log = run_log(meter, "rlm", model, fallbacks, stopped_by if status == "STOPPED" else None, sub_calls=subcalls)
     candidates: list[dict[str, Any]] = []
     if status == "OK":
         try:

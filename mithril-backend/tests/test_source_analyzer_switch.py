@@ -48,10 +48,29 @@ def test_rlm_runs_the_poc_analyzer_as_a_process(monkeypatch):
     monkeypatch.setattr(source_analyzer, "get_settings",
                         lambda: Settings(rlm_analyzer_python="/poc/venv/python", gemini_api_key="k"))
     monkeypatch.setattr(source_analyzer.subprocess, "run", fake_run)
-    request = {"question": {"id": "T01", "text": "윤오는 누구인가?"}, "budget": {"max_seconds": 300}}
+    request = {"cutoff": {"episode": "ep02"}, "question": {"id": "T01", "text": "윤오는 누구인가?"},
+               "budget": {"max_seconds": 300}}
     assert source_analyzer.run(request, chosen="rlm")["status"] == "OK"
     assert seen["cmd"] == ["/poc/venv/python", str(source_analyzer.RLM_SCRIPT)]
     assert json.loads(seen["input"]) == request and seen["env"]["GEMINI_API_KEY"] == "k" and seen["timeout"] == 420
+
+
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired("x", 1),
+                                   subprocess.CalledProcessError(1, "x", stderr="boom")])
+def test_a_lost_rlm_process_still_logs_a_run(error, monkeypatch, caplog):
+    def fail(cmd, **kwargs):
+        raise error
+
+    monkeypatch.setattr(source_analyzer, "get_settings", lambda: Settings(rlm_analyzer_python="/poc/venv/python"))
+    monkeypatch.setattr(source_analyzer.subprocess, "run", fail)
+    request = {"cutoff": {"episode": "ep02"}, "question": {"id": "T01", "text": "q"},
+               "budget": {"max_usd": 2.0, "max_seconds": 600, "max_model_calls": 80}}
+    with caplog.at_level("INFO", logger=source_analyzer.__name__):
+        output = source_analyzer.run(request, chosen="rlm")
+    log = output["run_log"]
+    assert (output["status"], log["analyzer"], log["chunks_retrieved"], log["sub_calls"]) == ("FAILED", "rlm", 0, 0)
+    assert "no output from the RLM process" in log["fallbacks"][0]
+    assert '"question": "T01"' in caplog.text and '"status": "FAILED"' in caplog.text
 
 
 def test_no_quality_profile_sets_it():

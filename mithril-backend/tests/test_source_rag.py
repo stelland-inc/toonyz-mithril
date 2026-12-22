@@ -72,7 +72,7 @@ def test_the_analyzer_sends_the_shared_prompt_and_logs_every_call():
     facts = source_analyzer.as_facts(request, output, at="2026-12-22T00:00:00+00:00")
     assert output["status"] == "OK" and facts[0]["fact"]["origin"] == "source"
     log = output["run_log"]
-    assert (log["analyzer"], log["model_calls"], log["chunks_retrieved"]) == ("rag", 2, 2)
+    assert (log["analyzer"], log["model_calls"], log["chunks_retrieved"], log["sub_calls"]) == ("rag", 2, 2, 0)
     assert (log["tokens_in"], log["tokens_out"]) == (1100, 15)
     assert log["usd"] == pytest.approx((100 * 1.50 + 15 * 7.50 + 1000 * 0.20) / 1_000_000, abs=1e-6)
     assert client.prompts[0].startswith(source_rag._shared().PROMPT.format(question_id="T10", question="열쇠는?"))

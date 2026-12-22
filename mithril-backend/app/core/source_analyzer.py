@@ -12,13 +12,17 @@ on stdin, output JSON on stdout. Where that file or ``rlm_analyzer_python`` is m
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_step3_facts as facts
+
+logger = logging.getLogger(__name__)
 
 NONE, RAG, RLM = "none", "rag", "rlm"
 MODES = (NONE, RAG, RLM)
@@ -43,10 +47,16 @@ def run(request: dict[str, Any], *, chosen: str | None = None) -> dict[str, Any]
     if chosen not in MODES:
         raise ValueError(f"unknown source analyzer {chosen!r}; use one of {MODES}")
     if chosen == RLM:
-        return _run_rlm(request)
-    from app.services import source_rag
+        output = _run_rlm(request)
+    else:
+        from app.services import source_rag
 
-    return source_rag.analyze(request, api_key=get_settings().gemini_api_key or os.environ.get("GEMINI_API_KEY", ""))
+        output = source_rag.analyze(request, api_key=get_settings().gemini_api_key or os.environ.get("GEMINI_API_KEY", ""))
+    # P2-4: one line per run, the same for both analyzers.
+    logger.info("source_analyzer run %s", json.dumps(
+        {"question": request["question"]["id"], "cutoff": request["cutoff"]["episode"], "status": output["status"],
+         **output["run_log"]}, ensure_ascii=False))
+    return output
 
 
 def _run_rlm(request: dict[str, Any]) -> dict[str, Any]:
@@ -57,9 +67,28 @@ def _run_rlm(request: dict[str, Any]) -> dict[str, Any]:
     if settings.gemini_api_key:
         env["GEMINI_API_KEY"] = settings.gemini_api_key
     seconds = (request.get("budget") or {}).get("max_seconds") or 0
-    done = subprocess.run([settings.rlm_analyzer_python, str(RLM_SCRIPT)], input=json.dumps(request, ensure_ascii=False),
-                          capture_output=True, text=True, env=env, check=True, timeout=seconds + RLM_SETUP_SECONDS)
-    return json.loads(done.stdout)
+    started = time.monotonic()
+    try:
+        done = subprocess.run([settings.rlm_analyzer_python, str(RLM_SCRIPT)],
+                              input=json.dumps(request, ensure_ascii=False), capture_output=True, text=True, env=env,
+                              check=True, timeout=seconds + RLM_SETUP_SECONDS)
+        return json.loads(done.stdout)
+    except subprocess.CalledProcessError as exc:
+        reason = f"exit {exc.returncode}: {(exc.stderr or '').strip()[-200:]}"
+    except (subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
+        reason = type(exc).__name__
+    return _lost_run(request, started, reason)
+
+
+def _lost_run(request: dict[str, Any], started: float, reason: str) -> dict[str, Any]:
+    """FAILED, with the usual run log, for an RLM process that gave no output."""
+    from app.services import source_rag
+
+    shared = source_rag._shared()
+    meter = shared.Meter(request["budget"], shared.MODEL)
+    meter.started = started
+    log = shared.run_log(meter, RLM, shared.MODEL, [f"no output from the RLM process, tokens and USD unknown: {reason}"])
+    return shared.finish([], log, "FAILED", [])
 
 
 def as_facts(request: dict[str, Any], output: dict[str, Any], *, at: str, by: str = "model:source_analyzer") -> list[dict[str, Any]]:

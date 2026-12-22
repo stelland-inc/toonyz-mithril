@@ -10,7 +10,7 @@ import rlm_analyzer as A
 
 BUDGET = {"max_usd": 1.0, "max_seconds": 300, "max_model_calls": 2}
 LOG = {"analyzer": "rlm", "model": A.MODEL, "prompt_version": A.PROMPT_VERSION, "tokens_in": 0, "tokens_out": 0,
-       "usd": 0, "seconds": 0, "model_calls": 0, "sub_calls": 0, "fallbacks": []}
+       "usd": 0, "seconds": 0, "model_calls": 0, "chunks_retrieved": 0, "sub_calls": 0, "fallbacks": []}
 SOURCE = {"episode": "ep01", "paragraph": "P0001", "quote": "words"}
 
 

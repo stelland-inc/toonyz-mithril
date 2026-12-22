@@ -18,7 +18,7 @@
     "run_log": {
       "analyzer": "rlm", "model": "(frozen in P0-3)", "prompt_version": "(frozen in P0-3)",
       "tokens_in": 0, "tokens_out": 0, "usd": 0, "seconds": 0, "model_calls": 0,
-      "sub_calls": 0, "fallbacks": []
+      "chunks_retrieved": 0, "sub_calls": 0, "fallbacks": []
     }
   }
 }

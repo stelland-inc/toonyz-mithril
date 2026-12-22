@@ -91,7 +91,7 @@
         },
         "run_log": {
           "type": "object",
-          "required": ["analyzer", "model", "prompt_version", "tokens_in", "tokens_out", "usd", "seconds", "model_calls", "fallbacks"],
+          "required": ["analyzer", "model", "prompt_version", "tokens_in", "tokens_out", "usd", "seconds", "model_calls", "chunks_retrieved", "sub_calls", "fallbacks"],
           "additionalProperties": false,
           "properties": {
             "analyzer": {"enum": ["rag", "rlm"]},
@@ -102,8 +102,8 @@
             "usd": {"type": "number", "minimum": 0},
             "seconds": {"type": "number", "minimum": 0},
             "model_calls": {"type": "integer", "minimum": 0},
-            "chunks_retrieved": {"type": "integer", "minimum": 0, "description": "RAG only."},
-            "sub_calls": {"type": "integer", "minimum": 0, "description": "RLM only."},
+            "chunks_retrieved": {"type": "integer", "minimum": 0, "description": "0 for RLM."},
+            "sub_calls": {"type": "integer", "minimum": 0, "description": "llm_query calls; 0 for RAG."},
             "stopped_by": {"enum": ["max_usd", "max_seconds", "max_model_calls"]},
             "fallbacks": {"type": "array", "items": {"type": "string"}, "description": "Any fallback taken; a run with one is invalid for scoring (P4-5)."}
           }

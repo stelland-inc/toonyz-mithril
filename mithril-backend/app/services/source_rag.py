@@ -136,16 +136,12 @@ def analyze(request: dict[str, Any], *, api_key: str, client: Any = None) -> dic
         status = "FAILED"
         fallbacks.append(f"error: {type(exc).__name__}: {exc}"[:300])
 
-    seconds = time.monotonic() - meter.started
-    stopped_by = meter.stopped_by or ("max_seconds" if seconds >= budget["max_seconds"] else None)
-    log = {"analyzer": "rag", "model": shared.MODEL, "prompt_version": shared.PROMPT_VERSION,
-           "tokens_in": meter.tokens_in + meter.embed_tokens, "tokens_out": meter.tokens_out,
-           "usd": round(meter.usd, 6), "seconds": round(seconds, 2), "model_calls": meter.calls,
-           "chunks_retrieved": len(chunks), "fallbacks": fallbacks}
+    stopped_by = meter.stopped_by or (
+        "max_seconds" if time.monotonic() - meter.started >= budget["max_seconds"] else None)
+    log = shared.run_log(meter, "rag", shared.MODEL, fallbacks, stopped_by, chunks_retrieved=len(chunks))
+    log["tokens_in"] += meter.embed_tokens
     if stopped_by:
         status = "STOPPED"
-        log["stopped_by"] = stopped_by
-        fallbacks.append(f"stopped by {stopped_by}: no candidates, the pipeline goes on as if the analyzer were off")
     candidates: list[dict[str, Any]] = []
     if status == "OK":
         try:
