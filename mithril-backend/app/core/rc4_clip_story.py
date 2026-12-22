@@ -225,7 +225,7 @@ def brought_out(direction_doc: dict[str, Any] | None, shot_id: str, said: dict[s
         return []
     shots = sg._scene(graph).get("shots") or []
     index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
-    states = sg.walk(graph)[0]
+    states = sg.walk(sg.up_to_shot(graph, index))[0]
     start, end = (states[i].get("props") or {} for i in (index, index + 1))
     described, out = _described(direction_doc), []
     for key, now in end.items():
@@ -583,7 +583,7 @@ def doors_move(direction_doc: dict[str, Any] | None, shot_id: str, after: str | 
     scene = sg._scene(graph)
     shots = scene.get("shots") or []
     index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
-    states = sg.walk(graph)[0]
+    states = sg.walk(sg.up_to_shot(graph, index))[0]
     start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
     words = rc3_step4_words.shot_of(direction_doc, shot_id)
     held = set(stopped_doors(direction_doc, shot_id))
@@ -733,7 +733,7 @@ def place_stays(direction_doc: dict[str, Any] | None, shot_id: str, record: dict
     if graph is not None:
         shots = sg._scene(graph).get("shots") or []
         index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
-        states = sg.walk(graph)[0]
+        states = sg.walk(sg.up_to_shot(graph, index))[0]
         start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
         for key, was in start.items():
             o = _the_door(record, direction_doc, shot_id, key, len(start))
@@ -1084,7 +1084,7 @@ def door_facts(direction_doc: dict[str, Any] | None, shot_id: str, record: dict[
     scene = sg._scene(graph)
     shots = scene.get("shots") or []
     index = next(i for i, s in enumerate(shots) if s.get("shot_id") == shot_id)
-    states = sg.walk(graph)[0]
+    states = sg.walk(sg.up_to_shot(graph, index))[0]
     start, end = (dict(states[i].get("openings") or {}) for i in (index, index + 1))
     words = rc3_step4_words.shot_of(direction_doc, shot_id)
     held = set(stopped_doors(direction_doc, shot_id))

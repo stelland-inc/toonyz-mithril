@@ -141,7 +141,7 @@ def something_happens(direction_doc: dict[str, Any] | None, shot_id: str) -> boo
     index = next((i for i, s in enumerate(shots) if s.get("shot_id") == shot_id), None)
     if index is None:
         return False
-    states = sg.walk(graph)[0]
+    states = sg.walk(sg.up_to_shot(graph, index))[0]
 
     def seen(state: dict[str, Any]) -> dict[str, Any]:
         return {(kind, key): {f: (v or {}).get(f) for f in fields} if fields else v
