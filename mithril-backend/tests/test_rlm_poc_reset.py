@@ -21,6 +21,18 @@ def test_anything_but_a_local_emulator_is_refused(monkeypatch, host):
         R.main()
 
 
+@pytest.mark.parametrize("url", ["redis://10.0.0.5:6379", "rediss://user:pw@redis.example.com:6380/0"])
+def test_a_shared_redis_is_refused_before_anything_is_wiped(monkeypatch, url):
+    monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8096")
+    monkeypatch.setenv("REDIS_URL", url)
+    wiped = []
+    monkeypatch.setattr(R, "clear", wiped.append)
+    monkeypatch.setattr(R, "flush_redis", wiped.append)
+    with pytest.raises(SystemExit) as refused:
+        R.main()
+    assert wiped == [] and "pw" not in str(refused.value)
+
+
 class _Ref:
     def __init__(self, db, path):
         self.db, self.path = db, path
@@ -67,10 +79,13 @@ def test_reset_twice_leaves_identical_data_after_a_run_wrote_some(monkeypatch, c
     monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8096")
     monkeypatch.setattr(firestore, "Client", lambda **_: db)
     monkeypatch.setattr(R, "clear", lambda host: db.docs.clear())
+    queue = ["a job left by the run"]
+    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379")
+    monkeypatch.setattr(R, "flush_redis", lambda url: queue.clear())
     R.main()
     first = dict(db.docs)
     db.document("projects/rlm-poc-ep01/rc3Ledger/e1").set({"value": "written by a run"})
     R.main()
-    assert db.docs == first
+    assert db.docs == first and queue == []
     one, two = capsys.readouterr().out.splitlines()
     assert one == two

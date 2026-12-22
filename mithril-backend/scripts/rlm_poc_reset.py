@@ -2,11 +2,13 @@
 
 The PoC's data and memory live in a local Firestore emulator under a ``demo-`` project, never in the Sandbox or
 production. Reset deletes every document there, writes the synthetic series (8 episodes, no ledger, no runs) and
-prints a digest of what it reads back: the same digest means the same starting state.
+prints a digest of what it reads back: the same digest means the same starting state. It also empties the local Redis
+the jobs are queued in, so a job left by an earlier run never runs on the new data.
 
-    FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 python -m scripts.rlm_poc_reset
+    FIRESTORE_EMULATOR_HOST=127.0.0.1:8096 REDIS_URL=redis://localhost:6379 python -m scripts.rlm_poc_reset
 
-The backend under test needs the same host and ``FIREBASE_PROJECT_ID=demo-rlm-poc``, with no service account.
+The backend under test needs the same two hosts and ``FIREBASE_PROJECT_ID=demo-rlm-poc``, with no service account.
+A Redis shared with the Sandbox would let its workers take the PoC's jobs, so only a local one is accepted.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -31,6 +34,20 @@ def emulator_host() -> str:
     if host.rsplit(":", 1)[0] not in LOOPBACK:
         raise SystemExit(f"FIRESTORE_EMULATOR_HOST must be a local emulator, not {host or '(unset)'!r}")
     return host
+
+
+def local_redis() -> str:
+    """The Redis to empty, as the backend reads it (``REDIS_URL``, default localhost); a remote one stops the script."""
+    url = os.environ.get("REDIS_URL", "redis://localhost:6379")
+    if urllib.parse.urlparse(url).hostname not in LOOPBACK:
+        raise SystemExit("REDIS_URL must be a local Redis, not a shared one")  # the URL may hold a password
+    return url
+
+
+def flush_redis(url: str) -> None:
+    import redis
+
+    redis.Redis.from_url(url).flushdb()
 
 
 def seed() -> dict[str, dict[str, Any]]:
@@ -74,12 +91,13 @@ def clear(host: str) -> None:
 
 
 def main() -> None:
-    host = emulator_host()
+    host, redis_url = emulator_host(), local_redis()  # both checked before anything is wiped
     from google.auth.credentials import AnonymousCredentials
     from google.cloud import firestore
 
     client = firestore.Client(project=PROJECT, credentials=AnonymousCredentials())
     clear(host)
+    flush_redis(redis_url)
     docs = seed()
     for path, data in docs.items():
         client.document(path).set(data)
