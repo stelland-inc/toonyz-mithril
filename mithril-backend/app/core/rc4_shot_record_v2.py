@@ -540,7 +540,7 @@ def _other_doors(openings: dict[str, Any], far_side: list[Any], zones: dict[str,
     recorded, out = set(_far_doors(far_side)), {}
     for opening_id, a, b in rc3_handoff_carry.relevant_openings(zones, openings):
         door = str((openings.get(opening_id) or {}).get("description") or "").strip().rstrip(".")
-        if door and door not in recorded and ({a, b} <= present or any(doorway.means(k, door) for k in spoken)):
+        if door and door not in recorded and doorway.is_doorway(opening_id, door) and ({a, b} <= present or any(doorway.means(k, door) for k in spoken)):
             out.setdefault(door, []).append((a, b))
     return out
 

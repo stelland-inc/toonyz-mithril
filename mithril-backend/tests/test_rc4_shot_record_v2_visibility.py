@@ -244,6 +244,16 @@ def test_a_door_nobody_speaks_of_and_nobody_stands_across_is_not_asked_about():
     assert seen(record) == {MINA: ASKED_NOBODY, JUN: ASKED_NOBODY}
 
 
+@pytest.mark.parametrize("opening_id,name,asked", [
+    ("door_bed", "white panel", True), ("o1", "wide doorway", True), ("o1", "garden gate", True), ("o1", "방문", True),
+    ("o1", "출입구", True), ("gap", "a gap between two old pines", False), ("window_1", "창문", False), ("o1", "outdoor steps", False)])
+def test_only_a_door_or_a_doorway_is_asked_about(opening_id, name, asked):
+    """Staging calls a window or a gap between trees an opening too: nobody is seen through a doorway there."""
+    assert words.is_doorway(opening_id, name) is asked
+    doc = scene("미나가 준호를 부른다.", mina=BED, jun=LIVING, more=[(opening_id, BED, LIVING, name, "open")], stand=LIVING)
+    assert seen(build(doc))[MINA] == (YES if asked else ASKED_NOBODY)
+
+
 def test_across_reads_each_door_by_its_two_zones():
     zones = {z: {"description": z} for z in "abcd"}
 
@@ -267,7 +277,7 @@ def test_across_reads_each_door_by_its_two_zones():
 
 def test_a_door_with_a_far_side_or_no_name_is_not_asked_about_twice():
     zones = {z: {"description": z} for z in "ab"}
-    openings = {"o1": {"between": ["a", "b"], "description": "Red door."}, "o2": {"between": ["a", "b"], "description": ""}}
+    openings = {"o1": {"between": ["a", "b"], "description": "Red door."}, "door_2": {"between": ["a", "b"], "description": ""}}
     assert v2._other_doors(openings, [], zones, [], {"a", "b"}) == {"Red door": [("a", "b")]}
     assert v2._other_doors(openings, [{"door": "Red door", "zone": "b"}], zones, [], {"a", "b"}) == {}
     assert v2._other_doors(openings, [], zones, [], {"a"}) == {}

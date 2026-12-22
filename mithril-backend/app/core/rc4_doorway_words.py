@@ -78,6 +78,15 @@ def means(said: frozenset[str], door: str) -> bool:
     return not said or not own or bool(said & own)
 
 
+_DOORWAY = re.compile(r"\b(?:doors?|door\s?ways?|gates?|entrances?|exits?|hatch)\b|(?<!창)문(?![가-힣])|현관|출입구|입구", re.I)
+
+
+def is_doorway(opening_id: Any, name: Any) -> bool:
+    """Whether an opening of the scene is a door or a doorway, by its name or its ID's words: staging also calls a window, or
+    a gap between two trees, an opening."""
+    return bool(_DOORWAY.search(f"{name or ''} {str(opening_id or '').replace('_', ' ')}"))
+
+
 def said_doors(entry: str) -> list[SaidDoor]:
     """Every door the words have open or closed, in their order. "Not closed" is open and "not open" closed; a door
     somebody is about to open, and a window, a mouth or a bag, are not read."""
