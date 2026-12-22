@@ -96,6 +96,13 @@ def test_an_opening_without_a_name_is_a_door_by_the_words_of_its_id():
     ("The door is cracked.", [("open", "narrow", set())]), ("The door cracks open.", [("open", "narrow", set()), ("open", None, set())]),
     ("준호는 욕실에 문이 열린 것을 본다.", [("open", None, set())]), ("닫히지않은 문 앞에 준호가 있다.", [("open", None, set())]),
     ("Mina opens the entrance.", [("open", None, {"front"})]), ("Mina opens the bathroom door.", [("open", None, {"bath"})]),
+    ("Mina passes the door, her bag open.", [("unclear", None, set())]),
+    ("The front door faces the bathroom door he left open.", [("unclear", None, set())]),
+    ("The front door faces the front door he left open.", [("open", None, {"front"})]),
+    ("Mina swings around as the door opens.", [("open", None, set())]), ("준호가 밀치자 문이 열린다.", [("open", None, set())]),
+    ("Mina opens wide the door.", [("open", "wide", set())]), ("With the curtain on the door, closed", [("unclear", None, set())]),
+    ("Mina opens a letter by the front door.", []), ("Mina opens her arms wide.", []), ("문이 닫혀 가고 있다.", [("open", None, set())]),
+    ("문이 열리려 든다.", [("closed", None, set())]), ("커튼이 문 옆에서 열려 있다.", []), ("가방이 문 앞에 열려 있다.", []),
     ("Mina opens the parcel. The door is closed.", [("closed", None, set())]),
     ("Mina holds the door to the bathroom open.", [("open", None, {"bath"})]),
     ("The curtain beside the door is closed.", [("unclear", None, set())]),
@@ -109,6 +116,11 @@ def test_an_opening_without_a_name_is_a_door_by_the_words_of_its_id():
 def test_which_door_a_word_for_opening_belongs_to(entry, doors):
     assert [(d.state, d.width, set(d.kinds)) for d in words.said_doors(entry)] == doors
 
+
+
+def test_a_wardrobe_s_door_is_meant_only_where_the_scene_has_one():
+    said = words.said_doors("미나가 옷장 문을 연다.")
+    assert words.between_rooms(said, ["front door"]) == [] and words.between_rooms(said, ["wardrobe door"]) == said
 
 # --- who the words put where ---------------------------------------------------------------------------------------------
 
