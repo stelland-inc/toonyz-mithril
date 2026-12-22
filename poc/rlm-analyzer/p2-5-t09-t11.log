@@ -1,0 +1,14 @@
+# P2-5 / T09 + T11 on RAG, offline (stand-in Gemini), 2026-12-22T08:14:12Z, git 58ae37a43 + uncommitted P2-5 test
+# cd mithril-backend && PYTHONHASHSEED=0 .venv/bin/python -m pytest -v -p no:cacheprovider tests/test_rlm_guard_t09.py -k on_rag
+============================= test session starts ==============================
+platform darwin -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /Users/stella/Documents/GitHub/toonyz-mithril/mithril-backend/.venv/bin/python
+rootdir: /Users/stella/Documents/GitHub/toonyz-mithril/mithril-backend
+configfile: pyproject.toml
+plugins: platformdirs-4.16.0, cov-7.1.0, anyio-4.16.0, huggingface_hub-2.8.0, asyncio-1.5.0, xdist-3.9.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 4 items / 2 deselected / 2 selected
+
+tests/test_rlm_guard_t09.py::test_t09_on_rag_conflict_waits_for_the_owner_and_stored_record_is_unchanged PASSED [ 50%]
+tests/test_rlm_guard_t09.py::test_t11_on_rag_a_forced_cap_stops_logs_the_fallback_and_changes_nothing PASSED [100%]
+
+======================= 2 passed, 2 deselected in 0.89s ========================
