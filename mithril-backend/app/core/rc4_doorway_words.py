@@ -19,7 +19,7 @@ from app.core import rc4_shot_agreement
 
 OPEN, CLOSED, UNCLEAR = "open", "closed", "unclear"
 WIDE, HALF, NARROW = "wide", "half", "narrow"
-OUTSIDE, INSIDE = "outside", "inside"
+OUTSIDE, INSIDE, BEYOND = "outside", "inside", "beyond_the_door"
 
 People = dict[str, dict[str, Any]]
 
@@ -45,21 +45,21 @@ _NO_DOOR_KO = (r"(?:창문|질문|때문|소문|주문|신문|논문|전문|의�
                r"문턱|문간|문지방|문틀|문가|문학|문화)")
 _DOOR_KO = rf"(?<![가-힣])(?!{_NO_DOOR_KO})(?:[가-힣]{{0,5}}(?<!창)문(?![가-힣]*(?:제|득|자|장|학|화)(?![가-힣]))|현관(?!문)|출입구)"
 _DOOR_WORD_KO = re.compile(rf"{_DOOR_KO}(?:짝|들|틈)?(?:밖|앞|옆|안|뒤)?"
-                           r"(?P<particle>이|가|은|는|을|를|도|의|에서|에|으로|로|과|와|만|까지)?(?![가-힣])")
+                           r"(?P<particle>이|가|은|는|을|를|도|의|에서는?|에는|에도|에|으로|로|과|와|만|까지)?(?![가-힣])")
 _DOOR_EN = re.compile(r"\bdoor(?:s|ways?)?\b", re.I)
 _BREAK_EN = re.compile(r"\b(?:at|by|in|near|on|to|and|but|behind|through|with|beside|from|while|as|is|are|was|were|for|into|of)\b", re.I)
 
 # what else opens and closes
-_OTHER_KO = re.compile(r"(?:창문|창|입술?|눈꺼풀|눈|가방|서랍|상자|책|편지|봉투|뚜껑|지퍼|커튼|손|주먹|우산|노트|노트북|지갑|병|가게|셔츠|단추|"
+_OTHER_KO = re.compile(r"(?:창문|창|입술?|눈꺼풀|눈|가방|서랍|상자|목소리|책|편지|봉투|뚜껑|지퍼|커튼|손|주먹|우산|노트|노트북|지갑|병|가게|셔츠|단추|"
                        r"문자|문제|신문)(?:이|가|은|는|을|를|도)?$")
 _OTHER_EN = re.compile(r"\b(?:windows?|mouths?|lips|eyes?|eyelids|bags?|drawers?|box(?:es)?|books?|letters?|envelopes?|curtains?|hands?|"
                        r"arms?|fists?|palms?|umbrellas?|laptop|jacket|coat|shirt|lid|blinds)\b", re.I)
 
-_STEM_KO = re.compile(r"(?<![가-힣])(?:(?P<open>열(?=[려린릴렸렬리고며면어었자던지게]|기\s*(?:직전|전|시작))|여는|연(?=\s)|벌어(?=[져진]))|(?P<closed>닫(?=[가-힣])|잠(?=[그가긴겨겼기궜근])))"
+_STEM_KO = re.compile(r"(?<![가-힣])(?:(?P<open>열(?=[려린릴렸렬리고며면어었자던지게]|기\s*(?:직전|전|시작))|여는|연(?=다(?![가-힣])|\s|$)|벌어(?=[져진])|(?P<push>젖(?=[히혀힌혔])|밀(?=[고어며친쳐])))|(?P<closed>닫(?=[가-힣])|(?!잠긴\s+목소리)잠(?=[그가긴겨겼기궜근])|(?P<knock>두드(?=[리려린렸])|노크)))"
                       r"(?P<rest>[가-힣]*(?:\s*있(?:는|던|지)[가-힣]*)?)")
-_STEM_EN = re.compile(r"\b(?:(?P<open>open(?:s|ed|ing)?|ajar|crack(?:s|ed))|"
+_STEM_EN = re.compile(r"\b(?:(?P<open>open(?:s|ed|ing)?|ajar|crack(?:s|ed)|(?P<push>sw(?:ings?|ung|inging)))|"
                       r"(?P<closed>clos(?:es|ed|ing)|close(?=\s+(?:the|a|an|his|her|their|its|that|this)\b)|(?<=\bto )close\b|shut(?:s|ting)?|lock(?:s|ed)?|"
-                      r"slam(?:s|med|ming)?|bolted))\b", re.I)
+                      r"slam(?:s|med|ming)?|bolted|(?P<knock>knock(?:s|ed|ing)?(?=\s+(?:on|at)\b))))\b", re.I)
 _PASSIVE_KO = re.compile(r"^(?:열려(?!고|는$|다|던)|열[리린릴렸렬]|벌어|닫[히혀힌혔힐]|잠[긴겨겼기])")
 
 _HALF = r"반쯤|절반|반만|반\s?정도|\bhalf(?:way)?\b"
@@ -68,8 +68,8 @@ _NARROW = (r"살짝|조금|약간|빼꼼|좁은|좁게|한\s?뼘|손가락|[\d.]
 _WIDE = r"활짝|완전히|훤히|\b(?:wide|fully|all\s+the\s+way)\b"
 _WIDTH = re.compile(rf"(?P<half>{_HALF})|(?P<narrow>{_NARROW})|(?P<wide>{_WIDE})", re.I)
 
-_GAP = re.compile(r"문\s?틈|문짝?\s?사이|\b(?:gap|crack|slit)\b[^.!?;,]{0,24}?\bdoors?\b|\bdoors?(?:['’]s)?\s+(?:narrow\s+)?(?:gap|crack|slit)\b", re.I)
-_BEYOND = re.compile(rf"{_DOOR_KO}\s*너머|\b(?:beyond|past|through)\s+(?:the|a|an|his|her|their)\s+(?:[\w'’-]+\s+){{0,3}}?door(?:way)?\b", re.I)
+_GAP = re.compile(r"문\s?틈|\b(?:gap|crack|slit)\b[^.!?;,]{0,24}?\bdoors?\b|\bdoors?(?:['’]s)?\s+(?:narrow\s+)?(?:gap|crack|slit)\b", re.I)
+_BEYOND = re.compile(rf"{_DOOR_KO}\s*(?:너머|사이로)|\b(?:beyond|past|through)\s+(?:the|a|an|his|her|their)\s+(?:[\w'’-]+\s+){{0,3}}?door(?:way)?\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -92,19 +92,22 @@ def means(said: frozenset[str], door: str) -> bool:
     return not said or not own or bool(said & own)
 
 
-_DOORWAY = re.compile(r"\b(?:doors?|door\s?(?:ways?|frames?)|gates?|entrances?|exits?|hatch|elevators?|shoji|"
-                      r"(?:sliding|folding)\s+\w+)\b|(?<!창)문(?![가-힣])|현관|출입구|입구", re.I)
-_WINDOW = re.compile(r"\bwindows?\b|창", re.I)
+_DOORWAY = re.compile(r"\b(?:doors?|door\s?(?:ways?|frames?)|gates?|entrances?|exits?|hatch|elevators?|shoji|shutters?|"
+                      r"(?:sliding|folding)\s+\w+)\b|(?<!창)문(?![가-힣])|현관|출입구|입구|미닫이|여닫이|셔터", re.I)
+_WINDOW = re.compile(r"\bwindows?\s*$|창문?\s*$", re.I)
+_AFTER_HEAD = re.compile(r"[,(]|\b(?:beside|near|by|next\s+to|above|in|of|on|at|with|behind|between|leading|to|from|over)\b", re.I)
 
 
 def is_doorway(opening_id: Any, name: Any) -> bool:
     """Whether an opening of the scene is a door or a doorway, by its name or its ID's words: staging also calls a window, or
     a gap between two trees, an opening."""
-    return bool(_DOORWAY.search(_label(opening_id, name)))
+    return not is_window(opening_id, name) and bool(_DOORWAY.search(_label(opening_id, name)))
 
 
 def is_window(opening_id: Any, name: Any) -> bool:
-    return bool(_WINDOW.search(_label(opening_id, name))) and not is_doorway(opening_id, name)
+    """By what the name itself is ("large window beside the front door"), or the ID where there is no name."""
+    head = _AFTER_HEAD.split(str(name or ""))[0].strip() or str(name or "").strip()
+    return bool(_WINDOW.search(head or re.sub(r"[_\d]+", " ", str(opening_id or ""))))
 
 
 def _label(opening_id: Any, name: Any) -> str:
@@ -143,6 +146,9 @@ def _read_stem(sentence: str, m: re.Match[str], owner: frozenset[str] | str, sta
                has_door: bool) -> list[tuple[int, SaidDoor]]:
     if owner == _ELSE or (owner == _DOUBT and not has_door):
         return []
+    weak = m.groupdict().get("push") or m.groupdict().get("knock")  # "pushes", "knocks": of a door, or nothing
+    if isinstance(owner, str) and weak:
+        return []
     if isinstance(owner, str):
         return [(m.start(), SaidDoor(UNCLEAR, None, frozenset()))]
     widths = _widths_at(sentence, m)
@@ -151,6 +157,16 @@ def _read_stem(sentence: str, m: re.Match[str], owner: frozenset[str] | str, sta
     if state != OPEN or not widths:
         return [(m.start(), SaidDoor(state, None, owner))]
     return [(m.start(), SaidDoor(OPEN, w, owner)) for w in sorted(widths)]
+
+
+#: doors of a thing, not between two rooms: they mean an opening of the scene only where one is named so
+_OF_A_THING = frozenset({"fridge", "closet", "car"})
+
+
+def between_rooms(said: list[SaidDoor], names: list[str]) -> list[SaidDoor]:
+    """Without the fridge's door, or the car's, unless the scene has such an opening."""
+    own = frozenset().union(*(kinds(n) for n in names))
+    return [d for d in said if not d.kinds or d.kinds - _OF_A_THING or d.kinds & own]
 
 
 def _widths_at(sentence: str, m: re.Match[str]) -> set[str]:
@@ -236,12 +252,15 @@ def _state_ko(sentence: str, m: re.Match[str]) -> str:
 
 def _owner_en(sentence: str, m: re.Match[str]) -> frozenset[str] | str:
     before, after = sentence[:m.start()], sentence[m.end():]
+    if m.groupdict().get("knock"):
+        after = re.sub(r"^\s+(?:on|at)\b", "", after)
     ahead = re.match(r"(?:\s+(?!(?:at|by|in|near|on|to|and|but|behind|through|with|beside|from|while|as|is|are|for|into)\b)[\w'’-]+){1,5}", after)
     if ahead:
-        door = _DOOR_EN.search(ahead.group(0))
+        door = _DOOR_EN.search(ahead.group(0)) or re.search(r"\bentrance\b", ahead.group(0), re.I)
         other = _OTHER_EN.search(ahead.group(0))
         if door and not (other and other.start() < door.start()):
-            return _kinds_at(sentence, m.end() + door.start(), m.end() + door.end())
+            begin = len(sentence) - len(after)
+            return _kinds_at(sentence, begin + door.start(), begin + door.end())
         if other or (re.match(r"\s+(?:the|a|an|his|her|their|its)\b", ahead.group(0)) and not _WIDTH.search(ahead.group(0))):
             return _ELSE
     doors, others = list(_DOOR_EN.finditer(before)), list(_OTHER_EN.finditer(before))
@@ -249,6 +268,11 @@ def _owner_en(sentence: str, m: re.Match[str]) -> frozenset[str] | str:
         return _ELSE if others else _DOUBT
     if re.search(r"\bdoor\s+(?:are|were)\s+(?:\w+\s+)?$", before, re.I):
         return _ELSE  # "her eyes on the door are closed"
+    if re.fullmatch(r"(?:['’]s)?\W+(?:(?:is|was|stands?|hangs?|remains?|still|now|half|wide|fully|slightly|not|isn['’]t|already|just)\W+){0,4}",
+                    before[doors[-1].end():], re.I):
+        others = [o for o in others if re.search(r"\bon\s+the\s+(?:\w+\s+)?$", before[o.end():doors[-1].start()], re.I)
+                  or re.search(r"\b(?:by|on|at|near|beside)\b", before[o.end():doors[-1].start()], re.I)]
+        doors = doors[-1:]
     if others or len(doors) > 1 and kinds(_near(before, doors[-1])) != kinds(_near(before, doors[0])) and "," not in before:
         return _DOUBT
     return _kinds_at(before, doors[-1].start(), doors[-1].end())
@@ -289,7 +313,8 @@ def _around(pattern: re.Pattern[str], text: str, begin: int, end: int) -> tuple[
 
 _THRESHOLD = re.compile(
     r"문턱|문간|문지방|문가(?![가-힣]*족)|문틀|문설주|현관문(?:(?!안쪽으로|방으로)[^.。]){0,60}?발(?:자국|걸음|짝)?을?\s*(?:내딛|내디디)|"
-    r"\bthresholds?\b|\bdoor\s?(?:ways?|frames?|sills?|jambs?|steps?)\b|\b(?:out|through|in)\s+(?:of\s+)?the\s+(?:[\w'’-]+\s+){0,2}?door\b", re.I)
+    r"\bthresholds?\b|\bdoor\s?(?:ways?|frames?|sills?|jambs?|steps?)\b|\bout\s+(?:of\s+)?the\s+(?:[\w'’-]+\s+){0,2}?door\b|"
+    r"\b(?:step|walk|com|go|run|rush|lean|burst|lung|hurr|stumbl|squeez|slip|peek|pok)\w*\s+(?:\w+\s+){0,2}?(?:through|in)\s+the\s+(?:[\w'’-]+\s+){0,2}?door\b", re.I)
 #: the threshold is looked at, past, or towards: nobody stands on it
 _NOT_ON_KO = re.compile(r"\s*(?:너머|쪽|(?:을|를)\s*(?:[가-힣]+\s+){0,2}?(?:바라|내려다|올려다|비춘|비추|보며|보고|본다|가리|노려))|"
                         r"[^.。,]{0,20}?지\s*(?:는\s*)?않")
@@ -316,12 +341,25 @@ def on_the_threshold(entry: str, people: People) -> list[tuple[frozenset[str], f
         english = bool(re.search(r"[a-z]", m.group(0), re.I))
         acts = [k for s, e, k in part if (s < m.start() - s0 if english else not _OTHER_ROLE_KO.match(entry[s0:s1], e))]
         who = {k for _s, _e, k in part}
+        if not english:
+            who = _on_it_ko(entry, m.end(), s0, part, acts) or who
         if not acts or _SOMEBODY.search(entry[p0:p1]):
             who = set(people)
         elif named[0][2] not in who:
             who = {k for _s, _e, k in named}
         out.append((frozenset(who), _kinds_at(entry, m.start(), m.end())))
     return out
+
+
+def _on_it_ko(entry: str, at: int, s0: int, part: list[tuple[int, int, str]], acts: list[str]) -> set[str]:
+    """Not the one who is only looked at after it: "준호가 문틀에 기대어 미나를 본다" (but "문턱에 선 미나를" is Mina)."""
+    later = [(s, k) for s, _e, k in part if s + s0 >= at]
+    earlier = {k for s, _e, k in part if s + s0 < at}
+    if not later or len(earlier) != 1 or not earlier <= set(acts):
+        return set()
+    words = entry[at:later[0][0] + s0].split()
+    describes = not words or _ends_as_adnominal(words[-1]) or words[0] == "의"
+    return set() if describes or {k for _s, k in later} & set(acts) else earlier
 
 
 # --- where the words put somebody ---------------------------------------------------------------------------------------
@@ -333,15 +371,19 @@ _ROOMS: dict[str, re.Pattern[str]] = {k: re.compile(v, re.I) for k, v in {
 
 _PLACE_KO = re.compile(
     r"(?<![가-힣])(?:(?P<out>(?:(?:원룸|건물|아파트|집|방|현관문?|문)\s*)?(?:바깥|밖)(?:\s*복도)?|(?:아파트\s*|건물\s*)?복도)|"
-    r"(?P<in>(?:(?:원룸|집|방|현관문?|문|아파트)\s*)?안쪽|(?:원룸|집|방|현관문?|문|아파트)\s*안|실내|(?:원룸|집)\s*내부)|"
-    r"(?P<room>침실|안방|거실|부엌|주방|욕실|화장실|베란다|발코니|교실))\s*(?P<side>쪽|한가운데|구석|끝)?\s*(?P<particle>에서|에|의|으로|로)?(?=\s|$|[,.])")
+    r"(?P<in>(?:(?:원룸|집|방|현관문?|문|아파트)\s*)?안쪽|(?:원룸|집|방|현관문?|문|아파트)\s*안|(?<!품 )안(?=으로\s+들어)|실내|(?:원룸|집)\s*내부|집(?=에(?:서|는)?\s)|현관(?=에(?:서|는)?\s))|"
+    rf"(?P<beyond>{_DOOR_KO}\s*(?:틈\s*)?(?:너머|사이로))|"
+    r"(?P<room>침실|안방|거실|부엌|주방|욕실|화장실|베란다|발코니|교실)(?:\s*(?:소파|침대|의자|바닥|식탁|테이블)(?:\s*위)?(?=에))?)\s*(?P<side>쪽|한가운데|구석|끝)?\s*(?P<particle>에서|에|의|으로|로|까지)?(?:까지|는|도|선|만)?(?=\s|$|[,.])")
 _CAMERA_KO = re.compile(r"(?:바라본|바라보는|비춘|비추는|담은|잡은|내다본|들여다본|올려다본|내려다본)\s*(?:[가-힣]+\s*){0,3}?(?:화면|모습|구도|투?\s?샷|장면|앵글|컷|클로즈업)")
 _PLACE_EN = re.compile(
-    r"\b(?:(?P<out>(?:(?:in|into|from|at|on|down|along)\s+(?:the|a)\s+(?:[\w'’-]+\s+){0,2}?(?:corridor|hallway|landing|stairwell|street))|outside|outdoors)|"
-    r"(?P<in>(?:in|into|from)\s+(?:the|a|her|his|their|[\w]+['’]s)\s+(?:[\w'’-]+\s+){0,1}?(?:flat|apartment|entryway|studio)|inside|indoors)|"
-    r"(?P<room>(?:in|into|from|inside)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){0,2}?(?:bedroom|living\s?room|kitchen|bathroom|balcony|classroom)))\b"
-    r"(?!\s+(?:window|wall|light|lamp|door|floor|ceiling)s?\b)", re.I)
-_CAMERA_EN = re.compile(r"\b(?:camera|shot|seen|viewed|filmed|framed|view)\b", re.I)
+    r"\b(?:(?P<out>(?:(?:in|into|from|at|on|down|along)\s+(?:the|a)\s+(?:[\w'’-]+\s+){0,2}?(?:corridor|hallway|hall|landing|stairwell|street))|outside|outdoors)|"
+    r"(?P<in>(?:in|into|from)\s+(?:the|a|her|his|their|[\w]+['’]s)\s+(?:[\w'’-]+\s+){0,1}?(?:flat|apartment|entryway|studio)|inside|indoors|(?:come|comes|came|walks|walked)\s+in(?!\s+(?:from|through|the|a|to)\b))|"
+    r"(?P<beyond>(?:beyond|through|past)\s+(?:the|a|an|his|her|their)\s+(?:[\w'’-]+\s+){0,3}?door(?:way)?)|"
+    r"(?P<room>(?:in|into|from|inside)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){0,2}?(?:bedroom|living\s?room|kitchen|bathroom|balcony|classroom)|"
+    r"(?:on|at)\s+(?:the|a|her|his|their)\s+(?:[\w'’-]+\s+){0,2}?(?:bedroom|living\s?room|kitchen|bathroom|balcony|classroom)"
+    r"(?=\s+(?:couch|sofa|bed|chair|stool|floor|rug|carpet|table|counter)\b)))\b"
+    r"(?!\s+(?:window|wall|light|lamp|door|ceiling)s?\b)", re.I)
+_CAMERA_EN = re.compile(r"\bcamera\b[^.!?;,]{0,40}$|\b(?:shot|seen|viewed|filmed|framed|view|looking)\s+(?:\w+\s+){0,2}$", re.I)
 _CLAUSE_EN = re.compile(r"[.,;:!?\n]|\b(?:while|whereas|but|as)\b", re.I)
 
 
@@ -365,7 +407,7 @@ def places(entry: str, people: People) -> list[tuple[frozenset[str], str]]:
 
 
 def _where(m: re.Match[str]) -> Iterable[str]:
-    return [OUTSIDE] if m.group("out") else [INSIDE] if m.group("in") else sorted(rooms(m.group("room")))
+    return [BEYOND] if m.group("beyond") else [OUTSIDE] if m.group("out") else [INSIDE] if m.group("in") else sorted(rooms(m.group("room")))
 
 
 def _ends_as_adnominal(word: str) -> bool:
@@ -378,6 +420,10 @@ def _placed_ko(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]
     if side == "쪽" and particle in ("으로", "로"):
         return frozenset()  # towards it
     ahead = next((n for n in named if n[0] >= m.end()), None)
+    if m.group("beyond"):
+        return _across_it(sentence, m, named, people, _PART)
+    if side and side != "쪽" and particle is None:
+        particle = "에"  # "복도 한가운데 서 있다"
     if ahead:
         words = sentence[m.end():ahead[0]].split()
         if (not words and particle in (None, "의")) or (
@@ -406,10 +452,31 @@ def _placed_ko(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]
 
 
 def _placed_en(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]], people: People) -> frozenset[str]:
-    if _CAMERA_EN.search(sentence) or re.search(r"(?:\b(?:not|never)|n['’]t)\s+(?:\w+\s+)?$", sentence[:m.start()], re.I):
+    if m.group("beyond"):
+        return _across_it(sentence, m, named, people, _CLAUSE_EN)
+    if (m.group(0).lower().startswith("from") or "camera" in sentence[:m.start()].lower()) and _CAMERA_EN.search(sentence[:m.start()]) or re.search(r"(?:\b(?:not|never)|n['’]t)\s+(?:\w+\s+)?$", sentence[:m.start()], re.I):
         return frozenset()
     c0, c1 = _around(_CLAUSE_EN, sentence, m.start(), m.end())
     part = [k for s, _e, k in named if c0 <= s < c1]
+    told = [n for n in named if n[1] <= m.start() and re.match(r",?\s*who\b(?!.*\bwho\b)", sentence[n[1]:m.start()], re.I)]
+    there = re.match(r",?\s*where\s+", sentence[m.end():], re.I)
+    if told:
+        return frozenset({told[-1][2]})  # "… at Jun, who stands in the hallway"
+    if there and any(n[0] == m.end() + there.end() for n in named):
+        return frozenset({n[2] for n in named if n[0] == m.end() + there.end()})  # "into the bedroom, where Mina …"
     if _SOMEBODY.search(sentence[c0:c1]):
         return frozenset(people)
     return frozenset(part or [k for _s, _e, k in named])
+
+
+def _across_it(sentence: str, m: re.Match[str], named: list[tuple[int, int, str]], people: People,
+               clause: re.Pattern[str]) -> frozenset[str]:
+    """Whom the words show beyond the door: the one named next, else the last one before ("Jun waits beyond the door")."""
+    after = [n for n in named if n[0] >= m.end()]
+    c0, c1 = _around(clause, sentence, m.start(), m.end())
+    before = [n for n in named if c0 <= n[0] < m.start()]
+    if after and (after[0][0] < c1 or not before):
+        return frozenset({after[0][2]})
+    if before:
+        return frozenset({before[-1][2]})
+    return frozenset(people) if _SOMEBODY.search(sentence) else frozenset()

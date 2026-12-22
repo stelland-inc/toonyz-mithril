@@ -498,7 +498,7 @@ def test_the_visibility_of_each_person_by_frame_face_and_doorway():
     clip_unseen = {MINA: {"mouth": True}, JUN: {"words": "역광"}}
     zones = {"z_hall": {"description": "the hall."}, "z_yard": {"description": "the yard."}}
     characters = {MINA: {"zone": "z_hall"}, JUN: {"zone": "z_yard"}, "C_SORA": {"zone": "z_yard"}}
-    seen = v2._visibility({MINA: "미나"}, start, unseen, clip_unseen, {"C_SORA"}, characters, _doorways(zones, "z_hall", gate=(
+    seen = v2._visibility({MINA: "미나"}, start, unseen, clip_unseen, {"C_SORA"}, characters, _doorways(zones, "z_hall", {MINA: "z_hall", JUN: "z_yard"}, gate=(
         "z_hall", "z_yard", "ajar")))
     assert list(seen) == [MINA, JUN, "C_SORA"]
     assert seen[MINA] == {"name": "미나", "frame": v2.IN, "fragment": None, "throughOpening": None,
@@ -514,12 +514,12 @@ def test_the_visibility_of_each_person_by_frame_face_and_doorway():
     assert {p["throughOpeningStatus"] for p in v2._visibility({}, start, {}, {}, set()).values()} == {"not_asked"}
 
 
-def _doorways(zones, camera, **doors):
+def _doorways(zones, camera, people=None, **doors):
     """The shot's doorways with nothing said: ``name=(zone, zone, state)``."""
     openings = {name: {"between": [a, b], "description": f"{name}"} for name, (a, b, _state) in doors.items()}
     return rc4_doorway_path.Doorways(ways=rc4_doorway_path.ways(openings), zones=zones, camera=camera,
                                      states={name: state for name, (_a, _b, state) in doors.items()}, staged={}, said=[],
-                                     threshold=[], places=[], widths={})
+                                     threshold=[], places=[], widths={}, people=people or {})
 
 
 # --- L453: who is seen through a doorway, by zone ID (never by words) ------------------------------------------------
@@ -530,7 +530,7 @@ HALLS = {"z_hall": {"description": "hall."}, "z_hallway": {"description": "hallw
 
 
 def _through(person, zone, camera="z_room", zones=HALLS, frame="in_frame", **doors):
-    seen = v2._visibility({}, {frame: [person]}, {}, {}, set(), {person["ref"]: {"zone": zone}}, _doorways(zones, camera, **doors))
+    seen = v2._visibility({}, {frame: [person]}, {}, {}, set(), {person["ref"]: {"zone": zone}}, _doorways(zones, camera, {person["ref"]: zone}, **doors))
     return seen[person["ref"]]["throughOpening"], (seen[person["ref"]]["throughOpeningUnresolved"] or {}).get("reason")
 
 
@@ -561,9 +561,9 @@ def test_somebody_out_of_the_frame_is_seen_through_no_door():
     assert _through({"ref": MINA}, "z_corridor", frame="partly_in_frame", **door) == ("front_door", None)  # in it
     start = {"not_in_frame": [{"ref": JUN}], "in_frame": [{"ref": MINA}]}
     people = {JUN: {"zone": "z_corridor"}, MINA: {"zone": "z_corridor"}}
-    seen = v2._visibility({}, start, {}, {}, set(), people, _doorways(HALLS, "z_room", **door))
+    seen = v2._visibility({}, start, {}, {}, set(), people, _doorways(HALLS, "z_room", {MINA: "z_corridor"}, **door))
     assert (seen[JUN]["throughOpening"], seen[JUN]["throughOpeningStatus"]) == (None, "not_through")
-    alone = v2._visibility({}, {"not_in_frame": [{"ref": JUN}]}, {}, {}, set(), people, _doorways(HALLS, "z_room", **door))
+    alone = v2._visibility({}, {"not_in_frame": [{"ref": JUN}]}, {}, {}, set(), people, _doorways(HALLS, "z_room", {}, **door))
     assert alone[JUN]["throughOpeningStatus"] == "not_asked"  # nobody is in the frame
 
 

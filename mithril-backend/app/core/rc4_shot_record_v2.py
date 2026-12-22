@@ -440,17 +440,17 @@ def _group_fits(group: dict[str, Any]) -> bool:
 
 def _doorways(loaded_shot: dict[str, Any], people: dict[str, dict[str, Any]], doors: list[dict[str, Any]],
               followed: list[dict[str, Any]], openings: dict[str, Any], states: dict[str, str], zones: dict[str, Any],
-              camera_zone: Any, place: dict[str, Any] | None, plan: dict[str, Any] | None) -> rc4_doorway_path.Doorways:
+              in_view: dict[str, Any], camera_zone: Any, place: dict[str, Any] | None, plan: dict[str, Any] | None) -> rc4_doorway_path.Doorways:
     """What staging and the Direction's words say of the shot's doors, for ``_visibility``. The agreement only ever opens a
     door staging has closed (``followed``): both requests then get the words' state, and the difference stays."""
     entry = str(loaded_shot.get("entry_state") or "")
-    said, threshold = rc4_doorway_words.said_doors(entry), rc4_doorway_words.on_the_threshold(entry, people)
-    ways = rc4_doorway_path.ways(openings, every_one=bool(said or threshold))
+    ways = rc4_doorway_path.ways(openings)
+    said = rc4_doorway_words.between_rooms(rc4_doorway_words.said_doors(entry), [w.name for w in ways])
     return rc4_doorway_path.Doorways(
         ways=ways, zones=zones, camera=camera_zone, states=states,
         staged={str(c.get("door")): "closed" for c in followed if c.get("what") == "door_open"},
-        said=said, threshold=threshold, places=rc4_doorway_words.places(entry, people),
-        widths=rc4_doorway_path.widths(ways, states, said, doors, place, plan))
+        said=said, threshold=rc4_doorway_words.on_the_threshold(entry, people), places=rc4_doorway_words.places(entry, people),
+        widths=rc4_doorway_path.widths(ways, states, said, doors, place, plan), people=in_view)
 
 
 def opening_status(person: dict[str, Any]) -> str:
@@ -474,9 +474,7 @@ def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str,
     and only where the Direction's words give the same); somebody out of the frame is seen through nothing.
     ``throughOpeningStatus`` says which of the four answers it is."""
     characters = characters or {}
-    in_view = [(characters.get(p.get("ref")) or {}).get("zone")
-               for p in [*(start.get("in_frame") or []), *(start.get("partly_in_frame") or [])] if p.get("ref")]
-    asked = doorways is not None and bool(in_view) and doorways.asked(in_view)
+    asked = doorways is not None and bool(doorways.people) and doorways.asked()
     rows = {**{p.get("ref"): (IN, p) for p in start.get("in_frame") or []},
             **{p.get("ref"): (PARTLY, p) for p in start.get("partly_in_frame") or []},
             **{p.get("ref"): (OUT, p) for p in start.get("not_in_frame") or []}}
@@ -804,10 +802,12 @@ def _one(inputs: Inputs, agreed: dict[str, Any], state_doc: dict[str, Any], shot
     camera = _camera(staged, walk, stand, owner, loaded_shot, plan, followed, shot_id, prov)
     # the walk is the one authority on a door's state: one staging gives no state for is closed there, or as inherited
     states = {str(i): wm.door_state(state) for i, state in ((began or {}).get("openings") or {}).items()}
+    in_picture = {str(p["ref"]): (((began or {}).get("characters") or {}).get(p["ref"]) or {}).get("zone")
+                  for p in [*(start.get("in_frame") or []), *(start.get("partly_in_frame") or [])] if p.get("ref")}
     visibility = _visibility(names, start, key["unseen"], clip["unseen"],
                              set(inputs.face_hidden) if inputs.readers.identity else set(),
                              (began or {}).get("characters") or {},
-                             _doorways(loaded_shot, people, doors, followed, openings, states, zones, camera["stand"], place, plan))
+                             _doorways(loaded_shot, people, doors, followed, openings, states, zones, in_picture, camera["stand"], place, plan))
     for who, v in visibility.items():
         if v["face"]["start"] not in (None, SEEN):
             _set({}, prov, f"visibility.{who}.face", v["face"]["start"], DIRECTION, original=SEEN,
