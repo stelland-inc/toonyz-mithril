@@ -16,8 +16,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import inspect
-import threading
-import time
 
 import pytest
 from fastapi import HTTPException
@@ -31,7 +29,13 @@ from tests import test_rc3_api_reader_registration as api_registration
 from tests import test_rc4_slice3_direction_facts as slice3
 from tests.test_rc4_fact_gate import _scene
 from tests.test_rc4_shot_record import SAID
-from tests.test_rc4_shot_record_v2_service import Store, board, settings, two
+from tests.test_rc4_shot_record_v2_service import (  # noqa: F401 - in_process: autouse
+    Store,
+    board,
+    in_process,
+    settings,
+    two,
+)
 from tests.test_rc4_slice3_direction_facts import SH07, _fake_reads
 
 IDS = ("p1", "r1", "d1")
@@ -174,13 +178,13 @@ async def test_repeated_stands_build_one_at_a_time_and_the_last_build_reads_the_
     seen, running = [], {"now": 0, "most": 0}
     real = service._build
 
-    def build(inputs):
+    async def build(inputs):
         running["now"] += 1
         running["most"] = max(running["most"], running["now"])
         seen.append(inputs.direction["viewpoints"][SH07]["stand"])
-        time.sleep(0.02)
+        await asyncio.sleep(0.02)
         running["now"] -= 1
-        return real(inputs)
+        return await real(inputs)
 
     monkeypatch.setattr(service, "_build", build)
     for stand in ("C_MINA", "zone_hallway", "zone_entry", "C_MINA", "zone_hallway"):
@@ -289,13 +293,12 @@ def test_a_refresh_cut_short_by_the_process_stopping_writes_nothing_and_leaves_n
 
     monkeypatch.setattr(sg, "_V2_READERS", {})
     rc3_state_v2.register_readers()
-    started, release = threading.Event(), threading.Event()
-    real = service._build
+    started, real = [], service._build
 
-    def slow(inputs):
-        started.set()
-        release.wait(5)
-        return real(inputs)
+    async def slow(inputs):
+        started.append(True)
+        await asyncio.sleep(30)
+        return await real(inputs)
 
     monkeypatch.setattr(service, "_build", slow)
     store = Store(two(), board())
@@ -303,16 +306,15 @@ def test_a_refresh_cut_short_by_the_process_stopping_writes_nothing_and_leaves_n
     async def serve_then_stop():
         service.refresh_later(store, "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings())
         service.refresh_later(store, "p", "r", "d", reason="storyboard_edit", storyboard_id="B1", settings=settings())
-        while not started.is_set():
+        while not started:
             await asyncio.sleep(0.005)
         # returning ends the loop: asyncio.run cancels the refresh, as a worker or the API shutting down does
 
     asyncio.run(serve_then_stop())
     assert not service._RUNNING and not service._AGAIN  # nothing left behind, the waiting ask dropped too
-    release.set()
-    service._BUILDER.submit(lambda: None).result(5)  # the build thread finishes its shot and is free again
     assert store.saved == {}  # the cut-short build was never written
     # the next process (or loop) starts afresh
+    monkeypatch.setattr(service, "_build", real)
     later = asyncio.run(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings()))
     assert later["complete"] is True and store.saved[later["storyboardId"]]["reason"] == "storyboard"
 

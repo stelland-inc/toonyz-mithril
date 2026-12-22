@@ -56,7 +56,7 @@ from app.core import rc3_step45_consistency as consistency
 from app.core import rc3_world_model as wm
 
 SCHEMA = "rc4.shot_record.v2"
-BUILDER = "2.1.2"
+BUILDER = "2.2.0"
 AUTHORITY = "shadow"  # never an approved or final record: nothing may act on it
 
 # where a value came from
@@ -152,6 +152,8 @@ class Inputs:
     face_hidden: frozenset[str] = frozenset()  # identity records: faces the source never shows
     places: dict[str, dict[str, Any] | None] = field(default_factory=dict)  # place key -> its world record, as ``record_for``
     plan_for: PlanFor | None = None
+    aspect: str | None = None  # the storyboard's picture shape, which the place plan is solved for
+    v2_readers: bool = False  # whether this process can read a stamped scene: without, such a shot is recorded as unreadable
     observed: dict[str, dict[str, Any]] = field(default_factory=dict)  # shot ID -> {"frame": doc, "clip": doc}
 
 
@@ -188,6 +190,8 @@ def sources_of(inputs: Inputs) -> dict[str, Any]:
         "names": _digest(inputs.said_names),
         "script": _digest(_beats(inputs.script)),
         "readers": inputs.readers.as_dict(),
+        "aspect": inputs.aspect,
+        "v2Readers": inputs.v2_readers,
         "observed": {k: _observed_digest(v) for k, v in sorted(inputs.observed.items())},
         "builder": BUILDER,
     }
@@ -432,15 +436,17 @@ def _group_fits(group: dict[str, Any]) -> bool:
 _NO_ZONE = "no_zone"  # the walk gives the person no zone at the first frame
 _UNDESCRIBED = "undescribed_zone"  # the person's zone has no description, and a far side's zone has none either
 _SHARED_DESCRIPTION = "shared_description"  # another zone has the same description as the person's far-side zone
-_SEVERAL_DOORS = "several_doors"  # the person's zone is the far side of more than one door
+_SEVERAL_DOORS = "several_doors"  # the zone is the far side of more than one door, or two doors lie between
+_NO_CAMERA_ZONE = "no_camera_zone"  # the walk does not say in which zone the camera stands
+_DOOR_UNKNOWN = "door_state_unknown"  # nothing says whether the door between is open at the first frame
 
 
-def _through_opening(zone_id: Any, far_side: list[Any], zones: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
-    """``(door, unresolved)``: the door a person is seen through, by zone ID, never by words. The carry keeps each far
-    side as its zone's description (``rc3_handoff_carry.described``); each is mapped back to the zone IDs with exactly
-    that description, by the same function. ``unresolved`` (``{reason, doors}``) says why no door could be chosen:
-    the person has no zone, a description that two zones share, a zone beyond several doors, or an undescribed zone
-    beside an undescribed far side. Text is never matched in part, and nothing is chosen among candidates."""
+def _beyond_door(zone_id: Any, far_side: list[Any], zones: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    """``(door, unresolved)``: the door a zone lies beyond, by zone ID, never by words. The carry keeps each far side as
+    its zone's description (``rc3_handoff_carry.described``); each is mapped back to the zone IDs with exactly that
+    description, by the same function. ``unresolved`` (``{reason, doors}``) says why no door could be chosen: no zone, a
+    description that two zones share, a zone beyond several doors, or an undescribed zone beside an undescribed far
+    side. Text is never matched in part, and nothing is chosen among candidates."""
     entries = [d for d in far_side if isinstance(d, dict) and d.get("door")]
     if not entries:
         return None, None
@@ -461,12 +467,44 @@ def _through_opening(zone_id: Any, far_side: list[Any], zones: dict[str, Any]) -
     return doors[0], None
 
 
+def _through_opening(zone_id: Any, camera_zone: Any, far_side: list[Any], zones: dict[str, Any],
+                     states: dict[str, str]) -> tuple[str | None, dict[str, Any] | None]:
+    """``(door, unresolved)``: the open door between the camera and a person in the frame. The far side of a door says
+    where a zone is, not that anybody is seen through it: that needs the camera on the other side, and the door not
+    closed at the first frame (``states``: each door's state then). A camera beyond the door sees the people inside
+    through it. Nobody is seen through a door from their own zone, or from another zone on the same side of it."""
+    entries = [d for d in far_side if isinstance(d, dict) and d.get("door") and states.get(str(d["door"])) != "closed"]
+    if not entries:
+        return None, None
+    person, unresolved = _beyond_door(zone_id, entries, zones)
+    if unresolved:
+        return None, unresolved
+    if not isinstance(camera_zone, str) or camera_zone not in zones:
+        return None, {"reason": _NO_CAMERA_ZONE, "doors": sorted({str(d["door"]) for d in entries})}
+    if camera_zone == zone_id:
+        return None, None
+    camera, unresolved = _beyond_door(camera_zone, entries, zones)
+    if unresolved:
+        return None, unresolved
+    between = sorted({person, camera} - {None})
+    if not between or person == camera:
+        return None, None  # both inside, or both beyond the same door
+    if len(between) > 1:
+        return None, {"reason": _SEVERAL_DOORS, "doors": between}
+    if between[0] not in states:
+        return None, {"reason": _DOOR_UNKNOWN, "doors": between}
+    return between[0], None
+
+
 def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str, dict[str, str]],
                 clip_unseen: dict[str, dict[str, str]], never: set[str], walk: dict[str, Any],
-                characters: dict[str, Any] | None = None, zones: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+                characters: dict[str, Any] | None = None, zones: dict[str, Any] | None = None,
+                camera_zone: Any = None, doors: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
     """Per person: in, partly in or out of the frame, which part shows, how much of the face, and whether they are seen
-    through a doorway (by the walk's zone ID at the first frame: ``_through_opening``)."""
+    through a doorway (by the zone IDs of the person and the camera and the door's state at the first frame:
+    ``_through_opening``); somebody out of the frame is seen through nothing."""
     characters, zones = characters or {}, zones or {}
+    states = {d["door"]: d["start"]["state"] for d in doors or [] if d.get("start")}
     far_side = walk.get("farSide") or []
     rows = {**{p.get("ref"): (IN, p) for p in start.get("in_frame") or []},
             **{p.get("ref"): (PARTLY, p) for p in start.get("partly_in_frame") or []},
@@ -484,7 +522,8 @@ def _visibility(people: dict[str, str], start: dict[str, Any], unseen: dict[str,
                 return BEHIND
             return EYES_HIDDEN if f.get("mouth") else HIDDEN
 
-        door, unresolved = _through_opening((characters.get(who) or {}).get("zone"), far_side, zones)
+        door, unresolved = (None, None) if where == OUT else _through_opening(
+            (characters.get(who) or {}).get("zone"), camera_zone, far_side, zones, states)
         out[who] = {"name": people.get(who) or who, "frame": where, "fragment": p.get("shown_as"),
                     "face": {"start": face(unseen) if where != OUT else None,
                              "clip": face(clip_unseen) if where != OUT else None,
@@ -547,7 +586,8 @@ def _lines(shot: dict[str, Any], staged: dict[str, Any], beats: dict[str, dict[s
                      "emotion": (staged_perf or {}).get("nuance"), "textFrom": SCRIPT,
                      # How a request says it: the script's text, each ellipsis a full stop (the text itself unchanged).
                      "spokenAs": "rc3_dialogue.calm_pauses"})
-    shared = {r["speaker"] for r in rows if sum(1 for x in rows if x["speaker"] == r["speaker"]) > 1}
+    speakers_of = [r["speaker"] for r in rows if r["speaker"] is not None]  # two lines with no speaker share nobody's
+    shared = {who for who in speakers_of if speakers_of.count(who) > 1}
     for r in rows:
         r["deliveryShared"] = r["speaker"] in shared
     return rows
@@ -786,7 +826,7 @@ def _one(inputs: Inputs, agreed: dict[str, Any], state_doc: dict[str, Any], shot
     camera = _camera(staged, walk, stand, owner, loaded_shot, plan, followed, shot_id, prov)
     visibility = _visibility(names, start, key["unseen"], clip["unseen"],
                              set(inputs.face_hidden) if inputs.readers.identity else set(), walk,
-                             (began or {}).get("characters") or {}, zones)
+                             (began or {}).get("characters") or {}, zones, camera["stand"], doors)
     for who, v in visibility.items():
         if v["face"]["start"] not in (None, SEEN):
             _set({}, prov, f"visibility.{who}.face", v["face"]["start"], DIRECTION, original=SEEN,

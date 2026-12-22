@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -37,6 +38,15 @@ def settings(v2=True, **on):
 def readers(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})
     rc3_state_v2.register_readers()
+
+
+@pytest.fixture(autouse=True)
+def in_process(monkeypatch):
+    """The build here and now: the process of its own it really runs in is ``test_rc4_shot_record_v2_build.py``'s."""
+    async def build(inputs):
+        return core.build(inputs)
+
+    monkeypatch.setattr(service, "_build", build)
 
 
 class Store:
@@ -87,7 +97,10 @@ class Store:
 
     async def put_shot_record_v2(self, project_id, run_id, direction_id, key, record):
         self.calls.append("put_shot_record_v2")
+        if (self.saved.get(key) or {}).get("readAt", "") > record["readAt"]:  # as the store's transaction does
+            return False
         self.saved[key] = record
+        return True
 
 
 class Untouchable:
@@ -163,17 +176,22 @@ def test_the_same_inputs_are_not_written_twice():
 def test_a_current_record_is_not_planned_again(monkeypatch):
     store = Store(two(), board())
     run(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings()))
-    monkeypatch.setattr(service, "_build", lambda inputs: pytest.fail("built again with every source the same"))
+    built = service._build
+
+    async def never(inputs):
+        pytest.fail("built again with every source the same")
+
+    monkeypatch.setattr(service, "_build", never)
     assert run(service.refresh(store, "p", "r", "d", reason="approval", storyboard_id="B1", settings=settings()))
     store.board = board(digest="sb2")
-    monkeypatch.setattr(service, "_build", lambda inputs: core.build(inputs))
+    monkeypatch.setattr(service, "_build", built)
     assert run(service.refresh(store, "p", "r", "d", reason="storyboard_edit", storyboard_id="B1",
                                settings=settings()))["reason"] == "storyboard_edit"
 
 
 def test_building_never_registers_the_v2_readers(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})  # a process started with rc3_state_v2_readers_enabled off
-    service._build(core.Inputs(direction=two(), readers=core.Readers.of(settings())))
+    core.build(core.Inputs(direction=two(), readers=core.Readers.of(settings())))
     assert sg._V2_READERS == {}  # a stamped graph stays unreadable for the workers of this process
 
 
@@ -264,31 +282,47 @@ def test_a_refresh_asked_where_it_cannot_start_is_logged_never_raised(caplog):
     assert not service._RUNNING and "no refresh started" in caplog.text
 
 
-def test_builds_run_one_at_a_time_on_their_own_thread(monkeypatch):
-    import threading
-    import time
-
-    original, names, now = service._build, set(), {"running": 0, "most": 0}
-    guard = threading.Lock()
-
-    def spy(inputs):
-        with guard:
-            now["running"] += 1
-            now["most"] = max(now["most"], now["running"])
-        names.add(threading.current_thread().name)
-        time.sleep(0.02)
-        with guard:
-            now["running"] -= 1
-        return original(inputs)
-
-    monkeypatch.setattr(service, "_build", spy)
+def test_a_build_that_ends_after_a_newer_one_is_not_stored(monkeypatch, caplog):
+    """Two processes (the worker after a job, the API after an edit): the older reading ends last (review M3)."""
+    store = Store(two(), board("sb1"))
 
     async def go():
-        return await asyncio.gather(*(service.refresh(Store(two(), board()), "p", "r", f"d{i}", reason="storyboard",
-                                                      storyboard_id="B1", settings=settings()) for i in range(3)))
+        read, edited = asyncio.Event(), asyncio.Event()
 
-    assert all(run(go()))
-    assert now["most"] == 1 and all(name.startswith("shot-record-v2") for name in names)
+        async def build(inputs):
+            if inputs.storyboard["storyboardDigest"] == "sb1":  # the long build of the storyboard as it was
+                read.set()
+                await edited.wait()
+            return core.build(inputs)
+
+        monkeypatch.setattr(service, "_build", build)
+        older = asyncio.create_task(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1",
+                                                    settings=settings()))
+        await read.wait()
+        store.board = board("sb2")
+        newer = await service.refresh(store, "p", "r", "d", reason="storyboard_edit", storyboard_id="B1", settings=settings())
+        edited.set()
+        return newer, await older
+
+    with caplog.at_level("INFO", logger=service.__name__):
+        newer, older = run(go())
+    assert older is None and store.saved["B1"] is newer and newer["reason"] == "storyboard_edit"
+    assert "[SHOT-RECORD-V2] d: not stored, a newer record is there (storyboard)" in caplog.text
+    assert run(service.read(store, "p", "r", "d", "B1", settings=settings()))["current"] is True
+
+
+def test_a_record_says_when_its_inputs_began_to_be_read(monkeypatch):
+    """Before the first read, never after the build: what changed in between belongs to a later record."""
+    seen = {}
+
+    class Timed(Store):
+        async def get_direction(self, *ids):
+            seen["read"] = datetime.now(UTC).isoformat(timespec="microseconds")
+            return await super().get_direction(*ids)
+
+    record = run(service.refresh(Timed(two(), board()), "p", "r", "d", reason="storyboard", storyboard_id="B1",
+                                 settings=settings()))
+    assert record["readAt"] <= seen["read"] <= record["builtAt"] and "." in record["readAt"]
 
 
 def test_a_read_says_whether_the_record_is_still_current():
@@ -301,6 +335,19 @@ def test_a_read_says_whether_the_record_is_still_current():
     assert later["current"] is False and "storyboardDigest" in later["staleBecause"]
     off = run(service.read(store, "p", "r", "d", "B1", settings=settings(rc3_world_model_enabled=True)))
     assert "readers" in off["staleBecause"]
+
+
+def test_the_picture_shape_and_the_scene_readers_are_sources_too(monkeypatch):
+    """Review L3: the place plan is solved for the storyboard's shape, and a shot unreadable for want of readers is not
+    current once they are there."""
+    store = Store(two(), board())
+    record = run(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings()))
+    assert record["sources"]["aspect"] == "16:9" and record["sources"]["v2Readers"] is True
+    store.board = {**board(), "imageSettings": {"aspectRatio": "9:16"}}
+    assert run(service.read(store, "p", "r", "d", "B1", settings=settings()))["staleBecause"] == ["aspect"]
+    store.board = board()
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    assert run(service.read(store, "p", "r", "d", "B1", settings=settings()))["staleBecause"] == ["v2Readers"]
 
 
 def test_a_project_with_no_v2_record_reads_as_missing_never_current():

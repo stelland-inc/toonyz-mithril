@@ -1,6 +1,6 @@
 {
  "authority": "shadow",
- "builder": "2.1.2",
+ "builder": "2.2.0",
  "complete": false,
  "conflicts": [],
  "counts": {
@@ -386,7 +386,8 @@
   }
  },
  "sources": {
-  "builder": "2.1.2",
+  "aspect": null,
+  "builder": "2.2.0",
   "directionDigest": "d1",
   "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
   "edits": 0,
@@ -416,7 +417,8 @@
   },
   "script": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
   "storyboardDigest": null,
-  "storyboardId": null
+  "storyboardId": null,
+  "v2Readers": false
  },
  "unbuilt": [
   {

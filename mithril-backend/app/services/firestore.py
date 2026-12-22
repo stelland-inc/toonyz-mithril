@@ -7087,9 +7087,20 @@ class Rc3RunService:
         snapshot = await self._shot_record_v2_ref(project_id, run_id, direction_id, key).get()
         return snapshot.to_dict() if snapshot.exists else None
 
-    async def put_shot_record_v2(self, project_id: str, run_id: str, direction_id: str, key: str, record: dict) -> None:
-        """Replaces the shadow shot record of ``key``; nothing else of the Direction is written."""
-        await self._shot_record_v2_ref(project_id, run_id, direction_id, key).set(record)
+    async def put_shot_record_v2(self, project_id: str, run_id: str, direction_id: str, key: str, record: dict) -> bool:
+        """Replaces the shadow shot record of ``key``, unless the stored one was read from the store later (``readAt``):
+        False, and nothing is written. Nothing else of the Direction is written."""
+        ref = self._shot_record_v2_ref(project_id, run_id, direction_id, key)
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> bool:
+            stored = await ref.get(field_paths=["readAt"], transaction=transaction)
+            if stored.exists and str((stored.to_dict() or {}).get("readAt") or "") > str(record.get("readAt") or ""):
+                return False
+            transaction.set(ref, record)
+            return True
+
+        return await _txn(self.db.transaction())
 
     def _storyboard_ref(
         self, project_id: str, run_id: str, direction_id: str, storyboard_id: str

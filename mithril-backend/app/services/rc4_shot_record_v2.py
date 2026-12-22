@@ -8,19 +8,28 @@ sources with the store as it is now and says it is stale, and why; nothing treat
 
 Shadow only: no prompt, check or picture reads it; no model call. Never raises, never holds or fails what called it. With
 the switch off nothing is read, built or stored.
+
+The build is minutes of CPU for a long Direction, so it runs in a process of its own (``rc4_shot_record_v2_build``), never
+on a thread beside the requests and jobs of this one.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextvars
+import dataclasses
 import logging
-from concurrent.futures import ThreadPoolExecutor
+import os
+import pickle
+import sys
+import weakref
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from app.config import get_settings
 from app.core import rc3_identity, rc3_script, rc3_storyboard
+from app.core import rc3_scene_graph as sg
 from app.core import rc4_shot_record_v2 as core
 
 logger = logging.getLogger(__name__)
@@ -31,9 +40,14 @@ NO_STORYBOARD = "_direction"
 # reason and settings of its latest ask.
 _RUNNING: dict[tuple[Any, ...], asyncio.Task[Any]] = {}
 _AGAIN: dict[tuple[Any, ...], dict[str | None, tuple[str, Any]]] = {}
-# One build at a time in the process, on its own thread: a place plan takes seconds a shot, and the shared default
-# executor and the event loop are never held by more than one record.
-_BUILDER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="shot-record-v2")
+# One build at a time per event loop (a process has one): two edited Directions never take two processors.
+_TURN: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+BUILD_LIMIT_S = 1800  # a build that hangs is killed: the next one is waiting for it
+_BUILD_MODULE = "app.services.rc4_shot_record_v2_build"
+_ROOT = str(Path(__file__).resolve().parents[2])
+# The place plans the last build solved, as that process packed them: never read here, only handed to the next build, so an
+# edit of one card does not solve every other shot again.
+_SOLVED: dict[str, bytes] = {}
 
 
 def enabled(settings: Any = None) -> bool:
@@ -98,25 +112,58 @@ async def gather(runs: Any, project_id: str, run_id: str, direction_id: str, *, 
         direction=doc, readers=readers, storyboard=board, storyboard_id=storyboard_id,
         said_names=rc3_script.entity_names(run.get("storyPack") or {}), script=run.get("script"),
         face_hidden=frozenset(hidden), places=places,
-        plan_for=lambda record, direction, shot, carry: world.plan_for(record, direction, shot, carry, aspect),
-        observed=observed)
+        plan_for=planner(aspect), aspect=str(aspect), v2_readers=bool(sg._V2_READERS), observed=observed)
 
 
-def _build(inputs: core.Inputs) -> dict[str, Any] | None:
-    # The v2 readers are this process's (the worker-startup hook, ``rc3_state_v2_readers_enabled``): the record never
-    # registers them, so a stamped graph this process cannot read is a shot the record could not build either.
-    return core.build(inputs)
+def planner(aspect: str | None) -> core.PlanFor:
+    """The place plan's solver for one picture shape, as the keyframe worker solves it."""
+    from app.services import rc3_world_model as world  # noqa: PLC0415
+
+    return lambda record, direction, shot, carry: world.plan_for(record, direction, shot, carry, aspect)
+
+
+def _switches() -> dict[str, bool]:
+    """This process's RC3 and RC4 switches as they are now, for the build: the place plan reads them itself."""
+    settings = get_settings()
+    return {k: v for k in type(settings).model_fields if k.startswith(("rc3_", "rc4_"))
+            and isinstance(v := getattr(settings, k), bool)}
+
+
+async def _build(inputs: core.Inputs) -> dict[str, Any] | None:
+    """``core.build`` in a process of its own, at low priority; one at a time. Cancelled or too long: the process is killed,
+    so stopping never waits for a build. That process registers the v2 readers by the same start-up hook as this one."""
+    loop = asyncio.get_running_loop()
+    async with _TURN.setdefault(loop, asyncio.Lock()):
+        # what cannot be sent is made again there (``planner``)
+        sent = pickle.dumps((_switches(), dataclasses.replace(inputs, plan_for=None), _SOLVED.get("plans")))
+        path = os.pathsep.join(p for p in (_ROOT, os.environ.get("PYTHONPATH")) if p)
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", _BUILD_MODULE, str(os.getpid()), stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, env={**os.environ, "PYTHONPATH": path})
+        try:
+            answer, _ = await asyncio.wait_for(process.communicate(sent), BUILD_LIMIT_S)
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+    if process.returncode != 0:
+        raise RuntimeError(f"the build process ended with {process.returncode}")
+    record, _SOLVED["plans"] = pickle.loads(answer)  # noqa: S301 - written by our own process, over its own pipe
+    return record
 
 
 async def refresh(runs: Any, project_id: str, run_id: str, direction_id: str, *, reason: str,
                   storyboard_id: str | None = None, doc: dict[str, Any] | None = None, run: dict[str, Any] | None = None,
                   settings: Any = None) -> dict[str, Any] | None:
     """Builds and stores the record (``reason``: what changed). The stored record, or None: off, nothing to build, or a
-    failure (logged). A record whose content and sources are both unchanged is not written again."""
+    failure (logged), or a newer record already stored. A record whose content and sources are both unchanged is not
+    written again. ``readAt``: when its inputs began to be read. A build can outlast a later one of another process (the
+    API's after an edit, the worker's after a job), so the store keeps the record that was read last."""
     settings = settings or get_settings()
     if not enabled(settings):
         return None
     try:
+        read_at = datetime.now(UTC).isoformat(timespec="microseconds")
         inputs = await gather(runs, project_id, run_id, direction_id, storyboard_id=storyboard_id, doc=doc, run=run,
                               settings=settings)
         if inputs is None:
@@ -125,13 +172,14 @@ async def refresh(runs: Any, project_id: str, run_id: str, direction_id: str, *,
         stored = await runs.get_shot_record_v2(project_id, run_id, direction_id, key)
         if stored and stored.get("complete") and core.current(stored, core.sources_of(inputs)):
             return stored  # every input is as it was built from: nothing to plan again
-        # CPU only, one build at a time; it runs in a copy of the context, as asyncio.to_thread would
-        record = await asyncio.get_running_loop().run_in_executor(_BUILDER, contextvars.copy_context().run, _build,
-                                                                  inputs)
+        record = await _build(inputs)
         if record is None:
             return None
-        record = {**record, "reason": reason, "builtAt": datetime.now(UTC).isoformat(), "storyboardId": inputs.storyboard_id}
-        await runs.put_shot_record_v2(project_id, run_id, direction_id, key, record)
+        record = {**record, "reason": reason, "readAt": read_at, "builtAt": datetime.now(UTC).isoformat(),
+                  "storyboardId": inputs.storyboard_id}
+        if not await runs.put_shot_record_v2(project_id, run_id, direction_id, key, record):
+            logger.info(f"[SHOT-RECORD-V2] {direction_id}: not stored, a newer record is there ({reason})")
+            return None
         return record
     except Exception:  # noqa: BLE001 - shadow: never fails or holds what called it
         logger.warning(f"[SHOT-RECORD-V2] {direction_id}: not built ({reason})", exc_info=True)

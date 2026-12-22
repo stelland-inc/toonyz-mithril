@@ -17,6 +17,7 @@ from app.services import rc4_shot_record_v2 as service
 from tests.test_rc4_shot_record_v2_service import (  # noqa: F401 - names and readers are autouse fixtures
     Store,
     board,
+    in_process,
     names,
     readers,
     run,
@@ -210,7 +211,10 @@ def test_a_missing_direction_stores_nothing_and_is_no_failure(caplog):
 
 
 def test_a_record_that_cannot_be_built_is_not_stored_and_is_no_failure(monkeypatch, caplog):
-    monkeypatch.setattr(service, "_build", lambda inputs: None)
+    async def nothing(inputs):
+        return None
+
+    monkeypatch.setattr(service, "_build", nothing)
     store = Store(two(), board())
     with caplog.at_level(logging.WARNING):
         assert run(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1",
