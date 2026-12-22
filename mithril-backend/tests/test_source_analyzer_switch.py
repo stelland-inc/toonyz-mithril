@@ -31,8 +31,9 @@ def test_none_runs_nothing_and_returns_none(monkeypatch):
 
 
 @pytest.mark.parametrize("chosen", ["rag", "rlm"])
-def test_unbuilt_analyzers_are_refused_not_skipped(chosen, monkeypatch):
+def test_analyzers_without_the_poc_are_refused_not_skipped(chosen, monkeypatch, tmp_path):
     monkeypatch.setattr(source_analyzer, "get_settings", lambda: Settings(rlm_analyzer_python=""))
+    monkeypatch.setattr(source_analyzer, "RLM_SCRIPT", tmp_path / "missing.py")
     with pytest.raises(source_analyzer.AnalyzerNotBuilt):
         source_analyzer.run({}, chosen=chosen)
 

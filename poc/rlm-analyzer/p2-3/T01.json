@@ -1,0 +1,56 @@
+{
+  "status": "OK",
+  "candidates": [
+    {
+      "subject": "윤오",
+      "field": "직업",
+      "origin": "source",
+      "text": {
+        "ko": "윤오는 섬을 돌며 고장 난 물건을 고치는 떠돌이 수선공이다."
+      },
+      "evidence": {
+        "episode": "ep02",
+        "paragraph": "P0009",
+        "quote": "\"윤오라고 합니다. 섬을 돌며 고장 난 물건을 고치는 떠돌이 수선공이지요.\""
+      }
+    },
+    {
+      "subject": "윤오",
+      "field": "본명",
+      "origin": "source",
+      "text": {
+        "ko": "윤오의 진짜 이름은 해랑이다."
+      },
+      "evidence": {
+        "episode": "ep06",
+        "paragraph": "P0005",
+        "quote": "\"제 진짜 이름은 해랑입니다.\""
+      }
+    },
+    {
+      "subject": "윤오",
+      "field": "정체",
+      "origin": "source",
+      "text": {
+        "ko": "윤오는 과거 청람호 침몰 이후 시신을 찾지 못했던 섬주인의 아들이다."
+      },
+      "evidence": {
+        "episode": "ep06",
+        "paragraph": "P0006",
+        "quote": "마 부인이 시신조차 찾지 못했다던 섬주인의 아들이, 지금 눈앞에 서 있었다."
+      }
+    }
+  ],
+  "run_log": {
+    "analyzer": "rag",
+    "model": "gemini-3.8-flash",
+    "prompt_version": "rlm-analyzer.v0-draft",
+    "tokens_in": 10909,
+    "tokens_out": 3238,
+    "usd": 0.032251,
+    "seconds": 21.96,
+    "model_calls": 2,
+    "chunks_retrieved": 8,
+    "fallbacks": []
+  }
+}

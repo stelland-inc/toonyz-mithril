@@ -5,7 +5,7 @@
 and a run log out. Candidates are never written as facts here: they go through ``rc3_step3_facts`` (P1-10).
 
 ``none`` runs nothing and returns ``None``, so a caller that gets ``None`` does exactly what it did before this switch.
-``rlm`` runs the PoC analyzer (``poc/rlm-analyzer/rlm_analyzer.py``) as its own process in the PoC venv: request JSON
+``rag`` runs in this process (``app/services/source_rag.py``). ``rlm`` runs the PoC analyzer (``poc/rlm-analyzer/rlm_analyzer.py``) as its own process in the PoC venv: request JSON
 on stdin, output JSON on stdout. Where that file or ``rlm_analyzer_python`` is missing (production), it is refused.
 """
 
@@ -28,7 +28,7 @@ RLM_SETUP_SECONDS = 120
 
 
 class AnalyzerNotBuilt(NotImplementedError):
-    """The chosen analyzer has no implementation yet (rlm: P1-9, rag: P2-3)."""
+    """The chosen analyzer cannot run here (its PoC files or settings are missing)."""
 
 
 def mode() -> str:
@@ -44,7 +44,9 @@ def run(request: dict[str, Any], *, chosen: str | None = None) -> dict[str, Any]
         raise ValueError(f"unknown source analyzer {chosen!r}; use one of {MODES}")
     if chosen == RLM:
         return _run_rlm(request)
-    raise AnalyzerNotBuilt(f"source_analyzer={chosen} is not built yet")
+    from app.services import source_rag
+
+    return source_rag.analyze(request, api_key=get_settings().gemini_api_key or os.environ.get("GEMINI_API_KEY", ""))
 
 
 def _run_rlm(request: dict[str, Any]) -> dict[str, Any]:

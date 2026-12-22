@@ -1,0 +1,22 @@
+{
+  "status": "OK",
+  "candidates": [
+    {
+      "subject": "해랑",
+      "field": "청람호 사고 뒤 십 년 동안 지낸 곳",
+      "origin": "unknown"
+    }
+  ],
+  "run_log": {
+    "analyzer": "rag",
+    "model": "gemini-3.8-flash",
+    "prompt_version": "rlm-analyzer.v0-draft",
+    "tokens_in": 11389,
+    "tokens_out": 1231,
+    "usd": 0.017901,
+    "seconds": 10.54,
+    "model_calls": 2,
+    "chunks_retrieved": 8,
+    "fallbacks": []
+  }
+}

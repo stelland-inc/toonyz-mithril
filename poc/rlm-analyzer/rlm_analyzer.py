@@ -248,8 +248,7 @@ def analyze(request: dict[str, Any], *, model: str = MODEL) -> dict[str, Any]:
 
 
 FIXTURE = REPO / "mithril-backend" / "tests" / "fixtures" / "rlm_synthetic"
-# shortcut: placeholder caps from analyzer.example.json until P0-4 sets the shared ones.
-PLACEHOLDER_BUDGET = {"max_usd": 1.0, "max_seconds": 300, "max_model_calls": 40}
+BUDGET = {"max_usd": 2.0, "max_seconds": 600, "max_model_calls": 80}  # P0-4, shared by both analyzers
 
 
 def fixture_request(test_id: str) -> dict[str, Any]:
@@ -262,7 +261,7 @@ def fixture_request(test_id: str) -> dict[str, Any]:
     source = [{"episode": name, "paragraphs": split_paragraphs((FIXTURE / name / "source.txt").read_text(encoding="utf-8"),
                                                               PARAGRAPH_SPLIT_LINE)} for name in key["episodes"]]
     return {"source": source, "cutoff": {"episode": f"ep{test['cutoff']:02d}"},
-            "question": {"id": test["id"], "text": test["question"]}, "budget": dict(PLACEHOLDER_BUDGET)}
+            "question": {"id": test["id"], "text": test["question"]}, "budget": dict(BUDGET)}
 
 
 if __name__ == "__main__":
