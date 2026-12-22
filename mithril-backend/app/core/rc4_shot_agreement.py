@@ -78,6 +78,19 @@ _SIDE = re.compile(r"(?:(?:화면|프레임)(?:의)?\s*)?(?:(?P<ko_before>전경
                    r"\b(?:on|at|in)\s+the\s+(?:(?P<en_depth>foreground|background)\s+)?(?P<en>left|right|cent(?:er|re)|middle)\b", re.I)
 _THING_SIDE = re.compile(r"^\s*(?:벽|가장자리|문틀|어깨|손|팔|발|볼|뺨|귀|눈|다리|무릎|허리|으로\s*(?:향|돌|몸|고개|시선)|을\s|를\s|에서\s*(?:왼쪽|오른쪽))|"
                          r"^\s*(?:wall|edge|shoulder|hand|arm|foot|side of (?:his|her|the (?!frame|screen|picture)))", re.I)
+# The far end of a way across the picture is where somebody reaches, looks or goes, never where they are: "오른쪽에서 왼쪽 하늘을
+# 향해 손을 뻗는 미나" has her on the right (S01_SH05 of two Directions of 2026-12-16 was moved to the side she reached for).
+_FROM_A_SIDE = r"(?:왼쪽|왼편|좌측|오른쪽|오른편|우측|중앙|가운데)(?:\s*(?:끝|가장자리|구석|위|아래|상단|하단|앞|뒤|전경|후경|배경))?(?:에서|으?로?부터)"
+_WAY_BEFORE = re.compile(_FROM_A_SIDE + r"\s*$")
+_WAY_STARTED = re.compile(_FROM_A_SIDE + r"\s")
+_GOES_THERE = re.compile(r"^으로\s+(?:[가-힣]+\s+){0,2}?(?:달려|달리|뛰|걸어|걷|날아|건너|나아|질주|이동|움직)")
+_TOWARD = re.compile(r"^(?:의)?\s+(?:(?![가-힣]*(?:에|에서|이|가|로|고|며)\s)[가-힣]+\s+){0,2}?[가-힣]+(?:을|를)\s*향|"
+                     r"^으로\s+(?:[가-힣]+\s+)?(?:손|팔|상체)(?:을|를)\s")
+# ... unless the far end is said to be somebody's own place: "빛이 왼쪽에서 오른쪽에 선 미나의 얼굴을 비춘다"
+_OWN_PLACE = re.compile(r"^(?:\s+(?:(?:어린|현재의)\s+)?|(?:에|의)\s+(?:(?![가-힣]*(?:을|를|로|게|서)\s)[가-힣]+\s+){0,3})$")
+_STILL_EN = r"\b(?:stand|stood|sit|sat|seat|wait|kneel|crouch|lie|lying|is|are)\w*\b"
+_WAY_EN = re.compile(rf"(\bfrom\s+(?:the\s+)?(?:far\s+)?(?:(?:screen|frame)[- ])?(?:left|right|cent(?:er|re))\b(?:(?!{_STILL_EN})[^.,;]){{0,40}}?)"
+                     r"(\b(?:to|toward|towards)\s+(?:the\s+)?(?:far\s+)?(?:(?:screen|frame)[- ])?(?:left|right|cent(?:er|re))\b)", re.I)
 # Before a side: the side of the picture ("화면 왼쪽", "전경 왼쪽", "나린은 왼쪽에"), or of a thing in it ("가슴 중앙", "문의 왼쪽").
 _OF_THE_PICTURE = re.compile(r"(?:^|[\s.,;:(]|화면\s?|프레임\s?|(?:전경|중경|후경|배경|구도|앵글|샷|숏|쇼트|클로즈업)(?:으로|로|에|의)?\s|[가-힣](?:은|는|이|가|을|를|에|에서|로|고|며|면|게|해)\s)$")
 _SIDES = {"왼쪽": "left", "왼편": "left", "좌측": "left", "오른쪽": "right", "오른편": "right", "우측": "right",
@@ -220,6 +233,8 @@ def placed(shot: dict[str, Any], people: dict[str, dict[str, Any]]) -> dict[str,
             placed_here = [(s, e, k) for s, e, k in names if _is_placed(clause, s, e, names)]
             for i, m in enumerate(sides):
                 until = sides[i + 1].start() if i + 1 < len(sides) else len(clause)
+                if _far_end(clause, m, placed_here):
+                    continue
                 side = _SIDES[(m.group("ko") or m.group("en")).lower()]
                 depth = next((d for d, p in _DEPTHS if p.search(m.group("ko_before") or m.group("ko_depth") or m.group("en_depth") or "")), "")
                 after = [(s, e, k) for s, e, k in placed_here if m.end() <= s < until]
@@ -241,12 +256,25 @@ def _placed_english(text: str, people: dict[str, dict[str, Any]], out: dict[str,
         names = [(s, e, k) for s, e, k in mentions(sentence, people) if not _left_out(_around(sentence, s))
                  and (not re.match(r"['’]s\s", sentence[e:]) or _FIGURE_EN.match(sentence[e:]))]  # a hand of hers is not where she is
         groups = [(m.start(), m.end(), "") for m in _GROUP.finditer(sentence)]
+        sentence = _WAY_EN.sub(lambda m: m.group(1) + "~" * len(m.group(2)), sentence)  # "leans from the right to the left of the frame"
         for who, side, depth in english_text.on_a_side(sentence, sorted([*names, *groups])):
             if who:
                 _say(out, who, side, depth)
             else:
                 for k in people:
                     out.setdefault(k, {"screen": side, "depth": depth, "group": "yes"})
+
+
+def _far_end(clause: str, m: re.Match[str], people_here: list[tuple[int, int, str]]) -> bool:
+    """Whether a side is only where a way across the picture leads: where somebody reaches or goes, not where they are."""
+    before, after = clause[:m.start()], clause[m.end():]
+    next_one = next((s for s, _e, _k in people_here if s >= m.end()), None)
+    if _WAY_BEFORE.search(before):
+        return next_one is None or not _OWN_PLACE.match(clause[m.end():next_one])
+    if _WAY_STARTED.search(before) and _GOES_THERE.match(after):
+        return True
+    toward = _TOWARD.match(after)
+    return bool(toward) and (next_one is None or next_one >= m.end() + toward.end())
 
 
 def _around(sentence: str, at: int) -> str:
