@@ -369,13 +369,13 @@ def extras(monkeypatch):
     real_walked = v2._walked
 
     def walked(doc, shot_id):
-        began, ended, _zones = real_walked(doc, shot_id)
+        began, ended, _zones, openings = real_walked(doc, shot_id)
         if shot_id != "SH1" or began is None:
-            return began, ended, _zones
+            return began, ended, _zones, openings
         began = copy.deepcopy(began)
         began["characters"]["C_SORA"] = {"zone": "z_yard"}  # Sora stands in the yard, the far side of the gate
         return began, ended, {"z_yard": {"zone_id": "z_yard", "description": "the yard."},
-                              "z_hall": {"zone_id": "z_hall", "description": "the hall."}}
+                              "z_hall": {"zone_id": "z_hall", "description": "the hall."}}, {}
 
     monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
     monkeypatch.setattr(v2, "_walked", walked)
@@ -411,7 +411,7 @@ def test_a_door_there_only_at_the_start_or_only_at_the_end_is_kept_in_its_phase(
 
 def test_what_somebody_holds_at_the_end_of_the_shot_is_planned_and_kept(monkeypatch):
     ended = {"characters": {MINA: {"zone": "z_door", "holding": ["I_LAMP", "I_KEY"], "present": True}, JUN: {"holding": None}}}
-    monkeypatch.setattr(v2, "_walked", lambda doc, shot_id: ({"characters": {}}, ended, {}))
+    monkeypatch.setattr(v2, "_walked", lambda doc, shot_id: ({"characters": {}}, ended, {}, {}))
     end = shot_of(build(two()))["state"]["end"]
     assert end["held"] == [{"item": "I_LAMP", "by": MINA, "planned": True}, {"item": "I_KEY", "by": MINA, "planned": True}]
     assert end["people"][MINA] == {"zone": "z_door", "posture": None, "facing": None, "holding": ["I_LAMP", "I_KEY"],
@@ -420,23 +420,25 @@ def test_what_somebody_holds_at_the_end_of_the_shot_is_planned_and_kept(monkeypa
 
 def test_a_walk_that_cannot_place_the_shot_has_no_start_or_end(monkeypatch):
     doc = two()
-    assert v2._walked(doc, "SH9") == (None, None, {})
-    began, ended, zones = v2._walked(doc, "SH2")
+    assert v2._walked(doc, "SH9") == (None, None, {}, {})
+    began, ended, zones, openings = v2._walked(doc, "SH2")
     assert began is not None and ended is not None  # the scene's end follows its last shot
     assert zones == sg._zones(sg._scene(sg._current_graph_with(doc, "SH2")))
+    assert openings == sg._openings(sg._scene(sg._current_graph_with(doc, "SH2")))
     other = {"scene": {"scene_id": "S1", "shots": [{"shot_id": "SHX"}]}}
     monkeypatch.setattr(sg, "_current_graph_with", lambda d, shot_id: other)
-    assert v2._walked(doc, "SH1") == (None, None, {})
+    assert v2._walked(doc, "SH1") == (None, None, {}, {})
 
 
 def test_a_walk_shorter_than_its_scene_gives_no_end_rather_than_an_error(monkeypatch):
     doc = two()
     states, _ = sg.walk(sg._current_graph_with(doc, "SH1"))
     monkeypatch.setattr(sg, "walk", lambda graph, *a: (states[:2], []))
-    zones = sg._zones(sg._scene(sg._current_graph_with(doc, "SH2")))
-    assert v2._walked(doc, "SH2") == (states[1], None, zones)
+    scene = sg._scene(sg._current_graph_with(doc, "SH2"))
+    zones, openings = sg._zones(scene), sg._openings(scene)
+    assert v2._walked(doc, "SH2") == (states[1], None, zones, openings)
     monkeypatch.setattr(sg, "walk", lambda graph, *a: (states[:1], []))
-    assert v2._walked(doc, "SH2") == (None, None, zones)
+    assert v2._walked(doc, "SH2") == (None, None, zones, openings)
 
 
 def test_what_the_walk_changes_is_listed_person_by_person_and_door_by_door():
@@ -989,7 +991,7 @@ def test_a_check_s_items_are_read_in_each_shape_they_come_in():
 
 def test_the_stored_vocabulary_is_fixed():
     """What is stored is read later by other code and by people: its words never drift."""
-    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.3.0", "shadow")
+    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.4.0", "shadow")
     assert (v2.DIRECTION, v2.STAGING, v2.STEP3, v2.PLACE_PLAN, v2.WALKER, v2.SERVER, v2.PERSON, v2.RESULT, v2.SCRIPT) == (
         "direction", "staging", "step3", "place_plan", "walker", "server", "person", "result", "script")
     assert v2.CLASSES == ("TRUE_CONFLICT", "COMPLEMENTARY_INFORMATION", "PARSER_OR_INTERPRETATION_ERROR", "TEMPORAL_MISMATCH",

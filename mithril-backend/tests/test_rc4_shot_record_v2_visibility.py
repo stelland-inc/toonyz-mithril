@@ -1,6 +1,7 @@
-"""Shot record v2: whether somebody is seen through a doorway, as one of four explicit answers (builder 2.3.0, the owner's
-review of 2026-12-22). Every scene goes through the full builder with the real walk: two zones that staging describes, one
-door between them. Invented stories only, offline and $0.
+"""Shot record v2: whether somebody is seen through a doorway, as one of four explicit answers (the owner's review of
+2026-12-22, and the independent review of builder 2.3.0). Every scene goes through the full builder with the real walk: two
+zones that staging describes, one door between them; some add a door or a room. Invented stories and sentences only, offline
+and $0.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import pytest
 
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_state_v2
+from app.core import rc4_doorway_words as words
 from app.core import rc4_shot_record_v2 as v2
 from scripts import shot_record_v2_owner_check as owner
 from tests.rc4_e1_support import ev, graph, scene_input, shot
@@ -23,9 +25,10 @@ ALL = v2.Readers(agree=True, place_plan=True, first_frame=True, story_in_clips=T
 AS_STAGED = v2.Readers(**{**ALL.as_dict(), "agree": False})  # the scene is not made to follow the words
 WORLD = v2.Readers(**{**ALL.as_dict(), "world_model": True})
 ENTRY, HALL, DOOR = "zone_entry", "zone_hallway", "steel front door"
-IN_THE_HALL = "복도 쪽 눈높이에 카메라를 고정한다."
-IN_THE_FLAT = "현관 안쪽에서 카메라를 고정한다."
-FACING = "문이 열려 있고 미나와 준호가 마주 서 있다."
+BED, LIVING = "zone_bedroom", "zone_living"
+IN_THE_HALL = "복도에 카메라를 세워 둔다."
+IN_THE_FLAT = "현관 안쪽에 카메라를 세워 둔다."
+FACING = "문이 열려 있고 미나는 준호에게 손을 흔든다."
 
 
 @pytest.fixture(autouse=True)
@@ -34,17 +37,22 @@ def readers(monkeypatch):
     rc3_state_v2.register_readers()
 
 
-def scene(entry=FACING, camera_words="", *, door="open", events=(), in_frame=BOTH, assets=("BG:L_HALL",)):
-    """Mina inside her flat, Jun in the corridor outside it; ``door``: what staging has it at the start of the shot."""
-    g = graph("S1", [named(MINA, ENTRY, "Mina"), named(JUN, HALL, "Jun")],
-              [shot("SH1", list(events), in_frame=in_frame)], openings=[{"opening_id": "door_front", "state": door}],
+def scene(entry=FACING, camera_words="", *, door="open", events=(), in_frame=BOTH, assets=("BG:L_HALL",), mina=ENTRY,
+          jun=HALL, stand=None, more=()):
+    """Mina inside her flat, Jun in the corridor outside it; ``door``: what staging has it at the start of the shot;
+    ``more``: further doors, ``(id, zone, zone, name, state)``; ``stand``: the zone the owner put the camera in."""
+    g = graph("S1", [named(MINA, mina, "Mina"), named(JUN, jun, "Jun")], [shot("SH1", list(events), in_frame=in_frame)],
+              openings=[{"opening_id": "door_front", "state": door}, *({"opening_id": m[0], "state": m[4]} for m in more)],
               zones={ENTRY: "Tiled entryway inside Mina's flat, just inside the front door",
-                     HALL: "Building corridor outside Mina's front door"})
-    g["scene"]["geography"]["openings"] = [{"opening_id": "door_front", "between": [ENTRY, HALL], "description": DOOR}]
+                     HALL: "Building corridor outside Mina's front door", **({BED: "Small bedroom", LIVING: "Living room"} if more else {})})
+    g["scene"]["geography"]["openings"] = [
+        {"opening_id": "door_front", "between": [ENTRY, HALL], "description": DOOR},
+        *({"opening_id": m[0], "between": [m[1], m[2]], "description": m[3]} for m in more)]
     walked = rc3_state_v2.evaluate_episode([scene_input(g, "S1", release="all", with_room=False, with_beats=False)])
     return {"direction": {"shots": [told("SH1", entry=entry, composition="투샷.", camera_movement=camera_words, assets=assets)]},
             "sceneGraphs": {"S1": rc3_state_v2.scene_record(g, walked["scenes"][0])}, "assets": [],
-            "sceneGraphDigest": "d1", "directionDigest": "d1"}
+            "sceneGraphDigest": "d1", "directionDigest": "d1",
+            **({"viewpoints": {"SH1": {"stand": stand}}} if stand else {})}
 
 
 def build(doc, readers=ALL, **extra):
@@ -127,39 +135,143 @@ def test_a_door_the_words_open_as_the_shot_starts_leaves_it_unresolved():
 
 
 def test_the_door_s_state_matters_only_to_somebody_across_it():
-    owner_s = {"viewpoints": {"SH1": {"stand": HALL}}}  # the words' camera side is read at an open door only
-    record = build({**scene(PUSHES, door="closed", events=OPENS), **owner_s}, AS_STAGED)
+    record = build(scene(PUSHES, door="closed", events=OPENS, stand=HALL), AS_STAGED)
     assert seen(record) == {MINA: (v2.UNRESOLVED, "door_state_source_disagreement"), JUN: NO}
 
 
-def test_a_door_the_agreement_opens_is_open_for_the_requests_and_its_difference_is_listed():
-    """With ``rc4_shot_agreement`` on, both requests get the words' door: the answer is for that door, and the record keeps
-    the difference as the server's."""
+def test_the_agreement_does_not_settle_the_door_for_the_owner():
+    """With ``rc4_shot_agreement`` on, both requests get the words' open door; staging has it closed. Neither wins: the
+    answer is the same as with the switch off."""
     record = build(scene(PUSHES, IN_THE_HALL, door="closed", events=OPENS))
-    assert record["shots"]["SH1"]["state"]["space"]["doors"][0]["start"]["state"] == "open"
-    assert seen(record) == {MINA: YES, JUN: NO}
-    assert [(c["kind"], c["class"]) for c in record["conflicts"] if c["kind"] == "door_at_start"] == [("door_at_start", v2.DERIVED)]
+    assert record["shots"]["SH1"]["state"]["space"]["doors"][0]["start"]["state"] == "open"  # what the requests get
+    assert seen(record) == {MINA: (v2.UNRESOLVED, "door_state_source_disagreement"), JUN: NO}
+    assert why(record, MINA) == {"reason": "door_state_source_disagreement", "doors": [DOOR],
+                                 "sources": {"staging": "closed", "direction": "open"}}
+    assert record["complete"] is False
+    assert [c["class"] for c in record["conflicts"] if c["kind"] == "door_at_start"] == [v2.DERIVED]
+
+
+def test_a_door_the_agreement_left_alone_is_not_disputed():
+    """``staged`` holds only the door the agreement opened, by its name in the scene."""
+    openings = {"o1": {"description": "Red door."}, "o2": {"description": "blue door"}}
+    asks = v2._asks({}, {}, [], [{"what": "door_open", "door": "o1"}, {"what": "moved", "door": "o2"}], openings, None, None)
+    assert asks == {"doors": [], "threshold": [], "widths": {}, "openings": openings, "staged": {"Red door": "closed"}}
 
 
 def test_a_door_closed_at_the_start_in_both_sources_shows_nobody_even_if_it_opens_later():
     assert seen(build(scene("닫힌 문 앞에 미나가 있고 준호는 복도에 있다.", door="closed", events=OPENS))) == {MINA: NO, JUN: NO}
-    assert seen(build(scene("미나와 준호가 마주 서 있다.", door="closed", events=OPENS))) == {MINA: NO, JUN: NO}  # words silent
+    assert seen(build(scene("미나와 준호가 손을 흔든다.", door="closed", events=OPENS))) == {MINA: NO, JUN: NO}  # words silent
 
 
 def test_a_door_the_words_have_shut_and_staging_open_is_unresolved_too():
-    record = build(scene("닫힌 문을 사이에 두고 미나와 준호가 마주 서 있다.", IN_THE_HALL))
+    record = build(scene("미나가 닫힌 문 앞에서 준호를 부른다.", IN_THE_HALL))
     assert seen(record) == {MINA: (v2.UNRESOLVED, "door_state_source_disagreement"), JUN: NO}
     assert why(record, MINA)["sources"] == {"staging": "open", "direction": "closed"}
 
 
-def test_words_that_say_both_or_agree_dispute_nothing():
-    states = {"a": "closed", "b": "closed"}
-    assert v2._said_doors({"entry_state": "열린 문"}, states) == {"a": "open", "b": "open"}
-    assert v2._said_doors({"entry_state": "열린 문 옆의 닫힌 문"}, states) is None
-    assert v2._said_doors({"entry_state": "열린 문"}, {"a": "closed", "b": "ajar"}) is None  # which door is not said
-    assert v2._said_doors({"entry_state": "닫힌 문"}, {"a": "open", "b": "ajar"}) == {"a": "closed", "b": "closed"}
-    assert v2._said_doors({"entry_state": "닫힌 문"}, states) is None
-    assert v2._said_doors({}, states) is None and v2._said_doors({"entry_state": "열린 문"}, {}) is None
+@pytest.mark.parametrize("entry,door", [
+    ("닫힌 문을 열며 미나가 준호를 부른다.", "closed"), ("The closed door opens as Mina calls Jun.", "closed"),
+    ("닫힌 문을 열며 미나가 준호를 부른다.", "open"),
+    ("열린 문 너머 미나의 입이 굳게 닫혀 있다.", "closed"), ("The doors are open. Mina waves at Jun.", "closed")])
+def test_words_with_another_state_beside_the_door_s_do_not_silence_the_difference(entry, door):
+    """Both states said, closed lips, several doors: whatever of it staging does not have is a question."""
+    record = build(scene(entry, door=door, stand=HALL), AS_STAGED)
+    assert seen(record)[MINA] == (v2.UNRESOLVED, "door_state_source_disagreement")
+
+
+@pytest.mark.parametrize("entry,door,mina", [
+    ("미나가 입을 굳게 다물고 있고, 그 입이 닫혀 있다.", "open", YES), ("닫힌 창문 앞에 미나가 있다.", "open", YES),
+    ("문이 닫혀 있지 않다. 미나가 웃는다.", "open", YES), ("미나가 창문을 열고 준호를 부른다.", "closed", NO),
+    ("미나가 문을 열려고 손을 뻗는다.", "closed", NO), ("문이 열려 있지 않다. 미나가 기다린다.", "closed", NO),
+    ("Mina reaches out to open the door.", "closed", NO), ("욕실 문이 닫혀 있다. 미나가 웃는다.", "open", YES)])
+def test_a_window_a_mouth_another_door_or_an_intention_is_no_difference(entry, door, mina):
+    assert seen(build(scene(entry, door=door, stand=HALL), AS_STAGED)) == {MINA: mina, JUN: NO}
+
+
+BATH = ("door_bath", ENTRY, BED, "white bathroom door")
+
+
+@pytest.mark.parametrize("entry,front,bath", [
+    ("활짝 열린 현관문 너머의 준호를 미나가 부른다.", "closed", "open"), ("닫힌 현관문 앞에서 미나가 준호를 부른다.", "open", "closed"),
+    ("Mina calls Jun through the wide open steel front door.", "closed", "open")])
+def test_the_door_the_words_name_is_judged_among_several(entry, front, bath):
+    record = build(scene(entry, door=front, stand=HALL, more=[(*BATH, bath)]), AS_STAGED)
+    assert seen(record) == {MINA: (v2.UNRESOLVED, "door_state_source_disagreement"), JUN: NO}
+    assert why(record, MINA)["doors"] == [DOOR]
+    another = build(scene("욕실 문이 활짝 열려 있다. 미나가 준호를 부른다.", door=front, stand=HALL, more=[(*BATH, bath)]), AS_STAGED)
+    if front == "open":
+        assert seen(another)[MINA] == YES  # the bathroom's door disputes nothing about the front one
+    else:  # nothing says which side of the open bathroom door the corridor is on: asked, and about that door
+        assert why(another, MINA) == {"reason": "far_side_not_recorded", "doors": ["white bathroom door"]}
+
+
+# --- a door the walk records no far side of -------------------------------------------------------------------------------
+
+
+def test_words_that_open_a_door_staging_has_closed_are_asked_about_even_with_nobody_shown_outside():
+    """Both stand inside and the camera in the corridor: the walk records no far side of a closed door, and the words
+    open it. This said ``not_asked``."""
+    record = build(scene("미나와 준호가 활짝 열린 현관문 안쪽에 서 있다.", door="closed", jun=ENTRY, stand=HALL), AS_STAGED)
+    assert seen(record) == dict.fromkeys((MINA, JUN), (v2.UNRESOLVED, "door_state_source_disagreement"))
+    closed = build(scene("닫힌 현관문 안쪽에 미나와 준호가 서 있다.", door="closed", jun=ENTRY, stand=HALL), AS_STAGED)
+    assert seen(closed) == {MINA: NO, JUN: NO} and closed["complete"] is True
+
+
+def bedroom(entry="열린 방문 너머 침실에 미나가 보이고, 준호는 거실에 있다.", state="open", **more):
+    return scene(entry, mina=BED, jun=more.pop("jun", LIVING), more=[("door_bed", BED, LIVING, "bedroom door", state)], **more)
+
+
+def test_a_door_inside_the_flat_is_answered_by_the_zones_on_its_two_sides():
+    record = build(bedroom(stand=LIVING))
+    assert seen(record) == {MINA: YES, JUN: NO}
+    assert record["shots"]["SH1"]["state"]["visibility"][MINA]["throughOpening"] == "bedroom door"
+    assert seen(build(bedroom(stand=BED))) == {MINA: NO, JUN: YES}
+    assert seen(build(bedroom("준호가 미나를 부른다.", stand=LIVING))) == {MINA: YES, JUN: NO}  # across it: asked without a word
+    assert seen(build(bedroom("닫힌 방문 앞에 준호가 있다.", "closed", stand=LIVING))) == {MINA: NO, JUN: NO}
+
+
+def test_a_door_inside_the_flat_has_the_same_open_questions():
+    assert seen(build(bedroom())) == dict.fromkeys((MINA, JUN), (v2.UNRESOLVED, "no_camera_zone"))
+    assert seen(build(bedroom(state="closed", stand=LIVING))) == {MINA: (v2.UNRESOLVED, "door_state_source_disagreement"), JUN: NO}
+    on_it = build(bedroom("열린 방문 문턱에 선 미나가 웃고, 준호는 거실에 있다.", stand=LIVING))
+    assert seen(on_it) == {MINA: (v2.UNRESOLVED, "position_source_disagreement"), JUN: NO}
+    far = build(bedroom(stand=ENTRY))  # the entry is on neither side of the bedroom's door
+    assert seen(far) == dict.fromkeys((MINA, JUN), (v2.UNRESOLVED, "far_side_not_recorded"))
+
+
+def test_a_door_nobody_speaks_of_and_nobody_stands_across_is_not_asked_about():
+    record = build(bedroom("준호와 미나가 침대에 앉아 있다.", jun=BED, stand=BED))
+    assert seen(record) == {MINA: ASKED_NOBODY, JUN: ASKED_NOBODY}
+
+
+def test_across_reads_each_door_by_its_two_zones():
+    zones = {z: {"description": z} for z in "abcd"}
+
+    def across(zone, camera, sides, states):
+        return v2._across(zone, camera, sides, zones, states)
+
+    one, both = {"D": [("a", "b")]}, {"D": [("a", "b")], "E": [("b", "a")]}
+    assert across("a", "b", one, {"D": "ajar"}) == ("D", None) == across("b", "a", one, {"D": "open"})
+    assert across("a", "b", one, {"D": "closed"}) == across("a", "a", one, {"D": "open"}) == (None, None)
+    assert across("c", "d", one, {"D": "open"}) == (None, None)
+    assert across("a", "b", one, {}) == (None, {"reason": "door_state_unknown", "doors": ["D"]})
+    assert across("a", "b", both, {"D": "open", "E": "open"}) == (None, {"reason": "several_doors", "doors": ["D", "E"]})
+    assert across("a", "b", both, {"D": "open", "E": "closed"}) == ("D", None)
+    assert across("a", "b", {"D": [("a", "b"), ("a", "b")]}, {"D": "open"}) == (None, {"reason": "several_doors", "doors": ["D"]})
+    assert across("a", "c", both, {"D": "open", "E": "open"}) == (None, {"reason": "far_side_not_recorded", "doors": ["D", "E"]})
+    assert across("c", "a", one, {"D": "open"}) == (None, {"reason": "far_side_not_recorded", "doors": ["D"]})
+    assert across("a", None, one, {"D": "open"}) == (None, {"reason": "no_camera_zone", "doors": ["D"]})
+    assert across(None, None, one, {"D": "open"}) == across(None, "a", one, {"D": "open"}) == (
+        None, {"reason": "no_zone", "doors": ["D"]})
+
+
+def test_a_door_with_a_far_side_or_no_name_is_not_asked_about_twice():
+    zones = {z: {"description": z} for z in "ab"}
+    openings = {"o1": {"between": ["a", "b"], "description": "Red door."}, "o2": {"between": ["a", "b"], "description": ""}}
+    assert v2._other_doors(openings, [], zones, [], {"a", "b"}) == {"Red door": [("a", "b")]}
+    assert v2._other_doors(openings, [{"door": "Red door", "zone": "b"}], zones, [], {"a", "b"}) == {}
+    assert v2._other_doors(openings, [], zones, [], {"a"}) == {}
+    assert v2._other_doors(openings, [], zones, [frozenset()], {"a"}) == {"Red door": [("a", "b")]}
 
 
 # --- the words and staging disagree about where somebody stands ----------------------------------------------------------
@@ -167,8 +279,13 @@ def test_words_that_say_both_or_agree_dispute_nothing():
 
 @pytest.mark.parametrize("entry", [
     "열린 문 문턱에 선 미나가 고개를 든다. 준호는 복도에 있다.",
-    "미나가 문턱을 넘어 복도로 한 발을 내딛고 있으며, 준호가 문 밖에 서 있다.",
+    "미나가 문턱을 막 넘고 있다. 준호는 바깥에서 기다린다.",
     "The door is open. Mina steps over the threshold; Jun waits outside.",
+    "미나가 문턱 위에 서 있고, 준호는 복도에 있다.", "미나가 문턱을 밟고 웃는다. 준호는 복도에 있다.",
+    "미나가 문간에 서 있다. 준호는 복도에 있다.", "미나가 문턱에 한 발을 걸치고 웃는다. 준호는 복도에 있다.",
+    "Mina straddles the threshold. Jun waits outside.", "Mina stands in the open doorway. Jun waits outside.",
+    "Mina has one foot over the threshold. Jun waits outside.", "Mina pauses on the threshold. Jun waits outside.",
+    "Mina leans in the doorway. Jun waits outside.",
 ])
 @pytest.mark.parametrize("camera,jun", [(IN_THE_HALL, NO), (IN_THE_FLAT, YES)])
 def test_somebody_the_words_put_on_the_threshold_is_neither_yes_nor_no(entry, camera, jun):
@@ -180,27 +297,69 @@ def test_somebody_the_words_put_on_the_threshold_is_neither_yes_nor_no(entry, ca
     assert record["complete"] is False and record["counts"][v2.HUMAN] == 1
 
 
-def test_a_missing_camera_side_is_said_before_the_threshold():
-    record = build(scene("열린 문 문턱에 선 미나가 고개를 든다."))
-    assert seen(record)[MINA] == (v2.UNRESOLVED, "no_camera_zone")
+def test_every_open_question_is_kept_behind_the_first():
+    """The camera's side is asked for first; settling it does not hide that the words have her on the threshold."""
+    assert why(build(scene("열린 문 문턱에 선 미나가 고개를 든다.")), MINA) == {
+        "reason": "no_camera_zone", "doors": [DOOR],
+        "also": [{"reason": "position_source_disagreement", "doors": [DOOR],
+                  "sources": {"staging": ENTRY, "direction": "on_the_threshold"}}]}
+    both = build(scene("미나가 문을 밀어 열며 문턱을 넘는다.", IN_THE_HALL, door="closed", events=OPENS))
+    assert why(both, MINA) == {
+        "reason": "position_source_disagreement", "doors": [DOOR], "sources": {"staging": ENTRY, "direction": "on_the_threshold"},
+        "also": [{"reason": "door_state_source_disagreement", "doors": [DOOR], "sources": {"staging": "closed", "direction": "open"}}]}
 
 
-def test_who_is_on_the_threshold_is_read_from_the_same_part_of_the_sentence():
-    people = {MINA: {"names": ["미나"], "shared": []}, JUN: {"names": ["준호"], "shared": []}}
+@pytest.mark.parametrize("entry", [
+    "미나가 문턱에 서 있다. 준호도 문턱에 서 있다.", "Jun stands in the doorway. Mina steps over the threshold.",
+    "미나와 준호가 열린 문 문턱에 서 있다.", "두 사람이 문턱에 서 있다.",
+    "열린 문. 미나는 놀란 얼굴로, 문턱에 서서 준호를 올려다본다.", "Mina freezes, standing on the threshold in front of Jun."])
+def test_nobody_who_may_be_on_the_threshold_keeps_a_settled_answer(entry):
+    """Whatever the place plan has: whom it stands in a doorway is its own choice."""
+    plan = planned(*AT_BOTH, inDoorway={"entityId": JUN})
+    assert seen(build(scene(entry, IN_THE_HALL), **plan)) == dict.fromkeys(
+        (MINA, JUN), (v2.UNRESOLVED, "position_source_disagreement"))
 
-    def on(entry, plan=None):
-        return v2._on_the_threshold({"entry_state": entry}, people, plan)
 
-    by_plan = {"inDoorway": {"entityId": JUN}}
-    assert on("미나와 준호가 마주 서 있다.") == set() and on("미나와 준호가 마주 서 있다.", by_plan) == set()
-    assert on("준호가 온다. 문턱에 선 미나, 그 앞의 준호.") == {MINA}
-    assert on("미나가 문턱에 서 있다.") == {MINA}  # from the first letter on
-    assert on("문턱에 선 미나", by_plan) == {MINA}  # the words name one: the plan is not asked
-    assert on("문턱에 서 있는 미나 앞으로 준호가 온다") == {MINA, JUN}
-    assert on("문턱에 서 있는 미나 앞으로 준호가 온다", by_plan) == {JUN}
-    assert on("준호가 온다. 문턱에 서 있는 사람.") == {MINA, JUN}  # nobody named there: anybody
-    assert on("문턱에 서 있는 사람.", by_plan) == {JUN}
-    assert on("문턱에 서 있는 사람.", {"inDoorway": {"entityId": "C_SORA"}}) == {MINA, JUN}  # not in this scene
+@pytest.mark.parametrize("entry", [
+    "미나가 문턱에 서 있지 않고 안쪽에 있다.", "현관문을 등진 미나가 방 안쪽으로 발걸음을 내딛는다.", "미나가 욕실 문턱에 서 있다.",
+    "미나가 문틈에 발끝을 대고 웃는다.", "Mina is not standing on the threshold.", "문턱 너머에 미나가 있다."])
+def test_a_threshold_nobody_stands_on_disputes_nothing(entry):
+    """Not standing there, stepping back into the room, another door's, a foot in the gap (she stands on her own side)."""
+    assert seen(build(scene(entry, IN_THE_HALL))) == {MINA: YES, JUN: NO}
+
+
+PEOPLE = {MINA: {"names": ["미나", "Mina"], "shared": []}, JUN: {"names": ["준호", "Jun"], "shared": []}}
+
+
+@pytest.mark.parametrize("entry,who", [
+    ("미나와 준호가 마주 선다.", []), ("준호가 온다. 문턱에 선 미나, 그 앞의 준호.", [{MINA}]), ("미나가 문턱에 서 있다.", [{MINA}]),
+    ("문턱에 서 있는 미나 앞으로 준호가 온다", [{MINA, JUN}]), ("준호가 온다. 문턱에 서 있는 사람.", [{MINA, JUN}]),
+    ("미나가 멈춘다. 문턱에 서서 준호를 본다.", [{MINA, JUN}]), ("Mina stops. She stands on the threshold by Jun.", [{MINA, JUN}]),
+    ("미나가 온다. 그녀가 준호의 문턱에 선 채 웃는다.", [{MINA, JUN}]), ("Mina waits. On the threshold, Jun smiles.", [{MINA, JUN}]),
+    ("Jun never stood in the doorway.", []), ("Mina crosses the threshold, Jun follows.", [{MINA}])])
+def test_who_the_words_put_on_a_threshold(entry, who):
+    """The one who acts in that part of the sentence; everybody it may be where the words leave it open."""
+    assert [set(w) for w, _kinds in words.on_the_threshold(entry, PEOPLE)] == who
+
+
+@pytest.mark.parametrize("entry,states", [
+    ("열린 현관문", [("open", None, {"front"})]), ("활짝 열린 문", [("open", "wide", set())]), ("반쯤 열린 방문", [("open", "half", {"bed"})]),
+    ("문이 살짝 열려 있다", [("open", "narrow", set())]), ("굳게 닫힌 욕실 문", [("closed", None, {"bath"})]),
+    ("문이 닫혀 있지 않다", [("open", None, set())]), ("닫혀 있지 않은 문", [("open", None, set())]),
+    ("문이 열려 있지 않다", [("closed", None, set())]), ("열려 있지 않은 문", [("closed", None, set())]),
+    ("닫힌 문을 열며", [("closed", None, set()), ("open", None, set())]),
+    ("미나는 문제를 열고", []), ("창문을 열고", []), ("문을 열려고", []), ("문이 빠르게 닫혀 온다", []), ("가방이 열려 있다", []),
+    ("the wide open front door", [("open", "wide", {"front"})]), ("a door slightly ajar", [("open", "narrow", set())]),
+    ("the door is not closed", [("open", None, set())]), ("the door is not open", [("closed", None, set())]),
+    ("the car door is locked", [("closed", None, {"car"})]), ("to open the door", []), ("doesn't open the door", []),
+    ("her eyes on the door are closed", []), ("an open book by the door", [])])
+def test_what_the_words_say_of_a_door(entry, states):
+    assert [(d.state, d.width, set(d.kinds)) for d in words.said_doors(entry)] == states
+
+
+def test_words_that_name_no_door_of_the_scene_s_kind_mean_any():
+    assert words.means(frozenset(), DOOR) and words.means(frozenset({"bath"}), "grey door")
+    assert words.means(frozenset({"front"}), DOOR) and not words.means(frozenset({"bath"}), DOOR)
 
 
 # --- how far the door is open --------------------------------------------------------------------------------------------
@@ -218,9 +377,9 @@ def place():
                           "swingInto": "out", "rooms": ["in", "out"]}]}
 
 
-def planned(camera, mina, **more):
+def planned(at, mina, **more):
     def plan_for(record, doc, shot_id, carry):
-        return {"ok": True, "camera": {"x": camera[0], "y": camera[1]}, "doors": {"front": "ajar"}, "view": {"items": []},
+        return {"ok": True, "camera": {"x": at[0], "y": at[1]}, "doors": {"front": "ajar"}, "view": {"items": []},
                 "placed": {MINA: {"x": mina[0], "y": mina[1]}, JUN: {"x": -0.5, "y": -0.5}}, **more}
 
     return {"readers": WORLD, "places": {"BG:L_HALL": place()}, "plan_for": plan_for}
@@ -230,38 +389,69 @@ def planned(camera, mina, **more):
 AT_ONE_WIDTH, AT_BOTH = ((0.3, -1.2), (0.3, 1.0)), ((0.02, -1.2), (0.02, 1.0))
 
 
+SAID_HALF = [words.SaidDoor("open", "half", frozenset())]
+
+
+def ajar(**more):
+    return {"door": DOOR, "start": {"state": "ajar", "width": {"staging": "narrow"}}, "design": {"openingId": "front"}, **more}
+
+
+def clear(at, mina, where=None, **more):
+    plan = planned(at, mina, **more)["plan_for"](None, None, None, None)
+    return v2._widths([ajar()], SAID_HALF, where or place(), plan)[DOOR]["seen"]
+
+
 def test_the_two_places_of_the_camera_are_what_they_are_said_to_be():
-    doors = [{"door": DOOR, "start": {"agreed": False}, "design": {"openingId": "front"}}]
-    for (camera, mina), same in ((AT_ONE_WIDTH, {JUN: True}), (AT_BOTH, {MINA: True, JUN: True})):
-        assert v2._past_the_leaf(place(), planned(camera, mina)["plan_for"](None, None, None, None), doors) == {DOOR: same}
+    assert clear(*AT_ONE_WIDTH) == {JUN} and clear(*AT_BOTH) == {MINA, JUN}
 
 
-@pytest.mark.parametrize("camera,mina,same", [
+@pytest.mark.parametrize("camera,mina,free", [
+    ((0.02, -1.2), (0.02, 1.0), True),
     ((0.0, -1.2), (0.6, 1.6), False),  # the leaf decides it from here
-    ((0.4, -0.6), (-1.8, 0.3), True),  # and here the wall hides her, however wide the door is
-    ((-0.9, -1.0), (1.7, 0.3), True)])
-def test_the_line_is_drawn_between_the_two_planned_points_through_the_walls_of_the_place(camera, mina, same):
-    doors = [{"door": DOOR, "start": {"agreed": False}, "design": {"openingId": "front"}}]
-    plan = planned(camera, mina)["plan_for"](None, None, None, None)
-    assert (MINA in v2._past_the_leaf(place(), plan, doors)[DOOR]) is same
+    ((0.4, -0.6), (-1.8, 0.3), False),  # and here the wall hides her, however wide the door is: that confirms nothing
+    ((-0.9, -1.0), (1.7, 0.3), False)])
+def test_the_line_is_drawn_between_the_two_planned_points_through_the_walls_of_the_place(camera, mina, free):
+    assert (MINA in clear(camera, mina)) is free
 
 
 def test_only_the_door_the_sources_differ_on_is_tried_at_both_widths():
-    """The leaf of another door decides nothing here: its width is not in question."""
+    """The leaf of another door stays as it is planned: its width is not in question."""
     other = {"openingId": "side", "label": "side door", "kind": "door", "span": [[-1.5, 0], [-0.6, 0]], "hinge": [-0.6, 0],
              "swingInto": "out", "rooms": ["in", "out"]}
-    where = {**place(), "openings": [*place()["openings"], other]}
-    plan = {**planned((-1.0, -0.4), (1.5, 0.3))["plan_for"](None, None, None, None), "doors": {"front": "ajar", "side": "ajar"}}
-    doors = [{"door": DOOR, "start": {"agreed": False}, "design": {"openingId": "front"}}]
-    assert MINA in v2._past_the_leaf(where, plan, doors)[DOOR]
+    where, both = {**place(), "openings": [*place()["openings"], other]}, {"front": "ajar", "side": "ajar"}
+    shut = {"front": "ajar", "side": "closed"}
+    line = ((-1.45, -0.5), (-1.45, 1.0))  # straight through the side door
+    assert MINA in clear(*line, where, doors=both) and MINA not in clear(*line, where, doors=shut)
 
 
-def test_doors_staged_in_two_states_are_both_named_against_the_words():
-    far_side = [{"door": "a", "zones": ["studio"]}]
-    zones, states = {"studio": {}, "hall": {}}, {"a": "open", "b": "ajar"}
-    door, unresolved = v2._by_every_source(("a", None), MINA, "studio", "hall", far_side, zones, states,
-                                           {"doors": {"a": "closed", "b": "closed"}})
-    assert door is None and unresolved["sources"] == {"staging": "ajar/open", "direction": "closed"}
+@pytest.mark.parametrize("more", [
+    {"camera": {"x": 0.02}}, {"camera": None}, {"placed": {MINA: {"x": 0.02, "y": None}}}, {"placed": {MINA: None}},
+    {"placed": None}, {"doors": {"front": "closed"}}, {"doors": {}}, {"doors": None}, {"ok": False}])
+def test_a_plan_that_cannot_say_confirms_nobody_and_breaks_nothing(more):
+    assert MINA not in clear(*AT_BOTH, **more)
+    record = build(scene(HALF, IN_THE_HALL, door="ajar"), **planned(*AT_BOTH, **more))
+    assert seen(record)[MINA] == (v2.UNRESOLVED, "door_opening_angle_uncertain")
+
+
+def test_which_widths_are_a_difference():
+    def widths(state, *said, kind=()):
+        door = ajar(start={"state": state, "width": {"staging": state}})
+        return v2._widths([door], [words.SaidDoor("open", w, frozenset(kind)) for w in said], None, None).get(DOOR)
+
+    assert widths("ajar", "narrow") is widths("open", "wide") is widths("closed", "half") is widths("open", None) is None
+    assert widths("open") is None and widths("open", "half", kind={"bath"}) is None
+    assert widths("open", "half") == {"staging": "open", "direction": "half", "seen": set()}
+    assert widths("open", "narrow")["direction"] == "narrow" and widths("ajar", "wide")["direction"] == "wide"
+    assert widths("ajar", "narrow", "half")["direction"] == "half/narrow"
+    assert v2._widths([{"door": DOOR, "end": {"state": "ajar"}}], SAID_HALF, None, None) == {}  # not there at the start
+
+
+@pytest.mark.parametrize("entry", ["반쯤 열린 문 너머에 미나가 있다.", "살짝 열린 문 너머에 미나가 있다.",
+                                   "Mina is seen past the slightly ajar door."])
+def test_a_door_staging_has_wide_and_the_words_do_not_is_unresolved(entry):
+    record = build(scene(entry, IN_THE_HALL))
+    assert seen(record) == {MINA: (v2.UNRESOLVED, "door_opening_angle_uncertain"), JUN: NO}
+    assert why(record, MINA)["sources"]["staging"] == "open"
 
 
 def test_a_door_whose_width_decides_it_is_unresolved():
@@ -285,7 +475,6 @@ def test_without_a_plan_nobody_can_say_the_width_changes_nothing(extra):
 def test_one_width_in_every_source_is_no_question():
     record = build(scene("문틈 너머에 미나가 있고, 준호는 복도에 있다.", IN_THE_HALL, door="ajar"), **planned(*AT_ONE_WIDTH))
     assert seen(record) == {MINA: YES, JUN: NO}
-    assert v2._past_the_leaf(place(), None, [{"door": DOOR, "end": {"agreed": False}}]) == {}  # not there at the start
 
 
 # --- reading it --------------------------------------------------------------------------------------------------------
@@ -377,5 +566,5 @@ def test_the_check_names_the_unresolved_people_nobody_decided_about(capsys, tmp_
     assert owner.main(paths) == 0
     said = capsys.readouterr().out
     assert said.count("ok  #") == 20 and said.count("undecided: demo S09_SH01") == 2
-    assert owner.main(paths[:1]) == 1  # step6 is missing: its nine decisions are not kept
+    assert owner.main(paths[:1]) == 1  # step6 is missing: its ten decisions are not kept
     assert capsys.readouterr().out.count("NOT #") == 10

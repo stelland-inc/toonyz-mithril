@@ -1,6 +1,6 @@
 {
  "authority": "shadow",
- "builder": "2.3.0",
+ "builder": "2.4.0",
  "built": true,
  "complete": true,
  "conflicts": [],
@@ -978,7 +978,7 @@
  },
  "sources": {
   "aspect": null,
-  "builder": "2.3.0",
+  "builder": "2.4.0",
   "directionDigest": "d1",
   "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
   "edits": 0,
