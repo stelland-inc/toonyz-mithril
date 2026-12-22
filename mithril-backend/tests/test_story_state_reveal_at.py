@@ -27,6 +27,19 @@ def test_a_revealat_without_project_means_the_entry_s_own_episode():
     assert not story_state.revealed_by([{"projectId": "ep18", "revealAt": {"sceneId": "S1"}}], ["ep3"])
 
 
+def test_knows_from_answers_per_character_and_carries_across_episodes():
+    # fixture T04: 서하 learns in ep06 that 윤오 is 해랑, a fact that began in ep02
+    fact = {"projectId": "ep2", "knowsFrom": {"seoha": {"projectId": "ep6"}, "haerang": {"sceneId": "S1"},
+                                              "bad": "ep1"}}
+    upto = lambda n: [f"ep{i}" for i in range(1, n + 1)]  # noqa: E731
+    assert not story_state.knows(fact, "seoha", upto(5))
+    assert story_state.knows(fact, "seoha", upto(6)) and story_state.knows(fact, "seoha", upto(8))
+    assert story_state.knows(fact, "haerang", upto(2))  # no projectId: the entry's own episode
+    assert not story_state.knows(fact, "dogyeong", upto(8)) and not story_state.knows(fact, "bad", upto(8))
+    assert not story_state.knows(OLD, "seoha", upto(8))
+    assert story_state.normalize({**OLD, **fact})["knowsFrom"] == fact["knowsFrom"]
+
+
 # --- the two ledger readers every arm goes through ---------------------------------------------------------------
 
 import asyncio  # noqa: E402
