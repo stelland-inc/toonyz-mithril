@@ -228,9 +228,11 @@ class Doorways:
         text = rc3_handoff_carry.described(self.zones, zone)
         if text is None:
             return False
+        kind = words.kind_of(text)
         if where not in (words.OUTSIDE, words.INSIDE):
-            return where in words.rooms(words.itself(text))
-        outside = rc3_handoff_carry.places_outside(text) or rc3_handoff_carry.hints_outside(words.itself(text))
+            return where == kind
+        outside = rc3_handoff_carry.places_outside(text) or kind in (words.OUTSIDE, "balcony") or (
+            kind is None and rc3_handoff_carry.hints_outside(text))
         return outside if where == words.OUTSIDE else not outside
 
     def _disputed(self) -> dict[str, tuple[Way, str, set[str]]]:

@@ -220,7 +220,8 @@ def test_a_door_inside_the_flat_is_answered_by_the_zones_on_its_two_sides():
     record = build(bedroom(stand=LIVING))
     assert seen(record) == {MINA: YES, JUN: NO}
     assert record["shots"]["SH1"]["state"]["visibility"][MINA]["throughOpening"] == "bedroom door"
-    assert seen(build(bedroom(stand=BED))) == {MINA: NO, JUN: YES}
+    assert seen(build(bedroom("방문이 열려 있다. 미나는 침실에, 준호는 거실에 있다.", stand=BED))) == {MINA: NO, JUN: YES}
+    assert seen(build(bedroom(stand=BED)))[MINA] == POSITION  # beyond the door, and in the camera's own room
     assert seen(build(bedroom("준호가 미나를 부른다.", stand=LIVING))) == {MINA: YES, JUN: NO}  # across it: asked without a word
     assert seen(build(bedroom("닫힌 방문 앞에 준호가 있다.", "closed", stand=LIVING))) == {MINA: NO, JUN: NO}
 
@@ -559,12 +560,35 @@ def test_what_is_said_of_one_person_is_not_the_other_s(entry):
     assert seen(build(scene(entry, stand=HALL))) == {MINA: YES, JUN: NO}
 
 
-@pytest.mark.parametrize("described,is_it", [
-    ("Living room next to the bedroom", "Living room"), ("Tiled entryway by the door to the corridor", "Tiled entryway"),
-    ("Just inside the bedroom", "the bedroom"), ("Outside the bedroom", ""), ("Small balcony", "Small balcony"),
-    ("거실 옆 침실", "침실"), ("복도로 통하는 문 옆 현관", "현관"), ("침실, 거실 옆", "침실"), ("현관문 앞", "현관문 앞"), ("아파트 복도.", "아파트 복도")])
-def test_a_zone_is_what_its_description_says_it_is_not_what_is_beside_it(described, is_it):
-    assert words.itself(described) == is_it
+@pytest.mark.parametrize("described,kind", [
+    ("Living room next to the bedroom", "living room"), ("Living room that opens onto the bedroom", "living room"),
+    ("Tiled entryway by the door to the corridor", "inside"), ("Just inside the bedroom", "bedroom"), ("Hospital room corridor", "outside"),
+    ("School hallway outside the classroom", "outside"), ("Small balcony", "balcony"), ("Just outside the shop", None),
+    ("Outside the meeting room", None), ("Area outside the hospital room", None), ("Stage", None),
+    ("거실 옆 침실", "bedroom"), ("침실 밖 거실", "living room"), ("복도로 통하는 문 옆 현관", "inside"), ("침실, 거실 옆", "bedroom"),
+    ("병실 복도", "outside"), ("거실과 침실 사이 복도", "outside"), ("아파트 복도.", "outside"), ("현관문 앞", None), ("침실 문 앞", None),
+    ("가게 밖", None)])
+def test_a_zone_is_what_its_description_says_it_is_not_what_is_beside_it(described, kind):
+    assert words.kind_of(described) == kind
+
+
+@pytest.mark.parametrize("name,entry", [("Just outside the shop", "Jun is standing in the shop. Mina waits."),
+                                        ("Outside the meeting room", "Jun is standing in the meeting room. Mina waits."),
+                                        ("병실 복도", "준호가 병실에 서 있다. 미나는 말이 없다.")])
+def test_a_zone_outside_a_room_is_not_that_room(name, entry):
+    assert seen(build(scene(entry, stand=ENTRY, zones={HALL: name})))[JUN] == POSITION
+
+
+@pytest.mark.parametrize("entry", ["준호가 열린 현관문 너머에서 이쪽을 바라본다. 미나는 말이 없다.",
+                                   "Jun is watching from beyond the open front door. Mina is silent."])
+def test_the_one_who_looks_from_beyond_the_door_is_beyond_it(entry):
+    assert seen(build(scene(entry, jun=ENTRY, stand=ENTRY))) == {MINA: NO, JUN: POSITION}
+
+
+@pytest.mark.parametrize("entry", ["미나는 현관에 있고, 열린 현관문 너머에 준호가 서 있다.",
+                                   "Mina ties her shoes while Jun can be seen through the open front door."])
+def test_somebody_only_named_with_it_is_not_the_one_who_looks(entry):
+    assert seen(build(scene(entry, mina=HALL, jun=ENTRY, stand=ENTRY)))[JUN] == POSITION
 
 
 @pytest.mark.parametrize("name", ["Living room", "Living room next to the bedroom", "침실 옆 거실"])
