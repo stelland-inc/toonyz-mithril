@@ -38,8 +38,8 @@ def _write(out: Path, label: str, record: dict[str, Any] | None, result: dict[st
     (out / f"{label}.compare.json").write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str))
     summary = {
         "label": label, **extra,
-        "schema": (record or {}).get("schema"), "complete": (record or {}).get("complete"),
-        "counts": (record or {}).get("counts"), "unbuilt": (record or {}).get("unbuilt"), "limits": (record or {}).get("limits"),
+        "schema": (record or {}).get("schema"), "built": (record or {}).get("built"), "complete": (record or {}).get("complete"),
+        "counts": (record or {}).get("counts"), "visibility": (record or {}).get("visibility"), "unbuilt": (record or {}).get("unbuilt"), "limits": (record or {}).get("limits"),
         "compare": None if result is None else {"counts": result["counts"], "byClass": result["byClass"],
                                                 "unexplained": len(result["unexplained"])},
     }

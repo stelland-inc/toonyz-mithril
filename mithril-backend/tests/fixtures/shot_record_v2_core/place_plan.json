@@ -1,7 +1,8 @@
 {
  "authority": "shadow",
- "builder": "2.2.0",
- "complete": true,
+ "builder": "2.4.0",
+ "built": true,
+ "complete": false,
  "conflicts": [
   {
    "class": "TRUE_CONFLICT",
@@ -20,6 +21,24 @@
     "direction": "half",
     "staging": "narrow"
    }
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "doors": [],
+   "kind": "through_opening",
+   "note": "whether they are seen through the doorway is open: neither yes nor no",
+   "reason": "far_side_not_recorded",
+   "shotId": "SH1",
+   "who": "C_MINA"
+  },
+  {
+   "class": "UNRESOLVED_REQUIRES_HUMAN",
+   "doors": [],
+   "kind": "through_opening",
+   "note": "whether they are seen through the doorway is open: neither yes nor no",
+   "reason": "far_side_not_recorded",
+   "shotId": "SH1",
+   "who": "C_JUN"
   },
   {
    "class": "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE",
@@ -44,13 +63,14 @@
   "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE": 1,
   "TEMPORAL_MISMATCH": 0,
   "TRUE_CONFLICT": 1,
-  "UNRESOLVED_REQUIRES_HUMAN": 1,
+  "UNRESOLVED_REQUIRES_HUMAN": 3,
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "b0d9488cfc0ac0adeaa7fb807b4ff5070835c3dc4c295064989bff4f0540abb0",
+ "digest": "5b2aa1072e6dae678f4b2cd26a007ca54b0c761b7a643e15484a1aa068befa0e",
  "limits": [
-  "no_storyboard"
+  "no_storyboard",
+  "unresolved_visibility"
  ],
  "order": [
   "SH1",
@@ -103,6 +123,24 @@
       "direction": "half",
       "staging": "narrow"
      }
+    },
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "doors": [],
+     "kind": "through_opening",
+     "note": "whether they are seen through the doorway is open: neither yes nor no",
+     "reason": "far_side_not_recorded",
+     "shotId": "SH1",
+     "who": "C_MINA"
+    },
+    {
+     "class": "UNRESOLVED_REQUIRES_HUMAN",
+     "doors": [],
+     "kind": "through_opening",
+     "note": "whether they are seen through the doorway is open: neither yes nor no",
+     "reason": "far_side_not_recorded",
+     "shotId": "SH1",
+     "who": "C_JUN"
     },
     {
      "class": "SERVER_OVERRIDE_OR_DERIVED_DIFFERENCE",
@@ -594,7 +632,11 @@
       "frame": "in_frame",
       "name": "준호",
       "throughOpening": null,
-      "throughOpeningUnresolved": null
+      "throughOpeningStatus": "unresolved",
+      "throughOpeningUnresolved": {
+       "doors": [],
+       "reason": "far_side_not_recorded"
+      }
      },
      "C_MINA": {
       "face": {
@@ -606,7 +648,11 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
-      "throughOpeningUnresolved": null
+      "throughOpeningStatus": "unresolved",
+      "throughOpeningUnresolved": {
+       "doors": [],
+       "reason": "far_side_not_recorded"
+      }
      }
     }
    }
@@ -1102,6 +1148,7 @@
       "frame": "in_frame",
       "name": "준호",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      },
      "C_MINA": {
@@ -1114,6 +1161,7 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      }
     }
@@ -1122,7 +1170,7 @@
  },
  "sources": {
   "aspect": null,
-  "builder": "2.2.0",
+  "builder": "2.4.0",
   "directionDigest": "d1",
   "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
   "edits": 0,
@@ -1162,5 +1210,11 @@
   "storyboardId": null,
   "v2Readers": false
  },
- "unbuilt": []
+ "unbuilt": [],
+ "visibility": {
+  "not_asked": 2,
+  "not_through": 0,
+  "through": 0,
+  "unresolved": 2
+ }
 }

@@ -140,7 +140,7 @@ def test_the_door_line_is_read_from_the_request_s_own_line_only():
     assert cmp.door_line("Hall Door is open.", "Hall Door") == "open"
     assert cmp.door_line("“반쯤 열린 문”", "Hall Door") is None
     assert cmp.words_half("- The clip opens on: “반쯤 열린 문 앞에 선다”") and not cmp.words_half("half open, not quoted")
-    assert not cmp.words_half("- The clip opens on: “반쯤 닫혀 멈춘 좁은 문틈 너머”")  # half shut: the workers' reader says no
+    assert not cmp.words_half("- The clip opens on: “반쯤 닫힌 창고 문 사이로”")  # half shut: the workers' reader says no
     assert not cmp.words_half("- Just before: “반쯤 열린 문”\n- The clip opens on: “문이 닫혀 있다”")  # another clip's words
 
 

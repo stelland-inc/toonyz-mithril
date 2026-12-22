@@ -189,6 +189,26 @@ def test_a_current_record_is_not_planned_again(monkeypatch):
                                settings=settings()))["reason"] == "storyboard_edit"
 
 
+def test_a_built_record_with_something_unresolved_is_not_planned_again(monkeypatch):
+    """``complete`` is false while a doorway answer is open; planning the same inputs again would not settle it. A record
+    with a shot missing (``built`` false) is still tried again."""
+    store = Store(two(), board())
+    run(service.refresh(store, "p", "r", "d", reason="storyboard", storyboard_id="B1", settings=settings()))
+    builds = []
+
+    async def counted(inputs):
+        builds.append(1)
+        return service.core.build(inputs)
+
+    monkeypatch.setattr(service, "_build", counted)
+    store.saved["B1"] = {**store.saved["B1"], "built": True, "complete": False}
+    assert run(service.refresh(store, "p", "r", "d", reason="approval", storyboard_id="B1", settings=settings()))["complete"] is False
+    assert builds == []
+    store.saved["B1"] = {**store.saved["B1"], "built": False}
+    run(service.refresh(store, "p", "r", "d", reason="approval", storyboard_id="B1", settings=settings()))
+    assert builds == [1]
+
+
 def test_building_never_registers_the_v2_readers(monkeypatch):
     monkeypatch.setattr(sg, "_V2_READERS", {})  # a process started with rc3_state_v2_readers_enabled off
     core.build(core.Inputs(direction=two(), readers=core.Readers.of(settings())))

@@ -1,6 +1,7 @@
 {
  "authority": "shadow",
- "builder": "2.2.0",
+ "builder": "2.4.0",
+ "built": true,
  "complete": true,
  "conflicts": [],
  "counts": {
@@ -15,7 +16,7 @@
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "3e9ec2f989683346d4be791f23cc9f9a6a910d165994542a93158d25a5cfcb11",
+ "digest": "56e2f390dddec41815653d9ef9de7ea551d08407fb4b885c918e5f24265d61b5",
  "limits": [
   "no_storyboard"
  ],
@@ -489,6 +490,7 @@
       "frame": "in_frame",
       "name": "준호",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      },
      "C_MINA": {
@@ -501,6 +503,7 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      }
     }
@@ -953,6 +956,7 @@
       "frame": "in_frame",
       "name": "준호",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      },
      "C_MINA": {
@@ -965,6 +969,7 @@
       "frame": "in_frame",
       "name": "미나",
       "throughOpening": null,
+      "throughOpeningStatus": "not_asked",
       "throughOpeningUnresolved": null
      }
     }
@@ -973,7 +978,7 @@
  },
  "sources": {
   "aspect": null,
-  "builder": "2.2.0",
+  "builder": "2.4.0",
   "directionDigest": "d1",
   "document": "00e9332c11e35763b20a3bd3752db6be8ac3ffa6a366079ecfc0cc083b720b13",
   "edits": 0,
@@ -1006,5 +1011,11 @@
   "storyboardId": null,
   "v2Readers": false
  },
- "unbuilt": []
+ "unbuilt": [],
+ "visibility": {
+  "not_asked": 4,
+  "not_through": 0,
+  "through": 0,
+  "unresolved": 0
+ }
 }
