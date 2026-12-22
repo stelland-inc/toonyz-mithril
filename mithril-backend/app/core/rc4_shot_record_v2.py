@@ -58,7 +58,7 @@ from app.core import rc3_step45_consistency as consistency
 from app.core import rc3_world_model as wm
 
 SCHEMA = "rc4.shot_record.v2"
-BUILDER = "2.4.0"
+BUILDER = "2.4.1"
 AUTHORITY = "shadow"  # never an approved or final record: nothing may act on it
 
 # where a value came from
@@ -627,16 +627,20 @@ def _people_rows(start: dict[str, Any], perf: dict[str, dict[str, Any]], followe
 
 def _walked(doc: dict[str, Any], shot_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None,
                                                              dict[str, Any], dict[str, Any]]:
-    """The walker's state at the start and at the end of the shot (``walk``: ``states[i]`` starts shot i; for a stamped
-    graph the same first frame the carry reads, ``walk_v2``), and the scene's zones and openings by ID."""
+    """The walker's state at the start and at the end of the shot, and the scene's zones and openings by ID. ``walk``:
+    ``states[i]`` starts shot i; for a stamped graph the same first frame the carry reads, ``walk_v2``. Only the
+    shots up to this one are walked, as ``rc3_state_v2._shot_end_state`` does: with the next shot walked too, ``states[i + 1]``
+    is that shot's first frame, after what changes at the cut."""
     graph = sg._current_graph_with(doc, shot_id)
-    ids = [str(s.get("shot_id")) for s in sg._scene(graph).get("shots") or []]
+    scene = sg._scene(graph)
+    shots = scene.get("shots") or []
+    ids = [str(s.get("shot_id")) for s in shots]
     if shot_id not in ids:
         return None, None, {}, {}
-    states, _ = sg.walk(graph)
     i = ids.index(shot_id)
+    states, _ = sg.walk({**(graph or {}), "scene": {**scene, "shots": shots[:i + 1]}})
     return ((states[i] if i < len(states) else None), (states[i + 1] if i + 1 < len(states) else None),
-            sg._zones(sg._scene(graph)), sg._openings(sg._scene(graph)))
+            sg._zones(scene), sg._openings(scene))
 
 
 def _changes(began: dict[str, Any] | None, ended: dict[str, Any] | None) -> list[dict[str, Any]]:

@@ -920,7 +920,7 @@ def test_a_check_s_items_are_read_in_each_shape_they_come_in():
 
 def test_the_stored_vocabulary_is_fixed():
     """What is stored is read later by other code and by people: its words never drift."""
-    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.4.0", "shadow")
+    assert (v2.SCHEMA, v2.BUILDER, v2.AUTHORITY) == ("rc4.shot_record.v2", "2.4.1", "shadow")
     assert (v2.DIRECTION, v2.STAGING, v2.STEP3, v2.PLACE_PLAN, v2.WALKER, v2.SERVER, v2.PERSON, v2.RESULT, v2.SCRIPT) == (
         "direction", "staging", "step3", "place_plan", "walker", "server", "person", "result", "script")
     assert v2.CLASSES == ("TRUE_CONFLICT", "COMPLEMENTARY_INFORMATION", "PARSER_OR_INTERPRETATION_ERROR", "TEMPORAL_MISMATCH",

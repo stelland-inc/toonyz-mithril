@@ -13,8 +13,8 @@ import pytest
 from app.core import rc3_scene_graph as sg
 from app.core import rc3_state_v2, rc4_frame_words, rc4_shot_record
 from app.core import rc4_shot_record_v2 as v2
-from tests.rc4_e1_support import ev
-from tests.test_rc4_shot_record import JUN, MINA, SAID, document, told
+from tests.rc4_e1_support import ev, graph, scene_input, shot
+from tests.test_rc4_shot_record import BOTH, JUN, MINA, SAID, document, named, told
 
 ALL = v2.Readers(agree=True, place_plan=True, first_frame=True, request_fixes=False, story_in_clips=True, shot_spec=True,
                  handoff=True, consistency=True, performance=True, hidden_face_rules=True)
@@ -151,6 +151,54 @@ def test_what_the_walk_changes_during_the_shot_is_its_end():
     assert state["space"]["doors"][0]["start"]["state"] == "closed" and state["end"]["doors"][0]["state"] == "open"
     assert {"who": "obj_door", "what": "door", "from": "closed", "to": "open"} in state["during"]["changes"]
     assert shot_of(build(doc), "SH2")["state"]["space"]["doors"][0]["start"]["state"] == "open"  # inherited start
+
+
+def between_shots(second_events, first_events=(), kind="time_skip"):
+    """Two shots of one scene, the second opening with what happens at the cut before it."""
+    doc = document([told("SH1", entry="미나가 서 있다."), told("SH2", entry="미나가 서 있다.")])
+    staged = [shot("SH1", list(first_events), in_frame=BOTH),
+              shot("SH2", list(second_events), in_frame=BOTH, kind=kind, camera={"size": "WS", "angle": "low", "toward": MINA})]
+    g = graph("S1", [named(MINA, "z_bed", "Mina"), named(JUN, "ext_z_door", "Jun")], staged,
+              openings=[{"opening_id": "obj_door", "state": "closed"}])
+    walked = rc3_state_v2.evaluate_episode([scene_input(g, "S1", release="all", with_beats=False)])
+    return {**doc, "sceneGraphs": {"S1": rc3_state_v2.scene_record(g, walked["scenes"][0])}}
+
+
+def moved_at_the_cut():
+    return ev("reblock", None, reason="time_passes", characters=[
+        {"entity_id": MINA, "zone": "z_door", "posture": "standing", "facing": "obj_door"}])
+
+
+def test_what_the_next_cut_moves_is_not_the_end_of_the_shot():
+    # A woman gets up; the next shot, after a time skip, finds her at the door. Getting up is all the first shot does.
+    record = build(between_shots([moved_at_the_cut()], [ev("sit", MINA)]))
+    first, second = shot_of(record)["state"], shot_of(record, "SH2")["state"]
+    assert first["end"]["people"][MINA]["zone"] == "z_bed" and first["end"]["people"][MINA]["posture"] == "sitting"
+    assert [(c["who"], c["what"], c["to"]) for c in first["during"]["changes"]] == [(MINA, "posture", "sitting")]
+    assert second["end"]["people"][MINA]["zone"] == "z_door" and second["during"]["changes"] == []
+
+
+def test_a_shot_where_nothing_happens_changes_nothing_whatever_the_next_cut_does():
+    first = shot_of(build(between_shots([moved_at_the_cut()])))["state"]
+    assert first["during"]["changes"] == [] and first["end"]["people"][MINA]["zone"] == "z_bed"
+
+
+def test_a_door_open_at_the_next_cut_is_not_opened_by_the_shot_before():
+    # rc4_shot_agreement marks a door the words already have open in the first picture ("at_cut", never stored)
+    doc = between_shots([ev("open", MINA, target="obj_door", to="open", at_cut=True)])
+    first, second = shot_of(build(doc))["state"], shot_of(build(doc), "SH2")["state"]
+    assert first["during"]["changes"] == [] and first["end"]["doors"][0]["state"] == "closed"
+    assert second["space"]["doors"][0]["start"]["state"] == "open" and second["during"]["changes"] == []
+
+
+def test_the_end_of_every_shot_is_the_engines_own_end_of_shot():
+    doc = between_shots([moved_at_the_cut(), ev("open", MINA, target="obj_door", to="open")], [ev("sit", MINA)])
+    scene_graph = sg._current_graph_with(doc, "SH1")
+    for i, shot_id in enumerate(("SH1", "SH2")):
+        end = rc3_state_v2._shot_end_state(scene_graph, i)
+        said = shot_of(build(doc), shot_id)["state"]["end"]["people"]
+        assert {w: (c["zone"], c["posture"], c["present"]) for w, c in said.items()} == {
+            w: (c["zone"], c["posture"], c["present"]) for w, c in end["characters"].items()}
 
 
 # --- 5. door width and hinge -------------------------------------------------------------------------------------------
