@@ -236,6 +236,7 @@ def analyze(request: dict[str, Any], *, model: str = MODEL) -> dict[str, Any]:
            "fallbacks": fallbacks}
     if status == "STOPPED":
         log["stopped_by"] = stopped_by
+        log["fallbacks"].append(f"stopped by {stopped_by}: no candidates, the pipeline goes on as if the analyzer were off")
     candidates: list[dict[str, Any]] = []
     if status == "OK":
         try:
