@@ -212,22 +212,26 @@ class Doorways:
                 continue
             others = [z for z in self.zones if z != zone]
             there = [z for z in others if self._is(z, where, who)]
-            staged = rc3_handoff_carry.described(self.zones, zone) or ""
-            if there or where in (words.OUTSIDE, words.INSIDE, words.BEYOND):
+            if there or where in (words.OUTSIDE, words.INSIDE, words.BEYOND, words.BEYOND_FROM):
                 out.append((where, there))
-            elif words.rooms(staged):  # staging has them in another room, and has no such room: it may be on any side
-                out.append((where, others))
+                continue
+            # staging has no such room: it may be any other zone inside, or no zone at all
+            inside = [z for z in others if not self._is(z, words.OUTSIDE, who)]
+            if inside or self._is(zone, words.OUTSIDE, who):
+                out.append((where, inside))
         return out
 
     def _is(self, zone: str, where: str, who: str) -> bool:
-        if where == words.BEYOND:  # seen from the camera, or from somebody else in the picture
-            others = [z for w, z in self.people.items() if w != who]
-            return self.camera not in self.zones or any(z != zone for z in [self.camera, *others])
+        if where in (words.BEYOND, words.BEYOND_FROM):  # seen from the camera, or from somebody else in the picture
+            seen_from = [self.camera, *(z for w, z in self.people.items() if w != who and where == words.BEYOND_FROM)]
+            return self.camera not in self.zones or any(z != zone for z in seen_from)
         text = rc3_handoff_carry.described(self.zones, zone)
         if text is None:
             return False
-        outside = rc3_handoff_carry.places_outside(text) or rc3_handoff_carry.hints_outside(text)
-        return outside if where == words.OUTSIDE else not outside if where == words.INSIDE else where in words.rooms(text)
+        if where not in (words.OUTSIDE, words.INSIDE):
+            return where in words.rooms(words.itself(text))
+        outside = rc3_handoff_carry.places_outside(text) or rc3_handoff_carry.hints_outside(words.itself(text))
+        return outside if where == words.OUTSIDE else not outside
 
     def _disputed(self) -> dict[str, tuple[Way, str, set[str]]]:
         """The doors that one of the sources has open and the other closed."""
