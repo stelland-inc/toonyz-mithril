@@ -18,6 +18,7 @@ from tests.test_rc4_shot_record import BOTH, JUN, MINA, named, told
 from tests.test_rc4_shot_record_v2_visibility import (  # noqa: F401  (readers: autouse)
     ALL,
     AS_STAGED,
+    PEOPLE,
     build,
     readers,
     seen,
@@ -95,6 +96,13 @@ def test_an_opening_without_a_name_is_a_door_by_the_words_of_its_id():
     ("The door is cracked.", [("open", "narrow", set())]), ("The door cracks open.", [("open", "narrow", set()), ("open", None, set())]),
     ("준호는 욕실에 문이 열린 것을 본다.", [("open", None, set())]), ("닫히지않은 문 앞에 준호가 있다.", [("open", None, set())]),
     ("Mina opens the entrance.", [("open", None, {"front"})]), ("Mina opens the bathroom door.", [("open", None, {"bath"})]),
+    ("Mina passes the door, her bag open.", [("unclear", None, set())]),
+    ("The front door faces the bathroom door he left open.", [("unclear", None, set())]),
+    ("The front door faces the front door he left open.", [("open", None, {"front"})]),
+    ("Mina swings around as the door opens.", [("open", None, set())]), ("준호가 밀치자 문이 열린다.", [("open", None, set())]),
+    ("Mina opens wide the door.", [("open", "wide", set())]), ("With the curtain on the door, closed", [("unclear", None, set())]),
+    ("Mina opens a letter by the front door.", []), ("Mina opens her arms wide.", []), ("문이 닫혀 가고 있다.", [("open", None, set())]),
+    ("문이 열리려 든다.", [("closed", None, set())]), ("커튼이 문 옆에서 열려 있다.", []), ("가방이 문 앞에 열려 있다.", []),
     ("Mina opens the parcel. The door is closed.", [("closed", None, set())]),
     ("Mina holds the door to the bathroom open.", [("open", None, {"bath"})]),
     ("The curtain beside the door is closed.", [("unclear", None, set())]),
@@ -107,3 +115,84 @@ def test_an_opening_without_a_name_is_a_door_by_the_words_of_its_id():
     ("문이 닫힌 상태다. 준호가 웃는다.", [("closed", None, set())])])
 def test_which_door_a_word_for_opening_belongs_to(entry, doors):
     assert [(d.state, d.width, set(d.kinds)) for d in words.said_doors(entry)] == doors
+
+
+
+def test_a_wardrobe_s_door_is_meant_only_where_the_scene_has_one():
+    said = words.said_doors("미나가 옷장 문을 연다.")
+    assert words.between_rooms(said, ["front door"]) == [] and words.between_rooms(said, ["wardrobe door"]) == said
+
+# --- who the words put where ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("entry,put", [
+    ("미나가 복도 쪽으로 걷는다.", []),
+    ("복도의 준호가 웃는다.", [({JUN}, words.OUTSIDE)]),
+    ("복도에 선 준호를 미나가 본다.", [({JUN}, words.OUTSIDE)]),
+    ("복도 준호가 손을 든다.", [({JUN}, words.OUTSIDE)]),
+    ("복도에 있는 낡은 긴 나무 의자 앞의 준호", [({JUN}, words.OUTSIDE)]),
+    ("미나를 보며 복도에 선 준호", [({JUN}, words.OUTSIDE)]),
+    ("가게 안, 준호가 앉아 있다.", [({JUN}, words.INSIDE)]),
+    ("복도 한가운데 준호가 서 있다.", [({JUN}, words.OUTSIDE)]),
+    ("복도 쪽 창문을 미나가 본다.", []),
+    ("복도 창문을 미나가 닫는다.", []),
+    ("복도의 창문을 미나가 닫는다.", []),
+    ("미나가 웃고, 복도에 준호가 서 있다.", [({JUN}, words.OUTSIDE)]),
+    ("미나는 복도에, 준호는 거실에 있다.", [({MINA}, words.OUTSIDE), ({JUN}, "living room")]),
+    ("미나는 침실에 있고 준호는 복도에 있다.", [({MINA}, "bedroom"), ({JUN}, words.OUTSIDE)]),
+    ("침실에서 바라본 모습. 미나가 웃는다.", []),
+    ("미나와 준호가 복도에 서 있다.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("미나는 웃고, 준호가 복도에 서 있다.", [({JUN}, words.OUTSIDE)]),
+    ("미나가 준호에게 복도에서 소리친다.", [({MINA}, words.OUTSIDE)]),
+    ("남자가 복도에 서 있다.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("미나가 본다. 그는 복도에 서 있다.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("복도에 서 있다.", []),
+    ("복도에서 미나가 준호를 본다.", [({MINA}, words.OUTSIDE)]),
+    ("복도. 미나와 준호가 마주 본다.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("침실, 밤. 미나와 준호가 마주 본다.", [({MINA, JUN}, "bedroom")]),
+    ("The hallway, night. Mina and Jun talk.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("복도. 준호가 거실에 서 있다.", [({MINA, JUN}, words.OUTSIDE), ({JUN}, "living room")]),
+    ("미나는 준호를 본다. 복도에 불이 켜져 있다.", []),
+    ("Mina looks at Jun, who stands in the hallway.", [({JUN}, words.OUTSIDE)]),
+    ("Mina, standing in the hallway, watches Jun.", [({MINA}, words.OUTSIDE)]),
+    ("From the living room, Mina sees Jun.", [({MINA}, "living room")]),
+    ("The camera waits in the hallway. Mina smiles.", []),
+    ("Seen from the hallway, Mina smiles.", []),
+    ("Mina is not in the hallway.", []),
+    ("Mina never waits in the hallway.", []),
+    ("Jun waits in the corridor and Mina stands in the entryway.", [({JUN}, words.OUTSIDE), ({MINA}, words.INSIDE)]),
+    ("Mina and Jun stand in the hallway.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("Mina smiles while Jun waits in the hallway.", [({JUN}, words.OUTSIDE)]),
+    ("Mina smiles as he waits in the hallway.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("A man stands in the hallway.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("Mina smiles. Rain falls in the street.", []),
+    ("Mina, who has met Jun, waits in the hallway.", [({MINA}, words.OUTSIDE)]),
+    ("Mina looks at Jun. She stands in the hallway.", [({MINA, JUN}, words.OUTSIDE)]),
+    ("Mina comes from the hallway.", [({MINA}, words.OUTSIDE)]),
+    ("열린 문 너머로 준호가 보인다. 미나가 웃는다.", [({JUN}, words.BEYOND)]),
+    ("미나가 열린 문 너머로 준호를 본다.", [({JUN}, words.BEYOND_FROM)]),
+    ("미나가 열린 문 너머를 들여다본다.", []),
+    ("준호가 문 너머에서 미나를 부른다.", [({JUN}, words.BEYOND)]),
+    ("문 너머에 서서 미나를 부르는 준호.", [({JUN}, words.BEYOND)]),
+    ("문 너머에 서서 미나를 부른다.", []),
+    ("누군가 문 너머에 서 있다.", [({MINA, JUN}, words.BEYOND)]),
+    ("문 너머로 빛이 든다.", []),
+    ("Jun waits beyond the door. Mina smiles.", [({JUN}, words.BEYOND)]),
+    ("Mina looks through the door.", [({JUN}, words.BEYOND)]),
+    ("Mina looks through the door at Jun.", [({JUN}, words.BEYOND_FROM)]),
+    ("From beyond the door, Jun calls Mina.", [({JUN}, words.BEYOND)]),
+    ("Jun calls Mina from beyond the door.", [({JUN}, words.BEYOND)]),
+    ("Somebody waits beyond the door.", [({MINA, JUN}, words.BEYOND)]),
+    ("Light falls through the door.", []),
+    ("Through the open door, Jun waves at Mina.", [({JUN}, words.BEYOND)]),
+    ("Mina waves. Beyond the door, Jun waits.", [({JUN}, words.BEYOND)]),
+    ("준호는 회의실에서, 미나는 사무실에서 일한다.", [({JUN}, "meeting room"), ({MINA}, "office")])])
+def test_whom_the_words_put_where(entry, put):
+    """The one the clause says it of; both where the words leave it open; nobody for a thing of the place or the camera's side."""
+    assert [(set(who), where) for who, where in words.places(entry, PEOPLE)] == put
+
+
+@pytest.mark.parametrize("entry,who", [
+    ("준호가 문틀에 기대어 미나를 본다.", [{JUN}]),
+    ("A cat sleeps in the doorway.", [])])
+def test_the_one_only_looked_at_is_not_on_the_threshold(entry, who):
+    assert [set(w) for w, _kinds in words.on_the_threshold(entry, PEOPLE)] == who

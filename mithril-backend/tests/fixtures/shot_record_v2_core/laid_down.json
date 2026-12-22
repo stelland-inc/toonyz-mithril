@@ -26,7 +26,7 @@
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "027d34a65eaa70691406a4bfbaffbb75d272887185782e6f08841c3304c6a413",
+ "digest": "8169c5f048da3da7112b5a223ae4e31574d0cf6f848d00e7a64822bdd206dc49",
  "limits": [
   "no_storyboard"
  ],
@@ -162,7 +162,7 @@
      "words": {
       "audio_intent": null,
       "camera_movement": null,
-      "entry_state": "미나가 자고 있다. 베개 옆에는 랜턴이 놓여 있다.",
+      "entry_state": "미나가 쉬고 있다. 책상 위에는 랜턴이 놓여 있다.",
       "exit_state": null
      }
     },
@@ -254,7 +254,7 @@
      "unnamedLeftOut": [],
      "words": {
       "composition": "",
-      "entry_state": "미나가 자고 있다. 베개 옆에는 랜턴이 놓여 있다.",
+      "entry_state": "미나가 쉬고 있다. 책상 위에는 랜턴이 놓여 있다.",
       "focus": ""
      }
     }

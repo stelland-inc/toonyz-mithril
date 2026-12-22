@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from app.core import rc3_handoff_carry, rc3_state_v2
 from app.core import rc3_scene_graph as sg
-from app.core import rc3_state_v2
 from app.core import rc4_doorway_path as path
 from app.core import rc4_doorway_words as words
 from app.core import rc4_shot_record_v2 as v2
@@ -117,6 +117,25 @@ def test_somebody_out_of_the_frame_is_not_seen_through_the_door():
     people = record["shots"]["SH1"]["state"]["visibility"]
     assert people[MINA]["frame"] == v2.OUT and seen(record)[MINA] == NO
     assert seen(record)[JUN] == (v2.UNRESOLVED, "no_camera_zone")  # in it, with no camera side
+
+
+@pytest.mark.parametrize("door,jun", [("open", YES), ("closed", NO)])
+def test_somebody_only_partly_in_the_frame_is_in_the_picture_too(monkeypatch, door, jun):
+    real = rc3_handoff_carry.facts_for_shot
+
+    def facts(doc, shot_id, **kw):
+        out = copy.deepcopy(real(doc, shot_id, **kw))
+        start = ((out or {}).get("shotFacts") or {}).get("start_frame")
+        if start:
+            start["partly_in_frame"] = [{"ref": JUN, "shown_as": "a shoulder"}]
+            for where in ("in_frame", "not_in_frame"):
+                start[where] = [p for p in start.get(where) or [] if p["ref"] != JUN]
+        return out
+
+    monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
+    record = build(scene("미나가 웃는다.", door=door, stand=ENTRY))
+    assert record["shots"]["SH1"]["state"]["visibility"][JUN]["frame"] == v2.PARTLY
+    assert seen(record) == {MINA: NO, JUN: jun}
 
 
 # --- the words and staging disagree about the door at the start ----------------------------------------------------------

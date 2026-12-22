@@ -109,8 +109,8 @@ def test_no_group_is_assumed_when_the_words_place_people_one_by_one():
 
 
 def test_eyes_hidden_with_the_mouth_seen_is_not_a_boolean():
-    record = build(two("미디엄 샷. 준호의 등 뒤에서 쏟아지는 햇살이 가장자리를 하얗게 감싸 준호의 눈동자는 보이지 않고, "
-                       "준호의 입술이 또렷하게 보인다."))
+    record = build(two("미디엄 샷. 준호의 모자챙이 짙은 그늘을 드리워 준호의 눈동자는 보이지 않고, "
+                       "준호의 입술은 등불 빛에 잘 보인다."))
     face = shot_of(record)["state"]["visibility"][JUN]["face"]
     assert face["start"] == face["clip"] == v2.EYES_HIDDEN and "눈동자" in face["words"]
     assert shot_of(record)["state"]["visibility"][MINA]["face"]["start"] == v2.SEEN

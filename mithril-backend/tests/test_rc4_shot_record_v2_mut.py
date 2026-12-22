@@ -131,8 +131,8 @@ def scene_place_plan():
 
 
 def scene_hidden_face():
-    doc = two("미디엄 샷. 준호의 등 뒤에서 쏟아지는 햇살이 가장자리를 하얗게 감싸 준호의 눈동자는 보이지 않고, "
-              "준호의 입술이 또렷하게 보인다.", performances=PERFORMANCES)
+    doc = two("미디엄 샷. 준호의 모자챙이 짙은 그늘을 드리워 준호의 눈동자는 보이지 않고, "
+              "준호의 입술은 등불 빛에 잘 보인다.", performances=PERFORMANCES)
     return doc, {"face_hidden": frozenset({MINA})}
 
 
@@ -163,7 +163,7 @@ def scene_dialogue():
 
 def scene_faces():
     doc = document([told("SH1", entry="복도 끝으로 멀어지는 준호의 뒷모습이 보인다.", composition="투샷.", assets=("BG:L_HALL",)),
-                    told("SH2", entry="준호의 얼굴은 강한 역광에 가려진 채 미나를 바라본다.", composition="투샷.")])
+                    told("SH2", entry="준호의 얼굴은 두꺼운 목도리에 가려진 채 미나를 바라본다.", composition="투샷.")])
     return doc, {}
 
 
@@ -187,7 +187,7 @@ def scene_detail():
 
 
 def scene_laid_down():
-    return agreement.holding("미나가 자고 있다. 베개 옆에는 랜턴이 놓여 있다."), {"said_names": agreement.KO}
+    return agreement.holding("미나가 쉬고 있다. 책상 위에는 랜턴이 놓여 있다."), {"said_names": agreement.KO}
 
 
 def scene_request_fixes():
@@ -779,7 +779,7 @@ def walk_camera(monkeypatch):
     monkeypatch.setattr(rc3_handoff_carry, "facts_for_shot", facts)
 
 
-def door_shot(camera_words="복도 쪽 눈높이에 카메라를 고정한다."):
+def door_shot(camera_words="복도 쪽 낮은 위치에 카메라를 둔다."):
     return document([told("SH1", entry="문이 열려 있고 미나와 준호가 마주 서 있다.", composition="투샷.",
                           camera_movement=camera_words), told("SH2", entry="문이 열려 있다.")], door="open")
 

@@ -25,7 +25,7 @@
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "883188fc15636c5554abcd3853200810942d29f04247522f80893e61a97c435e",
+ "digest": "927dc53429359362bebf6216cb562b1f2e324f96d15ba884c9556b6541ed2969",
  "limits": [
   "no_storyboard"
  ],
@@ -564,7 +564,7 @@
      "words": {
       "audio_intent": null,
       "camera_movement": null,
-      "entry_state": "준호의 얼굴은 강한 역광에 가려진 채 미나를 바라본다.",
+      "entry_state": "준호의 얼굴은 두꺼운 목도리에 가려진 채 미나를 바라본다.",
       "exit_state": null
      }
     },
@@ -670,7 +670,7 @@
      "unnamedLeftOut": [],
      "words": {
       "composition": "투샷.",
-      "entry_state": "준호의 얼굴은 강한 역광에 가려진 채 미나를 바라본다.",
+      "entry_state": "준호의 얼굴은 두꺼운 목도리에 가려진 채 미나를 바라본다.",
       "focus": ""
      }
     }
@@ -860,7 +860,7 @@
       "face": {
        "clip": "hidden",
        "start": "hidden",
-       "words": "준호의 얼굴은 강한 역광에 가려진 채 미나를 바라본다."
+       "words": "준호의 얼굴은 두꺼운 목도리에 가려진 채 미나를 바라본다."
       },
       "fragment": null,
       "frame": "in_frame",

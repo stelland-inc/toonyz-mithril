@@ -41,7 +41,7 @@
   "shots": 2,
   "unbuilt": 0
  },
- "digest": "4dd44442006f4dced7f05cc17f841152e0dbc6fa43bd7b4c51ff2909663b9e87",
+ "digest": "9f0ef4462657d153f4e23a4a75ef1c1958aa7c9891aa40d2897b9df8a81eaa31",
  "limits": [
   "no_storyboard"
  ],
@@ -328,7 +328,7 @@
      },
      "unnamedLeftOut": [],
      "words": {
-      "composition": "미디엄 샷. 준호의 등 뒤에서 쏟아지는 햇살이 가장자리를 하얗게 감싸 준호의 눈동자는 보이지 않고, 준호의 입술이 또렷하게 보인다.",
+      "composition": "미디엄 샷. 준호의 모자챙이 짙은 그늘을 드리워 준호의 눈동자는 보이지 않고, 준호의 입술은 등불 빛에 잘 보인다.",
       "entry_state": "미나와 준호가 마주 서 있다.",
       "focus": ""
      }
@@ -530,7 +530,7 @@
       "face": {
        "clip": "eyes_hidden_mouth_seen",
        "start": "eyes_hidden_mouth_seen",
-       "words": "준호의 등 뒤에서 쏟아지는 햇살이 가장자리를 하얗게 감싸 준호의 눈동자는 보이지 않고"
+       "words": "준호의 모자챙이 짙은 그늘을 드리워 준호의 눈동자는 보이지 않고"
       },
       "fragment": null,
       "frame": "in_frame",
@@ -996,7 +996,7 @@
       "face": {
        "clip": "eyes_hidden_mouth_seen",
        "start": "eyes_hidden_mouth_seen",
-       "words": "준호의 등 뒤에서 쏟아지는 햇살이 가장자리를 하얗게 감싸 준호의 눈동자는 보이지 않고"
+       "words": "준호의 모자챙이 짙은 그늘을 드리워 준호의 눈동자는 보이지 않고"
       },
       "fragment": null,
       "frame": "in_frame",

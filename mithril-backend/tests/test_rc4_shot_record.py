@@ -339,7 +339,7 @@ def door_shot(camera_words, **extra):
 
 
 def test_a_camera_the_words_stand_on_the_other_side_is_followed_and_listed(walk_camera):
-    record = rec.build(door_shot("복도 쪽 눈높이에 카메라를 고정한다."), SAID)
+    record = rec.build(door_shot("복도 쪽 낮은 위치에 카메라를 둔다."), SAID)
     one = of(record)
     assert one["camera"]["stand"] == "ext_z_door" and one["camera"]["door_side"] == rc3_camera_side.OUT
     assert one["from"]["camera.stand"] == rec.WORDS and one["from"]["camera.door_side"] == rec.WORDS
@@ -349,13 +349,13 @@ def test_a_camera_the_words_stand_on_the_other_side_is_followed_and_listed(walk_
 
 
 def test_a_camera_the_words_stand_where_the_walk_does_is_no_difference(walk_camera):
-    record = rec.build(door_shot("현관 안쪽에서 문밖을 바라보도록 카메라를 고정한다."), SAID)
+    record = rec.build(door_shot("현관 안쪽에 카메라를 두고 문밖을 찍는다."), SAID)
     assert of(record)["camera"]["stand"] == "z_door" and of(record)["from"]["camera.stand"] == rec.WORDS
     assert [c for c in record["conflicts"] if c["kind"] == "camera_stand"] == []
 
 
 def test_the_owners_stand_wins_and_is_never_a_difference(walk_camera):
-    doc = {**door_shot("복도 쪽 눈높이에 카메라를 고정한다."), "viewpoints": {"SH1": {"stand": "z_door"}}}
+    doc = {**door_shot("복도 쪽 낮은 위치에 카메라를 둔다."), "viewpoints": {"SH1": {"stand": "z_door"}}}
     record = rec.build(doc, SAID)
     assert of(record)["camera"]["stand"] == "z_door" and of(record)["from"]["camera.stand"] == rec.OWNER
     assert [c for c in record["conflicts"] if c["kind"] == "camera_stand"] == []
@@ -384,7 +384,7 @@ def test_what_the_agreement_cannot_settle_needs_a_person():
 
 
 def test_a_face_the_words_hide_is_hidden_in_the_record():
-    doc = document([told("SH1", entry="준호의 얼굴은 강한 역광에 가려진 채 미나를 바라본다.", composition="투샷."),
+    doc = document([told("SH1", entry="준호의 얼굴은 두꺼운 목도리에 가려진 채 미나를 바라본다.", composition="투샷."),
                     told("SH2", entry="문이 닫혀 있다.")])
     one = of(rec.build(doc, SAID))
     faces = {c["who"]: c["face"] for c in one["start"]["cast"]}
@@ -584,7 +584,7 @@ def test_the_stored_vocabulary_is_fixed():
 def test_a_thing_the_words_lay_down_leaves_the_hand_and_says_so():
     from tests import test_rc4_shot_agreement as agreement
 
-    record = rec.build(agreement.holding("미나가 자고 있다. 베개 옆에는 랜턴이 놓여 있다."), agreement.KO)
+    record = rec.build(agreement.holding("미나가 쉬고 있다. 책상 위에는 랜턴이 놓여 있다."), agreement.KO)
     one = of(record)
     assert one["start"]["cast"][0]["holding"] == [] and one["start"]["objects"] == [{"item": "a brass lantern", "where": "outside the door"}]
     assert one["from"][f"start.cast.{MINA}.holding"] == rec.WORDS and one["from"]["start.objects"] == rec.WORDS
