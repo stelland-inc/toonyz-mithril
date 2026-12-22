@@ -124,6 +124,42 @@ def test_the_door_opens_the_shot_as_the_words_have_it_and_the_next_shot_goes_on_
     assert [s["openings"]["obj_door"] for s in states[:2]] == [first, "open"] and doc == before
 
 
+def going_into(kind, entry, *, first=False):
+    """A shut door that Mina opens in a shot of this kind: the second of its scene, or the first."""
+    opens = {**shot("SH2", [ev("open", MINA, target="obj_door", to="open")], in_frame=BOTH), "transition_in": {"kind": kind}}
+    before = {**shot("SH1", in_frame=BOTH), "transition_in": {"kind": "scene_change"}}
+    g = graph("S1", [named(MINA), named(JUN, "ext_z_door")], [opens] if first else [before, opens],
+              openings=[{"opening_id": "obj_door", "state": "closed"}])
+    words = [told("SH1", entry="미나가 서 있다.", composition="미나."), told("SH2", entry=entry, composition="미나.")]
+    return document(words[1:] if first else words, {"S1": g})
+
+
+def doors_through(doc, shot_id):
+    """The door at the start and at the end of a shot, as the clip's words read it."""
+    g = ag.agreed(doc, KO)["sceneGraphs"]["S1"]["graph"]
+    index = [s["shot_id"] for s in sg._scene(g)["shots"]].index(shot_id)
+    return [s["openings"]["obj_door"] for s in sg.walk(sg.up_to_shot(g, index))[0][index:]]
+
+
+@pytest.mark.parametrize("entry,at_a_cut", [
+    ("문이 활짝 열려 있고 미나가 서 있다.", "open"), ("The door stands wide open; Mina waits.", "open"),
+    ("문이 반쯤 열린 틈으로 미나가 보인다.", "ajar"), ("The door is slightly open and Mina waits.", "ajar"),
+])
+def test_no_door_opens_between_two_shots_nothing_is_cut_between(entry, at_a_cut):
+    """A continuous shot begins as the one before it ends: the door is opened in it, as staged, and a person is asked."""
+    goes_on, cut = going_into("continuous", entry), going_into("cut_in", entry)
+    assert doors_through(goes_on, "SH1") == doors_through(cut, "SH1") == ["closed", "closed"]
+    assert doors_through(goes_on, "SH2") == ["closed", "open"] and doors_through(cut, "SH2") == [at_a_cut, "open"]
+    assert ag.codes(ag.findings(goes_on, KO)) == ["AGREE:DOOR_STATE:SH2"] and ag.findings(cut, KO) == []
+    opened = [[c["what"] for c in ag.agreed(d, KO)["shotAgreement"]["SH2"]].count("door_open") for d in (goes_on, cut)]
+    assert opened == [0, 1]
+
+
+def test_the_first_shot_of_a_scene_goes_on_from_nothing():
+    doc = going_into("continuous", "문이 활짝 열려 있고 미나가 서 있다.", first=True)
+    assert doors_through(doc, "SH2") == ["open", "open"] and ag.findings(doc, KO) == []
+
+
 def test_what_cannot_be_settled_is_found_and_needs_a_reason():
     away = graph("S1", [named(MINA), named(JUN, None, present=False)], [shot("SH1", in_frame=BOTH[:1])],
                  openings=[{"opening_id": "obj_door", "state": "closed"}])
