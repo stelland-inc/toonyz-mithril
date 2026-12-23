@@ -2741,7 +2741,12 @@ reviewer who did not write it: NOT READY, READY WITH CONDITIONS, READY (no Mediu
 Since `first-v6` (after the third held-out test, 2026-12-23): a change may be nobody's in the cast. An event's `actor` is `unknown` when the
 text does not name who did it or `nobody` when no person did, for changes to a thing, a door, the place or a body only. Each is recorded
 (`DOER_NOT_TOLD`), and the thing, the door, the place it goes to and the paragraph are checked as ever; a repair may let either of them
-move a thing or a door only where a note it was asked about, or an unnamed act of the first reply, already says so. Before, the check asked for an event, an event had to have an actor, and a repair named somebody the
+move a thing or a door only where a note it was asked about, or an unnamed act of the first reply, already says so, or have a shut door
+somebody goes through found open in that shot's first picture. A thing one of them took is recorded as taken, so a note that nobody knows who has it is
+answered by that, unless the note names one person besides the one who had it (both since 2026-12-23, after the audit of the fourth held-out
+test; reviewed by somebody else, NOT READY, then READY). Known of these two: a short form or a pronoun ("her hand") is not read as a name; only who had it in their own hand counts as the one who had it, not who held the bag it was in; of a thing already taken so in the first reply, a note
+that names only the one who had it is held; any crossing of a door not open may be answered by "found open", also of a door shut on screen in an earlier
+shot, with `DOER_NOT_TOLD` as the only record; on a cut that runs on, or for a door opened in view, the honest answer is still refused. Before, the check asked for an event, an event had to have an actor, and a repair named somebody the
 text did not. A note about a posture no event brings about ("carried") is held for a person and not sent back to the model
 (`NOTE_WITHOUT_FIELD`). Who leaves goes on their feet. A door whose opening or closing is under way is ajar in that shot's first picture,
 not in a shot that runs on from the last. Independently reviewed 2026-12-23, three

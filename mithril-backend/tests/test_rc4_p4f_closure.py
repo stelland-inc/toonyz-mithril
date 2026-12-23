@@ -463,6 +463,9 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
     # Spatial ownership, stage 2 (rc3_staging_first_picture_enabled): the reply, before the engine evaluates it.
     C + "rc3_first_picture.py::settled": (ORCHESTRATION, None, "the staging reply's own added fields, no state read"),
+    C + "rc3_first_picture.py::_conditions": (ORCHESTRATION, None, "settled and as_asked: the reply's own paragraphs of an injury, no state read"),
+    C + "rc3_first_picture.py::injured_here": (ORCHESTRATION, None, "the reply's own injure events by person, no state read"),
+    C + "rc3_first_picture.py::unasked": (ORCHESTRATION, None, "the repair check's: what two replies let somebody unnamed move, no state read"),
     C + "rc3_first_picture.py::_shot": (ORCHESTRATION, None, "settled: one shot"),
     C + "rc3_first_picture.py::_events": (ORCHESTRATION, None, "settled: one shot's events"),
     C + "rc3_first_picture.py::as_asked": (ORCHESTRATION, None, "the settled reply as the schema asks for it, for a repair's request"),

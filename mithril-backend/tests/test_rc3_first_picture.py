@@ -1463,3 +1463,141 @@ def test_hands_that_touch_through_a_closing_door_still_do():
     g["scene"]["shots"][0]["contacts"] = [{"entity_id": VISITOR, "with": HOST, "how": "grips the wrist of"}]
     result = walked(lit(g))[0]
     assert result["states"][0]["contacts"] and result["states"][0]["openings"][DOOR]["position"] == "ajar" and "CONTACT_NOT_POSSIBLE" not in str(rules(result))
+
+
+# who has it, or who opened it, is not told: the audit before the fourth held-out test
+
+
+MISSING = {"entity_id": "P", "what": "missing, taken by somebody", "timing": "before", "why": "unclear", "replaces": "holder"}
+TAKEN = ev("pick_up", "unknown", target="P", **NOW)
+
+
+@pytest.mark.parametrize("what,entity,then,ok", [
+    (MISSING["what"], "P", [TAKEN], True), (MISSING["what"], None, [TAKEN], True), ("사라졌다", "P", [{**TAKEN, "actor": "nobody"}], True),
+    (f"given away by {HOST} or taken by {VISITOR}", "P", [TAKEN], True),
+    (f"in the hand of {HOST}", "P", [TAKEN], False),                                                   # it says who has it
+    (f"in the hand of {HOST}", "P", [ev("pick_up", HOST, target="P", **NOW)], True),
+    (MISSING["what"], "P", [ev("put_down", "unknown", target="P", to=BED, **NOW)], False),             # moved, and nobody has it as before
+    (MISSING["what"], "P", [ev("pick_up", HOST, target="P", **NOW), ev("put_down", HOST, target="P", **NOW)], False),
+    (MISSING["what"], "P", [], False),
+])
+@pytest.mark.asyncio
+async def test_a_repair_can_say_that_nobody_knows_who_has_a_thing(what, entity, then, ok):
+    record, _sent = await repaired(([], [{**MISSING, "what": what, "entity_id": entity}]), (then, []))
+    assert_answered(record, ok)
+
+
+@pytest.mark.parametrize("what,entity,ok", [
+    (f"no longer in {HOST}'s hand, somebody took it", "P", True), (f"{HOST}의 손에서 사라졌다, 누가 가져갔는지 모른다", "P", True),
+    (f"no longer in {HOST}'s hand", None, True), (f"{VISITOR} has snatched it from {HOST}", "P", False),
+])
+@pytest.mark.asyncio
+async def test_who_lost_a_thing_is_not_the_one_who_has_it(what, entity, ok, monkeypatch):
+    monkeypatch.setitem(globals(), "thing", lambda pid, **kw: {**KNIFE, "prop_id": pid})
+    record, _sent = await repaired(([], [{**MISSING, "what": what, "entity_id": entity}]), ([TAKEN], []))
+    assert_answered(record, ok)
+
+
+def answers(what, then, first=(), entity=CHEST, names=None, replaces="holder"):
+    """Why the repair ``then`` is no answer to a note of that kind about a thing that lies free."""
+    def walk(events, notes_):
+        g = staged([shot("A"), {**shot("B", list(events)), "not_staged": notes_}])
+        g["scene"]["entry"]["props"] = [thing(CHEST, zone=IN)]
+        for c, name in zip(g["scene"]["entry"]["characters"], names or [HOST, VISITOR], strict=True):
+            c["name"] = name
+        return walked(lit(g))[0]
+    return fp.unanswered(walk(first, [{**MISSING, "what": what, "entity_id": entity, "replaces": replaces}]), walk(then, []), ["A", "B"])[0]
+
+
+GONE = {**TAKEN, "target": CHEST}
+
+
+@pytest.mark.parametrize("what,then,more,ok", [
+    (f"it is in the hand of {HOST}", [GONE], {"entity": None}, False),            # names who has it, but not the thing
+    (f"in the hand of {HOST}", [], {"first": [GONE]}, False),                     # the taking only left out again
+    (f"in the hand of {HOST}", [], {"first": [GONE], "entity": None}, False),
+    ("in 민지's hand", [GONE], {"names": ["민", "민지"]}, False), ("with 민 or 하나", [GONE], {"names": ["민", "하나"]}, True),
+    ("in Mina's hand", [GONE], {"names": ["", "Mina"]}, False), ("gone", [GONE], {"names": ["", "Mina"]}, True),
+    ("no longer there", [GONE], {"replaces": "place"}, True),
+])
+def test_what_answers_a_note_about_a_thing_nobody_knows_the_holder_of(what, then, more, ok):
+    assert (not answers(what, then, **more)) is ok
+
+
+def test_a_thing_let_go_is_not_a_thing_taken():
+    lets_go = ev("put_down", "unknown", target=CHEST, **NOW)
+    assert answers("somebody has it", [lets_go]) and not answers("not there any more", [lets_go], replaces="place")
+
+
+@pytest.mark.parametrize("what,by,held", [
+    (MISSING["what"], "unknown", False), (f"given away by {HOST} or taken by {VISITOR}", "unknown", False), ("carried off by the river", "nobody", False),
+    (f"in the hand of {HOST}", "unknown", True), (MISSING["what"], None, True),
+])
+def test_a_note_beside_a_taking_by_nobody_known_is_held_only_when_it_names_one_person(what, by, held):
+    events = [ev("pick_up", by, target=CHEST, **NOW)] if by else [ev("pick_up", HOST, target=CHEST, **NOW), ev("put_down", HOST, target=CHEST, **NOW)]
+    g = staged([shot("A"), {**shot("B", events), "not_staged": [{**MISSING, "entity_id": CHEST, "what": what}]}])
+    g["scene"]["entry"]["props"] = [thing(CHEST, zone=IN)]
+    assert [n[0] for n in notes_of(walked(lit(g))[0])] == (["NOTE_AGAINST_STATE"] if held else [])
+
+
+CROSSES = ev("cross", HOST, target=DOOR, to=OUT, refs=["P1"])
+FOUND_OPEN = ev("open", "unknown", target=DOOR, **NOW)
+
+
+@pytest.mark.parametrize("shots,ok", [
+    (([], [FOUND_OPEN, CROSSES]), True), (([], [{**FOUND_OPEN, "actor": "nobody"}, CROSSES]), True), (([], [{**FOUND_OPEN, "actor": HOST}, CROSSES]), True),
+    (([], [{**FOUND_OPEN, "timing": "during"}, CROSSES]), False), (([], [{**FOUND_OPEN, "timing": "under_way"}, CROSSES]), False),
+    (([], [FOUND_OPEN, CROSSES, {**SHUTS, "actor": "unknown"}]), False), (([FOUND_OPEN], [CROSSES]), False), (([], [FOUND_OPEN]), False),
+    (([], [FOUND_OPEN, ev("put_down", "nobody", target=CHEST, to=OUT, **NOW), CROSSES]), False),
+])
+def test_a_shut_door_somebody_went_through_may_have_been_found_open(shots, ok):
+    a, b = (fp.settled(lit(staged([shot("A", x), shot("B", y)], door="closed"))) for x, y in (([], [CROSSES]), shots))
+    for g in (a, b):
+        g["scene"]["entry"]["props"] = [thing(CHEST, zone=IN)]
+    found = v2.evaluate_scene(scene_input(a, "S1", release="all", with_room=False, with_beats=False), None)["findings"]
+    assert "DOOR_PASSAGE_CLOSED" in [f["rule"] for f in found]
+    verdict = v2.verify_repair(a, b, [{"code": "DOOR_PASSAGE_CLOSED", "shot_id": "B"}], v2.derive_room(None), WOUND_BEATS, findings=found)
+    assert verdict["ok"] is ok and (ok or any("by somebody unnamed" in r for r in verdict["reasons"]))
+
+
+def test_another_door_than_the_shut_one_is_not_found_open():
+    crossed = [{"rule": "DOOR_PASSAGE_CLOSED", "shot": "B", "eventIndex": 0, "entity": HOST}]
+    first, other = [{"shot_id": "B", "events": [CROSSES]}], {**FOUND_OPEN, "target": "O_WINDOW", fp.UNTOLD: True, fp.AT_CUT: True}
+    assert fp.unasked(first, [{"shot_id": "B", "events": [other, CROSSES]}], crossed, {HOST}, {}) == ["O_WINDOW"]
+
+
+@pytest.mark.parametrize("rule,verb,ok", [("DOOR_PASSAGE_CLOSED", "open", True), ("DOOR_PASSAGE_CLOSED", "close", False), ("NOT_REACHABLE", "open", False)])
+def test_only_a_door_not_open_is_found_open(rule, verb, ok):
+    found = {**FOUND_OPEN, "verb": verb, fp.UNTOLD: True, fp.AT_CUT: True}
+    odd = {**CROSSES, "target": ["not a name"]}  # nothing read it yet with the switch off
+    said = fp.unasked([{"shot_id": "B", "events": [CROSSES]}], [{"shot_id": "B", "events": [found, CROSSES, odd]}],
+                      [{"rule": rule, "shot": "B", "eventIndex": 0, "entity": HOST}], {HOST}, {})
+    assert said == ([] if ok else [DOOR])
+
+
+@pytest.mark.parametrize("replaces,held", [("place", False), ("holder", False), ("condition", True)])
+def test_what_rests_beside_a_taking(replaces, held):
+    g = staged([shot("A"), {**shot("B", [GONE]), "not_staged": [{**MISSING, "entity_id": CHEST, "what": "gone", "replaces": replaces}]}])
+    g["scene"]["entry"]["props"] = [thing(CHEST, zone=IN)]
+    assert [n[0] for n in notes_of(walked(lit(g))[0])] == (["NOTE_AGAINST_STATE"] if held else [])
+
+
+@pytest.mark.asyncio
+async def test_put_down_nowhere_answers_that_nobody_holds_it(monkeypatch):
+    monkeypatch.setitem(globals(), "thing", lambda pid, **kw: {**KNIFE, "prop_id": pid})
+    record, _sent = await repaired(([], [{**MISSING, "what": f"no longer in {HOST}'s hand"}]), ([ev("put_down", HOST, target="P", **NOW)], []))
+    assert_answered(record, True)
+
+
+def test_an_unnamed_act_of_the_first_reply_may_get_another_timing():
+    a = {**FOUND_OPEN, fp.UNTOLD: True, fp.AT_CUT: True}
+    b = {k: v for k, v in a.items() if k != fp.AT_CUT}
+    assert fp.unasked([{"shot_id": "B", "events": [a]}], [{"shot_id": "B", "events": [b]}], [], {HOST}, {}) == []
+
+
+@pytest.mark.parametrize("entity", ["P", None])
+@pytest.mark.asyncio
+async def test_that_somebody_lost_it_does_not_answer_who_has_it(entity, monkeypatch):
+    monkeypatch.setitem(globals(), "thing", lambda pid, **kw: {**KNIFE, "prop_id": pid})
+    record, _sent = await repaired(([], [{**MISSING, "what": f"{VISITOR} has it now", "entity_id": entity}]), ([TAKEN], []))
+    assert_answered(record, False)

@@ -962,7 +962,7 @@ def _done_to(state: dict[str, Any], geo: dict[str, Any], event: dict[str, Any], 
         prop.update({**nowhere, "holder": to, "carry": "hand"})
         _prov(state, f"p:{target}:holder", "event", shot=shot_id, eventIndex=index, verb=verb)
     elif verb == "pick_up" or to is None:
-        prop.update({**nowhere, _first.UNPLACED: True})
+        prop.update({**nowhere, _first.UNPLACED: _first.TAKEN if verb == "pick_up" else True})
     elif to in state["props"]:
         if to == target or outermost(state, to) == target or _inside(state, to, target):
             err("CONTAINER_CYCLE", f"{target} cannot go inside {to}")

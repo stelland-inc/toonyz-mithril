@@ -37,6 +37,8 @@ AT_CUT, DOORWAY, TIMING, ACTION, CONTACTS, NOT_STAGED = "at_cut", "doorway", "ti
 BEFORE, UNDER_WAY, DURING, UNCLEAR = "before", "under_way", "during", "unclear"
 #: on a put_down that says no place: the thing left the hand and where it is now is not known
 UNPLACED = "unplaced"
+#: as its value on a thing: somebody the text does not name, or nobody, took it, so who has it is not known either
+TAKEN = "taken"
 #: on an open by somebody not in the scene yet: the ``enter`` that follows it, for the engine to check that it is by that door
 ARRIVES = "arrives"
 #: a cut after which an opened door and a coming in are no longer one act
@@ -240,24 +242,29 @@ def unasked(first: list[Any], second: list[Any], findings: list[dict[str, Any]],
     such event before it, or in its place, every act that broke a rule would be possible. ``first``, ``second``: the scene's shots in the
     two replies; ``people``: the cast; ``inside``: each thing of the scene and what it is in as it starts. Asked for: the thing whose place
     or holder a note speaks against, the door a note is about, or, of a note that names no thing, any thing no finding is about, nor what
-    holds it; and what the first reply already had done by somebody who is not in the cast."""
+    holds it; and what the first reply already had done by somebody who is not in the cast. Also a door not open that somebody still goes through, but
+    only as found open in that shot's first picture: that a hand nobody saw opens it in front of them is not what was asked."""
     def acts(shots: list[Any], ours: bool) -> list[Any]:
-        return [(e.get("verb"), e.get("target")) for s in shots for e in s.get("events") or [] if isinstance(e, dict) and e.get("verb") in _MOVES
-                and (bool(e.get(UNTOLD)) if ours else e.get("actor") not in people)]
+        return [(e.get("verb"), e.get("target"), s.get("shot_id") if e.get(AT_CUT) else None) for s in shots for e in s.get("events") or []
+                if isinstance(e, dict) and e.get("verb") in _MOVES and (bool(e.get(UNTOLD)) if ours else e.get("actor") not in people)]
     notes = [f for f in findings if f.get("rule") == AGAINST_STATE]
     at = {s.get("shot_id"): s.get("events") or [] for s in first}
-    broke = [at[f["shot"]][f["eventIndex"]] for f in findings if f.get("rule") != AGAINST_STATE and f.get("shot") in at
+    wrong = [(f, at[f["shot"]][f["eventIndex"]]) for f in findings if f.get("rule") != AGAINST_STATE and f.get("shot") in at
              and isinstance(f.get("eventIndex"), int) and 0 <= f["eventIndex"] < len(at[f["shot"]])]
-    about = {f.get("entity") for f in notes if f.get("entity") not in inside or f.get("attribute") in ("place", "holder")} | {t for _, t in acts(first, False)}
+    through = {(s.get("shot_id"), e.get("target")) for s in second for e in s.get("events") or [] if isinstance(e, dict) and e.get("verb") == "cross" and isinstance(e.get("target"), str)}
+    broke, shut = [e for _, e in wrong], through & {(f["shot"], e.get("target")) for f, e in wrong if f.get("rule") == "DOOR_PASSAGE_CLOSED" and isinstance(e, dict)}
+    about = {f.get("entity") for f in notes if f.get("entity") not in inside or f.get("attribute") in ("place", "holder")} | {act[1] for act in acts(first, False)}
     broken = {e.get(k) for e in broke if isinstance(e, dict) for k in ("target", "to")}
     into = [(e.get("target"), e.get("to")) for es in at.values() for e in es if isinstance(e, dict) and e.get("verb") == "put_down"]
     while more := {box for thing, box in [*inside.items(), *into] if thing in broken and box in inside} - broken:
         broken |= more
     any_thing = any(f.get("entity") is None or (f.get("entity") in people and f.get("attribute") == "holder") for f in notes)
-    had, out = acts(first, True), set()
+    had, out = [act[:2] for act in acts(first, True)], set()
     for act in acts(second, True):
-        if act in had:
-            had.remove(act)
+        if act[:2] in had:
+            had.remove(act[:2])
+        elif act[0] == "open" and (act[2], act[1]) in shut:
+            continue
         elif act[1] not in about and not (any_thing and act[0] not in ("open", "close") and act[1] not in broken):
             out.add(act[1])
     return sorted(out, key=str)
@@ -588,6 +595,8 @@ def _recorded(state: dict[str, Any], who: Any, attribute: str) -> Any:
         return {k: person.get(k) for k in keys or ("present", "zone", "posture") if person.get(k) is not None}
     if who in state["props"]:
         thing = state["props"][who]
+        if attribute == "holder" and thing.get(UNPLACED) == TAKEN:
+            return {UNPLACED: TAKEN}
         keys = {"place": ("zone", "holder", "contained_in"), "holder": ("holder",), "condition": ("condition",)}.get(attribute)
         return {k: thing.get(k) for k in keys or ("zone", "holder", "contained_in", "condition") if thing.get(k)}
     if who in state["openings"]:
@@ -614,6 +623,7 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
         if replaces:
             holds = replaces == "posture" and said and said == _posture_of(state, who)
             nowhere = replaces == "place" and who in state["props"] and not _recorded(state, who, "place")  # its place is recorded as not known
+            nowhere = nowhere or replaces == "holder" and _taken(state, who, what)
             rule = None if holds or nowhere else NO_FIELD if replaces == "posture" and person is not None and _beyond_events(what) else AGAINST_STATE
         elif timing not in (BEFORE, UNDER_WAY, DURING):
             continue
@@ -638,6 +648,14 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
     return out
 
 
+def _taken(state: dict[str, Any], who: Any, note: str, lost: Any = None) -> bool:
+    """Whether the state has the thing as taken by nobody knows whom and the note leaves that open: it names no person or several. Of one
+    that names a single person ("in Mina's hand") that is no record. ``lost``: who had it before, and so is not the one who has it now.
+    Only whole names are known: "her hand" names nobody here."""
+    names = {c["name"] for k, c in state["characters"].items() if k != lost and c.get("name") and c["name"] in note}
+    return (state["props"].get(who) or {}).get(UNPLACED) == TAKEN and len([n for n in names if not any(n != m and n in m for m in names)]) != 1
+
+
 def _all(state: dict[str, Any], attribute: str) -> dict[Any, Any]:
     return {k: _recorded(state, k, attribute) for k in (*state["characters"], *state["props"], *state["openings"], None)}
 
@@ -645,7 +663,8 @@ def _all(state: dict[str, Any], attribute: str) -> dict[Any, Any]:
 def unanswered(first: dict[str, Any], result: dict[str, Any], shot_ids: list[Any]) -> tuple[list[str], list[dict[str, Any]]]:
     """``(why the repair does not settle what a note told against the state, what each settled note told and what is recorded now)``.
     ``first``, ``result``: the two evaluations. The evaluated repair must have the posture the note told, or another value than the
-    one the note made untrue, in the picture the note is of; of a note that names nobody, another value for anybody. A note that is
+    one the note made untrue, in the picture the note is of; of a note that names nobody, another value for anybody. That nobody knows who took
+    a thing answers a note about its holder unless the note names the one who has it (``_taken``). A note that is
     only gone, or put otherwise, is no answer, also where an event of its shot might already say it: that is not known here, so the
     first reply stays, and is held. Nor is it known whether a change is the one the text tells: the note is kept beside whatever
     changed. A note no event could say (``NOTE_WITHOUT_FIELD``) was not asked about, so nothing answers it: the repair has it word for word."""
@@ -675,6 +694,9 @@ def unanswered(first: dict[str, Any], result: dict[str, Any], shot_ids: list[Any
                 ok = _posture_of(is_, who) == had["posture"]
             else:
                 ok = bool(now)
+            if attribute == "holder":  # taken by nobody knows whom is an answer to a note that leaves it open; no longer taken is none
+                ok = any(_taken(is_, k, str(had.get("staged") or ""), was["props"][k].get("holder")) if v == {UNPLACED: TAKEN} and k in was["props"]
+                         else v != {} or had_all.get(k) != {UNPLACED: TAKEN} for k, v in now.items() if known or k not in is_["characters"])
             if attribute == "posture":  # on their feet because they left: that tells nothing of how they were
                 ok = ok and ((((is_.get("prov") or {}).get(f"c:{who}:posture") or {}).get("evidence") or {}).get("verb") != "exit")
         if ok:
