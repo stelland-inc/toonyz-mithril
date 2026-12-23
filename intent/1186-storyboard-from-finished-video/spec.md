@@ -60,8 +60,8 @@ video played between two times, and a picture is that video paused at one time. 
 | D1 | The switch is a list of project IDs: `RC3_VIDEO_STORYBOARD_PROJECTS_CSV` (backend) and `NEXT_PUBLIC_RC3_VIDEO_STORYBOARD_PROJECTS` (page). Empty means off everywhere. | Fact 1. Normal projects on the same deployment are untouched, with no new project type. Changing the list needs a deploy. |
 | D2 | For a listed project, each of the three steps shows its demo page instead of its normal content, chosen in `Mithril.tsx` so the existing step files are not touched. All three pick only the run and the direction. No step is added, and the order stays storyboard, video, final cut. | Fact 2. The audience sees the usual flow. The person preparing the demo opens Final cut first. |
 | D3 | The upload uses the existing presign route, with `canWriteProject` added to it (403). | Fact 7. Someone without access is already refused at submit, so allowed users see no change. |
-| D4 | MP4 only, 512 MB at most. The page checks before the upload and the worker checks again before the download. | Fact 8, and the same limit as `/api/mithril/s3/video`. |
-| D5 | A new job, `rc3_finished_video`, on one direction, one at a time. Submit checks, in order: the switch (404), project access (403), the source file (403), the direction is approved (409), none running (409). No spend check. | Facts 7, 9. The video splitter is not changed. Only CPU is used. |
+| D4 | MP4 only, 512 MB at most. The page checks before the upload and the worker checks again before the download. The presigned link itself sets no size, so a larger file can still reach S3; it is never used. | Fact 8, and the same limit as `/api/mithril/s3/video`. |
+| D5 | A new job, `rc3_finished_video`, on one direction, one at a time. Submit checks, in order: the switch (404), owner or admin with `require_project_decider` (403), the source file (403), the direction is approved (409), none running (409). No spend check. | Facts 7, 9. The video splitter is not changed. Only CPU is used. |
 | D6 | The worker finds cuts with `ContentDetector` at its defaults and ranks them by frame score. With N shots it keeps the N−1 strongest. | Intent D2. |
 | D7 | With too few cuts, it splits the longest piece in half until there are N, and marks each added cut as guessed. If no piece is long enough to halve, all cuts are spaced evenly and all are guessed. | Intent. A guessed cut needs a person. |
 | D8 | A piece is at least 0.5 seconds. If the video is shorter than N × 0.5 seconds, the job fails with a clear message. | About the detector's own shortest scene at 30 fps. |
@@ -110,25 +110,18 @@ Cutting
   direction changes. The message is on Final cut.
 - R9. The job finishes after the tab is closed, and a reload shows it as running until it ends.
 
-Final cut page
-- R19. A person can upload the finished video, watch it whole, and replace it after a question (D10).
-- R20. While the job runs the page shows its progress, and Video and Storyboard keep showing the old result, if any.
-
-Video page
-- R12. One clip per shot in the direction's order, each with its shot number and length. A person can play one clip on
-  its own; it stops at the clip's end.
-- R13. The page shows the counts (D15) and marks both clips beside a guessed cut.
-
 Storyboard page
 - R10. One row per shot in the direction's order: the picture, shot number, camera, action and dialogue. A shot with
   no dialogue shows none. Text is read-only.
 - R11. The picture is the middle of the piece, or the chosen position (D16).
 - R14. The page shows the notice in D11.
 
-All three pages
-- R21. With no approved direction, the step says so, as it does today.
-- R22. The step bar follows D17, and Next works from Direction through to Final cut.
-- R23. A cut fixed on Video changes the pictures on Storyboard with no reload.
+
+Video page
+- R12. One clip per shot in the direction's order, each with its shot number and length. A person can play one clip on
+  its own; it stops at the clip's end.
+- R13. The page shows the counts (D15) and marks both clips beside a guessed cut.
+
 
 Fixing cuts (Video page)
 - R15. A person can move a cut to the player's current time, remove a cut, and add one at the current time.
@@ -137,6 +130,17 @@ Fixing cuts (Video page)
 - R17. Saving a moved cut removes its guessed mark. A person can also confirm a guessed cut without moving it.
 - R18. Unsaved cuts are marked as unsaved, and are still there after changing steps or reloading in the same tab.
 - R24. Saving is refused with 409 when the video was replaced after the page read it.
+
+Final cut page
+- R19. A person can upload the finished video, watch it whole, and replace it after a question (D10).
+- R20. While the job runs the page shows its progress, and Video and Storyboard keep showing the old result, if any.
+
+
+All three pages
+- R21. With no approved direction, the step says so, as it does today.
+- R22. The step bar follows D17, and Next works from Direction through to Final cut.
+- R23. A cut fixed on Video changes the pictures on Storyboard with no reload.
+
 
 ## 6. Risks
 

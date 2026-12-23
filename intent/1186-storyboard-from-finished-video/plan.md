@@ -5,8 +5,8 @@ Issue: #1186
 Status: draft
 Date: 2026-12-23
 
-Two checks first, then two pull requests into `sandbox`. Part 1 (backend) does nothing until a project is on the
-list, so it can merge and deploy first. Part 2 (frontend) needs Part 1 deployed.
+Two checks first, then two pull requests into `sandbox`. Each part does nothing until a project is on its list, so
+both can merge in either order. Only turning it on (step 13) needs both deployed.
 
 ## Before building
 
@@ -28,7 +28,7 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 |------|--------|-----|
 | `mithril-backend/app/core/finished_video.py` (new) | pure: `pick_cuts`, `check_cuts` (D6–D8) | R4–R7, R16 |
 | `mithril-backend/app/config.py` | `rc3_video_storyboard_projects_csv: str = ""` and its set property, as `rc3_step3_records_projects` (D1) | R1, R2 |
-| `mithril-backend/app/models/job.py` | `JobType.RC3_FINISHED_VIDEO`; submit and cuts request models | R4, R16 |
+| `mithril-backend/app/models/job.py` | `JobType.RC3_FINISHED_VIDEO`; submit and cuts request models, both with `rc3_run_id` and `rc3_direction_id` (the direction is `rc3Runs/{r}/directions/{d}`) | R4, R16 |
 | `mithril-backend/app/services/firestore.py` | `create_rc3_finished_video_job`; write `finishedVideo` on the direction | R8, R17 |
 | `mithril-backend/app/services/rc3_running_guard.py` | `"rc3_finished_video": ("rc3_direction_id",)` | D5 |
 | `mithril-backend/app/api/routes/rc3_finished_video_jobs.py` (new) | submit, save cuts | R2, R16, R17, R24 |
@@ -38,8 +38,8 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
 | `mithril-backend/tests/test_finished_video.py` (new) | cut rules, routes, handler | R2, R4–R9, R16, R17 |
 | `mithril-backend/tests/test_p0_4e_rc3_job_access.py`, `test_rc3_running_guard.py` | the new job in their lists | R2 |
 | `src/app/api/video-splitter/orchestrator/presign/route.ts` | `canWriteProject`, 403 (D3) | R3 |
-| `src/lib/s3Writers.test.ts` | the presign route's reviewed entry | R3 |
-| `src/app/api/rc3-finished-video/{submit,cuts}/route.ts` (new) | proxies, as the RC3 music submit | R2, R16 |
+| `src/lib/s3Writers.test.ts` | the presign route's entry goes from `gated: false` to a gated entry, shaped like `mithril/s3/presign` | R3 |
+| `src/app/api/rc3-finished-video/orchestrator/{submit,cuts}/route.ts` (new) | proxies, as `rc3-music/orchestrator/submit` | R2, R16 |
 | `src/lib/rc3/rc3VideoStoryboard.ts` (new) | `isVideoStoryboardProject(projectId)` from the public list (D1) | R1 |
 | `src/components/Mithril/services/firestore/types.ts`, `jobQueue.ts` | `finishedVideo` on `Rc3Direction`; job listener as `subscribeToRc3DirectionJobs` | R9, R20 |
 | `src/components/Mithril/Rc3Script/utils/finishedVideo.ts` (new) | pure: pieces from cuts, picture time, draft checks | R11, R12, R16 |
@@ -61,6 +61,7 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
    Done when: tests pass for too many, exact, too few, none, one shot, cuts close together, a video of exactly
    N × 0.5 s, and one too short.
 2. **Setting, job type and storage.** Add the setting, the job type, the create function and the running-guard target.
+   The job stores `rc3_run_id` and `rc3_direction_id`, so the worker can find the direction.
    Done when: an empty setting gives an empty set, and saving `finishedVideo` changes no other field of the direction,
    its digest or its approval.
 3. **Worker.** Check the source again with `check_source`, refuse over 512 MB from `Content-Length` and while
@@ -68,7 +69,7 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
    once at the end.
    Done when: with a faked download and detector, a success writes the field once, and an unreadable, too large, too
    short or refused file leaves the old field as it was.
-4. **Routes.** `submit` with the checks of D5 in order. `PUT cuts` takes the `job_id` of the video being edited, the
+4. **Routes.** `submit` with the checks of D5 in order; project access is `require_project_decider` (owner or admin). `PUT cuts` takes the `job_id` of the video being edited, the
    full list of cuts, the ones still guessed, and the optional chosen frames. It refuses with 409 when the video was
    replaced meanwhile, and 400 when `check_cuts` fails.
    Done when: each refusal is tested, no job is created on a refusal, and a project off the list gets 404.
@@ -76,7 +77,7 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
    suite compared with `sandbox`.
    Done when: no test fails that passes on `sandbox`, and the sample gives the same cuts as B.
 
-## Part 2: frontend (one PR, after Part 1 is deployed)
+## Part 2: frontend (one PR, any order with Part 1)
 
 6. **Access and proxies.** Add `canWriteProject` to the presign route, update its `s3Writers` entry, add the two
    proxies.
@@ -109,7 +110,8 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
     Done when: a person has checked every shot (intent, Done when). From then on, do not change the demo project's
     script, characters or places.
 
-To undo it: empty both settings and deploy. No other data is affected.
+To undo it: empty both settings and deploy. The `finishedVideo` field stays on the demo direction and the uploads
+stay in S3, unused; nothing else is affected.
 
 ## Risks
 
@@ -119,6 +121,7 @@ To undo it: empty both settings and deploy. No other data is affected.
 | Step 7 changes the step bar every RC3 project uses | The new rules sit behind the project check. The existing tests must pass unchanged |
 | Only one of the two settings is set | Frontend only: upload answers 404 with a message. Backend only: nothing shows. Step 13 sets both |
 | A worker dies in the middle | The page would show it running. The running guard stops blocking a new upload after 2 hours, or 30 minutes if it never started. Restarting the job by itself is left out for a demo |
+| The presigned link has no size limit, so a file over 512 MB still lands in S3 | The page refuses it before upload and the worker before download. Left as is for a demo: the file is stored, never used |
 | A 5-minute upload link is too short for a big file on a slow line | Test with the real file in step 14. A smaller H.264 export is the first fix |
 
 ## Rejected alternatives
