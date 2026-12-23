@@ -79,6 +79,7 @@ export default function FinishedVideoClips({
   }
 
   async function save() {
+    const sent = sessionStorage.getItem(key);
     setSaving(true);
     setError(null);
     try {
@@ -97,7 +98,8 @@ export default function FinishedVideoClips({
       if (response.status === 409) throw new Error(t('rc3_demo_save_conflict'));
       if (!response.ok) throw new Error((await response.json()).error);
       // The draft stays on screen until the direction's listener brings the same cuts back.
-      sessionStorage.removeItem(key);
+      // A cut changed during the save is still unsaved, so its draft is kept.
+      if (sessionStorage.getItem(key) === sent) sessionStorage.removeItem(key);
     } catch (err) {
       setError((err instanceof Error && err.message) || t('rc3_demo_save_failed'));
     } finally {

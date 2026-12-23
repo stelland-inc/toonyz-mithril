@@ -100,6 +100,23 @@ describe('FinishedVideoClips', () => {
     expect(clips()[0]).toContain('2.0');
   });
 
+  it('keeps a cut changed while a save is running', async () => {
+    let finish: (response: unknown) => void = () => {};
+    fetchMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    show();
+    player().currentTime = 7;
+    click('rc3_demo_move_cut', 1);
+    fireEvent.click(saveButton());
+    player().currentTime = 2;
+    click('rc3_demo_move_cut');
+    finish({ ok: true, status: 200, json: async () => ({}) });
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(sent().cuts).toEqual([3, 7]);
+    cleanup();
+    show();
+    expect(clips()[0]).toContain('2.0');
+  });
+
   it('says the video was replaced on a 409', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({}) });
     show();
