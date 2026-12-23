@@ -26,7 +26,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core import rc3_place_names, rc3_place_plan, rc3_presence, rc3_watchers, story_state
+from app.core import (
+    rc3_first_picture,
+    rc3_place_names,
+    rc3_place_plan,
+    rc3_presence,
+    rc3_watchers,
+    story_state,
+)
 from app.core import rc3_scene_graph as sg
 
 CallPass = Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]
@@ -363,6 +370,7 @@ async def stage_scenes(
     presence: bool = False,
     watchers: rc3_watchers.Watchers | None = None,
     places_planned: dict[str, dict[str, Any]] | None = None,
+    first_picture: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """``{scene_id: {graph, violations, repaired, error, model}}`` for every scene with shots.
 
@@ -400,6 +408,11 @@ async def stage_scenes(
     and the camera of every shot no violation names. The engine
     writes no performance and no ``in_frame`` entry. ``stateValidation.repairs.presence`` records what was found and what stays open; it is
     advice (no review item and no check code). With ``presence`` False nothing here changes.
+
+    ``first_picture`` (``rc3_staging_first_picture_enabled``, off): the reply says what is over in each shot's first picture. The
+    repair call shows it back in the form the schema asks for (``rc3_first_picture.as_asked``), and the presence check does not ask
+    for somebody who had left by then (``gone``). A repair that leaves a note standing against the state, or only
+    drops it, is not taken (``unanswered``). False: as before.
 
     ``opening_state`` (W0) is the first scene's ``previous_state``: the previous episode's end
     state with its approved facts, as RC3 01 receives it. ``None`` keeps the empty start.
@@ -508,6 +521,7 @@ async def stage_scenes(
             opening_inherited, opening_mode = opened["state"], f"episode_{opened['release']}"
     shots_by_scene = _shots_by_scene(direction)
     graphs: dict[str, dict[str, Any]] = {}
+    started = {"first_picture": True} if first_picture else {}
     previous: dict[str, Any] | None = opening_state
     main_previous: dict[str, Any] | None = opening_state
     block: tuple[str, dict[str, Any] | None] | None = None  # (timeline, its last end state)
@@ -662,19 +676,19 @@ async def stage_scenes(
                 result = cal.enforce(v2.evaluate_scene, {**scene_input, "graph": given}, inherited,
                                      enforcement=v4.enforcement, facts=facts, previous_camera=camera, **people)
                 brief = [v for v in result["violations"]
-                         if v.get("level") == "error" and v.get("code") in v2.INTEGRITY
+                         if v.get("level") == "error" and v.get("code") in v2._GATING
                          and v.get("code") not in V4_NOT_REPAIRED]
                 # C2 (2026-11-18): the findings the brief was built from, for the verifier's structural scope. The brief
                 # sent to the model is unchanged; if the two do not line up, no structure is passed (fail closed).
                 brief_findings = [f for f in result["findings"]
-                                  if f.get("level") == "integrity" and f.get("rule") in v2.INTEGRITY
+                                  if f.get("level") == "integrity" and f.get("rule") in v2._GATING
                                   and f.get("rule") not in V4_NOT_REPAIRED]
                 if [(v.get("code"), v.get("shot_id"), v.get("message")) for v in brief] != \
                         [(f.get("rule"), f.get("shot"), f.get("message")) for f in brief_findings]:
                     brief_findings = None
                 # SC-2c (presence, off by default): the presence findings ride in the same one repair call, after the
                 # engine's own; they never authorize a starting-state change (``findings`` stays the engine's).
-                first = rc3_presence.check(scene, shots, given, result, watchers=seeing) if presence else None
+                first = rc3_presence.check(scene, shots, given, result, watchers=seeing, **started) if presence else None
                 sent = [*brief, *rc3_presence.violations(first)] if first is not None else brief
                 return result, brief, brief_findings, first, sent
 
@@ -690,7 +704,8 @@ async def stage_scenes(
                 entry["repaired"] = True
                 repair["attempted"] = True
                 try:
-                    repaired = await call_pass({**payload, "previous_reply": reply, "violations": [*sent, *strange]},
+                    shown_reply = rc3_first_picture.as_asked(reply) if first_picture else reply
+                    repaired = await call_pass({**payload, "previous_reply": shown_reply, "violations": [*sent, *strange]},
                                                scene_id, 2)
                 except Exception as exc:  # noqa: BLE001 - the first reply's evaluation stands
                     entry["repairError"] = f"{type(exc).__name__}: {exc}"
@@ -719,7 +734,7 @@ async def stage_scenes(
                             # SC2C-R-H1: a repair made with the check on stays within its scope (strict when it was
                             # sent presence violations only); the repaired reply is judged on its own walk, with the
                             # first reply's framing for the witness bound.
-                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply, watchers=seeing)
+                            after = rc3_presence.check(scene, shots, repaired, evaluated, frames=reply, watchers=seeing, **started)
                             asked = first_presence["findings"][:rc3_presence.MAX_SENT] if len(sent) > len(brief) else []
                             taken = rc3_presence.scope_reasons(reply, repaired, asked,
                                                                {v.get("shot_id") for v in sent if v.get("shot_id")},
@@ -732,6 +747,14 @@ async def stage_scenes(
                                 verdict = rc3_presence.refused(verdict, taken, sg._scene(reply).get("scene_id"))
                             else:
                                 final_presence = after
+                        if verdict["ok"] and first_picture:
+                            left, answered = rc3_first_picture.unanswered(
+                                result, evaluated, [s.get("shot_id") for s in sg._scene(repaired).get("shots") or []])
+                            if answered and not left:
+                                repair["answeredNotes"] = answered  # what each note told, beside what is recorded now
+                            if left:
+                                verdict = rc3_presence.refused(verdict, left, sg._scene(reply).get("scene_id"))
+                                final_presence = first_presence
                     if verdict["ok"]:
                         kept = repaired
                         result = evaluated

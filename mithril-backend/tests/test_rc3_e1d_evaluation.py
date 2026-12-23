@@ -1014,7 +1014,7 @@ def test_m27_an_entry_change_is_allowed_for_the_entity_and_attribute_a_starting_
     payloads[-1]["payload"]["source"] = cases.paragraphs(cases.PHONE)
     out = evaluate(records, states, payloads)["matrix"]["M27"]
     assert out["verdict"] == "ref" and out["evidence"][0]["sceneChanged"] == ["entry"]
-    assert out["evidence"][0]["scope"]["entry"] == {cases.PHONE: ["zone"]}
+    assert out["evidence"][0]["scope"]["entry"] == {cases.PHONE: ["doorway", "zone"]}
     assert out["evidence"][0]["sourceSupport"] == {cases.PHONE: ["P0036"]}
     payloads[-1]["payload"]["source"] = PARAGRAPHS  # no paragraph names the phone (U-8)
     out = evaluate(records, states, payloads)["matrix"]["M27"]

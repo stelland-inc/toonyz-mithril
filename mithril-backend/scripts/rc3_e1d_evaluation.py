@@ -1140,7 +1140,7 @@ _M27_ENTRY_RULES = frozenset({"ENTRY_DEPARTURE", "NEW_PROP_IN_CONTINUOUS_ENTRY",
 _M27_LOCATION = frozenset({"zone", "contained_in"})
 _M27_ALL = "*"
 _M27_ATTRIBUTE_FIELDS = {
-    "zone": {"zone"}, "posture": {"posture"}, "movement": {"movement"}, "facing": {"facing"},
+    "zone": {"zone", "doorway"}, "posture": {"posture"}, "movement": {"movement"}, "facing": {"facing"},
     "presence": {"present"}, "interaction": {"interaction"}, "condition": {"condition", "conditions"},
     "outfit": {"outfit"}, "holder": {"holder", "carry"}, "contained_in": {"contained_in"},
     "opening": {"state", "blocked_by"}, "prop": {_M27_ALL},
@@ -1192,9 +1192,9 @@ def _m27_first_brief(run: Run, sid: str, previous: dict[str, Any]) -> tuple[list
                                # PV12-F2b: and the stored refinement mentions, likewise.
                                **({} if refinements is None else {"refinements": refinements}))
     brief = [v for v in result["violations"]
-             if v.get("level") == "error" and v.get("code") in v2.INTEGRITY and v.get("code") not in V4_NOT_REPAIRED]
+             if v.get("level") == "error" and v.get("code") in v2._GATING and v.get("code") not in V4_NOT_REPAIRED]
     findings = [f for f in result["findings"]
-                if f.get("level") == "integrity" and f.get("rule") in v2.INTEGRITY and f.get("rule") not in V4_NOT_REPAIRED]
+                if f.get("level") == "integrity" and f.get("rule") in v2._GATING and f.get("rule") not in V4_NOT_REPAIRED]
     return brief, findings
 
 

@@ -47,6 +47,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
+from app.core import rc3_first_picture
+
 CODE = "PRESENCE_DROPPED"
 VERSION = 3  # 2: CD-67 wording, the witness bound (SC2C-R-M1), the repair scope (SC2C-R-H1); 3: an actor's beats
 # (``beats``: a reaction-beat actor is asked for, and held to, a reaction; CD-69, SC2C-R-M5)
@@ -130,11 +132,10 @@ def _kept(shot: dict[str, Any]) -> dict[str, list[str]]:
             "performance": sorted(x for x in performing if isinstance(x, str))}
 
 
-def _there(states: list[Any], exit_state: Any, index: int, cid: str) -> bool:
-    """Whether the walk has someone present at the start of shot ``index`` or at its end (the next shot's start, or the
-    scene's exit after the last shot)."""
-    after = states[index + 1] if index + 1 < len(states) else exit_state
-    for state in (states[index], after):
+def _there(states: list[Any], ends: list[Any], index: int, cid: str) -> bool:
+    """Whether the walk has someone present at the start of shot ``index`` or at its own end: after its last event. The next
+    shot's start is not that end: whoever has come in by the time of its first picture was not in this shot."""
+    for state in (states[index], ends[index] or {}):
         characters = (state or {}).get("characters") if isinstance(state, dict) else None
         person = characters.get(cid) if isinstance(characters, dict) else None
         if isinstance(person, dict) and person.get("present"):
@@ -143,9 +144,9 @@ def _there(states: list[Any], exit_state: Any, index: int, cid: str) -> bool:
 
 
 def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result: dict[str, Any] | None,
-          frames: Any = None, watchers: Any = None) -> dict[str, Any]:
+          frames: Any = None, watchers: Any = None, first_picture: bool = False) -> dict[str, Any]:
     """``{skipped, findings}`` for one staged scene. ``scene`` is the script scene, ``shots`` the direction's shots of
-    the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``effectiveExit``).
+    the scene, ``reply`` the staging reply and ``result`` the engine's evaluation of it (``states``, ``ends``).
     Each finding is ``{shot, entity, reason, missing, actors, eventCount, beats}``: ``reason`` is acts or witness,
     ``beats`` what an actor does there (``action``, ``reaction`` or ``both``; None for a witness, CD-69), ``missing``
     what the reply lacks (in_frame, performance), ``actors`` the shot's acting cast for a witness (else empty) and
@@ -161,7 +162,11 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
     ``watchers`` (CD-104, ``rc3_watchers.Watchers``): a watcher of a dream, memory or vision whom the shot does not place
     (no action beat of theirs and no line of theirs said aloud there) is never required in it, as an actor or as a
     witness, and their reaction there does not count as someone acting in it, so it never makes the others witnesses
-    either (CD104R-Low-3, accepted); a shot that places them is checked as before. None: as before."""
+    either (CD104R-Low-3, accepted); a shot that places them is checked as before. None: as before.
+
+    ``first_picture`` (``rc3_staging_first_picture_enabled``): a reply can say an act was over when the shot's picture is taken.
+    Whom the walk has out of the whole shot because they had left by then, or are still outside the door they open, is no actor of it
+    (``rc3_first_picture.gone``): asking for them would put somebody the story has away into the picture. False: as before."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
@@ -170,7 +175,8 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
         return {"skipped": None, "findings": []}
     states = list((result or {}).get("states") or [])
     staged = _dicts(_scene(reply).get("shots"))
-    if not staged or len(states) != len(staged):
+    ends = rc3_first_picture.ends(result)
+    if not staged or len(states) != len(staged) or len(ends) != len(staged):
         # An engine failure or a passthrough has no walk: nothing here can tell who is there (the engine reports it).
         return {"skipped": "unwalked", "findings": []}
     # What the reply's schema has: a staging without the PERFORMANCE gate has no performances to require.
@@ -178,7 +184,6 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
              if any(key in shot for shot in staged)]
     if "in_frame" not in parts:
         return {"skipped": "no_frame", "findings": []}
-    exit_state = (result or {}).get("effectiveExit")
     index = {s.get("shot_id"): i for i, s in enumerate(staged)}
     framed_shots = _dicts(_scene(reply if frames is None else frames).get("shots"))
     framed = [{x.get("entity_id") for x in _dicts(s.get("in_frame"))} for s in framed_shots]
@@ -203,10 +208,13 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
                 for ref in beat.get("actor_refs") or []:
                     if ref in members and ref not in away:
                         actors.setdefault(ref, set()).add(beat["kind"])
+        if first_picture:
+            actors = {cid: kinds for cid, kinds in actors.items()
+                      if not rc3_first_picture.gone(states, ends, i, staged, cid)}
         wanted: dict[str, str] = {cid: ACTS for cid in actors}
         if len(actors) >= 2:
             for cid in cast:
-                if cid not in wanted and cid not in away and _there(states, exit_state, i, cid) and nearby(i, cid):
+                if cid not in wanted and cid not in away and _there(states, ends, i, cid) and nearby(i, cid):
                     wanted[cid] = WITNESS
         kept = _kept(staged[i])
         events = len(_events(staged[i]))

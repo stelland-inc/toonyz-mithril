@@ -2713,3 +2713,28 @@ own conditions (the A-09 rules deployed, G-5, SA-4, the project opted in; AQ-3);
 questions carry English record text to a model (AQ-4); approver-rule condition 4 (AQ-5); the per-check cost checked
 once (AQ-6); where any card kind can act, the record questions kept off there or PV-5 measuring how often the
 card answers stay the same with and without them, and calibrations keeping checks with `recordQuestions` apart (AQ-7).
+
+## Spatial ownership, stage 2: what is already so in a shot's first picture (`rc3_staging_first_picture_enabled`)
+
+Built 2026-12-23 behind `rc3_staging_first_picture_enabled`, **off in every environment and in no quality profile**, on
+the owner's yes for the design and the code only. On the v4 staging path, staging may say of any event whether it is over,
+under way, still to come or unclear in a shot's first picture (`timing`; one that is over is applied before that picture,
+`at_cut`), in its own words what is done when no verb names it (`action`), who touches whom or what in that picture
+(`contacts`, a state apart from any event), what no field can hold or the text leaves open (`not_staged`), and that somebody
+stands in a doorway (`doorway`, their zone unchanged). A thing put down with no place told has no place. Since `first-v4`
+(the four findings of held-out test 2, 2026-12-23): each thing and each part of the place burns and goes out by itself
+(`burning`; the condition words of a fire are written from it only); `kneel` is a verb; somebody may open from outside the
+door they come in by; a note says which recorded fact it makes untrue (`replaces`), changes nothing, and is held for review
+until an event changes the state (`NOTE_AGAINST_STATE`; `NOT_BURNING` for a fire nobody told of: `rc3_first_picture.GATES`,
+beside the engine's own lists, which the app serves); the presence check takes a shot's own end, never the next one's start. Off, every staging
+request is byte-identical (`tests/test_rc3_sc2_staging_off_baseline.py`).
+
+| Status | Stage 2 |
+|---|---|
+| Free validation | Step-end checks: the readers' output on seven stored Directions unchanged, targeted tests at seed 0 |
+| Independently reviewed | Three rounds by one reviewer who did not write it (2026-12-23): NOT READY, NOT READY, READY WITH CONDITIONS; no High open after the third, its two Mediums fixed after it and covered by tests. Full regression, three seeds and Python 3.11: `docs/audit/staging-first-picture-stage2/validation-first-v4/` (local) |
+| Paid validation, 2026-12-23 ($4.63, Gemini 4 Neon) | Of the **earlier form only** (`at_cut` yes or no, prompt `first-v1`, then `first-v2`): the six shots known to be wrong are right in both passes, three of them re-run with `first-v2` and three seen with `first-v1` only. They were also the examples the rules were tuned on, all from two stories, so this is no evidence for other scripts. The form above (`first-v3`) was then run once on twelve unseen scenes ($2.41, 44 shots, answers written first): 115 of 118 by the marker, 112 correct, 1 wrong, 3 left open and said so, 2 answers arguable after reading. **Not met**: that run used an older base prompt (24 verbs), so the fields have never been sent with the full set of 37; its cast lists leaked who is absent; rules, scenes and answers have one author. A second test (twelve scenes by another author, all 37 verbs) was run once as snapshot v2 ($3.24): 161 of 185, four faults of the code found and fixed since (`first-v4`), its repairs never sent because the runner stalled. `first-v4` and its schema (one more verb, two more fields) have never been sent to a model. With the switch on, a repair is now shown its reply in the form the schema asks for, and the presence check no longer asks for somebody who has left by that picture (`first-v4`: somebody whose act is over and who is still there is asked for again) |
+
+Conditions before it is turned on anywhere: the paid validation above on the owner's own yes; the independent review and
+the phase-end regression. Until stage 5, no picture or clip request reads `doorway`
+or `timing`; `at_cut`, `contacts` and `action` do change them.

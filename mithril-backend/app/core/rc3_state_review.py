@@ -1091,9 +1091,9 @@ def downstream(chain: list[dict[str, Any]] | None, scene_id: str) -> set[str]:
 
 
 def _never_acceptable(record: dict[str, Any] | None) -> Counter:
-    """Every never-acceptable rule (the engine's ``NOT_ACCEPTABLE``, ``ENGINE_ERROR`` included) of a scene record: in a
+    """Every never-acceptable rule (the engine's ``NOT_ACCEPTABLE`` and the two of ``rc3_first_picture``, ``ENGINE_ERROR`` included) of a scene record: in a
     finding, a violation or a review item, each with where it is."""
-    rules = _engine().NOT_ACCEPTABLE
+    rules = _engine()._NEVER_ACCEPTED
     validation = (record or {}).get("stateValidation") or {}
     out: Counter = Counter()
     for f in validation.get("findings") or []:

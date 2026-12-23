@@ -367,6 +367,10 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc4_shot_record_v2.py::_who_names": (CONSUMER, None, "names_for_shot, dispatched"),
     C + "rc4_shot_record_v2.py::sources_of": (STRUCTURAL, None, "graphs_digest: a digest, never read as state"),
     # the offline comparer reads request text only; HIDDEN_FACE_CUE is the scene graph's wording, matched as text
+    # Spatial ownership, stage 1: the report of where the words and staging differ, called by nothing.
+    C + "rc4_intent_mismatch.py::report": (CONSUMER, None, "of_shot for every shot"),
+    C + "rc4_intent_mismatch.py::of_shot": (CONSUMER, None, "walk, dispatched: the state at the shot's start and own end"),
+    C + "rc4_intent_mismatch.py::_pictures": (CONSUMER, None, "the staged frame and the walked first frame it is given"),
     C + "rc4_shot_record_compare.py::clip_face": (STRUCTURAL, None, "HIDDEN_FACE_CUE: a constant, matched in request text"),
     C + "rc4_shot_record_compare.py::clip": (STRUCTURAL, None, "clip_face"),
     C + "rc4_shot_record_compare.py::compare": (STRUCTURAL, None, "clip"),
@@ -457,6 +461,23 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     # --- orchestration (P4-C) -----------------------------------------------------------------------------------------
     C + "rc3_staging.py::stage_scenes": (ORCHESTRATION, None, "staging chain: check and end_state on staging replies; "
                                                              "the v4 path evaluates, repairs, stamps (P4-C-7a)"),
+    # Spatial ownership, stage 2 (rc3_staging_first_picture_enabled): the reply, before the engine evaluates it.
+    C + "rc3_first_picture.py::settled": (ORCHESTRATION, None, "the staging reply's own added fields, no state read"),
+    C + "rc3_first_picture.py::_shot": (ORCHESTRATION, None, "settled: one shot"),
+    C + "rc3_first_picture.py::_events": (ORCHESTRATION, None, "settled: one shot's events"),
+    C + "rc3_first_picture.py::as_asked": (ORCHESTRATION, None, "the settled reply as the schema asks for it, for a repair's request"),
+    C + "rc3_first_picture.py::gone": (ORCHESTRATION, None, "the presence check's: who the verified walk has out of a whole shot"),
+    C + "rc3_first_picture.py::told": (ORCHESTRATION, None, "one event's own words, for its printed sentence"),
+    C + "rc3_first_picture.py::open_points": (ORCHESTRATION, None, "what a staged shot leaves open, for the engine's findings"),
+    C + "rc3_first_picture.py::_arrivals": (ORCHESTRATION, None, "settled: an open followed by its actor's own coming in"),
+    C + "rc3_first_picture.py::_told_fire": (ORCHESTRATION, None, "one fire's own words"),
+    C + "rc3_first_picture.py::_tell_fire": (ORCHESTRATION, None, "the engine's: writes a fire into the condition words of the state it is given"),
+    C + "rc3_first_picture.py::fire": (ORCHESTRATION, None, "the engine's: burn and extinguish on the state it walks"),
+    C + "rc3_first_picture.py::changed": (ORCHESTRATION, None, "the engine's: after another change of a condition"),
+    C + "rc3_first_picture.py::fires_at_start": (ORCHESTRATION, None, "the engine's: the entry's list, into the start state it builds"),
+    C + "rc3_first_picture.py::unlit": (ORCHESTRATION, None, "the engine's: takes a fire no event lit back out of the start it composes"),
+    C + "rc3_first_picture.py::carry_fires": (ORCHESTRATION, None, "the engine's: from the verified end of the scene before into the start it composes"),
+    C + "rc3_first_picture.py::against_state": (ORCHESTRATION, None, "the engine's: each note against the state the walk has for that shot; reads, never writes"),
     C + "rc3_staging.py::speaking_two_shots": (ORCHESTRATION, None, "2026-12-19: the staging reply's shot sizes and who speaks, "
                                                             "before any state is computed from it"),
     C + "rc3_staging.py::_engine_shots": (ORCHESTRATION, None, "SC2C-R-M8: the shots whose event change the repair "
@@ -562,6 +583,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_adaptation_rules.py::event_status": (OTHER, None, "the StoryPack's events and citations (F1-02)"),
     "app/services/rc4_narrative/analysis.py::_known_refs": (OTHER, None, "the StoryPack's event IDs, to clean the "
                                                                         "narrative plan's refs (Stream B)"),
+    "app/prompts/rc3_first_picture_blocks.py::with_fields": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_ability_verbs": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_constrained": (OTHER, None, "the reply schema's keys"),
     "app/prompts/rc3_staging.py::_with_constrained_v4": (OTHER, None, "the reply schema's keys"),

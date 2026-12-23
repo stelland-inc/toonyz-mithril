@@ -161,6 +161,9 @@ def test_a_witness_is_required_only_when_the_walk_has_them_there_at_the_shot_s_s
     last = pr.check(TRIO, _with_wide(_dir("SH1", "B2")), _reply(WIDE, _shot("SH1", [A, B])),
                     _result(EVERYONE, state(start), exit_state=state(end)))
     assert bool(last["findings"]) is required  # the last shot's end is the scene's exit
+    # who is only there when the next shot begins was not in this one (held-out test 2: three people asked in a shot too early)
+    early = {**_result(EVERYONE, state(start), EVERYONE), "ends": [EVERYONE, state(start), EVERYONE]}
+    assert bool(pr.check(TRIO, shots, reply, early)["findings"]) is start
 
 
 def test_only_character_ids_of_the_beats_are_the_cast():

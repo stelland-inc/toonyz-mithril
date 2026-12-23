@@ -33,6 +33,7 @@ from app.core import (
     rc3_duration,
     rc3_env_config,
     rc3_env_trace,
+    rc3_first_picture,
     rc3_place_names,
     rc3_place_plan,
     rc3_scene_graph,
@@ -57,6 +58,7 @@ from app.core.series_link import match_checked_series
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobStatus
 from app.observability import bind_job_context
+from app.prompts import rc3_first_picture_blocks as first_picture_blocks
 from app.prompts import rc3_place_plan_blocks as place_plan_blocks
 from app.prompts import rc3_step3_planning as planning_prompts
 from app.prompts import rc4_beat_plan as beat_plan_prompts
@@ -893,6 +895,11 @@ async def _stage(
         relations is not None,
         **gate,
     )
+    # Spatial ownership, stage 2: what is already so in a shot's first picture, on the v4 path only. Off: nothing changes.
+    first_picture = v4 and settings.rc3_staging_first_picture_enabled
+    if first_picture:
+        schema = first_picture_blocks.with_fields(schema)
+        validator = planning_prompts.schema_validator(schema)
     # PV12-F2b: the schema and validator of a payload that carries inherited_conditions (v4 with refine only).
     refined_schema = planning_prompts.with_condition_refinements(schema) if v4 and refine else None
     refined_validator = planning_prompts.schema_validator(refined_schema) if refined_schema is not None else None
@@ -909,6 +916,8 @@ async def _stage(
         chosen = planning_prompts.staging_conditions(chosen) if refined else chosen
         if rc3_place_names.FIELD in payload:
             chosen = place_plan_blocks.staging(chosen)  # the place plan's block, last, only for a payload that carries it
+        if first_picture:
+            chosen = first_picture_blocks.staging(chosen)
         reply = await call_stage(
             shared,
             provider=get_llm_provider(provider_id),
@@ -923,6 +932,7 @@ async def _stage(
             schema=refined_schema if refined else schema,
             validator=refined_validator if refined else validator,
         )
+        reply = rc3_first_picture.settled(reply) if first_picture else reply
         return rc3_staging.speaking_two_shots(reply) if settings.rc3_step45_consistency_enabled else reply
 
     graphs = await rc3_staging.stage_scenes(
@@ -978,6 +988,9 @@ async def _stage(
         **({"presence": True} if blocking else {}),
         # CD-104: who watches a dream, memory or vision from outside it. None or empty: no new argument at all.
         **({"watchers": watchers} if watchers else {}),
+        # Stage 2: a repair is shown its last reply as the schema asks for it, and nobody whose act is over is asked back. Off: no
+        # new argument at all.
+        **({"first_picture": True} if first_picture else {}),
         # The place plan: each scene at a planned place is told its spots and doors. None: no new argument at all.
         **({"places_planned": places_planned} if places_planned else {}),
     )

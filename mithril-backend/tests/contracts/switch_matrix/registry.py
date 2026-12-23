@@ -299,6 +299,10 @@ SWITCHES: tuple[S, ...] = (
       "shot's wanted faces (faces_seen) in its payload; v4's schema and calls",
       # It acts only on the verified v4 staging path; its config prerequisites come with it.
       needs=("rc3_constrained_staging_v4_enabled",)),
+    # Spatial ownership, stage 2 (2026-12-23): off sends byte-identical v4 staging requests,
+    # tests/test_rc3_sc2_staging_off_baseline.py. Never turned on anywhere before the owner's paid check.
+    S("rc3_staging_first_picture_enabled", "E", "what is already so in a shot's first picture: at_cut and doorway on the "
+      "v4 staging prompt and reply schema", needs=("rc3_constrained_staging_v4_enabled",)),
     # E-04 (S3-206; CD-61): off sends byte-identical Direction, staging and storyboard requests,
     # tests/test_rc4_e04_planning_off_baseline.py. It reads only through the Step 3 package's gate (the records switch
     # with the foundation switch and the opt-in list), which the matrix's local set keeps closed. AC-E04-1: never turned
@@ -751,6 +755,9 @@ NOT_REACHED: frozenset[str] = frozenset({
     # rc3_constrained_staging_v4_enabled). Its off requests are tests/test_rc3_sc2_staging_off_baseline.py; on, off the
     # v4 path and the engine's view of the rules, tests/test_rc3_blocking_wiring.py.
     "rc3_blocking_prompt_enabled",
+    # Spatial ownership, stage 2: read by the same staging pass on the same path. Its off requests are the same baseline;
+    # on, tests/test_rc3_first_picture.py.
+    "rc3_staging_first_picture_enabled",
     # E-04: read by the 03 handler (03 and its staging pass) and the 05 handler, which the matrix does not drive, and only
     # through the Step 3 package's gate, which the local set keeps closed. Its off requests are
     # tests/test_rc4_e04_planning_off_baseline.py; on, tests/test_rc4_e04_planning.py.

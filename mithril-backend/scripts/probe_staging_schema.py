@@ -18,6 +18,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+FULL = {"performance": True, "transitions": True, "voice": True, "world": True, "expression": True, "abilities": True,
+        "identities": True, "dream_enter": True}
 COMBOS = [
     ("staging only", {}),
     ("performance + transitions", {"performance": True, "transitions": True}),
@@ -27,6 +29,9 @@ COMBOS = [
     ("full QA set (+ expression path)", {"performance": True, "transitions": True, "voice": True, "world": True,
                                          "expression": True, "abilities": True, "identities": True,
                                          "dream_enter": True}),
+    # The v4 path, as it runs, then with the fields of ``rc3_staging_first_picture_enabled``.
+    ("v4", {**FULL, "constrained_v4": True}),
+    ("v4 + first picture", {**FULL, "constrained_v4": True, "first_picture": True}),
 ]
 
 
@@ -44,15 +49,17 @@ def main() -> int:
     from google.genai import types
 
     from app.config import get_settings
-    from app.prompts import rc3_staging
+    from app.prompts import rc3_first_picture_blocks, rc3_staging
 
     client = genai.Client(api_key=get_settings().gemini_api_key)
     full_ok = True
     for name, flags in COMBOS:
         flags = dict(flags)
+        first_picture = flags.pop("first_picture", False)
         _template, schema, _validator = rc3_staging.staging_bundle(
             performance=flags.pop("performance", False), transitions=flags.pop("transitions", False), **flags
         )
+        schema = rc3_first_picture_blocks.with_fields(schema) if first_picture else schema
         schema = {k: v for k, v in schema.items() if k != "$schema"}
         try:
             client.models.generate_content(

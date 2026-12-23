@@ -1,0 +1,959 @@
+"""What is already so in a shot's first picture (``rc3_staging_first_picture_enabled``; spatial ownership, stage 2):
+somebody standing in a doorway, and what has happened before the picture is taken. Invented scenes. The off side is
+``tests/test_rc3_sc2_staging_off_baseline.py``. Offline and $0."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+
+from app.config import Settings
+from app.core import rc3_first_picture as fp
+from app.core import rc3_presence
+from app.core import rc3_scene_graph as sg
+from app.core import rc3_state_v2 as v2
+from app.core import rc4_intent_mismatch as im
+from app.prompts import rc3_first_picture_blocks as blocks
+from app.prompts import rc3_staging as sp
+from app.prompts import rc3_step3_planning as planning
+from app.workers.handlers import rc3_direction_generation as handler
+from tests import test_rc3_sc2_staging_off_baseline as baseline
+from tests.rc4_e1_support import HOST, VISITOR, char, ev, graph, scene_input, shot
+from tests.test_rc3_direction_handler import env  # noqa: F401 - env is a fixture
+from tests.test_rc3_sc2_staging_off_baseline import requests_of
+from tests.test_rc4_intent_mismatch import scene as told_scene
+from tests.test_rc4_shot_agreement import JUN, KO, MINA
+
+SWITCH = "rc3_staging_first_picture_enabled"
+IN, OUT, BED, DOOR = "z_in", "z_out", "z_bed", "door"
+ZONES = {IN: "By the door, inside", OUT: "The corridor outside", BED: "The bed"}
+
+
+@pytest.fixture(autouse=True)
+def readers(monkeypatch):
+    monkeypatch.setattr(sg, "_V2_READERS", {})
+    v2.register_readers()
+
+
+def staged(shots, *, door="open", people=None):
+    g = graph("S1", people or [char(HOST, IN), char(VISITOR, OUT)], shots, zones=ZONES,
+              openings=[{"opening_id": DOOR, "state": door}])
+    g["scene"]["geography"]["openings"] = [{"opening_id": DOOR, "description": "Front door", "between": [IN, OUT]}]
+    return g
+
+
+def walked(g, inherited=None, release="all", settle=True):
+    g = fp.settled(g) if settle else g
+    return v2.evaluate_scene(scene_input(g, "S1", release=release, with_room=False, with_beats=False), inherited), g
+
+
+def stands(state, who=HOST):
+    c = state["characters"][who]
+    return c["zone"], c.get("doorway")
+
+
+def rules(result):
+    return [(f["rule"], f["level"], f["shot"]) for f in result["findings"]]
+
+
+def in_the_doorway(**kw):
+    return {**char(HOST, IN, **kw), "doorway": DOOR}
+
+
+# --- the engine: a doorway -------------------------------------------------------------------------------------------------
+
+
+def test_somebody_in_a_doorway_keeps_their_side_until_they_go():
+    result, _ = walked(staged([shot("A"), shot("B", [ev("turn", HOST, target=VISITOR)]), shot("C", [ev("move", HOST, to=BED)]), shot("D")],
+                              people=[in_the_doorway(), char(VISITOR, OUT)]))
+    assert [stands(s) for s in result["states"]] == [(IN, DOOR), (IN, DOOR), (IN, DOOR), (BED, None)]
+    assert result["status"] == "accepted" and not rules(result)
+
+
+@pytest.mark.parametrize("event", [ev("move", HOST, to=IN), ev("cross", HOST, target=DOOR, to=OUT), ev("exit", HOST), ev("close", VISITOR, target=DOOR)])
+def test_what_ends_a_doorway(event):
+    result, _ = walked(staged([shot("A", [event]), shot("B")], people=[in_the_doorway(), char(VISITOR, OUT)]))
+    assert stands(result["states"][0]) == (IN, DOOR) and stands(result["states"][1])[1] is None
+
+
+def test_a_move_to_the_opening_is_a_step_onto_its_threshold():
+    result, _ = walked(staged([shot("A", [ev("move", HOST, target=DOOR, to=IN)]), shot("B")]))
+    assert [stands(s) for s in result["states"]] == [(IN, None), (IN, DOOR)] and not rules(result)
+    after = walked(staged([shot("A"), shot("B", [ev("move", HOST, target=DOOR, to=IN, timing="before")])]))[0]
+    assert stands(after["states"][1]) == (IN, DOOR)
+
+
+@pytest.mark.parametrize("door,person", [("closed", in_the_doorway()), ("open", {**char(HOST, BED), "doorway": DOOR}),
+                                         ("open", {**char(HOST, IN), "doorway": "no_such_door"})])
+def test_a_doorway_nobody_can_stand_in_is_left_out_and_recorded_but_holds_nothing_back(door, person):
+    result, _ = walked(staged([shot("A")], door=door, people=[person, char(VISITOR, OUT)]))
+    assert stands(result["states"][0]) == (person["zone"], None)
+    assert rules(result) == [("DOORWAY_NOT_POSSIBLE", "record", "A")] and result["status"] == "accepted"
+
+
+def test_a_move_onto_a_closed_doors_threshold_is_still_the_move():
+    result, _ = walked(staged([shot("A", [ev("move", HOST, target=DOOR, to=IN)])], door="closed", people=[char(HOST, BED), char(VISITOR, OUT)]))
+    assert stands(result["effectiveExit"]) == (IN, None) and rules(result) == [("DOORWAY_NOT_POSSIBLE", "record", "A")]
+
+
+def test_a_door_opened_before_the_first_picture_can_be_stood_in():
+    g = staged([shot("A", [ev("open", HOST, target=DOOR, timing="before")])], door="closed", people=[in_the_doorway(), char(VISITOR, OUT)])
+    result, _ = walked(g)
+    assert stands(result["states"][0]) == (IN, DOOR) and result["states"][0]["openings"][DOOR]["position"] == "open"
+
+
+def test_a_scene_that_runs_on_keeps_the_doorway_and_is_told_of_it():
+    first, _ = walked(staged([shot("A")], people=[in_the_doorway(), char(VISITOR, OUT)]))
+    told = v2.initial_state_v2(first["effectiveExit"], "none", None)
+    assert {c["entity_id"]: c.get("doorway") for c in told["characters"]} == {HOST: DOOR, VISITOR: None}
+    assert all("doorway" not in c for c in v2.initial_state_v2(first["effectiveExit"], "positions", None)["characters"])
+    kept, _ = walked(staged([shot("B")]), first["effectiveExit"], "none")
+    assert stands(kept["states"][0]) == (IN, DOOR) and not rules(kept)
+    gained, _ = walked(staged([shot("B")], people=[in_the_doorway(), char(VISITOR, OUT)]), walked(staged([shot("A")]))[0]["effectiveExit"], "none")
+    assert stands(gained["states"][0]) == (IN, DOOR) and rules(gained) == [("ENTRY_DEPARTURE", "record", None)]
+
+
+# --- the engine: what has already happened ---------------------------------------------------------------------------------
+
+
+def coming_in(**kw):
+    return staged([shot("A"), shot("B", [ev("enter", VISITOR, to=IN, **kw), ev("move", VISITOR, to=BED)], in_frame=[{"entity_id": VISITOR}])],
+                  people=[char(HOST, BED), char(VISITOR, None, present=False)])
+
+
+def test_somebody_already_in_is_in_the_first_picture_and_is_not_told_to_come_in():
+    before, g = walked(coming_in())
+    after, h = walked(coming_in(timing="before"))
+    assert not before["states"][1]["characters"][VISITOR]["present"] and stands(after["states"][1], VISITOR) == (IN, None)
+    assert before["effectiveExit"]["characters"][VISITOR]["zone"] == after["effectiveExit"]["characters"][VISITOR]["zone"] == BED
+    text = {k: sg.compile_staging(v2.scene_record(x, r)["graph"], "B", {HOST: "Host", VISITOR: "Visitor"}) for k, r, x in (("b", before, g), ("a", after, h))}
+    assert "comes in" in text["b"] and "comes in" not in text["a"] and "moves to" in text["a"]
+
+
+def events_of(reply):
+    return [[e.get("at_cut") for e in s["events"]] for s in reply["scene"]["shots"]]
+
+
+def test_only_the_leading_events_of_a_shot_that_does_not_run_on_can_have_happened():
+    cut = {"timing": "before"}
+    g = staged([shot("A", [ev("enter", VISITOR, to=IN, **cut)], kind="continuous"),
+                shot("B", [ev("reblock"), ev("sit", HOST, **cut), ev("turn", HOST), ev("stand", HOST, **cut)]),
+                shot("C", [ev("stand", HOST, **cut)], kind="continuous"),
+                shot("D", [ev("use_ability", HOST, **cut), ev("sit", HOST, **cut)])])
+    assert events_of(fp.settled(g)) == [[True], [None, True, None, None], [None], [None, None]]
+
+
+def verbs_offered():
+    schema = sp.staging_bundle(True, True, voice=True, world=True, expression=True, constrained_v4=True)[1]
+    return schema["properties"]["scene"]["properties"]["shots"]["items"]["properties"]["events"]["items"]["properties"]["verb"]["enum"]
+
+
+def test_no_list_says_which_actions_can_be_over():
+    """Every verb staging has, and one it does not have yet; only what is read elsewhere is held back, and then said."""
+    for verb in [*verbs_offered(), "some_new_verb"]:
+        g = fp.settled(staged([shot("A", [ev(verb, HOST, timing="before")])]))
+        over, open_ = events_of(g) == [[True]], [p[0] for p in fp.open_points(g["scene"]["shots"][0])]
+        assert over != (verb in fp.NEVER_BEFORE) and ("TIMING_NOT_TAKEN" in open_) == (not over)
+
+
+KNIFE = {"prop_id": "P", "description": "a kitchen knife", "zone": None, "holder": HOST, "condition": "", "carry": "hand", "contained_in": None}
+BOTH = [{"entity_id": HOST, "screen": "left", "depth": "mid"}, {"entity_id": VISITOR, "screen": "right", "depth": "mid"}]
+
+
+def two_shots(events=(), *, holding=False, people=None, **fields):
+    """Shot A, then shot B with these events and fields."""
+    g = staged([shot("A", in_frame=BOTH), {**shot("B", list(events), in_frame=BOTH), **fields}],
+               people=people or [char(HOST, IN), char(VISITOR, IN)])
+    if holding:
+        g["scene"]["entry"]["props"] = [dict(KNIFE)]
+        g["scene"]["entry"]["characters"][0]["holding"] = ["P"]
+    return g
+
+
+def b_of(g):
+    """``(state at B's first picture, state at its end, findings, picture text, clip text)``."""
+    result, kept = walked(g)
+    graph_ = v2.scene_record(kept, result)["graph"]
+    text = [sg.compile_staging(graph_, "B", {}, first_frame=first, continuity=True) for first in (True, False)]
+    assert result["status"] == "accepted"
+    return result["states"][1], result["effectiveExit"], result["findings"], *text
+
+
+@pytest.mark.parametrize("timing,first,open_", [("before", "fallen", []), ("under_way", "standing", []), ("during", "standing", []),
+                                                ("unclear", "standing", ["TIMING_UNCLEAR"]), ("perhaps", "standing", ["TIMING_UNCLEAR"])])
+def test_only_what_is_over_is_in_the_first_picture_and_doubt_is_kept(timing, first, open_):
+    at, out, findings, _picture, clip = b_of(two_shots([ev("fall", HOST, timing=timing)]))
+    assert (at["characters"][HOST]["posture"], out["characters"][HOST]["posture"]) == (first, "fallen")
+    assert [f["rule"] for f in findings] == open_ and (f"{HOST} falls" in clip) == (timing != "before")
+
+
+@pytest.mark.parametrize("events,contacts,seen,told", [
+    ([ev("hug", HOST, target=VISITOR, timing="before")], True, True, False),      # he had put his arms round her
+    ([ev("hug", HOST, target=VISITOR, timing="under_way")], True, True, True),    # he is hugging her
+    ([ev("hug", HOST, target=VISITOR, timing="during")], False, False, True),     # he begins to hug her
+    ([ev("hug", HOST, target=VISITOR, timing="before")], False, False, False),    # he hugged her and let go
+    ([], True, True, False),                                                      # still in each other's arms
+    ([], False, False, False)])                                                   # he will hug her
+def test_a_contact_is_a_state_and_the_event_that_makes_it_is_not(events, contacts, seen, told):
+    g = two_shots(events, contacts=[{"entity_id": HOST, "with": VISITOR, "how": "hugging"}] if contacts else [], not_staged=[])
+    at, out, findings, picture, clip = b_of(g)
+    assert bool(at.get("contacts")) == seen == (f"hugging {VISITOR}" in picture) and "contacts" not in out and not findings
+    assert (f"{HOST} hugs" in clip) == told and f"{HOST} hugs" not in picture
+
+
+def test_any_contact_can_be_said_of_people_things_and_doors_and_one_that_cannot_be_is_recorded():
+    how = [(HOST, VISITOR, "gripping the sleeve of"), (VISITOR, HOST, "leaning on"), (HOST, DOOR, "one palm against"), (HOST, "P", "a foot on"),
+           (HOST, "nobody", "touching"), (HOST, HOST, "touching")]
+    g = two_shots(contacts=[{"entity_id": a, "with": b, "how": h} for a, b, h in how])
+    g["scene"]["entry"]["props"] = [{**KNIFE, "holder": None, "carry": None, "zone": IN}]
+    at, _out, findings, picture, _clip = b_of(g)
+    assert [(c["entity_id"], c["with"], c["how"]) for c in at["contacts"]] == how[:4]
+    assert [f["rule"] for f in findings] == ["CONTACT_NOT_POSSIBLE"] * 2
+    assert all(x in picture for x in (f"gripping the sleeve of {VISITOR}", f"leaning on {HOST}", "a foot on a kitchen knife"))
+    apart = two_shots(contacts=[{"entity_id": HOST, "with": VISITOR, "how": "holding"}], people=[char(HOST, IN), char(VISITOR, OUT)])
+    apart["scene"]["entry"]["openings"][0]["state"] = "closed"
+    assert [f["rule"] for f in b_of(apart)[2]] == ["CONTACT_NOT_POSSIBLE"]
+
+
+def test_an_action_no_verb_names_keeps_its_own_words_and_makes_its_change():
+    threw = ev("put_down", HOST, target="P", timing="during", action="Ana flings the knife out of the window.")
+    at, out, _findings, _picture, clip = b_of(two_shots([threw], holding=True))
+    assert at["props"]["P"]["holder"] == HOST and out["props"]["P"]["holder"] is None
+    assert "Ana flings the knife out of the window." in clip and "puts down" not in clip
+    with_id = b_of(two_shots([{**threw, "action": "C_HOST flings obj_knife away"}], holding=True))[4]
+    assert "obj_knife" not in with_id and "puts down" in with_id
+
+
+@pytest.mark.parametrize("timing", ["before", "during"])
+def test_where_a_dropped_thing_ends_up_is_not_made_up(timing):
+    at, out, findings, _picture, _clip = b_of(two_shots([ev("put_down", HOST, target="P", timing=timing)], holding=True))
+    assert (out["props"]["P"]["holder"], out["props"]["P"]["zone"]) == (None, None)
+    assert at["props"]["P"]["holder"] == (HOST if timing == "during" else None) and [f["rule"] for f in findings] == ["PLACE_NOT_STATED"]
+    assert b_of(two_shots([ev("put_down", HOST, target="P", to=BED, timing=timing)], holding=True))[1]["props"]["P"]["zone"] == BED
+    first, _ = walked(two_shots([ev("put_down", HOST, target="P", timing=timing)], holding=True))
+    then = two_shots()
+    then["scene"]["entry"]["props"] = [{**KNIFE, "holder": None, "carry": None, "zone": BED}]
+    next_, _ = walked(then, first["effectiveExit"], "none")
+    assert next_["states"][0]["props"]["P"]["zone"] == BED and "ENTRY_DEPARTURE" not in [f["rule"] for f in next_["findings"]]
+
+
+def test_what_no_field_can_hold_is_said_and_changes_nothing():
+    left = [{"entity_id": HOST, "what": "hangs by one hand from the ledge", "timing": "under_way", "why": "no_field"}, {"what": " "}]
+    at, out, findings, picture, clip = b_of(two_shots(not_staged=left))
+    plain = b_of(two_shots())
+    assert (at, out, picture, clip) == (plain[0], plain[1], plain[3], plain[4])
+    assert [(f["rule"], f["level"], f["entity"]) for f in findings] == [("NOT_STAGED", "record", HOST)] and "ledge" in findings[0]["message"]
+
+
+def test_a_reply_that_says_neither_is_the_reply_written_without_them():
+    plain = staged([shot("A", [ev("open", HOST, target=DOOR), ev("move", HOST, target=VISITOR, to=IN)]), shot("B")])
+    said = copy.deepcopy(plain)
+    for c in said["scene"]["entry"]["characters"]:
+        c["doorway"] = None
+    for s in said["scene"]["shots"]:
+        s.update(contacts=[], not_staged=[])
+        for e in s["events"]:
+            e.update(timing="during", action=None)
+    before = copy.deepcopy(said)
+    assert fp.settled(said) == plain and said == before
+    assert v2._canon(walked(said)[0]) == v2._canon(walked(plain, settle=False)[0])
+    assert fp.settled(None) is None and fp.settled({"scene": {}}) == {"scene": {}}
+
+
+def test_a_repair_may_not_change_either_where_nothing_was_named():
+    first = fp.settled(staged([shot("A", [ev("open", HOST, target=DOOR)])], door="closed"))
+    for change in ("at_cut", "timing", "action", "contacts", "not_staged", "doorway"):
+        second = copy.deepcopy(first)
+        if change in ("contacts", "not_staged"):
+            second["scene"]["shots"][0][change] = [{"entity_id": HOST, "with": DOOR, "how": "leaning on", "what": "x"}]
+        elif change != "doorway":
+            second["scene"]["shots"][0]["events"][0][change] = True if change == "at_cut" else "under_way"
+        else:
+            second["scene"]["entry"]["characters"][0]["doorway"] = DOOR
+        assert not v2.verify_repair(first, second, [], v2.derive_room(None))["ok"]
+    assert v2.verify_repair(first, copy.deepcopy(first), [], v2.derive_room(None))["ok"]
+
+
+PEOPLE_AWAY = [{"rule": "NOT_REACHABLE", "shot": "B", "eventIndex": 0, "entity": HOST, "level": "integrity"}]
+
+
+def asked(timing, **event):
+    """A reply as the model writes it, every field of the schema there: B's one event has this timing."""
+    g = two_shots([{**ev("fall", HOST, timing=timing), "action": None, **event}])
+    for c in g["scene"]["entry"]["characters"]:
+        c["doorway"] = None
+    g["scene"]["entry"]["burning"] = []
+    for s in g["scene"]["shots"]:
+        s.setdefault("contacts", [])
+        s.setdefault("not_staged", [])
+    return g
+
+
+@pytest.mark.parametrize("event", [{}, {"action": "slips on the ice"}, {"verb": "put_down", "target": "P", "to": None}, {"verb": "move", "target": DOOR, "to": IN},
+                                   {"verb": "open", "target": DOOR, "to": "open"}])
+@pytest.mark.parametrize("timing", ["before", "under_way", "during", "unclear"])
+def test_a_repair_is_shown_its_reply_as_it_wrote_it(timing, event):
+    raw = asked(timing, **event)
+    raw["scene"]["shots"][1]["events"].append({**ev("enter", HOST, to=IN), "timing": "during", "action": None})
+    raw["scene"]["shots"][1]["not_staged"] = [{"entity_id": HOST, "what": "limps", "timing": "during", "why": "no_field", "replaces": None},
+                                              {"entity_id": "P", "what": "lies in the hall", "timing": "before", "why": "no_field", "replaces": "place"}]
+    raw["scene"]["entry"]["burning"] = ["P", BED]
+    shown = fp.as_asked(fp.settled(raw))
+    assert shown == raw and fp.settled(shown) == fp.settled(raw)
+    assert not [k for k in ("at_cut", "unplaced", "arrives") if k in json.dumps(shown)]
+    assert not [k for k in shown["scene"]["shots"][1]["events"][0] if k not in raw["scene"]["shots"][1]["events"][0]]
+    assert fp.as_asked(None) is None and fp.as_asked({"scene": []}) == {"scene": []}
+
+
+@pytest.mark.parametrize("timing", ["before", "under_way", "during", "unclear"])
+def test_a_repair_that_keeps_the_timing_is_taken_and_one_that_changes_it_unasked_is_not(timing):
+    first = fp.settled(asked(timing))
+
+    def verdict(change, brief=()):
+        second = fp.as_asked(first)  # what the model is shown, and gives back with one thing changed
+        change(second["scene"]["shots"][1]["events"][0])
+        return v2.verify_repair(first, fp.settled(second), list(brief), v2.derive_room(None), findings=[*brief] and PEOPLE_AWAY)["ok"]
+
+    assert verdict(lambda e: None)
+    for other in {"before", "under_way", "during", "unclear"} - {timing}:
+        assert not verdict(lambda e, other=other: e.update(timing=other))
+    assert not verdict(lambda e: e.update(verb="sit"))
+    named = [{"code": "NOT_REACHABLE", "rule": "NOT_REACHABLE", "shot_id": "B", "message": HOST}]
+    assert verdict(lambda e: e.update(verb="sit"), named)  # the brief names it: the change is taken, the timing with it
+
+
+def absent(*events, framed=(VISITOR,), not_staged=(), before=()):
+    """HOST acts in B's beat; is he asked back into its frame?"""
+    people = [char(HOST, IN), char(VISITOR, IN)]
+    g = staged([shot("A", list(before), in_frame=BOTH), {**shot("B", list(events), in_frame=[{"entity_id": c, "screen": "left", "depth": "mid"} for c in framed]),
+                                                         "contacts": [], "not_staged": list(not_staged)}], people=people)
+    result, kept = walked(g)
+    assert result["status"] == "accepted", result["findings"]
+    beats = [{"beat_id": b, "kind": "action", "actor_refs": [HOST], "text": "x", "source_refs": ["P1"]} for b in ("BA", "BB")]
+    asks = [rc3_presence.check({"scene_id": "S1", "beats": beats}, [{"shot_id": i, "primary_beat_ids": [f"B{i}"]} for i in "AB"], kept, result,
+                               **({"first_picture": True} if on else {}))["findings"] for on in (False, True)]
+    assert (HOST, "B") in {(f["entity"], f["shot"]) for f in asks[0]}  # as before: an actor is required whatever the walk says
+    return (HOST, "B") in {(f["entity"], f["shot"]) for f in asks[1]}
+
+
+def test_nobody_whose_act_is_over_is_asked_back_into_the_picture():
+    leaves = ev("exit", HOST, target=DOOR, refs=["P1"])
+    assert not absent({**leaves, "timing": "before"})                       # he has gone when the picture is taken
+    assert not absent(before=[leaves])                                      # he went in the shot before
+
+
+def test_nobody_who_is_there_is_excused_and_nobody_who_was_forgotten():
+    """The independent review's three: a note alone, an act over but the person still there, a return the reply forgot."""
+    assert absent(not_staged=[{"entity_id": HOST, "what": "has a sleeve rolled up", "timing": "before", "why": "no_field"}])
+    assert absent(ev("sit", HOST, timing="before"))
+    leaves = [ev("exit", HOST, target=DOOR, refs=["P1"])]
+    g = staged([shot("A", leaves, in_frame=BOTH), shot("B", in_frame=framed(VISITOR)), shot("C", in_frame=framed(VISITOR))],
+               people=[char(HOST, IN), char(VISITOR, IN)])
+    result, kept = walked(g)
+    beats = [{"beat_id": f"B{i}", "kind": "action", "actor_refs": [HOST], "text": "x", "source_refs": ["P1"]} for i in "ABC"]
+    found = rc3_presence.check({"scene_id": "S1", "beats": beats}, [{"shot_id": i, "primary_beat_ids": [f"B{i}"]} for i in "ABC"], kept, result, first_picture=True)
+    assert [(f["entity"], f["shot"]) for f in found["findings"]] == [(HOST, "C")]
+
+
+def test_who_opens_from_outside_is_not_asked_into_that_shot():
+    beats = [[VISITOR], [VISITOR]]
+    outside = [char(HOST, BED), char(VISITOR, None, present=False)]
+    asks, result = asked_for([shot("A", [ev("open", VISITOR, target=DOOR)], in_frame=framed(HOST)),
+                              shot("B", [ev("enter", VISITOR, to=IN)], in_frame=framed(HOST))], outside, beats)
+    assert asks == {(VISITOR, "B")} and not rules(result)
+
+
+def test_whoever_acts_in_the_shot_or_was_only_forgotten_is_still_asked_for():
+    assert absent()                                                          # there, and left out without a word
+    assert absent(ev("sit", HOST, timing="during")) and absent(ev("sit", HOST, timing="under_way")) and absent(ev("sit", HOST, timing="unclear"))
+    assert absent(ev("sit", HOST, timing="before"), ev("stand", HOST, timing="during"))
+    assert absent(not_staged=[{"entity_id": HOST, "what": "waves", "timing": "during", "why": "no_field"}])
+
+
+# --- the report of stage 1 reads it -----------------------------------------------------------------------------------------
+
+
+def test_the_words_and_staging_agree_on_a_threshold_once_staging_can_say_it():
+    def place(doc):
+        return {(f["who"], f["status"]) for f in im.of_shot(doc, "SH1", KO) if f["what"] == im.PLACE and f["when"] == im.START and f["direction"]}
+
+    doc = told_scene("현관문 문턱에 미나가 서 있다.", door="open")
+    assert place(doc) == {(MINA, im.DIFFER)}
+    graphs = doc["sceneGraphs"]["S1"]["graph"]
+    graphs["stamp"]["reader"]["entry"]["characters"][MINA]["doorway"] = "front_door"
+    assert place(doc) == {(MINA, im.AGREE)} and JUN
+
+
+# --- the request ------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["pair_repair", "pair_performance_reading_faces"])
+async def test_on_every_staging_request_says_it_last_and_nothing_else_of_it_changes(env, monkeypatch, name):  # noqa: F811
+    off, plain = await requests_of(env, monkeypatch, name)
+    _on, job = await requests_of(env, monkeypatch, name, on=(SWITCH,))
+    assert len(job.sent) == len(off)
+    for sent, was in zip(job.sent, plain.sent, strict=True):
+        assert sent["system"] == was["system"].replace(blocks.NEVER_A_PLACE, blocks.STILL_NOT_A_ZONE) + "\n\n" + blocks.RC3_FIRST_PICTURE_TEXT
+        assert {k for k, v in sent["options"].items() if v != was["options"][k]} <= {"meta"}  # the template's name, for the call record
+        assert "never a place to stand" not in sent["system"] and sent["schema"] != was["schema"]
+        user, plain_user = json.loads(sent["user"]), json.loads(was["user"])
+        shown, plain_shown = user.pop("previous_reply", None), plain_user.pop("previous_reply", None)
+        assert user == plain_user and shown == fp.as_asked(fp.settled(plain_shown))  # a repair is shown its reply as it was asked for
+
+
+@pytest.mark.asyncio
+async def test_the_job_stores_what_was_said_and_nothing_where_nothing_was(env, monkeypatch):  # noqa: F811
+    def said(**first_event):
+        g = baseline.GRAPHS["S02_MEETING"]()
+        for c in sg._scene(g)["entry"]["characters"]:
+            c["doorway"] = None
+        for s in sg._scene(g)["shots"]:
+            s["events"] = [{**e, "timing": "during", "action": None} for e in s["events"]]
+            s.update(contacts=[], not_staged=[])
+        shot_ = next(s for s in sg._scene(g)["shots"] if s["events"] and s["events"][0]["verb"] == "sit")
+        shot_["events"][0].update(first_event)
+        return g
+
+    async def stored(on=(), **first_event):
+        case = {"scenes": ["S02_MEETING"], "replies": {"S02_MEETING": [lambda: said(**first_event)] * 2}}
+        job = baseline.Arranged(env, monkeypatch, case, on=on)
+        assert (await job.run())["status"] == "completed"
+        return json.dumps(sg._scene(env.runs.doc["sceneGraphs"]["S02_MEETING"]["graph"]))
+
+    assert "timing" not in (text := await stored((SWITCH,))) and not [k for k in ("at_cut", "doorway", "contacts", "not_staged", '"action"') if k in text]
+    assert (await stored((SWITCH,), timing="before")).count('"at_cut": true') == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["v1_plain_reading_faces", "v1_constrained_reading_faces"])
+async def test_off_the_v4_path_it_does_nothing(env, monkeypatch, name):  # noqa: F811
+    assert (await requests_of(env, monkeypatch, name, on=(SWITCH,)))[0] == (await requests_of(env, monkeypatch, name))[0]
+
+
+def test_every_v4_template_takes_the_block_and_no_other_does():
+    bases = [*sp.CONSTRAINED_V4_STAGING_PROMPTS.values(), *sp.BLOCKING_STAGING_PROMPTS.values(),
+             *planning.STAGING_PLANNING_PROMPTS.values(), *planning.STAGING_CONDITIONS_PROMPTS.values()]
+    for base in bases:
+        assert blocks.staging(base).render().endswith(blocks.RC3_FIRST_PICTURE_TEXT)
+    assert len({blocks.staging(b).content_hash for b in bases}) == len(bases)
+    with pytest.raises(ValueError):
+        blocks.staging(sp.ACTIVE_RC3_STAGING_PROMPT).render()
+
+
+def test_the_schema_grows_by_plain_fields_and_one_verb():
+    _t, schema, _v = sp.staging_bundle(True, True, voice=True, world=True, expression=True, constrained_v4=True)
+    before = json.dumps(schema)
+    more = blocks.with_fields(schema)
+    assert json.dumps(schema) == before and more != schema
+    assert json.dumps(more).count('"enum"') == before.count('"enum"') and len(json.dumps(more)) - len(before) < 1200
+    from tests.test_rc3_staging_schema_budget import size
+    assert size(more) == (size(schema)[0] + 1, size(schema)[1])  # kneel: a posture staging always had and no event could bring
+
+
+def test_off_everywhere_and_said_once_where_it_cannot_act(caplog):
+    assert Settings(_env_file=None).rc3_staging_first_picture_enabled is False
+    Settings(_env_file=None, rc3_staging_first_picture_enabled=True)
+    assert "acts on the v4" in caplog.text and handler.first_picture_blocks is blocks
+
+
+# --- the four findings of held-out test 2 (2026-12-23), on scenes of their own ----------------------------------------------
+
+WORKER, GUARD, CLERK = "C_WORKER", "C_GUARD", "C_CLERK"
+
+
+def asked_for(shots, people, beats, door="closed"):
+    """Who the presence check asks into which shot, with the engine's own walk."""
+    g = staged(shots, door=door, people=people)
+    for s in g["scene"]["shots"]:
+        s["performances"] = [{"entity_id": x["entity_id"]} for x in s["in_frame"]]
+    result, kept = walked(g)
+    rows = [{"beat_id": f"B{i}", "kind": "action", "actor_refs": refs, "text": "x", "source_refs": ["P1"]} for i, refs in enumerate(beats)]
+    direction = [{"shot_id": s["shot_id"], "primary_beat_ids": [f"B{i}"]} for i, s in enumerate(shots)]
+    return {(f["entity"], f["shot"]) for f in rc3_presence.check({"scene_id": "S1", "beats": rows}, direction, kept, result, first_picture=True)["findings"]}, result
+
+
+def framed(*who):
+    return [{"entity_id": w, "screen": "left", "depth": "mid"} for w in who]
+
+
+THREE = [char(WORKER, IN), char(GUARD, BED), char(CLERK, None, present=False)]
+
+
+@pytest.mark.parametrize("arrives", ["enter", "appear"])
+@pytest.mark.parametrize("shot_of,timing,wanted", [
+    ("next", "before", set()),              # there when the next picture is taken: not in this shot
+    ("next", "during", set()),              # comes in during the next one
+    ("this", "during", {(CLERK, "A")}),     # comes in while the two act: there at this shot's own end
+    ("this", "before", {(CLERK, "A")}),     # already in this shot's first picture
+])
+def test_an_arrival_belongs_to_the_shot_it_happens_in(arrives, shot_of, timing, wanted):
+    comes = [ev(arrives, CLERK, to=IN, timing=timing)]
+    asked_, result = asked_for([shot("A", comes if shot_of == "this" else [], in_frame=framed(WORKER, GUARD)),
+                                shot("B", comes if shot_of == "next" else [], in_frame=framed(WORKER, GUARD, CLERK))],
+                               THREE, [[WORKER, GUARD], [WORKER, GUARD, CLERK]])
+    assert asked_ == wanted and result["states"][1]["characters"][CLERK]["present"] is not (shot_of == "next" and timing == "during")
+
+
+def test_who_leaves_was_there_and_who_left_at_the_cut_was_there_until_it():
+    people = [char(WORKER, IN), char(GUARD, BED), char(CLERK, IN)]
+    def asks(first, second):
+        return asked_for([shot("0", in_frame=framed(WORKER, GUARD, CLERK)), shot("A", first, in_frame=framed(WORKER, GUARD)), shot("B", second, in_frame=framed(WORKER, GUARD))],
+                         people, [[WORKER, GUARD, CLERK], [WORKER, GUARD], [WORKER, GUARD]])[0]
+    assert (CLERK, "A") in asks([ev("exit", CLERK, timing="during")], [])
+    assert (CLERK, "A") in asks([], [ev("exit", CLERK, timing="before")])
+    assert (CLERK, "A") not in asks([ev("exit", CLERK, timing="before")], [])
+
+
+def test_each_shot_ends_after_its_own_last_event_and_before_the_next_cut():
+    result, _ = walked(staged([shot("A", [ev("sit", HOST, timing="during")]), shot("B", [ev("stand", HOST, timing="before")]), shot("C")]))
+    assert [s["characters"][HOST]["posture"] for s in result["ends"]] == ["sitting", "standing", "standing"]
+    assert [s["characters"][HOST]["posture"] for s in result["states"]] == ["standing", "standing", "standing"]
+    assert result["ends"][-1] == result["effectiveExit"]
+    plain, _ = walked(staged([shot("A", [ev("sit", HOST, timing="during")]), shot("B")]))
+    assert "ends" not in plain  # nothing is over at a cut: the next shot's start is the end, and the result is as it always was
+
+
+AWAY = [char(HOST, BED), char(VISITOR, None, present=False)]
+
+
+def by_the_door(*events, door="closed", people=None, more=(), beats=False, kind="cut_in"):
+    g = fp.settled(staged([shot("A", list(events)), *([shot("B", list(more), kind=kind)] if more else [])], door=door, people=people or AWAY))
+    told = {"beats": [{"beat_id": "B1", "text": "x", "source_refs": ["P1"]}]} if beats else {}
+    return v2.evaluate_scene({**scene_input(g, "S1", release="all", with_room=False, with_beats=False), **told}, None)
+
+
+OPENS, COMES = ev("open", VISITOR, target=DOOR, refs=["P1"]), ev("enter", VISITOR, to=IN, refs=["P1"])
+
+
+@pytest.mark.parametrize("timing", ["before", "during"])
+def test_somebody_opens_the_door_they_come_in_by(timing):
+    result = by_the_door({**OPENS, "timing": timing}, {**COMES, "timing": timing}, beats=True)
+    first, end = result["states"][0], result["effectiveExit"]
+    assert not rules(result) and result["status"] == "accepted"
+    assert end["openings"][DOOR]["position"] == "open" and stands(end, VISITOR) == (IN, None) and end["characters"][VISITOR]["present"]
+    assert (first["openings"][DOOR]["position"], first["characters"][VISITOR]["present"]) == (("open", True) if timing == "before" else ("closed", False))
+
+
+def test_the_door_may_open_in_one_shot_and_they_come_in_in_the_next_but_not_after_time_has_passed():
+    assert not rules(by_the_door(OPENS, more=[COMES]))
+    assert ("ACTOR_ABSENT", "integrity", "A") in rules(by_the_door(OPENS, more=[COMES], kind="time_skip"))
+
+
+@pytest.mark.parametrize("events,rule", [
+    ([OPENS], "ACTOR_ABSENT"),                                                             # never comes in
+    ([OPENS, ev("enter", HOST, to=IN, refs=["P1"])], "ACTOR_ABSENT"),                      # somebody else does
+    ([OPENS, {**COMES, "to": BED}], "ACTOR_ABSENT"),                                       # by some other way: the bed is not at this door
+    ([OPENS, {**COMES, "to": None}], "ACTOR_ABSENT"),                                      # nobody said where
+    ([OPENS, {**COMES, "source_refs": ["P9"]}], "ACTOR_ABSENT"),                           # the text does not have them come in
+    ([ev("open", VISITOR, target="no_door", refs=["P1"]), COMES], "ACTOR_ABSENT"),
+    ([ev("pick_up", VISITOR, target="P", refs=["P1"]), COMES], "ACTOR_ABSENT"),            # nothing else is done from outside
+    ([ev("close", VISITOR, target=DOOR, refs=["P1"]), COMES], "ACTOR_ABSENT"),
+    ([ev("sit", VISITOR, refs=["P1"]), COMES], "ACTOR_ABSENT"),
+    ([{**OPENS, "source_refs": ["P9"]}, COMES], "CHANGE_WITHOUT_SOURCE"),
+    ([COMES, OPENS, COMES], "ENTER_WHILE_PRESENT"),
+    ([OPENS, ev("close", HOST, target=DOOR, refs=["P1"]), COMES], "ACTOR_ABSENT"),         # shut again before they are through
+])
+def test_what_somebody_who_is_not_there_does_is_still_refused(events, rule):
+    result = by_the_door(*events, beats=True)
+    assert rule in [f["rule"] for f in result["findings"] if f["level"] == "integrity"] and result["status"] == "review"
+    if rule != "ENTER_WHILE_PRESENT":
+        assert result["effectiveExit"]["openings"][DOOR]["position"] == "closed"
+
+
+def test_an_open_door_is_not_opened_again_from_outside():
+    assert ("ALREADY_OPEN", "integrity", "A") in rules(by_the_door(OPENS, COMES, door="open"))
+
+
+def test_without_the_mark_the_engine_is_as_it_was():
+    """A reply that never went through ``settled`` (the switch off): somebody absent opens nothing."""
+    result, _ = walked(staged([shot("A", [OPENS, COMES])], door="closed", people=AWAY), settle=False)
+    assert ("ACTOR_ABSENT", "integrity", "A") in rules(result)
+
+
+# fire
+
+STOVE, CURTAIN = "I_STOVE", "I_CURTAIN"
+
+
+def thing(pid, zone=IN, condition="", **kw):
+    return {"prop_id": pid, "description": pid, "zone": zone, "holder": None, "condition": condition, "carry": None, "contained_in": None, **kw}
+
+
+def burns(*events, burning=(), shots=None, place="", things=None, inherited=None, release="all"):
+    g = staged(shots or [shot("A", list(events))])
+    g["scene"]["entry"].update(props=things or [thing(STOVE, condition="flames leap from it"), thing(CURTAIN, condition="alight at the hem")],
+                               place_condition=place, burning=list(burning))
+    return walked(g, inherited, release)[0]
+
+
+PLAIN = [thing(STOVE, condition="flames leap from it"), thing(CURTAIN)]
+
+
+def fires(state):
+    return fp.alight(state, {IN: {}, OUT: {}, BED: {}})
+
+
+def fire_ev(verb, target, **kw):
+    return ev(verb, HOST, target=target, refs=["P1"], **kw)
+
+
+def test_a_thing_that_is_put_out_no_longer_burns_and_what_else_burns_still_does():
+    result = burns(fire_ev("extinguish", STOVE), burning=[STOVE, CURTAIN, BED], place="the bed is in flames")
+    first, end = result["states"][0], result["effectiveExit"]
+    assert first["props"][STOVE]["condition"] == "burning: flames leap from it" and first["place"]["condition"] == "burning at The bed: the bed is in flames"
+    assert not rules(result) and fires(result["states"][0]) == sorted([STOVE, CURTAIN, BED]) and fires(end) == sorted([CURTAIN, BED])
+    assert end["props"][STOVE]["condition"] == "burned, the fire is out"
+    assert end["props"][CURTAIN]["condition"] == "burning: alight at the hem" and end["place"]["condition"] == "burning at The bed: the bed is in flames"
+
+
+def test_no_words_go_on_telling_of_a_fire_that_is_out():
+    """The review's H3: the place's own words told of the stove's fire, and nothing took them back."""
+    result = burns(fire_ev("extinguish", STOVE), burning=[STOVE], place="flames rise from the stove, soot on the ceiling", things=[thing(STOVE)])
+    first, end = result["states"][0], result["effectiveExit"]
+    assert first["props"][STOVE]["condition"] == "burning: flames rise from the stove" and first["place"]["condition"] == "soot on the ceiling"
+    assert end["props"][STOVE]["condition"] == "burned, the fire is out" and end["place"]["condition"] == "soot on the ceiling" and not fires(end)
+
+
+def test_a_listed_fire_is_told_though_no_condition_says_it_and_what_else_a_condition_says_is_kept():
+    result = burns(fire_ev("extinguish", BED), burning=[STOVE, CURTAIN, BED], things=[thing(STOVE, condition="one leg broken off"), thing(CURTAIN, condition="ablaze, a ring missing")],
+                   place="the bed is on fire and all the windows are smashed")
+    first, end = result["states"][0], result["effectiveExit"]
+    assert first["props"][STOVE]["condition"] == "one leg broken off; burning" and first["props"][CURTAIN]["condition"] == "a ring missing; burning: ablaze"
+    assert end["place"]["condition"] == "all the windows are smashed; burned at The bed, the fire there is out"
+    assert rules(result) == [("FIRE_WORDS_GONE", "record", "A")] and fires(end) == [CURTAIN, STOVE]
+
+
+@pytest.mark.parametrize("words", ["candles burning on the table", "flames dance in the fireplace", "sunlight blazing through the windows", "불타는 노을",
+                                   "불길한 분위기", "불꽃놀이 포스터", "a burning smell in the air", "the hall is ablaze"])
+def test_words_alone_never_make_a_fire(words):
+    """The second review's N1: they are kept as they are, and what looks like a fire the list lacks is recorded."""
+    result = burns(burning=[], place=words, things=[thing(STOVE, condition=words)])
+    state = result["states"][0]
+    assert not fires(state) and state["place"]["condition"] == words == state["props"][STOVE]["condition"] and result["status"] == "accepted"
+    assert set(rules(result)) == {("FIRE_NOT_LISTED", "record", None)}
+    beside = burns(fire_ev("extinguish", BED), burning=[BED], place=words, things=[thing(STOVE)])
+    assert words in beside["effectiveExit"]["place"]["condition"] and ("FIRE_WORDS_LEFT", "record", "A") in rules(beside)
+    on = burns(burning=[], place=words, things=[thing(STOVE, condition=words)], inherited=result["effectiveExit"], release="none")
+    assert on["status"] == "accepted" and on["states"][0]["place"]["condition"] == words
+
+
+@pytest.mark.parametrize("place,left", [
+    ("a fire burns in the stove", ""), ("flames shoot out of the stove", ""), ("the stove fire rages out of control, wet floor", "wet floor"),
+    ("난로에서 불이 활활 탄다", ""), ("the stove is not burning", "the stove is not burning"), ("the fire in the stove is out", "the fire in the stove is out"),
+])
+def test_what_the_place_s_words_say_of_a_listed_fire_goes_with_it(place, left):
+    result = burns(fire_ev("extinguish", STOVE), burning=[STOVE], place=place, things=[thing(STOVE, description="낡은 난로" if "난로" in place else STOVE)])
+    assert result["effectiveExit"]["place"]["condition"] == left
+    assert rules(result) == ([] if left == place else [("FIRE_WORDS_GONE", "record", "A")])
+    assert (place.split(",")[0] in result["states"][0]["props"][STOVE]["condition"]) is (left != place)
+
+
+def test_the_whole_place_may_be_named_by_its_word():
+    result = burns(fire_ev("extinguish", "place"), burning=["place"], things=[thing(STOVE)])
+    assert not rules(result) and not fires(result["effectiveExit"])
+
+
+def test_a_part_of_the_place_that_is_put_out_says_nothing_of_a_thing_in_it_or_of_another_part():
+    result = burns(fire_ev("extinguish", IN), burning=[STOVE, IN, BED], things=PLAIN)
+    end = result["effectiveExit"]
+    assert rules(result) == [("FIRE_STILL_BURNING", "record", "A")] and STOVE in result["findings"][0]["message"]
+    assert fires(end) == sorted([STOVE, BED]) and end["props"][STOVE]["condition"] == "burning: flames leap from it"
+    assert end["place"]["condition"] == "burned at By the door, inside, the fire there is out; burning at The bed"
+
+
+def test_the_whole_place_is_one_more_fire_and_not_every_fire():
+    result = burns(fire_ev("extinguish", None), burning=["place", CURTAIN], things=[thing(CURTAIN)])
+    assert fires(result["effectiveExit"]) == [CURTAIN] and rules(result) == [("FIRE_STILL_BURNING", "record", "A")]
+    assert result["effectiveExit"]["place"]["condition"] == "burned, the fire is out"
+
+
+@pytest.mark.parametrize("target,burning,named", [(IN, [STOVE], STOVE), (CURTAIN, [STOVE], STOVE), (None, [BED], BED), (STOVE, [], "entry.burning")])
+def test_a_fire_nobody_said_is_there_cannot_go_out_and_the_repair_is_told_what_burns(target, burning, named):
+    result = burns(fire_ev("extinguish", target), burning=burning, things=[thing(STOVE), thing(CURTAIN)])
+    [found] = result["findings"]
+    assert (found["rule"], found["level"]) == ("NOT_BURNING", "integrity") and named in found["message"] and result["status"] == "review"
+    assert fires(result["effectiveExit"]) == burning and result["effectiveExit"]["props"] == result["states"][0]["props"]
+    assert result["reviewItems"][0]["answers"] == ["keep_inherited", "restage"]
+
+
+def test_what_catches_fire_burns_alone_and_keeps_what_was_said_of_it():
+    result = burns(fire_ev("burn", CURTAIN, detail="along the hem"), fire_ev("burn", BED), things=[thing(STOVE), thing(CURTAIN, condition="torn")], place="smoky")
+    end = result["effectiveExit"]
+    assert fires(end) == sorted([CURTAIN, BED]) and not rules(result) and end["props"][STOVE]["condition"] == ""
+    assert end["props"][CURTAIN]["condition"] == "torn; burning: along the hem" and end["place"]["condition"] == "smoky; burning at The bed"
+
+
+def test_other_damage_does_not_put_a_fire_out():
+    end = burns(fire_ev("damage", STOVE, detail="a leg gone"), fire_ev("flood", IN), burning=[STOVE, BED], things=[thing(STOVE)])["effectiveExit"]
+    assert fires(end) == sorted([STOVE, BED])
+    assert end["props"][STOVE]["condition"] == "damaged: a leg gone; burning" and end["place"]["condition"] == "flooded; burning at The bed"
+
+
+def test_a_fire_goes_on_into_a_scene_that_runs_on_and_is_told_to_it():
+    left = burns(burning=[STOVE, BED], things=PLAIN)["effectiveExit"]
+    told = v2.initial_state_v2(left, "none", None)
+    assert told["burning"] == sorted([STOVE, BED]) and "burning" not in v2.initial_state_v2(left, "positions", None)
+    kept = burns(burning=[STOVE], inherited=left, release="none", things=PLAIN)
+    assert fires(kept["states"][0]) == sorted([STOVE, BED]) and rules(kept) == [("ENTRY_DEPARTURE", "record", None)] and kept["status"] == "accepted"
+    assert "burning at The bed" in kept["states"][0]["place"]["condition"]
+    out = burns(fire_ev("extinguish", BED), burning=[STOVE, BED], things=PLAIN)["effectiveExit"]
+    assert v2.initial_state_v2(out, "none", None)["burning"] == [STOVE]
+    after = burns(burning=[STOVE], inherited=out, release="none", things=PLAIN)
+    assert not rules(after) and after["states"][0]["place"]["condition"] == "burned at The bed, the fire there is out"  # still told there
+
+
+@pytest.mark.parametrize("words", ["", "ablaze"])
+def test_a_fire_that_went_out_is_not_lit_again_by_the_next_entry(words):
+    out = burns(fire_ev("extinguish", STOVE), burning=[STOVE], things=[thing(STOVE)])["effectiveExit"]
+    again = burns(burning=[STOVE], inherited=out, release="none", things=[thing(STOVE, condition=words)])
+    assert ("ENTRY_DEPARTURE", "integrity", None) in rules(again) and again["status"] == "review" and not fires(again["states"][0])
+    assert again["states"][0]["props"][STOVE]["condition"] == "burned, the fire is out"
+    new = burns(burning=[STOVE], inherited=burns(burning=[], things=[thing(STOVE)])["effectiveExit"], release="none", things=[thing(STOVE, condition=words)])
+    assert not fires(new["states"][0]) and new["states"][0]["props"][STOVE]["condition"] == "" and new["status"] == "review"
+    assert not rules(burns(fire_ev("burn", STOVE), burning=[], inherited=out, release="none", things=[thing(STOVE)]))
+
+
+def test_an_unknown_fire_is_recorded_and_a_reply_with_no_such_list_is_as_it_was():
+    assert rules(burns(burning=["I_GHOST"], things=[thing(STOVE)])) == [("FIRE_UNKNOWN", "record", None)]
+    g = staged([shot("A", [fire_ev("burn", IN), fire_ev("extinguish", IN), fire_ev("burn", STOVE)])])
+    g["scene"]["entry"]["props"] = [thing(STOVE)]
+    result, _ = walked(g, settle=False)
+    assert "fires" not in result["effectiveExit"] and result["effectiveExit"]["place"]["condition"] == "burned"
+    assert rules(result) == [("UNKNOWN_ENTITY", "integrity", "A")]
+
+
+@pytest.mark.parametrize("words", ["the desk and chairs near the stove are on fire", "flames climb the far wall", "a stovepipe burning red"])
+def test_words_about_something_else_do_not_go_with_a_listed_fire(words):
+    result = burns(fire_ev("extinguish", STOVE), burning=[STOVE], place=words, things=[thing(STOVE, description="iron stove by the wall")])
+    assert result["effectiveExit"]["place"]["condition"] == words and "FIRE_WORDS_LEFT" in [r[0] for r in rules(result)]
+
+
+def test_words_about_two_fires_do_not_outlive_the_first_that_goes_out():
+    result = burns(fire_ev("extinguish", STOVE), burning=[STOVE, CURTAIN], place="the curtain and the stove are burning, wet floor", things=[thing(STOVE), thing(CURTAIN)])
+    end = result["effectiveExit"]
+    assert end["place"]["condition"] == "wet floor" and end["props"][CURTAIN]["condition"] == "burning" and fires(end) == [CURTAIN]
+    assert end["props"][STOVE]["condition"] == "burned, the fire is out" and rules(result) == [("FIRE_WORDS_GONE", "record", "A")]
+
+
+def test_a_fire_no_event_lit_may_be_repaired_by_taking_it_off_or_by_lighting_it():
+    out = burns(burning=[], things=[thing(STOVE)])["effectiveExit"]
+
+    def reply(lit, *events):
+        g = staged([shot("A", list(events)), shot("B")])
+        g["scene"]["entry"].update(props=[thing(STOVE)], burning=lit)
+        return fp.settled(g)
+    first = reply([STOVE])
+    result = v2.evaluate_scene(scene_input(first, "S1", release="none", with_room=False, with_beats=False), out)
+    found = [f for f in result["findings"] if f["level"] == "integrity" and f["entity"] == STOVE]
+    sent = [{"code": f["rule"], "shot_id": f["shot"], "message": f["message"]} for f in found]
+    lights = fire_ev("burn", STOVE, timing="before")
+
+    def ok(second):
+        return v2.verify_repair(first, second, sent, v2.derive_room(None), findings=found)["ok"]
+    assert found and ok(reply([])) and ok(reply([], lights))
+    assert not ok(reply([STOVE, BED])) and not ok(reply([], fire_ev("burn", BED, timing="before"))) and not ok(reply([], lights, ev("sit", VISITOR)))
+
+
+@pytest.mark.parametrize("target,burning,ok", [(STOVE, [STOVE], True), (STOVE, [STOVE, BED], False), (IN, [STOVE], False), (IN, [], False), ((STOVE, BED), [STOVE, BED], False)])
+def test_a_repair_may_add_to_what_burns_only_the_fire_it_puts_out(target, burning, ok):
+    def reply(at, lit):
+        g = staged([shot("A", [fire_ev("extinguish", x) for x in (at if isinstance(at, tuple) else (at,))])])
+        g["scene"]["entry"].update(props=[thing(STOVE)], burning=lit)
+        return fp.settled(g)
+    first, second = reply(IN, []), reply(target, burning)
+    result = v2.evaluate_scene(scene_input(first, "S1", release="all", with_room=False, with_beats=False), None)
+    sent = [{"code": v["code"], "shot_id": v["shot_id"], "message": v["message"]} for v in result["violations"]]
+    assert v2.verify_repair(first, second, sent, v2.derive_room(None), findings=result["findings"])["ok"] is (ok or second == first)
+    assert not v2.verify_repair(reply(STOVE, [STOVE]), reply(STOVE, []), sent, v2.derive_room(None), findings=result["findings"])["ok"]
+
+
+# a note against the state
+
+CHEST = "I_WARDROBE"  # any thing
+
+
+def noted(*notes, events=(), people=None, things=None):
+    rows = [{"entity_id": None, "why": "no_field", "timing": "before", "replaces": None, **n} for n in notes]
+    g = staged([shot("A"), {**shot("B", list(events)), "not_staged": rows}], people=people or [char(HOST, IN), char(VISITOR, BED)])
+    g["scene"]["entry"]["props"] = things or [thing(CHEST, zone=OUT)]
+    return walked(g)[0]
+
+
+def notes_of(result):
+    return [(f["rule"], f["level"], f["entity"], f["attribute"]) for f in result["findings"] if f["rule"].startswith("NOTE_")]
+
+
+@pytest.mark.parametrize("note", [
+    {"entity_id": CHEST, "what": "loaded onto the van outside", "replaces": "place"},
+    {"entity_id": CHEST, "what": "loaded onto the van outside", "replaces": "place", "timing": "unclear"},
+])
+def test_a_thing_a_note_has_elsewhere_stays_where_it_is_recorded_and_is_held_for_review(note):
+    result = noted(note)
+    assert notes_of(result) == [("NOTE_AGAINST_STATE", "integrity", CHEST, "place")] and result["status"] == "review"
+    assert result["states"][1]["props"][CHEST]["zone"] == OUT == result["effectiveExit"]["props"][CHEST]["zone"]
+    [item] = [i for i in result["reviewItems"] if i["rules"] == ["NOTE_AGAINST_STATE"]]
+    assert item["staged"] == note["what"] and item["answers"] == ["keep_inherited", "restage"]
+    [found] = [f for f in result["findings"] if f["rule"] == "NOTE_AGAINST_STATE"]
+    assert found["evidence"]["recorded"]["zone"] == OUT and found["evidence"]["staged"] == note["what"]
+
+
+def test_a_thing_that_leaves_the_scene_can_be_written_and_then_nothing_speaks_against_it():
+    carried = [ev("pick_up", HOST, target=CHEST, timing="before"), ev("put_down", HOST, target=CHEST, timing="before")]
+    result = noted({"entity_id": CHEST, "what": "rides on the van outside", "replaces": "place"}, events=carried, things=[thing(CHEST, zone=IN)])
+    chest = result["states"][1]["props"][CHEST]
+    assert (chest["zone"], chest["holder"], chest["unplaced"]) == (None, None, True) and not notes_of(result) and result["status"] == "accepted"
+
+
+def test_kneeling_is_an_event_and_a_note_that_says_it_alone_is_held_for_review():
+    told = noted(events=[ev("kneel", HOST, timing="before")])
+    assert told["states"][1]["characters"][HOST]["posture"] == "kneeling" and not rules(told)
+    result = noted({"entity_id": HOST, "what": "kneels at the visitor's side"})
+    assert notes_of(result) == [("NOTE_AGAINST_STATE", "integrity", HOST, "posture")]
+    assert result["states"][1]["characters"][HOST]["posture"] == "standing"
+    after = noted({"entity_id": HOST, "what": "kneels at the visitor's side"}, events=[ev("kneel", HOST, timing="before")])
+    assert not notes_of(after)
+
+
+def test_kneeling_is_told_as_an_action_and_shown_in_the_first_picture():
+    people = [char(HOST, IN), char(VISITOR, BED)]
+    g = fp.settled(staged([shot("A", [ev("kneel", HOST)], in_frame=framed(HOST)), shot("B", in_frame=framed(HOST))], people=people))
+    kept = v2.scene_record(g, v2.evaluate_scene(scene_input(g, "S1", release="all", with_room=False, with_beats=False), None))["graph"]
+    names = {HOST: "Host", VISITOR: "Visitor"}
+    assert "C_HOST_PRESENT kneels down" in sg.compile_staging(kept, "A", names) and "kneeling" in sg.compile_staging(kept, "B", names)
+
+
+@pytest.mark.parametrize("what,timing,events,found", [
+    ("무릎을 꿇고 있다", "before", (), True), ("sits on the crate", "under_way", (), True), ("lies on the floor", "during", (), True),
+    ("sits on the crate", "during", [ev("sit", HOST)], False),                 # the end of the shot has it
+    ("sits on the crate", "before", [ev("sit", HOST)], True),                  # its first picture has not
+    ("stands with folded arms", "before", (), False), ("leaning on the wall", "before", (), False),
+    ("not sitting any more", "before", (), False), ("tries to sit", "during", (), False), ("sits", "unclear", (), False),
+    ("helps C_VISITOR_PRESENT who sits", "during", (), False), ("lifts the sitting C_VISITOR_PRESENT", "during", (), False),
+    ("lies to the guard about the key", "before", (), False), ("a cat sits on their lap", "before", (), False), ("watches the seated crowd", "before", (), False),
+    ("was sitting until now", "before", (), False), ("the letter lies under one foot", "before", (), False), ("앉은 고양이를 안고 있다", "before", (), False),
+    ("lying about the money", "before", (), False), ("sat on by the cat", "before", (), False), ("stands accused", "before", (), False), ("running water over the hands", "before", (), False), ("seated figure in the arms", "before", (), False),
+    ("무릎을 꿇은 남자를 붙잡다", "before", (), False), ("고양이가 앉아 있다", "before", (), False), ("의자에 앉아 있다", "before", (), True),
+])
+def test_a_posture_is_read_only_when_it_is_the_persons_own_and_said_for_sure(what, timing, events, found):
+    assert ("NOTE_AGAINST_STATE" in [n[0] for n in notes_of(noted({"entity_id": HOST, "what": what, "timing": timing}, events=events))]) is found
+
+
+@pytest.mark.parametrize("what", ["helps her stand up", "runs a hand through the hair", "folds the umbrella stand", "서서히 다가간다"])
+def test_of_somebody_who_sits_neither(what):
+    assert "NOTE_AGAINST_STATE" not in [n[0] for n in notes_of(noted({"entity_id": HOST, "what": what}, people=[char(HOST, IN, posture="sitting"), char(VISITOR, BED)]))]
+
+
+def test_what_cannot_be_checked_is_recorded_and_holds_nothing_back():
+    gone = [char(HOST, IN), char(VISITOR, None, present=False)]
+    result = noted({"entity_id": CHEST, "what": "tipped onto one corner"}, {"entity_id": VISITOR, "what": "sits on the wall"}, {"what": "steam in the air"},
+                   {"entity_id": HOST, "what": "a cat sits on their lap"}, people=gone)
+    assert notes_of(result) == [("NOTE_UNVERIFIED", "record", CHEST, "state"), ("NOTE_UNVERIFIED", "record", VISITOR, "posture"),
+                                ("NOTE_UNVERIFIED", "record", HOST, "posture")] and result["status"] == "accepted"
+
+
+@pytest.mark.parametrize("note", [
+    {"entity_id": DOOR, "what": "wide open", "replaces": "condition"}, {"entity_id": IN, "what": "under water", "replaces": "condition"},
+    {"entity_id": None, "what": "somebody has already left", "replaces": "presence"}, {"entity_id": "I_NOTHING", "what": "pulled away", "replaces": "place"},
+    {"entity_id": VISITOR, "what": "has left", "replaces": "presence", "timing": "unclear"}, {"entity_id": HOST, "what": "crouches", "replaces": "posture"},
+])
+def test_whatever_the_reply_itself_calls_untrue_is_held(note):
+    """The review's H2: a door, a part of the place, somebody or something unnamed, and a note whose timing is unclear."""
+    result = noted(note)
+    assert [n[:2] for n in notes_of(result)] == [("NOTE_AGAINST_STATE", "integrity")] and result["status"] == "review"
+
+
+def test_two_notes_against_one_person_are_two_questions():
+    result = noted({"entity_id": HOST, "what": "sits on the crate"}, {"entity_id": HOST, "what": "lies on the rug", "timing": "under_way"})
+    assert len(notes_of(result)) == 2 and sorted(i["staged"] for i in result["reviewItems"]) == ["lies on the rug", "sits on the crate"]
+
+
+def test_the_condition_of_the_place_can_be_spoken_against():
+    assert notes_of(noted({"what": "the dust has settled", "replaces": "condition"})) == [("NOTE_AGAINST_STATE", "integrity", None, "condition")]
+
+
+NOTE = {"entity_id": HOST, "what": "kneels", "timing": "before", "why": "no_field"}
+P1 = {"timing": "before", "refs": ["P1"]}
+
+
+@pytest.mark.parametrize("events,notes,ok", [
+    ([ev("kneel", HOST, **P1)], [], True), ([ev("kneel", HOST, **P1)], [NOTE], True),
+    ([], [], False), ([], [{**NOTE, "timing": "unclear"}], False), ([], [{**NOTE, "entity_id": None}], False), ([], [{**NOTE, "what": "is close to the floor"}], False),
+    ([ev("kneel", VISITOR, **P1)], [], False), ([ev("sit", HOST, **P1)], [], False), ([ev("kneel", HOST, timing="during", refs=["P1"])], [], False),
+    ([ev("kneel", HOST, timing="before", refs=["P9"])], [], False),
+])
+@pytest.mark.asyncio
+async def test_only_a_repair_that_writes_the_change_answers_the_note(events, notes, ok):
+    """The review's H1, through the staging step itself: a note that is only gone, reworded, or answered for somebody else leaves the
+    first reply standing and held."""
+    record, sent = await repaired(([], [NOTE]), (events, notes))
+    assert [v["code"] for v in sent[1]["violations"]] == ["NOTE_AGAINST_STATE"]
+    assert_answered(record, ok)
+    if ok:
+        assert record["stateValidation"]["repairs"]["model"]["answeredNotes"] == [
+            {"shot": "B", "entity": HOST, "attribute": "posture", "note": "kneels", "now": {HOST: {"posture": "kneeling"}}}]
+    assert v2.effective_states(record["graph"])[0][1]["characters"][HOST]["posture"] == ("kneeling" if ok else "standing")
+
+
+def assert_answered(record, ok):
+    held = "NOTE_AGAINST_STATE" in [f["rule"] for f in record["stateValidation"]["findings"]]
+    assert record["stateValidation"]["repairs"]["model"]["accepted"] is ok and held is (not ok)
+    assert record["stateValidation"]["status"] == ("accepted" if ok else "review")
+
+
+PICKS = ev("pick_up", HOST, target="P", refs=["P1"])
+HELD = {"entity_id": "P", "what": "in the host's hand", "timing": "during", "why": "no_field", "replaces": "holder"}
+LEFT = {"entity_id": None, "what": "the visitor has left", "timing": "during", "why": "no_field", "replaces": "presence"}
+LEAVES = ev("exit", VISITOR, target=DOOR, refs=["P1"])
+
+
+@pytest.mark.parametrize("first,second,ok", [
+    (([PICKS], [HELD]), ([PICKS], []), False),                         # perhaps its own event says it; that is a person's to see
+    (([ev("move", HOST, to=BED, refs=["P1"])], [{**HELD, "entity_id": HOST, "what": "stays in the corridor", "replaces": "place"}]),
+     ([ev("move", HOST, to=BED, refs=["P1"])], []), False),            # the third review's A1: gone, and nothing changed
+    (([], [HELD]), ([], []), False), (([], [HELD]), ([PICKS], []), True),
+    (([], [LEFT]), ([LEAVES], []), True), (([], [LEFT]), ([], []), False),  # nobody named: anybody's change is an answer
+    (([PICKS], [{**HELD, "replaces": "place", "entity_id": "C_NOBODY"}]), ([PICKS], []), False),
+])
+@pytest.mark.asyncio
+async def test_a_note_an_event_of_its_shot_answers(first, second, ok):
+    record, _sent = await repaired(first, second)
+    assert_answered(record, ok)
+    if ok and first[1] == [LEFT]:
+        [told] = record["stateValidation"]["repairs"]["model"]["answeredNotes"]
+        assert told["entity"] is None and set(told["now"]) == {VISITOR}  # who did change is told
+
+
+async def repaired(first, second):
+    from app.core import rc3_staging
+
+    def reply(ev_, notes_):
+        g = staged([shot("A", in_frame=BOTH), {**shot("B", ev_, in_frame=BOTH), "not_staged": notes_}], people=[char(HOST, IN), char(VISITOR, IN)])
+        g["scene"]["entry"]["props"] = [thing("P")]
+        return g
+    sent = []
+
+    async def call_pass(payload, _scene, attempt):
+        sent.append(payload)
+        return fp.settled(reply(*(first if attempt == 1 else second)))
+    beats = [{"beat_id": f"B{i}", "kind": "action", "actor_refs": [HOST], "text": "x", "source_refs": ["P1"]} for i in "AB"]
+    got = await rc3_staging.stage_scenes(
+        script={"scenes": [{"scene_id": "S1", "location_ref": "L", "beats": beats}]},
+        direction={"shots": [{"scene_id": "S1", "shot_id": i, "primary_beat_ids": [f"B{i}"]} for i in "AB"]},
+        assets=[], paragraphs=[{"id": "P1", "text": "x"}], call_pass=call_pass, model={"provider": "none", "model": "none"},
+        v4=rc3_staging.V4Staging(rooms={}, unavailable=frozenset(), enforcement=None), first_picture=True)
+    assert len(sent) == 2
+    return got["S1"], sent
+
+
+def test_an_unnamed_shot_may_not_change_for_a_note():
+    first = fp.settled(staged([shot("A"), {**shot("B"), "not_staged": [NOTE]}]))
+    second = fp.settled(staged([shot("A", [ev("kneel", HOST, refs=["P1"])]), shot("B")]))
+    sent = [{"code": "NOTE_AGAINST_STATE", "shot_id": "B", "message": "x"}]
+    assert not v2.verify_repair(first, second, sent, v2.derive_room(None), None, findings=[])["ok"]
+
+
+def test_the_two_new_rules_are_not_in_the_lists_the_app_serves():
+    assert not fp.GATES & (v2.INTEGRITY | v2.NOT_ACCEPTABLE) and fp.GATES <= v2._GATING and fp.GATES <= v2._NEVER_ACCEPTED
