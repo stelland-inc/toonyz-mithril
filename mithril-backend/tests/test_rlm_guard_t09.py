@@ -1,5 +1,6 @@
 """RLM PoC P1-11, guard test T09: two passages disagree, so the fact waits for the owner and the stored record is unchanged."""
 
+import asyncio
 import copy
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 
 from app.core import rc3_step3_facts as facts, source_analyzer
 from app.core.rc3_script import PARAGRAPH_SPLIT_LINE, split_paragraphs
-from app.services import source_rag
+from app.services import source_corpus, source_rag
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rlm_synthetic"
 T09 = next(t for t in json.loads((FIXTURE / "answer_key.json").read_text(encoding="utf-8"))["tests"] if t["id"] == "T09")
@@ -101,3 +102,21 @@ def test_t11_on_rag_a_forced_cap_stops_logs_the_fallback_and_changes_nothing():
     stored = facts.unknown()
     before = copy.deepcopy(stored)
     assert source_analyzer.as_facts(request, out, at=AT) == [] and stored == before
+
+
+def test_t09_conflicting_facts_are_held_back_from_the_script(monkeypatch):
+    first, second = T09["evidence"]
+    other = {**_candidate(first, "십 년 전"), "field": "years_ago"}
+    again = {**other, "evidence": _candidate(second, "-")["evidence"]}  # the same words on other evidence: no conflict
+    clash = {**_candidate(second, "추석 다음 날 밤"), "subject": " 청람호 "}
+    out = {"status": "OK", "run_log": {}, "candidates": [_candidate(first, "동짓날 밤"), other, clash, again]}
+
+    async def corpus(project_id):
+        return {"source": _request()["source"], "textDigests": {}}
+
+    monkeypatch.setattr(source_analyzer, "mode", lambda: "rag")
+    monkeypatch.setattr(source_corpus, "load_series", corpus)
+    monkeypatch.setattr(source_analyzer, "run", lambda request, *, chosen: out)
+    sent, record = asyncio.run(source_analyzer.for_script("ep08"))
+    assert [f["field"] for f in sent] == ["years_ago", "years_ago"] and record["facts"] == sent
+    assert [f["text"]["ko"] for f in record["heldBack"]] == ["동짓날 밤", "추석 다음 날 밤"]

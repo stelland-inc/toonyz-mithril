@@ -121,11 +121,29 @@ def as_facts(request: dict[str, Any], output: dict[str, Any], *, at: str, by: st
     return out
 
 
+def _in_conflict(found: list[dict[str, Any]]) -> set[tuple[str, str]]:
+    """The ``(subject, field)`` pairs whose story facts say different things, by ``facts.add_statement``'s own rule.
+
+    shortcut: texts are compared as words, so two compatible facts under one field are held back too, and a conflict
+    under differently named subjects or fields is missed; compare meaning if real runs show either.
+    """
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for f in found:
+        key = _key(f)
+        merged[key] = facts.add_statement(merged[key], f["fact"]) if key in merged else f["fact"]
+    return {key for key, fact in merged.items() if facts.open_conflicts(fact)}
+
+
+def _key(found: dict[str, Any]) -> tuple[str, str]:
+    return facts.plain(found["subject"]), facts.plain(found["field"])
+
+
 async def for_script(project_id: str) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """P2-12: ``(facts for 01 and 02, the run doc record)`` of one script run; ``([], None)`` with the switch off.
 
-    Only facts whose quote code found (``source``) are sent, without owner approval (decided 2026-12-22). Paragraph IDs
-    are left out: they restart per episode, so 02 would read them as the current text's. Any failure leaves the script as
+    Only facts whose quote code found (``source``) are sent, without owner approval (decided 2026-12-22). Facts
+    that conflict are all held back (T09, decided 2026-12-23) and kept in the record as ``heldBack``. Paragraph IDs are
+    left out: they restart per episode, so 02 would read them as the current text's. Any failure leaves the script as
     if the switch were off, and the record says so (P4-5 marks such a run invalid).
     """
     chosen = mode()
@@ -141,10 +159,15 @@ async def for_script(project_id: str) -> tuple[list[dict[str, Any]], dict[str, A
                    "budget": dict(source_rag._shared().BUDGET)}
         # shortcut: the analyzer's USD is in the record only, not on the credits ledger; book it if it leaves the PoC.
         output = await asyncio.to_thread(run, request, chosen=chosen)
-        found = as_facts(request, output, at=datetime.now(UTC).isoformat())
-        sent = [{"episode": names.index(f["fact"]["evidence"]["episode"]) + 1, "subject": f["subject"],
-                 "field": f["field"], "text": f["fact"]["text"]} for f in found if f["fact"]["origin"] == facts.SOURCE]
-        return sent, {"analyzer": chosen, "status": output["status"], "facts": sent, "runLog": output["run_log"],
+        found = [f for f in as_facts(request, output, at=datetime.now(UTC).isoformat())
+                 if f["fact"]["origin"] == facts.SOURCE]
+        conflicts = _in_conflict(found)
+        sent, held = [], []
+        for f in found:
+            (held if _key(f) in conflicts else sent).append(
+                {"episode": names.index(f["fact"]["evidence"]["episode"]) + 1, "subject": f["subject"],
+                 "field": f["field"], "text": f["fact"]["text"]})
+        return sent, {"analyzer": chosen, "status": output["status"], "facts": sent, "heldBack": held, "runLog": output["run_log"],
                       "textDigests": corpus["textDigests"]}
     except Exception as exc:
         logger.warning("source_analyzer for the script of %s failed", project_id, exc_info=True)
