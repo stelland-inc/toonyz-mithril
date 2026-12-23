@@ -669,6 +669,7 @@ class _Ctx:
         self.people: dict[str, str] = {}
         self.refined: dict[str, tuple[Any, str, dict[str, Any]]] = {}
         self.injured: dict[Any, list[dict[str, Any]]] = {}  # ``rc3_first_picture.injured_here``
+        self.on_the_move = False  # a door is ajar in a first picture (``walk``): that picture is not how the shot before it ends
         self.first_picture = False  # the reply has the fields of ``rc3_first_picture``: a finding may name them
 
     def answer(self, item_id: str) -> dict[str, Any] | None:
@@ -744,13 +745,15 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
 
     actor = new["characters"].get(actor_id)
     known_world = verb in sg.WORLD_VERBS or verb in sg.ABILITY_VERBS or verb in sg.IDENTITY_VERBS
+    # Nobody in the cast is told to do it (``rc3_first_picture.DOERS``): what it changes is checked, who does it cannot be.
+    untold = bool(event.get(_first.UNTOLD)) and verb in _first.DONE_TO
     if verb == "reblock":
         err("REBLOCK_NOT_AT_CUT", "a reblock after another event in its shot (R1)")
     elif verb not in sg.VERBS and verb not in ("cross", "block", "unblock", "set_condition", _first.KNEEL):
         err("UNKNOWN_VERB", f"unknown verb {verb!r}")
-    elif not known_world and actor is None:
+    elif not known_world and not untold and actor is None:
         err("UNKNOWN_ENTITY", f"{verb}: unknown actor {actor_id!r}")
-    elif not known_world and verb not in ("enter", "appear") and not actor["present"] and not _comes_in_by(ctx, event):
+    elif not known_world and not untold and verb not in ("enter", "appear") and not actor["present"] and not _comes_in_by(ctx, event):
         err("ACTOR_ABSENT", f"{actor_id} cannot {verb}: not present")
 
     # D10 S1 (and S5 C4 for injure): this scene's paragraphs, or the change is not applied. E-1 (option A): S1 no
@@ -759,7 +762,9 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
 
     side_change = False
     if not errors:
-        if verb in ("enter", "appear"):
+        if untold and not known_world:
+            _done_to(new, geo, event, shot_id, index, err)
+        elif verb in ("enter", "appear"):
             if actor["present"]:
                 err("ENTER_WHILE_PRESENT", f"{actor_id} {verb}s but is already present")
             else:
@@ -773,6 +778,9 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
         elif verb in ("exit", "disappear"):
             actor["present"], actor["zone"] = False, None
             actor["interaction"] = None
+            if verb == "exit" and _first.FIRES in state:
+                actor["posture"] = "standing"  # they went on their feet: who sat in an earlier shot does not come back sitting
+                _prov(new, f"c:{actor_id}:posture", "event", shot=shot_id, eventIndex=index, verb=verb)
             _prov(new, f"c:{actor_id}:presence", "event", shot=shot_id, eventIndex=index, verb=verb,
                   source_refs=event.get("source_refs"))
         elif verb == "move":
@@ -867,6 +875,9 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
             _set_condition(new, ctx, actor_id, event, shot_id, index, err)
         elif known_world:
             _world(new, geo, event, verb, err)
+        thing = new["props"].get(target) if isinstance(target, str) else None
+        if (thing or {}).get(_first.UNPLACED) and any(thing.get(k) for k in ("holder", "zone", "contained_in")):
+            del thing[_first.UNPLACED]  # it is somewhere again, and so may depart from there
 
     if unsourced:
         errors.insert(0, ("CHANGE_WITHOUT_SOURCE",
@@ -878,6 +889,11 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
     if not integrity:
         for code, message in errors:
             ctx.findings.append(_finding(code, ctx.scene_id, shot_id, index, entity=actor_id, message=message))
+        if untold:
+            ctx.findings.append(_finding(_first.DOER_NOT_TOLD, ctx.scene_id, shot_id, index, entity=target, message=f"{verb} {target or 'the place'}: "
+                                         + ("by somebody the text is said not to name" if actor_id == _first.UNKNOWN else "said to be no person's doing")))
+            if verb == "pick_up":
+                ctx.findings.append(_finding("PLACE_NOT_STATED", ctx.scene_id, shot_id, index, entity=target, message=f"{target}: where it is now is not told"))
         if actor_id in new["characters"] and verb not in OWN_VERBS_EXCLUDED and new["characters"][actor_id]["present"]:
             _end_until_action(new, actor_id, shot_id, index)
         return new
@@ -911,6 +927,53 @@ def _apply_event(state: dict[str, Any], event: dict[str, Any], shot_id: Any, ind
         _accept_prov(new, f"event:{shot_id}:{index}", answer, "owner", answerId=answer.get("answerId"), item=item_id)
         return new
     return state
+
+
+def _done_to(state: dict[str, Any], geo: dict[str, Any], event: dict[str, Any], shot_id: Any, index: int, err: Any) -> None:
+    """A change to a thing, a door or a person's body by one of ``rc3_first_picture.DOERS``. Whoever or whatever does it is nowhere in the
+    state, so nothing is asked of their place or their hands; the thing, the door and the person are checked as ever. What is taken is held
+    by nobody here, and where it is now is not known, as of a thing put down nowhere."""
+    verb, doer, target, to = event.get("verb"), event.get("actor"), event.get("target"), event.get("to")
+    if verb in ("open", "close"):
+        _open_close(state, geo, doer, verb, target, to, err)
+        return
+    if verb == "injure":
+        who = state["characters"].get(target)
+        if who is None:
+            err("UNKNOWN_ENTITY", f"{verb} by {doer}: unknown character {target!r}")
+            return
+        text = str(event.get("detail") or "").strip().rstrip(".") or "injured"
+        who["conditions"] = [*who["conditions"], {"text": text, "kind": "physical",
+                                                  "source": {"shot": shot_id, "source_refs": event.get("source_refs")}}]
+        return
+    prop = state["props"].get(target)
+    if prop is None:
+        err("UNKNOWN_ENTITY", f"{verb} by {doer}: unknown {target!r}")
+        return
+    nowhere = {"holder": None, "carry": None, "contained_in": None, "zone": None}
+    if verb == "hand_over":
+        receiver = state["characters"].get(to)
+        if receiver is None or not receiver["present"]:
+            err("UNKNOWN_ENTITY" if receiver is None else "ACTOR_ABSENT", f"{target} comes to {to!r}, who is not {'known' if receiver is None else 'present'}")
+            return
+        if prop.get("holder") == to:
+            err("HELD_BY_OTHER", f"{target} comes to {to}, who already has it")
+            return
+        prop.update({**nowhere, "holder": to, "carry": "hand"})
+        _prov(state, f"p:{target}:holder", "event", shot=shot_id, eventIndex=index, verb=verb)
+    elif verb == "pick_up" or to is None:
+        prop.update({**nowhere, _first.UNPLACED: True})
+    elif to in state["props"]:
+        if to == target or outermost(state, to) == target or _inside(state, to, target):
+            err("CONTAINER_CYCLE", f"{target} cannot go inside {to}")
+            return
+        prop.update({**nowhere, "contained_in": to})
+    else:
+        zone, code = resolve_zone(geo, to)
+        if code or zone is None:
+            err(code or "UNKNOWN_ZONE", f"{target} comes to rest in {to!r}")
+            return
+        prop.update({**nowhere, "zone": zone})
 
 
 def _force_event(state: dict[str, Any], event: dict[str, Any], geo: dict[str, Any], shot_id: Any, index: int) -> dict[str, Any]:
@@ -1407,9 +1470,18 @@ def walk(graph: dict[str, Any], entry_state: dict[str, Any], ctx: _Ctx) -> tuple
                 state = _apply(state, e, shot.get("shot_id"), j, ctx, kind)
         if i == 0:
             state = _in_doorways(state, ctx, shot.get("shot_id"))
-        states.append(_touches(_seen_at_start(state, shot), shot, ctx))
+        start, moving, touched = state, {}, set()
+        runs_on = kind == "continuous"  # its first picture is the last one of the shot before, where nothing had begun
         for j in range(head, len(events)):
-            state = _apply(state, events[j], shot.get("shot_id"), j, ctx, kind)
+            before, state = state, _apply(state, events[j], shot.get("shot_id"), j, ctx, kind)
+            doors = {k for k, v in state["openings"].items() if v != before["openings"].get(k)}
+            if _first.FIRES in start and not runs_on and events[j].get(_first.TIMING) == _first.UNDER_WAY and events[j].get("verb") in ("open", "close"):
+                moving |= {k: {**(start["openings"].get(k) or {"blockedBy": None}), "position": "ajar"} for k in doors - touched - set(shot.get("door_at_start") or {})}
+            touched |= doors
+        start = _touches(_seen_at_start(start, shot), shot, ctx)
+        if moving:  # a door on the move in the first picture is neither shut nor open; the walk goes on from what it was
+            start, ctx.on_the_move = {**start, "openings": {**start["openings"], **moving}}, True
+        states.append(start)
         for rule, j, who, message in _first.open_points(shot):
             ctx.findings.append(_finding(rule, ctx.scene_id, shot.get("shot_id"), j, entity=who, message=message))
         for f in _first.against_state(shot, states[-1], state):
@@ -2455,7 +2527,7 @@ def _evaluate(scene: dict[str, Any], inherited: dict[str, Any] | None, answers: 
               "previousCamera": copy.deepcopy(previous_camera), "passthrough": None}
     return {"sceneId": scene_id, "status": status, "findings": ctx.findings, "departures": departures,
             "reviewItems": items, "states": states, "effectiveExit": exit_state, "answers": applied,
-            **({"ends": ctx.ends} if cut_time else {}),
+            **({"ends": ctx.ends} if cut_time or ctx.on_the_move else {}),
             "violations": violations, "reader": reader}
 
 
@@ -3352,7 +3424,8 @@ def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any
         return f"{actor} {'arrives' if verb == 'enter' else 'appears'} {_at(outside[to]['description'])}"
     if verb == "reblock":
         return None  # D8 R1: a reblock is never action, even one the owner accepted away from the cut
-    actor = say(event.get("actor"))
+    untold = bool(event.get(_first.UNTOLD))
+    actor = None if untold else say(event.get("actor"))
     thing = say(target) if target is not None else None
     place = say(to) if to is not None else None
     if verb in _OBJECT_OR_PLACE or verb == "extinguish":
@@ -3363,6 +3436,8 @@ def _event_sentence_v2(event: dict[str, Any], say: Any, contained: dict[str, Any
     if verb in ("injure", "heal"):
         who = thing or actor
         return f"{who} {'is hurt' if verb == 'injure' else 'heals'}" if who else None
+    if untold:
+        return _first.happens(event, thing, place)
     if actor is None:
         return None
     if verb in _ABILITY_OR_IDENTITY:
@@ -5408,7 +5483,7 @@ def repair_scope(first: dict[str, Any], findings: list[dict[str, Any]] | None, *
             events = (shots.get(shot) or {}).get("events") or []
             event = events[index] if 0 <= index < len(events) else None
         if event is not None:
-            out["entities"] |= {x for x in (event.get("actor"), event.get("target")) if x and x != "system"}
+            out["entities"] |= {x for x in (event.get("actor"), event.get("target")) if x and x != "system" and not (event.get(_first.UNTOLD) and x == event.get("actor"))}
             if event.get("to") in props:
                 out["entities"].add(event["to"])
         if shot is None and rule in REPAIR_ENTRY_RULES and entity and f.get("attribute"):
@@ -5510,7 +5585,7 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
     def entities(e: dict[str, Any]) -> set[str]:
         """Characters, props and openings an event touches. A zone (``to`` of a move or a crossing) is a place,
         not an entity a violation names."""
-        out = {e.get("actor"), e.get("target")}
+        out = {None if e.get(_first.UNTOLD) else e.get("actor"), e.get("target")}
         if e.get("to") in ids:
             out.add(e.get("to"))
         out |= {c.get("entity_id") for c in e.get("characters") or []}
@@ -5570,6 +5645,10 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
     if list(shots_a) != list(shots_b):
         reasons.append("the repair changed the shot list")
     scene_refs = None if beats is None else {r for bt in beats for r in bt.get("source_refs") or []}
+    cast = {c.get("entity_id") for c in (a.get("entry") or {}).get("characters") or [] if isinstance(c, dict)}
+    for thing in _first.unasked(list(shots_a.values()), list(shots_b.values()), findings or [], cast,
+                                {k: p.get("contained_in") for k, p in first_props.items()}):
+        reasons.append(f"{thing}: moved, opened or shut by somebody unnamed, and nothing asked about says so")
     # an event written in place of a note the state spoke against needs its paragraph too, a posture's like any other
     cited = _STATE_VERBS | ({"sit", "stand", "lie", _first.KNEEL} if any(f.get("rule") == _first.AGAINST_STATE for f in findings or []) else set())
     for sid in shots_b:
@@ -5590,7 +5669,7 @@ def verify_repair(first: dict[str, Any], second: dict[str, Any], violations_sent
         told += [e for who, keys in unproven.items() for e in hurt[0].get(who) or []
                  if any(_first.tells(e, p, _part_key) for p in parts[0].get(who) or [] if _part_key(p) in keys)]
         changed = [e for e in changed if e not in told]
-        if sid not in named_shots and not all(entities(e) <= named for e in changed):
+        if sid not in named_shots and not all(entities(e) <= named and (entities(e) or not e.get(_first.UNTOLD)) for e in changed):
             reasons.append(f"{sid} changed but neither it nor its entities were named")
         for e in eb:
             if _event_key(e) in keys_a or e.get("verb") not in cited:

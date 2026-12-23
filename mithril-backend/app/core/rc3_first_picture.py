@@ -16,10 +16,13 @@ script may also say, whatever the action and the language, and code only checks 
   by itself. Nothing is taken to be on fire, or out, because what is near it is;
 - ``told_in`` on an injury somebody has as the scene starts: the paragraphs that tell of it, the evidence an ``injure`` event gives
   with its ``source_refs`` and an entry could not. Judged as that event's are, and not taken where such an event tells it;
+- an event's ``actor`` may be nobody in the cast (``DOERS``): ``unknown``, somebody the text does not name, or ``nobody``, no person's
+  doing. Without it a change the text tells of could only be written by naming a person who, as far as the text goes, did not do it;
 - a note's ``replaces``: which recorded fact it makes untrue. A note never changes a state. One that speaks against it is held for
   review (``against_state``), and one about a thing no event of its shot touches is recorded as not checked.
 
-Somebody may open a door from outside the picture when the next thing they do is come in by it (``arrives``).
+Somebody may open a door from outside the picture when the next thing they do is come in by it (``arrives``). A door whose opening
+or closing is under way is ajar in the first picture. Who leaves goes on their feet, so nobody comes back sitting as they sat.
 
 ``settled`` keeps of a reply only what the engine can take, and marks what it could not. Pure: no I/O, no settings, no model."""
 
@@ -47,8 +50,23 @@ INJURY_TOLD = "INJURY_TOLD"
 #: the state's fires, ``{thing, zone or PLACE: {burning, detail, base}}``; only where the reply's entry has ``burning``
 FIRES, PLACE = "fires", "place"
 NOT_BURNING, AGAINST_STATE = "NOT_BURNING", "NOTE_AGAINST_STATE"
+#: a note against the state that no event or field could say either: held for a person like the other, and never sent back to the model,
+#: which could only write something else instead
+NO_FIELD = "NOTE_WITHOUT_FIELD"
 #: what must be put right or answered by a person. Beside the engine's own list, which is served and shown with the switch off
-GATES = frozenset({NOT_BURNING, AGAINST_STATE})
+GATES = frozenset({NOT_BURNING, AGAINST_STATE, NO_FIELD})
+#: who does what nobody in the cast is told to do: somebody the text does not name, or no person at all
+UNKNOWN, NOBODY = "unknown", "nobody"
+DOERS = frozenset({UNKNOWN, NOBODY})
+#: what can happen to a thing, a door, a part of the place or a person's body without the text naming who did it. All else is an act of its
+#: own actor's
+DONE_TO = frozenset({"pick_up", "put_down", "hand_over", "open", "close", "injure", "damage", "destroy", "repair", "burn", "extinguish", "flood"})
+#: of these, what makes another act possible: where a thing is, and whether a door is open
+_MOVES = frozenset({"pick_up", "put_down", "hand_over", "open", "close"})
+#: recorded for each such change: code cannot see whether the text does name somebody, a person can
+DOER_NOT_TOLD = "DOER_NOT_TOLD"
+#: the engine's own mark on an event of theirs (``settled``): a reply written without these fields has none, whatever its actor is called
+UNTOLD = "untold"
 _NOTHING = frozenset({"", "null", "none", "nothing"})
 #: read elsewhere as an event of their shot or of its cut, so one that is over cannot be taken yet: it is recorded instead
 NEVER_BEFORE = frozenset({"reblock", "change_outfit", "use_ability", "gain_ability", "lose_ability", "switch_identity",
@@ -79,7 +97,7 @@ def _arrivals(shots: list[Any]) -> None:
                 event[ARRIVES] = {"to": act.get("to"), "source_refs": list(act.get("source_refs") or [])}
 
 
-def _events(shot: dict[str, Any], first: bool, openings: set[Any]) -> list[Any]:
+def _events(shot: dict[str, Any], first: bool, openings: set[Any], cast: set[Any]) -> list[Any]:
     """The shot's events. ``before`` becomes ``at_cut`` only on the leading ones and never where the picture runs on from the
     last shot; elsewhere the word stays, for ``open_points``, and the event happens during the shot."""
     leading = first or (shot.get("transition_in") or {}).get("kind") != "continuous"
@@ -88,7 +106,7 @@ def _events(shot: dict[str, Any], first: bool, openings: set[Any]) -> list[Any]:
         if not isinstance(event, dict):
             out.append(event)
             continue
-        kept = {k: v for k, v in event.items() if k not in (AT_CUT, DOORWAY, TIMING, ACTION, UNPLACED, ARRIVES)}
+        kept = {k: v for k, v in event.items() if k not in (AT_CUT, DOORWAY, TIMING, ACTION, UNPLACED, ARRIVES, UNTOLD)}
         verb, timing = event.get("verb"), event.get(TIMING)
         if timing == BEFORE and leading and verb not in NEVER_BEFORE:
             kept[AT_CUT] = True
@@ -98,6 +116,9 @@ def _events(shot: dict[str, Any], first: bool, openings: set[Any]) -> list[Any]:
             leading = leading and verb in ("reblock", "change_outfit")
         if _words(event.get(ACTION)):
             kept[ACTION] = _words(event[ACTION])
+        doer = event.get("actor")
+        if isinstance(doer, str) and doer not in cast and doer.strip().lower() in DOERS:
+            kept.update({"actor": doer.strip().lower(), UNTOLD: True})
         if verb == "move" and event.get("target") in openings:
             kept[DOORWAY] = event["target"]
         if verb == "put_down" and event.get("to") is None:
@@ -106,9 +127,9 @@ def _events(shot: dict[str, Any], first: bool, openings: set[Any]) -> list[Any]:
     return out
 
 
-def _shot(shot: dict[str, Any], first: bool, openings: set[Any]) -> dict[str, Any]:
+def _shot(shot: dict[str, Any], first: bool, openings: set[Any], cast: set[Any]) -> dict[str, Any]:
     out = {k: v for k, v in shot.items() if k not in (CONTACTS, NOT_STAGED)}
-    out["events"] = _events(shot, first, openings)
+    out["events"] = _events(shot, first, openings, cast)
     touching = [{"entity_id": c["entity_id"], "with": c["with"], "how": _words(c.get("how")).rstrip(".")}
                 for c in shot.get(CONTACTS) or [] if isinstance(c, dict) and c.get("entity_id") and c.get("with") and _words(c.get("how"))]
     left = [{**{k: v for k, v in x.items() if k != REPLACES}, "what": _words(x.get("what")),
@@ -144,7 +165,8 @@ def settled(reply: Any) -> Any:
     openings |= {i.get("opening_id") for i in scene["entry"].get("openings") or [] if isinstance(i, dict)}
     people = [_conditions({k: v for k, v in c.items() if k != DOORWAY or v}, lambda x: _refs(x) or None) if isinstance(c, dict) else c
               for c in scene["entry"].get("characters") or []]
-    shots = [_shot(s, i == 0, openings - {None}) if isinstance(s, dict) else s for i, s in enumerate(scene["shots"])]
+    cast = {c.get("entity_id") for c in people if isinstance(c, dict)}
+    shots = [_shot(s, i == 0, openings - {None}, cast) if isinstance(s, dict) else s for i, s in enumerate(scene["shots"])]
     _arrivals(shots)
     entry = {**scene["entry"], "characters": people}
     if isinstance(entry.get(BURNING), list):
@@ -154,7 +176,7 @@ def settled(reply: Any) -> Any:
 
 def as_asked(reply: Any) -> Any:
     """A settled reply in the form the schema asks for: what a repair is shown as ``previous_reply``. The engine's own words
-    (``at_cut``, ``unplaced``, ``arrives``, a move's ``doorway``) are nothing the model was told of; ``settled`` makes them again from this."""
+    (``at_cut``, ``unplaced``, ``arrives``, ``untold``, a move's ``doorway``) are nothing the model was told of; ``settled`` makes them again from this."""
     scene = reply.get("scene") if isinstance(reply, dict) else None
     if not isinstance(scene, dict) or not isinstance(scene.get("entry"), dict) or not isinstance(scene.get("shots"), list):
         return reply
@@ -162,7 +184,7 @@ def as_asked(reply: Any) -> Any:
     def event(e: Any) -> Any:
         if not isinstance(e, dict):
             return e
-        kept = {k: v for k, v in e.items() if k not in (AT_CUT, DOORWAY, UNPLACED, ARRIVES)}
+        kept = {k: v for k, v in e.items() if k not in (AT_CUT, DOORWAY, UNPLACED, ARRIVES, UNTOLD)}
         return {**kept, TIMING: BEFORE if e.get(AT_CUT) is True else e.get(TIMING) or DURING, ACTION: e.get(ACTION)}
 
     people = [{**_conditions(c, _refs), DOORWAY: c.get(DOORWAY)} if isinstance(c, dict) else c for c in scene["entry"].get("characters") or []]
@@ -211,6 +233,52 @@ def open_points(shot: dict[str, Any]) -> list[tuple[str, int | None, Any, str]]:
             out.append(("PLACE_NOT_STATED", i, e.get("target"), f"{e.get('target')}: where it ends up is not told"))
     return out + [("NOT_STAGED", None, x.get("entity_id"), f"{x['what']} ({x.get(TIMING) or UNCLEAR}): {x.get('why') or 'no reason given'}")
                   for x in shot.get(NOT_STAGED) or []]
+
+
+def unasked(first: list[Any], second: list[Any], findings: list[dict[str, Any]], people: set[Any], inside: dict[Any, Any]) -> list[Any]:
+    """The things and doors a repair lets ``DOERS`` move, open or shut though nothing it was asked about says that somebody did: with one
+    such event before it, or in its place, every act that broke a rule would be possible. ``first``, ``second``: the scene's shots in the
+    two replies; ``people``: the cast; ``inside``: each thing of the scene and what it is in as it starts. Asked for: the thing whose place
+    or holder a note speaks against, the door a note is about, or, of a note that names no thing, any thing no finding is about, nor what
+    holds it; and what the first reply already had done by somebody who is not in the cast."""
+    def acts(shots: list[Any], ours: bool) -> list[Any]:
+        return [(e.get("verb"), e.get("target")) for s in shots for e in s.get("events") or [] if isinstance(e, dict) and e.get("verb") in _MOVES
+                and (bool(e.get(UNTOLD)) if ours else e.get("actor") not in people)]
+    notes = [f for f in findings if f.get("rule") == AGAINST_STATE]
+    at = {s.get("shot_id"): s.get("events") or [] for s in first}
+    broke = [at[f["shot"]][f["eventIndex"]] for f in findings if f.get("rule") != AGAINST_STATE and f.get("shot") in at
+             and isinstance(f.get("eventIndex"), int) and 0 <= f["eventIndex"] < len(at[f["shot"]])]
+    about = {f.get("entity") for f in notes if f.get("entity") not in inside or f.get("attribute") in ("place", "holder")} | {t for _, t in acts(first, False)}
+    broken = {e.get(k) for e in broke if isinstance(e, dict) for k in ("target", "to")}
+    into = [(e.get("target"), e.get("to")) for es in at.values() for e in es if isinstance(e, dict) and e.get("verb") == "put_down"]
+    while more := {box for thing, box in [*inside.items(), *into] if thing in broken and box in inside} - broken:
+        broken |= more
+    any_thing = any(f.get("entity") is None or (f.get("entity") in people and f.get("attribute") == "holder") for f in notes)
+    had, out = acts(first, True), set()
+    for act in acts(second, True):
+        if act in had:
+            had.remove(act)
+        elif act[1] not in about and not (any_thing and act[0] not in ("open", "close") and act[1] not in broken):
+            out.add(act[1])
+    return sorted(out, key=str)
+
+
+def happens(event: dict[str, Any], thing: str | None, place: str | None) -> str | None:
+    """The sentence of a change whose doer is one of ``DOERS``; None when the thing has no name. ``place``: the name of its ``to``. The
+    verbs told by what they change alone (``burn``, ``injure`` and the like) need none."""
+    verb, by = event.get("verb"), "someone out of frame" if event.get("actor") == UNKNOWN else None
+    if not thing:
+        return None
+    if verb in ("open", "close"):
+        return f"{by} {verb}s {thing}" if by else f"{thing} {verb}s with nobody in the scene touching it"
+    if verb == "pick_up":
+        return f"{by} takes {thing} away" if by else f"{thing} is carried off"
+    if verb == "put_down":
+        at = f" at {place}" if place else ""
+        return f"{by} puts down {thing}{at}" if by else f"{thing} comes to rest{at}"
+    if verb == "hand_over" and place:
+        return f"{by} gives {thing} to {place}" if by else f"{thing} comes into the hands of {place}"
+    return None
 
 
 def told(event: dict[str, Any]) -> str | None:
@@ -490,6 +558,20 @@ def _posture(note: str, others: list[str]) -> tuple[str | None, bool]:
     return (next(iter(found)), sure) if len(found) == 1 else (None, False)
 
 
+# How a body can be that no event here brings about: borne by somebody or something, or crouched. Words, and so never all of them: a note
+# with none of these is asked about like any other.
+_OTHER_POSTURE = re.compile(r"\b(?:carried(?!\s+on(?:\s*(?:$|[,.;])|\s+\w+ing\b))|cradled|piggybacks?|(?:held|lifted|hoisted|picked)\s+(?:up|aloft|upside|off)|suspended|dangl(?:es|ing)|hang(?:s|ing)|hung"
+                            r"|float(?:s|ing)|hover(?:s|ing)|crouch(?:es|ed|ing)?|squat(?:s|ted|ting)?|on\s+all\s+fours|crawl(?:s|ed|ing)?)\b"
+                            r"|(?<![가-힣])(?:안겨|안긴|업혀|업힌|매달려|매달린|웅크리|웅크려|웅크린|쪼그리|쪼그려|쪼그린|기어(?:가|간|오|온|서))", re.IGNORECASE)
+
+
+def _beyond_events(note: str) -> bool:
+    """Whether the note tells one of those and no posture an event brings about, whoever's it is."""
+    from app.core import rc3_scene_entry
+
+    return bool(_OTHER_POSTURE.search(note)) and not any(pattern.search(note) for _, pattern in rc3_scene_entry._SAID)
+
+
 def _posture_of(state: dict[str, Any], who: Any) -> str | None:
     from app.core import rc3_scene_entry
 
@@ -516,7 +598,8 @@ def _recorded(state: dict[str, Any], who: Any, attribute: str) -> Any:
 def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, Any]) -> list[dict[str, Any]]:
     """``{rule, who, attribute, message, evidence}`` for each note the recorded state does not hold. The state is as it was, whatever
     the note says. ``NOTE_AGAINST_STATE``, held for a person: the reply itself says that the note makes a recorded fact untrue, of
-    whomever and whenever; or it surely tells another posture than the recorded one. ``NOTE_UNVERIFIED``, recorded: it tells a posture
+    whomever and whenever; or it surely tells another posture than the recorded one. ``NOTE_WITHOUT_FIELD``, held as well: it makes a
+    posture untrue and tells one no event brings about ("carried"). ``NOTE_UNVERIFIED``, recorded: it tells a posture
     of somebody who is away, or perhaps another posture, or something of a thing that no event of its shot touches. A note is read
     against the picture its ``timing`` is of."""
     out: list[dict[str, Any]] = []
@@ -531,7 +614,7 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
         if replaces:
             holds = replaces == "posture" and said and said == _posture_of(state, who)
             nowhere = replaces == "place" and who in state["props"] and not _recorded(state, who, "place")  # its place is recorded as not known
-            rule = None if holds or nowhere else AGAINST_STATE
+            rule = None if holds or nowhere else NO_FIELD if replaces == "posture" and person is not None and _beyond_events(what) else AGAINST_STATE
         elif timing not in (BEFORE, UNDER_WAY, DURING):
             continue
         elif person is not None:
@@ -544,10 +627,14 @@ def against_state(shot: dict[str, Any], start: dict[str, Any], end: dict[str, An
             rule = "NOTE_UNVERIFIED"
         if rule:
             recorded = _recorded(state, who, attribute)
+            answer = "No posture here says it, so a person decides" if rule == NO_FIELD else \
+                "A note changes nothing: write the change as an event or a field, with its source"
+            if rule == AGAINST_STATE and attribute in ("place", "holder", "condition"):
+                answer += (f'. When the text does not tell who did it, that event\'s actor is "{UNKNOWN}"; when no person did, "{NOBODY}"; '
+                           "never somebody the text does not say it of")
             out.append({"rule": rule, "who": who, "attribute": attribute, "evidence": {
                 "staged": what, "recorded": recorded, "note": n, "at": timing, **({"posture": said} if said else {})},
-                "message": f"{who or 'the place'} {attribute}: the note says {what!r}, the scene records {recorded!r}. A note changes nothing: "
-                           "write the change as an event or a field, with its source"})
+                "message": f"{who or 'the place'} {attribute}: the note says {what!r}, the scene records {recorded!r}. {answer}"})
     return out
 
 
@@ -561,10 +648,19 @@ def unanswered(first: dict[str, Any], result: dict[str, Any], shot_ids: list[Any
     one the note made untrue, in the picture the note is of; of a note that names nobody, another value for anybody. A note that is
     only gone, or put otherwise, is no answer, also where an event of its shot might already say it: that is not known here, so the
     first reply stays, and is held. Nor is it known whether a change is the one the text tells: the note is kept beside whatever
-    changed."""
+    changed. A note no event could say (``NOTE_WITHOUT_FIELD``) was not asked about, so nothing answers it: the repair has it word for word."""
     why, told_ = [], []
+
+    def same(f: dict[str, Any]) -> tuple[Any, ...]:
+        return f.get("shot"), f.get("entity"), (f.get("evidence") or {}).get("staged"), (f.get("evidence") or {}).get("at")
+    still = [same(f) for f in result.get("findings") or [] if f.get("rule") == NO_FIELD]
     walks = [(list(x.get("states") or []), ends(x)) for x in (first, result)]
     for f in first.get("findings") or []:
+        if f.get("rule") == NO_FIELD:
+            if same(f) in still:
+                still.remove(same(f))
+            else:
+                why.append(f"{f.get('shot')}: the note {same(f)[2]!r} about {f.get('entity')} is for a person to decide, and the repair does not keep it")
         if f.get("rule") != AGAINST_STATE:
             continue
         i, had = shot_ids.index(f.get("shot")) if f.get("shot") in shot_ids else -1, f.get("evidence") or {}
@@ -579,6 +675,8 @@ def unanswered(first: dict[str, Any], result: dict[str, Any], shot_ids: list[Any
                 ok = _posture_of(is_, who) == had["posture"]
             else:
                 ok = bool(now)
+            if attribute == "posture":  # on their feet because they left: that tells nothing of how they were
+                ok = ok and ((((is_.get("prov") or {}).get(f"c:{who}:posture") or {}).get("evidence") or {}).get("verb") != "exit")
         if ok:
             told_.append({"shot": f.get("shot"), "entity": who, "attribute": attribute, "note": had.get("staged"), "now": now})
         else:

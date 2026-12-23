@@ -42,7 +42,8 @@ CallPass = Callable[[dict[str, Any], str, int], Awaitable[dict[str, Any]]]
 # not be read and an engine failure are not staging's to fix; a side change (D10 S2) and a permanent condition without
 # evidence (OD-1 condition 3) are only the owner's or the ledger's to settle, and a repair could only hide them.
 # PHYSICAL_WITHOUT_EVIDENCE stays a trigger: a reply can fix it with a sourced event.
-V4_NOT_REPAIRED = frozenset({"ROOM_UNAVAILABLE", "ENGINE_ERROR", "SIDE_CHANGE", "PERMANENT_WITHOUT_EVIDENCE"})
+V4_NOT_REPAIRED = frozenset({"ROOM_UNAVAILABLE", "ENGINE_ERROR", "SIDE_CHANGE", "PERMANENT_WITHOUT_EVIDENCE",
+                             rc3_first_picture.NO_FIELD})
 
 
 @dataclass(frozen=True)

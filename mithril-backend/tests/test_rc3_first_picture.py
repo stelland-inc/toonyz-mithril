@@ -1051,7 +1051,9 @@ def test_what_cannot_be_checked_is_recorded_and_holds_nothing_back():
 @pytest.mark.parametrize("note", [
     {"entity_id": DOOR, "what": "wide open", "replaces": "condition"}, {"entity_id": IN, "what": "under water", "replaces": "condition"},
     {"entity_id": None, "what": "somebody has already left", "replaces": "presence"}, {"entity_id": "I_NOTHING", "what": "pulled away", "replaces": "place"},
-    {"entity_id": VISITOR, "what": "has left", "replaces": "presence", "timing": "unclear"}, {"entity_id": HOST, "what": "crouches", "replaces": "posture"},
+    {"entity_id": VISITOR, "what": "has left", "replaces": "presence", "timing": "unclear"},
+    *[{"entity_id": HOST, "what": w, "replaces": "posture"} for w in ("has fallen to the floor", "바닥에 넘어져 있다", "dropped to one knee", "stretched out on the bed", "is upright again", "in an odd heap", "기어이 일어났다",
+                                                                          "leaves the chair, bag slung over a shoulder", "carried on, then got up")],
 ])
 def test_whatever_the_reply_itself_calls_untrue_is_held(note):
     """The review's H2: a door, a part of the place, somebody or something unnamed, and a note whose timing is unclear."""
@@ -1120,13 +1122,13 @@ async def test_a_note_an_event_of_its_shot_answers(first, second, ok):
         assert told["entity"] is None and set(told["now"]) == {VISITOR}  # who did change is told
 
 
-async def repaired(first, second):
+async def repaired(first, second, burning=None):
     from app.core import rc3_staging
 
     def reply(ev_, notes_):
         g = staged([shot("A", in_frame=BOTH), {**shot("B", ev_, in_frame=BOTH), "not_staged": notes_}], people=[char(HOST, IN), char(VISITOR, IN)])
         g["scene"]["entry"]["props"] = [thing("P")]
-        return g
+        return g if burning is None else lit(g)
     sent = []
 
     async def call_pass(payload, _scene, attempt):
@@ -1149,7 +1151,7 @@ def test_an_unnamed_shot_may_not_change_for_a_note():
     assert not v2.verify_repair(first, second, sent, v2.derive_room(None), None, findings=[])["ok"]
 
 
-def test_the_two_new_rules_are_not_in_the_lists_the_app_serves():
+def test_the_new_rules_are_not_in_the_lists_the_app_serves():
     assert not fp.GATES & (v2.INTEGRITY | v2.NOT_ACCEPTABLE) and fp.GATES <= v2._GATING and fp.GATES <= v2._NEVER_ACCEPTED
 
 
@@ -1170,3 +1172,294 @@ async def test_the_staging_step_shows_the_injury_once_its_paragraph_is_named(tol
     states, _ = v2.effective_states(record["graph"])
     assert [looks(s) for s in states] == [["left leg broken"] if ok else []] * 2
     assert [v["code"] for v in record["violations"]] == (["INJURY_TOLD"] if ok else ["PHYSICAL_WITHOUT_EVIDENCE"])
+
+
+# --- a change nobody in the cast is told to do -------------------------------------------------------------------------------
+
+
+BOX, NOW = "I_BOX", {"timing": "before", "refs": ["P1"]}
+
+
+def changed_by(*events, lit_=True, people=None, things=None, door="closed"):
+    g = staged([shot("A"), shot("B", list(events)), shot("C")], door=door, people=people or [char(HOST, IN), char(VISITOR, BED)])
+    g["scene"]["entry"]["props"] = things or [thing(CHEST, zone=IN), thing(BOX, zone=IN)]
+    return walked(lit(g) if lit_ else g)[0]
+
+
+def where(state, pid=CHEST):
+    p = state["props"][pid]
+    return p["zone"], p["holder"], p["contained_in"], bool(p.get("unplaced"))
+
+
+@pytest.mark.parametrize("by", ["unknown", "nobody"])
+@pytest.mark.parametrize("event,now", [
+    ({"verb": "pick_up"}, (None, None, None, True)), ({"verb": "put_down"}, (None, None, None, True)), ({"verb": "put_down", "to": BED}, (BED, None, None, False)),
+    ({"verb": "put_down", "to": BOX}, (None, None, BOX, False)), ({"verb": "hand_over", "to": VISITOR}, (None, VISITOR, None, False)),
+])
+@pytest.mark.parametrize("held", [None, HOST])
+def test_a_thing_is_moved_and_nobody_is_named_for_it(by, event, now, held):
+    things = [thing(CHEST, **({"holder": held} if held else {"zone": OUT})), thing(BOX, zone=OUT)]  # nobody inside could reach it
+    result = changed_by(ev(event["verb"], by, target=CHEST, to=event.get("to"), **NOW), things=things)
+    assert where(result["states"][1]) == now and result["status"] == "accepted"
+    assert ("DOER_NOT_TOLD", "record", "B") in rules(result) and (("PLACE_NOT_STATED", "record", "B") in rules(result)) is now[3]
+    assert all(c["present"] for c in result["states"][1]["characters"].values())
+
+
+@pytest.mark.parametrize("event,rule", [
+    (ev("pick_up", "unknown", target="I_NOTHING", **NOW), "UNKNOWN_ENTITY"), (ev("put_down", "nobody", target=CHEST, to="z_nowhere", **NOW), "UNKNOWN_ZONE"),
+    (ev("put_down", "nobody", target=CHEST, to=CHEST, **NOW), "CONTAINER_CYCLE"), (ev("hand_over", "unknown", target=CHEST, to="C_X", **NOW), "UNKNOWN_ENTITY"),
+    (ev("injure", "unknown", target=CHEST, **NOW), "UNKNOWN_ENTITY"), (ev("close", "nobody", target=DOOR, **NOW), "ALREADY_CLOSED"),
+    (ev("open", "unknown", target="no_door", **NOW), "UNKNOWN_OPENING"),
+    *[(ev(v, "unknown", target=VISITOR, to=IN, **NOW), "UNKNOWN_ENTITY") for v in ("enter", "exit", "move", "sit", "kneel", "push", "hug", "turn", "block", "fall")],
+])
+def test_what_nobody_does_is_checked_as_ever_and_is_no_way_round_a_rule(event, rule):
+    result = changed_by(event)
+    assert (rule, "integrity", "B") in rules(result) and result["status"] == "review" and result["states"][1]["props"] == result["states"][0]["props"]
+    assert "DOER_NOT_TOLD" not in [r[0] for r in rules(result)]
+
+
+@pytest.mark.parametrize("refs,ok", [(["P1"], True), (["P9"], False), ([], False)])
+def test_what_nobody_named_did_needs_its_paragraph_too(refs, ok):
+    g = staged([shot("A"), shot("B", [ev("pick_up", "unknown", target=CHEST, timing="before", refs=refs)])])
+    g["scene"]["entry"]["props"] = [thing(CHEST)]
+    result = v2.evaluate_scene({**scene_input(fp.settled(lit(g)), "S1", release="all", with_room=False, with_beats=False), "beats": WOUND_BEATS}, None)
+    assert where(result["states"][1])[3] is ok and ("CHANGE_WITHOUT_SOURCE" in [r[0] for r in rules(result)]) is (not ok)
+
+
+def test_a_thing_is_given_only_to_somebody_who_is_there():
+    away = [char(HOST, IN), char(VISITOR, None, present=False)]
+    assert ("ACTOR_ABSENT", "integrity", "B") in rules(changed_by(ev("hand_over", "unknown", target=CHEST, to=VISITOR, **NOW), people=away))
+
+
+def test_a_door_and_a_body_without_a_doer():
+    result = changed_by(ev("open", "unknown", target=DOOR, **NOW), ev("injure", "nobody", target=VISITOR, detail="hand grazed", **NOW))
+    assert result["states"][1]["openings"][DOOR]["position"] == "open" and result["status"] == "accepted"
+    assert [c["text"] for c in result["states"][1]["characters"][VISITOR]["conditions"]] == ["hand grazed"]
+    assert not result["states"][1]["characters"][HOST]["conditions"]
+
+
+@pytest.mark.parametrize("verb", ["burn", "damage", "destroy", "repair", "flood"])
+def test_what_happens_to_a_thing_or_the_place_by_itself(verb):
+    result = changed_by(ev(verb, "nobody", target=None if verb == "flood" else CHEST, **NOW))
+    state = result["states"][1]
+    assert result["status"] == "accepted" and bool(state["place"]["condition"] if verb == "flood" else state["props"][CHEST]["condition"]) is (verb != "repair")
+
+
+def test_without_the_new_fields_the_two_words_name_nobody():
+    g = staged([shot("A"), shot("B", [ev("pick_up", "unknown", target=CHEST, refs=["P1"])])])
+    g["scene"]["entry"]["props"] = [thing(CHEST)]
+    assert ("UNKNOWN_ENTITY", "integrity", "B") in rules(walked(g, settle=False)[0])
+
+
+def test_a_thing_in_the_air_is_in_nobodys_hand_and_lands_by_itself():
+    result = changed_by(ev("put_down", HOST, target=CHEST, **NOW), ev("put_down", "nobody", target=CHEST, to=BED, refs=["P1"]), things=[thing(CHEST, holder=HOST)])
+    assert where(result["states"][1]) == (None, None, None, True) and where(result["effectiveExit"]) == (BED, None, None, False) and result["status"] == "accepted"
+
+
+def test_what_somebody_unknown_took_can_be_taken_up_again():
+    result = changed_by(ev("pick_up", "unknown", target=CHEST, **NOW), ev("pick_up", HOST, target=CHEST, refs=["P1"]))
+    assert where(result["effectiveExit"]) == (None, HOST, None, False) and result["status"] == "accepted"
+
+
+def test_the_two_words_are_taken_however_they_are_written_and_shown_again_in_a_repair():
+    reply = fp.settled(staged([shot("A", [ev("pick_up", " Unknown ", target=CHEST), ev("sit", HOST)])]))
+    assert [e["actor"] for e in reply["scene"]["shots"][0]["events"]] == ["unknown", HOST]
+    assert [e["actor"] for e in fp.as_asked(reply)["scene"]["shots"][0]["events"]] == ["unknown", HOST]
+
+
+@pytest.mark.parametrize("event,said", [
+    (ev("pick_up", "unknown", target=CHEST), "someone out of frame takes a trunk away"), (ev("pick_up", "nobody", target=CHEST), "a trunk is carried off"),
+    (ev("put_down", "nobody", target=CHEST, to=BED), "a trunk comes to rest at The bed"), (ev("put_down", "unknown", target=CHEST), "someone out of frame puts down a trunk"),
+    (ev("open", "nobody", target=DOOR), "opens with nobody in the scene touching it"), (ev("close", "unknown", target=DOOR), "someone out of frame closes"),
+    (ev("hand_over", "unknown", target=CHEST, to=VISITOR), "someone out of frame gives a trunk to "), (ev("hand_over", "nobody", target=CHEST, to=VISITOR), "a trunk comes into the hands of "),
+])
+def test_what_nobody_does_during_a_shot_is_told_without_naming_anybody(event, said):
+    g = staged([shot("A", [{**event, "source_refs": ["P1"]}], in_frame=framed(HOST, VISITOR))], door="open" if event["verb"] == "close" else "closed",
+               people=[char(HOST, IN), char(VISITOR, IN)])
+    g["scene"]["entry"]["props"] = [{**thing(CHEST, zone=IN), "description": "a trunk"}]
+    g = fp.settled(lit(g))
+    kept = v2.scene_record(g, v2.evaluate_scene(scene_input(g, "S1", release="all", with_room=False, with_beats=False), None))["graph"]
+    text = sg.compile_staging(kept, "A", {HOST: "Host", VISITOR: "Visitor"})
+    assert said in text and "unknown" not in text and "nobody" not in text.replace("nobody in the scene", "")
+
+
+RIFLE = {"entity_id": CHEST, "what": "gone overnight, taker unknown", "timing": "before", "why": "unclear", "replaces": "place"}
+
+
+@pytest.mark.asyncio
+async def test_a_repair_can_say_that_a_thing_is_gone_and_name_nobody():
+    """Held-out test 3, ko_04: the check asked for an event, an event had to have an actor, and the repair named somebody the text did not."""
+    gone = ev("pick_up", "unknown", target="P", **NOW)
+    record, sent = await repaired(([], [{**RIFLE, "entity_id": "P"}]), ([gone], []), burning=[])
+    [asked] = sent[1]["violations"]
+    assert '"unknown"' in asked["message"] and '"nobody"' in asked["message"]
+    assert_answered(record, True)
+    assert where(v2.effective_states(record["graph"])[0][1], "P") == (None, None, None, True)
+
+
+CARRIED = {"entity_id": HOST, "what": "carried asleep in the visitor's arms", "timing": "during", "why": "no_field", "replaces": "posture"}
+
+
+@pytest.mark.parametrize("what", [CARRIED["what"], "crouches", "아버지 품에 안겨 있다", "carried on his back", "바닥을 기어간다", "hanging from the ledge"])
+def test_a_posture_no_event_could_say_is_held_and_named_as_such(what):
+    result = noted({**CARRIED, "what": what})
+    assert notes_of(result) == [("NOTE_WITHOUT_FIELD", "integrity", HOST, "posture")] and result["status"] == "review"
+    assert "a person decides" in [f["message"] for f in result["findings"] if f["rule"] == "NOTE_WITHOUT_FIELD"][0]
+    assert result["effectiveExit"]["characters"][HOST]["posture"] == "standing"
+
+
+LIES, GOES = ev("lie", HOST, refs=["P1"]), ev("exit", HOST, refs=["P1"])
+UPSIDE = {**CARRIED, "what": "held upside down by the ankles"}
+
+
+@pytest.mark.parametrize("first,events,second,ok", [
+    ([CARRIED], [], [CARRIED], True), ([CARRIED], [], [], False), ([CARRIED], [], [{**CARRIED, "replaces": None}], False),
+    ([CARRIED], [LIES], [], False), ([CARRIED], [GOES], [], False),                                      # the posture changed, the note is unread
+    ([CARRIED, UPSIDE], [], [CARRIED], False), ([CARRIED, UPSIDE], [], [UPSIDE, CARRIED], True), ([CARRIED], [], [UPSIDE], False),
+])
+@pytest.mark.asyncio
+async def test_a_posture_no_event_could_say_is_not_asked_of_a_repair_and_not_lost_in_one(first, events, second, ok):
+    """Alone it asks for no repair; beside something else it is still there after it, or the repair is not taken."""
+    with pytest.raises(AssertionError, match="1 == 2"):
+        await repaired(([], [CARRIED]), ([], []))
+    record, sent = await repaired(([], [*first, HELD]), ([PICKS, *events], second))
+    assert [v["code"] for v in sent[1]["violations"]] == ["NOTE_AGAINST_STATE"]
+    assert record["stateValidation"]["repairs"]["model"]["accepted"] is ok and record["stateValidation"]["status"] == "review"
+    assert "NOTE_WITHOUT_FIELD" in [f["rule"] for f in record["stateValidation"]["findings"]]
+
+
+def test_what_nobody_does_is_no_persons_act_to_react_to():
+    assert [rc3_presence._reacts("B", "B#0", [{"actor": a, **m}], HOST, people_only=True)
+            for a, m in (("unknown", {"untold": True}), ("nobody", {"untold": True}), ("nobody", {}), ("system", {}), (VISITOR, {}))] == [True, False, True, False, True]
+
+
+# --- a door on the move, and coming back -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("door,events,seen,end", [
+    ("closed", [ev("open", HOST, target=DOOR, timing="under_way")], "ajar", "open"), ("open", [ev("close", HOST, target=DOOR, timing="under_way")], "ajar", "closed"),
+    ("closed", [ev("open", HOST, target=DOOR)], "closed", "open"), ("closed", [ev("open", HOST, target=DOOR, timing="unclear")], "closed", "open"),
+    ("closed", [ev("open", HOST, target=DOOR, timing="before"), ev("close", HOST, target=DOOR, timing="under_way")], "ajar", "closed"),
+    ("closed", [ev("open", HOST, target=DOOR), ev("close", HOST, target=DOOR, timing="under_way")], "closed", "closed"),  # a second act has not begun
+    ("open", [ev("open", HOST, target=DOOR, timing="under_way")], "open", "open"),                                        # refused: it is open
+    ("closed", [ev("open", "nobody", target=DOOR, timing="under_way")], "ajar", "open"),
+])
+def test_a_door_on_the_move_is_ajar_in_the_first_picture_only(door, events, seen, end):
+    result = changed_by(*[{**e, "source_refs": ["P1"]} for e in events], door=door)
+    assert (result["states"][1]["openings"][DOOR]["position"], result["effectiveExit"]["openings"][DOOR]["position"]) == (seen, end)
+    assert result["states"][0]["openings"][DOOR]["position"] == door and result["states"][2]["openings"][DOOR]["position"] == end
+
+
+def test_a_door_on_the_move_is_as_it_was_without_the_new_fields():
+    assert changed_by(ev("open", HOST, target=DOOR, timing="under_way", refs=["P1"]), lit_=False)["states"][1]["openings"][DOOR]["position"] == "closed"
+
+
+@pytest.mark.parametrize("leave,back,lit_,posture", [
+    ("exit", "enter", True, "standing"), ("disappear", "appear", True, "sitting"), ("exit", "enter", False, "sitting")])
+def test_who_went_out_comes_back_on_their_feet(leave, back, lit_, posture):
+    people = [char(HOST, IN, posture="sitting"), char(VISITOR, BED)]
+    result = changed_by(ev(leave, HOST, refs=["P1"]), ev(back, HOST, to=IN, refs=["P1"]), people=people, lit_=lit_)
+    assert result["effectiveExit"]["characters"][HOST]["posture"] == posture
+    again = changed_by(ev(leave, HOST, refs=["P1"]), ev(back, HOST, to=IN, refs=["P1"]), ev("lie", HOST), people=people, lit_=lit_)
+    assert again["effectiveExit"]["characters"][HOST]["posture"] == "lying"
+
+
+def test_the_prompt_says_who_does_a_change_nobody_is_named_for():
+    for words in ('actor is "unknown"', 'actor is "nobody"', "is ajar in the first picture", 'put_down by "nobody"', "is on their feet", "facing stays as it was"):
+        assert words in blocks.RC3_FIRST_PICTURE_TEXT
+    assert all(v in blocks.RC3_FIRST_PICTURE_TEXT.split("These two words go with")[1].split(", and with no other verb")[0] for v in fp.DONE_TO)
+
+
+# the review of these fields
+
+
+def judged(first, second):
+    """What ``verify_repair`` says of a repair whose shot B is the one named."""
+    a, b = (fp.settled(lit(staged([shot("A", x), shot("B", y)]))) for x, y in (first, second))
+    for g in (a, b):
+        g["scene"]["entry"]["props"] = [thing(CHEST)]
+    found = v2.evaluate_scene(scene_input(a, "S1", release="all", with_room=False, with_beats=False), None)["findings"]
+    return v2.verify_repair(a, b, [{"code": "NOT_HOLDING", "shot_id": "B"}], v2.derive_room(None), WOUND_BEATS, findings=found)
+
+
+DROPS, TAKES = ev("put_down", HOST, target=CHEST, to=IN, refs=["P1"]), ev("pick_up", HOST, target=CHEST, refs=["P1"])
+SHUTS = ev("close", HOST, target=DOOR, refs=["P1"])
+
+
+@pytest.mark.parametrize("second,ok", [
+    (([], [TAKES, DROPS]), True), (([], [{**DROPS, "actor": "nobody"}]), False), (([], [{**DROPS, "actor": "unknown"}]), False),
+    (([], [ev("hand_over", "unknown", target=CHEST, to=HOST, refs=["P1"]), DROPS]), False),        # it makes their own act possible
+    (([ev("pick_up", "nobody", target=CHEST, refs=["P1"])], []), False),                           # in another shot
+    (([], [ev("open", "nobody", target=DOOR, refs=["P1"]), TAKES, DROPS]), False),
+])
+def test_a_repair_does_not_let_nobody_do_what_nothing_asked_about_says(second, ok):
+    verdict = judged(([], [DROPS]), second)
+    assert verdict["ok"] is ok and (ok or any("by somebody unnamed" in r for r in verdict["reasons"]))
+
+
+def test_a_repair_may_say_that_somebody_outside_the_cast_is_unnamed():
+    assert judged(([], [{**DROPS, "actor": "C_SOMEBODY"}]), ([], [{**DROPS, "actor": "unknown"}]))["ok"]
+
+
+@pytest.mark.parametrize("note,moved,box", [
+    ({"entity_id": CHEST, "attribute": "condition"}, CHEST, None),   # that it is torn does not say that somebody moved it
+    ({"entity_id": HOST, "attribute": "holder"}, BOX, BOX),          # the box it is in, instead of the thing
+])
+def test_a_note_about_something_else_lets_nobody_bring_a_thing_near(note, moved, box):
+    found = [{"rule": "NOT_REACHABLE", "shot": "B", "eventIndex": 0, "entity": HOST},
+             {"rule": fp.AGAINST_STATE, "shot": "B", "eventIndex": None, "entity": note["entity_id"], "attribute": note["attribute"]}]
+    inside = {CHEST: box, BOX: None}
+    brings = {**ev("put_down", "nobody", target=moved, to=IN), fp.UNTOLD: True}
+    first = [{"shot_id": "B", "events": [TAKES]}]
+    assert fp.unasked(first, [{"shot_id": "B", "events": [brings, TAKES]}], found, {HOST, VISITOR}, inside) == [moved]
+    late = [{"shot_id": "A", "events": [ev("put_down", HOST, target=CHEST, to=BOX)]}, *first]  # put into it only during the scene
+    assert fp.unasked(late, [late[0], {"shot_id": "B", "events": [brings, TAKES]}], found, {HOST, VISITOR}, {CHEST: None, BOX: None}) == [moved]
+    told = [{**found[1], "entity": moved, "attribute": "place"}]
+    assert fp.unasked(first, [{"shot_id": "B", "events": [brings, TAKES]}], [found[0], *told], {HOST, VISITOR}, inside) == []
+
+
+@pytest.mark.parametrize("note,event,ok", [
+    ({"entity_id": "P", "what": "gone", "replaces": "place"}, ev("pick_up", "unknown", target="P", **NOW), True),
+    ({"entity_id": None, "what": "somebody took it", "replaces": "place"}, ev("pick_up", "unknown", target="P", **NOW), True),
+    ({"entity_id": HOST, "what": "slumped sideways over the wheel", "replaces": "posture"}, ev("pick_up", "unknown", target="P", **NOW), False),
+    ({"entity_id": HOST, "what": "slumped sideways over the wheel", "replaces": "posture"}, ev("exit", HOST, **NOW), False),
+])
+@pytest.mark.asyncio
+async def test_a_note_is_answered_by_what_it_is_about(note, event, ok, monkeypatch):
+    sitting = lambda *a, **k: globals()["_staged"](*a, **{**k, "people": [char(HOST, IN, posture="sitting"), char(VISITOR, IN)]})  # noqa: E731
+    monkeypatch.setitem(globals(), "_staged", staged)
+    monkeypatch.setitem(globals(), "staged", sitting)
+    record, _sent = await repaired(([], [{"timing": "before", "why": "no_field", **note}]), ([event], []), burning=[])
+    assert_answered(record, ok)
+
+
+@pytest.mark.parametrize("extra", [ev("flood", "nobody", refs=["P1"]), ev("pick_up", "unknown", target=VISITOR, refs=["P1"])])
+def test_a_shot_nobody_asked_about_gets_no_change_without_a_doer(extra):
+    drops = ev("put_down", HOST, target=CHEST, to=IN, refs=["P1"])
+    assert not judged(([], [drops]), ([extra], [ev("pick_up", HOST, target=CHEST, refs=["P1"]), drops]))["ok"]
+
+
+def test_a_name_that_is_one_of_the_two_words_is_still_that_persons():
+    g = fp.settled(lit(staged([shot("A", [ev("sit", "Nobody"), ev("pick_up", "unknown", target=CHEST)])], people=[char("Nobody", IN), char("unknown", IN)])))
+    assert [(e["actor"], fp.UNTOLD in e) for e in g["scene"]["shots"][0]["events"]] == [("Nobody", False), ("unknown", False)]
+
+
+def test_a_thing_does_not_come_to_somebody_who_has_it():
+    worn = [thing(CHEST, holder=VISITOR, carry="worn")]
+    result = changed_by(ev("hand_over", "nobody", target=CHEST, to=VISITOR, **NOW), things=worn)
+    assert ("HELD_BY_OTHER", "integrity", "B") in rules(result) and result["states"][1]["props"][CHEST]["carry"] == "worn"
+
+
+def test_a_door_on_the_move_is_not_how_the_shot_before_ends():
+    opens = ev("open", HOST, target=DOOR, timing="under_way", refs=["P1"])
+    result = changed_by(opens)
+    assert [s["openings"][DOOR]["position"] for s in fp.ends(result)] == ["closed", "open", "open"]
+    g = staged([shot("A"), shot("B", [opens], kind="continuous")], door="closed")
+    assert walked(lit(g))[0]["states"][1]["openings"][DOOR]["position"] == "closed"  # the same moment as the end of the shot before
+
+
+def test_hands_that_touch_through_a_closing_door_still_do():
+    g = staged([shot("A", [ev("close", HOST, target=DOOR, timing="under_way", refs=["P1"])])])
+    g["scene"]["shots"][0]["contacts"] = [{"entity_id": VISITOR, "with": HOST, "how": "grips the wrist of"}]
+    result = walked(lit(g))[0]
+    assert result["states"][0]["contacts"] and result["states"][0]["openings"][DOOR]["position"] == "ajar" and "CONTACT_NOT_POSSIBLE" not in str(rules(result))

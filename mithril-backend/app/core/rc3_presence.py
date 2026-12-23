@@ -277,6 +277,11 @@ def violations(checked: dict[str, Any] | None) -> list[dict[str, Any]]:
 SYSTEM = "system"  # the engine's own events (``set_condition``): nobody's action to react to (SC2C-R-L11)
 
 
+def _no_person(event: dict[str, Any]) -> bool:
+    """The engine's own event, or a change the reply says no person did."""
+    return event.get("actor") == SYSTEM or (bool(event.get(rc3_first_picture.UNTOLD)) and event.get("actor") == rc3_first_picture.NOBODY)
+
+
 def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str, people_only: bool = False) -> bool:
     """``key`` names an event of this shot (``<shot>#<index>``) that someone else does (``people_only``: a person, not
     the engine's ``system``)."""
@@ -284,7 +289,7 @@ def _reacts(shot_id: str, key: Any, events: list[dict[str, Any]], who: str, peop
         return False
     index = _index(key[len(shot_id) + 1:])
     return index is not None and index < len(events) and events[index].get("actor") != who and not (
-        people_only and events[index].get("actor") == SYSTEM)
+        people_only and _no_person(events[index]))
 
 
 def _whole(event: dict[str, Any]) -> dict[str, Any]:
@@ -422,7 +427,7 @@ def scope_reasons(first: Any, repaired: Any, sent: list[dict[str, Any]], named: 
                 # CD-69, SC2C-R-M7: someone else's event in this shot or the one before, when there is one.
                 at = order.index(shot_id) if shot_id in order else -1
                 window = [x for x in (shot_id, order[at - 1] if at > 0 else None) if x is not None]
-                if any(e.get("actor") not in (who, SYSTEM) for x in window for e in seen(x)):
+                if any(e.get("actor") != who and not _no_person(e) for x in window for e in seen(x)):
                     if not any(_reacts(x, key, seen(x), who, people_only=True) for x in window):
                         reasons.append(f"{shot_id}: {who} was put back without a reaction to an event of {shot_id} "
                                        "or the shot before")
