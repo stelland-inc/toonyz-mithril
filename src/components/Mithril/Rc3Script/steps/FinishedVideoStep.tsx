@@ -8,6 +8,7 @@ import { interpolate } from '@/lib/i18n';
 import { useMithril } from '../../MithrilContext';
 import { RC3_STEP_STAGE_IDS, rc3StepKeyOf } from '../../storySetup/stepStatus';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import FinishedVideoClips from '../components/FinishedVideoClips';
 import FinishedVideoStoryboard from '../components/FinishedVideoStoryboard';
 import FinishedVideoUpload from '../components/FinishedVideoUpload';
 import { formatRc3RunTag } from '../utils/runLabel';
@@ -81,6 +82,15 @@ export default function FinishedVideoStep() {
             {t('rc3_demo_go_final_cut')}
           </Button>
         </div>
+      )}
+      {key === 'video' && step.projectId && up.run && up.direction?.finishedVideo && (
+        <FinishedVideoClips
+          key={up.direction.finishedVideo.jobId}
+          projectId={step.projectId}
+          runId={up.run.id}
+          direction={up.direction}
+          video={up.direction.finishedVideo}
+        />
       )}
       {key === 'storyboard' && up.run && up.direction?.finishedVideo && (
         <FinishedVideoStoryboard run={up.run} direction={up.direction} video={up.direction.finishedVideo} />

@@ -7110,6 +7110,21 @@ export const TRANSLATIONS = {
   rc3_demo_direction_changed: { ko: "영상을 추가한 뒤에 연출이 수정되었습니다.", en: "The direction was edited after the video was added." },
   rc3_demo_add_in_final_cut: { ko: "영상은 파이널 컷 단계에서 추가합니다.", en: "The video is added in the Final cut step." },
   rc3_demo_go_final_cut: { ko: "파이널 컷으로 이동", en: "Go to Final cut" },
+  rc3_demo_cut_counts: { ko: "찾은 컷 {found}개 / 필요한 컷 {needed}개", en: "Cuts found: {found}. Needed: {needed}." },
+  rc3_demo_clip_length: { ko: "{sec}초", en: "{sec} s" },
+  rc3_demo_clip_no_shot: { ko: "샷 없음", en: "No shot" },
+  rc3_demo_play_clip: { ko: "클립 재생", en: "Play clip" },
+  rc3_demo_guessed: { ko: "추정 컷 확인 필요", en: "Guessed cut" },
+  rc3_demo_move_cut: { ko: "컷을 현재 시간으로 옮기기", en: "Move cut to current time" },
+  rc3_demo_remove_cut: { ko: "컷 삭제", en: "Remove cut" },
+  rc3_demo_confirm_cut: { ko: "컷 확인", en: "Confirm cut" },
+  rc3_demo_add_cut: { ko: "현재 시간에 컷 추가", en: "Add cut at current time" },
+  rc3_demo_unsaved: { ko: "저장하지 않은 변경 사항이 있습니다.", en: "Unsaved changes." },
+  rc3_demo_save_cuts: { ko: "컷 저장", en: "Save cuts" },
+  rc3_demo_cuts_count: { ko: "저장하려면 컷이 정확히 {needed}개여야 합니다(지금 {n}개).", en: "Saving needs exactly {needed} cuts (now {n})." },
+  rc3_demo_cuts_short: { ko: "모든 클립은 0.5초 이상이어야 합니다.", en: "Every clip must be at least 0.5 seconds." },
+  rc3_demo_save_conflict: { ko: "영상이 교체되었습니다. 페이지를 새로고침해 주세요.", en: "The video was replaced. Reload the page." },
+  rc3_demo_save_failed: { ko: "컷을 저장하지 못했습니다. 다시 시도해 주세요.", en: "The cuts could not be saved. Please try again." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

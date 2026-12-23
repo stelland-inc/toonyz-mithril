@@ -9,3 +9,11 @@ export function pieces({ cuts, durationSec }: Pick<Rc3FinishedVideo, 'cuts' | 'd
 export function pictureTime(piece: { start: number; end: number }, position = 0.5): number {
   return piece.start + position * (piece.end - piece.start);
 }
+
+const MIN_PIECE_SEC = 0.5; // #1186 D8, as the backend's check_cuts
+
+/** R16: why these cuts cannot be saved, or null. */
+export function cutsProblem(cuts: number[], shots: number, durationSec: number): 'count' | 'short' | null {
+  if (cuts.length !== shots - 1) return 'count';
+  return pieces({ cuts, durationSec }).some((p) => !(p.end - p.start >= MIN_PIECE_SEC - 1e-6)) ? 'short' : null;
+}
