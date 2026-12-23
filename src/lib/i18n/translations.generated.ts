@@ -7096,6 +7096,17 @@ export const TRANSLATIONS = {
   rc3_status_demo_none: { ko: "아직 추가한 영상이 없습니다.", en: "No video added yet." },
   rc3_status_demo_guessed: { ko: "확인할 추정 컷이 {n}개 있습니다.", en: "Guessed cuts left to check: {n}." },
   rc3_status_demo_complete: { ko: "영상이 준비되었습니다.", en: "The video is ready." },
+  rc3_demo_upload: { ko: "완성된 영상 업로드", en: "Upload the finished video" },
+  rc3_demo_replace: { ko: "영상 교체", en: "Replace video" },
+  rc3_demo_upload_hint: { ko: "MP4(H.264), 최대 512MB", en: "MP4 (H.264), up to 512 MB" },
+  rc3_demo_wrong_type: { ko: "MP4 파일만 업로드할 수 있습니다.", en: "Only MP4 files can be uploaded." },
+  rc3_demo_too_large: { ko: "영상이 512MB보다 큽니다.", en: "The video is larger than 512 MB." },
+  rc3_demo_uploading: { ko: "업로드 중입니다. 페이지를 닫지 마세요.", en: "Uploading. Keep this page open." },
+  rc3_demo_processing: { ko: "컷을 찾는 중입니다.", en: "Finding the cuts." },
+  rc3_demo_upload_failed: { ko: "영상을 업로드하지 못했습니다. 다시 시도해 주세요.", en: "The video could not be uploaded. Please try again." },
+  rc3_demo_uploaded_label: { ko: "업로드한 영상", en: "Uploaded video" },
+  rc3_demo_replace_title: { ko: "영상을 교체할까요?", en: "Replace the video?" },
+  rc3_demo_replace_body: { ko: "새 영상이 처리되면 지금의 컷과 선택한 프레임이 교체됩니다.", en: "When the new video is processed, the current cuts and chosen frames are replaced." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

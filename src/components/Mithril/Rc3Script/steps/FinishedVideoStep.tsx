@@ -7,6 +7,7 @@ import { interpolate } from '@/lib/i18n';
 import { useMithril } from '../../MithrilContext';
 import { rc3StepKeyOf } from '../../storySetup/stepStatus';
 import { useRc3Upstream } from '../hooks/useRc3Upstream';
+import FinishedVideoUpload from '../components/FinishedVideoUpload';
 import { formatRc3RunTag } from '../utils/runLabel';
 import { Rc3UpstreamPicker } from './Rc3UpstreamPicker';
 import { directionUnavailableNotice } from './directionUnavailable';
@@ -62,6 +63,15 @@ export default function FinishedVideoStep() {
           />
         )}
       </WorkspaceToolbar>
+      {key === 'finalCut' && step.projectId && up.run && up.direction && (
+        <FinishedVideoUpload
+          key={up.direction.id}
+          projectId={step.projectId}
+          runId={up.run.id}
+          directionId={up.direction.id}
+          video={up.direction.finishedVideo ?? null}
+        />
+      )}
     </div>
   );
 }

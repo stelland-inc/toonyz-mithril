@@ -523,7 +523,7 @@ describe("rc3FixFor: a reason opens the place where it is dealt with", () => {
   it("every place it names is marked on a page", () => {
     const own = fs.readFileSync(path.join(process.cwd(), "src/components/Mithril/storySetup/stepStatus.ts"), "utf8");
     const ids = new Set([...own.matchAll(/ id: "([a-z]+[-:][a-z]+)"/g)].map((m) => m[1]));
-    const marked = ["IdConverter.tsx", ...["index.tsx", "components/RunDetail.tsx", "components/DirectionSection.tsx", "components/StoryboardSection.tsx", "components/VideoSection.tsx", "steps/Rc3SheetsStep.tsx", "steps/Rc3FinalCutStep.tsx"].map((f) => `Rc3Script/${f}`)]
+    const marked = ["IdConverter.tsx", ...["index.tsx", "components/RunDetail.tsx", "components/DirectionSection.tsx", "components/StoryboardSection.tsx", "components/VideoSection.tsx", "steps/Rc3SheetsStep.tsx", "steps/Rc3FinalCutStep.tsx", "components/FinishedVideoUpload.tsx"].map((f) => `Rc3Script/${f}`)]
       .map((f) => fs.readFileSync(path.join(process.cwd(), "src/components/Mithril", f), "utf8"))
       .flatMap((text) => [...text.matchAll(/data-fix-(?:id|also)="([^"]+)"/g)].flatMap((m) => m[1].split(" ")));
     expect(ids.size).toBeGreaterThan(12);

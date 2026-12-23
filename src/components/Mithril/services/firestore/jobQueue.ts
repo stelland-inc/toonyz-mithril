@@ -2636,6 +2636,24 @@ export function subscribeToRc3DirectionJobs(
   });
 }
 
+/** #1186: the jobs that find the cuts of one direction's uploaded video. The result is on the direction. */
+export function subscribeToRc3FinishedVideoJobs(
+  projectId: string,
+  directionId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'rc3_finished_video'),
+    where('rc3_direction_id', '==', directionId)
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    callback(snapshot.docs.map((d) => ({ ...d.data(), id: d.id }) as JobQueueDocument));
+  });
+}
+
 export function mapRc3DirectionJobToUpdate(job: JobQueueDocument): Rc3DirectionJobUpdate {
   const status: Rc3ScriptJobStatus =
     job.status === 'generating' || job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled'

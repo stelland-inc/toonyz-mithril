@@ -562,6 +562,7 @@ const FIX_AT: Partial<Record<TranslationKey, { step: Rc3StepKey; id: string }>> 
   rc3_status_final_outdated: { step: "finalCut", id: "final-export" },
   rc3_status_final_approve: { step: "finalCut", id: "final-exports" },
   rc3_status_final_export_problem: { step: "finalCut", id: "final-exports" },
+  rc3_status_demo_none: { step: "finalCut", id: "demo-upload" },
 };
 
 /** Where a status or a "do this first" reason is dealt with, or null when there is nothing for the producer to do. */
