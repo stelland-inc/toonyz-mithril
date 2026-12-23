@@ -470,6 +470,7 @@ CLASSIFICATION: dict[str, tuple[str, str | None, str]] = {
     C + "rc3_first_picture.py::_events": (ORCHESTRATION, None, "settled: one shot's events"),
     C + "rc3_first_picture.py::as_asked": (ORCHESTRATION, None, "the settled reply as the schema asks for it, for a repair's request"),
     C + "rc3_first_picture.py::gone": (ORCHESTRATION, None, "the presence check's: who the verified walk has out of a whole shot"),
+    C + "rc3_first_picture.py::shut_away": (ORCHESTRATION, None, "the presence check's: who is behind a shut door from all a shot frames; reads, never writes"),
     C + "rc3_first_picture.py::told": (ORCHESTRATION, None, "one event's own words, for its printed sentence"),
     C + "rc3_first_picture.py::open_points": (ORCHESTRATION, None, "what a staged shot leaves open, for the engine's findings"),
     C + "rc3_first_picture.py::_arrivals": (ORCHESTRATION, None, "settled: an open followed by its actor's own coming in"),

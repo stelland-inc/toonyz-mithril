@@ -516,6 +516,154 @@ def test_each_shot_ends_after_its_own_last_event_and_before_the_next_cut():
     assert "ends" not in plain  # nothing is over at a cut: the next shot's start is the end, and the result is as it always was
 
 
+# --- behind a shut door (held-out test 4, 2026-12-23), on scenes of their own -----------------------------------------------
+
+CROSS, CLOSE = (ev("cross", HOST, target=DOOR, to=OUT, timing="before"), ev("close", HOST, target=DOOR, to="closed", timing="before"))
+OPEN, BACK = ev("open", HOST, target=DOOR, to="open", timing="before"), ev("cross", HOST, target=DOOR, to=IN, timing="before")
+DOOR_2, HALL, THIRD = "door_2", "z_hall", "C_THIRD"
+
+
+def now(*events):
+    return [{**e, "timing": "during"} for e in events]
+
+
+def shut_in(b=(), *, a=(), seen=(VISITOR,), beats=((HOST, VISITOR), (HOST,)), goes=(CROSS, CLOSE), more=(), start=IN, walks=True, others=None,
+            second=None, door="open", on=True, **fields):
+    """HOST walks out to the corridor and shuts the door behind him at B's cut; VISITOR has walked about the room. Who is asked into which
+    shot? ``second``: another opening, ``(its two ends, how it stands)``; ``fields``: of shot B."""
+    others = others or [char(VISITOR, BED)]
+    about = [ev("move", VISITOR, to=IN), ev("move", VISITOR, to=BED)] if walks else []
+    everybody = [c["entity_id"] for c in others]
+    shots = [shot("A", [*about, *a], in_frame=framed(HOST, *everybody)), {**shot("B", [*goes, *b], in_frame=framed(*seen)), **fields}, *more]
+    g = staged(shots, people=[char(HOST, start, present=bool(start)), *others], door=door)
+    for s in g["scene"]["shots"]:
+        s["performances"] = s.get("performances") or [{"entity_id": x["entity_id"]} for x in s["in_frame"]]
+        s["camera"] = {**s["camera"], "toward": fields.get("toward", VISITOR)}
+    g["scene"]["geography"]["zones"].append({"zone_id": HALL, "description": "The hall"})
+    if second:
+        g["scene"]["geography"]["openings"].append({"opening_id": DOOR_2, "description": "The other one", "between": list(second[0])})
+        g["scene"]["entry"]["openings"].append({"opening_id": DOOR_2, "state": second[1]})
+    result, kept = walked(g)
+    rows = [{"beat_id": f"B{i}", "kind": "action", "actor_refs": list(refs), "text": "x", "source_refs": ["P1"]} for i, refs in enumerate(beats)]
+    direction = [{"shot_id": s["shot_id"], "primary_beat_ids": [f"B{i}"]} for i, s in enumerate(g["scene"]["shots"])]
+    found = rc3_presence.check({"scene_id": "S1", "beats": rows}, direction, kept, result, first_picture=on)
+    assert found["skipped"] is None
+    return {(f["entity"], f["shot"]) for f in found["findings"]}
+
+
+@pytest.mark.parametrize("why,given", [
+    ("he shuts it on them", {}),
+    ("they go on without him", {"b": [ev("sit", VISITOR)]}),
+    ("he went in the shot before", {"a": now(CROSS, CLOSE), "goes": ()}),
+    ("he comes along the corridor and shuts it on them", {"start": None, "goes": (ev("enter", HOST, to=OUT, timing="before"), CLOSE)}),
+    ("he appears there", {"start": None, "goes": (ev("appear", HOST, to=OUT, timing="before"), CLOSE)}),
+    ("he had come back and went again", {"a": now(CROSS, BACK)}),
+    ("she comes from elsewhere during the shot", {"others": [char(VISITOR, None, present=False)], "walks": False, "a": now(ev("move", HOST, to=BED), ev("move", HOST, to=IN)),
+                                                  "b": [ev("enter", VISITOR, to=BED)]}),
+])
+def test_nobody_behind_a_shut_door_is_asked_into_the_picture_of_the_other_side(why, given):
+    assert (HOST, "B") not in shut_in(**given), why
+    assert (HOST, "B") in shut_in(**given, on=False)  # the switch off: as it always was
+
+
+@pytest.mark.parametrize("why,given", [
+    ("the door stands open", {"goes": (CROSS,)}),
+    ("the door is ajar", {"goes": (CROSS, ev("close", HOST, target=DOOR, to="ajar", timing="before"))}),
+    ("he does something in the shot", {"b": [ev("sit", HOST)]}),
+    ("he comes back in it", {"b": now(OPEN, BACK)}),
+    ("she opens it in the shot", {"b": [ev("open", VISITOR, target=DOOR, to="open")]}),
+    ("she opens and shuts it", {"b": [ev("open", VISITOR, target=DOOR, to="open"), ev("close", VISITOR, target=DOOR, to="closed")]}),
+    ("she does, and the reply calls it by its name", {"b": [ev("open", VISITOR, target="Front door", to="open"), ev("close", VISITOR, target="front door", to="closed")]}),
+    ("nobody is framed", {"seen": ()}),
+    ("he goes out during the shot", {"goes": (), "b": now(CROSS, CLOSE)}),
+    ("he only shut it and stayed", {"goes": (CLOSE,)}),
+    ("a window looks out there", {"second": ((BED, OUT), "open")}),
+    ("a shut window can be seen through", {"second": ((BED, OUT), "closed")}),
+    ("nobody walked to the window", {"second": ((BED, OUT), "open"), "walks": False, "others": [char(VISITOR, IN)]}),
+    ("there is a way round", {"second": ((HALL, OUT), "open")}),
+    ("nothing says the bed is in the room he left", {"walks": False}),
+    ("he was out there all along, and may have come in", {"goes": (), "start": OUT, "door": "closed"}),
+    ("he is back in, with the door shut behind him", {"a": now(CROSS, CLOSE), "goes": (OPEN, BACK, CLOSE)}),
+    ("he comes back through the shut door, which the engine refuses", {"a": now(CROSS, CLOSE), "goes": (BACK,)}),
+    ("he did in the shot before", {"start": OUT, "door": "closed", "a": now(BACK), "goes": ()}),
+    ("he comes in again though he never left", {"a": now(CROSS, CLOSE), "goes": (ev("enter", HOST, to=IN, timing="before"),)}),
+    ("he is moved back in, past the door", {"a": now(CROSS, CLOSE), "goes": (ev("move", HOST, to=BED, timing="before"),)}),
+    ("the camera is on him", {"toward": HOST}),
+    ("he has a performance", {"performances": [{"entity_id": VISITOR}, {"entity_id": HOST}]}),
+    ("he touches her", {"contacts": [{"entity_id": VISITOR, "with": HOST, "how": "holds the hand of"}]}),
+    ("the door is smashed", {"goes": (CROSS, CLOSE, ev("destroy", VISITOR, target=DOOR, timing="before"))}),
+    ("one of the two framed is out there with him", {"others": [char(VISITOR, BED), char(THIRD, OUT)], "seen": (VISITOR, THIRD)}),
+    ("one of the two framed is on no known side", {"others": [char(VISITOR, BED), char(THIRD, HALL)], "seen": (VISITOR, THIRD), "second": ((HALL, BED), "open")}),
+    ("only somebody else came out there lately", {"goes": (), "start": OUT, "others": [char(VISITOR, BED), char(THIRD, IN)],
+                                                 "a": [ev("cross", THIRD, target=DOOR, to=OUT), ev("close", THIRD, target=DOOR, to="closed")]}),
+    ("he only stepped about out there", {"start": HALL, "door": "closed", "goes": (ev("move", HOST, to=OUT, timing="before"),)}),
+    ("he is placed in the room as time passes in the shot", {"b": [{**ev("reblock", VISITOR), "reason": "time_passes", "characters": [
+        {"entity_id": HOST, "zone": BED, "posture": "standing", "facing": ""}]}]}),
+    ("he is framed, and has no performance", {"seen": (VISITOR, HOST), "performances": [{"entity_id": VISITOR}]}),
+    ("she goes out to him through the shut door, which the engine refuses", {"start": None, "a": now(ev("move", VISITOR, to=IN), ev("cross", VISITOR, target=DOOR, to=OUT)),
+                                                                            "goes": (ev("enter", HOST, to=OUT, timing="before"),), "door": "closed"}),
+    ("she turns to him", {"b": [ev("turn", VISITOR, target=HOST)]}),
+    ("she hands him the thing", {"b": [ev("hand_over", VISITOR, target="P", to=HOST)]}),
+    ("a window looks out where he walked", {"a": now(CROSS, ev("move", HOST, to=HALL), ev("move", HOST, to=OUT), CLOSE), "goes": (), "second": ((BED, HALL), "open")}),
+    ("the door is burned, by its name", {"goes": (CROSS, CLOSE, ev("burn", VISITOR, target="Front door", timing="before"))}),
+    ("the door is damaged", {"goes": (CROSS, CLOSE, ev("damage", VISITOR, target=DOOR, timing="before"))}),
+    ("who is framed is nowhere in the walk", {"others": [char(VISITOR, None, present=False)], "walks": False}),
+    ("he goes out in the next shot", {"goes": (), "start": OUT, "door": "closed", "more": [shot("C", [OPEN, BACK, CROSS, CLOSE], in_frame=framed(VISITOR))],
+                                     "beats": ((HOST, VISITOR), (HOST,), (VISITOR,))}),
+])
+def test_whoever_could_be_seen_or_acts_is_still_asked_for(why, given):
+    assert (HOST, "B") in shut_in(**given), why
+
+
+def test_a_move_past_the_door_makes_both_ends_one_room():
+    """The engine lets a reply move somebody through a door where no room is mapped: then nothing says which side anybody is on."""
+    assert (HOST, "B") in shut_in([], a=[ev("move", VISITOR, to=OUT), ev("move", VISITOR, to=BED)])
+
+
+COMES_IN = ev("cross", THIRD, target=DOOR, to=IN)  # through a door still shut: the engine refuses it and leaves her out there
+
+
+@pytest.mark.parametrize("given", [{"a": [COMES_IN], "b": [ev("move", THIRD, to=BED)]}, {"more": [shot("C", [COMES_IN], in_frame=framed(VISITOR)), shot("D", [ev("move", THIRD, to=BED)], in_frame=framed(VISITOR))]}])
+def test_a_third_person_whose_coming_in_was_refused_joins_no_two_sides(given):
+    """He stands inside by the door, and the framed are on the bed: her walk from the corridor to the bed must not make those one side."""
+    others = [char(VISITOR, BED), char(THIRD, OUT), char("C_FOURTH", BED)]
+    two = (VISITOR, "C_FOURTH")
+    assert (HOST, "B") in shut_in(goes=(), start=IN, walks=False, door="closed", others=others, seen=two, beats=((HOST, VISITOR), two, two, two), **given)
+
+
+def test_a_placing_is_no_walk():
+    def placed(zone):
+        return {**ev("reblock", VISITOR), "reason": "time_passes", "characters": [{"entity_id": VISITOR, "zone": zone, "posture": "standing", "facing": ""}]}
+    assert (HOST, "B") in shut_in(a=[placed(BED)], walks=False, others=[char(VISITOR, IN)])
+    assert (HOST, "B") not in shut_in(a=[placed(IN), ev("move", VISITOR, to=BED)], walks=False, others=[char(VISITOR, OUT)])
+
+
+def test_a_return_the_reply_may_have_forgotten_is_asked_for():
+    later = [shot(x, in_frame=framed(VISITOR)) for x in "CD"]
+    assert shut_in(beats=((HOST, VISITOR), (HOST,), (HOST,), (HOST,)), more=later) == {(HOST, "D")}
+
+
+@pytest.mark.parametrize("given,wanted", [({}, False), ({"goes": (CROSS,)}, True), ({"goes": (), "start": OUT, "door": "closed"}, False), ({"on": False}, True)])
+def test_a_witness_behind_the_shut_door_is_none(given, wanted):
+    """Two act in the room; he does not, so he need not have come out there lately. With the switch off he is asked for as before."""
+    assert ((HOST, "B") in shut_in(others=[char(VISITOR, BED), char(THIRD, BED)], seen=(VISITOR, THIRD), beats=((HOST, VISITOR), (VISITOR, THIRD)), **given)) is wanted
+
+
+@pytest.mark.parametrize("between", [None, 5, True, "z_in", {}, [], [IN], [OUT, OUT], [{"zone_id": IN}, OUT], [[IN], [OUT]], [IN, OUT, BED]])
+def test_an_opening_of_no_known_ends_changes_nothing(between):
+    g = fp.settled(staged([shot("A", in_frame=framed(HOST, VISITOR)), {**shot("B", [CROSS, CLOSE], in_frame=framed(VISITOR)), "camera": {}}],
+                          people=[char(HOST, IN), char(VISITOR, IN)]))
+    result, _ = walked(g, settle=False)
+    def holds():
+        return fp.shut_away(g["scene"], g["scene"]["shots"], result["states"], fp.ends(result), 1, HOST, True)
+    assert holds()
+    g["scene"]["geography"]["openings"][0]["between"] = between
+    assert not holds()
+    for geography in (None, [], "x", {"openings": 5}):
+        g["scene"]["geography"] = geography
+        assert not holds()
+
+
 AWAY = [char(HOST, BED), char(VISITOR, None, present=False)]
 
 

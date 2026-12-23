@@ -223,6 +223,76 @@ def gone(states: list[Any], ends: list[Any], index: int, shots: list[Any], who: 
     return index > 0 and any(e.get("verb") in ("exit", "disappear") for e in acts(index - 1))
 
 
+def shut_away(scene: dict[str, Any], shots: list[Any], states: list[Any], ends: list[Any], index: int, who: str, acts_here: bool) -> bool:
+    """Whether ``who`` is behind a shut door for the whole of shot ``index`` while everybody it frames is on its other side: one picture
+    cannot show both. True only when all of this is so, and else they are asked for as before:
+
+    - the shot itself has nothing of them: no event after its first picture by them or to them, no frame, performance, contact or camera;
+    - they are at one end of a door, the only opening on that side as far as the reply's walks show it, shut in the first picture and at
+      the end, touched by nobody in between;
+    - everybody framed is at its other end, or where people walk to from there. A place does not say which of its zones are one room, so
+      a ``move`` counts as "no door between", though nothing but a room's own map stops a reply from moving somebody through one;
+    - the walk has everybody, in every shot of the scene, where the reply last put them: a crossing the engine refused may have happened;
+    - ``acts_here`` (a beat of the shot has them act): they came there at its cut or in the shot before. After that a return may have
+      been forgotten (as in ``gone``).
+
+    Not known here: a door one can see through. Rarely true in a place with a room of its own, whose walk refuses most crossings."""
+    def zones(state: Any) -> dict[Any, Any]:
+        return {c: p.get("zone") for c, p in ((state or {}).get("characters") or {}).items() if isinstance(p, dict) and p.get("present")}
+
+    def rows(value: Any) -> list[dict[str, Any]]:
+        return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+    shot, walked = shots[index], [zones(states[index]), zones(ends[index])]
+    people = {x.get("entity_id") for x in rows(shot.get("in_frame"))} & set((states[index] or {}).get("characters") or {})
+    later = [e for e in rows(shot.get("events")) if e.get(AT_CUT) is not True]
+    camera = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
+    if not people or who in people or camera.get("toward") == who or any(who in (e.get("actor"), e.get("target"), e.get("to")) for e in later) or any(
+            who in (x.get("entity_id"), x.get("with")) for x in rows(shot.get("performances")) + rows(shot.get(CONTACTS))):
+        return False
+    here = walked[0].get(who)
+    geography = scene.get("geography") if isinstance(scene.get("geography"), dict) else {}
+    openings = [(o, [z for z in o["between"] if isinstance(z, str)]) for o in rows(geography.get("openings")) if isinstance(o.get("between"), list)]
+    doors = [(o, sides) for o, sides in openings if here in sides]
+    if here is None or walked[1].get(who) != here or len(doors) != 1:
+        return False
+    there = [z for z in doors[0][1] if z != here]
+    door = doors[0][0].get("opening_id")
+    names = {str(x).strip().lower() for x in (door, doors[0][0].get("description")) if x}
+
+    def at_door(e: dict[str, Any]) -> bool:
+        return str(e.get("target")).strip().lower() in names
+    if len(there) != 1 or any(at_door(e) for e in later) or any(
+            (((p or {}).get("openings") or {}).get(door) or {}).get("position") != "closed" for p in (states[index], ends[index])):
+        return False
+    room: dict[Any, Any] = {}
+
+    def side(zone: Any) -> Any:
+        while zone in room:
+            zone = room[zone]
+        return zone
+    at = {c.get("entity_id"): c.get("zone") for c in rows((scene.get("entry") or {}).get("characters")) if c.get("present")}
+    came = None
+    for i, before in enumerate(shots):
+        for e in rows(before.get("events")):
+            actor, verb, to = e.get("actor"), e.get("verb"), e.get("to")
+            if verb == "reblock":
+                at.update({c.get("entity_id"): c.get("zone") for c in rows(e.get("characters")) if c.get("zone")})
+            elif verb == "move" and at.get(actor) and to and side(at[actor]) != side(to):
+                room[side(to)] = side(at[actor])
+            if verb in ("move", "cross", "enter", "appear", "exit", "disappear"):
+                at[actor] = to
+                came = i if actor == who and verb != "move" and i <= index else came
+            if i <= index and at_door(e) and verb in ("destroy", "damage", "burn"):
+                return False  # still "closed" in the walk, and no longer a door
+        if any(at.get(c) != zones(ends[i]).get(c) for c in {who, *at, *zones(ends[i])}):
+            return False
+        at.update(zones(ends[i]))
+    if acts_here and (came is None or came < index - 1) or side(here) == side(there[0]) or sum(
+            side(here) in [side(z) for z in sides] for _, sides in openings) != 1:
+        return False
+    return all({side(p[c]) for p in walked if c in p} == {side(there[0])} for c in people)
+
+
 def open_points(shot: dict[str, Any]) -> list[tuple[str, int | None, Any, str]]:
     """``(rule, event index, who, message)`` for all the shot leaves open: for a person to see, never a reason to stop."""
     out: list[tuple[str, int | None, Any, str]] = []

@@ -166,7 +166,8 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
 
     ``first_picture`` (``rc3_staging_first_picture_enabled``): a reply can say an act was over when the shot's picture is taken.
     Whom the walk has out of the whole shot because they had left by then, or are still outside the door they open, is no actor of it
-    (``rc3_first_picture.gone``): asking for them would put somebody the story has away into the picture. False: as before."""
+    (``rc3_first_picture.gone``): asking for them would put somebody the story has away into the picture. Nor is anybody, actor or
+    witness, who is behind a shut door from all the shot frames (``rc3_first_picture.shut_away``). False: as before."""
     cast = cast_of(scene)
     direction = _dicts(shots)
     if len(cast) > MAX_CAST or len(direction) > MAX_SHOTS:
@@ -193,6 +194,10 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
 
     beats = {b.get("beat_id"): b for b in _dicts(scene.get("beats"))}
     members = set(cast)
+
+    def shut_away(i: int, cid: str, acts_here: bool) -> bool:
+        return first_picture and rc3_first_picture.shut_away(_scene(reply), staged, states, ends, i, cid, acts_here)
+
     findings: list[dict[str, Any]] = []
     for shot in direction:
         shot_id = shot.get("shot_id")
@@ -210,11 +215,11 @@ def check(scene: dict[str, Any], shots: list[dict[str, Any]], reply: Any, result
                         actors.setdefault(ref, set()).add(beat["kind"])
         if first_picture:
             actors = {cid: kinds for cid, kinds in actors.items()
-                      if not rc3_first_picture.gone(states, ends, i, staged, cid)}
+                      if not rc3_first_picture.gone(states, ends, i, staged, cid) and not shut_away(i, cid, True)}
         wanted: dict[str, str] = {cid: ACTS for cid in actors}
         if len(actors) >= 2:
             for cid in cast:
-                if cid not in wanted and cid not in away and _there(states, ends, i, cid) and nearby(i, cid):
+                if cid not in wanted and cid not in away and _there(states, ends, i, cid) and nearby(i, cid) and not shut_away(i, cid, False):
                     wanted[cid] = WITNESS
         kept = _kept(staged[i])
         events = len(_events(staged[i]))
