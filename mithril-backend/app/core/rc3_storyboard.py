@@ -66,16 +66,18 @@ def resolve_image_settings(
     image_gen: dict[str, Any] | None,
     project: dict[str, Any] | None,
     brief: dict[str, Any] | None,
+    project_style: str | None = None,
     *,
     art_style: str | None = None,
 ) -> dict[str, str]:
     """Style and aspect as A's image stage has them, each with where it came from (D7).
 
-    ``art_style``, the project's RC3 drawing style from the Sheets step (#1156), wins when set.
+    ``art_style``, the project's RC3 drawing style from the Sheets step (#1156), wins when set, so frames match the
+    sheets; then ``project_style``, the project's style as the page sends it (G7).
     """
     image_gen = image_gen or {}
     project = project or {}
-    style = _text(art_style)
+    style = _text(art_style) or _text(project_style)
     style_source = "project"
     if not style:
         style = _text(image_gen.get("stylePrompt"))
