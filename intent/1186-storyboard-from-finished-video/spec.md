@@ -19,7 +19,7 @@ In a demo project, the last three steps are filled from one uploaded video:
 |---|---|---|
 | Final cut (45) | The finished video | Uploaded here |
 | Video (44) | One clip per shot, and the tools to fix the cuts | The finished video, cut by shot count |
-| Storyboard (43) | One picture per shot, with camera, action and dialogue | The middle of each clip, and the direction |
+| Storyboard (43) | One picture per shot, with camera, action and dialogue | A frame 10% into each clip, and the direction |
 
 A backend job finds the strongest cuts, one fewer than the direction has shots, and saves their times on the
 direction. Clip 1 is shot 1, clip 2 is shot 2, and so on. The video is never cut into files: a clip is the uploaded
@@ -119,7 +119,7 @@ Cutting
 Storyboard page
 - R10. One row per shot in the direction's order: the picture, shot number, camera, action and dialogue. A shot with
   no dialogue shows none. Text is read-only.
-- R11. The picture is the middle of the piece, or the chosen position (D16).
+- R11. The picture is 10% into the piece, or the chosen position (D16).
 - R14. The page shows the notice in D11.
 
 

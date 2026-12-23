@@ -55,9 +55,9 @@ describe('FinishedVideoStoryboard', () => {
     expect(screen.queryByText(notice)).toBeNull();
   });
 
-  it('pauses each picture at the middle of its piece, or the chosen position', () => {
-    show({ picks: { SH1: 0.1 } });
-    expect(sources()).toEqual(['https://cdn/v.mp4#t=2.000', 'https://cdn/v.mp4#t=4.600']);
+  it('pauses each picture 10% into its piece, or at the chosen position', () => {
+    show({ picks: { SH1: 0.5 } });
+    expect(sources()).toEqual(['https://cdn/v.mp4#t=0.400', 'https://cdn/v.mp4#t=7.000']);
   });
 
   it('says so when the direction was edited after the video was added', () => {

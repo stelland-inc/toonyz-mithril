@@ -30,9 +30,9 @@ video (its clips) → storyboard. In the app the steps keep their usual order: s
    piece 2 is shot 2, and so on. If it finds too few cuts, it splits the longest pieces and flags them for checking.
 3. The video step shows the pieces as clips, one per shot. The person can move, add or remove a cut there; the result
    always has one piece per shot.
-4. The storyboard step, read-only, shows for each shot the middle frame of its piece with the camera, action and
+4. The storyboard step, read-only, shows for each shot the frame 10% into its piece with the camera, action and
    dialogue from the direction.
-5. Optional, dropped if time is short: the person picks from 5 frames per shot instead of the middle one.
+5. Optional, dropped if time is short: the person picks from 5 frames per shot instead of that one.
 
 Checkable: one demo episode goes through the whole flow, and a person has checked every storyboard shot against its
 piece of the video.
