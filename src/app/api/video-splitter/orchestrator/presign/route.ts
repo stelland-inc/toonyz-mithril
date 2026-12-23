@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { canWriteProject } from "@/lib/projectAccess";
 import { assertSafePathSegment } from "@/utils/urlSafety";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
@@ -19,6 +20,8 @@ const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || "";
  *
  * Request:  { projectId: string; contentType?: string }
  * Response: { presignedUrl: string; s3VideoUrl: string }
+ *
+ * Only for the project's owner or an admin.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -39,6 +42,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "projectId is required" }, { status: 400 });
     }
     const safeProjectId = assertSafePathSegment(projectId);
+    if (!(await canWriteProject(session, safeProjectId))) {
+      return NextResponse.json({ error: "You do not have access to this project" }, { status: 403 });
+    }
 
     const s3Key = `projects/${safeProjectId}/source_clips/${randomUUID()}.mp4`;
     const command = new PutObjectCommand({

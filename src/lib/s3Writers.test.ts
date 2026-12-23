@@ -52,7 +52,7 @@ const REVIEWED: Record<string, Review> = {
   "src/app/api/prop-design/orchestrator/batch/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
   "src/app/api/prop-design/orchestrator/submit/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
   "src/app/api/prop-design/style-anchors/upload/route.ts": { names: 2, gated: false, prefix: "`props/", why: "its own props/ prefix" },
-  "src/app/api/video-splitter/orchestrator/presign/route.ts": { names: 4, gated: false, bucket: "VIDEOS", why: "the videos bucket" },
+  "src/app/api/video-splitter/orchestrator/presign/route.ts": { names: 4, gated: true, handlers: ["POST"], keyRule: "projects/${safeProjectId}/source_clips/" },
   // R-1: signed in and the project's owner (or an admin) before any write. Root-level `sora_` files must also be the
   // output of one of the project's own jobs (`videoFilesOfProject`).
   "src/app/api/video/delete/route.ts": { names: 2, gated: true, handlers: ["POST"], keyRule: "videoFilesOfProject(projectId as string, validFileNames)" },
