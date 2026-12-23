@@ -12,6 +12,7 @@ from app.api.routes import (
     rc3_direction_jobs,
     rc3_duration_advice,
     rc3_fidelity,
+    rc3_finished_video_jobs,
     rc3_frame_jobs,
     rc3_health,
     rc3_identity,
@@ -61,6 +62,7 @@ RC3_ROUTERS = (
     rc4_step3_impact.router,
     rc4_fact_sync.router,
     rc3_duration_advice.router,
+    rc3_finished_video_jobs.router,
 )
 
 

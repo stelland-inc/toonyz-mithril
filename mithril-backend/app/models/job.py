@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 from enum import Enum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -93,6 +93,7 @@ class JobType(str, Enum):
     RC3_CLIP = "rc3_clip"
     RC3_CUT = "rc3_cut"
     RC3_MUSIC = "rc3_music"
+    RC3_FINISHED_VIDEO = "rc3_finished_video"  # #1186: cut times of an uploaded finished video
     RC3_SEMANTIC_REVIEW = "rc3_semantic_review"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
@@ -2602,6 +2603,30 @@ class Rc3MusicJobSubmitRequest(BaseModel):
     # raises anything under RC3_MUSIC_MIN_SEC.
     length_sec: float = Field(gt=0, le=RC3_MUSIC_MAX_SEC)
     shots: list[Rc3MusicShot] | None = Field(default=None, max_length=500)
+
+
+_DOC_ID = r"^[A-Za-z0-9_-]{1,128}$"
+
+
+class Rc3FinishedVideoJobSubmitRequest(BaseModel):
+    """Request model for finding the cuts of a finished video uploaded for one direction (#1186)."""
+
+    project_id: str
+    run_id: str = Field(pattern=_DOC_ID)  # one path segment each
+    direction_id: str = Field(pattern=_DOC_ID)
+    s3_video_url: str = Field(min_length=1, max_length=2000)
+
+
+class Rc3FinishedVideoCutsRequest(BaseModel):
+    """The cuts a person fixed (#1186 D14). ``app.core.finished_video.check_cuts`` checks them against the shots."""
+
+    project_id: str
+    run_id: str = Field(pattern=_DOC_ID)  # one path segment each
+    direction_id: str = Field(pattern=_DOC_ID)
+    job_id: str  # of the video being edited; another one means it was replaced
+    cuts: list[float] = Field(max_length=500)
+    guessed_cuts: list[float] = Field(default_factory=list, max_length=500)
+    picks: dict[str, Annotated[float, Field(ge=0, le=1)]] | None = Field(default=None, max_length=500)
 
 
 class Rc3MusicJobStatusResponse(BaseModel):

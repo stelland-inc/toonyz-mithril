@@ -69,9 +69,10 @@ Part 1 and the pages do not depend on who makes the video, but A can cancel all 
    once at the end.
    Done when: with a faked download and detector, a success writes the field once, and an unreadable, too large, too
    short or refused file leaves the old field as it was.
-4. **Routes.** `submit` with the checks of D5 in order; project access is `require_project_decider` (owner or admin). `PUT cuts` takes the `job_id` of the video being edited, the
-   full list of cuts, the ones still guessed, and the optional chosen frames. It refuses with 409 when the video was
-   replaced meanwhile, and 400 when `check_cuts` fails.
+4. **Routes.** `submit` with the checks of D5 in order; project access is `require_project_access` (owner, or an admin
+   by `mithrilUsers`, not by the forwarded role) and then the series check, as the other RC3 job routes. `PUT cuts`
+   takes the `job_id` of the video being edited, the full list of cuts, the ones still guessed, and the optional
+   chosen frames. It refuses with 409 when the video was replaced meanwhile, and 400 when `check_cuts` fails.
    Done when: each refusal is tested, no job is created on a refusal, and a project off the list gets 404.
 5. **Checks.** The touched tests, one real run of the worker's detection on the sample from B, then the full backend
    suite compared with `sandbox`.

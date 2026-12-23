@@ -24,6 +24,7 @@ from app.api.routes import (
     rc3_clip_jobs,
     rc3_cut_jobs,
     rc3_direction_jobs,
+    rc3_finished_video_jobs,
     rc3_frame_jobs,
     rc3_music_jobs,
     rc3_script_jobs,
@@ -55,9 +56,11 @@ ROUTE_MODULES = (
     rc3_cut_jobs,
     rc3_music_jobs,
     rc3_semantic_review_jobs,
+    rc3_finished_video_jobs,
 )
 # What a route may call after the access check: each one stands for "the route went on".
-DOWNSTREAM = ("enforce_spend", "get_job_queue_service", "get_rc3_run_service", "_require_ready_providers", "enqueue")
+DOWNSTREAM = ("enforce_spend", "get_job_queue_service", "get_rc3_run_service", "_require_ready_providers", "enqueue",
+              "check_source")
 
 _RUN = {"run_id": "r"}
 _DIR = {**_RUN, "direction_id": "d"}
@@ -107,6 +110,11 @@ ROUTES = [
     # Step 6 check: the plan's cost limit is a write on the plan as well.
     ("plan-budget-save", rc3_video_request_jobs, "save_rc3_plan_budget", models.Rc3PlanBudgetRequest,
      {**_SB, "plan_id": "pl", "budget_usd": 20.0}),
+    ("finished-video-submit", rc3_finished_video_jobs, "submit_rc3_finished_video_job",
+     models.Rc3FinishedVideoJobSubmitRequest, {**_DIR, "s3_video_url": "u"}),
+    # #1186: the fixed cuts are written on the direction
+    ("finished-video-cuts-save", rc3_finished_video_jobs, "save_rc3_finished_video_cuts",
+     models.Rc3FinishedVideoCutsRequest, {**_DIR, "job_id": "j", "cuts": []}),
 ]
 # Routes of these modules that need no project check: they read no project (the script model list). The status and
 # cancel routes act on the caller's own job (``job.user_id == user.uid``). Cut accept writes the project's final video,
@@ -150,6 +158,9 @@ def world(monkeypatch):
                 monkeypatch.setattr(module, name, downstream(f"{module.__name__.rsplit('.', 1)[1]}.{name}"))
     settings = get_settings()
     monkeypatch.setattr(settings, "rc3_provider_readiness_enabled", True)
+    # #1186: every project here is on the demo list, so those routes reach their project check
+    monkeypatch.setattr(type(settings), "rc3_video_storyboard_projects",
+                        property(lambda _: frozenset([*PROJECTS, "missing", "a/b", ""])))
     return state
 
 
@@ -380,6 +391,7 @@ TASKS = [
     ("process_rc3_semantic_review_job", "app.workers.handlers.rc3_semantic_review_generation",
      "process_rc3_semantic_review"),
     ("process_rc3_music_job", "app.workers.handlers.rc3_music_generation", "process_rc3_music"),
+    ("process_rc3_finished_video_job", "app.workers.handlers.rc3_finished_video", "process_rc3_finished_video"),
 ]
 TASK_IDS = [t[0] for t in TASKS]
 WORKER_REFUSED = "This job names a project its user may not use"

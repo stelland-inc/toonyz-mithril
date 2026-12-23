@@ -1869,6 +1869,29 @@ async def process_rc3_music_job(job_id: str) -> dict:
         return {"job_id": job_id, "status": "error", "error": str(e)}
 
 
+@broker.task
+@isolate_job_scope
+async def process_rc3_finished_video_job(job_id: str, s3_video_url: str = "") -> dict:
+    """RC3 task: find the cuts of an uploaded finished video (#1186). An empty address is refused by the handler."""
+    from app.workers.handlers.rc3_finished_video import process_rc3_finished_video
+
+    logger.info(f"[RC3-FINISHED-VIDEO-TASK] Starting job {job_id}")
+
+    try:
+        # Phase 0 P0-4e (SR-16): the job's user may use its project, checked before the handler reads anything.
+        from app.workers import rc3_job_access
+
+        if not await rc3_job_access.may_run(job_id):
+            return rc3_job_access.refused(job_id)
+
+        result = await process_rc3_finished_video(job_id, s3_video_url)
+        logger.info(f"[RC3-FINISHED-VIDEO-TASK] Job {job_id} finished: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[RC3-FINISHED-VIDEO-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
 # ============================================================================
 # Story Adaptation Tasks
 # ============================================================================

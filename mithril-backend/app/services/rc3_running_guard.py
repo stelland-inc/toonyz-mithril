@@ -40,6 +40,7 @@ TARGET_FIELDS: dict[str, tuple[str, ...]] = {
     "rc3_video_request": ("rc3_storyboard_id",),
     "rc3_clip": ("rc3_plan_id", "rc3_shot_id"),
     "rc3_music": ("rc3_plan_id",),
+    "rc3_finished_video": ("rc3_direction_id",),
     # Step 3 character and item sheets (and the older prop designer): one drawing of a sheet at a time.
     "prop_design_sheet": ("prop_id",),
     # Step 3 place sheets (#1161): one drawing of a place at a time.

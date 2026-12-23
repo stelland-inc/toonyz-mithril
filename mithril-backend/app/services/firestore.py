@@ -66,6 +66,7 @@ from app.models.job import (
     Rc3FrameJobSubmitRequest,
     Rc3ClipJobSubmitRequest,
     Rc3CutJobSubmitRequest,
+    Rc3FinishedVideoJobSubmitRequest,
     Rc3MusicJobSubmitRequest,
     Rc3ScriptJobSubmitRequest,
     Rc3StoryboardJobSubmitRequest,
@@ -3687,6 +3688,21 @@ class JobQueueService:
             },
         )
         logger.info(f"Created RC3 music job {job.id} for plan {request.plan_id}")
+        return job
+
+    async def create_rc3_finished_video_job(
+        self,
+        request: Rc3FinishedVideoJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a job that finds the cuts of a finished video for one direction (#1186).
+
+        The route checks the direction first. The video's address goes to the worker as a task argument, and the
+        result is written on the direction (``finishedVideo``) only when the job succeeds.
+        """
+        job = self._rc3_job(JobType.RC3_FINISHED_VIDEO, request, user_id)
+        await self._job_ref(job.id).set(job.model_dump(mode="json"))
+        logger.info(f"Created RC3 finished video job {job.id} for direction {request.direction_id}")
         return job
 
     async def create_rc3_semantic_review_job(
