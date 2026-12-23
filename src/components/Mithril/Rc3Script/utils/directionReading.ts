@@ -155,6 +155,7 @@ export function approvalRefusalText(t: T, code: string | undefined, count: numbe
     case 'direction_not_ready':
       return t('rc3_direction_approve_not_ready');
     case 'direction_changed':
+    case 'staging_changed': // stage 2F: the positions changed after the page showed them
       return t('rc3_direction_approve_direction_changed');
     case 'script_changed':
       return t('rc3_direction_approve_script_changed');

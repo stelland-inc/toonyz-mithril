@@ -15,7 +15,7 @@ from typing import Any
 
 from app.core.clip_duration import snap_to_grid
 from app.core.rc3_direction import _text, canonical
-from app.core import rc3_dialogue, rc3_keyframe_acceptance, rc3_scene_text, rc3_voices
+from app.core import rc3_dialogue, rc3_keyframe_acceptance, rc3_scene_text, rc3_voices, rc4_staging_versions
 from app.core.rc3_storyboard import frame_prompt, frame_request
 from app.prompts.rc3 import contracts
 from app.prompts.rc3_neighbour_rules import neighbour_states
@@ -470,6 +470,7 @@ def approved_keyframes(
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
+    staged: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """C-08: each planned shot's approved keyframe, in plan order: ``[{"shotId", "imageKey", "imageUrl"}]``.
 
@@ -484,7 +485,7 @@ def approved_keyframes(
             frame = by_shot.get(shot_id)
             if shot_id in seen or frame is None or not frame.get("imageUrl"):
                 continue
-            if not frame_approved(frame, storyboard_doc, asset_sources, doubles_only=doubles_only):
+            if not frame_approved(frame, storyboard_doc, asset_sources, doubles_only=doubles_only, staged=staged):
                 continue
             seen.add(shot_id)
             out.append({"shotId": shot_id, "imageKey": frame["imageKey"], "imageUrl": frame["imageUrl"]})
@@ -533,6 +534,7 @@ def frame_image_current(
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None = None,
     scene_texts: dict[str, dict[str, str]] | None = None,
+    staged: dict[str, Any] | None = None,
 ) -> bool:
     """D4: the frame is done and its image was drawn from the storyboard's current text.
 
@@ -544,11 +546,16 @@ def frame_image_current(
     #1037 D9: with ``scene_texts`` (shot id -> the texts the shot shows now) the ``sceneText`` the
     frame was drawn with (``{}`` when absent) must equal its shot's set.
 
+    Stage 2F: with ``staged`` (``rc4_staging_versions.staged`` of the Direction; None with its switch off) a picture drawn
+    from other positions than its shot has now is not current.
+
     Fails closed: a done frame with no recorded ``prompt`` is not current.
     """
     source = _storyboard_frame(storyboard_doc, frame.get("shotId"))
     prompt = frame.get("prompt")
     if frame.get("status") != "done" or source is None or not prompt:
+        return False
+    if staged is not None and rc4_staging_versions.frame_stale(frame, staged):
         return False
     try:
         if prompt != frame_prompt(source):
@@ -620,13 +627,14 @@ def _director_approved(
     storyboard_doc: dict[str, Any],
     asset_sources: dict[str, dict[str, Any]] | None,
     scene_texts: dict[str, dict[str, str]] | None,
+    staged: dict[str, Any] | None = None,
 ) -> bool:
     approval = frame.get("approval") or {}
     return bool(
         approval
         and frame.get("imageKey")
         and approval.get("imageKey") == frame.get("imageKey")
-        and frame_image_current(frame, storyboard_doc, asset_sources, scene_texts)
+        and frame_image_current(frame, storyboard_doc, asset_sources, scene_texts, staged)
     )
 
 
@@ -636,6 +644,7 @@ def frame_approved(
     asset_sources: dict[str, dict[str, Any]] | None = None,
     scene_texts: dict[str, dict[str, str]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
+    staged: dict[str, Any] | None = None,
 ) -> bool:
     """Mirror of the frontend's ``isRc3FrameApproved`` (#997 D3).
 
@@ -647,7 +656,7 @@ def frame_approved(
     ``storyboard_review_summary``) unless ``REVIEW_BLOCKS_STEP6`` is on, then only when its approval acknowledges every
     review code. Off, the rule above alone (the switches are read only after it holds).
     """
-    if not _director_approved(frame, storyboard_doc, asset_sources, scene_texts):
+    if not _director_approved(frame, storyboard_doc, asset_sources, scene_texts, staged):
         return False
     on, qa_expected = _acceptance_gate()
     return not (on and keyframe_blockers(frame, qa_expected, doubles_only)[1])
@@ -658,6 +667,7 @@ def storyboard_approved(
     frames: list[dict[str, Any]],
     asset_sources: dict[str, dict[str, Any]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
+    staged: dict[str, Any] | None = None,
 ) -> bool:
     """Every shot the storyboard names has an approved frame (mirror of the frontend rule)."""
     shot_ids = [f.get("shot_id") for f in (storyboard_doc.get("storyboard") or {}).get("frames") or []]
@@ -665,7 +675,8 @@ def storyboard_approved(
         return False
     by_shot = {f.get("shotId"): f for f in frames}
     return all(
-        sid in by_shot and frame_approved(by_shot[sid], storyboard_doc, asset_sources, doubles_only=doubles_only)
+        sid in by_shot and frame_approved(
+            by_shot[sid], storyboard_doc, asset_sources, doubles_only=doubles_only, staged=staged)
         for sid in shot_ids
     )
 
@@ -678,6 +689,7 @@ def storyboard_not_ready(
     frames: list[dict[str, Any]],
     asset_sources: dict[str, dict[str, Any]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
+    staged: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """CD-109 (3): why ``storyboard_approved`` refuses, per shot in storyboard order:
     ``[{"shotId", "acceptance", "reasons"}]``. ``acceptance`` is the frame's status (``None`` with no frame doc);
@@ -695,7 +707,7 @@ def storyboard_not_ready(
             continue
         acceptance, blockers = keyframe_blockers(frame, qa_expected, doubles_only)
         reasons = list(blockers)
-        if not _director_approved(frame, storyboard_doc, asset_sources, None):
+        if not _director_approved(frame, storyboard_doc, asset_sources, None, staged):
             reasons.insert(0, {"code": NOT_APPROVED, "detail": "no approval of the current image", "source": "approval"})
         if reasons:
             out.append({"shotId": sid, "acceptance": acceptance["status"], "reasons": reasons})
@@ -907,6 +919,7 @@ def clip_is_current(
     scene_texts: dict[str, dict[str, str]] | None = None,
     doubles_only: frozenset[str] = frozenset(),
     clips: list[dict[str, Any]] | None = None,
+    staged: dict[str, Any] | None = None,
 ) -> bool:
     """A clip counts only while its pinned frame image and prompt are still current (#998 D3, #1026 S6).
 
@@ -930,7 +943,12 @@ def clip_is_current(
 
     With ``clips`` (the plan's clips), a clip that opened on the last frame of the clip before must still follow that
     very frame (``chain_current``).
+
+    Stage 2F: with ``staged`` (``rc4_staging_versions.staged``) neither the clip nor its frame may be made from other
+    positions than the shot has now.
     """
+    if staged is not None and rc4_staging_versions.clip_stale(clip, staged):
+        return False
     recorded = clip.get("providerPrompt")
     if clips is not None and not chain_current(clip, clips):
         return False
@@ -939,7 +957,7 @@ def clip_is_current(
     ):
         return False
     if not (
-        frame_approved(frame, storyboard_doc, asset_sources, scene_texts, doubles_only=doubles_only)
+        frame_approved(frame, storyboard_doc, asset_sources, scene_texts, doubles_only=doubles_only, staged=staged)
         and clip.get("frameImageKey") == frame.get("imageKey")
         and recorded
         and recorded == current_prompt(plan_doc, clip.get("shotId"))

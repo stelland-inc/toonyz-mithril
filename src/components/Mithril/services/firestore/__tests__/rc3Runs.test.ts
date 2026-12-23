@@ -91,6 +91,16 @@ import type {
   Rc3Storyboard,
 } from '../types';
 
+/** Stage 2F: the cases the backend's own test reads (`test_rc4_staging_versions.py`). */
+const stagingApprovalCases = JSON.parse(
+  readFileSync(path.join(process.cwd(), 'mithril-backend/tests/fixtures/rc4_staging_approval_cases.json'), 'utf8')
+) as {
+  name: string;
+  record: { schema: string; digest: string; changedAt?: string } | null;
+  approval: { approvedAt: string | null; stagingDigest?: string };
+  stands: boolean;
+}[];
+
 const ts = (seconds: number) => ({ seconds }) as unknown as Rc3Run['createdAt'];
 
 describe('markRc3ClipVoiceChecked (CC-13, owner 2026-12-16: through the server)', () => {
@@ -285,6 +295,30 @@ describe('markRc3DirectionApproved (audit P0.3: through the server)', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/rc3-approvals/direction');
     expect(JSON.parse(init.body)).toEqual({ projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD' });
+  });
+
+  it('stage 2F: sends the Staging the page showed, and only when there is one', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ approval: {} }) });
+    await markRc3DirectionApproved('p1', 'run1', 'dir1', 'dd', { id: 'u1', name: 'PD' }, undefined, 'st');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      projectId: 'p1', runId: 'run1', directionId: 'dir1', directionDigest: 'dd', approverName: 'PD', stagingDigest: 'st',
+    });
+  });
+
+  it.each(stagingApprovalCases)('stage 2F: the approval stands or not, as in the backend: $name', ({ record, approval, stands }) => {
+    const direction = toRc3Direction('d', 'r', {
+      status: 'ready',
+      directionDigest: 'dd',
+      stagingRecord: record as Rc3Direction['stagingRecord'],
+      approval: {
+        ...approval,
+        directionDigest: 'dd',
+        approvedBy: { id: 'u', name: 'PD' },
+        approvedAt: (approval.approvedAt ? { toMillis: () => Date.parse(approval.approvedAt as string) } : null) as never,
+      },
+    });
+    expect(isRc3DirectionApproved(direction)).toBe(stands);
+    expect(isRc3DirectionApprovedEarlier(direction)).toBe(!stands);
   });
 
   it('S3-007 R-M1: a sheets_changed refusal carries the sheets that changed; any other refusal carries none', async () => {

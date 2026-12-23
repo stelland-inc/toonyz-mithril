@@ -215,3 +215,24 @@ def test_part_count(monkeypatch, splits, chapter, expected):
     monkeypatch.setattr(firestore_service, "_rc3_split_texts", texts)
     monkeypatch.setattr(firestore_service, "_rc3_chapter_text", chapter_text)
     assert asyncio.run(inputs.part_count("p1")) == expected
+
+
+def test_stage_2f_an_earlier_take_made_from_other_positions_is_stale(monkeypatch):
+    """Review of 2026-12-23, finding 3: the clip's last take is right, the cut uses the one from its history."""
+    from app.config import get_settings
+    from app.core import rc4_staging_versions as staging
+
+    def stamp(digest, key):
+        return {staging.STAMP: {"schema": staging.SCHEMA, "digest": digest, "videoKey": key}}
+
+    first = {**clip("a", "new"), **stamp("now", "new"), "history": [{"videoKey": "old", **stamp("then", "old")}]}
+
+    class Runs(FakeRuns):
+        async def get_direction(self, *a):
+            return {**await super().get_direction(*a), staging.FIELD: {
+                "schema": staging.SCHEMA, "digest": "s", "scenes": {}, "shots": {"a": "now", "b": "now"}}}
+
+    runs = Runs(clips=[first, {**clip("b", "vb"), **stamp("now", "vb")}])
+    for on, used, stale in ((True, "old", ["a"]), (True, "new", []), (False, "old", [])):
+        monkeypatch.setattr(get_settings(), "rc4_staging_versions_enabled", on)
+        assert read(runs, {"a": used, "b": "vb"}).stale_shots == stale

@@ -102,6 +102,7 @@ async def submit_rc3_video_request_job(
                 "script_changed",
                 "sheets_changed",
                 "step3_changed",  # CC-3
+                "staging_not_approved",  # stage 2F
                 "direction_changed",
                 *rc3_auto_start.AUTO_START_CODES,
             )

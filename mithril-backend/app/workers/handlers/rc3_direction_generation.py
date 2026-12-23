@@ -47,6 +47,7 @@ from app.core import (
     rc3_step3_planning,
     rc3_watchers,
     rc4_shot_agreement,
+    rc4_staging_versions,
     story_abilities,
     story_entities,
     story_identity,
@@ -775,6 +776,24 @@ def _derived_inputs(job_id: str, *, run: dict[str, Any], assets: Any, world: Any
     except Exception:  # noqa: BLE001 - the paid staging is kept; only accepting a staged value is closed
         logger.error(f"[RC3-DIRECTION] {job_id}: the derived inputs could not be fingerprinted", exc_info=True)
         return None
+
+
+async def _staging_versions(runs: Any, project_id: str, run_id: str, job_id: str, fields: dict[str, Any],
+                            direction: dict[str, Any] | None) -> dict[str, Any]:
+    """Stage 2F (``rc4_staging_versions_enabled``): each scene as first staged is kept, and the Direction gets the record of
+    it. Off, or with no scene staged: ``{}``. Fail-open, the staging is paid for: without the record nothing is compared, and a
+    later change of Staging makes one from what is stored."""
+    scenes = fields.get("sceneGraphs")
+    if not rc4_staging_versions.on() or not scenes:
+        return {}
+    try:
+        record = rc4_staging_versions.record_for(scenes, direction)
+        await runs.put_scene_versions(project_id, run_id, job_id, rc4_staging_versions.version_docs(
+            scenes, record, at=datetime.now(UTC).isoformat(), reason="direction"))
+        return {rc4_staging_versions.FIELD: record}
+    except Exception:  # noqa: BLE001
+        logger.warning(f"[RC3-DIRECTION] {job_id}: the staged scenes were not kept as versions", exc_info=True)
+        return {}
 
 
 def _constrained_for(rooms: dict[str, dict[str, Any]]) -> Any:
@@ -1674,6 +1693,7 @@ async def process_rc3_direction(job_id: str) -> dict:
             # override refuses a direction with check errors; only a re-run clears it.
             check_errors = [*check_errors, *(f"{STATE_UNAVAILABLE}:{field}" for field in unavailable)]
             status = "review"
+        staging_fields.update(await _staging_versions(runs, project_id, run_id, job_id, staging_fields, direction))
         await update_direction(
             {
                 "status": status,

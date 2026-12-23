@@ -615,6 +615,12 @@ class Settings(BaseSettings):
     # everywhere and in no quality profile. Off, every staging request is byte-identical
     # (tests/test_rc3_sc2_staging_off_baseline.py); off the v4 path it does nothing.
     rc3_staging_first_picture_enabled: bool = False
+    # Spatial ownership, stage 2F (2026-12-23, ``app/core/rc4_staging_versions.py``): a Direction's Staging has versions. Each scene as
+    # staged is kept (``directions/{d}/sceneVersions``), the approval names the Staging it approved and stops standing when that
+    # changes, and a picture or clip made from other positions than its shot has now is not used. No request to a model
+    # changes, no paid call is added. OFF everywhere and in no quality profile; off, nothing is read, written or refused anew
+    # (tests/test_rc4_staging_versions.py), except that a Direction which already has the record keeps it true.
+    rc4_staging_versions_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

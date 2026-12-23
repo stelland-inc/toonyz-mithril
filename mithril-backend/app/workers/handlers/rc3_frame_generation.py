@@ -60,6 +60,7 @@ from app.core import (
     rc4_render_contract,
     rc4_shot_agreement,
     rc4_shot_contract,
+    rc4_staging_versions,
     rc4_unseen_face,
     rc4_visual_facts,
     story_abilities,
@@ -158,7 +159,7 @@ async def process_rc3_frame(job_id: str) -> dict:
     async def fail(code: str, message: str, error_code: str | None = None) -> dict:
         # Phase B review M-4: with CC-3 on, a failure says whether it is CC-3's refusal (``errorCode``, the page's words),
         # and any other failure clears an earlier one. Off: the write is as before.
-        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() else {}
+        coded = {"errorCode": error_code} if rc4_step3_staleness.enabled() or rc4_staging_versions.on() else {}
         await write_frame({"status": "failed", "error": message, **coded})
         await job_queue_service.fail_job(job_id, code, message, retryable=False)
         return {"job_id": job_id, "status": "failed", "error": message}
@@ -213,9 +214,14 @@ async def process_rc3_frame(job_id: str) -> dict:
         # is refused here, before anything is paid for, against the job's own build. Off: nothing is read.
         stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
         if stale is not None:
-            outcome["step3_refused"] = True  # M-4 review M-a: the chain stops here, its waiting frames failed with it
+            outcome["refused"] = rc4_step3_staleness.STEP3_CHANGED  # M-4 review M-a: the chain stops here, its waiting frames failed with it
             return await fail("invalid_request", stale, rc4_step3_staleness.STEP3_CHANGED)
-        if rc4_step3_staleness.enabled():
+        # Stage 2F (rc4_staging_versions_enabled): the positions changed since the Direction was approved; nothing is paid for.
+        if not rc4_staging_versions.approval_stands(direction_doc):
+            outcome["refused"] = rc4_staging_versions.NOT_APPROVED  # as above: every waiting frame would be refused for the same reason
+            return await fail("invalid_request", rc4_staging_versions.NOT_APPROVED_MESSAGE, rc4_staging_versions.NOT_APPROVED)
+        staged = rc4_staging_versions.staged(direction_doc)
+        if rc4_step3_staleness.enabled() or staged is not None:
             await write_frame({"errorCode": None})  # M-4 review L-a: an earlier refusal's code never outlives this job
         rc3_step5_request_fixes.prime(direction_doc)  # S2-A fix pass H-1: what each scene carries (off: nothing)
         comes_later: dict[str, list[dict[str, str]]] = {"people": [], "items": []}
@@ -941,6 +947,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                     f"the previous shot {before}", shot_id,
                     "its picture did not pass the fact check, or its facts changed since"))
                 prior = None
+            if staged is not None and prior and rc4_staging_versions.frame_stale({**prior, "shotId": before}, staged):
+                prior = None  # drawn from positions that shot no longer has
             if placed_now and prior and prior.get("status") == "done" and not _goes_along(prior, before):
                 prior = None  # taken from another camera than that shot's, or framed otherwise: its layout is not this picture's
             if (
@@ -970,7 +978,7 @@ async def process_rc3_frame(job_id: str) -> dict:
                 seen_before = await rc3_neighbours.same_view(
                     runs, ids[:4], storyboard_doc, earlier, download=download_image,
                     behind=(((world or {}).get("plan") or {}).get("sameViewAs") or {}).get("shotId") == earlier,
-                    **({"moved": True} if moved else {}),
+                    **({"moved": True} if moved else {}), **({"staged": staged} if staged is not None else {}),
                     **({"accept": (lambda doc, other: (not fact_gate_on or _continuity_ok(doc, other)) and _as_planned(doc, other))}
                        if placed_now else {"accept": _continuity_ok} if fact_gate_on else {}))
             if seen_before:
@@ -1520,6 +1528,8 @@ async def process_rc3_frame(job_id: str) -> dict:
                 **({"factGate": {**fact_gate, "imageKey": image_key}} if fact_gate is not None else {}),
                 # Slice 4: the render contract this picture was drawn from (``rc4_render_contract.current``).
                 **({"renderContract": {**render_contract, "imageKey": image_key}} if render_contract is not None else {}),
+                # Stage 2F: the positions this picture was drawn from, as the Direction had them when this job read it.
+                **rc4_staging_versions.stamp(direction_doc, shot_id, "imageKey", image_key),
                 "imageUrl": image_url,
                 "imagePrompt": request_parts["prompt"],
                 # Evidence (intent rc3-qa-evidence-can-mislead): the whole text the image model got,
@@ -1649,9 +1659,9 @@ async def process_rc3_frame(job_id: str) -> dict:
     if getattr(job, "rc3_chain", False) and settings.rc3_sequential_keyframes_enabled and not outcome["auto_redrawn"]:
         if state_unavailable:
             await _stop_chain(job, runs, job_queue_service, result["error"])
-        elif outcome.get("step3_refused"):
+        elif outcome.get("refused"):
             # M-4 review M-a: every later frame of the chain would be refused too; they are failed with the same words.
-            await _stop_chain(job, runs, job_queue_service, result["error"], rc4_step3_staleness.STEP3_CHANGED)
+            await _stop_chain(job, runs, job_queue_service, result["error"], outcome["refused"])
         elif rc4_shot_agreement.enabled(settings) and (broken := rc3_visual_qa.story_broken(
                 await _stored_check(runs, ids))):
             # The next shots follow this picture: drawn after one that tells another story, they repeat what is wrong.

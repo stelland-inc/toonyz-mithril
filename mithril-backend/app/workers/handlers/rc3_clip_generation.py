@@ -84,6 +84,7 @@ from app.core import (
     rc4_place_names,
     rc4_render_contract,
     rc4_shot_agreement,
+    rc4_staging_versions,
     rc4_unseen_face,
     rc4_voice_sync,
     story_abilities,
@@ -309,6 +310,7 @@ async def process_rc3_clip(job_id: str) -> dict:
             SHOT_INPUT_CHANGED,
             ELEVENLABS_KEY_MISSING,
             rc4_step3_staleness.STEP3_CHANGED,  # M-4 review M-b: every clip of a stale Direction would be refused too
+            rc4_staging_versions.NOT_APPROVED,  # stage 2F: likewise
         ):
             await _fail_queued(ids, plan_id, stop.code, message, keep_held=stop.code == STATE_UNAVAILABLE)
     except Exception as exc:
@@ -348,6 +350,7 @@ def _job_error_code(code: str) -> str:
         ELEVENLABS_KEY_MISSING,
         rc4_fact_gate.ERROR,  # Fact authority: held before anything was paid
         rc4_step3_staleness.STEP3_CHANGED,  # Phase B review M-4: refused before anything was paid
+        rc4_staging_versions.NOT_APPROVED,  # stage 2F: likewise
     ) else "provider_error"
 
 
@@ -1305,6 +1308,18 @@ async def _generate_in(
         runs, project_id, run_id, direction_id, direction_doc)
     if stale is not None:
         raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
+    # Stage 2F (rc4_staging_versions_enabled): the positions as this job read them. A render already on Seedance is finished and kept
+    # as what it was asked for: it is then stale by itself.
+    staged = rc4_staging_versions.staged(direction_doc)
+    if staged is not None and not in_flight:
+        if not rc4_staging_versions.approval_stands(direction_doc):
+            raise ClipStopped(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE, chain=False)
+        if not rc3_video.storyboard_approved(storyboard_doc, frames, live_sources, doubles_only=doubles_only, staged=staged):
+            raise ClipStopped(STORYBOARD_CHANGED, "Some pictures were drawn from other positions than their shots have now: "
+                              + ", ".join(rc4_staging_versions.stale_shots(direction_doc, frames)), chain=False)
+    staging_asked = rc4_staging_versions.asked(direction_doc, shot_id, job.id, previous if in_flight else None)
+    # The paid render was asked for with other positions than are approved now: only that render is finished.
+    finish_only = in_flight and rc4_staging_versions.asked_for_other(staging_asked, direction_doc, shot_id)
     # W4: the shot's state sheets and no reference to a destroyed object.
     sources, lasting_states = await state_sources(
         runs, project_id, direction_doc, shot_id, settings.rc3_state_refs_enabled, base=sources
@@ -1383,6 +1398,11 @@ async def _generate_in(
     # goes on to the next shot, which is checked the same way. Off: nothing is read or written.
     fact_gate: dict[str, Any] | None = None
     fact_gate_approved: dict[str, str] = {}
+
+    async def note_gate() -> None:  # stage 2F: a render asked for with other positions keeps the gate's word on those
+        if not finish_only:
+            await update_clip({"factGate": fact_gate})
+
     # CC-2 (and CC-4's cast context): the pins the gate read, handed back.
     gate_kept: dict[str, Any] | None = ({} if settings.rc4_approved_crops_enabled or settings.rc4_cast_context_enabled
                                         else None)
@@ -1406,13 +1426,13 @@ async def _generate_in(
                 from app.core import rc4_visual_facts  # noqa: PLC0415
 
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_visual_facts.clip_findings(frame, shot_id))
-            if clip_contract.get("ok"):
+            if clip_contract.get("ok") and not finish_only:
                 await update_clip({"renderContract": {
                     "factsDigest": clip_contract["factsDigest"], "sourcesDigest": clip_contract["sources"],
                     "keyframeContractId": (frame.get("renderContract") or {}).get("contractId"),
                     "keyframeImageKey": frame.get("imageKey")}})
-        await update_clip({"factGate": fact_gate})
-        if fact_gate["status"] == rc4_fact_gate.HELD:
+        await note_gate()
+        if fact_gate["status"] == rc4_fact_gate.HELD and not finish_only:
             raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
     # RC4 SA-P4 P4-C-3 (owner decisions QPC3-5, QPC3-6): the shot's stamped reads come before the identity crops,
     # the line's TTS and Seedance, so a scene state that cannot be read stops the clip before anything is paid. They
@@ -1494,8 +1514,9 @@ async def _generate_in(
             held_crops = rc4_fact_gate.crop_findings(request["identityRefs"], shot_id)
             if held_crops:
                 fact_gate = rc4_fact_gate.with_findings(fact_gate, held_crops)
-                await update_clip({"factGate": fact_gate})
-                raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
+                await note_gate()
+                if not finish_only:
+                    raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
     ability_uses, ability_profiles = await ability_parts(
         runs, project_id, direction_doc, shot_id, settings.rc3_abilities_enabled
     )
@@ -1633,6 +1654,8 @@ async def _generate_in(
             and 1 <= into["depth"] <= rc3_scene_graph.MAX_CHAIN
         ):
             before = next((c for c in clips if c.get("shotId") == into["previous"]), None)
+            if staged is not None and not in_flight and rc4_staging_versions.clip_stale(before, staged):
+                before = None  # stage 2F: it ends where nobody stands any more
             if (fact_gate is not None and before and before.get("status") == "done" and before.get("lastFrameUrl")
                     and not (rc4_fact_gate.clip_passed(before) and rc4_fact_gate.fresh(
                         before, *await _base_of(runs, ids, run_id, direction_doc, storyboard_doc, into["previous"],
@@ -1681,7 +1704,7 @@ async def _generate_in(
         # In the reference mode too: the picture is still what the clip is drawn after, and a redraw that failed leaves its
         # own references beside the older picture, which changes the mode.
         too_early = rc4_clip_story.hold(comes_later, frame) if mode_fields.get("frameMode") != "chain" else None
-        if too_early:
+        if too_early and not finish_only:
             raise ClipStopped(rc4_clip_story.HELD, too_early)
         if settings.rc4_end_picture_enabled:
             known = {i["id"] for i in comes_later["items"]}
@@ -1726,7 +1749,7 @@ async def _generate_in(
         if fact_gate is not None and screened["removed"]:
             fact_gate = rc4_fact_gate.with_findings(fact_gate, rc4_render_contract.removed_notes(screened["removed"],
                                                                                                  shot_id))
-            await update_clip({"factGate": fact_gate})
+            await note_gate()
     card_refs = bound.get("sceneTextRefs") or []
     # The roster numbers the cards right after the sheets, so they are sent there, before any effect reference.
     bound_count = len(request["references"])
@@ -1740,8 +1763,8 @@ async def _generate_in(
         # checked before anything was paid; otherwise nothing is voiced or rendered.
         fact_gate = rc4_fact_gate.with_findings(
             fact_gate, rc4_fact_gate.final_findings(request["references"], fact_gate_approved, shot_id))
-        await update_clip({"factGate": fact_gate})
-        if fact_gate["status"] == rc4_fact_gate.HELD:
+        await note_gate()
+        if fact_gate["status"] == rc4_fact_gate.HELD and not finish_only:
             raise ClipStopped(rc4_fact_gate.ERROR, rc4_fact_gate.hold_message(fact_gate))
     # CC-4 (rc4_cast_context_enabled): the approved versions and pictures of the people this clip sends, read before the
     # line is voiced or anything rendered (review M-4). In first-frame mode the keyframe is the only picture sent, so no
@@ -1956,7 +1979,7 @@ async def _generate_in(
     hands = rc4_clip_story.reaching_in(direction_doc, shot_id, staged_names) if settings.rc4_end_picture_enabled and story else []
     # Owner review of 3-3, 3-4, 3-8 2026-12-20: a long clip is also sent a last picture, so its room is held at both ends.
     long_clip = settings.rc4_end_picture_long_enabled and rc4_end_picture.is_long(request.get("durationSec"))
-    if settings.rc4_end_picture_enabled and story and first_frame and rc4_end_picture.needed(
+    if settings.rc4_end_picture_enabled and not finish_only and story and first_frame and rc4_end_picture.needed(
             direction_doc, shot_id, comes_later, hands, long=long_clip):
         # Step 6 story audit: an ending that words alone do not bring about is drawn first and sent as the last frame. Drawn
         # and checked before the render is paid for; one that does not show the approved ending stops the clip here.
@@ -2038,7 +2061,8 @@ async def _generate_in(
     submit_json = submit.model_dump(mode="json")
     if not submit.reference_audio_urls:
         submit_json.pop("reference_audio_urls")   # gate off: the stored submit is unchanged
-    await upload_json_object(f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit_json})
+    if not finish_only:
+        await upload_json_object(f"{prefix}.json", {"model": SEEDANCE_MODEL, "submit": submit_json})
     lipsync_fields: dict[str, Any] = {}
     if mux_only:
         lipsync_fields = {"lipsyncStatus": "fallback", "lipsyncReason": mux_only.reason}
@@ -2050,7 +2074,8 @@ async def _generate_in(
                 "limitSec": round(lipsync.limit_sec, 2),
             }
     await update_clip(
-        {
+        # Stage 2F: what a render was asked for with other positions stays written as this job wrote it then.
+        {"status": "generating", "error": None} if finish_only else {
             "order": order,
             "jobKey": plan_job["job_id"],
             # A resumed clip stays generating, so one stopped again before it polls still finds its task.
@@ -2061,6 +2086,7 @@ async def _generate_in(
             "aspectRatio": aspect,
             "frameImageKey": frame.get("imageKey"),
             "storyboardDigest": storyboard_doc.get("storyboardDigest"),
+            **staging_asked,
             # #1027 S12: what this render said, to tell a later beat or speaker edit; and, merge 2026-11-24, what #1027
             # currency compares (``rc3_video.input_references``), before the RC4 parts. Only with #1027 on.
             **(
@@ -2130,7 +2156,8 @@ async def _generate_in(
         stale_voice = {**stale_voice, "joinCheck": None}
     reuse_key = None
     # CC-13: a render that waits for its voice is never reused (the reuse would ship it without its mark).
-    if settings.rc3_clip_reuse_enabled and job.rc3_chain and voice_after is None:
+    # Stage 2F: nor one asked for with other positions; its video is not what this request would make.
+    if settings.rc3_clip_reuse_enabled and job.rc3_chain and voice_after is None and not finish_only:
         # Batch 13: a chained (Generate) clip whose inputs made a clip before is not paid again.
         # A Redo is not chained and always makes a new take.
         reuse_key = rc3_video.clip_input_digest(
@@ -2149,6 +2176,8 @@ async def _generate_in(
                     **{k: hit.get(k) for k in rc3_video.REUSED_FIELDS if k in hit},
                     # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
                     **({"factGate": {**fact_gate, "videoKey": hit["videoKey"]}} if fact_gate is not None else {}),
+                    # Stage 2F: the same request, so the video fits the positions this job read.
+                    **rc4_staging_versions.stamp_asked(staging_asked, "videoKey", hit["videoKey"]),
                     "chosenVideoKey": None,
                     "drawnAt": datetime.now(UTC).isoformat(),
                     "history": history,
@@ -2207,6 +2236,8 @@ async def _generate_in(
         nonlocal voice_refs_dropped
         refused_audio = False
         resumed = own_task if attempt == 1 and request is None else None
+        if finish_only and not resumed:
+            raise ClipStopped(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE, chain=False)
         try:
             task_id = resumed or (await provider.submit_job(request or submit, api_key)).job_id
         except Exception as exc:
@@ -2274,6 +2305,8 @@ async def _generate_in(
         current = await job_queue_service.get_job(job.id)
         if current and current.cancellation_requested:
             raise ClipStopped(CANCELLED, "Cancelled while generating", chain=False)
+        if finish_only:
+            return "staging"  # stage 2F: no further render of positions that are not the approved ones
         costs = [r["costUsd"] for r in renders if r["costUsd"] is not None]
         estimate = costs[-1] if costs else 0.0
         if spent + sum(costs) + estimate >= cap:
@@ -2624,8 +2657,8 @@ async def _generate_in(
             "audioSource": None, "nativeReason": None, "referenceAudio": None, **ship_fields
         }
     qa_fields: dict[str, Any] = {}
-    if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled:
-        # Batch 6 (warn-only): the clip against the plan, before the next chained clip starts.
+    if settings.rc3_visual_qa_enabled and settings.rc3_scene_graph_enabled and not finish_only:
+        # Batch 6 (warn-only; stage 2F: never against positions it was not made from): the clip against the plan, before the next chained clip starts.
         qa_fields = {
             "visualQa": await _check_clip(
                 job, project_id, run_id, shot_id, direction_doc, request, video,
@@ -2645,7 +2678,7 @@ async def _generate_in(
     if settings.rc4_clip_joins_enabled:
         # Part 2 (warn only): the two pictures at the cut, the clip before's last and this one's first. Written every time,
         # so an earlier draw's answer never stays on a new one.
-        qa_fields["joinCheck"] = await _check_join(
+        qa_fields["joinCheck"] = None if finish_only else await _check_join(
             job, project_id, run_id, direction_doc, shot_id, goes_on_from, lambda: runs.list_clips(*ids, plan_id), video, tmpdir)
 
     history = list(previous.get("history") or [])
@@ -2686,6 +2719,7 @@ async def _generate_in(
         voice_after, video_key, frame.get("imageKey"),
         mode_fields.get("chainedFrom") if mode_fields.get("frameMode") == rc4_first_frame_voice.CHAINED else None,
     ) if voice_after is not None else None
+    gate_kept = previous.get("factGate") if finish_only else fact_gate
     await update_clip(
         {
             "status": "done",
@@ -2697,7 +2731,9 @@ async def _generate_in(
                                  **({"referencesDropped": True} if voice_refs_dropped else {})}}
                if voice_cast is not None else {}),
             # Fact authority: the video this gate record passed (``rc4_fact_gate.clip_passed``).
-            **({"factGate": {**fact_gate, "videoKey": video_key}} if fact_gate is not None else {}),
+            **({"factGate": {**gate_kept, "videoKey": video_key}} if gate_kept is not None else {}),
+            # Stage 2F: the positions this video was made from, as the Direction had them when this job read it.
+            **rc4_staging_versions.stamp_asked(staging_asked, "videoKey", video_key),
             # C-04: the request records of this clip's submits (ID and whether each was stored), only with its switch.
             **({"requestRecords": list(provider.records)}
                if isinstance(provider, rc3_request_record.RecordingVideoProvider) else {}),
@@ -2789,6 +2825,9 @@ def _draw_entry(previous: dict[str, Any]) -> dict[str, Any]:
         **({k: previous[k] for k in ("factGate", "renderContract", "referenceAudio", "dialogueLayers")
             if previous.get(k) is not None} if _fact_sync_on() else {}),
         **({"voiceHeld": True} if rc4_first_frame_voice.held(previous) else {}),
+        # Stage 2F: the positions that draw was made from (it names its video); absent when it recorded none.
+        **({rc4_staging_versions.STAMP: previous[rc4_staging_versions.STAMP]}
+           if previous.get(rc4_staging_versions.STAMP) is not None else {}),
         # Owner 2026-12-16: a draw that needs a listen stays out of the cut from history until checked; a checked one
         # keeps who checked it.
         **({"voiceUnchecked": True} if rc4_first_frame_voice.unchecked(previous) else {}),
@@ -3017,6 +3056,11 @@ async def _revoice_in(
     stale = await rc4_step3_staleness.worker_refusal(runs, project_id, run_id, direction_id, direction_doc)
     if stale is not None:
         raise ClipStopped(rc4_step3_staleness.STEP3_CHANGED, stale, chain=False)
+    if not rc4_staging_versions.approval_stands(direction_doc):
+        raise ClipStopped(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE, chain=False)
+    if rc4_staging_versions.clip_stale(previous, rc4_staging_versions.staged(direction_doc)):
+        # Stage 2F: a clip of other positions is made again; no voice is paid for it.
+        raise ClipStopped(SHOT_INPUT_CHANGED, SHOT_INPUTS_CHANGED_MESSAGE, chain=False)
     # Audit P1.6 (VOX-12): a clip that shipped without its voice is its own raw render, so it can be
     # re-voiced over that video; no new Seedance render.
     raw_key = rc3_voice_identity.revoice_source(previous, settings.rc3_voice_identity_enabled)
@@ -3238,6 +3282,7 @@ async def _revoice_in(
         # (refused above unless that clip passed), so it still counts as passed.
         **({"factGate": {**previous["factGate"], "videoKey": video_key}}
            if settings.rc4_fact_gate_enabled and rc4_fact_gate.clip_passed(previous) else {}),
+        **rc4_staging_versions.carried(previous, "videoKey", video_key),  # stage 2F: the same render
         "videoUrl": video_url,
         "chosenVideoKey": None,
         "drawnAt": datetime.now(UTC).isoformat(),
@@ -3477,6 +3522,8 @@ def _no_render(result: rc3_native.NativeResult) -> ClipStopped:
     """A native fallback that could not render anything (veto or error): end the clip."""
     if result.stopped == "budget":
         return ClipStopped(BUDGET_REACHED, "The cost cap stopped the extra render", chain=False)
+    if result.stopped == "staging":
+        return ClipStopped(rc4_staging_versions.NOT_APPROVED, rc4_staging_versions.NOT_APPROVED_MESSAGE, chain=False)
     return ClipStopped("provider_error", f"Native audio produced no clip ({result.stopped})")
 
 
