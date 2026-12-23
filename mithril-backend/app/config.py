@@ -24,6 +24,10 @@ def _warn_blocking_rules_without_v4(settings: "Settings") -> None:
         logging.getLogger(__name__).warning(
             "rc3_blocking_prompt_enabled is on but rc3_constrained_staging_v4_enabled is off: the blocking prompt rules "
             "act on the v4 staging path only, so nothing changes")
+    if settings.rc3_staging_first_picture_enabled and not settings.rc3_constrained_staging_v4_enabled:
+        logging.getLogger(__name__).warning(
+            "rc3_staging_first_picture_enabled is on but rc3_constrained_staging_v4_enabled is off: it acts on the v4 "
+            "staging path only, so nothing changes")
 
 
 def _refuse_v4_staging_without_its_prerequisites(settings: "Settings") -> None:
@@ -603,6 +607,14 @@ class Settings(BaseSettings):
     # on the owner's own yes and is not refuted; AC-SC2C-2 to AC-SC2C-5 are in
     # intent/rc3-step3-foundation/activation-register.md (section "SC-2c").
     rc3_blocking_prompt_enabled: bool = False
+    # Spatial ownership, stage 2 (2026-12-23): on the v4 staging path only, staging may say, of any action, whether it is over, under
+    # way or yet to come in a shot's first picture (``timing``), who touches whom there (``contacts``), what it cannot put
+    # into a field (``not_staged``) and that somebody stands in a doorway (``doorway``):
+    # ``app/prompts/rc3_first_picture_blocks.py``, ``app/core/rc3_first_picture.py``. The reply schema grows
+    # by fields the provider has never been sent in this form, so turning it on anywhere needs the owner's paid check first. OFF
+    # everywhere and in no quality profile. Off, every staging request is byte-identical
+    # (tests/test_rc3_sc2_staging_off_baseline.py); off the v4 path it does nothing.
+    rc3_staging_first_picture_enabled: bool = False
     # RC4 SA-P4 P4-C-1: each Taskiq worker process registers the 17 RC4 v2 scene-state readers at
     # WORKER_STARTUP, before it fetches a task, and refuses to start if the registry is not exactly those
     # readers (app/workers/worker_startup.py). Off: nothing is registered or imported, and a stamped graph

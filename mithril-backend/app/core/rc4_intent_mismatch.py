@@ -20,6 +20,7 @@ from collections import Counter
 from typing import Any
 
 from app.core import (
+    rc3_first_picture,
     rc3_handoff_carry,
     rc3_scene_entry,
     rc3_step4_words,
@@ -185,7 +186,7 @@ def _places(text: str, state: dict[str, Any], people: dict[str, dict[str, Any]],
         if any(who in w for w in threshold) and _DOOR_MOVES.search(text):
             status, read = UNKNOWN, None
         elif any(who in w for w in threshold):
-            status, read = (AGREE if _THRESHOLD.search(about) else DIFFER), "on the threshold"
+            status, read = (AGREE if c.get(rc3_first_picture.DOORWAY) or _THRESHOLD.search(about) else DIFFER), "on the threshold"
         elif len(set(where)) == 1:
             status, read = (AGREE if not elsewhere else UNKNOWN if _DOOR_MOVES.search(text) else DIFFER), where[0]
         else:

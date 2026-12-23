@@ -2713,3 +2713,58 @@ own conditions (the A-09 rules deployed, G-5, SA-4, the project opted in; AQ-3);
 questions carry English record text to a model (AQ-4); approver-rule condition 4 (AQ-5); the per-check cost checked
 once (AQ-6); where any card kind can act, the record questions kept off there or PV-5 measuring how often the
 card answers stay the same with and without them, and calibrations keeping checks with `recordQuestions` apart (AQ-7).
+
+## Spatial ownership, stage 2: what is already so in a shot's first picture (`rc3_staging_first_picture_enabled`)
+
+Built 2026-12-23 behind `rc3_staging_first_picture_enabled`, **off in every environment and in no quality profile**, on
+the owner's yes for the design and the code only. On the v4 staging path, staging may say of any event whether it is over,
+under way, still to come or unclear in a shot's first picture (`timing`; one that is over is applied before that picture,
+`at_cut`), in its own words what is done when no verb names it (`action`), who touches whom or what in that picture
+(`contacts`, a state apart from any event), what no field can hold or the text leaves open (`not_staged`), and that somebody
+stands in a doorway (`doorway`, their zone unchanged). A thing put down with no place told has no place. Since `first-v4`
+(the four findings of held-out test 2, 2026-12-23): each thing and each part of the place burns and goes out by itself
+(`burning`; the condition words of a fire are written from it only); `kneel` is a verb; somebody may open from outside the
+door they come in by; a note says which recorded fact it makes untrue (`replaces`), changes nothing, and is held for review
+until an event changes the state (`NOTE_AGAINST_STATE`; `NOT_BURNING` for a fire nobody told of: `rc3_first_picture.GATES`,
+beside the engine's own lists, which the app serves); the presence check takes a shot's own end, never the next one's start.
+Since `first-v5` (found while the third held-out test was prepared, 2026-12-23): an injury somebody has as the scene starts names the
+paragraphs that tell of it (`told_in`), the evidence S5 C4 asks of an `injure` event, judged the same way; before, the prompt asked for it
+in the entry and the engine dropped it from every shot. Each one taken is recorded for a person to see
+(`INJURY_TOLD`). It is not taken where an `injure` event of the scene tells of it for the same person (same words or paragraph), and a
+repair may name the paragraphs or stage the event, never only take the injury out. Known and accepted: code
+cannot tell two injuries told in one paragraph from one told twice (held for a person; a repair may then keep either of the two), nor
+whether a paragraph really tells of the injury (hence the record); a repair that has the same person hurt a second time by the same
+somebody in the same unnamed shot, or that removes one of two identical injuries, or that mends one whose
+event is under the person's other id, is refused; a repair that names an injury's paragraphs may also add another injury to that same
+person by somebody nobody named, or repeat that somebody's events in the shot. Independently reviewed 2026-12-23, three rounds by one
+reviewer who did not write it: NOT READY, READY WITH CONDITIONS, READY (no Medium or higher open).
+Since `first-v6` (after the third held-out test, 2026-12-23): a change may be nobody's in the cast. An event's `actor` is `unknown` when the
+text does not name who did it or `nobody` when no person did, for changes to a thing, a door, the place or a body only. Each is recorded
+(`DOER_NOT_TOLD`), and the thing, the door, the place it goes to and the paragraph are checked as ever; a repair may let either of them
+move a thing or a door only where a note it was asked about, or an unnamed act of the first reply, already says so, or have a shut door
+somebody goes through found open in that shot's first picture. A thing one of them took is recorded as taken, so a note that nobody knows who has it is
+answered by that, unless the note names one person besides the one who had it (both since 2026-12-23, after the audit of the fourth held-out
+test; reviewed by somebody else, NOT READY, then READY). Known of these two: a short form or a pronoun ("her hand") is not read as a name; only who had it in their own hand counts as the one who had it, not who held the bag it was in; of a thing already taken so in the first reply, a note
+that names only the one who had it is held; any crossing of a door not open may be answered by "found open", also of a door shut on screen in an earlier
+shot, with `DOER_NOT_TOLD` as the only record; on a cut that runs on, or for a door opened in view, the honest answer is still refused. Before, the check asked for an event, an event had to have an actor, and a repair named somebody the
+text did not. A note about a posture no event brings about ("carried") is held for a person and not sent back to the model
+(`NOTE_WITHOUT_FIELD`). Who leaves goes on their feet. A door whose opening or closing is under way is ajar in that shot's first picture,
+not in a shot that runs on from the last. Independently reviewed 2026-12-23, three
+rounds by one reviewer who did not write it: NOT READY, READY WITH CONDITIONS, READY WITH CONDITIONS (no High; its two Mediums fixed after
+the third and covered by tests). Known: code cannot tell whether the text does name who did it (hence the record); that permission is not
+tied to the shot or the direction the note tells of; some honest repairs are refused and stay with a person (a door only a note without an
+id tells of, an absent person's act given to `unknown`); a thing taken by
+nobody knows whom that the next scene has in a place is there again without a question; standing after leaving holds within one scene; somebody
+behind a door that is opening is no longer said to be out of sight; the review screen shows the two words as they are, in English, and needs
+wording before the switch is on. Off, every staging
+request is byte-identical (`tests/test_rc3_sc2_staging_off_baseline.py`).
+
+| Status | Stage 2 |
+|---|---|
+| Free validation | Step-end checks: the readers' output on seven stored Directions unchanged, targeted tests at seed 0 |
+| Independently reviewed | Three rounds by one reviewer who did not write it (2026-12-23): NOT READY, NOT READY, READY WITH CONDITIONS; no High open after the third, its two Mediums fixed after it and covered by tests. The shut-door rule: four more rounds by another reviewer, READY. Phase-end regression on `932e9e3a6` against `887761f9a` (2026-12-23): seeds 0, 1 and 12345 and Python 3.11, no new failure (the base fails 32 at each seed); `test_rc3_switch_matrix.py` ran alone with 4 GB on 3.11. Emulator tests and mutation were not run: no store change, and the switch is off. Evidence: `docs/audit/staging-first-picture-stage2/phase-end-932e9e3a6/` (local) |
+| Paid validation, 2026-12-23 ($4.63, Gemini 4 Neon) | Of the **earlier form only** (`at_cut` yes or no, prompt `first-v1`, then `first-v2`): the six shots known to be wrong are right in both passes, three of them re-run with `first-v2` and three seen with `first-v1` only. They were also the examples the rules were tuned on, all from two stories, so this is no evidence for other scripts. The form above (`first-v3`) was then run once on twelve unseen scenes ($2.41, 44 shots, answers written first): 115 of 118 by the marker, 112 correct, 1 wrong, 3 left open and said so, 2 answers arguable after reading. **Not met**: that run used an older base prompt (24 verbs), so the fields have never been sent with the full set of 37; its cast lists leaked who is absent; rules, scenes and answers have one author. A second test (twelve scenes by another author, all 37 verbs) was run once as snapshot v2 ($3.24): 161 of 185, four faults of the code found and fixed since (`first-v4`), its repairs never sent because the runner stalled. A third test (eight unseen scenes, `first-v5`, about $2.93) was run once: 165 of 183 by the marker, 176 after two readings; five of its six conditions met, the sixth not (a repair named somebody as the taker of a thing whose taker the text leaves open), and two of its four repairs were refused by Google's spending cap. A fourth test (eight unseen scenes, `first-v6`, $3.66) was run once: 199 of 218 by the marker, 214 after two readings (both by an AI), all of its conditions met, every one of the 19 questions about who did it right; its three repairs were answered and taken. **Not exercised in it**: the two repair rules fixed just before it (a note about a holder, a door found open). Found in it and fixed after: the presence check asked for somebody who was in the back room with its door shut, and the repair put them in the frame (`rc3_first_picture.shut_away`). It asks as before unless the reply places that person at one end of a shut door, the only opening on that side, and everybody framed at the other end or where people walk to from it, and the engine's walk agrees with the reply on where everybody is, in every shot of the scene. Its limits, where a forgotten person may **not** be asked for: a door one can see through; a framed person whom the reply moves through a door as a plain move, to stand with the one left out; time that passes between their leaving and the shot, as for who has left; a second opening whose two ends the reply names by description instead of by ID (Low, deferred). Where it asks though it need not: two shut doors in a row, people nobody walked between, and most of a place with a room of its own, whose walk refuses most crossings; no stored reply has such a room. With the switch on, a repair is now shown its reply in the form the schema asks for, and the presence check no longer asks for somebody who has left by that picture (`first-v4`: somebody whose act is over and who is still there is asked for again), nor, since the fourth test, for somebody the reply itself has behind a shut door from all the shot frames |
+
+Turning it on anywhere is the owner's decision; the paid validation, the independent review and the phase-end regression above are
+done. Not covered by them: a scene with a room of its own, several scenes in a row, and any picture. Until stage 5, no picture or clip request reads `doorway`
+or `timing`; `at_cut`, `contacts` and `action` do change them.
