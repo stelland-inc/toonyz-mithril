@@ -135,13 +135,14 @@ function PaidActionDialog({
 
   return (
     <AlertPrimitive.Root open={open} onOpenChange={(next) => !next && onAnswer(false)}>
+      {/* Above shadcn Dialog (z-500): the export dialog stays open while this asks. */}
       <AlertPrimitive.Portal>
-        <AlertPrimitive.Overlay className="fixed inset-0 z-[90] bg-canvas/70 backdrop-blur-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
+        <AlertPrimitive.Overlay className="fixed inset-0 z-[600] bg-canvas/70 backdrop-blur-md data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:animate-none" />
         <AlertPrimitive.Content
           data-testid="paid-action-dialog"
           data-paid-kind={info?.kind}
           className={cn(
-            "fixed inset-0 z-[91] m-auto h-fit w-[calc(100vw-2rem)] max-w-[30rem] overflow-hidden rounded-[28px] font-ui text-ink focus:outline-none",
+            "fixed inset-0 z-[601] m-auto h-fit w-[calc(100vw-2rem)] max-w-[30rem] overflow-hidden rounded-[28px] font-ui text-ink focus:outline-none",
             "border border-white/10 bg-surface-overlay/95 shadow-[0_40px_120px_-30px_rgba(124,92,255,0.55),0_0_0_1px_rgba(168,147,255,0.08)_inset]",
             "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=open]:slide-in-from-bottom-2 data-[state=open]:duration-200",
             "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.97] data-[state=closed]:duration-150 motion-reduce:animate-none"
